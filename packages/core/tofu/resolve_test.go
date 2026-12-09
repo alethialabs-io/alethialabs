@@ -464,3 +464,95 @@ func TestPlanFileEngine(t *testing.T) {
 		t.Fatal("an encrypted (non-zip) plan was read")
 	}
 }
+
+// TestResolve_EdgeBranches covers the refusals and fallbacks a well-formed module never reaches.
+func TestResolve_EdgeBranches(t *testing.T) {
+	t.Run("a malformed last_applied is refused rather than guessed", func(t *testing.T) {
+		refusal(t, module(t, nil), sel("", "1.13"), CodeEnginePin)
+	})
+	t.Run("a module directory that cannot be read is refused", func(t *testing.T) {
+		refusal(t, filepath.Join(t.TempDir(), "absent"), nil, CodeEngineUnsatisfiable)
+	})
+	t.Run("a file that does not parse is left to tofu and the static gate", func(t *testing.T) {
+		dir := module(t, map[string]string{"broken.tf": "terraform {", "versions.tofu": versionsTofu})
+		if res := mustResolve(t, dir, nil); res.Resolved != "1.12.13" {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("an empty module dir input reads nothing", func(t *testing.T) {
+		res, err := Resolve(ResolveInput{Catalog: testCatalog(), Now: testNow})
+		if err != nil || res.Step != StepDefault {
+			t.Fatalf("res %+v err %v", res, err)
+		}
+	})
+	t.Run("a denied plan engine is refused", func(t *testing.T) {
+		cat := testCatalog()
+		cat.Deny = []compat.EngineRule{{Versions: "= 1.12.13", Reason: "broken"}}
+		if _, err := FromPlan("1.12.13", "", cat, testNow); err == nil {
+			t.Fatal("a denied plan engine was accepted")
+		}
+	})
+	t.Run("a held engine that is denied is refused", func(t *testing.T) {
+		cat := testCatalog()
+		cat.Deny = []compat.EngineRule{{Versions: "= 1.12.13", Reason: "broken."}}
+		_, err := Resolve(ResolveInput{ModuleDir: module(t, nil), Selection: sel("", "1.12.13"), Catalog: cat, Now: testNow})
+		var re *ResolveError
+		if !errors.As(err, &re) || re.Code != CodeEngineDenied || !strings.Contains(re.Message, "refused: broken. Choose") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("CheckModuleEngine names the module when no file is to blame", func(t *testing.T) {
+		got := CheckModuleEngine(filepath.Join(t.TempDir(), "absent"), testCatalog())
+		if len(got) != 1 || got[0].File != "." {
+			t.Fatalf("findings %+v", got)
+		}
+	})
+	t.Run("an empty catalog reports its default as the newest known", func(t *testing.T) {
+		if got := newestKnown(compat.EngineCatalog{Default: "1.13.11"}); got != "1.13.11" {
+			t.Fatalf("newestKnown = %q", got)
+		}
+		if got := ensureSentence(""); got != "" {
+			t.Fatalf("ensureSentence(\"\") = %q", got)
+		}
+	})
+	t.Run("the engine cache needs a setting or a home directory", func(t *testing.T) {
+		t.Setenv(EngineCacheDirEnv, "")
+		t.Setenv("HOME", "")
+		t.Setenv("USERPROFILE", "")
+		if got := engineCacheDir(); got != "" {
+			t.Fatalf("engineCacheDir = %q, want none", got)
+		}
+		t.Setenv(EngineCacheDirEnv, "/srv/engines")
+		if got := engineCacheDir(); got != "/srv/engines" {
+			t.Fatalf("engineCacheDir = %q", got)
+		}
+	})
+}
+
+// TestPlanFileEngine_MalformedSnapshots covers a plan archive whose state snapshot cannot say
+// which release wrote it.
+func TestPlanFileEngine_MalformedSnapshots(t *testing.T) {
+	for name, body := range map[string]string{
+		"not json":        "{",
+		"not a version":   `{"terraform_version":"latest"}`,
+		"version missing": `{"version":4}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "plan")
+			f, err := os.Create(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zw := zip.NewWriter(f)
+			w, _ := zw.Create("tfstate")
+			_, _ = w.Write([]byte(body))
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_ = f.Close()
+			if _, err := PlanFileEngine(p); err == nil {
+				t.Fatal("a snapshot without a usable version was read")
+			}
+		})
+	}
+}

@@ -30,7 +30,7 @@ func PlanFileEngine(planFile string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the plan file is not a readable OpenTofu plan archive: %w", err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	for _, f := range zr.File {
 		if f.Name != "tfstate" {
 			continue
