@@ -23,6 +23,7 @@ import type { DraftNoticeItem, DraftsStoreHandle, DraftsView } from "@/lib/store
 import type { DraftEntry } from "@/lib/stores/elench-drafts/types";
 import { asksBeforeUnload, conversationName, COPY, footerOf, heldOtherOrgText, isAcknowledged } from "./copy";
 import { registerDraftsStore, setJustSaved } from "./registry";
+import { useDraftText } from "./use-draft-text";
 
 /** What a toast for `notice` says, or null when the notice is not the host's to show. */
 function toastText(view: DraftsView, notice: DraftNoticeItem): string | null {
@@ -48,14 +49,17 @@ function toastText(view: DraftsView, notice: DraftNoticeItem): string | null {
 	}
 }
 
-/** Shows the host's notices as toasts and acknowledges them. */
-function toastNotices(store: DraftsStoreHandle, view: DraftsView): void {
+/** Shows the host's notices as toasts, in the interface language (`say`), and acknowledges them. */
+function toastNotices(store: DraftsStoreHandle, view: DraftsView, say: (english: string) => string): void {
 	const shown: number[] = [];
 	for (const n of view.notices) {
 		const text = toastText(view, n);
 		if (text === null) continue;
 		shown.push(n.id);
-		toast(conversationName(view.drafts.entries[keyId(n.key)]), { description: text, id: `elench-draft-${n.id}` });
+		toast(say(conversationName(view.drafts.entries[keyId(n.key)])), {
+			description: say(text),
+			id: `elench-draft-${n.id}`,
+		});
 	}
 	if (shown.length > 0) store.ackNotices(shown);
 }
@@ -78,10 +82,11 @@ function newlySaved(before: DraftsView, view: DraftsView): string[] {
 /** The tab-wide half of the draft status; renders nothing. */
 export function DraftStatusHost({ store }: { store: DraftsStoreHandle }): null {
 	useEffect(() => registerDraftsStore(store), [store]);
+	const say = useDraftText();
 
 	useEffect(() => {
 		const timers = new Map<string, ReturnType<typeof setTimeout>>();
-		toastNotices(store, store.view.getState());
+		toastNotices(store, store.view.getState(), say);
 		const unsubscribe = store.view.subscribe((view, before) => {
 			for (const id of newlySaved(before, view)) {
 				clearTimeout(timers.get(id));
@@ -94,7 +99,7 @@ export function DraftStatusHost({ store }: { store: DraftsStoreHandle }): null {
 					}, SAVED_SHOWN_MS),
 				);
 			}
-			toastNotices(store, view);
+			toastNotices(store, view, say);
 		});
 		return () => {
 			unsubscribe();
@@ -103,7 +108,7 @@ export function DraftStatusHost({ store }: { store: DraftsStoreHandle }): null {
 				setJustSaved(id, false);
 			}
 		};
-	}, [store]);
+	}, [store, say]);
 
 	useEffect(() => {
 		/** Asks the browser to confirm the close while words would be lost (§7.5). */

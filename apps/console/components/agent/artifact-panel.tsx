@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { getRegionPrices } from "@/app/server/actions/pricing";
@@ -69,6 +70,7 @@ export function ArtifactPanel() {
 	const tab = useArtifactStore((s) => s.tab);
 	const setTab = useArtifactStore((s) => s.setTab);
 	const close = useArtifactStore((s) => s.close);
+	const t = useTranslations("agent.panel");
 
 	const projectId = artifact?.projectId;
 	const jobId = artifact?.jobId;
@@ -172,7 +174,7 @@ export function ArtifactPanel() {
 
 	const title =
 		project?.project.project_name ??
-		(jobId ? `Job ${jobId.slice(0, 8)}` : "Artifact");
+		(jobId ? t("job", { id: jobId.slice(0, 8) }) : t("artifact"));
 
 	return (
 		<aside className="flex h-full w-full flex-col bg-card">
@@ -181,7 +183,7 @@ export function ArtifactPanel() {
 				<button
 					type="button"
 					onClick={close}
-					aria-label="Close panel"
+					aria-label={t("close")}
 					className="flex h-7 w-7 flex-none items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<X className="h-4 w-4" />
@@ -206,32 +208,32 @@ export function ArtifactPanel() {
 				<TabsList className="h-auto justify-start rounded-none border-b border-border bg-transparent px-2 py-1.5">
 					{hasProject && (
 						<TabsTrigger value="config" className="rounded-none text-xs">
-							Config
+							{t("tab.config")}
 						</TabsTrigger>
 					)}
 					{hasJob && (
 						<TabsTrigger value="plan" className="rounded-none text-xs">
-							Plan
+							{t("tab.plan")}
 						</TabsTrigger>
 					)}
 					{hasBuild && (
 						<TabsTrigger value="build" className="rounded-none text-xs">
-							Build
+							{t("tab.build")}
 						</TabsTrigger>
 					)}
 					{hasProject && (
 						<TabsTrigger value="deploy" className="rounded-none text-xs">
-							Deploy
+							{t("tab.deploy")}
 						</TabsTrigger>
 					)}
 					{hasProject && (
 						<TabsTrigger value="cost" className="rounded-none text-xs">
-							Cost
+							{t("tab.cost")}
 						</TabsTrigger>
 					)}
 					{hasJob && (
 						<TabsTrigger value="logs" className="rounded-none text-xs">
-							Logs
+							{t("tab.logs")}
 						</TabsTrigger>
 					)}
 				</TabsList>
@@ -262,7 +264,7 @@ export function ArtifactPanel() {
 						<ScrollArea className="h-full">
 							<div className="p-4">
 								{!projectId ? (
-									<EmptyState title="Open a project to see its GitOps status." className={PANEL_EMPTY} />
+									<EmptyState title={t("openProjectGitops")} className={PANEL_EMPTY} />
 								) : (
 									<DeployPane status={deploy} />
 								)}
@@ -280,9 +282,9 @@ export function ArtifactPanel() {
 						<ScrollArea className="h-full">
 							<div className="p-4">
 								{!jobId ? (
-									<EmptyState title="Open a job to stream its logs." className={PANEL_EMPTY} />
+									<EmptyState title={t("openJobLogs")} className={PANEL_EMPTY} />
 								) : logs.length === 0 ? (
-									<EmptyState title="Waiting for logs…" className={PANEL_EMPTY} />
+									<EmptyState title={t("waitingLogs")} className={PANEL_EMPTY} />
 								) : (
 									<div className="space-y-0.5 font-mono text-ui-xs leading-relaxed">
 										{logs.map((l) => (
@@ -345,7 +347,8 @@ function ListSection({
 }
 
 function ConfigPane({ project }: { project: ProjectDetail | null }) {
-	if (!project) return <EmptyState title="Loading…" className={PANEL_EMPTY} />;
+	const t = useTranslations("agent.panel");
+	if (!project) return <EmptyState title={t("loading")} className={PANEL_EMPTY} />;
 	const { components, cloudProvider } = project;
 	const c = components.cluster;
 	const n = components.network;
@@ -361,57 +364,60 @@ function ConfigPane({ project }: { project: ProjectDetail | null }) {
 			</div>
 
 			{c && (
-				<Section title="Cluster">
-					<Row k="version" v={c.cluster_version} />
-					<Row k="nodes" v={`${c.node_min_size}–${c.node_max_size} (desired ${c.node_desired_size})`} />
-					<Row k="instances" v={(c.instance_types ?? []).join(", ")} />
+				<Section title={t("cluster")}>
+					<Row k={t("row.version")} v={c.cluster_version} />
+					<Row
+						k={t("row.nodes")}
+						v={t("row.nodesValue", { min: c.node_min_size, max: c.node_max_size, desired: c.node_desired_size })}
+					/>
+					<Row k={t("row.instances")} v={(c.instance_types ?? []).join(", ")} />
 				</Section>
 			)}
 
 			{n && (
-				<Section title="Network">
-					<Row k="provision" v={n.provision_network ? "new" : "existing"} />
-					<Row k="cidr" v={n.cidr_block} />
-					<Row k="nat" v={n.single_nat_gateway ? "single" : "per-AZ"} />
+				<Section title={t("network")}>
+					<Row k={t("row.provision")} v={n.provision_network ? t("row.new") : t("row.existing")} />
+					<Row k={t("row.cidr")} v={n.cidr_block} />
+					<Row k={t("row.nat")} v={n.single_nat_gateway ? t("row.single") : t("row.perAz")} />
 				</Section>
 			)}
 
 			{dns?.enabled && (
-				<Section title="DNS">
-					<Row k="domain" v={dns.domain_name} />
-					<Row k="cert" v={dns.managed_certificate ? "managed" : "none"} />
-					<Row k="waf" v={dns.waf_enabled ? "on" : "off"} />
+				<Section title={t("dns")}>
+					<Row k={t("row.domain")} v={dns.domain_name} />
+					<Row k={t("row.cert")} v={dns.managed_certificate ? t("row.managed") : t("row.none")} />
+					<Row k={t("row.waf")} v={dns.waf_enabled ? t("row.on") : t("row.off")} />
 				</Section>
 			)}
 
 			<ListSection
-				title="Databases"
+				title={t("databases")}
 				items={(components.databases ?? []).map((d) => ({
 					name: d.name,
 					detail: d.engine ?? undefined,
 				}))}
 			/>
 			<ListSection
-				title="Caches"
+				title={t("caches")}
 				items={(components.caches ?? []).map((ch) => ({
 					name: ch.name,
 					detail: [ch.engine, ch.node_type].filter(Boolean).join(" · "),
 				}))}
 			/>
 			<ListSection
-				title="Queues"
+				title={t("queues")}
 				items={(components.queues ?? []).map((q) => ({ name: q.name }))}
 			/>
 			<ListSection
-				title="Topics"
-				items={(components.topics ?? []).map((t) => ({ name: t.name }))}
+				title={t("topics")}
+				items={(components.topics ?? []).map((topic) => ({ name: topic.name }))}
 			/>
 			<ListSection
-				title="NoSQL"
-				items={(components.nosql_tables ?? []).map((t) => ({ name: t.name }))}
+				title={t("nosql")}
+				items={(components.nosql_tables ?? []).map((table) => ({ name: table.name }))}
 			/>
 			<ListSection
-				title="Secrets"
+				title={t("secrets")}
 				items={(components.secrets ?? []).map((s) => ({ name: s.name }))}
 			/>
 		</div>
@@ -419,7 +425,8 @@ function ConfigPane({ project }: { project: ProjectDetail | null }) {
 }
 
 function CostPane({ cost }: { cost: { items: CostItem[]; total: number } | null }) {
-	if (!cost) return <EmptyState title="Open a project to estimate its cost." className={PANEL_EMPTY} />;
+	const t = useTranslations("agent.panel");
+	if (!cost) return <EmptyState title={t("openProjectCost")} className={PANEL_EMPTY} />;
 	return (
 		<div>
 			<div className="space-y-1.5">
@@ -446,7 +453,7 @@ function CostPane({ cost }: { cost: { items: CostItem[]; total: number } | null 
 				))}
 			</div>
 			<div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-				<span className="text-sm font-medium">Total</span>
+				<span className="text-sm font-medium">{t("total")}</span>
 				<span className="font-mono text-sm font-semibold">
 					{formatMonthlyRate(cost.total, "exact")}
 				</span>
@@ -495,12 +502,6 @@ const VERDICT_TIER: Record<VerifyStatus, StatusTier> = {
 	not_evaluable: "idle",
 };
 
-const VERDICT_LABEL: Record<VerifyStatus, string> = {
-	pass: "passed",
-	fail: "blocked",
-	warn: "warnings",
-	not_evaluable: "not evaluable",
-};
 
 /**
  * The verification gate's per-control result (elench). Renders the overall verdict,
@@ -508,8 +509,9 @@ const VERDICT_LABEL: Record<VerifyStatus, string> = {
  * what the gate could NOT inspect, so a `not_evaluable` is never mistaken for a pass.
  */
 export function VerifyBlock({ report }: { report: VerifyReport }) {
+	const t = useTranslations("agent.panel");
 	return (
-		<Section title="Verification">
+		<Section title={t("verification")}>
 			<div className="flex items-center justify-between border-b border-border py-2">
 				<span className="font-mono text-ui-2xs text-muted-foreground">
 					{report.provider} · {report.catalog_version}
@@ -517,7 +519,7 @@ export function VerifyBlock({ report }: { report: VerifyReport }) {
 				<StatusBadge
 					status={report.verdict}
 					tier={VERDICT_TIER[report.verdict]}
-					label={VERDICT_LABEL[report.verdict]}
+					label={t(`verdict.${report.verdict}`)}
 					className="text-ui-3xs"
 				/>
 			</div>
@@ -528,7 +530,7 @@ export function VerifyBlock({ report }: { report: VerifyReport }) {
 						<StatusBadge
 							status={c.status}
 							tier={VERDICT_TIER[c.status]}
-							label={c.status.replace("_", " ")}
+							label={t(`control.${c.status}`)}
 							className="text-ui-3xs"
 						/>
 					</div>
@@ -546,7 +548,7 @@ export function VerifyBlock({ report }: { report: VerifyReport }) {
 					))}
 					{c.coverage && (
 						<div className="mt-1 text-ui-2xs italic text-muted-foreground">
-							coverage: {c.coverage}
+							{t("coverage", { coverage: c.coverage })}
 						</div>
 					)}
 				</div>
@@ -560,11 +562,12 @@ export function VerifyBlock({ report }: { report: VerifyReport }) {
  * for the compat report the apply gate attaches on `execution_metadata.compat_result`
  * (#1215). CompatReport carries no `provider`/`frameworks`, so the header shows only the
  * catalog version and each control shows only its title. `CompatStatus` is the same union
- * as `VerifyStatus`, so it reuses `VERDICT_TIER` + `VERDICT_LABEL` verbatim.
+ * as `VerifyStatus`, so it reuses `VERDICT_TIER` and the `verdict.*` labels verbatim.
  */
 export function CompatBlock({ report }: { report: CompatReport }) {
+	const t = useTranslations("agent.panel");
 	return (
-		<Section title="Compatibility">
+		<Section title={t("compatibility")}>
 			<div className="flex items-center justify-between border-b border-border py-2">
 				<span className="font-mono text-ui-2xs text-muted-foreground">
 					compat · {report.catalog_version}
@@ -572,7 +575,7 @@ export function CompatBlock({ report }: { report: CompatReport }) {
 				<StatusBadge
 					status={report.verdict}
 					tier={VERDICT_TIER[report.verdict]}
-					label={VERDICT_LABEL[report.verdict]}
+					label={t(`verdict.${report.verdict}`)}
 					className="text-ui-3xs"
 				/>
 			</div>
@@ -583,7 +586,7 @@ export function CompatBlock({ report }: { report: CompatReport }) {
 						<StatusBadge
 							status={c.status}
 							tier={VERDICT_TIER[c.status]}
-							label={c.status.replace("_", " ")}
+							label={t(`control.${c.status}`)}
 							className="text-ui-3xs"
 						/>
 					</div>
@@ -598,7 +601,7 @@ export function CompatBlock({ report }: { report: CompatReport }) {
 					))}
 					{c.coverage && (
 						<div className="mt-1 text-ui-2xs italic text-muted-foreground">
-							coverage: {c.coverage}
+							{t("coverage", { coverage: c.coverage })}
 						</div>
 					)}
 				</div>
@@ -613,6 +616,7 @@ export function CompatBlock({ report }: { report: CompatReport }) {
  * receipt JSON (which can be verified offline against the signing public key).
  */
 function ReceiptBlock({ receipt, jobId }: { receipt: SignedReceipt; jobId: string }) {
+	const t = useTranslations("agent.panel");
 	const signed = receipt.algorithm === "ed25519";
 	const body = receipt.receipt;
 	const download = () => {
@@ -627,16 +631,22 @@ function ReceiptBlock({ receipt, jobId }: { receipt: SignedReceipt; jobId: strin
 		URL.revokeObjectURL(url);
 	};
 	return (
-		<Section title="Evidence receipt">
-			<Row k="status" v={signed ? `signed · ${receipt.key_id ?? ""}` : "unsigned"} />
-			<Row k="plan sha256" v={body.plan_sha256 ? `${body.plan_sha256.slice(0, 16)}…` : "—"} />
-			<Row k="catalog" v={body.catalog_version} />
-			{body.tofu_version && <Row k="opentofu" v={body.tofu_version} />}
-			{body.evaluated_at && <Row k="evaluated" v={body.evaluated_at} />}
+		<Section title={t("receipt")}>
+			<Row
+				k={t("receiptRow.status")}
+				v={signed ? t("receiptRow.signed", { key: receipt.key_id ?? "" }) : t("receiptRow.unsigned")}
+			/>
+			<Row k={t("receiptRow.planSha")} v={body.plan_sha256 ? `${body.plan_sha256.slice(0, 16)}…` : "—"} />
+			<Row k={t("receiptRow.catalog")} v={body.catalog_version} />
+			{body.tofu_version && <Row k={t("receiptRow.opentofu")} v={body.tofu_version} />}
+			{body.evaluated_at && <Row k={t("receiptRow.evaluated")} v={body.evaluated_at} />}
 			{body.exception && (
 				<Row
-					k="exception"
-					v={`${body.exception.controls.join(", ")} by ${body.exception.by}`}
+					k={t("receiptRow.exception")}
+					v={t("receiptRow.exceptionBy", {
+						controls: body.exception.controls.join(", "),
+						by: body.exception.by,
+					})}
 				/>
 			)}
 			<div className="py-2">
@@ -645,7 +655,7 @@ function ReceiptBlock({ receipt, jobId }: { receipt: SignedReceipt; jobId: strin
 					onClick={download}
 					className="w-full border border-border px-2 py-1 text-ui-2xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
 				>
-					Download receipt
+					{t("downloadReceipt")}
 				</button>
 			</div>
 		</Section>
@@ -659,8 +669,9 @@ function PlanPane({
 	plan: PlanState | null;
 	jobId: string | undefined;
 }) {
-	if (!jobId) return <EmptyState title="Open a job to see its plan." className={PANEL_EMPTY} />;
-	if (!plan) return <EmptyState title="Loading…" className={PANEL_EMPTY} />;
+	const t = useTranslations("agent.panel");
+	if (!jobId) return <EmptyState title={t("openJobPlan")} className={PANEL_EMPTY} />;
+	if (!plan) return <EmptyState title={t("loading")} className={PANEL_EMPTY} />;
 	return (
 		<div className="space-y-3">
 			{plan.verifyReport && <VerifyBlock report={plan.verifyReport} />}
@@ -669,11 +680,11 @@ function PlanPane({
 			{plan.planSummary ? (
 				<>
 					<div className="flex gap-2">
-						<PlanCountTile n={plan.planSummary.counts.create} label="add" />
-						<PlanCountTile n={plan.planSummary.counts.update} label="change" />
-						<PlanCountTile n={plan.planSummary.counts.delete} label="destroy" />
+						<PlanCountTile n={plan.planSummary.counts.create} label={t("count.add")} />
+						<PlanCountTile n={plan.planSummary.counts.update} label={t("count.change")} />
+						<PlanCountTile n={plan.planSummary.counts.delete} label={t("count.destroy")} />
 						{plan.planSummary.counts.replace > 0 && (
-							<PlanCountTile n={plan.planSummary.counts.replace} label="replace" />
+							<PlanCountTile n={plan.planSummary.counts.replace} label={t("count.replace")} />
 						)}
 					</div>
 					{plan.costSummary?.totalMonthlyCost != null && (
@@ -701,10 +712,8 @@ function PlanPane({
 				// for. The local `Empty({text})` could only ever run them together as one line.
 				<EmptyState
 					className={PANEL_EMPTY}
-					title={plan.error ? "Plan failed" : "No plan output yet"}
-					description={
-						plan.error ?? "Run a plan (deploy flow coming soon)."
-					}
+					title={plan.error ? t("planFailed") : t("noPlanYet")}
+					description={plan.error ?? t("runPlan")}
 				/>
 			)}
 		</div>

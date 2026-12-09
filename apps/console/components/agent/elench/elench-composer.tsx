@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import type { ChatStatus } from "ai";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -20,7 +21,7 @@ import {
 import { ArrowUp, Square } from "lucide-react";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type DraftEditorContent, normalizeDraftText } from "@/lib/elench/draft-content";
-import { isMessageTooLong, MESSAGE_TOO_LONG } from "@/lib/ai/message-limits";
+import { isMessageTooLong, MAX_USER_MESSAGE_CHARS } from "@/lib/ai/message-limits";
 import { EMPTY_CONTENT, shownContent } from "@/lib/stores/elench-drafts/reducer-drafting";
 import type { DraftEntry } from "@/lib/stores/elench-drafts/types";
 import { cn } from "@repo/ui/utils";
@@ -117,7 +118,7 @@ function sameEditorContent(a: DraftEditorContent, b: DraftEditorContent): boolea
 /** Inner body — lives inside the Lexical context so it can read, reseed and lock the editor. */
 function ComposerBody({
 	onStop,
-	placeholder = "Ask Elench, or type @ to tag a resource",
+	placeholder: placeholderProp,
 	showModel = false,
 	status,
 	autoFocus = false,
@@ -136,6 +137,9 @@ function ComposerBody({
 	entry: DraftEntry | null;
 	seededAt: number | null;
 }) {
+	const t = useTranslations("agent.composer");
+	const te = useTranslations("agent.chatError");
+	const placeholder = placeholderProp ?? t("placeholder");
 	const [editor] = useLexicalComposerContext();
 	const send = useElenchSend(draft, status);
 	const shown = entry === null ? EMPTY_CONTENT : shownContent(entry);
@@ -265,7 +269,7 @@ function ComposerBody({
 						contentEditable={
 							<ContentEditable
 								data-testid="elench-composer"
-								aria-label="Message Elench"
+								aria-label={t("label")}
 								aria-placeholder={placeholder}
 								aria-readonly={!editable}
 								placeholder={
@@ -291,7 +295,7 @@ function ComposerBody({
 						data-testid="elench-composer-too-long"
 						className="px-3.5 pb-1 text-ui-xs text-destructive"
 					>
-						{MESSAGE_TOO_LONG} Shorten it to send.
+						{te("too-long.description", { max: MAX_USER_MESSAGE_CHARS })} {t("shorten")}
 					</p>
 				)}
 				<div className="flex items-center justify-between px-2.5 pb-2.5">
@@ -304,7 +308,7 @@ function ComposerBody({
 						{showModel && <ElenchModelButton />}
 						<button
 							type="button"
-							aria-label={pending && onStop ? "Stop" : "Send"}
+							aria-label={pending && onStop ? t("stop") : t("send")}
 							onClick={pending ? onStop : () => void submit()}
 							disabled={pending ? !onStop : empty || tooLong || !editable}
 							className="flex size-8 items-center justify-center bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"

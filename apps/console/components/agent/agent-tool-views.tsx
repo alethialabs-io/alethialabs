@@ -5,6 +5,7 @@
 import type { ToolUIPart } from "ai";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { z } from "zod";
 import { useArtifactStore } from "@/lib/stores/use-artifact-store";
 import { ToolResultFrame } from "./tool-result-frame";
@@ -48,6 +49,7 @@ function ConnectAction({
 	provider: string;
 	alreadyConnected: boolean;
 }) {
+	const t = useTranslations("agent.toolViews");
 	const params = useParams();
 	const org = typeof params.org === "string" ? params.org : "";
 	const label = PROVIDER_LABEL[provider] ?? provider;
@@ -55,9 +57,9 @@ function ConnectAction({
 		return (
 			<div className="flex w-fit items-center gap-2 border border-border px-3 py-1.5 text-ui-sm text-muted-foreground">
 				<span className="h-1.5 w-1.5 flex-none rounded-full bg-foreground" />
-				{label} is already connected.
+				{t("alreadyConnected", { provider: label })}
 				<Link href={`/${org}/~/connectors`} className="text-foreground underline underline-offset-2">
-					Manage
+					{t("manage")}
 				</Link>
 			</div>
 		);
@@ -67,7 +69,7 @@ function ConnectAction({
 			href={`/${org}/~/connectors?connect=${provider}`}
 			className="flex w-fit items-center gap-2 border border-foreground bg-foreground px-3 py-1.5 text-ui-sm font-medium text-background transition-opacity hover:opacity-90"
 		>
-			Connect {label} →
+			{t("connect", { provider: label })}
 		</Link>
 	);
 }
@@ -79,6 +81,8 @@ function ConnectAction({
  * into the marker line, and anything else falls back to the generic collapsible frame.
  */
 export function ToolView({ part }: { part: ToolUIPart }) {
+	const t = useTranslations("agent.toolViews");
+	const tw = useTranslations("agent.widgets");
 	const open = useArtifactStore((s) => s.open);
 	// Streaming/running states render the frame's live status marker.
 	if (part.state !== "output-available") return <ToolResultFrame part={part} />;
@@ -89,16 +93,20 @@ export function ToolView({ part }: { part: ToolUIPart }) {
 			return p.success ? (
 				<ToolResultFrame
 					part={part}
-					detail={`${p.data.cidr}${p.data.totalAddresses ? ` · ${p.data.totalAddresses} IPs` : ""}`}
+					detail={
+						p.data.totalAddresses
+							? t("ips", { cidr: p.data.cidr, count: p.data.totalAddresses })
+							: p.data.cidr
+					}
 				/>
 			) : (
 				<ToolResultFrame part={part} />
 			);
 		}
 		case "tool-list_services":
-			return <ToolResultFrame part={part} detail="catalog loaded" />;
+			return <ToolResultFrame part={part} detail={t("catalogLoaded")} />;
 		case "tool-list_service_options":
-			return <ToolResultFrame part={part} detail="options loaded" />;
+			return <ToolResultFrame part={part} detail={t("optionsLoaded")} />;
 
 		case "tool-connect_cloud": {
 			const p = connectOut.safeParse(part.output);
@@ -115,8 +123,9 @@ export function ToolView({ part }: { part: ToolUIPart }) {
 			// Registry-backed tabular reads: the same body the grid renders, framed.
 			const def = widgetDefForPartType(part.type);
 			if (def?.parses(part.output)) {
+				const rows = def.rowCount(part.output);
 				return (
-					<ToolResultFrame part={part} detail={def.detail(part.output)}>
+					<ToolResultFrame part={part} detail={rows === undefined ? undefined : tw("rows", { count: rows })}>
 						<def.Body output={part.output} openArtifact={open} />
 					</ToolResultFrame>
 				);

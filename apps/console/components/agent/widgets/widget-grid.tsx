@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	DndContext,
 	type DragEndEvent,
@@ -55,6 +56,7 @@ interface DragState {
  * on each card; placements announce through the polite live region here.
  */
 export function WidgetGrid({ className }: { className?: string }) {
+	const t = useTranslations("agent.grid");
 	const widgets = useWidgetGridStore((s) => s.widgets);
 	const loading = useWidgetGridStore((s) => s.loading);
 	const threadId = useWidgetGridStore((s) => s.threadId);
@@ -262,7 +264,7 @@ export function WidgetGrid({ className }: { className?: string }) {
 		<ScrollArea className={cn("h-full", className)}>
 			<div className="p-4">
 				<div className="mb-2 flex items-center justify-between">
-					<span className="vx-eyebrow text-ui-3xs">Grid</span>
+					<span className="vx-eyebrow text-ui-3xs">{t("label")}</span>
 					<span className="flex items-center gap-1.5">
 						<ArtifactBrowser threadId={threadId} />
 						<SaveArtifactButton widgets={liveWidgets} kind="dashboard" />
@@ -272,8 +274,8 @@ export function WidgetGrid({ className }: { className?: string }) {
 					<EmptyState
 						className="gap-3 border border-border p-8 md:p-8 [&_[data-slot=empty-title]]:text-ui-md [&_[data-slot=empty-title]]:font-normal [&_[data-slot=empty-description]]:text-xs"
 						icon={<LayoutDashboard />}
-						title="The grid is empty."
-						description="Ask Elench for your clusters, jobs, usage, or a full dashboard — structured results pin here as widgets."
+						title={t("emptyTitle")}
+						description={t("emptyDescription")}
 					/>
 				)}
 				<div
@@ -296,7 +298,7 @@ export function WidgetGrid({ className }: { className?: string }) {
 							<button
 								key={`cell-${c.x}-${c.y}`}
 								type="button"
-								aria-label={`Add a widget at row ${c.y + 1}, column ${c.x + 1}`}
+								aria-label={t("addAt", { row: c.y + 1, column: c.x + 1 })}
 								onClick={() => setCellPrompt(c)}
 								style={{
 									gridColumn: `${c.x + 1} / span 1`,

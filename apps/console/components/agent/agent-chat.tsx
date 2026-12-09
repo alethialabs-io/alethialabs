@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { isToolUIPart, type ToolUIPart, type UIMessage } from "ai";
 import {
 	Check,
@@ -48,7 +49,6 @@ import {
 	agentStepDataSchema,
 } from "@/lib/ai/agent-steps";
 import { hasAcceptedApproval } from "@/lib/agent/turn-key";
-import { COPY_FAILED_MESSAGE } from "@repo/ui/copy-button";
 import { copyText } from "@repo/ui/copy-text";
 import { cn } from "@repo/ui/utils";
 
@@ -139,7 +139,7 @@ export function AgentChat({
 	error,
 	onSend,
 	suggestions,
-	placeholder = "Ask the agent, or describe what to build…",
+	placeholder,
 	emptyState,
 	renderToolPart,
 	errorMessage,
@@ -157,6 +157,7 @@ export function AgentChat({
 	onSupport,
 	initialFeedback,
 }: AgentChatProps) {
+	const t = useTranslations("agent.chat");
 	const pending = status === "submitted" || status === "streaming";
 	const lastMessageId = messages.at(-1)?.id;
 	const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -257,8 +258,8 @@ export function AgentChat({
 										if (!parsed.success) return null;
 										const phaseLabel =
 											parsed.data.phase === "plan"
-												? "Elench · Planning"
-												: "Elench · Working";
+												? t("planning")
+												: t("working");
 										return (
 											<Marker key={key} variant="separator" className="my-1">
 												<MarkerContent className="font-mono text-ui-2xs uppercase tracking-wide">
@@ -338,8 +339,8 @@ export function AgentChat({
 																{onFeedback && (
 																	<>
 																		<Action
-																			tooltip="Good response"
-																			label="Good response"
+																			tooltip={t("goodResponse")}
+																			label={t("goodResponse")}
 																			onClick={() => {
 																				setFeedback((f) => ({ ...f, [m.id]: "up" }));
 																				onFeedback(m.id, "up");
@@ -353,8 +354,8 @@ export function AgentChat({
 																			/>
 																		</Action>
 																		<Action
-																			tooltip="Bad response"
-																			label="Bad response"
+																			tooltip={t("badResponse")}
+																			label={t("badResponse")}
 																			onClick={() => {
 																				setFeedback((f) => ({ ...f, [m.id]: "down" }));
 																				onFeedback(m.id, "down");
@@ -372,12 +373,12 @@ export function AgentChat({
 																<Action
 																	tooltip={
 																		copiedId === m.id
-																			? "Copied"
+																			? t("copied")
 																			: copyFailedId === m.id
-																				? COPY_FAILED_MESSAGE
-																				: "Copy"
+																				? t("copyFailed")
+																				: t("copy")
 																	}
-																	label="Copy message"
+																	label={t("copyMessage")}
 																	onClick={() => copyMessage(m)}
 																>
 																	{copiedId === m.id ? (
@@ -392,8 +393,8 @@ export function AgentChat({
 																	// regenerated: the server refuses it (#5796), so it is not offered.
 																	!hasAcceptedApproval(m) && (
 																	<Action
-																		tooltip="Retry"
-																		label="Regenerate response"
+																		tooltip={t("retry")}
+																		label={t("regenerate")}
 																		onClick={() =>
 																			onRegenerate ? onRegenerate(m.id) : onRetry?.()
 																		}
@@ -403,8 +404,8 @@ export function AgentChat({
 																)}
 																{(onSupport || supportHref) && (
 																	<Action
-																		tooltip="Support"
-																		label="Get support"
+																		tooltip={t("support")}
+																		label={t("getSupport")}
 																		onClick={() => {
 																			if (onSupport) onSupport();
 																			else if (supportHref)
@@ -452,7 +453,7 @@ export function AgentChat({
 							}}
 						>
 							<PromptInputBody>
-								<PromptInputTextarea placeholder={placeholder} />
+								<PromptInputTextarea placeholder={placeholder ?? t("placeholder")} />
 							</PromptInputBody>
 							<PromptInputFooter
 								className={composerLeft ? "justify-between" : "justify-end"}

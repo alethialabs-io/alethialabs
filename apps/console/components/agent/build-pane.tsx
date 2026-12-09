@@ -7,6 +7,7 @@
 // there is no per-service status column — so the surface can't claim more than the read model knows.
 // Build LOGS aren't duplicated here: they stream in the Logs tab (a BUILD is just a job).
 
+import { useTranslations } from "next-intl";
 import { PANEL_EMPTY } from "@/components/agent/panel-empty";
 import { CopyButton } from "@repo/ui/copy-button";
 import { EmptyState } from "@repo/ui/empty";
@@ -20,12 +21,12 @@ import {
 } from "@/lib/agent/build-status";
 
 /** Grayscale tier + label per build phase (status via dot fill/shape, never hue). */
-const PHASE_META: Record<BuildPhase, { tier: StatusTier; label: string }> = {
-	queued: { tier: "idle", label: "Queued" },
-	building: { tier: "pending", label: "Building" },
-	pushed: { tier: "active", label: "Pushed" },
-	failed: { tier: "failed", label: "Failed" },
-	"not-built": { tier: "disabled", label: "Not built" },
+const PHASE_TIER: Record<BuildPhase, StatusTier> = {
+	queued: "idle",
+	building: "pending",
+	pushed: "active",
+	failed: "failed",
+	"not-built": "disabled",
 };
 
 /** A short, legible form of an ECR digest URI: the repo path + the first 12 of the sha. */
@@ -47,7 +48,7 @@ function BuildRow({
 	phase: BuildPhase;
 	image: string | null;
 }) {
-	const meta = PHASE_META[phase];
+	const t = useTranslations("agent.build");
 	return (
 		<div className="flex items-start justify-between gap-3 border-b border-border py-2 last:border-0">
 			<div className="flex min-w-0 flex-col gap-0.5">
@@ -59,7 +60,7 @@ function BuildRow({
 					</span>
 				)}
 			</div>
-			<StatusBadge status={meta.label} tier={meta.tier} />
+			<StatusBadge status={t(`phase.${phase}`)} tier={PHASE_TIER[phase]} />
 		</div>
 	);
 }
@@ -76,6 +77,7 @@ export function BuildPane({
 	services: BuildServiceInput[];
 	build: BuildJobState | null;
 }) {
+	const t = useTranslations("agent.build");
 	const states = deriveBuildStates(services, build);
 	const prebuilt = prebuiltImageCount(services);
 
@@ -84,9 +86,7 @@ export function BuildPane({
 			<EmptyState
 				className={PANEL_EMPTY}
 				title={
-					prebuilt > 0
-						? "Every service here deploys a prebuilt image — nothing to build."
-						: "No repo-sourced services. Add a service built from a Git repo to see its image build here."
+					prebuilt > 0 ? t("allPrebuilt") : t("noRepoServices")
 				}
 			/>
 		);
@@ -98,10 +98,10 @@ export function BuildPane({
 	).length;
 	const failed = states.filter((s) => s.phase === "failed").length;
 	const rollup = [
-		`${states.length} service${states.length === 1 ? "" : "s"}`,
-		...(building ? [`${building} in progress`] : []),
-		...(pushed ? [`${pushed} pushed`] : []),
-		...(failed ? [`${failed} failed`] : []),
+		t("services", { count: states.length }),
+		...(building ? [t("inProgress", { count: building })] : []),
+		...(pushed ? [t("pushed", { count: pushed })] : []),
+		...(failed ? [t("failed", { count: failed })] : []),
 	].join(" · ");
 
 	return (
@@ -111,17 +111,15 @@ export function BuildPane({
 			</div>
 
 			<div>
-				<div className="vx-eyebrow pb-1 text-ui-3xs">Workloads</div>
+				<div className="vx-eyebrow pb-1 text-ui-3xs">{t("workloads")}</div>
 				<div className="border border-border px-3">
 					{states.map((s) => (
 						<BuildRow key={s.name} name={s.name} phase={s.phase} image={s.image} />
 					))}
 				</div>
 				<p className="mx-0.5 mt-1.5 text-ui-xs leading-snug text-muted-foreground">
-					Repo-sourced services build in an in-cluster job after the cluster is up, pushing a
-					signed image to the registry — no keys held. Build logs stream in the Logs tab.
-					{prebuilt > 0 &&
-						` ${prebuilt} prebuilt-image service${prebuilt === 1 ? "" : "s"} not shown.`}
+					{t("explainer")}
+					{prebuilt > 0 && ` ${t("prebuiltHidden", { count: prebuilt })}`}
 				</p>
 			</div>
 		</div>

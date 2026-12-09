@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ChevronLeft, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ArtifactSharePopover } from "@/components/agent/artifact-share-popover";
@@ -58,6 +59,8 @@ export function AgentArtifactViewer({
 	 */
 	deleting?: boolean;
 }) {
+	const t = useTranslations("agent.viewer");
+	const tg = useTranslations("agent.gallery");
 	const [busy, setBusy] = useState<null | "add" | "new">(null);
 	/** Every side-effect button is off while ANY of them is in flight — the delete included. */
 	const gated = busy !== null || deleting;
@@ -87,7 +90,7 @@ export function AgentArtifactViewer({
 					className="flex items-center gap-1 rounded-none px-1.5 py-1 text-ui-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 				>
 					<ChevronLeft className="h-4 w-4" />
-					Artifacts
+					{tg("title")}
 				</button>
 				<div className="mx-1 h-4 w-px bg-border" />
 				<div
@@ -97,8 +100,7 @@ export function AgentArtifactViewer({
 					{artifact.name}
 				</div>
 				<span className="flex-none font-mono text-ui-2xs uppercase text-muted-foreground">
-					{artifact.kind} · {widgets.length}{" "}
-					{widgets.length === 1 ? "widget" : "widgets"}
+					{artifact.kind} · {tg("widgets", { count: widgets.length })}
 				</span>
 
 				<div className="ml-auto flex items-center gap-1.5">
@@ -111,14 +113,14 @@ export function AgentArtifactViewer({
 								disabled={!hasActiveChat || gated}
 								title={
 									hasActiveChat
-										? "Add these widgets to the open conversation's grid"
-										: "Open a conversation first"
+										? t("addTitle")
+										: t("openConversationFirst")
 								}
 								pending={busy === "add"}
 								onClick={() => void run("add", onAddToChat)}
 							>
 								<Plus className="h-3.5 w-3.5" />
-								{busy === "add" ? "Adding to chat…" : "Add to this chat"}
+								{busy === "add" ? t("adding") : t("add")}
 							</Button>
 							<Button
 								size="sm"
@@ -129,13 +131,13 @@ export function AgentArtifactViewer({
 								onClick={() => void run("new", onOpenInNewChat)}
 							>
 								<MessageSquarePlus className="h-3.5 w-3.5" />
-								{busy === "new" ? "Opening new chat…" : "Open in new chat"}
+								{busy === "new" ? t("opening") : t("openNew")}
 							</Button>
 							<ArtifactSharePopover artifactId={artifact.id} />
 							<Button
 								size="icon-sm"
 								variant="ghost"
-								aria-label={`Delete artifact ${artifact.name}`}
+								aria-label={tg("delete", { name: artifact.name })}
 								disabled={gated}
 								pending={deleting}
 								onClick={onDelete}
@@ -146,7 +148,7 @@ export function AgentArtifactViewer({
 						</>
 					) : (
 						<span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-							Shared with you
+							{tg("shared")}
 						</span>
 					)}
 				</div>
@@ -157,7 +159,7 @@ export function AgentArtifactViewer({
 					{widgets.length === 0 ? (
 						<EmptyState
 							className={GALLERY_EMPTY}
-							title="This artifact has no widgets."
+							title={t("noWidgets")}
 						/>
 					) : (
 						<div

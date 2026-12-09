@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Check, ShieldCheck, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { getApprovedJob, tryPlanProject } from "@/app/server/actions/projects";
 import { formatMonthlyRate } from "@repo/format";
@@ -93,6 +94,7 @@ export function ApprovalCard({
 	const open = useArtifactStore((s) => s.open);
 	const ctx = useElenchStore((s) => s.ctx);
 	const threadId = useElenchStore((s) => s.threadId);
+	const t = useTranslations("agent.approval");
 	const [phase, setPhase] = useState<Phase>("idle");
 	const [reason, setReason] = useState<string | null>(null);
 	// The job this proposal already queued, found on mount (a re-render after a reload).
@@ -183,7 +185,7 @@ export function ApprovalCard({
 				<div className="min-w-0">
 					<div className="truncate text-ui-md font-medium">{proposal.label}</div>
 					<div className="vx-eyebrow text-ui-3xs">
-						{isDeploy ? "Provisions live infrastructure" : "Queues a plan"}
+						{isDeploy ? t("provisions") : t("queuesPlan")}
 					</div>
 				</div>
 			</div>
@@ -210,21 +212,21 @@ export function ApprovalCard({
 					   register in `@repo/format`, which does not exist in either language. */
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-ui-xs text-muted-foreground">
 						<span className="text-foreground">
-							{proposal.stats.add ?? 0} to add
+							{t("toAdd", { count: proposal.stats.add ?? 0 })}
 						</span>
 						<span aria-hidden>·</span>
 						<span className="text-foreground">
-							{proposal.stats.change ?? 0} to change
+							{t("toChange", { count: proposal.stats.change ?? 0 })}
 						</span>
 						<span aria-hidden>·</span>
 						<span className="text-foreground">
-							{proposal.stats.destroy ?? 0} to destroy
+							{t("toDestroy", { count: proposal.stats.destroy ?? 0 })}
 						</span>
 						{proposal.stats.monthly != null && (
 							<>
 								<span aria-hidden>·</span>
 								<span className="text-foreground">
-									{formatMonthlyRate(proposal.stats.monthly, "exact")} est.
+									{t("estimate", { amount: formatMonthlyRate(proposal.stats.monthly, "exact") })}
 								</span>
 							</>
 						)}
@@ -234,7 +236,7 @@ export function ApprovalCard({
 				{phase === "already" && existingJobId ? (
 					<div className="flex items-center justify-between gap-3">
 						<span className="font-mono text-ui-xs text-muted-foreground">
-							Already approved — this proposal queued its job.
+							{t("alreadyApproved")}
 						</span>
 						<Button
 							variant="outline"
@@ -244,17 +246,17 @@ export function ApprovalCard({
 								open({ projectId: opProjectId, jobId: existingJobId }, "logs")
 							}
 						>
-							View logs
+							{t("viewLogs")}
 						</Button>
 					</div>
 				) : phase === "done" ? (
 					<div className="flex items-center gap-2 font-mono text-ui-xs text-muted-foreground">
 						<span className="h-1.5 w-1.5 rounded-full bg-foreground" />
-						{isDeploy ? "Approved · deploying…" : "Planning…"} — logs in the panel.
+						{isDeploy ? t("deploying") : t("planning")}
 					</div>
 				) : phase === "rejected" ? (
 					<div className="font-mono text-ui-xs text-muted-foreground">
-						Rejected.
+						{t("rejected")}
 					</div>
 				) : phase === "denied" ? (
 					<div className="flex items-start gap-2.5 border border-foreground bg-muted/40 px-3 py-2.5">
@@ -263,7 +265,7 @@ export function ApprovalCard({
 						</span>
 						<div className="text-ui-sm leading-relaxed text-muted-foreground">
 							<span className="font-medium text-foreground">
-								Operation held back.
+								{t("heldBack")}
 							</span>{" "}
 							{reason}
 						</div>
@@ -272,8 +274,8 @@ export function ApprovalCard({
 					<div className="flex items-center justify-between gap-3">
 						<span className="text-ui-xs text-muted-foreground">
 							{isDeploy
-								? "A deploy needs an approval request now. Dismiss this and ask the assistant to request approval for the plan."
-								: "Review the plan in the panel after it runs."}
+								? t("deployRetired")
+								: t("reviewAfter")}
 						</span>
 						<div className="flex flex-none gap-2">
 							<Button
@@ -283,7 +285,7 @@ export function ApprovalCard({
 								disabled={phase === "running"}
 								onClick={reject}
 							>
-								Reject
+								{t("reject")}
 							</Button>
 							<Button
 								size="sm"
@@ -292,7 +294,7 @@ export function ApprovalCard({
 								onClick={approve}
 							>
 								<Check className="h-3.5 w-3.5" />
-								{isDeploy ? "Dismiss" : "Approve & plan"}
+								{isDeploy ? t("dismiss") : t("approvePlan")}
 							</Button>
 						</div>
 					</div>

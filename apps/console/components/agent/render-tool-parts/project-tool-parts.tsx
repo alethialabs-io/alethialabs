@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ToolPartLabel } from "@/components/agent/render-tool-parts/tool-part-label";
 import type { ToolUIPart } from "ai";
 import { Check, Telescope } from "lucide-react";
 import Link from "next/link";
@@ -108,7 +109,7 @@ export function projectRenderToolPart({
 		// decision feeds its outcome back so the model continues knowing what the user chose).
 		if (part.type === "tool-propose_changes") {
 			if (part.state === "input-streaming")
-				return <ToolResultFrame part={part} title="Changes" />;
+				return <ToolResultFrame part={part} title={<ToolPartLabel name="changes" />} />;
 			const parsed = proposeChangesInputSchema.safeParse(part.input);
 			if (!parsed.success) return null;
 			const proposal = { id: part.toolCallId, ...parsed.data };
@@ -120,14 +121,14 @@ export function projectRenderToolPart({
 					: undefined;
 			const decision = decisions[proposal.id] ?? stored;
 			return (
-				<ToolResultFrame part={part} title="Changes">
+				<ToolResultFrame part={part} title={<ToolPartLabel name="changes" />}>
 					<div className="w-full border border-border">
 						<div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
 							<span className="font-mono text-xs">{proposal.label}</span>
 							{decision === "accepted" ? (
-								<StatusBadge status="active" label="Applied" />
+								<StatusBadge status="active" label={<ToolPartLabel name="applied" />} />
 							) : decision === "dismissed" ? (
-								<StatusBadge status="skipped" label="Dismissed" />
+								<StatusBadge status="skipped" label={<ToolPartLabel name="dismissed" />} />
 							) : (
 								<div className="flex flex-none gap-1.5">
 									<Button
@@ -145,7 +146,7 @@ export function projectRenderToolPart({
 											});
 										}}
 									>
-										Dismiss
+										<ToolPartLabel name="dismiss" />
 									</Button>
 									<Button
 										type="button"
@@ -169,7 +170,7 @@ export function projectRenderToolPart({
 										}}
 									>
 										<Check className="mr-1 h-3 w-3" />
-										Accept
+										<ToolPartLabel name="accept" />
 									</Button>
 								</div>
 							)}
@@ -188,11 +189,11 @@ export function projectRenderToolPart({
 		// outcome back so the model continues). A deploy is a request_apply card, above.
 		if (part.type === "tool-propose_operation") {
 			if (part.state === "input-streaming")
-				return <ToolResultFrame part={part} title="Proposal" />;
+				return <ToolResultFrame part={part} title={<ToolPartLabel name="proposal" />} />;
 			const parsed = proposeOperationInputSchema.safeParse(part.input);
 			if (!parsed.success) return null;
 			return (
-				<ToolResultFrame part={part} title="Proposal">
+				<ToolResultFrame part={part} title={<ToolPartLabel name="proposal" />}>
 					<ApprovalCard
 						proposal={{ id: part.toolCallId, ...parsed.data }}
 						onResolve={(output) =>
@@ -242,7 +243,7 @@ export function projectRenderToolPart({
 								render={<Link href={parsed.data.openInCanvasUrl} />}
 							>
 								<Telescope className="h-3 w-3" />
-								Review proposed project
+								<ToolPartLabel name="reviewProposed" />
 							</Button>
 						}
 					/>

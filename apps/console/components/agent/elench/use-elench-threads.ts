@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -366,18 +367,21 @@ export type UnsentNote =
 	/** Its thread was deleted. */
 	| "deleted";
 
-/** What an Unsent entry says about itself, in the rail and in the switcher alike. */
-const UNSENT_NOTE_TEXT: Record<UnsentNote, string> = {
-	sending: "Sending…",
-	"not-sent": "Not sent",
-	"not-saved": "Not saved",
-	unavailable: "No longer available",
-	deleted: "Conversation deleted",
-};
+/** The Unsent rows' translator. */
+type UnsentT = ReturnType<typeof useTranslations<"agent.unsent">>;
 
-/** The note an Unsent entry with nothing pressing to say shows: it is a draft. */
-export function unsentNoteText(note: UnsentNote | null): string {
-	return note === null ? "Draft" : UNSENT_NOTE_TEXT[note];
+/**
+ * What an Unsent entry says about itself, in the rail and in the switcher alike; an entry with
+ * nothing pressing to say is a draft.
+ */
+function unsentNoteText(note: UnsentNote | null, t: UnsentT): string {
+	return note === null ? t("draft") : t(note);
+}
+
+/** A function that says an Unsent entry's note in the interface language. */
+export function useUnsentNoteText(): (note: UnsentNote | null) => string {
+	const t = useTranslations("agent.unsent");
+	return useCallback((note: UnsentNote | null) => unsentNoteText(note, t), [t]);
 }
 
 /** One row of the Unsent group: a conversation of the surface's scope that holds unsent words. */
@@ -409,7 +413,7 @@ function wordsOf(entry: DraftEntry): { text: string; artifacts: number } {
 }
 
 /** The label of one Unsent row (see `UnsentConversation.label`). */
-function labelOf(entry: DraftEntry, title: string | null): string {
+function labelOf(entry: DraftEntry, title: string | null, t: UnsentT): string {
 	if (title !== null && title.trim() !== "") return title;
 	const { text, artifacts } = wordsOf(entry);
 	const line = text
@@ -417,9 +421,9 @@ function labelOf(entry: DraftEntry, title: string | null): string {
 		.map((l) => l.trim())
 		.find((l) => l !== "");
 	if (line !== undefined) return line;
-	if (artifacts === 1) return "New chat with an artifact";
-	if (artifacts > 1) return `New chat with ${artifacts} artifacts`;
-	return "New chat";
+	if (artifacts === 1) return t("newChatOneArtifact");
+	if (artifacts > 1) return t("newChatArtifacts", { count: artifacts });
+	return t("newChat");
 }
 
 /** The note of one Unsent row, the most pressing first. */
@@ -489,26 +493,27 @@ export function useUnsentConversations(threads: readonly AgentThread[]): UnsentV
 	const tab = useDraftsTab();
 	const scope = useSurfaceScope();
 	const conversationId = useElenchStore((s) => s.conversationId);
+	const t = useTranslations("agent.unsent");
 	const entries = useStore(
 		tab?.store.view ?? NO_DRAFTS,
 		useShallow((s: DraftsView) => (scope === null ? NONE : selectUnsent(s, scope))),
 	);
 	return useMemo(() => {
-		const listed = new Set(threads.map((t) => t.id));
+		const listed = new Set(threads.map((thread) => thread.id));
 		const threadNotes: Record<string, string> = {};
 		const rows: { at: number; row: UnsentConversation }[] = [];
 		for (const e of entries) {
 			const id = e.key.conversationId;
 			const note = noteOf(e);
 			if (listed.has(id)) {
-				threadNotes[id] = unsentNoteText(note);
+				threadNotes[id] = unsentNoteText(note, t);
 				continue;
 			}
 			rows.push({
 				at: writtenAt(e),
 				row: {
 					conversationId: id,
-					label: labelOf(e, e.server?.title ?? null),
+					label: labelOf(e, e.server?.title ?? null, t),
 					note,
 					thread: e.thread,
 					active: id === conversationId,
@@ -517,7 +522,7 @@ export function useUnsentConversations(threads: readonly AgentThread[]): UnsentV
 		}
 		const unsent = orderUnsent(rows);
 		return { unsent, threadNotes, badge: unsent.filter((u) => !u.active).length };
-	}, [entries, threads, conversationId]);
+	}, [entries, threads, conversationId, t]);
 }
 
 /** What the delete confirm says about a conversation's drafts (§6.3). */

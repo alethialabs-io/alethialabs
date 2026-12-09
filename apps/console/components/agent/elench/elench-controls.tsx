@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
   Brain,
   Check,
@@ -47,6 +48,7 @@ import { useAiTier } from "./use-ai-tier";
  * neither, and the console already speaks it in 15 files against 1 radiogroup and 0 menuitemradio.
  */
 export function ElenchAskMode() {
+  const t = useTranslations("agent.controls");
   const mode = useElenchStore((s) => s.mode);
   const setMode = useElenchStore((s) => s.setMode);
   const isAsk = mode === "ask";
@@ -64,7 +66,7 @@ export function ElenchAskMode() {
             ) : (
               <ChevronsRight className="h-3.5 w-3.5 text-muted-foreground" />
             )}
-            {isAsk ? "Ask" : "Auto"}
+            {isAsk ? t("ask") : t("auto")}
           </button>
         }
       />
@@ -73,7 +75,7 @@ export function ElenchAskMode() {
         side="top"
         className="w-[270px] rounded-none p-1.5"
       >
-        <div role="group" aria-label="Editing mode">
+        <div role="group" aria-label={t("editingMode")}>
           <button
             type="button"
             aria-pressed={isAsk}
@@ -86,10 +88,10 @@ export function ElenchAskMode() {
             <Pencil className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" />
             <span className="flex-1">
               <span className="block text-ui-md font-medium text-foreground">
-                Ask before editing
+                {t("askTitle")}
               </span>
               <span className="block text-xs text-muted-foreground">
-                Review and approve each change
+                {t("askBody")}
               </span>
             </span>
             {isAsk && (
@@ -108,10 +110,10 @@ export function ElenchAskMode() {
             <ChevronsRight className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" />
             <span className="flex-1">
               <span className="block text-ui-md font-medium text-foreground">
-                Automatically edit
+                {t("autoTitle")}
               </span>
               <span className="block text-xs text-muted-foreground">
-                Always allow edits for this conversation
+                {t("autoBody")}
               </span>
             </span>
             {!isAsk && (
@@ -131,6 +133,7 @@ export function ElenchAskMode() {
  * Max-only affordance. Deliberately names no model — only the intent.
  */
 export function ElenchDeepReasoning() {
+  const t = useTranslations("agent.controls");
   const tier = useAiTier();
   const deepReasoning = useElenchStore((s) => s.deepReasoning);
   const setDeepReasoning = useElenchStore((s) => s.setDeepReasoning);
@@ -160,17 +163,19 @@ export function ElenchDeepReasoning() {
                   : "text-muted-foreground",
               )}
             />
-            Deep reasoning
+            {t("deepReasoning")}
           </button>
         }
       />
       <TooltipContent side="top" className="max-w-[240px] text-xs">
-        Think harder on this message — slower, deeper planning. A Max feature;
-        off by default.
+        {t("deepReasoningTip")}
       </TooltipContent>
     </Tooltip>
   );
 }
+
+/** The picker entries whose `label` has a translation in `agent.controls.model`. */
+const MODEL_LABELS = ["Fast", "Thinking"] as const;
 
 /** Intent icon for a picker entry — keyed off its `label` (never the model name). */
 const MODEL_ICON: Record<string, LucideIcon> = {
@@ -192,13 +197,14 @@ const MODEL_ICON: Record<string, LucideIcon> = {
  * second instance of a defect this PR is closing.
  */
 export function ElenchModelButton() {
+  const t = useTranslations("agent.controls");
   const model = useElenchStore((s) => s.model);
   const setModel = useElenchStore((s) => s.setModel);
 
   return (
     <Popover>
       <PopoverTrigger
-        aria-label="Response style"
+        aria-label={t("responseStyle")}
         className="inline-flex size-7 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <SlidersHorizontal className="h-4 w-4" />
@@ -208,10 +214,11 @@ export function ElenchModelButton() {
         side="top"
         className="w-[270px] rounded-none p-1.5"
       >
-        <div role="group" aria-label="Response style">
+        <div role="group" aria-label={t("responseStyle")}>
           {AI_MODELS.map((m) => {
             const Icon = MODEL_ICON[m.label] ?? Zap;
             const active = m.id === model;
+            const known = MODEL_LABELS.find((l) => l === m.label);
             return (
               <button
                 key={m.id}
@@ -226,10 +233,10 @@ export function ElenchModelButton() {
                 <Icon className="mt-0.5 h-4 w-4 flex-none text-muted-foreground" />
                 <span className="flex-1">
                   <span className="block text-ui-md font-medium text-foreground">
-                    {m.label}
+                    {known ? t(`model.${known}.label`) : m.label}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    {m.blurb}
+                    {known ? t(`model.${known}.blurb`) : m.blurb}
                   </span>
                 </span>
                 {active && (

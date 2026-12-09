@@ -12,6 +12,7 @@
 // support case thread (`support/cases/case-thread.tsx`) both scroll through it. The second one
 // (`./conversation`, over use-stick-to-bottom) was deleted in #6143 — do not bring one back.
 
+import { useTranslations } from "next-intl";
 import type * as React from "react";
 import {
 	MessageScroller as MessageScrollerPrimitive,
@@ -110,6 +111,7 @@ function MessageScrollerButton({
 	...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Button> &
 	Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+	const t = useTranslations("agent.scroller");
 	return (
 		<MessageScrollerPrimitive.Button
 			data-slot="message-scroller-button"
@@ -129,7 +131,7 @@ function MessageScrollerButton({
 				<>
 					<ArrowDownIcon />
 					<span className="sr-only">
-						{direction === "end" ? "Scroll to latest" : "Scroll to start"}
+						{direction === "end" ? t("toLatest") : t("toStart")}
 					</span>
 				</>
 			)}
