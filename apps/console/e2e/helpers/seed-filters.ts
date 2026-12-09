@@ -433,7 +433,17 @@ export async function cleanFilterFixtures(f: FilterFixtures): Promise<void> {
 	const sql = db();
 	if (f.approvalIds.length > 0) await sql`delete from apply_approvals where id in ${sql(f.approvalIds)}`;
 	if (f.serviceTokenIds.length > 0) await sql`delete from cli_service_tokens where id in ${sql(f.serviceTokenIds)}`;
-	if (f.invoiceIds.length > 0) await sql`delete from invoice where id in ${sql(f.invoiceIds)}`;
+	if (f.invoiceIds.length > 0) {
+		// `invoice` is a retained payment record (#9138): its trigger refuses DELETE for every role, and
+		// the status history its other trigger wrote is append-only. A fixture is removed with the
+		// triggers off for this one transaction, which needs the owner role to be a superuser — true of
+		// the e2e databases, as of the integration suite's (tests/integration/db.ts, purgeRetainedRows).
+		await sql.begin(async (tx) => {
+			await tx`set local session_replication_role = replica`;
+			await tx`delete from invoice_status_event where invoice_id in ${tx(f.invoiceIds)}`;
+			await tx`delete from invoice where id in ${tx(f.invoiceIds)}`;
+		});
+	}
 	if (f.ssoProviderIds.length > 0) await sql`delete from sso_provider where id in ${sql(f.ssoProviderIds)}`;
 	if (f.grantIds.length > 0) await sql`delete from grants where id in ${sql(f.grantIds)}`;
 	if (f.teamIds.length > 0) await sql`delete from team where id in ${sql(f.teamIds)}`;

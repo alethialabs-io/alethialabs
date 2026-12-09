@@ -8,11 +8,30 @@
 // the invoice document (a self-hosted PDF in object storage, not Stripe's expiring
 // hosted link). One row per Stripe invoice (stripe_invoice_id unique → idempotent
 // mirror: a replayed webhook converges to the same row).
+//
+// A STATUTORY RECORD, RETAINED AND FIXED (#9138, Наредба Н-18 Прил. 29 т. 2). Every row is money that
+// moved, so it is kept for the accounting period (Accountancy Act Art. 12) however long the
+// organization lives, and what was paid is never rewritten. The model is the one Stripe itself uses:
+// a finalized invoice is not edited, a correction is a credit note, and deleting a customer leaves its
+// invoices in place, still naming the customer id. programmables.sql enforces it for every role:
+//  - NO FOREIGN KEY TO organization, as `factura` (lib/db/schema/factura.ts): a cascade deleted these
+//    rows with their organization and a restrict would block the organization's deletion, so the row
+//    keeps the id as a plain value. An INSERT must still name an existing organization (a trigger),
+//    which is the half of the foreign key that is about writing, not deleting.
+//  - No DELETE or TRUNCATE.
+//  - The money and identity columns (organization, Stripe ids, amount, currency, paid time) never
+//    change; the recipient and tax snapshot and the фактура number are written once; a column added
+//    later is fixed by default. What stays writable is the lifecycle the billing code drives: status,
+//    the фактура bookkeeping, the document pointers and the service period.
+//  - status only moves forward (paid → refunded → void), and every status a row ever held is written
+//    to `invoice_status_event` in the same transaction, which is itself append-only.
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
+	index,
 	integer,
 	jsonb,
 	numeric,
@@ -23,7 +42,6 @@ import {
 } from "drizzle-orm/pg-core";
 import type { FacturaViesEvidence } from "@/types/jsonb.types";
 import { invoiceStatus, payerCapacity } from "./enums";
-import { organization } from "./organizations";
 
 /**
  * Where the Bulgarian invoice of record (фактура, Art. 113 ЗДДС) for this payment stands. `pending`
@@ -44,9 +62,11 @@ function sqlList(values: readonly string[]): string {
 
 export const invoice = pgTable("invoice", {
 	id: uuid().primaryKey().defaultRandom(),
-	organizationId: uuid()
-		.notNull()
-		.references(() => organization.id, { onDelete: "cascade" }),
+	/**
+	 * The organization billed. Deliberately not a foreign key (see the header): the row outlives the
+	 * organization, and an INSERT is checked against `organization` by a trigger instead.
+	 */
+	organizationId: uuid().notNull(),
 	// Stripe's invoice id — the idempotency / mirror key. Unique so a replayed webhook
 	// (Stripe retries deliveries) upserts the one row rather than duplicating it.
 	stripeInvoiceId: text().notNull().unique(),
@@ -118,3 +138,33 @@ export const invoice = pgTable("invoice", {
 
 export type Invoice = typeof invoice.$inferSelect;
 export type InvoiceInsert = typeof invoice.$inferInsert;
+
+/**
+ * Every status an `invoice` row has held, in order (#9138): one row when the invoice is mirrored
+ * (`from_status` NULL) and one per later transition. Written ONLY by the triggers on `invoice` in
+ * programmables.sql, inside the transaction that changed the status, so the history cannot disagree
+ * with the row; append-only for every role, and read by the service role alone. `changed_by` is the
+ * database role that made the change, which tells the webhook (the service role) from anything else.
+ */
+export const invoiceStatusEvent = pgTable(
+	"invoice_status_event",
+	{
+		id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+		invoiceId: uuid()
+			.notNull()
+			.references(() => invoice.id, { onDelete: "restrict" }),
+		/** NULL on the row written when the invoice was first mirrored. */
+		fromStatus: invoiceStatus(),
+		toStatus: invoiceStatus().notNull(),
+		changedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+		changedBy: text().default(sql`session_user`).notNull(),
+	},
+	(t) => [
+		index("invoice_status_event_invoice_idx").on(t.invoiceId, t.id),
+		// A transition is a change; the first row has no predecessor.
+		check(
+			"invoice_status_event_is_a_change",
+			sql`from_status IS NULL OR from_status <> to_status`,
+		),
+	],
+);
