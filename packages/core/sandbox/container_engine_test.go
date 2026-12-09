@@ -320,3 +320,77 @@ func TestEngineCacheEnvCrossesTheGuard(t *testing.T) {
 		t.Fatalf("%s is a path, not a secret value", EnvEngineCacheDir)
 	}
 }
+
+// TestContainerRun_EngineCacheEdges covers the paths around a request: an invalid cache stops the
+// job before the container starts, a missing or unparsable result.json is no request, an Ensure
+// answer that is not a directory is refused, and a request that cannot be cleared stops the job.
+func TestContainerRun_EngineCacheEdges(t *testing.T) {
+	stage := &Stage{Kind: StageDeploy, Payload: []byte("{}")}
+
+	t.Run("invalid cache", func(t *testing.T) {
+		c := Container{Runtime: "true", Image: "img", Operator: "self",
+			Engines: &EngineCache{Dir: "relative", Ensure: func(context.Context, string) (string, error) { return "", nil }}}
+		err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: stage}, nil)
+		if err == nil || !strings.Contains(err.Error(), "must be an absolute directory") {
+			t.Fatalf("Run err = %v, want the cache refusal", err)
+		}
+	})
+
+	t.Run("no result.json is no request", func(t *testing.T) {
+		engines, calls := engineCacheFixture(t)
+		c := Container{Runtime: "true", Image: "img", Operator: "self", Engines: engines}
+		err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: stage}, nil)
+		if err == nil || !strings.Contains(err.Error(), "wrote no result.json") || len(*calls) != 0 {
+			t.Fatalf("Run err = %v, Ensure calls %q; want the missing-result error and no Ensure", err, *calls)
+		}
+	})
+
+	t.Run("unparsable result.json is no request", func(t *testing.T) {
+		engines, calls := engineCacheFixture(t)
+		log := filepath.Join(t.TempDir(), "argv.log")
+		c := Container{Runtime: engineStubRuntime(t, log, "not json", "not json"), Image: "img", Operator: "self", Engines: engines}
+		if err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: stage}, nil); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(*calls) != 0 || len(invocations(t, log)) != 1 {
+			t.Fatalf("Ensure calls %q, runs %d; want none and one", *calls, len(invocations(t, log)))
+		}
+	})
+
+	t.Run("Ensure answer is not a directory", func(t *testing.T) {
+		root := t.TempDir()
+		engines := &EngineCache{Dir: root, Ensure: func(_ context.Context, v string) (string, error) {
+			p := filepath.Join(root, v)
+			return p, os.WriteFile(p, []byte("x"), 0o644)
+		}}
+		log := filepath.Join(t.TempDir(), "argv.log")
+		c := Container{Runtime: engineStubRuntime(t, log, engineRequest, `{"error":""}`), Image: "img", Operator: "self", Engines: engines}
+		err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: stage}, nil)
+		if err == nil || !strings.Contains(err.Error(), "is not a directory") {
+			t.Fatalf("Run err = %v, want the not-a-directory refusal", err)
+		}
+	})
+
+	t.Run("the request cannot be cleared", func(t *testing.T) {
+		engines, _ := engineCacheFixture(t)
+		workDir := t.TempDir()
+		inner := engines.Ensure
+		engines.Ensure = func(ctx context.Context, v string) (string, error) {
+			// Replace result.json with a non-empty directory, which os.Remove cannot remove.
+			res := filepath.Join(workDir, "result.json")
+			if err := os.Remove(res); err != nil {
+				return "", err
+			}
+			if err := os.MkdirAll(filepath.Join(res, "x"), 0o755); err != nil {
+				return "", err
+			}
+			return inner(ctx, v)
+		}
+		log := filepath.Join(t.TempDir(), "argv.log")
+		c := Container{Runtime: engineStubRuntime(t, log, engineRequest, `{"error":""}`), Image: "img", Operator: "self", Engines: engines}
+		err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "j", WorkDir: workDir, Stage: stage}, nil)
+		if err == nil || !strings.Contains(err.Error(), "clear the engine request") {
+			t.Fatalf("Run err = %v, want the clear failure", err)
+		}
+	})
+}
