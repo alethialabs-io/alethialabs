@@ -15,6 +15,7 @@ import { FilterEmpty } from "@repo/ui/filter-bar";
 import { cn } from "@repo/ui/utils";
 import { LifeBuoy } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
@@ -30,11 +31,8 @@ import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf } from "@/lib/rpc/refusal";
+import { supportCaseSeverity, supportCaseType } from "@/lib/db/schema/enums";
 import { useSupportFilters } from "@/lib/stores/use-support-filters";
-import {
-	SUPPORT_CASE_TYPE_LABELS,
-	SUPPORT_SEVERITY_LABELS,
-} from "@/lib/validations/support";
 import { CaseFilterBar } from "./case-filter-bar";
 import { CASE_ROWS, CaseListItem } from "./case-list-item";
 import { CaseListSkeletonRows } from "./case-list-skeleton";
@@ -63,6 +61,7 @@ export function CaseList({
 	orgSlug: string;
 	seeAll?: boolean;
 }) {
+	const t = useTranslations("support");
 	const filters = useSupportFilters((s) => s.filters);
 	const reset = useSupportFilters((s) => s.reset);
 	const urlRead = useFilterUrlSync(useSupportFilters, DEFAULT_SUPPORT_CASE_FILTERS, CASE_LIST_PARAM_NAMES);
@@ -95,13 +94,22 @@ export function CaseList({
 
 	// Facet counts come from the server's facet pass over the caller's UNFILTERED cases, so an
 	// option never disappears at the moment you select it.
+	// Labelled in the viewer's language, in the enums' order.
 	const severityOptions = useMemo(
-		() => caseFacetOptions(facets?.severity, SUPPORT_SEVERITY_LABELS),
-		[facets],
+		() =>
+			caseFacetOptions(
+				facets?.severity,
+				Object.fromEntries(supportCaseSeverity.enumValues.map((v) => [v, t(`labels.severity.${v}`)])),
+			),
+		[facets, t],
 	);
 	const typeOptions = useMemo(
-		() => caseFacetOptions(facets?.type, SUPPORT_CASE_TYPE_LABELS),
-		[facets],
+		() =>
+			caseFacetOptions(
+				facets?.type,
+				Object.fromEntries(supportCaseType.enumValues.map((v) => [v, t(`labels.type.${v}`)])),
+			),
+		[facets, t],
 	);
 
 	return (
@@ -115,7 +123,7 @@ export function CaseList({
 						nativeButton={false}
 						render={<Link href={`/${orgSlug}/~/support/submit`} />}
 					>
-						Submit a case
+						{t("list.submit")}
 					</Button>
 				}
 			/>
@@ -124,12 +132,12 @@ export function CaseList({
 				// Pending is not empty (B3): rows-shaped placeholders, never "No cases yet".
 				<CaseListSkeletonRows />
 			) : refusal ? (
-				<RegionRefusal refusal={refusal} subject="these support cases" />
+				<RegionRefusal refusal={refusal} subject={t("list.refusalSubject")} />
 			) : isError ? (
 				// A fetch failure must not render as "no cases yet".
 				<RegionError
-					title={seeAll ? "Couldn't load the cases" : "Couldn't load your cases"}
-					description="Something went wrong fetching the support cases. Try again in a moment."
+					title={seeAll ? t("list.loadErrorAll") : t("list.loadErrorMine")}
+					description={t("list.loadErrorDescription")}
 					onRetry={() => list.query.refetch()}
 				/>
 			) : rows.length === 0 ? (
@@ -138,17 +146,15 @@ export function CaseList({
 				// look broken. `universeEmpty` is the server's answer (no case in scope at all),
 				// so a filtered link into an org with no cases still offers "Submit a case".
 				list.universeEmpty === false ? (
-					<FilterEmpty noun="cases" className="rounded-md border" onClear={reset} />
+					<FilterEmpty noun={t("list.filterNoun")} className="rounded-md border" onClear={reset} />
 				) : (
 					<Empty className="rounded-md border">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
 								<LifeBuoy />
 							</EmptyMedia>
-							<EmptyTitle>No cases yet</EmptyTitle>
-							<EmptyDescription>
-								When you open a support case it will appear here.
-							</EmptyDescription>
+							<EmptyTitle>{t("list.emptyTitle")}</EmptyTitle>
+							<EmptyDescription>{t("list.emptyDescription")}</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>
 							<Button
@@ -156,7 +162,7 @@ export function CaseList({
 								nativeButton={false}
 								render={<Link href={`/${orgSlug}/~/support/submit`} />}
 							>
-								Submit a case
+								{t("list.submit")}
 							</Button>
 						</EmptyContent>
 					</Empty>

@@ -4,13 +4,21 @@
 
 import { formatBytes } from "@repo/format";
 import { Paperclip, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId, useRef } from "react";
 import { Button } from "@repo/ui/button";
 import {
 	ATTACHMENT_ACCEPT,
-	ATTACHMENT_HINT,
+	type AttachmentRejection,
 	attachmentRejection,
 } from "@/components/support/attachment-policy";
+
+/** Each refusal's sentence in `support.attachments`. */
+const REJECTION_KEY = {
+	type: "rejectType",
+	empty: "rejectEmpty",
+	size: "rejectSize",
+} as const satisfies Record<AttachmentRejection, string>;
 
 interface AttachmentPickerProps {
 	/** Currently-selected files (owned by the parent form). */
@@ -28,6 +36,7 @@ interface AttachmentPickerProps {
  * `onReject`. A file the browser gives no type (a `.log`) is judged by its extension.
  */
 export function AttachmentPicker({ files, onChange, onReject }: AttachmentPickerProps) {
+	const t = useTranslations("support.attachments");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const inputId = useId();
 
@@ -38,7 +47,7 @@ export function AttachmentPicker({ files, onChange, onReject }: AttachmentPicker
 		for (const file of Array.from(selected)) {
 			const rejection = attachmentRejection(file);
 			if (rejection !== null) {
-				onReject?.(rejection);
+				onReject?.(t(REJECTION_KEY[rejection], { name: file.name }));
 				continue;
 			}
 			if (next.some((f) => f.name === file.name && f.size === file.size)) continue;
@@ -56,7 +65,7 @@ export function AttachmentPicker({ files, onChange, onReject }: AttachmentPicker
 	return (
 		<div className="space-y-2">
 			<input
-				aria-label="Attach files"
+				aria-label={t("inputLabel")}
 				ref={inputRef}
 				id={inputId}
 				type="file"
@@ -72,9 +81,9 @@ export function AttachmentPicker({ files, onChange, onReject }: AttachmentPicker
 				onClick={() => inputRef.current?.click()}
 			>
 				<Paperclip className="h-4 w-4" />
-				Add files
+				{t("add")}
 			</Button>
-			<p className="text-xs text-muted-foreground">{ATTACHMENT_HINT}</p>
+			<p className="text-xs text-muted-foreground">{t("hint")}</p>
 
 			{files.length > 0 && (
 				<ul className="space-y-1.5 pt-1">
@@ -88,7 +97,7 @@ export function AttachmentPicker({ files, onChange, onReject }: AttachmentPicker
 								<span className="text-xs">{formatBytes(file.size)}</span>
 								<button
 									type="button"
-									aria-label={`Remove ${file.name}`}
+									aria-label={t("remove", { name: file.name })}
 									onClick={() => removeAt(i)}
 									className="text-muted-foreground transition-colors hover:text-foreground"
 								>

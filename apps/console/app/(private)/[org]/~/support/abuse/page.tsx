@@ -5,12 +5,13 @@ import { headers } from "next/headers";
 import { AbuseForm } from "@/components/support/abuse/abuse-form";
 import { auth } from "@/lib/auth";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Report abuse · Support",
-	description:
-		"Report phishing, malware, spam, copyright, or other policy violations to Alethia's trust & safety team.",
-});
+/** The page's tab title and description, in the viewer's language. */
+export async function generateMetadata() {
+	const t = await getTranslations("support.metadata");
+	return pageMetadata({ title: t("abuseTitle"), description: t("abuseDescription") });
+}
 
 /**
  * The abuse-report route. Prefills the notification email from the signed-in user's session,

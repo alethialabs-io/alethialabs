@@ -16,6 +16,7 @@
 import { eq, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { sentence } from "@/i18n/sentences";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
@@ -112,7 +113,7 @@ function emitCaseEvent(
 }
 
 /** What a refused case lookup says: the same words whether it never existed or is not yours. */
-const CASE_NOT_FOUND = "This case doesn't exist, or you don't have access to it.";
+const CASE_NOT_FOUND = sentence("supportCaseNotFound");
 
 /**
  * Checks a status transition, turning an illegal one into a CONFLICT the customer can read —
@@ -123,7 +124,7 @@ function assertCaseTransition(from: SupportCaseStatus, to: SupportCaseStatus): v
 	try {
 		assertTransition(from, to);
 	} catch {
-		throw new ActionRefusal("conflict", "This case changed while you were looking at it. Refresh and try again.");
+		throw new ActionRefusal("conflict", sentence("supportCaseChanged"));
 	}
 }
 
