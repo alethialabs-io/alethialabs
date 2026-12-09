@@ -10,55 +10,48 @@
 
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { CopyButton } from "@repo/ui/copy-button";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { AuditStreamS3Trust } from "@/lib/rpc/procedures/audit-stream";
 import { permissionPolicyJson, trustPolicyJson } from "./audit-stream-copy";
 
-/** The refusal an instance with no issuer gives an S3 save (lib/audit-stream/destinations.ts). */
-const NO_ISSUER =
-	"This instance has no OIDC issuer, so it cannot assume an AWS role. Ask its operator to configure one.";
-
 /** The role set-up for an S3 destination. */
 export function S3TrustPanel({ trust, bucket, prefix }: { trust: AuditStreamS3Trust; bucket: string; prefix: string }) {
+	const t = useTranslations("access.audit.s3");
 	const issuer = trust.issuer;
 	if (issuer === null) {
+		// The refusal an instance with no issuer gives an S3 save (lib/audit-stream/destinations.ts).
 		return (
 			<Alert variant="destructive">
-				<AlertDescription>{NO_ISSUER}</AlertDescription>
+				<AlertDescription>{t("noIssuer")}</AlertDescription>
 			</Alert>
 		);
 	}
 	return (
 		<section
-			aria-label="Set up the role in AWS"
+			aria-label={t("title")}
 			className="space-y-3 rounded-lg border border-border px-3 py-3 text-ui-sm text-text-secondary"
 		>
 			<div>
-				<p className="font-medium text-text-primary">Set up the role in AWS</p>
-				<p>Do this once in the AWS account that owns the bucket, then paste the role&apos;s ARN below.</p>
+				<p className="font-medium text-text-primary">{t("title")}</p>
+				<p>{t("lead")}</p>
 			</div>
-			<Step n={1} title="Identity provider">
-				<p>
-					IAM › Identity providers › Add provider › OpenID Connect. Skip this if the account already trusts Alethia for
-					a cloud connection.
-				</p>
-				<Value label="Provider URL" value={issuer} />
-				<Value label="Audience" value={trust.audience} />
+			<Step n={1} title={t("step1")}>
+				<p>{t("step1Body")}</p>
+				<Value label={t("providerUrl")} value={issuer} />
+				<Value label={t("audience")} value={trust.audience} />
 			</Step>
-			<Step n={2} title="Role trust policy">
-				<p>
-					Create a role for web identity and replace its trust policy with this. The <code>sub</code> condition lets
-					only this organization&apos;s audit stream assume it.
-				</p>
-				<Policy json={trustPolicyJson({ ...trust, issuer })} label="Role trust policy" />
+			<Step n={2} title={t("step2")}>
+				<p>{t.rich("step2Body", { code: (chunks) => <code>{chunks}</code> })}</p>
+				<Policy json={trustPolicyJson({ ...trust, issuer })} label={t("step2")} />
 			</Step>
-			<Step n={3} title="Permission">
-				<p>Let the role write objects under the prefix, nothing else.</p>
-				<Policy json={permissionPolicyJson(bucket, prefix)} label="Permission policy" />
+			<Step n={3} title={t("step3")}>
+				<p>{t("step3Body")}</p>
+				<Policy json={permissionPolicyJson(bucket, prefix)} label={t("permissionPolicy")} />
 			</Step>
 			<p>
-				<span className="font-medium text-text-primary">4 · Role ARN.</span> A wrong trust policy shows at the first
-				delivery, not on save: the destination stops with AWS&apos;s refusal.
+				<span className="font-medium text-text-primary">{t("step4")}</span>
+				{t("step4Body")}
 			</p>
 		</section>
 	);

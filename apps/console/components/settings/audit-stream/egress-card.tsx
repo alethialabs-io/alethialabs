@@ -10,37 +10,39 @@
 
 import { StatusBadge } from "@repo/ui/status-badge";
 import { CopyButton } from "@repo/ui/copy-button";
+import { useTranslations } from "next-intl";
 import type { AuditStreamBootstrap } from "@/lib/rpc/procedures/audit-stream";
 import { ALLOW_LISTING_DOCS } from "./audit-stream-copy";
 
 /** The delivery-address card for this instance. */
 export function EgressCard({ bootstrap }: { bootstrap: AuditStreamBootstrap }) {
 	const { egress, instance, privateDestinationsAllowed } = bootstrap;
+	const t = useTranslations("access.audit.egress");
 	return (
 		<div
 			data-slot="audit-stream-egress"
 			className="space-y-2 rounded-lg border border-border bg-surface px-4 py-3 text-ui-sm text-text-secondary"
 		>
 			<div className="flex flex-wrap items-center gap-2">
-				<span className="font-medium text-text-primary">Delivery addresses</span>
+				<span className="font-medium text-text-primary">{t("title")}</span>
 				{instance === "hosted" ? (
 					<StatusBadge
 						status={egress.published ? "published" : "not_published"}
 						tier={egress.published ? "active" : "idle"}
-						label={egress.published ? "Published" : "Not yet published"}
+						label={egress.published ? t("published") : t("notPublished")}
 					/>
 				) : null}
 			</div>
 			{instance !== "hosted" ? (
 				<>
-					<p>This instance delivers from its own network. Ask its operator which addresses to allow.</p>
+					<p>{t("ownNetwork")}</p>
 					{privateDestinationsAllowed ? (
-						<p>This instance allows destinations on private addresses (set by its operator).</p>
+						<p>{t("privateAllowed")}</p>
 					) : null}
 				</>
 			) : egress.published ? (
 				<>
-					<p>Deliveries come only from these. Allow them on your firewall. A change is announced 30 days ahead.</p>
+					<p>{t("onlyThese")}</p>
 					<ul className="flex flex-wrap gap-x-4 gap-y-1">
 						{egress.addresses.map((address) => (
 							<li key={address} className="flex items-center gap-1.5">
@@ -51,19 +53,16 @@ export function EgressCard({ bootstrap }: { bootstrap: AuditStreamBootstrap }) {
 					</ul>
 					<div className="flex flex-wrap items-center gap-3">
 						<span className="flex items-center gap-1.5">
-							Copy all
+							{t("copyAll")}
 							<CopyButton text={egress.addresses.join("\n")} />
 						</span>
 						<a href={ALLOW_LISTING_DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-text-primary">
-							Allow-listing guide
+							{t("guide")}
 						</a>
 					</div>
 				</>
 			) : (
-				<p>
-					Not yet published. Deliveries can come from addresses that change, so do not allow-list by IP yet: check the
-					webhook signature, or use the Splunk token, Datadog key or S3 role instead.
-				</p>
+				<p>{t("notYet")}</p>
 			)}
 		</div>
 	);

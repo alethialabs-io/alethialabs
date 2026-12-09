@@ -13,7 +13,10 @@
 // THE SECRET IS WRITE-ONLY. On create it is required for every kind but S3. On edit it is sent only
 // after "Replace", so an untouched edit keeps the stored one; S3 never sends one.
 
+import { createTranslator } from "next-intl";
 import { z } from "zod";
+import type { Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import { AUDIT_STREAM_DATADOG_SITES, auditStreamConfigSchema } from "@/lib/validations/audit-stream-config";
 import type { AuditStreamConfig, AuditStreamDatadogSite } from "@/types/jsonb.types";
@@ -147,34 +150,40 @@ function fieldOf(path: readonly PropertyKey[]): keyof DestinationFormValues {
 }
 
 /** The form's schema: the server's config rules, placed on the form's fields. */
-export const destinationFormSchema = z
-	.object({
-		kind: z.enum(["webhook", "splunk_hec", "datadog", "s3"]),
-		name: z.string().trim().min(1, "Enter a name.").max(100),
-		url: z.string(),
-		format: z.enum(["json_array", "ndjson"]),
-		index: z.string(),
-		sourcetype: z.string(),
-		source: z.string(),
-		site: z.enum(AUDIT_STREAM_DATADOG_SITES),
-		service: z.string(),
-		tags: z.string(),
-		bucket: z.string(),
-		region: z.string(),
-		prefix: z.string(),
-		roleArn: z.string(),
-		secret: z.string(),
-		replaceSecret: z.boolean(),
-	})
-	.superRefine((v, ctx) => {
-		const parsed = auditStreamConfigSchema.safeParse(configOf(v));
-		if (!parsed.success) {
-			for (const issue of parsed.error.issues) {
-				ctx.addIssue({ code: "custom", path: [fieldOf(issue.path)], message: issue.message });
+export function destinationFormSchemaIn(locale: Locale) {
+	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.audit.form" });
+	return z
+		.object({
+			kind: z.enum(["webhook", "splunk_hec", "datadog", "s3"]),
+			name: z.string().trim().min(1, t("enterName")).max(100),
+			url: z.string(),
+			format: z.enum(["json_array", "ndjson"]),
+			index: z.string(),
+			sourcetype: z.string(),
+			source: z.string(),
+			site: z.enum(AUDIT_STREAM_DATADOG_SITES),
+			service: z.string(),
+			tags: z.string(),
+			bucket: z.string(),
+			region: z.string(),
+			prefix: z.string(),
+			roleArn: z.string(),
+			secret: z.string(),
+			replaceSecret: z.boolean(),
+		})
+		.superRefine((v, ctx) => {
+			const parsed = auditStreamConfigSchema.safeParse(configOf(v));
+			if (!parsed.success) {
+				for (const issue of parsed.error.issues) {
+					ctx.addIssue({ code: "custom", path: [fieldOf(issue.path)], message: issue.message });
+				}
 			}
-		}
-		if (v.kind !== "s3" && v.replaceSecret) {
-			if (v.secret.length < 16) ctx.addIssue({ code: "custom", path: ["secret"], message: "Use at least 16 characters." });
-			else if (v.secret.length > 1024) ctx.addIssue({ code: "custom", path: ["secret"], message: "Use at most 1,024 characters." });
-		}
-	});
+			if (v.kind !== "s3" && v.replaceSecret) {
+				if (v.secret.length < 16) ctx.addIssue({ code: "custom", path: ["secret"], message: t("secretMin") });
+				else if (v.secret.length > 1024) ctx.addIssue({ code: "custom", path: ["secret"], message: t("secretMax") });
+			}
+		});
+}
+
+/** The form's schema in English (the default interface language). */
+export const destinationFormSchema = destinationFormSchemaIn("en");
