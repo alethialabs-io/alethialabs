@@ -467,6 +467,65 @@
 		"events": "Събития",
 		"licenseSubject": "лиценза"
 	},
+	"preview": {
+		"sectionTitle": "Preview среди",
+		"saveNote": "Запазените промени важат от следващото съгласуване на preview средите",
+		"unsavedNote": "Имаш незапазени промени",
+		"rows": {
+			"enable": {
+				"label": "Включване",
+				"hint": "Запазените настройки генерират preview генератора за pull request-ите."
+			},
+			"source": {
+				"label": "Източник",
+				"hint": "Хранилището, чиито pull request-и създават preview среди."
+			},
+			"placement": {
+				"label": "Разположение",
+				"hint": "Как се изолира всеки pull request и на коя {fabric}: клъстерът, мрежата и общите добавки, на които работят една или повече среди."
+			},
+			"credentials": {
+				"label": "Идентификационни данни",
+				"hint": "Незадължителни ArgoCD данни за достъп до частни хранилища."
+			}
+		},
+		"modes": {
+			"namespace": {
+				"label": "Namespace",
+				"hint": "Един namespace за всеки pull request, на избраната {fabric}."
+			},
+			"vcluster": {
+				"label": "vCluster",
+				"hint": "Виртуален control plane за всеки pull request, на избраната {fabric}."
+			}
+		},
+		"projectDefault": "По подразбиране за проекта",
+		"badUrl": "Използвай https:// адрес в github.com, bitbucket.org или {gitlab}, като посочиш собственика и хранилището (owner/repo).",
+		"saved": "Настройките за preview са запазени.",
+		"formLabel": "Настройки на preview средите",
+		"enabled": "Включено",
+		"disabled": "Изключено",
+		"enabledHint": "Preview средите ще се съгласуват след deploy.",
+		"disabledHint": "Не се генерира preview ApplicationSet.",
+		"enableLabel": "Включи preview средите",
+		"nestedNamespaces": "Вложени namespaces на хранилища не се поддържат тук.",
+		"selectRepo": "Избери хранилище...",
+		"appsPath": "Път до приложенията",
+		"placementMode": "Режим на разположение",
+		"namespacePrefix": "Префикс на namespace",
+		"placementFabric": "{fabric} за разположение",
+		"noFabric": "Този проект още няма {fabric}. Preview средите ще ползват подразбиращата се, щом има.",
+		"pickFabric": "Избери {fabric} или остави „{projectDefault}“, за да ползваш подразбиращата се за проекта.",
+		"credentials": "Идентификационни данни",
+		"noCredential": "Няма · само публични хранилища",
+		"argocdOnly": "Тук са изброени само данни с предназначение ArgoCD.",
+		"publicOnly": "Без идентификационни данни генераторът може да чете само публични хранилища.",
+		"saving": "Запазваме…",
+		"saveChanges": "Запази промените",
+		"loadFailed": "Не успяхме да заредим настройките за preview",
+		"goneTitle": "Този проект вече го няма",
+		"goneDescription": "Изтрит е или адресът му се е сменил, докато страницата беше отворена."
+	},
 	"project": {
 		"deleteRule": "Това изтрива проекта завинаги. Не може да се върне.",
 		"deleteConsequenceRemoved": "Средите, дизайнът и историята на промоциите му се премахват.",
