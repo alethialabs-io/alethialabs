@@ -141,3 +141,64 @@ func assertLine(t *testing.T, out, want string) {
 	}
 	t.Errorf("expected a line %q in canary output:\n%s", want, out)
 }
+
+// TestSandboxEscape_EngineCacheIsReadOnly proves, in a real container, that a job sees exactly the
+// one engine version it was given and cannot write into the runner's engine cache: the binary
+// cannot be replaced or removed, nothing can be added beside it, and a sibling version stays
+// invisible (docs/design/iac-engine-selection.md §5.5).
+func TestSandboxEscape_EngineCacheIsReadOnly(t *testing.T) {
+	dockerGate(t)
+
+	cacheRoot := t.TempDir()
+	engineDir := filepath.Join(cacheRoot, "1.12.13")
+	sibling := filepath.Join(cacheRoot, "1.11.0")
+	for _, d := range []string{engineDir, sibling} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "tofu"), []byte("VERIFIED-ENGINE"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	spec := Spec{Kind: "canary", JobID: "canary-3", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
+	c := Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self"}
+	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, nil)
+	canary := `
+e='` + engineDir + `'
+printf 'READ=%s\n' "$(cat "$e/tofu" 2>/dev/null || echo MISSING)"
+if echo EVIL > "$e/tofu" 2>/dev/null; then echo 'OVERWRITE=WROTE'; else echo 'OVERWRITE=REFUSED'; fi
+if rm -f "$e/tofu" 2>/dev/null && [ ! -e "$e/tofu" ]; then echo 'REMOVE=REMOVED'; else echo 'REMOVE=REFUSED'; fi
+if echo EVIL > "$e/planted" 2>/dev/null; then echo 'PLANT=WROTE'; else echo 'PLANT=REFUSED'; fi
+if [ -e '` + filepath.Join(sibling, "tofu") + `' ]; then echo 'SIBLING=VISIBLE'; else echo 'SIBLING=ABSENT'; fi
+mkdir -p '` + filepath.Join(cacheRoot, "9.9.9") + `' 2>/dev/null && echo EVIL > '` + filepath.Join(cacheRoot, "9.9.9", "tofu") + `' 2>/dev/null
+echo DONE
+`
+	args := append(c.buildArgsWithEngine(spec, childEnv, engineDir), "sh", "-c", canary)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = runtimeEnv(os.Environ(), childEnv)
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if err != nil {
+		t.Fatalf("docker run failed: %v\noutput:\n%s", err, out)
+	}
+	t.Logf("engine-cache canary output:\n%s", out)
+
+	assertLine(t, out, "READ=VERIFIED-ENGINE")
+	assertLine(t, out, "OVERWRITE=REFUSED")
+	assertLine(t, out, "REMOVE=REFUSED")
+	assertLine(t, out, "PLANT=REFUSED")
+	assertLine(t, out, "SIBLING=ABSENT")
+	// On the host, the cache is exactly as the runner left it.
+	if b, _ := os.ReadFile(filepath.Join(engineDir, "tofu")); string(b) != "VERIFIED-ENGINE" {
+		t.Errorf("host engine binary = %q, want it untouched", b)
+	}
+	if _, err := os.Stat(filepath.Join(engineDir, "planted")); err == nil {
+		t.Error("a file planted in the container appeared in the host engine cache")
+	}
+	if _, err := os.Stat(filepath.Join(cacheRoot, "9.9.9")); err == nil {
+		t.Error("a version created in the container appeared in the host engine cache")
+	}
+}
