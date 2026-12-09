@@ -5,7 +5,7 @@ import { createPublicKey, verify as edVerify } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { canonicalReceiptJson } from "@/lib/evidence/receipt-canonical";
-import type { SignedReceipt } from "@/types/jsonb.types";
+import type { SignedReceipt, VerifyReceiptBody } from "@/types/jsonb.types";
 import { describe, expect, it } from "vitest";
 
 // The receipt a NEWER runner signs (#9069): receipt-1 plus fields this console does not model, at
@@ -66,8 +66,9 @@ describe("canonicalReceiptJson — forward compatibility (#9069)", () => {
 	});
 
 	it.each([
-		["an unknown top-level field changed", (r: Record<string, unknown>) => { r.tofu_version_requested = "1.7.0"; }],
-		["an unknown top-level field removed", (r: Record<string, unknown>) => { delete r.tofu_version_requested; }],
+		["the requested engine changed", (r: Record<string, unknown>) => { r.tofu_version_requested = "1.7.0"; }],
+		["the requested engine removed", (r: Record<string, unknown>) => { delete r.tofu_version_requested; }],
+		["the engine note changed", (r: Record<string, unknown>) => { r.tofu_version_note = "requested 1.9.0, ran 1.9.0"; }],
 		["an unknown field added", (r: Record<string, unknown>) => { r.injected = "x"; }],
 	])("breaks the signature when %s", (_name, mutate) => {
 		const sr = parseReceipt(forwardFixture().text);
@@ -102,5 +103,51 @@ describe("canonicalReceiptJson — committed receipts", () => {
 
 	it.each(paths)("verifies %s", (rel) => {
 		expect(verifiesUnderEmbeddedKey(parseReceipt(readFileSync(join(PROOFS_DIR, rel), "utf8")))).toBe(true);
+	});
+});
+
+/** A receipt body whose report is minimal, so the golden bytes stay readable. */
+function engineBody(extra: Partial<VerifyReceiptBody> = {}): VerifyReceiptBody {
+	return {
+		version: "elench-receipt-1",
+		plan_sha256: "abc123",
+		tofu_version: "1.9.0",
+		provider_versions: { b: "2", a: "1" },
+		catalog_version: "c",
+		provider: "aws",
+		verdict: "pass",
+		report: {
+			verdict: "pass",
+			catalog_version: "c",
+			provider: "aws",
+			controls: [],
+			summary: { pass: 1, fail: 0, warn: 0, not_evaluable: 0 },
+		},
+		evaluated_at: "2026-12-08T00:00:00Z",
+		...extra,
+	};
+}
+
+describe("canonicalReceiptJson — the requested and the running engine (#9070)", () => {
+	it("byte-matches the Go signer for a receipt that records both engines", () => {
+		// The same golden as engineGolden in packages/core/verify/receipt_test.go. The two fields
+		// are not receipt-1 keys, so they follow the receipt-1 keys, sorted. A drift here breaks the
+		// Rekor anchor digest for every receipt that records a requested engine.
+		const golden =
+			'{"version":"elench-receipt-1","plan_sha256":"abc123","tofu_version":"1.9.0",' +
+			'"provider_versions":{"a":"1","b":"2"},"catalog_version":"c","provider":"aws","verdict":"pass",' +
+			'"report":{"verdict":"pass","catalog_version":"c","provider":"aws","controls":[],' +
+			'"summary":{"pass":1,"fail":0,"warn":0,"not_evaluable":0}},"evaluated_at":"2026-12-08T00:00:00Z",' +
+			'"tofu_version_note":"requested 1.11.4, ran 1.9.0","tofu_version_requested":"1.11.4"}';
+		const got = canonicalReceiptJson(
+			engineBody({ tofu_version_requested: "1.11.4", tofu_version_note: "requested 1.11.4, ran 1.9.0" }),
+		);
+		expect(got).toBe(golden);
+	});
+
+	it("omits both fields when the receipt records no request, keeping older receipts' bytes", () => {
+		const got = canonicalReceiptJson(engineBody());
+		expect(got).not.toContain("tofu_version_requested");
+		expect(got).not.toContain("tofu_version_note");
 	});
 });

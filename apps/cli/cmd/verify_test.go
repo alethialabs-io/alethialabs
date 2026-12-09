@@ -829,7 +829,9 @@ func TestRunVerifyReceiptAcceptsAReceiptWithFieldsItDoesNotKnow(t *testing.T) {
 		t.Fatalf("want a clean verification, got %v\n%s", err, buf.String())
 	}
 	out := buf.String()
-	for _, want := range []string{"Alethia platform key", "Other signed fields", "tofu_version_requested", "report.engine"} {
+	// The engine fields were unknown to the CLI this test was written for; this build models
+	// them (#9070), so they get their own rows and only the report key stays "other".
+	for _, want := range []string{"Alethia platform key", "Other signed fields", "report.engine", "OpenTofu requested", "1.9.0", "OpenTofu note"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("table output missing %q:\n%s", want, out)
 		}
@@ -843,7 +845,8 @@ func TestRunVerifyReceiptAcceptsAReceiptWithFieldsItDoesNotKnow(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("json output does not decode: %v\n%s", err, buf.String())
 	}
-	if got.Receipt == nil || !slices.Contains(got.Receipt.Receipt.UnknownFields(), "tofu_version_requested") {
+	if got.Receipt == nil || !slices.Contains(got.Receipt.Receipt.UnknownFields(), "report.engine") ||
+		got.Receipt.Receipt.TofuVersionRequested != "1.9.0" {
 		t.Errorf("json output dropped an unknown signed field:\n%s", buf.String())
 	}
 	// The emitted receipt must still verify, unknown fields and all.
