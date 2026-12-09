@@ -132,7 +132,8 @@ describe("get_plan_result iac_engine", () => {
 	});
 
 	it("is null for a plan that recorded no engine, which the schema accepts", () => {
-		const out = planIacEngine({ plan_result: {} });
+		const recorded: { iac_engine?: unknown; plan_result: object } = { plan_result: {} };
+		const out = planIacEngine(recorded);
 		expect(out).toBeNull();
 		expect(schema.parse(out)).toBeNull();
 	});
