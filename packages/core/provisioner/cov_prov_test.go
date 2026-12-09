@@ -35,6 +35,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -55,7 +56,7 @@ const provTofuScript = `#!/bin/sh
 printf '%s\n' "$*" >> "LOGPATH"
 case "$1" in
   version)
-    echo '{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
+    echo '{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
     ;;
   output)
     echo '{"kubeconfig":{"sensitive":true,"type":"string","value":"PROV-FAKE-KUBECONFIG"},"cluster_name":{"sensitive":false,"type":"string","value":"prov-cluster"}}'
@@ -80,7 +81,7 @@ const provFailScript = `#!/bin/sh
 printf '%s\n' "$*" >> "LOGPATH"
 case "$1" in
   version)
-    echo '{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
+    echo '{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
     ;;
   FAILCMD)
     echo 'the fake tofu was told to fail this subcommand' >&2
@@ -2480,7 +2481,7 @@ const provTofuNoClusterNameScript = `#!/bin/sh
 printf '%s\n' "$*" >> "LOGPATH"
 case "$1" in
   version)
-    echo '{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
+    echo '{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
     ;;
   output)
     echo '{"kubeconfig":{"sensitive":true,"type":"string","value":"PROV-FAKE-KUBECONFIG"}}'

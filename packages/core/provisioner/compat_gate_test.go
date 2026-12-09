@@ -6,7 +6,6 @@ package provisioner
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,9 +28,7 @@ import (
 // kubernetes_version to a 1.30 patch: the cluster then really installs 1.30, ValidateConfig
 // admits it, and the refusal under test is the compat gate's.
 func TestCompatGateBlocksIncompatibleApply(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping (bare CI without OpenTofu)")
-	}
+	requireDefaultTofu(t)
 
 	const failingControl = "COMPAT-K8S-CLOUD-HETZNER"
 

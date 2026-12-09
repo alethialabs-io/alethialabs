@@ -136,7 +136,7 @@ func RunStateImport(ctx context.Context, params ImportParams) (*ImportResult, er
 		}
 	}
 
-	tf, err := tofu.NewTofuCLI(ctx, vc.IacVersion, tfDir, stdout, stderr)
+	tf, err := newEnvironmentTofuCLI(ctx, vc, tfDir, "", stdout, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("tofu init failed: %w", err)
 	}
