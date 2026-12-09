@@ -114,8 +114,10 @@ func TestNewEnvironmentTofuCLI(t *testing.T) {
 	})
 
 	t.Run("a plan written by an engine this runner lacks is refused, never applied on another", func(t *testing.T) {
+		t.Setenv("ALETHIA_ENGINE_SOURCE", "baked-only") // no download: a unit test never fetches an engine
 		_, err := newEnvironmentTofuCLI(context.Background(), &types.ProjectConfig{}, t.TempDir(), writePlanArchive(t, "1.12.13"), io.Discard, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.12.13 is not available on this runner") {
+		if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.12.13 is not available on this runner: it is not baked into the image") ||
+			!strings.Contains(err.Error(), "ALETHIA_ENGINE_SOURCE=baked-only does not allow downloading it") {
 			t.Fatalf("err = %v", err)
 		}
 	})
