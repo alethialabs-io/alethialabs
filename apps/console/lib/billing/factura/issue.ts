@@ -123,6 +123,9 @@ export interface IssuedFactura {
  * issuer, a replay, the sweeper). The claim for doing something once per document, such as emailing
  * a credit note (credit-note.ts). Its failure is the caller's to log; it never undoes the document.
  */
+/** A transaction on the service connection, as `issueInSeries` hands it to `inTransaction`. */
+export type ServiceTx = Parameters<Parameters<ReturnType<typeof getServiceDb>["transaction"]>[0]>[0];
+
 export type OnPdfAttached = (row: Factura, pdf: Uint8Array) => Promise<void>;
 
 /** The result of asking for a фактура: the compliant document, or why there is none. */
@@ -194,6 +197,7 @@ export function issuesFacturi(): boolean {
 export async function issueInSeries(
 	build: (number: string) => FacturaInsert,
 	keyedBy: "stripe" | "manual",
+	inTransaction?: (tx: ServiceTx, row: Factura) => Promise<void>,
 ): Promise<Factura | null> {
 	// Every source (Stripe, sweeper, credit note, manual) takes its number here, so this is the
 	// backstop: off Alethia's hosted instance no number is taken, whatever the caller checked.
@@ -216,6 +220,9 @@ export async function issueInSeries(
 				.onConflictDoNothing({ target })
 				.returning();
 			if (!row) throw new LostRace();
+			// A write that must commit with the document or not at all: a manual document's operator
+			// record (#9137), which programmables.sql requires at COMMIT.
+			if (inTransaction) await inTransaction(tx, row);
 			return row;
 		});
 	} catch (err) {
