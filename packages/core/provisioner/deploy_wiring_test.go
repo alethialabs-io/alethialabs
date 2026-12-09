@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -148,9 +147,7 @@ output "noop" {
 // fired even though there is no cluster (so it runs on every PR that has `tofu`).
 // It complements the docker-gated kind test that lights up the full cluster spine.
 func TestE2EProvisionWiringClusterless(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping (bare CI without OpenTofu)")
-	}
+	requireDefaultTofu(t)
 
 	// Sign the receipt so we can prove it's sealed to the plan AND verifies.
 	priv, pub := genEd25519(t)

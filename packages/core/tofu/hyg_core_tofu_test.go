@@ -83,21 +83,6 @@ func hygCoreTofuServe(t *testing.T, ver string, zipBytes []byte) *int {
 	return &calls
 }
 
-// hygCoreTofuRunnableStub writes an executable no-op stub at path — a file that both looks
-// like a binary to os.Stat AND actually runs, which is what a healthy cache entry must be.
-func hygCoreTofuRunnableStub(t *testing.T, path string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the cache probe runs the binary; the shell stub is POSIX-only")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir cache dir: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("write runnable stub: %v", err)
-	}
-}
-
 // TestHygCoreTofuDownloadIsAtomic proves the extraction is all-or-nothing: a good zip lands
 // the binary at dst (so the write path really is reached), and a payload that fails part-way
 // through io.Copy leaves NOTHING at dst and no temp file behind.
@@ -166,8 +151,8 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 
 // TestHygCoreTofuEnsureBinaryRejectsPoisonedCache proves the cache probe is not
 // existence-only: a zero-byte, a non-executable and a truncated-garbage file at the cache
-// path are all rejected and re-downloaded, so one interrupted download cannot brick the
-// host forever.
+// path are all rejected, so one interrupted write cannot hand terraform-exec a broken binary.
+// Since IAC-P2d nothing is downloaded in its place; the run is refused with a reason.
 func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -182,64 +167,51 @@ func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resetTofuSeams(t)
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			t.Setenv("USERPROFILE", home)
+			cacheDir := t.TempDir()
+			t.Setenv(EngineCacheDirEnv, cacheDir)
+			t.Setenv(EngineDirEnv, t.TempDir())
 			lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
-			cached := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3")
+			cached := filepath.Join(cacheDir, "1.2.3", "tofu")
 			if err := os.MkdirAll(filepath.Dir(cached), 0o755); err != nil {
 				t.Fatalf("mkdir cache dir: %v", err)
 			}
 			if err := os.WriteFile(cached, tt.content, tt.mode); err != nil {
 				t.Fatalf("plant poisoned cache: %v", err)
 			}
-			// Precondition: the poison really is on disk, so an existence-only probe
-			// would have blessed it and skipped the download below.
-			if _, err := os.Stat(cached); err != nil {
-				t.Fatalf("precondition: poisoned file missing at %s: %v", cached, err)
-			}
-
-			calls := hygCoreTofuServe(t, "1.2.3", hygCoreTofuGoodZip(t, "fresh-tofu"))
 			got, err := ensureBinary(context.Background(), "1.2.3")
-			if err != nil {
-				t.Fatalf("ensureBinary: %v", err)
-			}
-			if got.Path != cached {
-				t.Fatalf("ensureBinary = %q, want %q", got.Path, cached)
-			}
-			if *calls == 0 {
-				t.Fatal("ensureBinary returned the poisoned cache entry without re-downloading")
-			}
-			if data, err := os.ReadFile(cached); err != nil || string(data) != "fresh-tofu" {
-				t.Fatalf("cached binary = %q err=%v, want the re-downloaded fresh-tofu", data, err)
+			if err == nil || got.Path != "" {
+				t.Fatalf("ensureBinary = %+v, %v; want the poisoned entry refused", got, err)
 			}
 		})
 	}
 }
 
 // TestHygCoreTofuEnsureBinaryKeepsRunnableCache is the other half of the probe: a cache
-// entry that actually runs must still short-circuit the download.
+// entry that runs and reports the requested version is used.
 func TestHygCoreTofuEnsureBinaryKeepsRunnableCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
 	resetTofuSeams(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	cacheDir := t.TempDir()
+	t.Setenv(EngineCacheDirEnv, cacheDir)
+	t.Setenv(EngineDirEnv, t.TempDir())
 	lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
-	cached := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3")
-	hygCoreTofuRunnableStub(t, cached)
-	httpGet = func(context.Context, string) ([]byte, error) {
-		t.Fatal("ensureBinary re-downloaded despite a runnable cached binary")
-		return nil, nil
+	cached := filepath.Join(cacheDir, "1.2.3", "tofu")
+	if err := os.MkdirAll(filepath.Dir(cached), 0o755); err != nil {
+		t.Fatal(err)
 	}
-
+	if err := os.WriteFile(cached, []byte("#!/bin/sh\necho '{\"terraform_version\":\"1.2.3\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	got, err := ensureBinary(context.Background(), "1.2.3")
 	if err != nil {
 		t.Fatalf("ensureBinary: %v", err)
 	}
-	if got.Path != cached {
-		t.Fatalf("ensureBinary = %q, want the cached %q", got.Path, cached)
+	if got.Path != cached || got.Source != EngineSourceCache {
+		t.Fatalf("ensureBinary = %+v, want the cached %q", got, cached)
 	}
 }
 

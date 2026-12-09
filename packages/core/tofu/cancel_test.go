@@ -53,6 +53,10 @@ func newFakeTofuCLI(t *testing.T, trap string) (cli *TofuCLI, marker, ready stri
 		t.Fatalf("write fake tofu: %v", err)
 	}
 	lookPath = func(string) (string, error) { return bin, nil }
+	// The stand-in answers no `version`; ensureBinary only takes a PATH tofu that is exactly the
+	// version asked for, so the probe reports the default this test asks for.
+	probeVersion = func(context.Context, string) (string, error) { return DefaultIaCVersion, nil }
+	t.Setenv(EngineDirEnv, t.TempDir())
 	marker = filepath.Join(dir, "state-pushed")
 	ready = filepath.Join(dir, "ready")
 	t.Setenv("ALETHIA_TEST_STATE_MARKER", marker)

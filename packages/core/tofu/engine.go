@@ -14,68 +14,104 @@ import (
 	"time"
 )
 
-// Engine is what ensureBinary resolved for one run: the OpenTofu version the caller asked for,
-// the version of the binary that will actually run, and why the two differ when they do.
+// Engine is the OpenTofu engine one run resolved and ran: the version the deciding step asked for,
+// the version Alethia chose to run (after the ratchet), the version the binary itself reports, where
+// the binary came from, and why (IAC-P2d, docs/design/iac-engine-selection.md §2.5).
 //
-// It exists because the request and the run used to be silently different things (IAC-P0a,
-// #9053): a project's `iac_version` reached NewTofuCLI, and ensureBinary then returned whatever
-// `tofu` was on PATH — the runner image's baked engine — without looking at its version. Until
-// per-version selection exists (P2 of the engine-version design), a mismatch is still NOT an
-// error: the run continues on the baked engine, and Engine is how it says so: in the job log
-// (LogLine) and in the job's unsigned execution_metadata (`iac_engine`, written by the runner
-// from provisioner.PlanResult.Engine).
-//
-// It is deliberately NOT in the signed evidence receipt yet. Receipt verifiers released before
-// a receipt grows new fields re-canonicalize the decoded struct, drop the unknown fields, and
-// would report every new receipt as tampered; verifiers become forward-compatible first, then
-// the receipt carries these values (see #9053 for the follow-up units).
+// The runner writes it, unsigned, to the job's execution_metadata.iac_engine (from
+// provisioner.PlanResult.Engine), and the signed evidence receipt carries Requested, Resolved and
+// Reason (verify.Receipt's tofu_version_requested / _resolved / _reason). Every P0 field keeps its
+// JSON name.
 type Engine struct {
-	// Requested is the version the caller asked for (a project's `iac_version`, or
-	// DefaultIaCVersion when it named none). It is recorded as requested, never honoured,
-	// when the binary on PATH is a different version.
+	// Requested is the version the resolver's deciding step yielded (Resolution.Requested): the
+	// pin, the .opentofu-version, the module's constraint, the default, the held engine, or the
+	// plan's engine. On the runner's own infra path it is the version that path was given.
 	Requested string `json:"requested"`
-	// Ran is the version the resolved binary reports. Empty when the PATH binary's version
-	// could not be read; Reason then says so.
+	// Resolved is the version this run uses (Resolution.Resolved): Requested, or the engine that
+	// last applied the environment when the ratchet raised it. ensureBinary only ever returns a
+	// binary for exactly this version.
+	Resolved string `json:"resolved,omitempty"`
+	// Ran is the version the binary reports. Empty when it could not be read; LogLine then warns.
 	Ran string `json:"ran,omitempty"`
 	// Path is the binary terraform-exec and the state-writing commands exec.
 	// It stays out of the serialized form: a host path is not something the job page needs.
 	Path string `json:"-"`
-	// Source says where Path came from: EngineSourcePath, EngineSourceCache or
+	// Source says where Path came from: EngineSourceBaked, EngineSourcePath, EngineSourceCache or
 	// EngineSourceDownload.
 	Source string `json:"source"`
-	// Reason explains a Ran that is not Requested (or an unknown Ran). Empty when they match.
+	// Step is the deciding step (Resolution.Step). Empty on the runner's own infra path, which
+	// is not an environment and is not resolved.
+	Step string `json:"step,omitempty"`
+	// Reason is the one-line why (Resolution.Reason).
 	Reason string `json:"reason,omitempty"`
+	// Raised is true when the ratchet moved Requested up to the engine that last applied the
+	// environment.
+	Raised bool `json:"raised,omitempty"`
+	// Warnings are the resolver's non-blocking findings about this engine.
+	Warnings []EngineWarning `json:"warnings,omitempty"`
 }
 
 // Where an Engine's binary came from.
 const (
-	// EngineSourcePath is a `tofu` already on PATH — on the hosted runner, the engine baked
-	// into the image.
+	// EngineSourceBaked is a binary the runner image carries under the engine directory
+	// ($ALETHIA_ENGINE_DIR/<version>/tofu).
+	EngineSourceBaked = "baked"
+	// EngineSourcePath is a `tofu` on PATH whose version is exactly the one resolved (CI's
+	// setup-opentofu, a native dev runner, the image's default symlink).
 	EngineSourcePath = "path"
-	// EngineSourceCache is a previously downloaded binary under ~/.alethia/bin, named by version.
+	// EngineSourceCache is a binary in the runner's engine cache
+	// ($ALETHIA_ENGINE_CACHE_DIR/<version>/tofu).
 	EngineSourceCache = "cache"
-	// EngineSourceDownload is a binary fetched and SHA256-verified for this run.
+	// EngineSourceDownload is a binary fetched and verified for this run (the download unit,
+	// IAC-P2e).
 	EngineSourceDownload = "download"
 )
 
-// Matches reports whether the engine that will run is the version that was requested. An
-// unknown Ran never matches: "we could not tell" is not evidence of a match.
-func (e Engine) Matches() bool {
-	return e.Ran != "" && SameVersion(e.Requested, e.Ran)
+// target is the version the binary must be: Resolved, or Requested for an Engine built without
+// a resolution.
+func (e Engine) target() string {
+	if e.Resolved != "" {
+		return e.Resolved
+	}
+	return e.Requested
 }
 
-// LogLine is the one job-log line that states the engine for this run. A match is an ordinary
-// informational line; a mismatch or an unreadable version is a warning naming both values, so
-// "requested X, ran Y" is visible in the job log rather than only in the receipt.
+// Matches reports whether the binary that will run reports the version that was resolved. An
+// unknown Ran never matches: "we could not tell" is not evidence of a match.
+func (e Engine) Matches() bool {
+	return e.Ran != "" && SameVersion(e.target(), e.Ran)
+}
+
+// LogLine is the one job-log line that states the engine for this run: what was asked for, what
+// runs, where it came from and why. A binary that reports another version than the one resolved,
+// or none, is a warning naming both, because the probe is the evidence.
 func (e Engine) LogLine() string {
 	if e.Matches() {
-		return fmt.Sprintf("OpenTofu engine: requested %s, running %s (%s)", e.Requested, e.Ran, e.Source)
+		line := fmt.Sprintf("OpenTofu engine: requested %s, running %s (%s)", e.Requested, e.Ran, e.Source)
+		if e.Reason != "" {
+			line += " — " + e.Reason
+		}
+		return line
 	}
 	ran := e.Ran
 	if ran == "" {
 		ran = "unknown"
 	}
-	return fmt.Sprintf("Warning: OpenTofu engine: requested %s, running %s — %s", e.Requested, ran, e.Reason)
+	return fmt.Sprintf("Warning: OpenTofu engine: resolved %s, but the %s binary reports %s", e.target(), e.Source, ran)
+}
+
+// WarningLines are the job-log lines for the resolver's findings: "Warning: …" for a warning,
+// "Notice: …" for a notice.
+func (e Engine) WarningLines() []string {
+	out := make([]string, 0, len(e.Warnings))
+	for _, w := range e.Warnings {
+		prefix := "Warning: "
+		if w.Level == LevelNotice {
+			prefix = "Notice: "
+		}
+		out = append(out, prefix+w.Message)
+	}
+	return out
 }
 
 // SameVersion reports whether two OpenTofu version strings name the same release, ignoring a
@@ -90,17 +126,6 @@ func SameVersion(a, b string) bool {
 // normalizeVersion trims whitespace and one leading "v".
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
-}
-
-// mismatchReason is the Reason recorded when the PATH engine is not the requested version. It
-// states the current behaviour (the baked engine runs), not a future one.
-func mismatchReason(requested, ran string) string {
-	return fmt.Sprintf("requested %s, ran %s: this runner runs the OpenTofu on its PATH (the engine baked into the runner image); per-version selection is not available yet, so the requested version was recorded, not honoured", requested, ran)
-}
-
-// unknownVersionReason is the Reason recorded when the PATH engine's version could not be read.
-func unknownVersionReason(requested string, err error) string {
-	return fmt.Sprintf("requested %s, but the version of the OpenTofu on PATH could not be read (%v); the run continues on it", requested, err)
 }
 
 // versionProbeTimeout bounds the `tofu version` call that reads the PATH engine's version. A

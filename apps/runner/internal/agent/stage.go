@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/compat"
@@ -98,8 +99,11 @@ type stageChartScanPayload struct {
 // `tofu validate` on the local module dir. It carries ZERO secrets (no git token, no
 // state token, no cloud creds) but DOES need egress (tofu init fetches provider plugins).
 type stageIacScanPayload struct {
-	ModuleDir  string `json:"module_dir"` // absolute path inside the (mounted) workdir
-	CommitSHA  string `json:"commit_sha"` // the pinned commit the scan runs over
+	ModuleDir string `json:"module_dir"` // absolute path inside the (mounted) workdir
+	CommitSHA string `json:"commit_sha"` // the pinned commit the scan runs over
+	// IacVersion is ignored since IAC-P2d: the scan resolves the engine from the module itself
+	// (tofu.Resolve, with no environment), because the project's stored `iac_version` is not an
+	// engine input. It stays so a payload from an older parent still decodes.
 	IacVersion string `json:"iac_version,omitempty"`
 	JobID      string `json:"job_id"`
 }
@@ -474,11 +478,21 @@ func runIacScanStage(ctx context.Context, p stageIacScanPayload, workDir string,
 		Outputs:   nonNilStrings(rep.Outputs),
 		CommitSHA: p.CommitSHA,
 	}
+	// The engine half of the gate (IAC-P2d): a module no OpenTofu release can run — an
+	// unsatisfiable required_version, a malformed .opentofu-version, a denied release — fails here,
+	// at scan time, with the fix, and never reaches a plan.
+	if catalog, cerr := engineCatalog(); cerr != nil {
+		return writeStageResult(workDir, stageResult{}, cerr)
+	} else if engineFindings := tofu.CheckModuleEngine(p.ModuleDir, catalog); len(engineFindings) > 0 {
+		report.Findings = append(report.Findings, engineFindings...)
+		report.OK = false
+	}
+
 	fmt.Fprintf(stdout, "Static gate: ok=%v (providers=%v, %d module(s), %d resource(s), %d output(s), %d finding(s))\n",
-		rep.OK, report.Providers, len(report.Modules), len(report.Resources), len(report.Outputs), len(report.Findings))
+		report.OK, report.Providers, len(report.Modules), len(report.Resources), len(report.Outputs), len(report.Findings))
 
 	// Only run tofu (which executes provider plugins) on a module the static gate cleared.
-	if rep.OK {
+	if report.OK {
 		if verr := runIacTofuValidate(ctx, p, stdout, stderr); verr != nil {
 			// `tofu validate` failing is a finding (bad config), not a stage error — the
 			// scan still produced a report. It flips OK=false so provisioning stays blocked.
@@ -508,7 +522,17 @@ func runIacScanStage(ctx context.Context, p stageIacScanPayload, workDir string,
 // It carries no state backend and no cloud creds — it only resolves provider schemas to
 // validate the configuration. Returns an error describing the first validate failure.
 func runIacTofuValidate(ctx context.Context, p stageIacScanPayload, stdout, stderr io.Writer) error {
-	tf, err := tofu.NewTofuCLI(ctx, p.IacVersion, p.ModuleDir, stdout, stderr)
+	catalog, err := engineCatalog()
+	if err != nil {
+		return err
+	}
+	// No environment: the scan validates with the engine the module itself resolves to (its
+	// .opentofu-version or required_version), else the default.
+	res, err := tofu.Resolve(tofu.ResolveInput{ModuleDir: p.ModuleDir, DisplayDir: ".", Catalog: catalog, Now: time.Now()})
+	if err != nil {
+		return fmt.Errorf("tofu setup: %w", err)
+	}
+	tf, err := tofu.NewTofuCLIResolved(ctx, res, p.ModuleDir, stdout, stderr)
 	if err != nil {
 		return fmt.Errorf("tofu setup: %w", err)
 	}
@@ -530,6 +554,15 @@ func runIacTofuValidate(ctx context.Context, p stageIacScanPayload, stdout, stde
 		return fmt.Errorf("%s", b.String())
 	}
 	return nil
+}
+
+// engineCatalog loads the opentofu engine catalog from the embedded compat matrix.
+func engineCatalog() (compat.EngineCatalog, error) {
+	m, err := compat.Load()
+	if err != nil {
+		return compat.EngineCatalog{}, fmt.Errorf("loading the OpenTofu engine catalog: %w", err)
+	}
+	return m.OpenTofu()
 }
 
 // runDriftStage runs a refresh-only BYO drift detection and writes the drift Posture to

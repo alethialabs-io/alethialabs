@@ -39,13 +39,23 @@ type Receipt struct {
 	// TofuVersion is the engine that RAN: the version the plan JSON reports
 	// (planJSON.TerraformVersion), unchanged in meaning since receipt-1.
 	TofuVersion string `json:"tofu_version,omitempty"`
-	// TofuVersionRequested is the engine version the run was ASKED for (the project's
-	// `iac_version`, or the runner default). It is evidence of the request, not of what ran.
-	// Empty on receipts signed before it was recorded (#9070). Added after receipt-1, so the
+	// TofuVersionRequested is the engine version the run was ASKED for: since IAC-P2d the
+	// version the resolver's deciding step yielded (a pin, .opentofu-version, the module's
+	// required_version, the default, the held engine or the plan's engine); before it, the
+	// project's `iac_version` or the runner default. It is evidence of the request, not of what
+	// ran. Empty on receipts signed before it was recorded (#9070). Added after receipt-1, so the
 	// canonical rule places it after the receipt-1 keys, sorted.
 	TofuVersionRequested string `json:"tofu_version_requested,omitempty"`
+	// TofuVersionResolved is what Alethia chose to run, after the engine ratchet
+	// (tofu.Resolution.Resolved, IAC-P2d): TofuVersionRequested, or the engine that last applied
+	// the environment when the ratchet raised it. Empty on receipts signed before IAC-P2d.
+	TofuVersionResolved string `json:"tofu_version_resolved,omitempty"`
+	// TofuVersionReason is the resolver's one-line why (tofu.Resolution.Reason): "pinned on this
+	// environment", "from required_version …", and so on. Empty on receipts signed before IAC-P2d.
+	TofuVersionReason string `json:"tofu_version_reason,omitempty"`
 	// TofuVersionNote says why TofuVersion is not TofuVersionRequested ("requested X, ran Y:
-	// ..."). Empty when they are the same release, or when no request was recorded.
+	// ..."); after a ratchet raise it carries the raise reason. Empty when they are the same
+	// release, or when no request was recorded.
 	TofuVersionNote  string            `json:"tofu_version_note,omitempty"`
 	ProviderVersions map[string]string `json:"provider_versions,omitempty"`
 	CatalogVersion   string            `json:"catalog_version"`
@@ -100,9 +110,12 @@ type BuildReceiptParams struct {
 	Report      *Report
 	PlanBytes   []byte
 	TofuVersion string
-	// TofuVersionRequested is the engine version the run asked for; TofuVersionReason is the
-	// runner's explanation when the engine it resolved differs (tofu.Engine.Reason).
+	// TofuVersionRequested is the engine version the run asked for, TofuVersionResolved the one
+	// Alethia chose after the ratchet, and TofuVersionReason the resolver's why
+	// (tofu.Engine.Requested, .Resolved, .Reason). The reason is also the note when the engine
+	// that ran is not the one requested.
 	TofuVersionRequested string
+	TofuVersionResolved  string
 	TofuVersionReason    string
 	ProviderVersions     map[string]string
 	Override             *Override
@@ -117,6 +130,8 @@ func BuildReceipt(p BuildReceiptParams) Receipt {
 		PlanSHA256:           PlanSHA256(p.PlanBytes),
 		TofuVersion:          p.TofuVersion,
 		TofuVersionRequested: strings.TrimSpace(p.TofuVersionRequested),
+		TofuVersionResolved:  strings.TrimSpace(p.TofuVersionResolved),
+		TofuVersionReason:    strings.TrimSpace(p.TofuVersionReason),
 		TofuVersionNote:      engineNote(p.TofuVersionRequested, p.TofuVersion, p.TofuVersionReason),
 		ProviderVersions:     p.ProviderVersions,
 		CatalogVersion:       CatalogVersion,

@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/compat"
 	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/iacsafety"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -222,6 +224,23 @@ func scanByoIacFailClosed(moduleDir string, stdout, stderr io.Writer) error {
 			if f.Severity == iacsafety.SeverityError {
 				fmt.Fprintf(&b, "\n  - [%s] %s:%d %s", f.Rule, f.File, f.Line, f.Detail)
 			}
+		}
+		return fmt.Errorf("BYO IaC static gate BLOCKED (fail-closed) — error-severity findings:%s", b.String())
+	}
+	// The engine half of the gate (IAC-P2d): a module no OpenTofu release can run fails here, at
+	// scan time, with the fix — the same check the scan stage runs (tofu.CheckModuleEngine).
+	m, err := compat.Load()
+	if err != nil {
+		return fmt.Errorf("BYO IaC static gate failed to run (fail-closed): loading the OpenTofu engine catalog: %w", err)
+	}
+	catalog, err := m.OpenTofu()
+	if err != nil {
+		return fmt.Errorf("BYO IaC static gate failed to run (fail-closed): %w", err)
+	}
+	if engine := tofu.CheckModuleEngine(moduleDir, catalog); len(engine) > 0 {
+		var b strings.Builder
+		for _, f := range engine {
+			fmt.Fprintf(&b, "\n  - [%s] %s %s", f.Rule, f.File, f.Detail)
 		}
 		return fmt.Errorf("BYO IaC static gate BLOCKED (fail-closed) — error-severity findings:%s", b.String())
 	}
