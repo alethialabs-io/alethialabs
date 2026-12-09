@@ -45,7 +45,7 @@ function cloudListBg(): string {
 
 export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 	community: {
-		tagline: "Вашите собствени проекти — само за Вас.",
+		tagline: "Лични проекти, за един човек.",
 		priceLabel: "Безплатно",
 		highlights: ["Неограничен брой лични проекти", "Инфраструктура в няколко облака", "Базов контрол на достъпа (RBAC)"],
 		included: [
@@ -65,7 +65,7 @@ export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 		],
 	},
 	pro: {
-		tagline: "Работете заедно в обща организация.",
+		tagline: "Целият екип в една организация.",
 		priceLabel: "$20 / място / мес.",
 		highlights: ["Организации и екипи", "Покани за колеги", "Общи проекти", "Достъп според ролята"],
 		checkoutFeatures: [
@@ -111,11 +111,11 @@ export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 		],
 	},
 	enterprise: {
-		tagline: "Управление, сигурност и мащаб за цялата организация.",
-		priceLabel: "Да поговорим",
+		tagline: "Контрол, сигурност и мащаб за цялата компания.",
+		priceLabel: "По запитване",
 		highlights: [
 			"Всичко от Pro",
-			"Персонализирани роли (детайлен RBAC)",
+			"Собствени роли (детайлен RBAC)",
 			"SSO / SAML",
 			"Експорт на журнала за одит",
 			"SLA и отделен екип за поддръжка",
@@ -123,7 +123,7 @@ export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 		included: [
 			{
 				label: "Управление",
-				items: ["Персонализирани роли (детайлен RBAC)", "Детайлни политики за достъп"],
+				items: ["Собствени роли (детайлен RBAC)", "Детайлни политики за достъп"],
 			},
 			{
 				label: "Идентичност",
@@ -167,7 +167,7 @@ export const AI_PLAN_TEXT_BG: Readonly<Record<AiPlanId, AiPlanText>> = {
 		],
 	},
 	ai_max: {
-		tagline: "Най-способният ни Elench, с най-много място за работа.",
+		tagline: "Най-мощният Elench, с най-високите лимити.",
 		priceLabel: "$100 / мес.",
 		advisor: "Задълбочен анализ при нужда",
 		highlights: [
