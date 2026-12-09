@@ -11,7 +11,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, UserPlus } from "lucide-react";
-import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ReactElement,
   type ReactNode,
@@ -159,7 +159,6 @@ export function InviteMemberDialog({
   onOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations("settings.members.invite");
-  const format = useFormatter();
   const locale = useLocale();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = openProp ?? internalOpen;
@@ -356,7 +355,7 @@ export function InviteMemberDialog({
                   className="text-ui-xs text-text-secondary"
                   data-slot="invite-sso-domains"
                 >
-                  {t("ssoDomains", { domains: format.list(ssoDomains, { type: "disjunction" }) })}
+                  {t("ssoDomains", { domains: new Intl.ListFormat(dateLocaleFor(locale), { type: "disjunction" }).format(ssoDomains) })}
                 </p>
               ) : null}
 
