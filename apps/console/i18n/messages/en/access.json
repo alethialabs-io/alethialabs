@@ -1195,5 +1195,92 @@
 			"delete": "Delete",
 			"permissions": "Permissions"
 		}
+	},
+	"grants": {
+		"unknownResource": "Unknown resource",
+		"scopeOption": {
+			"org": "Entire organization",
+			"project": "A Project",
+			"runner": "A runner",
+			"cloud_identity": "A cloud account"
+		},
+		"scopeLevel": {
+			"org": "Org-wide",
+			"project": "Project",
+			"runner": "Runner",
+			"cloud_identity": "Cloud account"
+		},
+		"reach": {
+			"org": "All Projects",
+			"project": "This Project",
+			"runner": "This runner",
+			"cloud_identity": "This cloud account"
+		},
+		"effect": {
+			"allow": "Allow",
+			"deny": "Deny"
+		},
+		"thisGrant": "this grant",
+		"thisMember": "this member",
+		"revoked": "Access revoked",
+		"col": {
+			"principal": "Member or team",
+			"role": "Role",
+			"scope": "Scope",
+			"reach": "Effective reach",
+			"granted": "Granted"
+		},
+		"team": "Team",
+		"member": "Member",
+		"organization": "Organization",
+		"manageFor": "Manage grant for {name}",
+		"revokeAccess": "Revoke access",
+		"noteProject": "<b>Grants on this Project.</b> These bind a member or team to a role or permission on this Project alone. Org-wide grants also apply here but are managed in organization settings.",
+		"noteOrg": "<b>Org → Project inheritance.</b> A grant on the org applies everywhere; a grant on a single Project is exact. Lower scopes can add access, never remove it.",
+		"loadFailedTitle": "Couldn't load access grants",
+		"loadFailedDescription": "The grant list didn't load. No access was changed.",
+		"search": "Search member, team or scope…",
+		"filterScope": "Filter scope…",
+		"noScopes": "No scopes.",
+		"effectLabel": "Effect",
+		"filterEffect": "Filter effect…",
+		"noEffects": "No effects.",
+		"allRoles": "All roles",
+		"add": "Add grant",
+		"newTitle": "New grant",
+		"newDescription": "Bind a member or team to a role or permission on a scope. Inheritance is computed from the scope you pick.",
+		"optionsFailedTitle": "Couldn't load what can be granted",
+		"optionsFailedDescription": "The members, roles and resources a grant can name didn't load, so a grant can't be built yet. No access was changed.",
+		"filterEmpty": "No grants match these filters.",
+		"clearFilters": "Clear filters",
+		"emptyTitle": "No grants yet",
+		"emptyDescription": "Add a grant to bind a member or team to a role.",
+		"revokeTitle": "Revoke {what} from {who}?",
+		"revokeDescription": "{who} loses this access immediately. Access from other grants is unaffected. This cannot be undone.",
+		"revoking": "Revoking…",
+		"pickPrincipal": "Pick a member or team.",
+		"pickRole": "Pick a role.",
+		"pickPermission": "Pick a permission.",
+		"pickResource": "Pick what this grant applies to.",
+		"granted": "Access granted",
+		"teamSuffix": "{name} · team",
+		"theOrganization": "the organization",
+		"selectPrincipal": "Select a member or team…",
+		"grant": "Grant",
+		"modeLabel": "Grant a role or a single permission",
+		"mode": {
+			"role": "Role",
+			"permission": "Permission"
+		},
+		"selectRole": "Select a role…",
+		"builtIn": "{name} (built-in)",
+		"selectPermission": "Select a permission…",
+		"selectResource": "Select a resource…",
+		"preview": {
+			"allow": "<b>{p}</b> will allow <b>{w}</b> on <b>{s}</b> — {reach}.",
+			"deny": "<b>{p}</b> will deny <b>{w}</b> on <b>{s}</b> — {reach}."
+		},
+		"cancel": "Cancel",
+		"adding": "Adding…"
 	}
 }
