@@ -26,6 +26,7 @@
 		"./pages/privacy-requests": "./src/pages/privacy-requests.tsx",
 		"./pages/refunds": "./src/pages/refunds.tsx",
 		"./pages/security-text": "./src/pages/security-text.ts",
+		"./pages/security-text.bg": "./src/pages/security-text.bg.ts",
 		"./pages/source-offer": "./src/pages/source-offer.tsx",
 		"./pages/subprocessors": "./src/pages/subprocessors.tsx",
 		"./pages/terms": "./src/pages/terms.tsx",
