@@ -7,12 +7,13 @@ import { prefetchClassificationOf } from "@/components/classification/prefetch-c
 import { ProjectGeneral } from "@/components/settings/general/project-general";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "General · Settings",
-	description: "Rename or delete this project.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("generalTitle"), description: t("generalDescription") });
+}
 
 /**
  * `/{org}/{project}/settings/general` — the project's General settings (rename + delete), #6128.

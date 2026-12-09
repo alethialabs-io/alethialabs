@@ -5,7 +5,9 @@
 // own parts, and the route's `loading.tsx` draws it without waiting on any read.
 
 import { render, screen, within } from "@testing-library/react";
+import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
+import { EN_MESSAGES } from "@/i18n/messages";
 
 vi.mock("@/lib/addons/byo-flag", () => ({ isByoHelmEnabled: () => true }));
 vi.mock("@/lib/addons/byo-iac-flag", () => ({ isByoIacEnabled: () => false }));
@@ -13,6 +15,9 @@ vi.mock("@/lib/addons/byo-iac-flag", () => ({ isByoIacEnabled: () => false }));
 const { CreateProjectFormSkeleton } = await import("@/components/create-project/create-project-skeletons");
 const { sourceOptions } = await import("@/components/create-project/source-options");
 const { default: NewProjectLoading } = await import("@/app/(private)/[org]/~/new/loading");
+
+/** The starting points' English copy, as the screen renders it. */
+const t = createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "projects.create.sources" });
 
 const FLAGS = [
 	{ byoHelmEnabled: false, byoIacEnabled: false },
@@ -27,7 +32,7 @@ describe("CreateProjectFormSkeleton", () => {
 			const { container, unmount } = render(<CreateProjectFormSkeleton {...flags} />);
 			const boxes = [...container.querySelectorAll('[data-slot="source-option-skeleton"]')];
 			expect(boxes.map((box) => box.textContent)).toEqual(
-				sourceOptions(flags).map((option) => `${option.title}${option.description}`),
+				sourceOptions(flags).map((option) => `${t(`${option.value}.title`)}${t(`${option.value}.description`)}`),
 			);
 			unmount();
 		}
