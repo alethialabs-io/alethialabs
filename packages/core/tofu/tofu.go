@@ -4,19 +4,14 @@
 package tofu
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +23,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/utils"
 )
 
-var (
-	lookPath = exec.LookPath
-	httpGet  = defaultHTTPGet
-)
+var lookPath = exec.LookPath
 
 // DefaultIaCVersion is the OpenTofu version the runner provisions with when a project
 // snapshot doesn't pin one. OpenTofu (MPL-2.0) replaces Terraform (BUSL); it is
@@ -624,18 +616,19 @@ var loadCatalog = func() (compat.EngineCatalog, error) {
 //  3. PATH, but only a `tofu` whose probed version is exactly version;
 //  4. the engine cache: $ALETHIA_ENGINE_CACHE_DIR/<version>/tofu (default ~/.alethia/engines/tofu),
 //     when it runs and reports exactly version;
-//  5. otherwise it refuses, naming what it looked for.
+//  5. a verified download into the engine cache (download.go: the SUMS file's cosign signature
+//     first, then the archive's line in it), when the engine source allows downloading;
+//  6. otherwise it refuses, naming what it looked for.
 //
-// Verified download is step 5 of the design and belongs to the download unit (IAC-P2e); until it
-// lands nothing is downloaded, so a version the runner does not carry is refused rather than
-// fetched without a signature check. The old SHA256-only cache (~/.alethia/bin/tofu_<v>) is not
-// read.
+// A denied release is refused before anything is downloaded. The old SHA256-only cache
+// (~/.alethia/bin/tofu_<v>) is not read.
 func ensureBinary(ctx context.Context, version string) (Engine, error) {
 	v := normalizeVersion(version)
 	if v == "" {
 		v = DefaultIaCVersion
 	}
-	if cat, err := loadCatalog(); err == nil {
+	cat, catErr := loadCatalog()
+	if catErr == nil {
 		if rule, denied := cat.Denied(v); denied {
 			return Engine{}, deniedError(v, rule, cat.Default)
 		}
@@ -670,7 +663,9 @@ func ensureBinary(ctx context.Context, version string) (Engine, error) {
 		}
 	}
 
-	return Engine{}, fmt.Errorf("OpenTofu %s is not available on this runner: it is not baked into the image (%s), no `tofu` on PATH is that version, and it is not in the engine cache; this runner does not download engines. Bake it into the runner image, or choose a version this runner carries (Alethia's default is %s)", v, bakedDir, DefaultIaCVersion)
+	// A catalog that cannot be read cannot say what identity a release is signed with, nor
+	// whether it is denied, so nothing is downloaded without one.
+	return downloadEngine(ctx, v, cat, catErr, bakedDir)
 }
 
 // engineCacheDir is the runner host's engine cache, or "" when neither the setting nor a home
@@ -713,100 +708,6 @@ func cachedBinaryUsable(ctx context.Context, path string) bool {
 	probeCtx, cancel := context.WithTimeout(ctx, cachedBinaryProbeTimeout)
 	defer cancel()
 	return exec.CommandContext(probeCtx, path, "version").Run() == nil
-}
-
-// downloadTofu fetches the OpenTofu release zip for the current OS/arch, verifies
-// its SHA256 against the release SHA256SUMS, extracts the `tofu` binary, and
-// writes it to dst (0755) ATOMICALLY — dst either does not exist or is a complete
-// binary, never a partially-extracted one.
-//
-// NOT CALLED since IAC-P2d: ensureBinary does not download, because a SHA256 fetched from the same
-// origin as the binary proves integrity, not authenticity (docs/design/iac-engine-selection.md
-// §5.2). The download unit (IAC-P2e) reinstates downloading through this function once it verifies
-// the SUMS file's keyless cosign signature first; its atomic-extraction half is kept, and tested,
-// for that.
-func downloadTofu(ctx context.Context, ver, dst string) error {
-	asset := fmt.Sprintf("tofu_%s_%s_%s.zip", ver, runtime.GOOS, runtime.GOARCH)
-	base := fmt.Sprintf("https://github.com/opentofu/opentofu/releases/download/v%s", ver)
-
-	zipBytes, err := httpGet(ctx, base+"/"+asset)
-	if err != nil {
-		return fmt.Errorf("failed to download %s: %w", asset, err)
-	}
-
-	sums, err := httpGet(ctx, fmt.Sprintf("%s/tofu_%s_SHA256SUMS", base, ver))
-	if err != nil {
-		return fmt.Errorf("failed to download SHA256SUMS: %w", err)
-	}
-	want, err := sha256For(string(sums), asset)
-	if err != nil {
-		return err
-	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(zipBytes)); got != want {
-		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", asset, got, want)
-	}
-
-	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
-	if err != nil {
-		return fmt.Errorf("failed to open release zip: %w", err)
-	}
-	for _, f := range zr.File {
-		if filepath.Base(f.Name) != "tofu" {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		defer rc.Close()
-		// Extract through a temp file in dst's OWN directory and rename it into place only
-		// after the copy, the chmod and the close have all succeeded. Streaming straight
-		// into dst leaves a TRUNCATED executable there whenever the copy dies part-way
-		// (disk full, a zip CRC mismatch, a killed process), which ensureBinary's cache
-		// probe would then hand to terraform-exec forever. The temp file must share dst's
-		// directory: os.Rename is only atomic within one filesystem.
-		tmp, err := os.CreateTemp(filepath.Dir(dst), ".tofu-download-*")
-		if err != nil {
-			return fmt.Errorf("failed to create temp file for %s: %w", dst, err)
-		}
-		tmpName := tmp.Name()
-		defer os.Remove(tmpName) // a no-op once the rename below has consumed it
-		_, copyErr := io.Copy(tmp, rc)
-		chmodErr := tmp.Chmod(0o755) // CreateTemp makes 0600; the binary must be executable
-		closeErr := tmp.Close()
-		if err := errors.Join(copyErr, chmodErr, closeErr); err != nil {
-			return fmt.Errorf("failed to extract `tofu` from %s: %w", asset, err)
-		}
-		return os.Rename(tmpName, dst)
-	}
-	return fmt.Errorf("`tofu` binary not found in %s", asset)
-}
-
-func defaultHTTPGet(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
-}
-
-// sha256For returns the checksum for asset from a SHA256SUMS body (lines of
-// "<hex>  <filename>").
-func sha256For(sums, asset string) (string, error) {
-	for _, line := range strings.Split(sums, "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == asset {
-			return fields[0], nil
-		}
-	}
-	return "", fmt.Errorf("no checksum for %s in SHA256SUMS", asset)
 }
 
 // ── Orphan reconciliation primitives (issue #526) ────────────────────────────────────────────

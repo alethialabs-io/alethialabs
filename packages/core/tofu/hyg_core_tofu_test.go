@@ -7,21 +7,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
-
-// hygCoreTofuAsset returns the release asset name downloadTofu will ask for at ver on
-// this OS/arch — the name the fake SHA256SUMS body must key its checksum under.
-func hygCoreTofuAsset(ver string) string {
-	return fmt.Sprintf("tofu_%s_%s_%s.zip", ver, runtime.GOOS, runtime.GOARCH)
-}
 
 // hygCoreTofuGoodZip builds a well-formed release zip carrying `tofu` with the given body.
 func hygCoreTofuGoodZip(t *testing.T, body string) []byte {
@@ -66,21 +58,11 @@ func hygCoreTofuBadCRCZip(t *testing.T, body string) []byte {
 	return buf.Bytes()
 }
 
-// hygCoreTofuServe points the httpGet seam at zipBytes plus a SHA256SUMS body that matches
-// it, so the download reaches extraction instead of failing checksum verification. It
-// returns a counter of the calls made.
-func hygCoreTofuServe(t *testing.T, ver string, zipBytes []byte) *int {
+// hygCoreTofuServe serves a signed fake release of ver carrying zipBytes, so the download passes
+// signature and checksum verification and reaches extraction.
+func hygCoreTofuServe(t *testing.T, ver string, zipBytes []byte) {
 	t.Helper()
-	calls := 0
-	sum := fmt.Sprintf("%x", sha256.Sum256(zipBytes))
-	httpGet = func(_ context.Context, url string) ([]byte, error) {
-		calls++
-		if strings.HasSuffix(url, ".zip") {
-			return zipBytes, nil
-		}
-		return []byte(sum + "  " + hygCoreTofuAsset(ver) + "\n"), nil
-	}
-	return &calls
+	newFakeRelease(ver, zipBytes).install(t)
 }
 
 // TestHygCoreTofuDownloadIsAtomic proves the extraction is all-or-nothing: a good zip lands
@@ -94,7 +76,7 @@ func TestHygCoreTofuDownloadIsAtomic(t *testing.T) {
 
 		dir := t.TempDir()
 		dst := filepath.Join(dir, "tofu_1.2.3")
-		if err := downloadTofu(context.Background(), "1.2.3", dst); err != nil {
+		if err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify); err != nil {
 			t.Fatalf("downloadTofu: %v", err)
 		}
 		data, err := os.ReadFile(dst)
@@ -120,7 +102,7 @@ func TestHygCoreTofuDownloadIsAtomic(t *testing.T) {
 			t.Fatalf("precondition: %s already exists", dst)
 		}
 
-		err := downloadTofu(context.Background(), "1.2.3", dst)
+		err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify)
 		if err == nil {
 			t.Fatal("downloadTofu succeeded on a corrupt payload")
 		}
@@ -143,7 +125,7 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 	hygCoreTofuServe(t, "1.2.3", hygCoreTofuGoodZip(t, "real-tofu"))
 
 	dst := filepath.Join(t.TempDir(), "no-such-dir", "tofu_1.2.3")
-	err := downloadTofu(context.Background(), "1.2.3", dst)
+	err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify)
 	if err == nil || !strings.Contains(err.Error(), "failed to create temp file") {
 		t.Fatalf("downloadTofu error = %v, want the temp-file failure", err)
 	}
@@ -152,7 +134,8 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 // TestHygCoreTofuEnsureBinaryRejectsPoisonedCache proves the cache probe is not
 // existence-only: a zero-byte, a non-executable and a truncated-garbage file at the cache
 // path are all rejected, so one interrupted write cannot hand terraform-exec a broken binary.
-// Since IAC-P2d nothing is downloaded in its place; the run is refused with a reason.
+// Downloading is off here (baked-only), so the run is refused with a reason rather than replaced
+// by a verified download, which download_test.go covers.
 func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -170,6 +153,7 @@ func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 			cacheDir := t.TempDir()
 			t.Setenv(EngineCacheDirEnv, cacheDir)
 			t.Setenv(EngineDirEnv, t.TempDir())
+			t.Setenv(engineSourceEnv, "baked-only")
 			lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
 			cached := filepath.Join(cacheDir, "1.2.3", "tofu")

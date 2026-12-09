@@ -24,8 +24,11 @@
 # it. It runs only after the genuine file verified, so a rejection there is the signature check
 # doing its job, not a network or setup failure. The runner image build runs it every time.
 #
-# The runner image (apps/runner/Dockerfile.base) uses this at build time; the runtime download
-# planned for P2 is meant to call the same script so both share one trust root.
+# The runner image (apps/runner/Dockerfile.base) runs this at build time for every engine it bakes,
+# and ships the same pinned cosign for the runtime download of any other engine
+# (packages/core/tofu/download.go). That download applies this identity rule and these two constants
+# in Go, so build and run time share one trust root; the compat couplings drift test holds both equal
+# to the catalog's `verify` block.
 # Requires: bash, curl, cosign on PATH (or $COSIGN), and sha256sum or shasum.
 
 set -euo pipefail
