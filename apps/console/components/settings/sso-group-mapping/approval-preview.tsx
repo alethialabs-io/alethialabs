@@ -18,6 +18,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import type { AccessChangeJson } from "@/lib/db/schema/access-change";
 import type { IdpGroupSource } from "@/lib/db/schema/enterprise-identity";
@@ -68,22 +69,24 @@ function SwitchPreview({ groupSource }: { groupSource: IdpGroupSource }) {
 	const read = useQuery(
 		orpc.ssoGroupMapping.sourceSwitchPreview.queryOptions({ input: { groupSource }, retry: retryUnlessRefused }),
 	);
+	const t = useTranslations("access.groupMapping.approval");
+	const locale = useLocale();
 	return (
-		<section aria-label="What switching the source changes" className="space-y-2" data-slot="access-change-group-source">
-			<SectionHeading level={3} title="What switching the source changes" />
+		<section aria-label={t("switchTitle")} className="space-y-2" data-slot="access-change-group-source">
+			<SectionHeading level={3} title={t("switchTitle")} />
 			{read.data ? (
 				switchNeedsConfirm(read.data) ? (
 					<>
-						<p className="text-ui-sm text-text-secondary">{switchDescription(read.data)}</p>
+						<p className="text-ui-sm text-text-secondary">{switchDescription(read.data, locale)}</p>
 						<SourceSwitchWarning preview={read.data} />
 					</>
 				) : (
-					<p className="text-ui-sm text-text-secondary">Nobody&apos;s teams or role change.</p>
+					<p className="text-ui-sm text-text-secondary">{t("nobodyChanges")}</p>
 				)
 			) : read.isError ? (
 				<RegionError
-					title="Couldn't work out what switching would change"
-					description="Nothing was decided."
+					title={t("switchFailed")}
+					description={t("nothingDecided")}
 					onRetry={() => void read.refetch()}
 				/>
 			) : (
@@ -106,34 +109,32 @@ function LinkPreview({
 	const read = useQuery(
 		orpc.ssoGroupMapping.linkTeamPreview.queryOptions({ input: { teamId, source }, retry: retryUnlessRefused }),
 	);
+	const t = useTranslations("access.groupMapping.approval");
 	const data = read.data;
 	const asked = new Set(confirmRemovals);
 	const stale =
 		data !== undefined &&
 		(data.wouldRemove.length !== asked.size || data.wouldRemove.some((p) => !asked.has(p.userId)));
 	return (
-		<section aria-label="What linking the team changes" className="space-y-2" data-slot="access-change-team-link">
-			<SectionHeading level={3} title="What linking the team changes" />
+		<section aria-label={t("linkTitle")} className="space-y-2" data-slot="access-change-team-link">
+			<SectionHeading level={3} title={t("linkTitle")} />
 			{data ? (
 				<>
 					{data.alreadyLinked ? (
 						<Alert>
-							<AlertDescription>This team is already linked to a group. Approving will be refused.</AlertDescription>
+							<AlertDescription>{t("alreadyLinked")}</AlertDescription>
 						</Alert>
 					) : stale ? (
 						<Alert variant="destructive">
-							<AlertDescription>
-								The team&apos;s members changed since the agent previewed the link, so approving will be refused. Ask the
-								agent to preview it again.
-							</AlertDescription>
+							<AlertDescription>{t("stale")}</AlertDescription>
 						</Alert>
 					) : null}
 					<LinkPreviewLists wouldAdd={data.wouldAdd} wouldRemove={data.wouldRemove} previousRemovals={asked} />
 				</>
 			) : read.isError ? (
 				<RegionError
-					title="Couldn't work out what linking would change"
-					description="Nothing was decided."
+					title={t("linkFailed")}
+					description={t("nothingDecided")}
 					onRetry={() => void read.refetch()}
 				/>
 			) : (

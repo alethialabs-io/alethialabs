@@ -17,6 +17,7 @@ import { Button } from "@repo/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@repo/ui/dialog";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -97,6 +98,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 	const valueId = useId();
 	const labelId = useId();
 	const providerId = useId();
+	const t = useTranslations("access.groupMapping.claim");
 	const form = useForm<AddInput>({
 		resolver: zodResolver(createClaimGroupSchema),
 		defaultValues: { ssoProviderId: providers[0]?.id ?? "", claimValue: "", label: "" },
@@ -113,7 +115,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 		invalidates: [orpc.ssoGroupMapping.key()],
 		form: { instance: form, fields: ["ssoProviderId", "claimValue", "label"] },
 		onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
-		successMessage: "Claim group added",
+		successMessage: t("added"),
 		closes: () => onDone(),
 	});
 	const errors = form.formState.errors;
@@ -122,20 +124,18 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 	return (
 		<form noValidate onSubmit={(e) => void form.handleSubmit((v) => create.submit(v))(e)} className="grid gap-4">
 			<DialogHeader>
-				<DialogTitle>Add a claim group</DialogTitle>
-				<DialogDescription>
-					Matched on the exact value your IdP sends, never on the name. The name is for this page.
-				</DialogDescription>
+				<DialogTitle>{t("addTitle")}</DialogTitle>
+				<DialogDescription>{t("addDescription")}</DialogDescription>
 			</DialogHeader>
 			<FormRootError form={form} />
 			{providers.length > 1 ? (
-				<Field id={providerId} label="Identity provider" error={errors.ssoProviderId?.message}>
+				<Field id={providerId} label={t("provider")} error={errors.ssoProviderId?.message}>
 					<Controller
 						control={form.control}
 						name="ssoProviderId"
 						render={({ field }) => (
 							<SettingsSelect
-								aria-label="Identity provider"
+								aria-label={t("provider")}
 								value={field.value}
 								onChange={field.onChange}
 								options={providers.map((p) => ({ value: p.id, label: `${p.providerId} · ${p.type.toUpperCase()}` }))}
@@ -145,18 +145,21 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 				</Field>
 			) : provider ? (
 				<p className="text-ui-sm text-text-secondary">
-					Identity provider <span className="font-mono text-text-primary">{provider.providerId}</span>
+					{t.rich("providerIs", {
+						provider: provider.providerId,
+						code: (chunks) => <span className="font-mono text-text-primary">{chunks}</span>,
+					})}
 				</p>
 			) : null}
 			<Field
 				id={valueId}
-				label="Value your IdP sends"
+				label={t("value")}
 				error={errors.claimValue?.message}
-				help="Matched exactly, letter for letter. Entra ID sends the group's Object ID; Okta sends the group name unless you changed the claim filter. It cannot be changed later."
+				help={t("valueHelp")}
 			>
 				<input
 					id={valueId}
-					aria-label="Value your IdP sends"
+					aria-label={t("value")}
 					className={cn(settingsControl, settingsControlSize, "font-mono")}
 					autoComplete="off"
 					spellCheck={false}
@@ -166,8 +169,8 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 				/>
 			</Field>
 			{offered.length > 0 ? (
-				<section aria-label="Values seen in recent sign-ins" className="space-y-1.5">
-					<p className="text-ui-xs text-text-tertiary">Seen in recent sign-ins, not yet a claim group. Pick one:</p>
+				<section aria-label={t("seenLabel")} className="space-y-1.5">
+					<p className="text-ui-xs text-text-tertiary">{t("seenLead")}</p>
 					<ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border">
 						{offered.map((v) => (
 							<li key={v.claimValue}>
@@ -184,10 +187,10 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 					</ul>
 				</section>
 			) : null}
-			<Field id={labelId} label="Name" error={errors.label?.message} help="For this page only. It is never matched.">
+			<Field id={labelId} label={t("name")} error={errors.label?.message} help={t("nameHelp")}>
 				<input
 					id={labelId}
-					aria-label="Name"
+					aria-label={t("name")}
 					className={cn(settingsControl, settingsControlSize)}
 					autoComplete="off"
 					aria-invalid={errors.label ? true : undefined}
@@ -197,10 +200,10 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 			</Field>
 			<DialogFooter>
 				<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={onDone}>
-					Cancel
+					{t("cancel")}
 				</Button>
 				<Button type="submit" size="sm" pending={create.isPending}>
-					{create.isPending ? "Adding…" : "Add group"}
+					{create.isPending ? t("adding") : t("add")}
 				</Button>
 			</DialogFooter>
 		</form>
@@ -210,6 +213,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 /** Renames a claim group; its value is shown, read-only. */
 function RenameForm({ group, onDone }: { group: ClaimGroupRow; onDone: () => void }) {
 	const labelId = useId();
+	const t = useTranslations("access.groupMapping.claim");
 	const form = useForm<RenameInput>({
 		resolver: zodResolver(renameClaimGroupSchema),
 		defaultValues: { id: group.id, label: group.label },
@@ -218,24 +222,24 @@ function RenameForm({ group, onDone }: { group: ClaimGroupRow; onDone: () => voi
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		form: { instance: form, fields: ["label"] },
 		onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
-		successMessage: "Claim group renamed",
+		successMessage: t("renamed"),
 		closes: () => onDone(),
 	});
 	return (
 		<form noValidate onSubmit={(e) => void form.handleSubmit((v) => rename.submit(v))(e)} className="grid gap-4">
 			<DialogHeader>
-				<DialogTitle>Rename claim group</DialogTitle>
-				<DialogDescription>Mappings rely on the value. To match a different value, add a new group.</DialogDescription>
+				<DialogTitle>{t("renameTitle")}</DialogTitle>
+				<DialogDescription>{t("renameDescription")}</DialogDescription>
 			</DialogHeader>
 			<FormRootError form={form} />
 			<div className="grid gap-1">
-				<span className="text-ui-xs text-text-tertiary">Value</span>
+				<span className="text-ui-xs text-text-tertiary">{t("valueLabel")}</span>
 				<span className="break-all font-mono text-ui-sm text-text-primary">{group.claimValue}</span>
 			</div>
-			<Field id={labelId} label="Name" error={form.formState.errors.label?.message}>
+			<Field id={labelId} label={t("name")} error={form.formState.errors.label?.message}>
 				<input
 					id={labelId}
-					aria-label="Name"
+					aria-label={t("name")}
 					className={cn(settingsControl, settingsControlSize)}
 					autoComplete="off"
 					disabled={rename.isPending}
@@ -244,10 +248,10 @@ function RenameForm({ group, onDone }: { group: ClaimGroupRow; onDone: () => voi
 			</Field>
 			<DialogFooter>
 				<Button type="button" variant="ghost" size="sm" disabled={rename.isPending} onClick={onDone}>
-					Cancel
+					{t("cancel")}
 				</Button>
 				<Button type="submit" size="sm" pending={rename.isPending}>
-					{rename.isPending ? "Renaming…" : "Rename"}
+					{rename.isPending ? t("renaming") : t("rename")}
 				</Button>
 			</DialogFooter>
 		</form>

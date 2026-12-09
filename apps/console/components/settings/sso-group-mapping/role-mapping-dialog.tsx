@@ -12,6 +12,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@repo/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@repo/ui/dialog";
 import { cn } from "@repo/ui/utils";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -25,20 +27,15 @@ import type { MappingSource } from "@/lib/validations/sso-group-mapping";
 import { reconcileSummary, roleLabel } from "./group-mapping-copy";
 import { type GroupOption, GroupPicker, sourceOfOption } from "./group-picker";
 
-/** The form: one group (by its picker value) and one mapped role. */
-const roleMappingForm = z.object({
-	group: z.string().min(1, "Pick a group"),
-	role: z.enum(IDP_MAPPED_MEMBER_ROLES),
-});
+/** The form: one group (by its picker value) and one mapped role; `pickGroup` words a missing group. */
+const roleMappingForm = (pickGroup: string) =>
+	z.object({
+		group: z.string().min(1, pickGroup),
+		role: z.enum(IDP_MAPPED_MEMBER_ROLES),
+	});
 
 /** The form's values. */
-type RoleMappingInput = z.input<typeof roleMappingForm>;
-
-/** What each mapped role lets a person do, as the members page describes it. */
-const ROLE_HELP: Record<(typeof IDP_MAPPED_MEMBER_ROLES)[number], string> = {
-	admin: "Manages members, teams, SSO and billing.",
-	member: "Works in projects their teams can reach.",
-};
+type RoleMappingInput = z.input<ReturnType<typeof roleMappingForm>>;
 
 /** The props of {@link RoleMappingDialog}. */
 export interface RoleMappingDialogProps {
@@ -53,8 +50,11 @@ export interface RoleMappingDialogProps {
 
 /** The Map to a role dialog. */
 export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsHelp }: RoleMappingDialogProps) {
+	const t = useTranslations("access.groupMapping.role");
+	const locale = useLocale();
+	const schema = useMemo(() => roleMappingForm(t("pickGroup")), [t]);
 	const form = useForm<RoleMappingInput>({
-		resolver: zodResolver(roleMappingForm),
+		resolver: zodResolver(schema),
 		defaultValues: { group: "", role: "admin" },
 	});
 	const role = useWatch({ control: form.control, name: "role" });
@@ -68,8 +68,10 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 				onOpenChange(false);
 			},
 			onSuccess: (result, input) => {
-				const name = groups.find((g) => g.value === input.group)?.name ?? "The group";
-				toast.success(`${name} now maps to ${roleLabel(input.role)}`, { description: reconcileSummary(result.reconciled) });
+				const name = groups.find((g) => g.value === input.group)?.name ?? t("theGroup");
+				toast.success(t("created", { name, role: roleLabel(input.role, locale) }), {
+					description: reconcileSummary(result.reconciled, locale),
+				});
 			},
 		},
 	);
@@ -89,7 +91,7 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 						void form.handleSubmit((v) => {
 							const source = sourceOfOption(groups, v.group);
 							if (!source) {
-								form.setError("group", { message: "Pick a group" });
+								form.setError("group", { message: t("pickGroup") });
 								return;
 							}
 							create.submit({ ...v, source });
@@ -98,8 +100,8 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 					className="grid gap-4"
 				>
 					<DialogHeader>
-						<DialogTitle>Map a group to a role</DialogTitle>
-						<DialogDescription>Everyone in the group holds this role in {orgName}, as long as they stay in it.</DialogDescription>
+						<DialogTitle>{t("title")}</DialogTitle>
+						<DialogDescription>{t("description", { org: orgName })}</DialogDescription>
 					</DialogHeader>
 					<FormRootError form={form} />
 					<Controller
@@ -107,7 +109,7 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 						name="group"
 						render={({ field, fieldState }) => (
 							<GroupPicker
-								label="Group"
+								label={t("group")}
 								groups={groups}
 								value={field.value}
 								onChange={field.onChange}
@@ -121,8 +123,8 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 						name="role"
 						render={({ field }) => (
 							<fieldset className="grid gap-2">
-								<legend className="mb-1.5 text-ui-xs text-text-tertiary">Role</legend>
-								<div role="radiogroup" aria-label="Role" className="grid gap-2 sm:grid-cols-2">
+								<legend className="mb-1.5 text-ui-xs text-text-tertiary">{t("role")}</legend>
+								<div role="radiogroup" aria-label={t("role")} className="grid gap-2 sm:grid-cols-2">
 									{IDP_MAPPED_MEMBER_ROLES.map((r) => (
 										<label
 											key={r}
@@ -140,8 +142,8 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 												className="mt-0.5"
 											/>
 											<span>
-												<span className="block text-ui-md font-medium text-text-primary">{roleLabel(r)}</span>
-												<span className="block text-ui-sm text-text-secondary">{ROLE_HELP[r]}</span>
+												<span className="block text-ui-md font-medium text-text-primary">{roleLabel(r, locale)}</span>
+												<span className="block text-ui-sm text-text-secondary">{t(`help.${r}`)}</span>
 											</span>
 										</label>
 									))}
@@ -149,18 +151,13 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 							</fieldset>
 						)}
 					/>
-					<p className="text-ui-sm text-text-secondary">
-						Owner is not offered: your identity provider never makes or unmakes an owner, and never changes an
-						owner&apos;s role. If a person is in groups mapped to both roles, Admin wins. When they leave every mapped
-						group, the role they had before comes back. A role changed by hand is set back at the next sign-in or daily
-						sync.
-					</p>
+					<p className="text-ui-sm text-text-secondary">{t("ownerNote")}</p>
 					<DialogFooter>
 						<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => onOpenChange(false)}>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button type="submit" size="sm" pending={create.isPending}>
-							{create.isPending ? "Mapping…" : `Map to ${roleLabel(role)}`}
+							{create.isPending ? t("mapping") : t("mapTo", { role: roleLabel(role, locale) })}
 						</Button>
 					</DialogFooter>
 				</form>

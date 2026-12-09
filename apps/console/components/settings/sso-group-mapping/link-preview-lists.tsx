@@ -12,6 +12,7 @@
 
 import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { PreviewPerson } from "@/lib/rpc/procedures/sso-group-mapping";
 import { PREVIEW_LIST_SHOWN } from "./group-mapping-copy";
@@ -28,18 +29,19 @@ export interface LinkPreviewListsProps {
 
 /** The two lists of a link-team preview. */
 export function LinkPreviewLists({ wouldAdd, wouldRemove, previousRemovals, removalNote }: LinkPreviewListsProps) {
+	const t = useTranslations("access.groupMapping.lists");
 	return (
 		<div className="space-y-3" data-slot="link-preview-lists">
 			<PeopleList
-				title={`Put on the team · ${wouldAdd.length}`}
-				hint="In the group, not on the team"
+				title={t("putOn", { count: wouldAdd.length })}
+				hint={t("putOnHint")}
 				people={wouldAdd}
 			/>
 			{wouldRemove.length > 0 ? (
 				<div className="rounded-md border border-border p-3" data-slot="link-preview-removals">
 					<PeopleList
-						title={`Taken off the team · ${wouldRemove.length}`}
-						hint="On the team, not in the group"
+						title={t("takenOff", { count: wouldRemove.length })}
+						hint={t("takenOffHint")}
 						people={wouldRemove}
 						previous={previousRemovals}
 					/>
@@ -62,6 +64,7 @@ function PeopleList({
 	people: readonly PreviewPerson[];
 	previous?: ReadonlySet<string>;
 }) {
+	const t = useTranslations("access.groupMapping.lists");
 	const [expanded, setExpanded] = useState(false);
 	const shown = expanded ? people : people.slice(0, PREVIEW_LIST_SHOWN);
 	const hidden = people.length - shown.length;
@@ -69,7 +72,7 @@ function PeopleList({
 		<section aria-label={title} className="space-y-1.5">
 			<SectionHeading level={4} title={title} description={hint} />
 			{people.length === 0 ? (
-				<p className="text-ui-sm text-text-secondary">Nobody.</p>
+				<p className="text-ui-sm text-text-secondary">{t("nobody")}</p>
 			) : (
 				<ul className="divide-y divide-border rounded-md border border-border">
 					{shown.map((p) => (
@@ -77,7 +80,7 @@ function PeopleList({
 							<span className="min-w-0 truncate text-text-primary">
 								{p.name ?? p.email}
 								{previous && !previous.has(p.userId) ? (
-									<span className="ml-2 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">New</span>
+									<span className="ml-2 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">{t("new")}</span>
 								) : null}
 							</span>
 							<span className="shrink-0 truncate font-mono text-ui-xs text-text-secondary">{p.email}</span>
@@ -87,7 +90,7 @@ function PeopleList({
 			)}
 			{hidden > 0 ? (
 				<Button type="button" size="sm" variant="ghost" onClick={() => setExpanded(true)}>
-					and {hidden} more · Show all
+					{t("showAll", { count: hidden })}
 				</Button>
 			) : null}
 		</section>
