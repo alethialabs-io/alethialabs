@@ -1321,8 +1321,8 @@
 				},
 				{
 					"path": "packages/legal/src/entity.ts",
-					"pattern": "eShopRegistrationNumber: null,",
-					"shows": "No e-shop number has been issued yet, so the imprint shows no e-shop line (explainer item 22)."
+					"pattern": "eShopRegistrationNumber: \"RF0008781\",",
+					"shows": "The NRA issued the e-shop number RF0008781 on 2026-12-09, so the imprint shows the e-shop line."
 				}
 			],
 			"owner": "LEG-L1",
