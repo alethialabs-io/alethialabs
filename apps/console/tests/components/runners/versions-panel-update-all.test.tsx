@@ -11,7 +11,9 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EN_MESSAGES } from "@/i18n/messages";
 
 type Ref = { id: string; name: string };
 type Outcome = { queued: Ref[]; failed: Ref[] };
@@ -113,10 +115,13 @@ describe("Update all", () => {
 	});
 });
 
+/** The English runners catalogue, as the pure helpers take it. */
+const EN_RUNNERS = createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "runners" });
+
 describe("updateAllDescription", () => {
 	it("names up to eight runners and counts the rest", () => {
 		const names = Array.from({ length: 11 }, (_, i) => `r${i}`);
-		const text = updateAllDescription(names, "2.0.0");
+		const text = updateAllDescription(EN_RUNNERS, names, "2.0.0");
 		expect(text).toContain("r0, r1, r2, r3, r4, r5, r6, r7 and 3 more");
 		expect(text).not.toContain("r8,");
 		expect(text).toContain("v2.0.0");
@@ -126,7 +131,7 @@ describe("updateAllDescription", () => {
 describe("updateAllPartialMessage", () => {
 	it("names up to eight runners that were not queued and counts the rest", () => {
 		const names = Array.from({ length: 10 }, (_, i) => `f${i}`);
-		const text = updateAllPartialMessage(3, names);
+		const text = updateAllPartialMessage(EN_RUNNERS, 3, names);
 		expect(text).toContain("3 of 13 updates queued");
 		expect(text).toContain("Not queued: f0, f1, f2, f3, f4, f5, f6, f7 and 2 more.");
 		expect(text).not.toContain("f8");

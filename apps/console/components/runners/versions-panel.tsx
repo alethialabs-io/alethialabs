@@ -22,6 +22,7 @@ import { type RunnerRef, useRunnersQuery, useUpdateAllOutdated } from "@/lib/que
 import { formatRelative } from "@repo/format";
 import { ArrowUpCircle } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
@@ -56,6 +57,8 @@ export function VersionsPanel() {
 	const updateAll = useUpdateAllOutdated();
 
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const tAll = useTranslations("runners");
+	const t = useTranslations("runners.versions");
 
 	// Runners not on the latest release, and the subset we can roll in place (deployed, i.e. have a
 	// deploy config). UPDATE re-mints a fresh token, so no stored token is needed. The rest need a
@@ -76,8 +79,8 @@ export function VersionsPanel() {
 			updateAll.mutate(batch, {
 				onSuccess: ({ queued, failed }) => {
 					if (failed.length === 0)
-						toast.success(`${queued.length} update${queued.length !== 1 ? "s" : ""} queued`);
-					else toast.warning(updateAllPartialMessage(queued.length, failed.map((r) => r.name)));
+						toast.success(t("queued", { count: queued.length }));
+					else toast.warning(updateAllPartialMessage(tAll, queued.length, failed.map((r) => r.name)));
 					options?.onSuccess?.();
 				},
 				onSettled: options?.onSettled,
@@ -89,14 +92,14 @@ export function VersionsPanel() {
 	if (isError) {
 		return (
 			<section className="space-y-3">
-				<SectionHeading title="Versions" />
+				<SectionHeading title={t("title")} />
 				{isForbidden(error) ? (
 					// An expected refusal, not a failure: no retry that would answer the same (RUBRIC B4).
-					<RegionRefusal compact refusal="forbidden" subject="runner versions" />
+					<RegionRefusal compact refusal="forbidden" subject={t("refusalSubject")} />
 				) : (
 					<RegionError
-						title="Couldn't load runner versions"
-						description="Something went wrong fetching the runner releases. Try again."
+						title={t("failedTitle")}
+						description={t("failedDescription")}
 						onRetry={() => void refetch()}
 					/>
 				)}
@@ -107,30 +110,37 @@ export function VersionsPanel() {
 	return (
 		<section className="space-y-3">
 			<SectionHeading
-				title="Versions"
-				actions={latestRelease ? <span className={MONO_LABEL}>latest v{latestRelease.version}</span> : undefined}
+				title={t("title")}
+				actions={
+					latestRelease ? (
+						<span className={MONO_LABEL}>{t("latestShort", { version: latestRelease.version })}</span>
+					) : undefined
+				}
 			/>
 
 			<Card className="gap-0 overflow-hidden py-0">
 				{/* latest release */}
 				{latestRelease ? (
 					<div className="flex flex-col gap-2 border-b border-border p-4">
-						<span className={MONO_LABEL}>Latest release</span>
+						<span className={MONO_LABEL}>{t("latest")}</span>
 						<div className="flex items-center gap-2">
 							<VersionLink version={latestRelease.version} />
 							{latestRelease.is_breaking && (
 								<Badge variant="destructive" className="py-0 text-ui-2xs">
-									Breaking
+									{t("breaking")}
 								</Badge>
 							)}
 						</div>
 						<span className="text-ui-xs text-muted-foreground">
-							Released{" "}
-							<ClockSlot sizer={RELATIVE_SIZER} render={() => formatRelative(latestRelease.released_at)} />
+							{t.rich("released", {
+								when: () => (
+									<ClockSlot sizer={RELATIVE_SIZER} render={() => formatRelative(latestRelease.released_at)} />
+								),
+							})}
 						</span>
 					</div>
 				) : (
-					<div className="p-4 text-xs text-muted-foreground">No runner releases yet.</div>
+					<div className="p-4 text-xs text-muted-foreground">{t("noReleasesYet")}</div>
 				)}
 
 				{/* updates available */}
@@ -139,14 +149,15 @@ export function VersionsPanel() {
 						<ArrowUpCircle className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
 						<div className="min-w-0 flex-1 space-y-2">
 							<p className="text-xs text-foreground">
-								<strong>
-									{outdated} runner{outdated !== 1 ? "s" : ""}
-								</strong>{" "}
-								behind v{latestRelease.version}
+								{t.rich("behind", {
+									count: outdated,
+									version: latestRelease.version,
+									strong: (chunks) => <strong>{chunks}</strong>,
+								})}
 								{outdated > updatable.length && (
 									<span className="text-muted-foreground">
 										{" "}
-										· {outdated - updatable.length} need re-deploy
+										· {t("needRedeploy", { count: outdated - updatable.length })}
 									</span>
 								)}
 							</p>
@@ -159,8 +170,8 @@ export function VersionsPanel() {
 									onClick={() => setConfirmOpen(true)}
 								>
 									{updateAll.isPending
-										? `Updating ${updatable.length} runner${updatable.length !== 1 ? "s" : ""}…`
-										: `Update all (${updatable.length})`}
+										? t("updating", { count: updatable.length })
+										: t("updateAll", { count: updatable.length })}
 								</Button>
 							)}
 						</div>
@@ -169,9 +180,9 @@ export function VersionsPanel() {
 
 				{/* changelog */}
 				<div className="flex flex-col">
-					<div className={`${MONO_LABEL} px-4 pb-1 pt-3`}>Changelog</div>
+					<div className={`${MONO_LABEL} px-4 pb-1 pt-3`}>{t("changelog")}</div>
 					{releases.length === 0 ? (
-						<div className="px-4 pb-4 pt-1 text-xs text-muted-foreground">No releases.</div>
+						<div className="px-4 pb-4 pt-1 text-xs text-muted-foreground">{t("noReleases")}</div>
 					) : (
 						<ul className="pb-2">
 							{releases.map((r) => (
@@ -183,7 +194,7 @@ export function VersionsPanel() {
 									<div className="flex items-center gap-2">
 										{r.is_breaking && (
 											<Badge variant="outline" className="border-border bg-muted py-0 text-ui-3xs text-muted-foreground">
-												Breaking
+												{t("breaking")}
 											</Badge>
 										)}
 										<ClockSlot
@@ -203,10 +214,10 @@ export function VersionsPanel() {
 				<ConfirmAction
 					open={confirmOpen}
 					onOpenChange={setConfirmOpen}
-					title={`Update ${updatable.length} runner${updatable.length !== 1 ? "s" : ""} to v${latestRelease.version}?`}
-					description={updateAllDescription(updatable.map((r) => r.name), latestRelease.version)}
-					confirmLabel={`Update ${updatable.length}`}
-					pendingLabel="Queueing updates…"
+					title={t("confirmTitle", { count: updatable.length, version: latestRelease.version })}
+					description={updateAllDescription(tAll, updatable.map((r) => r.name), latestRelease.version)}
+					confirmLabel={t("confirm", { count: updatable.length })}
+					pendingLabel={t("queueing")}
 					severity={{ level: "confirm" }}
 					mutation={confirmable}
 					variables={confirmOpen ? updatable : null}
@@ -223,25 +234,28 @@ const NAMED_IN_CONFIRM = 8;
  * The "Update all" confirmation's sentence: which runners get an update job, and what that does.
  * Names up to {@link NAMED_IN_CONFIRM} runners, then counts the rest.
  */
-export function updateAllDescription(names: readonly string[], version: string): string {
-	return `This queues an update job for each of: ${nameList(names)}. Each runner moves to v${version} when its update job runs.`;
+export function updateAllDescription(t: RunnersT, names: readonly string[], version: string): string {
+	return t("versions.description", { names: nameList(t, names), version });
 }
 
 /** Up to {@link NAMED_IN_CONFIRM} runner names, comma-separated, then "and N more". */
-function nameList(names: readonly string[]): string {
+function nameList(t: RunnersT, names: readonly string[]): string {
 	const shown = names.slice(0, NAMED_IN_CONFIRM).join(", ");
 	const rest = names.length - NAMED_IN_CONFIRM;
-	return rest > 0 ? `${shown} and ${rest} more` : shown;
+	return rest > 0 ? t("versions.andMore", { names: shown, rest }) : shown;
 }
 
 /**
  * The partial-failure toast of "Update all": how many of how many were queued, the runners whose
  * update was NOT queued by name (up to {@link NAMED_IN_CONFIRM}, then a count), and what to do.
  */
-export function updateAllPartialMessage(queuedCount: number, failedNames: readonly string[]): string {
+export function updateAllPartialMessage(t: RunnersT, queuedCount: number, failedNames: readonly string[]): string {
 	const total = queuedCount + failedNames.length;
-	return `${queuedCount} of ${total} updates queued. Not queued: ${nameList(failedNames)}. Each keeps its update badge on its card, where it can be updated on its own.`;
+	return t("versions.partial", { queued: queuedCount, total, names: nameList(t, failedNames) });
 }
+
+/** The runners catalogue's translator, as the pure helpers above take it. */
+export type RunnersT = ReturnType<typeof useTranslations<"runners">>;
 
 /** The panel's pending render: its header, the latest-release block and a changelog of rows. */
 export function VersionsPanelSkeleton() {
@@ -256,7 +270,7 @@ export function VersionsPanelSkeleton() {
 export function VersionsPanelSkeletonBody() {
 	return (
 		<section className="space-y-3">
-			<SectionHeading title="Versions" actions={<Skeleton className="h-3 w-20" />} />
+			<VersionsHeadingSkeleton />
 			<Card className="gap-0 overflow-hidden py-0">
 				<div className="flex flex-col gap-2 border-b border-border p-4">
 					<Skeleton className="h-2.5 w-24" />
@@ -272,4 +286,10 @@ export function VersionsPanelSkeletonBody() {
 			</Card>
 		</section>
 	);
+}
+
+/** The skeleton's heading: the real section title, with a placeholder where "latest" goes. */
+function VersionsHeadingSkeleton() {
+	const t = useTranslations("runners.versions");
+	return <SectionHeading title={t("title")} actions={<Skeleton className="h-3 w-20" />} />;
 }
