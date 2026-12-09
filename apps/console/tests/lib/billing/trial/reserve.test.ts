@@ -16,6 +16,13 @@ const store = vi.hoisted(() => ({
 vi.mock("@/lib/billing/trial/store", () => store);
 const request = vi.hoisted(() => ({ headers: vi.fn() }));
 vi.mock("next/headers", () => request);
+// A live direct sale needs NRA_ESHOP_NUMBER to equal the number the imprint publishes
+// (LEGAL_ENTITY.eShopRegistrationNumber, null until the NRA issues it), so the live fixtures below run
+// against a package that publishes theirs.
+vi.mock("@repo/legal/entity", async (importActual) => {
+	const actual = await importActual<typeof import("@repo/legal/entity")>();
+	return { ...actual, LEGAL_ENTITY: { ...actual.LEGAL_ENTITY, eShopRegistrationNumber: "RF0001234" } };
+});
 
 import { ABUSE_LIMITS } from "@/lib/abuse/limits";
 import { paidSalesOpen, TEST_MODE_MARKET_FLAG } from "@/lib/billing/eligibility";
@@ -71,12 +78,16 @@ const PADDLE_LIVE: Env = {
 	NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "live_example",
 };
 
-/** A LIVE direct (Stripe, Alethia-as-seller) sale, fully configured. */
+/**
+ * A LIVE direct (Stripe, Alethia-as-seller) sale, fully configured, with the first sale day moved into
+ * the past so the rows below measure the keys and not today's date (direct-card.test.ts measures the day).
+ */
 const STRIPE_DIRECT_LIVE: Env = {
 	STRIPE_SECRET_KEY: "sk_live_example",
 	STRIPE_CARD_CHECKOUT: "1",
 	NRA_ESHOP_NUMBER: "RF0001234",
 	STRIPE_TAX_ENABLED: "true",
+	DIRECT_SALE_OPENS_ON: "2026-01-01",
 };
 
 // The offer follows paid checkout, per provider and per basis (#8376's seller-aware rule). Every row is

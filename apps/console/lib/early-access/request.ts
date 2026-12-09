@@ -22,7 +22,7 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { pgErrorCode } from "@/lib/db/pg-error";
 import {
@@ -88,7 +88,7 @@ function verdictOf(result: ViesResult): ViesVerdict {
 export async function fileEarlyAccessRequest(
 	actor: RequestActor,
 	rawInput: unknown,
-	vatRegistered: boolean = LEGAL_ENTITY.vatRegistered,
+	vatRegistered: boolean = sellerVatRegistered(),
 ): Promise<FileEarlyAccessResult> {
 	const parsed = earlyAccessRequestInput.safeParse(rawInput);
 	if (!parsed.success) {
@@ -186,7 +186,10 @@ export interface EarlyAccessRequestView {
 
 /** What the request page needs: whether grants are open at all, and the organization's requests. */
 export interface EarlyAccessOverview {
-	/** False once the seller is VAT-registered: the organization then buys like any other. */
+	/**
+	 * False once sales are made as a VAT-registered supplier (`sellerVatRegistered`): the organization
+	 * then buys like any other.
+	 */
 	readonly grantsOpen: boolean;
 	readonly requests: readonly EarlyAccessRequestView[];
 }
@@ -198,7 +201,7 @@ export interface EarlyAccessOverview {
  */
 export async function readEarlyAccessOverview(
 	actor: RequestActor,
-	vatRegistered: boolean = LEGAL_ENTITY.vatRegistered,
+	vatRegistered: boolean = sellerVatRegistered(),
 ): Promise<EarlyAccessOverview> {
 	const rows = await withActorScope(actor, (tx) =>
 		tx
