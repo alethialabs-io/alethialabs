@@ -299,6 +299,12 @@ func (c Container) buildArgs(spec Spec, childEnv []string) []string {
 		args = append(args, "-v", fmt.Sprintf("%s:%s:ro", dir, dir))
 	}
 
+	// RO: the operator's OpenTofu CLI configuration file, the FILE alone (not its directory, which
+	// may hold other host configuration), at its identical absolute path.
+	if f := cliConfigFileMount(childEnv, spec.WorkDir); f != "" {
+		args = append(args, "-v", fmt.Sprintf("%s:%s:ro", f, f))
+	}
+
 	// A process command line is world-readable (/proc/<pid>/cmdline, `ps auxww`) and, with
 	// the docker runtime, is persisted by the daemon and echoed by `docker inspect`. So a
 	// secret-VALUED key crosses by NAME only — `--env KEY` tells the runtime to inherit the
@@ -419,7 +425,19 @@ var credAllowKeys = map[string]bool{
 	// toolchain / locale (NOT KUBECONFIG/TF_PLUGIN_CACHE_DIR/HOME — the child sets those
 	// to writable per-job paths; TF_HTTP_* is injected explicitly below)
 	"PATH": true, "LANG": true, "LC_ALL": true, "TZ": true,
+	// The operator's engine and provider sources (docs/design/iac-engine-selection.md §6), read
+	// from the runner's own environment, never from a job: where the stage's `tofu` may download
+	// an engine from, and OpenTofu's CLI configuration file (a provider mirror). Not secrets. The
+	// file is RO-mounted at its own path by cliConfigFileMount.
+	engineSourceEnvKey: true, cliConfigFileEnvKey: true,
 }
+
+const (
+	// engineSourceEnvKey is ALETHIA_ENGINE_SOURCE, the one ALETHIA_* runner setting a stage reads.
+	engineSourceEnvKey = "ALETHIA_ENGINE_SOURCE"
+	// cliConfigFileEnvKey is OpenTofu's CLI configuration file setting.
+	cliConfigFileEnvKey = "TF_CLI_CONFIG_FILE"
+)
 
 // credFilePathKeys are allowlisted env vars whose VALUE is an absolute file path; the
 // container RO-mounts each value's parent directory so the file (and its atomic-rename
@@ -512,6 +530,26 @@ func credMountDirs(childEnv []string, workDir string) []string {
 	return dirs
 }
 
+// cliConfigFileMount returns the TF_CLI_CONFIG_FILE path to RO-mount into the child, or "" when it
+// is unset, not absolute, or already under the RW workdir mount.
+func cliConfigFileMount(childEnv []string, workDir string) string {
+	p := cliConfigFileEnvKey + "="
+	for _, kv := range childEnv {
+		if !strings.HasPrefix(kv, p) {
+			continue
+		}
+		f := filepath.Clean(kv[len(p):])
+		if !filepath.IsAbs(f) || f == "/" {
+			return ""
+		}
+		if strings.HasPrefix(f, workDir+string(filepath.Separator)) {
+			return ""
+		}
+		return f
+	}
+	return ""
+}
+
 // assertNoSecrets is the fail-closed guard: it refuses if any denylisted secret would
 // reach the child. It runs on the FINAL child env, so a coding mistake that widens the
 // allowlist is caught before the container starts.
@@ -531,10 +569,11 @@ func assertNoSecrets(childEnv []string) error {
 
 // isDeniedEnvKey reports whether an env key is a theft-target that must never enter the
 // untrusted child. ALETHIA_* is denied wholesale (covers RUNNER_ID/TOKEN, BOOTSTRAP_TOKEN,
-// STORAGE_*, RECEIPT_SIGNING_KEY) EXCEPT the two explicit stage keys; static AWS keys are
+// STORAGE_*, RECEIPT_SIGNING_KEY) EXCEPT the explicit stage keys and the operator's
+// ALETHIA_ENGINE_SOURCE (not a secret); static AWS keys are
 // denied so only the file-based OIDC profile is used.
 func isDeniedEnvKey(key string) bool {
-	if key == "ALETHIA_RUNNER_EXEC_STAGE" || strings.HasPrefix(key, "ALETHIA_STAGE_") {
+	if key == "ALETHIA_RUNNER_EXEC_STAGE" || key == engineSourceEnvKey || strings.HasPrefix(key, "ALETHIA_STAGE_") {
 		return false
 	}
 	if strings.HasPrefix(key, "ALETHIA_") {

@@ -507,8 +507,87 @@ func TestEnsureBinary_RefusesATamperedDownload(t *testing.T) {
 	}
 }
 
-// TestEnsureBinary_DownloadOnlyWhenTheSourceAllows covers step 6: an engine source that is not
-// upstream, or a catalog that cannot be read, means no download and the named refusal.
+// TestEnsureBinary_DownloadsFromAMirror is §6.1's mirror source end to end over a local server: the
+// engine comes from the mirror, not the catalog's release base, and its SUMS file is still verified
+// against the catalog's upstream identity, so the mirror is a transport and not a trust root.
+func TestEnsureBinary_DownloadsFromAMirror(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in engine is a shell script")
+	}
+	rel := newFakeRelease("1.12.13", tofuZip(t, "tofu", "#!/bin/sh\necho '{\"terraform_version\":\"1.12.13\"}'\n"))
+	mirror := serveRelease(t, rel)
+	cache := stubDownloadRunner(t, testBase) // the release base is unreachable: only the mirror serves
+	rel.install(t)
+	httpGet = defaultHTTPGet
+	t.Setenv(engineSourceEnv, "mirror:"+mirror+"/")
+
+	eng, err := ensureBinary(context.Background(), "1.12.13")
+	if err != nil {
+		t.Fatalf("ensureBinary: %v", err)
+	}
+	if want := filepath.Join(cache, "1.12.13", "tofu"); eng.Source != EngineSourceDownload || eng.Path != want {
+		t.Fatalf("engine = %+v, want the engine downloaded from the mirror into %s", eng, want)
+	}
+	wantID := testVerify.CertificateIdentityPrefix + "v1.12|" + testVerify.CertificateOIDCIssuer
+	if len(rel.verified) != 1 || rel.verified[0] != wantID {
+		t.Fatalf("verified = %q, want one verification against the upstream identity %q", rel.verified, wantID)
+	}
+}
+
+// TestEnsureBinary_AMirrorCannotServeATamperedRelease: a mirror serving a SUMS file the signature does
+// not cover is refused exactly as upstream would be.
+func TestEnsureBinary_AMirrorCannotServeATamperedRelease(t *testing.T) {
+	rel := newFakeRelease("1.12.13", tofuZip(t, "tofu", "#!/bin/sh\nexit 0\n"))
+	rel.tamperSums()
+	mirror := serveRelease(t, rel)
+	cache := stubDownloadRunner(t, testBase)
+	rel.install(t)
+	httpGet = defaultHTTPGet
+	t.Setenv(engineSourceEnv, "mirror:"+mirror)
+
+	_, err := ensureBinary(context.Background(), "1.12.13")
+	if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.12.13 failed signature verification and was not used") {
+		t.Fatalf("ensureBinary err = %v, want the signature refusal", err)
+	}
+	if rel.fetchedZip() {
+		t.Fatal("the zip was fetched although the SUMS signature did not verify")
+	}
+	if entries, _ := os.ReadDir(filepath.Join(cache, "1.12.13")); len(entries) != 0 {
+		t.Fatalf("cache holds %d entries after a refused download, want 0", len(entries))
+	}
+}
+
+// TestEnsureBinary_BakedOnlyIgnoresTheCache: with baked-only the only engines are the image's, so a
+// usable engine in the cache is not used either (§6.1).
+func TestEnsureBinary_BakedOnlyIgnoresTheCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in engine is a shell script")
+	}
+	cache := stubDownloadRunner(t, testBase)
+	dir := filepath.Join(cache, "1.12.13")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tofu"), []byte("#!/bin/sh\necho '{\"terraform_version\":\"1.12.13\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	httpGet = func(context.Context, string) ([]byte, error) {
+		t.Fatal("ensureBinary downloaded although the source is baked-only")
+		return nil, nil
+	}
+
+	// Control: with the default source the cached engine is used.
+	if eng, err := ensureBinary(context.Background(), "1.12.13"); err != nil || eng.Source != EngineSourceCache {
+		t.Fatalf("upstream ensureBinary = %+v, %v; want the cached engine", eng, err)
+	}
+	t.Setenv(engineSourceEnv, "baked-only")
+	if eng, err := ensureBinary(context.Background(), "1.12.13"); err == nil || !strings.Contains(err.Error(), "ALETHIA_ENGINE_SOURCE=baked-only does not allow downloading it") {
+		t.Fatalf("baked-only ensureBinary = %+v, %v; want the refusal", eng, err)
+	}
+}
+
+// TestEnsureBinary_DownloadOnlyWhenTheSourceAllows covers step 6: a baked-only or unparsable engine
+// source, or a catalog that cannot be read, means no download and the named refusal.
 func TestEnsureBinary_DownloadOnlyWhenTheSourceAllows(t *testing.T) {
 	forbid := func(t *testing.T) {
 		httpGet = func(context.Context, string) ([]byte, error) {
@@ -516,7 +595,7 @@ func TestEnsureBinary_DownloadOnlyWhenTheSourceAllows(t *testing.T) {
 			return nil, nil
 		}
 	}
-	for _, src := range []string{"baked-only", "mirror:https://mirror.example/tofu"} {
+	for _, src := range []string{"baked-only", "mirror:http://mirror.example/tofu", "offline"} {
 		t.Run(src, func(t *testing.T) {
 			stubDownloadRunner(t, testBase)
 			forbid(t)
