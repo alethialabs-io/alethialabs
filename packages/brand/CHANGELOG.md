@@ -1,5 +1,14 @@
 # @repo/brand
 
+## 0.5.4
+
+### Patch Changes
+
+- Updated dependencies [9a33a51]
+- Updated dependencies [f73d55a]
+  - @repo/legal@0.12.0
+  - @repo/ui@0.6.0
+
 ## 0.5.3
 
 ### Patch Changes
