@@ -16,6 +16,7 @@
  */
 
 import { formatDistance } from "date-fns";
+import { bg } from "date-fns/locale/bg";
 
 import { stripeChargeDivisor } from "./minor-units";
 import { type Money, money } from "./money";
@@ -56,17 +57,19 @@ const LOCALE = "en-GB";
  * package exists to end.
  *
  * @param minutes elapsed or allotted minutes; may be fractional. Negative is clamped to 0.
+ * @param locale the language of the units (`мин`, `ч`); `en-GB` by default, which is the rule above.
  */
-export function formatMinutes(minutes: number): string {
-	if (!Number.isFinite(minutes) || minutes <= 0) return "0 min";
-	if (minutes < 1) return "<1 min";
+export function formatMinutes(minutes: number, locale: DateLocale = LOCALE): string {
+	const u = UNITS[locale];
+	if (!Number.isFinite(minutes) || minutes <= 0) return `0 ${u.min}`;
+	if (minutes < 1) return `<1 ${u.min}`;
 
 	const whole = Math.round(minutes);
-	if (whole < 60) return `${whole} min`;
+	if (whole < 60) return `${whole} ${u.min}`;
 
 	const hours = Math.floor(whole / 60);
 	const rest = whole % 60;
-	return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+	return rest === 0 ? `${hours}${u.h}` : `${hours}${u.h} ${rest}${u.m}`;
 }
 
 /**
@@ -89,10 +92,11 @@ export function formatMinutes(minutes: number): string {
  *
  * @param usedMinutes minutes consumed; may be fractional.
  * @param includedMinutes the plan's allowance, in whole minutes.
+ * @param locale the language of the units and the allowance's digit grouping; `en-GB` by default.
  */
-export function formatQuota(usedMinutes: number, includedMinutes: number): string {
+export function formatQuota(usedMinutes: number, includedMinutes: number, locale: DateLocale = LOCALE): string {
 	const included = Number.isFinite(includedMinutes) && includedMinutes > 0 ? Math.round(includedMinutes) : 0;
-	return `${formatMinutes(usedMinutes)} / ${included.toLocaleString(LOCALE)} min`;
+	return `${formatMinutes(usedMinutes, locale)} / ${included.toLocaleString(locale)} ${UNITS[locale].min}`;
 }
 
 /**
@@ -112,28 +116,41 @@ export function formatQuota(usedMinutes: number, includedMinutes: number): strin
  * amended. It contradicted the paragraph above it: the console's shape was the one that LOST.
  *
  * @param ms elapsed milliseconds. Negative is clamped to 0.
+ * @param locale the language of the units (`сек`, `мин`, `ч`, `д`); `en-GB` by default.
  */
-export function formatDuration(ms: number): string {
-	if (!Number.isFinite(ms) || ms <= 0) return "0s";
+export function formatDuration(ms: number, locale: DateLocale = LOCALE): string {
+	const u = UNITS[locale];
+	if (!Number.isFinite(ms) || ms <= 0) return `0${u.s}`;
 	const seconds = Math.floor(ms / 1000);
-	if (seconds < 60) return `${seconds}s`;
+	if (seconds < 60) return `${seconds}${u.s}`;
 	const minutes = Math.floor(seconds / 60);
-	if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+	if (minutes < 60) return `${minutes}${u.m} ${seconds % 60}${u.s}`;
 	// At an hour the SECONDS stop being information and start being noise: nobody reading "how long
 	// did this provision take" is served by the difference between 2h 5m 03s and 2h 5m 41s, and the
 	// two extra digits push the useful ones further from the eye. Dropping them is why this rolls
 	// rather than just adding a third field.
 	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return `${hours}h ${minutes % 60}m`;
+	if (hours < 24) return `${hours}${u.h} ${minutes % 60}${u.m}`;
 	// At a day the MINUTES become the noise, for the same reason. Without this unit a job cancelled
 	// after 120 days in the queue read `2880h 19m`, a number the reader had to divide by 24 to
 	// understand (#6732). Days are the last unit: a week is ordinary arithmetic on days, while a
 	// month is not a fixed length.
-	return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+	return `${Math.floor(hours / 24)}${u.d} ${hours % 24}${u.h}`;
 }
 
 /** The languages `formatDate` renders in. `en-GB` is every surface's; `bg-BG` is for Bulgarian consumers. */
 export type DateLocale = "en-GB" | "bg-BG";
+
+/**
+ * The unit words of `formatMinutes`, `formatQuota` and `formatDuration`, per language. English is
+ * the compact form those functions have always printed (`2h 15m`, `3m 20s`); Bulgarian spells the
+ * abbreviations with a space, the way Bulgarian UI text writes them (`2 ч 15 мин`, `3 мин 20 сек`).
+ * The space is part of the unit so the functions' templates stay one shape for both languages.
+ */
+const UNITS: Readonly<Record<DateLocale, { min: string; h: string; m: string; s: string; d: string }>> = {
+	"en-GB": { min: "min", h: "h", m: "m", s: "s", d: "d" },
+	"bg-BG": { min: "мин", h: " ч", m: " мин", s: " сек", d: " д" },
+};
 
 /** How much of a timestamp to show. */
 export type DateStyle = "date" | "datetime" | "month" | "time";
@@ -198,13 +215,19 @@ export function formatDate(
  *
  * @param value an ISO string, epoch millis, or a Date.
  * @param now the instant to measure against; defaults to the real clock.
+ * @param locale the language to render in; `en-GB` by default.
  */
-export function formatRelative(value: string | number | Date | null | undefined, now?: Date): string {
+export function formatRelative(
+	value: string | number | Date | null | undefined,
+	now?: Date,
+	locale: DateLocale = LOCALE,
+): string {
 	const d = toDate(value);
 	if (!d) return "—";
 	// `formatDistance` takes an explicit baseline; `formatDistanceToNow` does not, which would
-	// make this untestable without faking the global clock. `addSuffix` supplies "ago"/"in …".
-	return formatDistance(d, now ?? new Date(), { addSuffix: true });
+	// make this untestable without faking the global clock. `addSuffix` supplies "ago"/"in …"
+	// ("преди …"/"след …" in Bulgarian). English stays date-fns' default locale, byte for byte.
+	return formatDistance(d, now ?? new Date(), locale === "bg-BG" ? { addSuffix: true, locale: bg } : { addSuffix: true });
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
