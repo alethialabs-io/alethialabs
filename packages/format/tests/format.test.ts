@@ -583,3 +583,38 @@ describe("formatMonthlyDelta", () => {
 		expect(formatMonthlyDelta(12.5, "exact", "JPY")).toBe("+¥13/mo");
 	});
 });
+
+describe("Bulgarian units and relative time", () => {
+	it("formats minutes with Bulgarian units, by the same rule as English", () => {
+		expect(formatMinutes(0, "bg-BG")).toBe("0 мин");
+		expect(formatMinutes(0.4, "bg-BG")).toBe("<1 мин");
+		expect(formatMinutes(47, "bg-BG")).toBe("47 мин");
+		expect(formatMinutes(60, "bg-BG")).toBe("1 ч");
+		expect(formatMinutes(135, "bg-BG")).toBe("2 ч 15 мин");
+	});
+
+	it("formats a quota with the Bulgarian unit and digit grouping", () => {
+		expect(formatQuota(0.943, 200, "bg-BG")).toBe("<1 мин / 200 мин");
+		expect(formatQuota(12, 3000, "bg-BG")).toBe(`12 мин / ${(3000).toLocaleString("bg-BG")} мин`);
+	});
+
+	it("formats a duration with Bulgarian units at every roll-over", () => {
+		expect(formatDuration(0, "bg-BG")).toBe("0 сек");
+		expect(formatDuration(47_000, "bg-BG")).toBe("47 сек");
+		expect(formatDuration(200_000, "bg-BG")).toBe("3 мин 20 сек");
+		expect(formatDuration(7_500_000, "bg-BG")).toBe("2 ч 5 мин");
+		expect(formatDuration(5 * 86_400_000 + 3 * 3_600_000, "bg-BG")).toBe("5 д 3 ч");
+	});
+
+	it("keeps English byte-identical when no language is passed", () => {
+		expect(formatMinutes(135)).toBe("2h 15m");
+		expect(formatDuration(200_000)).toBe("3m 20s");
+		expect(formatQuota(0.943, 200)).toBe("<1 min / 200 min");
+	});
+
+	it("says a relative time in Bulgarian", () => {
+		const now = new Date("2026-12-09T12:00:00.000Z");
+		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now, "bg-BG")).toBe("преди 3 минути");
+		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now)).toBe("3 minutes ago");
+	});
+});
