@@ -8,16 +8,18 @@
 // report's skeleton there — three gauges, two side by side in the first card, 807px of sections —
 // and the page that replaced it was this single 96px card (release gate: B2 0.066, columns 2 → 1).
 
+import { useTranslations } from "next-intl";
 import { Card } from "@repo/ui/card";
 import { SectionHeading } from "@repo/ui/section-heading";
 
 /** The self-managed Usage notice: usage is a hosted-billing concept, so nothing is metered here. */
 export function SelfManagedUsageNotice() {
+	const t = useTranslations("settings.usage");
 	return (
 		<Card className="p-6">
 			<SectionHeading
-				title="Self-managed deployment"
-				description="This instance isn't connected to hosted billing, so usage isn't metered here."
+				title={t("selfManagedTitle")}
+				description={t("selfManagedDescription")}
 			/>
 		</Card>
 	);
