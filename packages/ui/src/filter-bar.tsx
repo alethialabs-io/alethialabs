@@ -40,10 +40,12 @@ interface FilterBarResetProps {
 	count: number;
 	onReset: () => void;
 	className?: string;
+	/** The word before the count, for a screen in another language. Defaults to "Reset". */
+	label?: string;
 }
 
 /** The mono "RESET · N" affordance (0.14em tracking) — visible only while any filter is active. */
-export function FilterBarReset({ count, onReset, className }: FilterBarResetProps) {
+export function FilterBarReset({ count, onReset, className, label = "Reset" }: FilterBarResetProps) {
 	if (count === 0) return null;
 	return (
 		<button
@@ -54,7 +56,7 @@ export function FilterBarReset({ count, onReset, className }: FilterBarResetProp
 				className,
 			)}
 		>
-			Reset · {count}
+			{label} · {count}
 		</button>
 	);
 }
@@ -67,6 +69,13 @@ interface FilterEmptyProps {
 	/** Heading level for the line, when this heads the rows region. Omit inside a card. */
 	level?: 1 | 2 | 3 | 4 | 5 | 6;
 	className?: string;
+	/**
+	 * The whole line, for a screen in another language — which cannot be built from `noun`, because
+	 * the sentence around a noun is grammar, not a template. Defaults to "No <noun> match these filters.".
+	 */
+	title?: string;
+	/** The button's words. Defaults to "Clear filters". */
+	clearLabel?: string;
 }
 
 /**
@@ -77,16 +86,23 @@ interface FilterEmptyProps {
  * @example
  * {rows.length === 0 && universeEmpty === false ? <FilterEmpty noun="runners" onClear={reset} /> : null}
  */
-export function FilterEmpty({ noun, onClear, level, className }: FilterEmptyProps) {
+export function FilterEmpty({
+	noun,
+	onClear,
+	level,
+	className,
+	title = `No ${noun} match these filters.`,
+	clearLabel = "Clear filters",
+}: FilterEmptyProps) {
 	return (
 		<EmptyState
 			data-variant="filtered"
 			level={level}
 			className={className}
-			title={`No ${noun} match these filters.`}
+			title={title}
 			action={
 				<Button variant="outline" size="sm" onClick={onClear}>
-					Clear filters
+					{clearLabel}
 				</Button>
 			}
 		/>

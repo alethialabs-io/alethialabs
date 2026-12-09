@@ -158,7 +158,7 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 					<div className="text-right font-mono text-foreground">
 						{/* `total` is ALREADY minor units ("Total in the smallest currency unit"),
 						    which is what formatMoney takes — no conversion. */}
-						{formatMoney(row.original.total, row.original.currency.toUpperCase())}
+						{formatMoney(row.original.total, row.original.currency.toUpperCase(), dateLocale)}
 					</div>
 				),
 			},

@@ -22,6 +22,7 @@
 
 import { type PayerCapacity, WITHDRAWAL_PERIOD_DAYS } from "@repo/legal/commerce";
 import { z } from "zod";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * The consent as a sheet sends it. Both halves are literal `true`: a request without the
@@ -60,8 +61,7 @@ export const NO_CONSUMER_PERFORMANCE: OrderPerformance = {
 };
 
 /** The sentence a consumer is refused with when the consent did not arrive. */
-export const IMMEDIATE_START_REQUIRED_MESSAGE =
-	"Ask for the service to start straight away, and confirm what withdrawing would cost, before ordering.";
+export const IMMEDIATE_START_REQUIRED_MESSAGE = sentence("immediateStartRequired");
 
 /** One day, in milliseconds. */
 const DAY_MS = 86_400_000;

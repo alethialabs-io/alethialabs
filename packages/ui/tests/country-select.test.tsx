@@ -164,6 +164,24 @@ describe("CountrySelect", () => {
 		expect(actual.countryName("ZZ")).toBe("ZZ");
 	});
 
+	it("names the country in the given language on the trigger (Intl.DisplayNames)", () => {
+		render(<CountrySelect value="DE" onChange={vi.fn()} locale="bg" />);
+		expect(screen.getByRole("button")).toHaveTextContent("Германия");
+	});
+
+	it("lists every country in the given language, sorted for it, and keeps English without one", async () => {
+		const actual = await vi.importActual<typeof import("../src/countries")>("../src/countries");
+		const bg = actual.countryOptions("bg");
+		expect(bg.map((c) => c.code).sort()).toEqual(actual.COUNTRY_OPTIONS.map((c) => c.code).sort());
+		expect(bg.find((c) => c.code === "BG")?.name).toBe("България");
+		const names = bg.map((c) => c.name);
+		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "bg")));
+		expect(actual.countryOptions()).toBe(actual.COUNTRY_OPTIONS);
+		expect(actual.countryOptions("en-GB")).toBe(actual.COUNTRY_OPTIONS);
+		expect(actual.localizedCountryName("ZZ", "bg")).toBe("ZZ");
+		expect(actual.localizedCountryName("", "bg")).toBe("");
+	});
+
 	it("does not open or emit when disabled", async () => {
 		const user = userEvent.setup({ delay: null });
 		const onChange = vi.fn();

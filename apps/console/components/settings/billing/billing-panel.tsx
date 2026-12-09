@@ -379,7 +379,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 										meta.priceLabel
 									) : (
 										<>
-											{formatMoney(monthly)}
+											{formatMoney(monthly, dateLocale)}
 											<span className="font-mono text-ui-sm font-normal text-text-tertiary">
 												{t("perMonth")}
 											</span>
@@ -388,7 +388,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 								</div>
 								{meta.perSeat && unit !== null && monthly !== null && monthly.minor > 0 && (
 									<div className="font-mono text-ui-2xs text-text-tertiary">
-										{t("perSeat", { price: formatMoney(unit), count: seatCount })}
+										{t("perSeat", { price: formatMoney(unit, dateLocale), count: seatCount })}
 									</div>
 								)}
 								{/* Every plan figure is net: VAT or sales tax is added at checkout (the pricing ruling). */}
@@ -406,7 +406,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 								{showNextCharge && monthly !== null && summary.currentPeriodEnd && (
 									<div className="font-mono text-ui-2xs text-text-tertiary">
 										{t.rich("nextCharge", {
-											amount: formatMoney(monthly),
+											amount: formatMoney(monthly, dateLocale),
 											date: () => (
 												<ClockText
 													sizer="30 Sept 2026"

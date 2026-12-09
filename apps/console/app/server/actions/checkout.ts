@@ -71,6 +71,9 @@ import { getServiceDb } from "@/lib/db";
 import { giftHeldProEnd } from "@/lib/gifts/keep-pro";
 import { type OrganizationBilling, organizationBilling, user } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
+import { sentence, sentenceIn } from "@/i18n/sentences";
+import { requestLocale } from "@/lib/i18n/request-sentences";
 
 // ── Inputs ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -112,15 +115,15 @@ export type CheckoutStart =
 const OK: { ok: true } = { ok: true };
 
 /** The refusal when billing is not wired for the provider this org routes to. */
-const NOT_CONFIGURED = "Billing is not enabled on this deployment.";
+const NOT_CONFIGURED = sentence("billingNotEnabled");
 
 /** The refusal when a purchase for this org is already being started. */
-const IN_PROGRESS = "A purchase for this organization is already being started. Try again in a moment.";
+const IN_PROGRESS = sentence("checkoutInProgress");
 
 /** The refusal when the org already holds what is being bought. */
-const ALREADY_HAS_PLAN = "This organization already has a plan — change it instead.";
-const ALREADY_HAS_AI = "This organization already has an AI subscription — change it instead.";
-const CONTRACT_PLAN = "This organization's plan is managed under a contract. Contact us to change it.";
+const ALREADY_HAS_PLAN = sentence("alreadyHasPlan");
+const ALREADY_HAS_AI = sentence("alreadyHasAi");
+const CONTRACT_PLAN = sentence("contractPlan");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -199,11 +202,11 @@ async function resolvePurchase(
 		}
 		case "credit_pack": {
 			const pack = creditPack(requested.packId);
-			if (!pack) throw new ActionRefusal("not-found", "Unknown credit pack.");
+			if (!pack) throw new ActionRefusal("not-found", sentence("unknownCreditPack"));
 			if ((await resolveAiTier(orgId)) === "ai_free") {
 				throw new ActionRefusal(
 					"conflict",
-					"Credit packs are available on paid AI plans — upgrade to AI Plus or AI Max first.",
+					sentence("creditPacksNeedPaidAi"),
 				);
 			}
 			return {
@@ -278,9 +281,9 @@ export type CheckoutRefusalCode = "keep_pro_unavailable_on_provider";
 const KEEP_PRO_UNAVAILABLE: CheckoutRefusalCode = "keep_pro_unavailable_on_provider";
 
 /** The words of the Stripe rail's Keep Pro refusal, naming the gift's end day in UTC. */
-function keepProUnavailableMessage(giftEnd: Date): string {
-	const day = formatDate(giftEnd, "date", "UTC");
-	return `Keeping Pro before your gift ends isn't available with this deployment's payment provider yet. Your organization stays on Pro until ${day}. After that, choose Restore Pro on Billing.`;
+function keepProUnavailableMessage(giftEnd: Date, locale: Locale): string {
+	const date = formatDate(giftEnd, "date", "UTC", dateLocaleFor(locale));
+	return sentenceIn("keepProUnavailable", locale, { date });
 }
 
 /**
@@ -304,7 +307,14 @@ async function refuseKeepProOnStripe(
 ): Promise<void> {
 	if (item.kind !== "plan") return;
 	const giftEnd = await giftHeldProEnd(orgId, row);
-	if (giftEnd) throw new ActionRefusal("conflict", keepProUnavailableMessage(giftEnd), undefined, KEEP_PRO_UNAVAILABLE);
+	if (giftEnd) {
+		throw new ActionRefusal(
+			"conflict",
+			keepProUnavailableMessage(giftEnd, await requestLocale()),
+			undefined,
+			KEEP_PRO_UNAVAILABLE,
+		);
+	}
 }
 
 // ── startCheckout ───────────────────────────────────────────────────────────────────────────────
@@ -323,7 +333,7 @@ export async function startCheckout(
 				? await authorizeInOrg("manage_billing", { type: "billing" }, input.orgId)
 				: await authorize("manage_billing", { type: "billing" });
 			if (actor.orgId === actor.userId) {
-				throw new ActionRefusal("conflict", "Create an organization before buying a plan.");
+				throw new ActionRefusal("conflict", sentence("createOrgBeforePlan"));
 			}
 			const row = await getOrgBilling(actor.orgId);
 			const routed = providerForOrg(row);
@@ -377,7 +387,7 @@ async function startPaddleCheckout(
 		.from(user)
 		.where(eq(user.id, actor.userId))
 		.limit(1);
-	if (!buyer) throw new ActionRefusal("not-found", "Your account was not found.");
+	if (!buyer) throw new ActionRefusal("not-found", sentence("accountNotFound"));
 
 	// The order record BEFORE the transaction, so its id rides in custom_data. The amount is the list
 	// price, before the tax Paddle adds at checkout; Paddle's own total lands in the transaction mirror.
@@ -447,7 +457,7 @@ export async function openBillingPortal(raw: z.input<typeof noInput>): Promise<A
 				actor.orgId,
 				`${getPaddleConfig().appUrl}/dashboard/settings/billing`,
 			);
-			if (!url) throw new ActionRefusal("conflict", "No billing account yet — subscribe to a plan first.");
+			if (!url) throw new ActionRefusal("conflict", sentence("noBillingAccountSubscribeFirst"));
 			return { url };
 		},
 	})(raw);
@@ -457,7 +467,7 @@ export async function openBillingPortal(raw: z.input<typeof noInput>): Promise<A
 
 /** The org's Paddle plan subscription id, or a refusal when it has none. */
 function paddlePlanSubscription(row: OrganizationBilling | null): string {
-	if (!row?.paddleSubscriptionId) throw new ActionRefusal("conflict", "No active subscription.");
+	if (!row?.paddleSubscriptionId) throw new ActionRefusal("conflict", sentence("noActiveSubscription"));
 	return row.paddleSubscriptionId;
 }
 
@@ -526,11 +536,11 @@ export async function resumeSubscriptionPlan(raw: z.input<typeof noInput>): Prom
  * seats, or another plan or tier (an item swap). The date is the trial's end in UTC, the zone the
  * gift's end is kept in.
  */
-function trialUpgradeRefusalMessage(err: PaddleTrialUpgradeRefused): string {
-	const on = err.trialEndsAt ? ` on ${formatDate(err.trialEndsAt, "date", "UTC")}` : "";
-	return err.change === "upgrade"
-		? `You can upgrade or add seats after your gift ends${on}.`
-		: `You can change this after your gift ends${on}.`;
+function trialUpgradeRefusalMessage(err: PaddleTrialUpgradeRefused, locale: Locale): string {
+	const upgrade = err.change === "upgrade";
+	if (!err.trialEndsAt) return sentenceIn(upgrade ? "giftUpgradeAfter" : "giftChangeAfter", locale);
+	const date = formatDate(err.trialEndsAt, "date", "UTC", dateLocaleFor(locale));
+	return sentenceIn(upgrade ? "giftUpgradeAfterDate" : "giftChangeAfterDate", locale, { date });
 }
 
 /**
@@ -552,13 +562,13 @@ export async function changeSubscriptionPlanTo(
 			const routed = providerForOrg(row);
 			if (routed === "stripe") {
 				if (input.item.kind !== "plan") {
-					throw new ActionRefusal("conflict", "Change the AI plan from the AI upgrade sheet.");
+					throw new ActionRefusal("conflict", sentence("changeAiFromSheet"));
 				}
 				return changeSubscriptionPlan(input.item.plan);
 			}
 			if (routed === null) throw new ActionRefusal("conflict", NOT_CONFIGURED);
 			const subscriptionId = input.item.kind === "plan" ? row?.paddleSubscriptionId : row?.aiPaddleSubscriptionId;
-			if (!subscriptionId) throw new ActionRefusal("conflict", "No active subscription.");
+			if (!subscriptionId) throw new ActionRefusal("conflict", sentence("noActiveSubscription"));
 			const item: PurchaseItem =
 				input.item.kind === "plan"
 					? input.item.plan === "pro"
@@ -571,9 +581,9 @@ export async function changeSubscriptionPlanTo(
 					{ organizationId: actor.orgId, subscriptionId, slot: input.item.kind === "plan" ? "plan" : "ai" },
 					item,
 				)
-				.catch((err: unknown) => {
+				.catch(async (err: unknown) => {
 					if (err instanceof PaddleTrialUpgradeRefused) {
-						throw new ActionRefusal("conflict", trialUpgradeRefusalMessage(err));
+						throw new ActionRefusal("conflict", trialUpgradeRefusalMessage(err, await requestLocale()));
 					}
 					throw err;
 				});

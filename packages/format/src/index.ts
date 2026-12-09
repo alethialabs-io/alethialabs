@@ -278,20 +278,40 @@ export function formatBytes(bytes: number): string {
  * mirror for a function that is one field read away from this one.
  *
  * The implementation takes a TUPLE UNION so both forms are total — there is no unreachable
- * default and no runtime refusal to leave uncovered. `args.length` discriminates it.
+ * default and no runtime refusal to leave uncovered. The type of the first argument discriminates
+ * it (`isPairForm`); the length no longer can, since `(value, locale)` and `(cents, currency)` are
+ * both two long.
+ *
+ * ── LANGUAGE ─────────────────────────────────────────────────────────────────────────────────
+ *
+ * An optional last argument, the same closed set as {@link formatDate}'s: `en-GB` (the default, and
+ * every existing caller's output, byte for byte) or `bg-BG`, for the console's Bulgarian purchase
+ * path, where `€18.00` reads as half-translated and a Bulgarian reader expects `18,00 €`. Only the
+ * separators and the symbol's place move; the divisor and the decimals are the currency's, never the
+ * language's. The conformance table pins `en-GB` only, because the Go CLI renders English alone.
  *
  * @param cents amount in minor units, as Stripe quotes a charge in this currency.
  * @param currency ISO 4217 code, either case — the one the amount was quoted in.
+ * @param locale the language to render in; defaults to `en-GB`.
  */
-export function formatMoney(value: Money): string;
-export function formatMoney(cents: number, currency: string): string;
-export function formatMoney(...args: [value: Money] | [cents: number, currency: string]): string {
-	const value: Money = args.length === 2 ? money(args[0], args[1]) : args[0];
+export function formatMoney(value: Money, locale?: DateLocale): string;
+export function formatMoney(cents: number, currency: string, locale?: DateLocale): string;
+export function formatMoney(...args: MoneyArgs): string {
+	const value = isPairForm(args) ? money(args[0], args[1]) : args[0];
+	const locale = isPairForm(args) ? args[2] : args[1];
 	const amount = Number.isFinite(value.minor)
 		? value.minor / stripeChargeDivisor(value.currency)
 		: 0;
 	// No explicit decimals: a billed amount keeps the currency's own (2 for USD, 0 for JPY).
-	return renderCurrency(amount, value.currency);
+	return renderCurrency(amount, value.currency, undefined, locale);
+}
+
+/** `formatMoney`'s two forms, each with its optional language. */
+type MoneyArgs = [value: Money, locale?: DateLocale] | [cents: number, currency: string, locale?: DateLocale];
+
+/** Whether `formatMoney` was called as `(cents, currency, locale?)` rather than `(value, locale?)`. */
+function isPairForm(args: MoneyArgs): args is [cents: number, currency: string, locale?: DateLocale] {
+	return typeof args[0] === "number";
 }
 
 /**
@@ -528,10 +548,11 @@ export function formatMonthlyDelta(amount: number, style: MonthlyRateStyle = "es
  * was right, and only because #3895's review found the same defect one function over.
  *
  * @param decimals fixed fraction digits; omit to keep the currency's own.
+ * @param locale the language to render in; `en-GB` unless `formatMoney` was given one.
  */
-function renderCurrency(amount: number, currency: string, decimals?: number): string {
+function renderCurrency(amount: number, currency: string, decimals?: number, locale: DateLocale = LOCALE): string {
 	const digits = decimals === undefined ? {} : { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
-	return new Intl.NumberFormat(LOCALE, {
+	return new Intl.NumberFormat(locale, {
 		style: "currency",
 		currency,
 		currencyDisplay: "narrowSymbol",

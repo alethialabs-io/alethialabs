@@ -47,12 +47,31 @@ interface DateRangeFilterProps {
    * fallback window as if it were the filter (#6731).
    */
   emptyLabel?: string;
+  /**
+   * The panel's words, for a screen in another language; each defaults to its English. The trigger's
+   * range and the calendar are rendered by date-fns and react-day-picker in English.
+   */
+  labels?: Partial<DateRangeLabels>;
+}
+
+/** The words of the precise range picker. */
+export interface DateRangeLabels {
+  /** What the trigger says for the one frame before mount (the control's own name). */
+  placeholder: string;
+  /** The start fields' label. */
+  start: string;
+  /** The end fields' label. */
+  end: string;
+  /** The commit button. */
+  apply: string;
+  /** The first time-zone option, the viewer's own zone, given its IANA name. */
+  localZone: (zone: string) => string;
 }
 
 // What the trigger says for the one frame before mount. The control's own name rather than a
 // blank, so the button keeps a sensible width and a reader is never shown a wall-clock computed
 // in a zone that is not theirs.
-const TRIGGER_PLACEHOLDER = "Date range";
+const TRIGGER_PLACEHOLDER_EN = "Date range";
 
 // The width the trigger holds before mount: the SHAPE of a default label ("Oct 2, 10:44am – Oct 9,
 // 10:44am") in fixed characters, rendered invisibly under the placeholder (#5849). Without it the
@@ -64,6 +83,14 @@ const TRIGGER_PLACEHOLDER = "Date range";
 // label differs from it by a few characters, which moves its neighbours a few pixels, not a width.
 const TRIGGER_SIZER = "Mmm 00, 00:00xx - Mmm 00, 00:00xx";
 
+const DEFAULT_LABELS: DateRangeLabels = {
+  placeholder: TRIGGER_PLACEHOLDER_EN,
+  start: "Start",
+  end: "End",
+  apply: "Apply",
+  localZone: (zone) => `Local (${zone})`,
+};
+
 /** A bare date/time input pair styled to match the design system. */
 function inputCls() {
   return "h-8 min-w-0 flex-1 rounded-sm border border-input bg-transparent px-2 text-[12px] text-text-primary outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50";
@@ -74,7 +101,9 @@ export function DateRangeFilter({
   onChange,
   defaultTimeZone,
   emptyLabel,
+  labels,
 }: DateRangeFilterProps) {
+  const words: DateRangeLabels = { ...DEFAULT_LABELS, ...labels };
   const [open, setOpen] = useState(false);
   const [tz, setTz] = useState(defaultTimeZone ?? localTimeZone());
   const [from, setFrom] = useState<Date>(value.from);
@@ -154,7 +183,7 @@ export function DateRangeFilter({
                 <span aria-hidden className="invisible col-start-1 row-start-1">
                   {TRIGGER_SIZER}
                 </span>
-                <span className="col-start-1 row-start-1">{TRIGGER_PLACEHOLDER}</span>
+                <span className="col-start-1 row-start-1">{words.placeholder}</span>
               </span>
             )}
           </Button>
@@ -178,7 +207,7 @@ export function DateRangeFilter({
           <div className="flex flex-col gap-3 border-t border-border p-3">
             <div className="flex flex-col gap-1.5">
               <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
-                Start
+                {words.start}
               </Label>
               <div className="flex items-center gap-2">
                 <input
@@ -198,7 +227,7 @@ export function DateRangeFilter({
 
             <div className="flex flex-col gap-1.5">
               <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
-                End
+                {words.end}
               </Label>
               <div className="flex items-center gap-2">
                 <input
@@ -217,7 +246,7 @@ export function DateRangeFilter({
             </div>
 
             <Button type="submit" size="sm" className="w-full">
-              Apply
+              {words.apply}
             </Button>
 
             <Select value={tz} onValueChange={setTz}>
@@ -227,7 +256,7 @@ export function DateRangeFilter({
               <SelectContent className="max-h-[280px]">
                 {tzOptions.map((z, i) => (
                   <SelectItem key={z} value={z}>
-                    {i === 0 ? `Local (${z})` : z}
+                    {i === 0 ? words.localZone(z) : z}
                   </SelectItem>
                 ))}
               </SelectContent>

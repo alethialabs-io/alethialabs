@@ -10,8 +10,9 @@
 // "Couldn't load plan history." and leave its skeleton up forever — including for every member
 // without the billing permission, whose read is always refused.
 //
-// Each entry's `title` and `detail` are written by the server (`billing.planHistory`) and are shown
-// as they come; only this component's own words are translated here.
+// Each entry's `title` and `detail` are written by the server (`billing.planHistory`), already in the
+// request's interface language (lib/gifts/plan-history.ts, `planHistoryWords`), and are shown as they
+// come; this component translates only its own words.
 
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";

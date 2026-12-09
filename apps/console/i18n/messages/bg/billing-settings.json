@@ -102,7 +102,27 @@
 		"title": "История на плана",
 		"loadFailedTitle": "Историята на плана не можа да се зареди",
 		"loadFailedDescription": "Нещо се обърка при четенето на историята на плана на тази организация.",
-		"empty": "Все още няма история на плана."
+		"empty": "Все още няма история на плана.",
+		"entries": {
+			"organizationCreated": "Организацията е създадена",
+			"startedOnHobby": "{org} започна с плана Hobby.",
+			"onPlan": "На плана {plan}",
+			"gift": "Подарък",
+			"guestPass": "Гост пропуск",
+			"months": "{count, plural, one {# месец} other {# месеца}}",
+			"days": "{count, plural, one {# ден} other {# дни}}",
+			"creditApplied": "{noun} е приложен — {length} кредит",
+			"renewalMoved": "Подновяването е преместено от {from} на {to}",
+			"queued": "{noun} е в изчакване — започва на {date}",
+			"queuedDetail": "Pro за {length}, до {date}",
+			"applied": "{noun} е приложен — Pro за {length}",
+			"giftAppliedDetail": "От Alethia Labs, до {date}",
+			"passAppliedDetail": "До {date}",
+			"keptPro": "Pro е запазен — добавено е плащане",
+			"keptProDetail": "Таксуване от {date}, когато подареното време изтече.",
+			"ended": "{noun} изтече — преминахте към Hobby",
+			"endedDetail": "Нищо не е изтрито и никой не е премахнат."
+		}
 	},
 	"invoices": {
 		"title": "Фактури",
@@ -125,7 +145,31 @@
 		"recentEmpty": "Все още няма фактури — те ще се появят тук след първото Ви плащане.",
 		"viewAll": "Всички фактури →",
 		"loadFailedTitle": "Фактурите не можаха да се заредят",
-		"loadFailedDescription": "Нещо се обърка при четенето на фактурите на тази организация."
+		"loadFailedDescription": "Нещо се обърка при четенето на фактурите на тази организация.",
+		"filterEmpty": "Няма фактури, които отговарят на тези филтри.",
+		"clearFilters": "Изчистете филтрите",
+		"customRange": "Избран период",
+		"rangePresets": {
+			"7d": "Последните 7 дни",
+			"14d": "Последните 14 дни",
+			"30d": "Последните 30 дни",
+			"3mo": "Последните 3 месеца",
+			"12mo": "Последните 12 месеца"
+		},
+		"quickRange": {
+			"relative": "Въведете относителен период (на английски)",
+			"relativePlaceholder": "напр. 10d, 2 weeks",
+			"relativeError": "Опитайте „10d“, „2 weeks“, „yesterday“ или „Jan 1 - Jan 2“.",
+			"fixed": "Въведете фиксирани дати (на английски)"
+		},
+		"dateRange": {
+			"placeholder": "Период",
+			"start": "Начало",
+			"end": "Край",
+			"apply": "Приложете",
+			"localZone": "Местно време ({zone})"
+		},
+		"reset": "Нулиране"
 	},
 	"invoiceStatus": {
 		"open": "За плащане",

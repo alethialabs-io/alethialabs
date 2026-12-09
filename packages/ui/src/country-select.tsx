@@ -17,7 +17,7 @@ import {
 } from "./command";
 import { useCommandSearch } from "./command-search";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
-import { COUNTRY_OPTIONS, countryName } from "./countries";
+import { COUNTRY_OPTIONS, type CountryOption, countryOptions, localizedCountryName } from "./countries";
 
 interface CountrySelectProps {
   /** Selected ISO 3166-1 alpha-2 code (e.g. "BG"), or "" when unset. */
@@ -28,6 +28,18 @@ interface CountrySelectProps {
   placeholder?: string;
   /** Renders the error border/ring when the field is invalid. */
   invalid?: boolean;
+  /**
+   * The language the country names are shown and sorted in (a BCP 47 tag, e.g. "bg"), read from the
+   * runtime's CLDR data (`Intl.DisplayNames`). Omitted, the names are English. The stored value is
+   * the ISO-2 code either way.
+   */
+  locale?: string;
+  /** The list's accessible name. Defaults to "Search country". */
+  searchLabel?: string;
+  /** The search box's placeholder. Defaults to "Search country…". */
+  searchPlaceholder?: string;
+  /** What the list says when the search matches nothing. Defaults to "No country found.". */
+  emptyText?: string;
 }
 
 /**
@@ -43,6 +55,10 @@ export function CountrySelect({
   disabled,
   placeholder = "Select a country",
   invalid,
+  locale,
+  searchLabel = "Search country",
+  searchPlaceholder = "Search country…",
+  emptyText = "No country found.",
 }: CountrySelectProps) {
   const [open, setOpen] = React.useState(false);
   const popupRef = React.useRef<HTMLDivElement>(null);
@@ -70,11 +86,11 @@ export function CountrySelect({
             <span className="flex min-w-0 items-center gap-2">
               {Flag && (
                 <span className="flex h-4 w-6 shrink-0 overflow-hidden rounded-sm [&>svg]:block [&>svg]:size-full!">
-                  <Flag title={countryName(value)} />
+                  <Flag title={localizedCountryName(value, locale)} />
                 </span>
               )}
               <span className="truncate">
-                {value ? countryName(value) : placeholder}
+                {value ? localizedCountryName(value, locale) : placeholder}
               </span>
             </span>
             <ChevronDownIcon className="size-4 shrink-0 opacity-50" />
@@ -97,6 +113,10 @@ export function CountrySelect({
       >
         <CountryCommand
           value={value}
+          options={locale ? countryOptions(locale) : COUNTRY_OPTIONS}
+          label={searchLabel}
+          placeholder={searchPlaceholder}
+          emptyText={emptyText}
           onPick={(code) => {
             onChange(code);
             setOpen(false);
@@ -113,22 +133,30 @@ export function CountrySelect({
  */
 function CountryCommand({
   value,
+  options,
+  label,
+  placeholder,
+  emptyText,
   onPick,
 }: {
   value: string;
+  options: CountryOption[];
+  label: string;
+  placeholder: string;
+  emptyText: string;
   onPick: (code: string) => void;
 }) {
-  const countries = useCommandSearch(COUNTRY_OPTIONS, countrySearchText);
+  const countries = useCommandSearch(options, countrySearchText);
   return (
     <Command
-      label="Search country"
+      label={label}
       search={countries.search}
       onSearchChange={countries.onSearchChange}
       filteredItems={countries.results}
     >
-      <CommandInput placeholder="Search country…" />
+      <CommandInput placeholder={placeholder} />
       <CommandList>
-        <CommandEmpty>No country found.</CommandEmpty>
+        <CommandEmpty>{emptyText}</CommandEmpty>
         <CommandGroup>
           {countries.results.map((c) => {
             const ItemFlag = flags[c.code as keyof typeof flags];
@@ -160,7 +188,7 @@ function CountryCommand({
 }
 
 /** A country's search text: its name, matched by the shared ranker in `./command-search`. */
-function countrySearchText(c: (typeof COUNTRY_OPTIONS)[number]): string {
+function countrySearchText(c: CountryOption): string {
   return c.name;
 }
 

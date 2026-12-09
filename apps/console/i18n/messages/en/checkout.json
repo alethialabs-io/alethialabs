@@ -191,5 +191,9 @@
 			"message": "Your bank didn't confirm the payment, so you have not been charged. Go back and try again, or use another card.",
 			"action": "Go back"
 		}
+	},
+	"intentError": {
+		"fallback": "Couldn't start the purchase. Billing may not be configured on this deployment — try again, or contact support if it persists.",
+		"checkoutClosed": "Checkout was closed before the payment went through. Nothing was charged."
 	}
 }
