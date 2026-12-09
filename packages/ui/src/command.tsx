@@ -37,6 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./dialog"
+import { useUiWords } from "./ui-words"
 
 /** The root's `label`, read by `CommandInput` to name the search box. */
 const CommandLabelContext = React.createContext<string | undefined>(undefined)
@@ -106,8 +107,8 @@ function Command({
 
 /** A command list in a dialog, named and described by `title` / `description`. */
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title,
+  description,
   children,
   className,
   showCloseButton = true,
@@ -124,6 +125,8 @@ function CommandDialog({
     showCloseButton?: boolean
     children?: React.ReactNode
   }) {
+  const words = useUiWords()
+  const name = title ?? words.commandTitle
   return (
     <Dialog {...props}>
       <DialogContent
@@ -134,12 +137,12 @@ function CommandDialog({
             popup they were rendered on the page while the dialog was closed: a heading for a dialog
             nobody had opened, read out by a screen reader and counted as page content (#6348). */}
         <DialogHeader className="sr-only">
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{name}</DialogTitle>
+          <DialogDescription>{description ?? words.commandDescription}</DialogDescription>
         </DialogHeader>
         {/* `label={title}` names the search box after the dialog, so it is never unnamed (#5824). */}
         <Command
-          label={title}
+          label={name}
           filteredItems={filteredItems}
           search={search}
           onSearchChange={onSearchChange}

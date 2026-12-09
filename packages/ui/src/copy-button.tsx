@@ -7,6 +7,7 @@ import { Check, Copy, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { copyText } from "./copy-text";
 import { cn } from "./utils";
+import { useUiWords } from "./ui-words";
 
 /** What a copy control says when the copy did not happen (no clipboard access, or a refusal). */
 export const COPY_FAILED_MESSAGE = "Couldn't copy — select and copy manually";
@@ -22,6 +23,7 @@ export function CopyButton({
 	text: string;
 	className?: string;
 }) {
+	const words = useUiWords();
 	const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
 	const handleCopy = useCallback(async () => {
@@ -31,7 +33,7 @@ export function CopyButton({
 		setTimeout(() => setState("idle"), next === "copied" ? 2000 : 4000);
 	}, [text]);
 
-	const label = state === "failed" ? COPY_FAILED_MESSAGE : "Copy to clipboard";
+	const label = state === "failed" ? words.copyFailed : words.copy;
 	return (
 		<button
 			type="button"
@@ -41,7 +43,7 @@ export function CopyButton({
 				className,
 			)}
 			aria-label={label}
-			title={state === "failed" ? COPY_FAILED_MESSAGE : undefined}
+			title={state === "failed" ? words.copyFailed : undefined}
 		>
 			{state === "copied" ? (
 				<Check className="h-4 w-4 text-foreground" />
@@ -52,7 +54,7 @@ export function CopyButton({
 			)}
 			{state === "failed" && (
 				<span role="status" className="sr-only">
-					{COPY_FAILED_MESSAGE}
+					{words.copyFailed}
 				</span>
 			)}
 		</button>

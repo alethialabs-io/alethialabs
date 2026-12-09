@@ -31,6 +31,7 @@ import { useCommandSearch } from "./command-search";
 import { CountFigure, rowAccessibleName } from "./count-pill";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { cn } from "./utils";
+import { useUiWords } from "./ui-words";
 
 export interface FacetOption {
   value: string;
@@ -199,10 +200,11 @@ export function FacetFilter({
   onChange,
   align = "start",
   searchPlaceholder,
-  emptyText = "No matches.",
+  emptyText,
   searchable,
   formatValue,
 }: FacetFilterProps) {
+  const words = useUiWords();
   const [open, setOpen] = React.useState(false);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const selected = new Set(value);
@@ -259,7 +261,7 @@ export function FacetFilter({
                     ·
                   </span>{" "}
                   <span className="font-mono tabular-nums">{summary.count}</span>{" "}
-                  <span className="sr-only">selected</span>
+                  <span className="sr-only">{words.selected}</span>
                 </>
               )}
               {!active && <ChevronDown size={13} className="text-text-tertiary" />}
@@ -275,8 +277,8 @@ export function FacetFilter({
         >
           <FacetCommand
             name={searchName(label, searchPlaceholder)}
-            placeholder={searchPlaceholder ?? "Search…"}
-            emptyText={emptyText}
+            placeholder={searchPlaceholder ?? words.searchPlaceholder}
+            emptyText={emptyText ?? words.noMatches}
             options={options}
             selected={selected}
             searchable={hasSearch}

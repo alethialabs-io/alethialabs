@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
+import { useTranslations } from "next-intl";
 
 import { RegionError } from "@repo/ui/region-error";
 import {
@@ -181,9 +182,10 @@ export function DataTable<TData extends { id?: string }, TValue>(props: DataTabl
 		className,
 		scrollHeight,
 		scrollX = false,
-		emptyMessage = "No results.",
+		emptyMessage,
 		skeletonRows = DEFAULT_SKELETON_ROWS,
 	} = props;
+	const t = useTranslations("shell.list");
 	// Server mode (`keyset`) or client mode — the props union makes them exclusive, so at most one
 	// side of each `??` below is ever present.
 	const keyset = props.keyset;
@@ -332,7 +334,7 @@ export function DataTable<TData extends { id?: string }, TValue>(props: DataTabl
 				) : (
 					<TableRow>
 						<TableCell colSpan={leafColumnCount} className="h-24 text-center text-muted-foreground">
-							{emptyMessage}
+							{emptyMessage ?? t("noResults")}
 						</TableCell>
 					</TableRow>
 				)}

@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Calendar, Mail, Shield, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { z } from "zod";
 import { PRIVACY_RESPONSE_DAYS } from "@/app/server/actions/privacy/response-period";
@@ -36,6 +37,7 @@ import {
 } from "@/components/account/security/sign-in-security";
 import { LEAVE_CODES_DESCRIPTION, LEAVE_CODES_TITLE } from "@/components/account/security/security-copy";
 import { ReleaseEmailsSetting } from "./release-emails-setting";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 /** Friendly labels for the auth providers surfaced as badges. */
 const PROVIDER_LABELS: Record<string, string> = {
@@ -43,7 +45,6 @@ const PROVIDER_LABELS: Record<string, string> = {
 	github: "GitHub",
 	gitlab: "GitLab",
 	bitbucket: "Bitbucket",
-	email: "Email",
 };
 
 const profileSchema = z.object({
@@ -99,6 +100,8 @@ export function AccountSettingsDialog({
 	focus,
 }: AccountSettingsDialogProps) {
 	const { viewer: user } = useViewer();
+	const t = useTranslations("shell.account");
+	const formatLocale = useFormatLocale();
 	// A Sign-in security step in place of the body; closing over unsaved recovery codes asks first.
 	const security = useSecurityFlow();
 	const [leaveOpen, setLeaveOpen] = useState(false);
@@ -152,10 +155,10 @@ export function AccountSettingsDialog({
 			const res = await authClient.updateUser({ name: values.name });
 			// better-auth answers a refusal as `{ error }` rather than throwing; it is a failure.
 			if (res.error) throw new Error(res.error.message ?? "Profile update refused");
-			toast.success("Profile updated");
+			toast.success(t("profileUpdated"));
 			reset({ name: values.name });
 		} catch {
-			toast.error("Couldn't update your profile. Please try again.");
+			toast.error(t("profileUpdateFailed"));
 		}
 	});
 
@@ -171,21 +174,15 @@ export function AccountSettingsDialog({
 		try {
 			const result = await requestMyErasure();
 			if (result.outcome === "already_open") {
-				toast.info(
-					`You already have an open erasure request (${result.reference}). Nothing has been deleted yet.`,
-				);
+				toast.info(t("erasure.alreadyOpen", { reference: result.reference }));
 			} else if (result.outcome === "opened") {
-				toast.success(
-					`Erasure request ${result.reference} opened. Nothing has been deleted yet — the request was sent to the privacy team.`,
-				);
+				toast.success(t("erasure.opened", { reference: result.reference }));
 			} else {
-				toast.error(
-					"No request was opened: this deployment has no privacy contact configured. Ask your administrator to erase your account.",
-				);
+				toast.error(t("erasure.noContact"));
 			}
 			return true;
 		} catch {
-			toast.error("Couldn't open the erasure request. Please try again.");
+			toast.error(t("erasure.failed"));
 			return false;
 		} finally {
 			setRequesting(false);
@@ -199,9 +196,9 @@ export function AccountSettingsDialog({
 			<Dialog open={open} onOpenChange={onOpenChange}>
 				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
 					<DialogHeader>
-						<DialogTitle>Account settings</DialogTitle>
+						<DialogTitle>{t("title")}</DialogTitle>
 						<DialogDescription>
-							Manage your account information and preferences.
+							{t("description")}
 						</DialogDescription>
 					</DialogHeader>
 
@@ -220,7 +217,7 @@ export function AccountSettingsDialog({
 						<Avatar className="h-16 w-16 border border-border/50">
 							{/* No placeholder image: a person with no picture gets the initial below, rather
 							    than a request for an asset the console does not ship (S-11). */}
-							{user?.image ? <AvatarImage src={user.image} alt="User avatar" /> : null}
+							{user?.image ? <AvatarImage src={user.image} alt={t("avatarAlt")} /> : null}
 							<AvatarFallback className="bg-muted text-lg text-muted-foreground">
 								{user?.email?.charAt(0).toUpperCase() || "U"}
 							</AvatarFallback>
@@ -229,25 +226,25 @@ export function AccountSettingsDialog({
 							<div className="space-y-1">
 								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
 									<User className="h-3 w-3" />
-									Display name
+									{t("displayName")}
 								</Label>
 								<p className="text-sm font-medium text-foreground">
-									{user?.name || "Not set"}
+									{user?.name || t("notSet")}
 								</p>
 							</div>
 							<div className="space-y-1">
 								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
 									<Mail className="h-3 w-3" />
-									Email
+									{t("email")}
 								</Label>
 								<p className="truncate text-sm font-medium text-foreground">
-									{user?.email || "No email"}
+									{user?.email || t("noEmail")}
 								</p>
 							</div>
 							<div className="space-y-1">
 								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
 									<Shield className="h-3 w-3" />
-									Authentication
+									{t("authentication")}
 								</Label>
 								<div className="flex flex-wrap gap-1.5">
 									{shownProviders.map((providerId) => (
@@ -256,7 +253,7 @@ export function AccountSettingsDialog({
 											variant="secondary"
 											className="h-5 border-border/50 bg-muted/50 px-2 py-0.5 text-ui-xs font-normal text-muted-foreground"
 										>
-											{PROVIDER_LABELS[providerId] ?? providerId}
+											{providerId === "email" ? t("email") : (PROVIDER_LABELS[providerId] ?? providerId)}
 										</Badge>
 									))}
 								</div>
@@ -264,10 +261,10 @@ export function AccountSettingsDialog({
 							<div className="space-y-1">
 								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
 									<Calendar className="h-3 w-3" />
-									Member since
+									{t("memberSince")}
 								</Label>
 								<p className="text-sm font-medium text-foreground">
-									{user?.createdAt ? formatDate(user.createdAt) : "Unknown"}
+									{user?.createdAt ? formatDate(user.createdAt, "date", undefined, formatLocale) : t("unknown")}
 								</p>
 							</div>
 						</div>
@@ -280,21 +277,23 @@ export function AccountSettingsDialog({
 						<div className="grid gap-4 sm:max-w-sm">
 							<div className="space-y-2">
 								<Label htmlFor="account-name" className="text-xs">
-									Display name
+									{t("displayName")}
 								</Label>
 								<Input
 									id="account-name"
-									placeholder="Enter your name"
+									placeholder={t("namePlaceholder")}
 									className="h-9 text-sm"
 									{...register("name")}
 								/>
 								{errors.name && (
-									<p className="text-xs text-destructive">{errors.name.message}</p>
+									<p className="text-xs text-destructive">
+										{errors.name.type === "too_big" ? t("nameTooLong") : t("nameRequired")}
+									</p>
 								)}
 							</div>
 							<div className="space-y-2">
 								<Label htmlFor="account-email" className="text-xs">
-									Email
+									{t("email")}
 								</Label>
 								<Input
 									id="account-email"
@@ -304,7 +303,7 @@ export function AccountSettingsDialog({
 									className="h-9 bg-muted/50 text-sm text-muted-foreground"
 								/>
 								<p className="text-ui-xs text-muted-foreground">
-									Email cannot be changed after registration.
+									{t("emailFixed")}
 								</p>
 							</div>
 						</div>
@@ -314,7 +313,7 @@ export function AccountSettingsDialog({
 							className="h-9 text-xs font-medium"
 							disabled={isSubmitting || !isDirty}
 						>
-							{isSubmitting ? "Saving…" : "Save changes"}
+							{isSubmitting ? t("saving") : t("save")}
 						</Button>
 					</form>
 
@@ -344,9 +343,9 @@ export function AccountSettingsDialog({
 					    first. */}
 					<div className="rounded-md border border-destructive/20 bg-destructive/5 p-4">
 						<SectionHeading
-							title="Delete account"
+							title={t("delete.title")}
 							level={4}
-							description={`Ask for your account and the personal data tied to it to be erased. Pressing the button opens an erasure request and sends it to the privacy team — nothing is deleted at that moment. A response is due within ${PRIVACY_RESPONSE_DAYS} days of the request.`}
+							description={t("delete.description", { days: PRIVACY_RESPONSE_DAYS })}
 							actions={
 								<Button
 									variant="destructive"
@@ -358,7 +357,7 @@ export function AccountSettingsDialog({
 										setConfirmOpen(true);
 									}}
 								>
-									{requesting ? "Opening request…" : "Request deletion"}
+									{requesting ? t("delete.opening") : t("delete.button")}
 								</Button>
 							}
 						/>
@@ -372,7 +371,7 @@ export function AccountSettingsDialog({
 				onOpenChange={setLeaveOpen}
 				title={LEAVE_CODES_TITLE}
 				description={LEAVE_CODES_DESCRIPTION}
-				confirmLabel="Leave"
+				confirmLabel={t("leave")}
 				severity={{ level: "confirm" }}
 				run={() => {
 					security.setCodesSaved(true);
@@ -383,10 +382,14 @@ export function AccountSettingsDialog({
 			<ConfirmAction
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}
-				title="Request deletion of your account?"
-				description={`This opens an erasure request for ${user?.email ?? "your account"} and sends it to the privacy team. Nothing is deleted now, and your account keeps working while the request is handled.`}
-				confirmLabel="Open erasure request"
-				pendingLabel="Opening…"
+				title={t("delete.confirmTitle")}
+				description={
+					user?.email
+						? t("delete.confirmDescription", { email: user.email })
+						: t("delete.confirmDescriptionNoEmail")
+				}
+				confirmLabel={t("delete.confirm")}
+				pendingLabel={t("delete.confirmPending")}
 				severity={{ level: "confirm" }}
 				run={onRequestErasure}
 			/>

@@ -10,6 +10,7 @@
 // Where release emails are not offered (a self-managed instance), nothing renders.
 
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { Switch } from "@repo/ui/switch";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { setReleaseEmails } from "@/app/server/actions/release-emails";
@@ -32,6 +33,7 @@ interface ReleaseEmailsSettingProps {
 
 /** The switch, with its heading and what it promises. Renders nothing until release emails are known to be offered. */
 export function ReleaseEmailsSetting({ open }: ReleaseEmailsSettingProps) {
+	const t = useTranslations("shell.releaseEmails");
 	const key = orpc.account.releaseEmails.queryKey();
 	const { data } = useQuery({
 		...orpc.account.releaseEmails.queryOptions(),
@@ -42,7 +44,7 @@ export function ReleaseEmailsSetting({ open }: ReleaseEmailsSettingProps) {
 		invalidates: [key],
 		optimistic: [{ key, update: (current, subscribed) => withSubscribed(current, subscribed) }],
 		successMessage: (next) =>
-			next.subscribed ? "Release emails on. You'll get one email per release." : "Release emails off.",
+			next.subscribed ? t("on") : t("off"),
 	});
 
 	if (!data?.available) return null;
@@ -51,16 +53,16 @@ export function ReleaseEmailsSetting({ open }: ReleaseEmailsSettingProps) {
 		<>
 			<div className="h-px bg-border" />
 			<SectionHeading
-				title="Release emails"
+				title={t("title")}
 				level={4}
-				description="One email when a new Alethia release ships. No marketing. Every email has a one-click unsubscribe."
+				description={t("description")}
 				actions={
 					<Switch
 						checked={data.subscribed}
 						disabled={change.isPending}
 						aria-busy={change.isPending || undefined}
 						onCheckedChange={(next) => change.submit(next)}
-						aria-label="Release emails"
+						aria-label={t("title")}
 					/>
 				}
 			/>

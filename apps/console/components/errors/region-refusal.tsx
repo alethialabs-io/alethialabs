@@ -5,6 +5,7 @@
 // by client regions (a live refusal from the read router) alike.
 
 import { Lock } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 import { EmptyState } from "@repo/ui/empty";
 import { cn } from "@repo/ui/utils";
@@ -98,7 +99,13 @@ export function RegionRefusal({
 	compact = false,
 	className,
 }: RegionRefusalProps) {
-	const copy = refusalCopy(refusal, subject);
+	const t = useTranslations("shell.refusal");
+	// `refusalCopy` is the English wording; the catalogue carries the same four, in each language.
+	const what = subject ?? t("this");
+	const copy: RefusalCopy = {
+		title: t(`${refusal}.title`, { what }),
+		description: t(`${refusal}.description`, { what }),
+	};
 	if (compact) {
 		return (
 			<p

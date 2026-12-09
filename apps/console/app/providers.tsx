@@ -11,6 +11,7 @@ import { getQueryClient } from "@/lib/query/client";
 import { tenantSegment } from "@/lib/rpc/client";
 import { AnalyticsProvider } from "@/components/providers/analytics-provider";
 import { LocaleRuntime } from "@/components/i18n/locale-runtime";
+import { ConsoleUiWords } from "@/components/i18n/console-ui-words";
 import { legalUrl } from "@/lib/legal";
 
 /**
@@ -22,23 +23,26 @@ import { legalUrl } from "@/lib/legal";
  * the matching choice. AnalyticsProvider then mounts only providers configured via runtime env.
  * LocaleRuntime puts Zod's messages, the shared schemas' messages and the date controls into the
  * interface language.
+ * ConsoleUiWords gives the shared `@repo/ui` primitives their own words in the interface language.
  */
 export function Providers({ children }: { children: React.ReactNode }) {
 	const queryClient = getQueryClient(tenantSegment(usePathname()));
 	return (
-		<ConsentProvider cookieNoticeHref={legalUrl("/cookies")}>
-			<QueryClientProvider client={queryClient}>
-				<AnalyticsProvider>
-					<LocaleRuntime>{children}</LocaleRuntime>
-				</AnalyticsProvider>
-				{/* Bottom-right: bottom-left sits on top of the sidebar profile. */}
-				{process.env.NODE_ENV === "development" ? (
-					<ReactQueryDevtools
-						initialIsOpen={false}
-						buttonPosition="bottom-right"
-					/>
-				) : null}
-			</QueryClientProvider>
-		</ConsentProvider>
+		<ConsoleUiWords>
+			<ConsentProvider cookieNoticeHref={legalUrl("/cookies")}>
+				<QueryClientProvider client={queryClient}>
+					<AnalyticsProvider>
+						<LocaleRuntime>{children}</LocaleRuntime>
+					</AnalyticsProvider>
+					{/* Bottom-right: bottom-left sits on top of the sidebar profile. */}
+					{process.env.NODE_ENV === "development" ? (
+						<ReactQueryDevtools
+							initialIsOpen={false}
+							buttonPosition="bottom-right"
+						/>
+					) : null}
+				</QueryClientProvider>
+			</ConsentProvider>
+		</ConsoleUiWords>
 	);
 }

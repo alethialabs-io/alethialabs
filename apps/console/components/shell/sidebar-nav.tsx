@@ -4,6 +4,7 @@
 
 import { Search } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { getShortcut, SHORTCUT_PALETTE_TOGGLE } from "@/lib/shortcuts/registry";
 import { useCommandPalette } from "@/lib/stores/use-command-palette";
 import {
@@ -28,6 +29,7 @@ export function SidebarNav({
 	onOpenDrill: (id: DrillId) => void;
 }) {
 	const pathname = usePathname();
+	const t = useTranslations("shell.sidebar");
 
 	return (
 		<div className="flex h-full flex-col">
@@ -41,7 +43,7 @@ export function SidebarNav({
 					className="flex h-9 w-full items-center gap-2.5 rounded-md border bg-muted/30 px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 				>
 					<Search className="h-[15px] w-[15px] shrink-0" />
-					<span className="flex-1 text-left text-ui-md">Find…</span>
+					<span className="flex-1 text-left text-ui-md">{t("find")}</span>
 					<ShortcutHint id={SHORTCUT_PALETTE_TOGGLE} />
 				</button>
 			</div>

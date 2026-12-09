@@ -5,6 +5,7 @@
 import { Check, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
 import { OrgAvatar } from "@/components/org/org-avatar";
@@ -79,6 +80,7 @@ const orgIsUnreachable = (o: { slug: string | null }): boolean => !o.slug;
 /** The header organization switcher: lists, searches and switches the user's organizations. */
 export function OrgSwitcher() {
 	const router = useRouter();
+	const t = useTranslations("shell.orgSwitcher");
 	const orgSlug = useActiveOrgSlug();
 	const [open, setOpen] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
@@ -144,7 +146,7 @@ export function OrgSwitcher() {
 					variant="sidebar"
 					open={open}
 					href={orgHref(orgSlug)}
-					ariaLabel="Switch organization"
+					ariaLabel={t("switch")}
 					leading={
 						<OrgAvatar
 							name={name}
@@ -164,31 +166,31 @@ export function OrgSwitcher() {
 				/>
 				<PopoverContent className="w-72 p-0" align="start">
 					<Command
-						label="Find organization"
+						label={t("find")}
 						search={orgSearch.search}
 						onSearchChange={orgSearch.onSearchChange}
 						filteredItems={orgSearch.results}
 					>
 						{listStatus === "error" ? (
 							<RegionError
-								title="Couldn't load your organizations"
+								title={t("loadFailed")}
 								onRetry={() => void contextQuery.refetch()}
 							/>
 						) : listStatus === "forbidden" ? (
 							<p data-state="forbidden" className="px-3 py-3 text-ui-sm text-muted-foreground">
-								Your organizations can&apos;t be listed from this address.
+								{t("forbidden")}
 							</p>
 						) : listStatus === "pending" ? (
-							<div role="status" aria-label="Loading organizations" className="space-y-1.5 p-2">
+							<div role="status" aria-label={t("loading")} className="space-y-1.5 p-2">
 								<Skeleton className="h-7 w-full" />
 								<Skeleton className="h-7 w-full" />
 							</div>
 						) : (
 							<>
-								<CommandInput placeholder="Find organization…" className="h-9" />
+								<CommandInput placeholder={t("findPlaceholder")} className="h-9" />
 								<CommandList>
-									<CommandEmpty>No organization found.</CommandEmpty>
-									<CommandGroup heading="Organizations">
+									<CommandEmpty>{t("empty")}</CommandEmpty>
+									<CommandGroup heading={t("group")}>
 										{orgSearch.results.map((o) => {
 											const meta = planMeta(o.plan);
 											return (
@@ -211,7 +213,7 @@ export function OrgSwitcher() {
 													<span className="flex-1 truncate">{o.name}</span>
 													{o.status === "trialing" && (
 										<Badge className="bg-ink px-1.5 text-ui-3xs font-medium uppercase tracking-wide text-ink-foreground">
-															Trial
+															{t("trial")}
 														</Badge>
 													)}
 													<Badge
@@ -240,9 +242,9 @@ export function OrgSwitcher() {
 							>
 								<Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
 								<span className="flex min-w-0 flex-col">
-									<span className="text-sm font-medium">Create organization</span>
+									<span className="text-sm font-medium">{t("create")}</span>
 									<span className="text-xs text-muted-foreground">
-										Collaborate with others in a shared organization
+										{t("createDescription")}
 									</span>
 								</span>
 							</Button>

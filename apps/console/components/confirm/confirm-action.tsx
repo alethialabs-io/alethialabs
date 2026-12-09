@@ -33,6 +33,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form
 import { Input } from "@repo/ui/input";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { z } from "zod";
 
 /**
@@ -114,15 +115,17 @@ export function ConfirmAction<V = never>({
 	title,
 	description,
 	confirmLabel,
-	pendingLabel = "Working…",
+	pendingLabel,
 	severity,
 	gate,
-	gateLabel = "What must be resolved first",
+	gateLabel,
 	blocked = false,
 	mutation,
 	variables,
 	run,
 }: ConfirmActionProps<V>) {
+	const t = useTranslations("shell.confirm");
+	const working = pendingLabel ?? t("working");
 	const [running, setRunning] = useState(false);
 	const pending = mutation ? mutation.isPending : running;
 	// Set on the click itself, because `pending` only changes on the next render. Cleared when the
@@ -190,7 +193,7 @@ export function ConfirmAction<V = never>({
 					<div
 						aria-live="polite"
 						role="region"
-						aria-label={gateLabel}
+						aria-label={gateLabel ?? t("gate")}
 						tabIndex={0}
 						className="max-h-[40dvh] overflow-y-auto"
 					>
@@ -202,21 +205,21 @@ export function ConfirmAction<V = never>({
 						subject={severity.subject}
 						consequences={severity.consequences}
 						confirmLabel={confirmLabel}
-						pendingLabel={pendingLabel}
+						pendingLabel={working}
 						pending={pending}
 						blocked={blocked}
 						onConfirm={confirm}
 					/>
 				) : (
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
 						<Button
 							variant="destructive"
 							disabled={pending || blocked}
 							aria-busy={pending}
 							onClick={confirm}
 						>
-							{pending ? pendingLabel : confirmLabel}
+							{pending ? working : confirmLabel}
 						</Button>
 					</AlertDialogFooter>
 				)}
@@ -249,6 +252,7 @@ function TypedConfirmation({
 	blocked,
 	onConfirm,
 }: TypedConfirmationProps) {
+	const t = useTranslations("shell.confirm");
 	const schema = useMemo(
 		() =>
 			z.object({
@@ -256,10 +260,10 @@ function TypedConfirmation({
 					.string()
 					.refine(
 						(value) => subject !== "" && value.trim() === subject,
-						`Type ${subject} exactly to confirm`,
+						t("typeExactly", { subject }),
 					),
 			}),
-		[subject],
+		[subject, t],
 	);
 	const form = useForm<z.infer<typeof schema>>({
 		resolver: zodResolver(schema),
@@ -286,7 +290,9 @@ function TypedConfirmation({
 							<FormItem>
 								<FormLabel className="text-ui-md font-normal">
 									<span>
-										Type <span className="font-mono font-medium">{subject}</span> to confirm
+										{t.rich("typeToConfirm", {
+											subject: () => <span className="font-mono font-medium">{subject}</span>,
+										})}
 									</span>
 								</FormLabel>
 								<FormControl>
@@ -301,7 +307,7 @@ function TypedConfirmation({
 						)}
 					/>
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
 						<Button
 							type="submit"
 							variant="destructive"

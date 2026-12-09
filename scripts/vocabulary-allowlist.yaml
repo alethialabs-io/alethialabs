@@ -68,10 +68,6 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object (its settings page)"
-  - file: apps/console/app/layout.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/agent/agent-artifact-gallery.tsx
     phrase: "team"
     count: 1
@@ -288,6 +284,10 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/header-breadcrumbs.tsx
+    phrase: "team"
+    count: 1
+    reason: "the Teams object (its breadcrumb, keyed by the trail's English label)"
   - file: apps/console/components/onboarding/setup-guide.tsx
     phrase: "infrastructure"
     count: 1
@@ -520,6 +520,14 @@ entries:
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/shell.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "the site description: the cloud resources a project deploys — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/shell.json
+    phrase: "team"
+    count: 5
+    reason: "the privacy team (people who handle an erasure request), and the Teams object (its breadcrumb)"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "team"
     count: 2

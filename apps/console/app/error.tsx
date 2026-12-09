@@ -14,6 +14,8 @@
 // reachable.
 
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { formatDate } from "@repo/format";
 import { AlethiaMark } from "@repo/brand/lockup";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
@@ -32,6 +34,8 @@ export default function AppError({
 	// The instant the boundary first rendered: what the `ref` line reports, pinned to UTC so the
 	// person and support read the same time.
 	const [at] = useState(() => new Date());
+	const t = useTranslations("shell.errors");
+	const formatLocale = useFormatLocale();
 
 	useEffect(() => {
 		console.error("[app] render error:", error.digest ?? error.message, error);
@@ -43,12 +47,12 @@ export default function AppError({
 			fullPage
 			// The hollow dot is the brand's "failed" shape: the mark's point, drawn as a ring.
 			mark={<AlethiaMark className="[&_circle]:fill-none [&_circle]:stroke-current [&_circle]:[stroke-width:1.6]" />}
-			title="Something broke on our side."
-			description="Nothing in your cloud changed."
+			title={t("brokeTitle")}
+			description={t("brokeDescription")}
 			actions={
 				<>
 					<Button size="sm" onClick={reset}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 					<Button
 						size="sm"
@@ -56,14 +60,14 @@ export default function AppError({
 						nativeButton={false}
 						render={<a href={`mailto:${LEGAL_ENTITY.supportEmail}`} />}
 					>
-						Contact support
+						{t("contactSupport")}
 					</Button>
 					<span
 						suppressHydrationWarning
 						className="basis-full select-all font-mono text-ui-xs text-text-tertiary"
 					>
 						{error.digest ? `ref ${error.digest} · ` : ""}
-						{formatDate(at, "datetime", "UTC")} UTC
+						{formatDate(at, "datetime", "UTC", formatLocale)} UTC
 					</span>
 				</>
 			}

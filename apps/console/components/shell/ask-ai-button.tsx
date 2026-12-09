@@ -5,6 +5,7 @@
 import { Button } from "@repo/ui/button";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { usePathname, useSearchParams } from "next/navigation";
 import { preloadElenchSurface } from "@/components/agent/elench/elench-surface-loader";
 import { orpc } from "@/lib/rpc/client";
@@ -24,6 +25,7 @@ import { projectScope } from "./nav-config";
  * as a POST that queues behind every other action on the page (ADR 0005 D1, #6114).
  */
 export function AskAiButton() {
+	const t = useTranslations("shell.topbar");
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
 	const togglePanel = useElenchStore((s) => s.togglePanel);
@@ -71,11 +73,11 @@ export function AskAiButton() {
 			onClick={onClick}
 			onPointerEnter={preloadElenchSurface}
 			onFocus={preloadElenchSurface}
-			aria-label="Ask AI"
+			aria-label={t("askAi")}
 			className="h-9 gap-2 text-muted-foreground hover:text-foreground"
 		>
 			<Sparkles className="h-4 w-4" />
-			<span className="hidden sm:inline">Ask AI</span>
+			<span className="hidden sm:inline">{t("askAi")}</span>
 		</Button>
 	);
 }

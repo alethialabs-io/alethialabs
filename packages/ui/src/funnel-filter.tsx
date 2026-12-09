@@ -23,6 +23,7 @@ import { CountFigure, rowAccessibleName } from "./count-pill";
 import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { cn } from "./utils";
+import { useUiWords } from "./ui-words";
 
 /** One selectable option inside a facet's level-2 list. */
 export interface FunnelOption {
@@ -69,7 +70,7 @@ export function FunnelFilter({
   dirty,
   align = "end",
   triggerClassName,
-  ariaLabel = "Filter & sort",
+  ariaLabel,
 }: {
   facets: FunnelFacet[];
   selected: Record<string, string[]>;
@@ -86,6 +87,7 @@ export function FunnelFilter({
   triggerClassName?: string;
   ariaLabel?: string;
 }) {
+  const words = useUiWords();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<string>("root");
   const filterCount = facets.reduce(
@@ -108,7 +110,7 @@ export function FunnelFilter({
             variant="outline"
             size="icon"
             className={cn("relative h-10 w-10", triggerClassName)}
-            aria-label={ariaLabel}
+            aria-label={ariaLabel ?? words.filterAndSort}
           >
             <SlidersHorizontal className="h-4 w-4" />
             {filterCount > 0 && (
@@ -131,7 +133,7 @@ export function FunnelFilter({
           <>
             {facets.length > 0 && (
               <>
-                <SectionLabel>Filter by</SectionLabel>
+                <SectionLabel>{words.filterBy}</SectionLabel>
                 {facets.map((f) => (
                   <FacetRow
                     key={f.key}
@@ -148,7 +150,7 @@ export function FunnelFilter({
             {groups && groups.length > 0 && onGroup && (
               <>
                 <Divider />
-                <SectionLabel>Group by</SectionLabel>
+                <SectionLabel>{words.groupBy}</SectionLabel>
                 {groups.map((g) => (
                   <ChoiceRow
                     key={g.key}
@@ -163,7 +165,7 @@ export function FunnelFilter({
             {sorts && sorts.length > 0 && onSort && (
               <>
                 <Divider />
-                <SectionLabel>Sort by</SectionLabel>
+                <SectionLabel>{words.sortBy}</SectionLabel>
                 {sorts.map((s) => (
                   <ChoiceRow
                     key={s.key}

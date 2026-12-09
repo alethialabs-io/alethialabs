@@ -27,25 +27,27 @@
 // `scripts/check-route-states.mjs` reports any layout that starts to.
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { ErrorState } from "@repo/ui/error-state";
 import { Button } from "@repo/ui/button";
 
 /** The 404 for an org slug that does not resolve — the boundary above `[org]/layout.tsx`. */
 export default function PrivateNotFound() {
+	const t = useTranslations("shell.errors");
 	return (
 		<ErrorState
 			fullPage
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
-			description="This organization doesn't exist, or you don't have access to it."
+			title={t("nothingHere")}
+			description={t("noOrg")}
 			actions={
 				// "Go home" is an `<a href>` and is announced as a link: `@repo/ui/button` gives a
 				// `render` element with an `href` `role="link"` (#5444), so it needs no role of its
 				// own. It must read the same on every 404 — a link here and a button on
 				// `[org]/not-found.tsx` is the disagreement the shared-surface rule exists to prevent.
 				<Button size="sm" nativeButton={false} render={<Link href="/" />}>
-					Go home
+					{t("goHome")}
 				</Button>
 			}
 		/>

@@ -1,0 +1,345 @@
+{
+	"nav": {
+		"Overview": "Overview",
+		"Clusters": "Clusters",
+		"Jobs": "Jobs",
+		"Approvals": "Approvals",
+		"Evidence": "Evidence",
+		"Connectors": "Connectors",
+		"Alerts": "Alerts",
+		"Runners": "Runners",
+		"Usage": "Usage",
+		"Support": "Support",
+		"Settings": "Settings",
+		"Architecture": "Architecture",
+		"Environments": "Environments",
+		"Policies": "Policies",
+		"Channels": "Channels",
+		"Activity": "Activity",
+		"badge": {
+			"beta": "Beta",
+			"soon": "Soon"
+		}
+	},
+	"sidebar": {
+		"find": "Find…",
+		"collapse": "Collapse sidebar",
+		"expand": "Expand sidebar",
+		"accountSettings": "Account settings",
+		"home": "Home"
+	},
+	"palette": {
+		"placeholder": "Search actions, pages, projects, jobs…",
+		"empty": "No results found.",
+		"settingsPage": "Settings / {label}",
+		"projectSettingsPage": "Project settings / {label}",
+		"groups": {
+			"Actions": "Actions",
+			"Pages": "Pages",
+			"Projects": "Projects",
+			"Jobs": "Jobs"
+		},
+		"actions": {
+			"createProject": "Create a project",
+			"connectCloudAccount": "Connect a cloud account",
+			"inviteMember": "Invite an organization member"
+		}
+	},
+	"profile": {
+		"signingOut": "Signing out…",
+		"signOutFailed": "Couldn't sign you out. You are still signed in. Try again.",
+		"menu": "Account menu",
+		"loading": "Loading…",
+		"accountSettings": "Account settings",
+		"feedback": "Feedback",
+		"reportIssue": "Report an issue",
+		"homePage": "Home page",
+		"changelog": "Changelog",
+		"help": "Help",
+		"privacySettings": "Privacy settings",
+		"docs": "Docs",
+		"source": "Source & licenses",
+		"signOut": "Sign out",
+		"upgrade": "Upgrade to Pro",
+		"status": "Status",
+		"signOutUnsavedTitle": "Sign out with unsaved messages?"
+	},
+	"releaseEmails": {
+		"title": "Release emails",
+		"description": "One email when a new Alethia release ships. No marketing. Every email has a one-click unsubscribe.",
+		"on": "Release emails on. You'll get one email per release.",
+		"off": "Release emails off."
+	},
+	"account": {
+		"title": "Account settings",
+		"description": "Manage your account information and preferences.",
+		"avatarAlt": "User avatar",
+		"displayName": "Display name",
+		"notSet": "Not set",
+		"email": "Email",
+		"noEmail": "No email",
+		"authentication": "Authentication",
+		"memberSince": "Member since",
+		"unknown": "Unknown",
+		"namePlaceholder": "Enter your name",
+		"nameRequired": "Enter a display name",
+		"nameTooLong": "Keep the display name to 120 characters or fewer",
+		"emailFixed": "Email cannot be changed after registration.",
+		"saving": "Saving…",
+		"save": "Save changes",
+		"profileUpdated": "Profile updated",
+		"profileUpdateFailed": "Couldn't update your profile. Please try again.",
+		"leave": "Leave",
+		"erasure": {
+			"alreadyOpen": "You already have an open erasure request ({reference}). Nothing has been deleted yet.",
+			"opened": "Erasure request {reference} opened. Nothing has been deleted yet — the request was sent to the privacy team.",
+			"noContact": "No request was opened: this deployment has no privacy contact configured. Ask your administrator to erase your account.",
+			"failed": "Couldn't open the erasure request. Please try again."
+		},
+		"delete": {
+			"title": "Delete account",
+			"description": "Ask for your account and the personal data tied to it to be erased. Pressing the button opens an erasure request and sends it to the privacy team — nothing is deleted at that moment. A response is due within {days} days of the request.",
+			"opening": "Opening request…",
+			"button": "Request deletion",
+			"confirmTitle": "Request deletion of your account?",
+			"confirmDescription": "This opens an erasure request for {email} and sends it to the privacy team. Nothing is deleted now, and your account keeps working while the request is handled.",
+			"confirmDescriptionNoEmail": "This opens an erasure request for your account and sends it to the privacy team. Nothing is deleted now, and your account keeps working while the request is handled.",
+			"confirm": "Open erasure request",
+			"confirmPending": "Opening…"
+		}
+	},
+	"session": {
+		"endedTitle": "Your session has ended",
+		"endedDescription": "Sign in again to continue. You will come back to this page.",
+		"signIn": "Sign in",
+		"stay": "Stay on this page",
+		"endedBanner": "Your session has ended. Sign in to continue."
+	},
+	"version": {
+		"build": "build"
+	},
+	"topbar": {
+		"openNavigation": "Open navigation",
+		"openNavigationIn": "Open navigation — {org}",
+		"askAi": "Ask AI"
+	},
+	"realtime": {
+		"paused": "Live updates paused — retrying",
+		"connecting": "Connecting…"
+	},
+	"notifications": {
+		"title": "Notifications",
+		"bellUnread": "Notifications, {count} unread",
+		"unread": "{count} unread",
+		"loading": "Loading…",
+		"loadingLabel": "Loading notifications",
+		"someFailed": "Some notifications didn't load",
+		"allCaughtUp": "All caught up",
+		"markAllRead": "Mark all read",
+		"jobsRefused": "Job activity isn't shown: your role can't view jobs in this organization.",
+		"supportRefused": "Support replies aren't shown: you can't view support cases here.",
+		"failedTitle": "Couldn't load notifications",
+		"failedJobs": "Your job activity didn't load.",
+		"failedSupport": "Your support replies didn't load.",
+		"failedBoth": "Your job activity and support replies didn't load.",
+		"emptyTitle": "You're all caught up",
+		"emptyDescription": "Job outcomes and support replies show up here.",
+		"jobStatus": {
+			"PENDING": "pending",
+			"QUEUED": "queued",
+			"RUNNING": "running",
+			"SUCCESS": "success",
+			"FAILED": "failed",
+			"CANCELLED": "cancelled"
+		}
+	},
+	"feedback": {
+		"title": "Share feedback",
+		"description": "Tell us what's working and what isn't — we read every message.",
+		"topic": "Topic",
+		"topics": {
+			"bug": "Bug",
+			"idea": "Idea",
+			"question": "Question",
+			"other": "Other"
+		},
+		"ratingQuestion": "How was your experience?",
+		"rating": {
+			"veryUnhappy": "Very unhappy",
+			"unhappy": "Unhappy",
+			"neutral": "Neutral",
+			"happy": "Happy",
+			"veryHappy": "Very happy"
+		},
+		"message": "Message",
+		"messagePlaceholder": "Describe your experience…",
+		"messageRequired": "Tell us a little more",
+		"messageTooLong": "Keep the message to 2,000 characters or fewer",
+		"sending": "Sending…",
+		"send": "Send",
+		"sent": "Thanks for the feedback."
+	},
+	"crumbs": {
+		"newProject": "New project",
+		"clusters": "Clusters",
+		"jobs": "Jobs",
+		"connectors": "Connectors",
+		"alerts": "Alerts",
+		"runners": "Runners",
+		"settings": "Settings",
+		"general": "General",
+		"members": "Members",
+		"teams": "Teams",
+		"roles": "Roles",
+		"access": "Access",
+		"sso": "Single Sign-On",
+		"activity": "Activity",
+		"billing": "Billing",
+		"usage": "Usage",
+		"agent": "Agent",
+		"agents": "Agents",
+		"serviceTokens": "Service tokens",
+		"connectedAgents": "Connected agents",
+		"support": "Support",
+		"cases": "Cases",
+		"reportAbuse": "Report abuse",
+		"submitCase": "Submit a case",
+		"ask": "Ask",
+		"overview": "Overview",
+		"job": "Job",
+		"case": "Case",
+		"approvals": "Approvals",
+		"architecture": "Architecture",
+		"classification": "Classification",
+		"earlyAccess": "Early-access",
+		"environments": "Environments",
+		"events": "Events",
+		"evidence": "Evidence",
+		"invoices": "Invoices",
+		"license": "License",
+		"preview": "Preview"
+	},
+	"orgSwitcher": {
+		"switch": "Switch organization",
+		"find": "Find organization",
+		"findPlaceholder": "Find organization…",
+		"loadFailed": "Couldn't load your organizations",
+		"forbidden": "Your organizations can't be listed from this address.",
+		"loading": "Loading organizations",
+		"empty": "No organization found.",
+		"group": "Organizations",
+		"trial": "Trial",
+		"create": "Create organization",
+		"createDescription": "Collaborate with others in a shared organization"
+	},
+	"projectSwitcher": {
+		"switch": "Switch project",
+		"all": "All projects",
+		"find": "Find project",
+		"findPlaceholder": "Find project…",
+		"empty": "No project found.",
+		"group": "Projects",
+		"loadFailed": "Couldn't load projects",
+		"loading": "Loading projects",
+		"none": "No projects yet.",
+		"create": "Create project"
+	},
+	"envSwitcher": {
+		"retry": "Retry environments",
+		"switch": "Switch environment",
+		"find": "Find environment",
+		"findPlaceholder": "Find environment…",
+		"empty": "No environment found.",
+		"group": "Environments",
+		"create": "New environment",
+		"next": "Next environment"
+	},
+	"theme": {
+		"label": "Theme",
+		"system": "System",
+		"light": "Light",
+		"dark": "Dark"
+	},
+	"cli": {
+		"download": "Download alethia CLI",
+		"title": "Download Alethia",
+		"install": "Install the <code>alethia</code> CLI",
+		"docs": "Installation docs"
+	},
+	"list": {
+		"loadMoreFailed": "Couldn't load more",
+		"retrying": "Retrying…",
+		"tryAgain": "Try again",
+		"end": "End of list",
+		"loadMore": "Load more",
+		"staleRefresh": "Couldn't refresh — showing earlier data",
+		"noResults": "No results."
+	},
+	"ui": {
+		"close": "Close",
+		"more": "More",
+		"tryAgain": "Try again",
+		"regionErrorTitle": "Couldn't load this",
+		"regionErrorDescription": "Something went wrong while loading.",
+		"copy": "Copy to clipboard",
+		"copyFailed": "Couldn't copy — select and copy manually",
+		"commandTitle": "Command Palette",
+		"commandDescription": "Search for a command to run...",
+		"noMatches": "No matches.",
+		"searchPlaceholder": "Search…",
+		"selected": "selected",
+		"filterAndSort": "Filter & sort",
+		"filterBy": "Filter by",
+		"groupBy": "Group by",
+		"sortBy": "Sort by",
+		"learnMore": "Learn more"
+	},
+	"confirm": {
+		"working": "Working…",
+		"gate": "What must be resolved first",
+		"cancel": "Cancel",
+		"typeExactly": "Type {subject} exactly to confirm",
+		"typeToConfirm": "Type <subject></subject> to confirm"
+	},
+	"refusal": {
+		"this": "this",
+		"forbidden": {
+			"title": "You don't have access to {what}",
+			"description": "Your role in this organization doesn't include it. Ask an owner or admin for access."
+		},
+		"not-found": {
+			"title": "Not found",
+			"description": "This no longer exists, or it isn't in this organization."
+		},
+		"plan": {
+			"title": "Not on this plan",
+			"description": "Your plan doesn't include {what}."
+		},
+		"sign-in": {
+			"title": "Your session has ended",
+			"description": "Sign in again to see {what}."
+		}
+	},
+	"form": {
+		"notSet": "Not set",
+		"continue": "Continue"
+	},
+	"errors": {
+		"brokeTitle": "Something broke on our side.",
+		"brokeDescription": "Nothing in your cloud changed.",
+		"tryAgain": "Try again",
+		"contactSupport": "Contact support",
+		"notFoundTitle": "Not found",
+		"nothingHere": "Nothing here.",
+		"noPage": "There's no page at this address. The link may be out of date, or the page has moved.",
+		"goHome": "Go home",
+		"signIn": "Sign in",
+		"noOrg": "This organization doesn't exist, or you don't have access to it.",
+		"noPageInOrg": "There's no page at this address in {org}, or you don't have access to it.",
+		"noPageNoAccess": "There's no page at this address, or you don't have access to it.",
+		"backToProjects": "Back to projects"
+	},
+	"site": {
+		"description": "Configure multi-cloud infrastructure in the browser. Deploy from the terminal."
+	}
+}
