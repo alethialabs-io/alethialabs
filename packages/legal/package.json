@@ -1,6 +1,6 @@
 {
 	"name": "@repo/legal",
-	"version": "0.9.3",
+	"version": "0.9.4",
 	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents and their public page text, and the markets and processing rules for selling.",
 	"private": true,
 	"exports": {
