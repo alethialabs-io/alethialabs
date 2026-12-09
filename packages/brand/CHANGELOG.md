@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.5.5
+
+### Patch Changes
+
+- 4fd02fe: The site header's Company menu links `/brand`, which no navigation reached before.
+
 ## 0.5.4
 
 ### Patch Changes
