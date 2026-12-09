@@ -110,14 +110,21 @@ const TICK_MS = 5_000;
 /** How many ticks {@link deliverUntil} fires before giving up. */
 const MAX_TICKS = 5;
 
-/** The longest one pass may take: a bound on a hang, never a schedule anything waits out. */
-const PASS_TIMEOUT_MS = 15_000;
+/**
+ * The longest one pass may take: a bound on a hang, never a schedule anything waits out. Generous,
+ * because the first pass lazily imports the modules it delivers through, and CI imports are slow.
+ */
+const PASS_TIMEOUT_MS = 45_000;
 
 /** Waits until a pass that finished after `since` passes had finished, and none is running. */
 async function passesSettled(since: number): Promise<void> {
 	const deadline = Date.now() + PASS_TIMEOUT_MS;
 	while (!(h.passes.finished > since && h.passes.running === 0)) {
-		if (Date.now() > deadline) throw new Error("timed out waiting for the delivery pass");
+		if (Date.now() > deadline) {
+			throw new Error(
+				`timed out waiting for the delivery pass (finished ${h.passes.finished}, since ${since}, running ${h.passes.running})`,
+			);
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 }
@@ -240,7 +247,7 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		// The worker's boot pass claims every idle destination. Let it finish over an empty table
 		// first, so it cannot claim a destination a test creates and race the test's own trigger.
 		await passesSettled(since);
-	}, 30_000);
+	}, 60_000);
 
 	beforeEach(async () => {
 		h.sent.length = 0;
