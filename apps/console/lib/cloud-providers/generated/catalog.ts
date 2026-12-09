@@ -3408,7 +3408,7 @@ export const CERT_OPTIONS: Record<CloudProviderSlug, CertOption> = {
 		"alibaba": {
 			"providerConfigKey": "managed_certificate",
 			"label": "Not available",
-			"description": "The alicloud provider can only upload a certificate you already hold, never order one, and cert-manager ships no Alibaba DNS01 solver — bring your own certificate"
+			"description": "The alicloud provider can order a certificate only as a prepaid purchase that returns no certificate or key for the cluster to serve, and cert-manager ships no Alibaba DNS01 solver — bring your own certificate"
 		}
 	};
 

@@ -356,16 +356,18 @@ exclusions:
     cloud: alibaba
     reason: Tablestore keeps your tables in a single-region instance and offers backups and tunnels rather than table replicas — there is no replica-region list to apply.
 
-  # ── Alibaba managed TLS certificate — settled by #1824 ──────────────────────────────
-  # The alicloud provider has no certificate REQUEST resource at all: its certificate resources are
-  # upload-only (PEM material you already hold), private-CA, or attachments to a WAF/ESA instance
-  # this template does not provision. Nothing in the provider exposes the validation challenge the
-  # AWS template consumes, so the shape the other clouds use cannot be written here. The value
-  # reaches tfvars as `alidns_managed_certificate` and no resource reads it, which is exactly what
-  # the guard measures — and the ceiling is the provider's declarative surface, not our backlog.
+  # ── Alibaba managed TLS certificate — settled by #1824, re-decided by #9051 ────────────
+  # At the pinned aliyun/alicloud 2.5.0 the provider CAN request a certificate
+  # (`alicloud_ssl_certificates_service_instance` → `_certificate_apply` → `_certificate_validation`),
+  # but the instance is a prepaid order billed on creation, and the chain returns only an ID for an
+  # Alibaba ALB/CDN/WAF — none of which this template provisions — never the PEM or key a cluster
+  # ingress could serve. It is withheld on purpose: the same ruling that deleted Azure's purchased
+  # App Service Certificate (#1825). Full reading in infra/offer-exclusions.yaml. The value reaches
+  # tfvars as `alidns_managed_certificate` and no resource reads it, which is exactly what the guard
+  # measures.
   - field: dns.managed_certificate
     cloud: alibaba
-    reason: Unavailable on Alibaba Cloud. The alicloud provider can only upload a certificate you already hold, never order one, and cert-manager ships no Alibaba DNS01 solver — so nothing issues a certificate here, by OpenTofu or in-cluster. Bring your own certificate.
+    reason: Unavailable on Alibaba Cloud. The alicloud provider can order a certificate only as a prepaid SSL Certificates Service purchase, billed when it is created, and its request resources return no certificate or private key — only an ID for an Alibaba load balancer, CDN or WAF to reference, none of which an Alethia Alibaba project provisions. cert-manager ships no Alibaba DNS01 solver to issue one in-cluster either. Bring your own certificate.
     issue: "#1824"
 
   # ── Alibaba WAF — withdrawn in #1841, and a DIFFERENT shape from Hetzner's above ────

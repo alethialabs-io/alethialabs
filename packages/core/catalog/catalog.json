@@ -3042,7 +3042,7 @@
 			},
 			"alibaba": {
 				"providerConfigKey": "managed_certificate",
-				"label": "Not available", "description": "The alicloud provider can only upload a certificate you already hold, never order one, and cert-manager ships no Alibaba DNS01 solver \u2014 bring your own certificate"
+				"label": "Not available", "description": "The alicloud provider can order a certificate only as a prepaid purchase that returns no certificate or key for the cluster to serve, and cert-manager ships no Alibaba DNS01 solver \u2014 bring your own certificate"
 			}
 		},
 		"nosql": {
