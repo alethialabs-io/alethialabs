@@ -96,7 +96,7 @@ export function AcceptTermsForm({
 	const accepted = useWatch({ control, name: "accepted" });
 	const copy = gateHeading(documents, locale);
 	const text = gateText(documents, locale);
-	const notice = noticeLine();
+	const notice = noticeLine(undefined, locale);
 	const failure = errors.root?.server?.message;
 
 	/** Records the acceptance, then continues to where the person was going. */

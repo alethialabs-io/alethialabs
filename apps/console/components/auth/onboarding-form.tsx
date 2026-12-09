@@ -851,7 +851,7 @@ function TermsBox({
 	// The schema's fallback names the Terms in general; the copy module names exactly the documents
 	// this box covers, in the box's language, so its sentence is what is shown.
 	const message = errors.acceptTerms ? requiredMessage(documents, locale) : undefined;
-	const notice = noticeLine();
+	const notice = noticeLine(undefined, locale);
 	return (
 		<div className="mt-7 flex flex-col gap-2">
 			<label className="flex cursor-pointer items-start gap-3 text-ui-sm text-text-secondary">

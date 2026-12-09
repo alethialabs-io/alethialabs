@@ -94,7 +94,7 @@ action `acceptLegalDocuments` in `apps/console/app/server/actions/legal.ts`.
 | `documentId` | The document id, e.g. `terms` | The registry |
 | `documentVersion` | The sealed version, e.g. `2026-12-07`, copied in at write time | The registry |
 | `documentHash` | The sealed SHA-256 of the document's source file, copied in at write time | The registry |
-| `locale` | `en`, or `bg-BG` when the box was shown in Bulgarian (the Bulgarian interface, and only while every document the box covers is published in `bg-BG` — today the Terms; the Privacy notice line stays English) | The form (`acceptanceLocale` in `terms-acceptance-copy.ts`) |
+| `locale` | `en`, or `bg-BG` when the box was shown in Bulgarian (the Bulgarian interface, and only while every document the box covers is published in `bg-BG` — today the Terms. The Privacy notice line is a notice, never recorded; it follows the interface language, as the Privacy Policy is published in `bg-BG` too) | The form (`acceptanceLocale` in `terms-acceptance-copy.ts`) |
 | `context` | `signup` if the person never accepted any version of the document before, otherwise `reacceptance` | The server, from stored history |
 | `userId` | The person | The session |
 | `organizationId` | The organization, or empty at sign-up when none exists | The session |
