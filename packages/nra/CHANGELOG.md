@@ -1,5 +1,12 @@
 # @repo/nra
 
+## 0.0.21
+
+### Patch Changes
+
+- Updated dependencies [caf4546]
+  - @repo/legal@0.10.0
+
 ## 0.0.20
 
 ### Patch Changes
