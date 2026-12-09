@@ -103,7 +103,7 @@ jobs:
       - uses: azure/setup-helm@v5
         with:
           version: ${{ matrix.helm }}
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - uses: helm/chart-testing-action@v2.9.0
