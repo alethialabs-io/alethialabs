@@ -198,5 +198,86 @@
 			"certUnchanged": "•••••• (unchanged — paste a new certificate to rotate)",
 			"storedCert": "Stored: {subject} · {line}. The stored certificate is kept unless you replace it. Rotating in your IdP? Read its metadata again, or paste the new certificate here."
 		}
+	},
+	"ssoPolicy": {
+		"copy": {
+			"and": "and",
+			"or": "or",
+			"members": "{count, plural, one {# member} other {# members}}",
+			"yourIdp": "your identity provider",
+			"neverSignedIn": "{count} never signed in through {provider}",
+			"outsideDomain": "{count} outside {domain}",
+			"outsideDomains": "{count} outside the verified domains",
+			"turnOn": "Members who did not sign in through {provider} will be asked to on their next request, and their CLI logins stop working in {org} until they sign in through it and run alethia login again. Owners keep their email-code entry.",
+			"turnOff": "Members can again enter {org} however they signed in. Every owner is alerted, and the change is recorded in Activity.",
+			"turnedOnBy": "Turned on by {name} on {date}.",
+			"turnedOn": "Turned on on {date}."
+		},
+		"section": {
+			"loadFailedTitle": "Couldn't load the sign-in policy",
+			"loadFailedDescription": "Something went wrong reading whether {org} enforces single sign-on.",
+			"enforcedToast": "Single sign-on enforced",
+			"enforcedToastDescription": "Members must now sign in through {provider}.",
+			"relaxedToast": "Single sign-on no longer enforced",
+			"relaxedToastDescription": "Members can again enter {org} however they signed in.",
+			"reasonUpsell": "Enforced single sign-on requires an Enterprise plan. Without it this setting is read-only.",
+			"reasonOwnersOnly": "Only an owner of this organization can change enforced single sign-on.",
+			"reasonNeedsVerified": "Connect an identity provider and verify its domain before enforcing single sign-on.",
+			"talkToSales": "Talk to sales",
+			"turnOff": "Turn off…",
+			"turnOn": "Turn on…",
+			"require": "Require single sign-on",
+			"enforced": "Enforced",
+			"notEnforced": "Not enforced",
+			"verifiedProviders": "Verified providers",
+			"none": "None",
+			"verifiedDomains": "Verified domains",
+			"inviteOnlyDomains": "Only addresses in these domains can be invited while single sign-on is enforced.",
+			"wouldLockOut": "Would lock out",
+			"ownerEntry": "Owners' email-code entry",
+			"ownerEntryOwner": "Always kept. If the identity provider breaks, an owner can still enter with a code sent by email. Each entry is recorded in <link>Activity</link> and emailed to every owner.",
+			"ownerEntryOther": "Always kept. Each entry is recorded in <link>Activity</link> and emailed to every owner.",
+			"lapsed": "{org}'s Enterprise plan has ended, so this setting is read-only. Single sign-on stays enforced, so nobody loses this protection because a plan lapsed. <sales>Talk to us</sales> to change it.",
+			"confirmOnTitle": "Require single sign-on for {org}?",
+			"confirmOnLabel": "Require single sign-on",
+			"turningOn": "Turning on…",
+			"gateLabel": "Who would be locked out",
+			"confirmOffTitle": "Stop requiring single sign-on for {org}?",
+			"confirmOffLabel": "Stop requiring it",
+			"turningOff": "Turning off…",
+			"summaryUpsell": "Make every member sign in through your identity provider. Part of the Enterprise plan.",
+			"summaryMemberEnforced": "You sign in to {org} through {provider}. Owners decide this setting.",
+			"summaryMemberFree": "Members can enter {org} however they signed in. Owners decide this setting.",
+			"summaryNeedsProvider": "Needs a connected identity provider with a verified domain.",
+			"summaryVerifyFirst": "Verify <code>{domain}</code> on <code>{provider}</code> first. <verify>Verify the domain</verify>",
+			"summaryLead": "Members must sign in through a verified identity provider to enter {org}.",
+			"summaryOwner": "Members who signed in another way are asked to sign in again through it on their next request, and their CLI logins stop working here until they do.",
+			"lockoutLead": "{members} {count, plural, one {has} other {have}} not signed in through {provider} yet",
+			"lockoutOwner": "{lead}. You'll see who before you confirm.",
+			"lockoutNamed": "{lead}: {names}.",
+			"lockoutPlain": "{lead}.",
+			"members": "Members"
+		},
+		"lockout": {
+			"noneTitle": "No current member would be locked out.",
+			"noneBody": "Everyone in {org} has an address at {domains} and has signed in through {provider}.",
+			"aVerifiedDomain": "a verified domain",
+			"wouldBeLockedOut": "{count, plural, one {# member would be locked out} other {# members would be locked out}}",
+			"member": "Member",
+			"why": "Why",
+			"noName": "No name",
+			"reason": {
+				"no_sso_identity": "Never signed in through the identity provider",
+				"outside_verified_domains": "Email outside the verified domains"
+			},
+			"showingFirst": "Showing the first {shown} by name. And {more} more not listed here.",
+			"advice": "Members who never signed in through {provider} can do so now. Members outside the verified domains never can: change their address in your identity provider, or remove them from {org}."
+		},
+		"approval": {
+			"thisOrg": "this organization",
+			"title": "Who would be locked out",
+			"loadFailedTitle": "Couldn't load who would be locked out",
+			"loadFailedDescription": "Something went wrong reading this organization's members. Nothing was decided."
+		}
 	}
 }
