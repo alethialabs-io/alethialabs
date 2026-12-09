@@ -11,7 +11,8 @@ vi.mock("@/lib/auth/client", () => ({ authClient: { organization: {} } }));
 vi.mock("@/app/server/actions/members", () => ({ setMemberSuspended: vi.fn() }));
 vi.mock("@/app/server/actions/roles", () => ({ deleteRole: vi.fn() }));
 
-import { policyCount } from "@/components/alerts/channels-panel";
+import { createTranslator } from "next-intl";
+import { MESSAGES } from "@/i18n/messages";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { bulkFailureMessage, invitationExpiry } from "@/components/settings/members/members-table";
 import { createRoleReason, CUSTOM_ROLES_PLAN_REASON } from "@/components/settings/roles/roles-manager";
@@ -64,10 +65,14 @@ describe("invitationExpiry (#6827)", () => {
 });
 
 describe("policyCount (R6 C-29)", () => {
-	it("counts one noun, never 'policy/policies'", () => {
-		expect(policyCount(1)).toBe("1 policy");
-		expect(policyCount(3)).toBe("3 policies");
-		expect(policyCount(0)).toBe("0 policies");
+	it("counts one noun, never 'policy/policies', in both languages", () => {
+		const en = createTranslator({ locale: "en", messages: MESSAGES.en, namespace: "alerts.channels" });
+		expect(en("policyCount", { count: 1 })).toBe("1 policy");
+		expect(en("policyCount", { count: 3 })).toBe("3 policies");
+		expect(en("policyCount", { count: 0 })).toBe("0 policies");
+		const bg = createTranslator({ locale: "bg", messages: MESSAGES.bg, namespace: "alerts.channels" });
+		expect(bg("policyCount", { count: 1 })).toBe("1 правило");
+		expect(bg("policyCount", { count: 3 })).toBe("3 правила");
 	});
 });
 

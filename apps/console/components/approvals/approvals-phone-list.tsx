@@ -9,7 +9,9 @@ import type { KeysetList } from "@/lib/query/use-keyset-list";
 import { ApprovalCountdown } from "./approval-countdown";
 import { ApprovalStatusBadge } from "./approval-marks";
 import { RequestCell } from "./approval-columns";
+import { useTranslations } from "next-intl";
 import { approvalTitle, requestedThrough } from "./approval-vocabulary";
+import { useApprovalWords } from "./approval-words";
 
 /**
  * The approvals list at phone width (spec §0, Lists): a stacked list with the table's fields, each
@@ -23,16 +25,18 @@ export function ApprovalsPhoneList({
 	list: KeysetList<ApprovalListItem>;
 	onOpen: (row: ApprovalListItem, opener: HTMLElement) => void;
 }) {
+	const t = useTranslations("approvals.list");
+	const words = useApprovalWords();
 	return (
 		<div className="space-y-3 md:hidden">
-			<ul aria-label="Approval requests" className="divide-y divide-border rounded-lg border">
+			<ul aria-label={t("requests")} className="divide-y divide-border rounded-lg border">
 				{list.rows.map((row) => {
-					const through = requestedThrough(row);
+					const through = requestedThrough(row, words);
 					return (
 						<li key={row.id}>
 							<button
 								type="button"
-								aria-label={`Open ${approvalTitle(row)}`}
+								aria-label={t("open", { title: approvalTitle(row, words) })}
 								onClick={(event) => onOpen(row, event.currentTarget)}
 								className="flex w-full flex-col gap-1.5 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
 							>
@@ -42,7 +46,7 @@ export function ApprovalsPhoneList({
 								</span>
 								<RequestCell row={row} />
 								<span className="text-ui-sm text-text-secondary">
-									{row.requester_name ?? "Unknown person"} · {through.name} ·{" "}
+									{row.requester_name ?? t("unknownPerson")} · {through.name} ·{" "}
 									<span className="font-mono">{row.digest_prefix}</span>
 								</span>
 							</button>

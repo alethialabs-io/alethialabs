@@ -12,6 +12,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { Lock } from "lucide-react";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -59,20 +60,21 @@ function jobDuration(job: RecentJob, now: number = Date.now()): string {
 
 /** The card's frame and header strip — shared by every render, the route skeleton included. */
 function RecentJobsFrame({ orgSlug, children }: { orgSlug?: string; children: ReactNode }) {
+	const t = useTranslations("overview.jobs");
 	return (
-		<section aria-label="Recent jobs" className="rounded-lg border bg-card shadow-sm">
+		<section aria-label={t("title")} className="rounded-lg border bg-card shadow-sm">
 			<div className="flex min-h-[50px] items-center gap-2 border-b px-4 py-2.5">
-				<span className="font-display text-sm font-semibold">Recent jobs</span>
+				<span className="font-display text-sm font-semibold">{t("title")}</span>
 				{/* Describes what the card SHOWS: the newest MAX_ROWS jobs, whatever their age — not a
 				    "last 24h" window, which an org whose last deploy was a month ago would read as five
 				    failures today. A window would also empty the card for the orgs with least to show. */}
-				<span className="font-mono text-ui-2xs text-muted-foreground">latest {MAX_ROWS}</span>
+				<span className="font-mono text-ui-2xs text-muted-foreground">{t("latest", { count: MAX_ROWS })}</span>
 				{orgSlug ? (
 					<Link
 						href={globalHref(orgSlug, "jobs")}
 						className="ml-auto font-mono text-ui-xs text-muted-foreground transition-colors hover:text-foreground"
 					>
-						All →
+						{t("all")}
 					</Link>
 				) : null}
 			</div>
@@ -138,6 +140,7 @@ export function RecentJobsCardSkeleton({ rows = 3 }: { rows?: number }) {
  * server drew, and keeps to the pending frame until hydration is over (#5786, below).
  */
 export function RecentJobsCard({ orgSlug, prefetched = false }: { orgSlug: string; prefetched?: boolean }) {
+	const t = useTranslations("overview.jobs");
 	const jobs = useRecentJobsQuery();
 	// THE SHELL READS THIS SAME QUERY (the bell, toasts, breadcrumbs, palette). The layout prefetches
 	// it, so normally the server and the hydrating render both hold it. But if that prefetch failed,
@@ -158,8 +161,8 @@ export function RecentJobsCard({ orgSlug, prefetched = false }: { orgSlug: strin
 					<EmptyState
 						className={CARD_EMPTY}
 						icon={<Lock />}
-						title="You don't have access to jobs."
-						description="Ask an organization admin for a role that can view jobs."
+						title={t("forbiddenTitle")}
+						description={t("forbiddenDescription")}
 					/>
 				</RecentJobsFrame>
 			);
@@ -169,8 +172,8 @@ export function RecentJobsCard({ orgSlug, prefetched = false }: { orgSlug: strin
 			return (
 				<RecentJobsFrame orgSlug={orgSlug}>
 					<RegionError
-						title="Couldn't load recent jobs"
-						description="Something went wrong loading this organization's jobs."
+						title={t("loadFailedTitle")}
+						description={t("loadFailedDescription")}
 						onRetry={() => jobs.refetch()}
 					/>
 				</RecentJobsFrame>
@@ -185,7 +188,7 @@ export function RecentJobsCard({ orgSlug, prefetched = false }: { orgSlug: strin
 	return (
 		<RecentJobsFrame orgSlug={orgSlug}>
 			{recent.length === 0 ? (
-				<EmptyState className={CARD_EMPTY} title="No jobs yet." />
+				<EmptyState className={CARD_EMPTY} title={t("empty")} />
 			) : (
 				recent.map((job) => <RecentJobRow key={job.id} job={job} orgSlug={orgSlug} />)
 			)}

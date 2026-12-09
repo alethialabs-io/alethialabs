@@ -16,7 +16,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Info, Zap } from "lucide-react";
-import { formatDate, formatQuota } from "@repo/format";
+import { type DateLocale, formatDate, formatQuota } from "@repo/format";
+import { useLocale, useTranslations } from "next-intl";
 import { planMeta } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -24,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { RegionError } from "@repo/ui/region-error";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { sessionResetLabel, weeklyResetLabel } from "@/lib/billing/ai-usage-format";
+import { dateLocaleFor } from "@/i18n/locales";
 import { globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { OverviewUsage } from "@/lib/rpc/procedures/overview";
@@ -31,6 +33,24 @@ import { ClockSlot } from "./clock-slot";
 import { retryUnlessRefused } from "./overview-reads";
 import { NEAR_LIMIT_RATIO, formatUsagePercent, usageRatio } from "./usage-percent";
 import { UsageRing } from "./usage-ring";
+
+/** The `overview.usage` messages `usageRows` words its rows with. */
+type UsageRowKey =
+	| "runnerMinutes"
+	| "runnerMinutesTip"
+	| "concurrentJobs"
+	| "concurrentJobsTip"
+	| "aiSession"
+	| "aiSessionTip"
+	| "aiWeekly"
+	| "aiWeeklyTip"
+	| "projects"
+	| "projectsTip"
+	| "seats"
+	| "seatsTip";
+
+/** The `overview.usage` translator, narrowed to the row messages. */
+type UsageTranslator = (key: UsageRowKey) => string;
 
 /** A gauge row: a metered resource with a real plan allowance. */
 interface GaugeRow {
@@ -87,22 +107,23 @@ export function overviewUsageQuery() {
  * (`effectiveBillingPeriodStart`), so the date is printed in UTC: the same day on the server and in
  * every browser, and the day the billing period actually started.
  */
-export function usagePeriodCaption(periodStart: string): string {
-	return `Since ${formatDate(periodStart, "date", "UTC")}`;
+export function usagePeriodDate(periodStart: string, locale: DateLocale = "en-GB"): string {
+	return formatDate(periodStart, "date", "UTC", locale);
 }
 
 /** The gauges and counts the card renders, derived from the overview's usage read. */
 function usageRows(
 	data: OverviewUsage,
 	projectCount: number | null | undefined,
+	t: UsageTranslator,
 ): { gauges: GaugeRow[]; counts: CountRow[] } {
 	const gauges: GaugeRow[] = [
 		{
-			label: "Runner minutes",
+			label: t("runnerMinutes"),
 			used: data.runner.usedMinutes,
 			limit: data.runner.includedMinutes,
 			unit: "min",
-			tip: "Managed-runner compute minutes consumed this billing period.",
+			tip: t("runnerMinutesTip"),
 			// `usedMinutes` is an unrounded float straight out of `extract(epoch from …) / 60.0`, so a
 			// plain readout printed "0.943 / 200 min" (#2876). `formatQuota` is the one answer to
 			// "used against allowance" — humanised used side, plan minutes on the allowance side.
@@ -112,11 +133,11 @@ function usageRows(
 	// Concurrent jobs is only a gauge when the plan caps it (Enterprise is unlimited).
 	if (data.concurrency.max !== null) {
 		gauges.push({
-			label: "Concurrent jobs",
+			label: t("concurrentJobs"),
 			used: data.concurrency.running,
 			limit: data.concurrency.max,
 			unit: "",
-			tip: "Jobs running at once vs your plan's concurrency limit.",
+			tip: t("concurrentJobsTip"),
 		});
 	}
 	if (data.ai.enabled) {
@@ -124,11 +145,11 @@ function usageRows(
 		// PERCENTAGES (the ring + "% used"), with the reset time as the readout (never raw credits).
 		const { sessionResetAt, weeklyResetAt } = data.ai;
 		gauges.push({
-			label: "AI · current session",
+			label: t("aiSession"),
 			used: data.ai.sessionUsed,
 			limit: data.ai.sessionBudget,
 			unit: "",
-			tip: "Included AI usage in the trailing 5-hour window vs your plan's session allowance.",
+			tip: t("aiSessionTip"),
 			// A session that has not started has no reset time, so its readout reads no clock: it is
 			// data, printed in the server's HTML like every other readout (#6347, RUBRIC B1). Only a
 			// running session's countdown waits for hydration.
@@ -137,11 +158,11 @@ function usageRows(
 				: { clock: () => asReadout(sessionResetLabel(sessionResetAt)), clockSizer: "resets in 23 hr 59 min" }),
 		});
 		gauges.push({
-			label: "AI · weekly limit",
+			label: t("aiWeekly"),
 			used: data.ai.weeklyUsed,
 			limit: data.ai.weeklyBudget,
 			unit: "",
-			tip: "Included AI usage this week vs your plan's fixed weekly allowance.",
+			tip: t("aiWeeklyTip"),
 			clock: () => asReadout(weeklyResetLabel(weeklyResetAt)),
 			clockSizer: "resets Wed 10:59 AM",
 		});
@@ -150,21 +171,22 @@ function usageRows(
 	// could not count, the card prints no number for it and never a wrong one.
 	const counts: CountRow[] = [
 		...(typeof projectCount === "number"
-			? [{ label: "Projects", value: projectCount, tip: "Projects in this organization." }]
+			? [{ label: t("projects"), value: projectCount, tip: t("projectsTip") }]
 			: []),
-		{ label: "Seats", value: data.memberCount, tip: "Members occupying a seat in this organization." },
+		{ label: t("seats"), value: data.memberCount, tip: t("seatsTip") },
 	];
 	return { gauges, counts };
 }
 
 /** The card's frame and header strip — shared by every render, the route skeleton included. */
 function UsageFrame({ caption, cta, children }: { caption?: string; cta?: ReactNode; children: ReactNode }) {
+	const t = useTranslations("overview.usage");
 	return (
-		<section aria-label="Usage" className="rounded-lg border bg-surface shadow-sm">
+		<section aria-label={t("title")} className="rounded-lg border bg-surface shadow-sm">
 			<div className="flex min-h-[50px] items-center gap-2 border-b px-4 py-2.5">
-				<span className="font-display text-sm font-semibold text-text-primary">Usage</span>
+				<span className="font-display text-sm font-semibold text-text-primary">{t("title")}</span>
 				{caption ? (
-					<span className="font-mono text-ui-2xs text-text-tertiary" title="The current billing period (UTC)">
+					<span className="font-mono text-ui-2xs text-text-tertiary" title={t("periodHint")}>
 						{caption}
 					</span>
 				) : null}
@@ -223,6 +245,8 @@ export function UsageCardSkeleton() {
  * read (`overview.projects.summary`); absent or `null` while that is not known.
  */
 export function UsageCard({ orgSlug, projectCount }: { orgSlug: string; projectCount?: number | null }) {
+	const t = useTranslations("overview.usage");
+	const locale = useLocale();
 	const usage = useQuery(overviewUsageQuery());
 
 	if (usage.data === undefined) {
@@ -230,8 +254,8 @@ export function UsageCard({ orgSlug, projectCount }: { orgSlug: string; projectC
 			return (
 				<UsageFrame>
 					<RegionError
-						title="Couldn't load usage"
-						description="Something went wrong loading this organization's usage."
+						title={t("loadFailedTitle")}
+						description={t("loadFailedDescription")}
 						onRetry={() => usage.refetch()}
 					/>
 				</UsageFrame>
@@ -242,10 +266,10 @@ export function UsageCard({ orgSlug, projectCount }: { orgSlug: string; projectC
 
 	// A failed REFRESH keeps the last answer on screen (TanStack keeps `data`): the numbers the viewer
 	// already had are still the newest the console knows.
-	const { gauges, counts } = usageRows(usage.data, projectCount);
+	const { gauges, counts } = usageRows(usage.data, projectCount, t);
 	return (
 		<UsageFrame
-			caption={usagePeriodCaption(usage.data.runner.periodStart)}
+			caption={t("since", { date: usagePeriodDate(usage.data.runner.periodStart, dateLocaleFor(locale)) })}
 			cta={<UsageHeaderCta orgSlug={orgSlug} data={usage.data} />}
 		>
 			<div className="px-4">
@@ -264,17 +288,19 @@ export function UsageCard({ orgSlug, projectCount }: { orgSlug: string; projectC
 
 /** Free-plan header CTA — opens the in-place Pro upgrade sheet (not a route to billing). */
 function UpgradeCta() {
+	const t = useTranslations("overview.usage");
 	const { openUpgrade } = useUpgradeSheet();
 	return (
 		<Button variant="outline" size="xs" className="ml-auto gap-1.5 text-xs" onClick={openUpgrade}>
 			<Zap className="h-3 w-3" />
-			Upgrade
+			{t("upgrade")}
 		</Button>
 	);
 }
 
 /** Plan-aware header CTA: Upgrade (free), plan pill + Manage (paid), nothing (self-managed). */
 function UsageHeaderCta({ orgSlug, data }: { orgSlug: string; data: OverviewUsage }) {
+	const t = useTranslations("overview.usage");
 	if (!data.hosted) return null;
 	if (data.plan === "community") return <UpgradeCta />;
 	return (
@@ -286,7 +312,7 @@ function UsageHeaderCta({ orgSlug, data }: { orgSlug: string; data: OverviewUsag
 				href={globalHref(orgSlug, "settings/billing")}
 				className="font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 			>
-				Manage →
+				{t("manage")}
 			</Link>
 		</div>
 	);
@@ -296,6 +322,7 @@ function UsageHeaderCta({ orgSlug, data }: { orgSlug: string; data: OverviewUsag
 function UsageMeter({ row }: { row: GaugeRow }) {
 	// Percent and near-limit both come from the shared helpers the ring uses, so the caption, the arc
 	// and the ink weight cannot disagree about the same pair of numbers.
+	const t = useTranslations("overview.usage");
 	const near = usageRatio(row.used, row.limit) >= NEAR_LIMIT_RATIO;
 	return (
 		<div className="flex items-center gap-3 border-b border-border/60 py-2.5 last:border-b-0">
@@ -306,7 +333,7 @@ function UsageMeter({ row }: { row: GaugeRow }) {
 					<MetricTip tip={row.tip} />
 				</div>
 				<div className="mt-0.5 font-mono text-ui-2xs text-text-tertiary">
-					{formatUsagePercent(row.used, row.limit)}% used
+					{t("percentUsed", { percent: formatUsagePercent(row.used, row.limit) })}
 				</div>
 			</div>
 			<div className={`font-mono text-ui-sm ${near ? "font-semibold text-text-primary" : "text-text-tertiary"}`}>

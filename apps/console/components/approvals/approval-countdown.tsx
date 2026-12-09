@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { formatDate, formatMinutes } from "@repo/format";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { cn } from "@repo/ui/utils";
 import { useSecondsClock } from "@/components/jobs/columns";
 
@@ -50,21 +52,23 @@ export function ApprovalCountdown({
 	announce?: boolean;
 	className?: string;
 }) {
+	const t = useTranslations("approvals.countdown");
+	const dateLocale = dateLocaleFor(useLocale());
 	const now = useSecondsClock();
 	if (now === null) {
 		return (
 			<time dateTime={expiresAt} className={cn("text-ui-sm text-text-secondary", className)}>
-				Until {formatDate(expiresAt, "time")}
+				{t("until", { time: formatDate(expiresAt, "time", undefined, dateLocale) })}
 			</time>
 		);
 	}
 	const left = remainingAt(expiresAt, now);
-	const message = left.expired ? "This request has expired." : left.soon ? "Five minutes left to decide this request." : "";
+	const message = left.expired ? t("expiredAnnounce") : left.soon ? t("soonAnnounce") : "";
 	return (
 		<>
 			{left.expired ? (
 				<span data-state="expired" className={cn("text-ui-sm text-text-secondary", className)}>
-					Expired
+					{t("expired")}
 				</span>
 			) : left.soon ? (
 				<span
@@ -74,12 +78,12 @@ export function ApprovalCountdown({
 						className,
 					)}
 				>
-					<span className="sr-only">Expires in </span>
+					<span className="sr-only">{t("expiresInSr")} </span>
 					{clockFace(left.ms)}
 				</span>
 			) : (
 				<span data-state="waiting" className={cn("text-ui-sm text-text-secondary tabular-nums", className)}>
-					Expires in {formatMinutes(left.ms / 60000)}
+					{t("expiresIn", { time: formatMinutes(left.ms / 60000) })}
 				</span>
 			)}
 			{announce ? (

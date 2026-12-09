@@ -4,6 +4,7 @@
 // The projects area while its read is pending. Rendered by the route's `loading.tsx` (through
 // `OverviewSkeleton`) and by the grid itself, so both draw one shape. No "use client".
 
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import type { ViewMode } from "@repo/ui/view-toggle";
@@ -16,31 +17,32 @@ const UNKNOWN_PROJECT_PLACEHOLDERS = 2;
 
 /** The table view's column headings, in order. The last column holds the actions menu. */
 const PROJECT_TABLE_COLUMNS = [
-	"Project",
-	"Cloud",
-	"Region",
-	"Status",
-	"Envs",
-	"Add-ons",
-	"Cost",
-	"Last deploy",
+	"project",
+	"cloud",
+	"region",
+	"status",
+	"envs",
+	"addons",
+	"cost",
+	"lastDeploy",
 ] as const;
 
 /** The columns whose cells are right-aligned. */
-const RIGHT_ALIGNED: readonly string[] = ["Cost", "Last deploy"];
+const RIGHT_ALIGNED: readonly string[] = ["cost", "lastDeploy"];
 
 /** The table view's header row: the page and its skeleton both render this one. */
 export function ProjectTableHeader() {
+	const t = useTranslations("overview.table");
 	return (
 		<TableHeader>
 			<TableRow className="hover:bg-transparent">
 				{PROJECT_TABLE_COLUMNS.map((column) => (
 					<TableHead key={column} className={RIGHT_ALIGNED.includes(column) ? "text-right" : undefined}>
-						{column}
+						{t(column)}
 					</TableHead>
 				))}
 				<TableHead className="w-8">
-					<span className="sr-only">Actions</span>
+					<span className="sr-only">{t("actions")}</span>
 				</TableHead>
 			</TableRow>
 		</TableHeader>
@@ -85,7 +87,7 @@ export function ProjectsSkeleton({ count, view = "card" }: { count: number | und
 							<TableRow key={row} className="hover:bg-transparent" data-testid="project-row-skeleton">
 								{PROJECT_TABLE_COLUMNS.map((column) => (
 									<TableCell key={column}>
-										<Skeleton className={column === "Project" ? "h-5 w-40" : "h-5 w-14"} />
+										<Skeleton className={column === "project" ? "h-5 w-40" : "h-5 w-14"} />
 									</TableCell>
 								))}
 								<TableCell />

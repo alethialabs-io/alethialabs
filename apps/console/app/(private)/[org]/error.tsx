@@ -15,6 +15,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { formatDate } from "@repo/format";
 import { ErrorState } from "@repo/ui/error-state";
 import { Button } from "@repo/ui/button";
@@ -31,6 +32,7 @@ export default function OrgError({
 }) {
 	const { org } = useParams<{ org: string }>();
 	const router = useRouter();
+	const t = useTranslations("overview.error");
 	const [retrying, startRetry] = useTransition();
 	// The instant the boundary first rendered, reported in UTC on the `ref` line.
 	const [at] = useState(() => new Date());
@@ -50,12 +52,12 @@ export default function OrgError({
 
 	return (
 		<ErrorState
-			title="Something broke on our side."
-			description="Nothing in your cloud changed."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("retry")}
 					</Button>
 					<Button
 						size="sm"
@@ -63,7 +65,7 @@ export default function OrgError({
 						nativeButton={false}
 						render={<Link href={globalHref(org, "support")} />}
 					>
-						Contact support
+						{t("support")}
 					</Button>
 					<span
 						suppressHydrationWarning

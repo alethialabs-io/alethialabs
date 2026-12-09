@@ -21,6 +21,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { useParams, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
@@ -102,6 +103,7 @@ function isForbiddenRead(error: unknown): boolean {
 /** The Evidence page client (data comes hydrated from the route's prefetch). */
 export function EvidenceClient() {
 	const { org } = useParams<{ org: string }>();
+	const t = useTranslations("evidence.page");
 	const filters = useEvidenceFilters((s) => s.filters);
 	const set = useEvidenceFilters((s) => s.set);
 	const reset = useEvidenceFilters((s) => s.reset);
@@ -139,9 +141,9 @@ export function EvidenceClient() {
 		// dismiss affordance, one place in the layer scale.
 		try {
 			const fileName = downloadReceipt(row.verify.receipt, row.verify.jobId);
-			toast.success(`Receipt saved as ${fileName}`);
+			toast.success(t("receiptSaved", { fileName }));
 		} catch {
-			toast.error("Couldn't save the receipt. Try again.");
+			toast.error(t("receiptFailed"));
 		}
 	};
 
@@ -153,8 +155,8 @@ export function EvidenceClient() {
 		if (isError) {
 			return (
 				<RegionError
-					title="Couldn't load evidence"
-					description="Something went wrong fetching your environment evidence. Check your connection and try again."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => refetch()}
 				/>
 			);
@@ -178,7 +180,7 @@ export function EvidenceClient() {
 						search={{
 							value: filters.search,
 							onChange: (value) => set("search", value),
-							placeholder: "Filter by project or environment…",
+							placeholder: t("searchPlaceholder"),
 							inputRef,
 							shortcut,
 						}}
@@ -208,10 +210,10 @@ export function EvidenceClient() {
 								: "transition-opacity"
 						}
 					>
-						<SectionHeading className="mb-2.5" level={2} title="Environments" />
+						<SectionHeading className="mb-2.5" level={2} title={t("environments")} />
 
 						{groups.length === 0 && filtersActive ? (
-							<FilterEmpty className={EVIDENCE_EMPTY_CARD} noun="environments" onClear={reset} />
+							<FilterEmpty className={EVIDENCE_EMPTY_CARD} noun={t("noun")} onClear={reset} />
 						) : (
 							<>
 								<EvidenceTable groups={groups} onOpen={openDrawer} />

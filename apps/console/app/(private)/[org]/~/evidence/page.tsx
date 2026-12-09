@@ -9,13 +9,14 @@ import {
 } from "@/components/evidence/evidence-query";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Evidence",
-	description:
-		"Proof that your infrastructure is what you provisioned: verification verdicts, drift posture, and recorded waivers across every environment.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("evidence.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 /**
  * Whether a cached query is this page's own read (`evidence.*`) and settled. The server

@@ -8,6 +8,7 @@
 // bindings. The value is the policyInput `channels[]` shape.
 
 import { Send, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ChannelDTO } from "@/app/server/actions/alerts";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { Button } from "@repo/ui/button";
@@ -29,10 +30,10 @@ export interface ChannelBinding {
 
 // Per-channel routing floors (info floor == all, so it's folded into "all").
 const FLOOR_OPTIONS = [
-	{ value: "any", label: "All severities" },
-	{ value: "warning", label: "Warning & critical" },
-	{ value: "critical", label: "Critical only" },
-];
+	{ value: "any", label: "floorAny" },
+	{ value: "warning", label: "floorWarning" },
+	{ value: "critical", label: "floorCritical" },
+] as const;
 
 interface ChannelRoutingProps {
 	channels: ChannelDTO[];
@@ -50,6 +51,12 @@ export function ChannelRouting({
 	editable,
 	onGoChannels,
 }: ChannelRoutingProps) {
+	const t = useTranslations("alerts.routing");
+	/** A binding's severity floor, as its option names it. */
+	const floorLabel = (floor: string | undefined) => {
+		const option = FLOOR_OPTIONS.find((o) => o.value === (floor ?? "any"));
+		return option ? t(option.label) : null;
+	};
 	const byId = new Map(channels.map((c) => [c.id, c]));
 	const bound = value.filter((b) => byId.has(b.id));
 
@@ -57,7 +64,7 @@ export function ChannelRouting({
 		if (bound.length === 0)
 			return (
 				<p className="text-muted-foreground text-sm">
-					No channels — this policy fires nothing.
+					{t("noneReadOnly")}
 				</p>
 			);
 		return (
@@ -73,7 +80,7 @@ export function ChannelRouting({
 							<ChannelIcon type={c.type} active={c.is_verified} size={16} />
 							<span className="min-w-0 flex-1 truncate">{c.name}</span>
 							<span className="font-mono text-ui-2xs text-muted-foreground">
-								{FLOOR_OPTIONS.find((o) => o.value === (b.min_severity ?? "any"))?.label}
+								{floorLabel(b.min_severity)}
 							</span>
 						</div>
 					);
@@ -100,7 +107,7 @@ export function ChannelRouting({
 	return (
 		<div className="space-y-2">
 			<FacetFilter
-				label="Add channels"
+				label={t("add")}
 				icon={Send}
 				options={channels.map((c) => ({
 					value: c.id,
@@ -109,20 +116,20 @@ export function ChannelRouting({
 				}))}
 				value={bound.map((b) => b.id)}
 				onChange={onPick}
-				searchPlaceholder="Search channels…"
-				emptyText="No channels."
+				searchPlaceholder={t("search")}
+				emptyText={t("noChannels")}
 			/>
 
 			{bound.length === 0 ? (
 				<p className="rounded-lg border border-dashed border-border/60 px-3 py-4 text-center text-muted-foreground text-xs">
-					No channels bound yet.{" "}
+					{t("noneBound")}{" "}
 					{channels.length === 0 && onGoChannels && (
 						<button
 							type="button"
 							onClick={onGoChannels}
 							className="underline underline-offset-2 hover:text-foreground"
 						>
-							Add one in Channels
+							{t("addInChannels")}
 						</button>
 					)}
 				</p>
@@ -148,7 +155,7 @@ export function ChannelRouting({
 									<SelectContent>
 										{FLOOR_OPTIONS.map((o) => (
 											<SelectItem key={o.value} value={o.value}>
-												{o.label}
+												{t(o.label)}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -159,7 +166,7 @@ export function ChannelRouting({
 									size="icon"
 									className="size-7 text-muted-foreground hover:text-foreground"
 									onClick={() => remove(b.id)}
-									aria-label={`Remove ${c.name}`}
+									aria-label={t("remove", { name: c.name })}
 								>
 									<X className="size-3.5" />
 								</Button>

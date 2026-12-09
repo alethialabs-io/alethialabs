@@ -22,6 +22,8 @@ import {
 	DEFAULT_EVIDENCE_FILTERS,
 	type EvidenceFilters,
 } from "@/components/evidence/evidence-query";
+import { useTranslations } from "next-intl";
+import { isStatusKey } from "@/components/evidence/evidence-derive";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useEvidenceFilters } from "@/lib/stores/use-evidence-filters";
 
@@ -44,6 +46,8 @@ export function EvidenceFunnel({
 	stageOptions: EvidenceFacetOption[];
 	providerOptions: EvidenceFacetOption[];
 }) {
+	const t = useTranslations("evidence.funnel");
+	const ts = useTranslations("evidence.statusFacet");
 	const filters = useEvidenceFilters((s) => s.filters);
 	const set = useEvidenceFilters((s) => s.set);
 	const reset = useEvidenceFilters((s) => s.reset);
@@ -55,7 +59,7 @@ export function EvidenceFunnel({
 	const facets: FunnelFacet[] = [
 		{
 			key: "providers",
-			label: "Cloud",
+			label: t("cloud"),
 			icon: Cloud,
 			options: providerOptions.map((o) => ({
 				value: o.value,
@@ -70,7 +74,7 @@ export function EvidenceFunnel({
 		},
 		{
 			key: "stages",
-			label: "Stage",
+			label: t("stage"),
 			icon: Layers,
 			options: stageOptions.map((o) => ({
 				value: o.value,
@@ -80,11 +84,12 @@ export function EvidenceFunnel({
 		},
 		{
 			key: "status",
-			label: "Status",
+			label: t("status"),
 			icon: ShieldAlert,
 			options: statusOptions.map((o) => ({
 				value: o.value,
-				label: o.label,
+				// The server names each status in English; the interface language names the known ones.
+				label: isStatusKey(o.value) ? ts(o.value) : o.label,
 				count: o.count,
 			})),
 		},

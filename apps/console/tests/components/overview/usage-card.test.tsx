@@ -22,7 +22,7 @@ vi.mock("@/components/org/upgrade-sheet-provider", () => ({
 	useUpgradeSheet: () => ({ openUpgrade: vi.fn() }),
 }));
 
-import { UsageCard, UsageCardSkeleton, overviewUsageQuery, usagePeriodCaption } from "@/components/overview/usage-card";
+import { UsageCard, UsageCardSkeleton, overviewUsageQuery, usagePeriodDate } from "@/components/overview/usage-card";
 import { never, reads, renderWithReads, testClient } from "./rpc-fake";
 
 const usage = (over: Partial<OverviewUsage["runner"]> = {}, rest: Partial<OverviewUsage> = {}): OverviewUsage => ({
@@ -112,7 +112,8 @@ describe("UsageCard caption — what the value actually covers (#6118)", () => {
 		// 23:30 UTC on 31 Oct is already 1 Nov in Auckland: a caption in the runtime's zone would say
 		// "1 Nov" here and "31 Oct" on a UTC server — a different day, and a hydration mismatch.
 		process.env.TZ = "Pacific/Auckland";
-		expect(usagePeriodCaption("2026-10-31T23:30:00.000Z")).toBe("Since 31 Oct 2026");
+		expect(usagePeriodDate("2026-10-31T23:30:00.000Z")).toBe("31 Oct 2026");
+		expect(usagePeriodDate("2026-10-31T23:30:00.000Z", "bg-BG")).toMatch(/^31\D.*2026/);
 	});
 
 	it("shows no caption while the read is pending — it would be a guess", () => {

@@ -14,18 +14,29 @@ import { CHANNEL_TYPE_META } from "@/components/alerts/channel-meta";
 import { alertChannelType } from "@/lib/db/schema/enums";
 import type { ChannelInput } from "@/lib/validations/alerts";
 
+/** The channel form's validation messages, in the interface language (`useChannelFormMessages`). */
+export interface ChannelFormMessages {
+	nameRequired: string;
+	recipientRequired: string;
+	routingKeyRequired: string;
+	urlRequired: string;
+	urlInvalid: string;
+}
+
 /** The fields of an alert channel form, before the destination rules. */
-const channelFields = z.object({
-	type: z.enum(alertChannelType.enumValues),
-	name: z.string().trim().min(1, "Name your channel").max(120),
-	recipients: z.array(z.string().email()),
-	url: z.string(),
-	signingSecret: z.string(),
-	routingKey: z.string(),
-});
+function channelFields(m: ChannelFormMessages) {
+	return z.object({
+		type: z.enum(alertChannelType.enumValues),
+		name: z.string().trim().min(1, m.nameRequired).max(120),
+		recipients: z.array(z.string().email()),
+		url: z.string(),
+		signingSecret: z.string(),
+		routingKey: z.string(),
+	});
+}
 
 /** The values of an alert channel form. */
-export type ChannelFormValues = z.infer<typeof channelFields>;
+export type ChannelFormValues = z.infer<ReturnType<typeof channelFields>>;
 
 /**
  * The destination rules. With `required`, every transport needs its destination (a recipient, a
@@ -33,7 +44,7 @@ export type ChannelFormValues = z.infer<typeof channelFields>;
  * given must parse either way, and an email channel always needs at least one recipient — the
  * recipients are not a secret, so an edit replaces them rather than keeping them.
  */
-function destinationRules(required: boolean) {
+function destinationRules(required: boolean, m: ChannelFormMessages) {
 	return (v: ChannelFormValues, ctx: z.RefinementCtx) => {
 		const cred = CHANNEL_TYPE_META[v.type].credential;
 		if (cred === "email") {
@@ -41,7 +52,7 @@ function destinationRules(required: boolean) {
 				ctx.addIssue({
 					code: "custom",
 					path: ["recipients"],
-					message: "Add at least one recipient.",
+					message: m.recipientRequired,
 				});
 			return;
 		}
@@ -50,7 +61,7 @@ function destinationRules(required: boolean) {
 				ctx.addIssue({
 					code: "custom",
 					path: ["routingKey"],
-					message: "Paste the integration routing key.",
+					message: m.routingKeyRequired,
 				});
 			return;
 		}
@@ -59,23 +70,27 @@ function destinationRules(required: boolean) {
 				ctx.addIssue({
 					code: "custom",
 					path: ["url"],
-					message: "A destination URL is required.",
+					message: m.urlRequired,
 				});
 			return;
 		}
 		try {
 			new URL(v.url.trim());
 		} catch {
-			ctx.addIssue({ code: "custom", path: ["url"], message: "Enter a valid URL." });
+			ctx.addIssue({ code: "custom", path: ["url"], message: m.urlInvalid });
 		}
 	};
 }
 
 /** Validation for adding a channel: the destination is required. */
-export const channelCreateSchema = channelFields.superRefine(destinationRules(true));
+export function channelCreateSchema(m: ChannelFormMessages) {
+	return channelFields(m).superRefine(destinationRules(true, m));
+}
 
 /** Validation for editing a channel: a blank credential keeps the stored one. */
-export const channelEditSchema = channelFields.superRefine(destinationRules(false));
+export function channelEditSchema(m: ChannelFormMessages) {
+	return channelFields(m).superRefine(destinationRules(false, m));
+}
 
 /** The add sheet's starting values. */
 export const NEW_CHANNEL_FORM: ChannelFormValues = {

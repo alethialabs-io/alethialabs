@@ -18,6 +18,8 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useApprovalWords } from "./approval-words";
 import { useRef } from "react";
 import { ACCESS_CHANGE_PARAM } from "@/lib/approvals/access-change/vocabulary";
 import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
@@ -28,6 +30,8 @@ import { requesterName } from "./approval-vocabulary";
 
 /** The waiting access changes and their decision sheet. Renders nothing while none waits. */
 export function AccessChangePanel() {
+	const t = useTranslations("approvals.access");
+	const words = useApprovalWords();
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
@@ -46,10 +50,10 @@ export function AccessChangePanel() {
 	return (
 		<>
 			{rows.length > 0 ? (
-				<section aria-label="Access changes waiting" className="space-y-2" data-slot="access-changes">
+				<section aria-label={t("waitingTitle")} className="space-y-2" data-slot="access-changes">
 					<SectionHeading
-						title="Access changes waiting"
-						description="An agent asked to change who can enter this organization. Nothing changes until a person approves."
+						title={t("waitingTitle")}
+						description={t("waitingDescription")}
 					/>
 					<ul className="divide-y divide-border rounded-md border">
 						{rows.map((row) => (
@@ -69,7 +73,7 @@ export function AccessChangePanel() {
 											{row.feature_label} · {row.summary}
 										</span>
 										<span className="block text-ui-sm text-text-secondary">
-											{requesterName(row)} · {formatRelative(row.created_at)}
+											{requesterName(row, words)} · {formatRelative(row.created_at)}
 										</span>
 									</span>
 									<ChevronRight aria-hidden className="size-4 shrink-0 text-text-tertiary" />

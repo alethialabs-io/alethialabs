@@ -9,6 +9,7 @@
 
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
 import { captureException } from "@/lib/analytics/track";
@@ -21,6 +22,7 @@ export default function AlertsError({
 	error: Error & { digest?: string };
 	reset: () => void;
 }) {
+	const t = useTranslations("alerts.error");
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
 
@@ -38,12 +40,12 @@ export default function AlertsError({
 
 	return (
 		<ErrorState
-			title="Alerts didn't load"
-			description="We couldn't read your alerts just now. The rest of the console still works, and your policies and channels are unchanged."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("retry")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">

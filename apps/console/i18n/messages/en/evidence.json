@@ -1,0 +1,154 @@
+{
+	"metadata": {
+		"title": "Evidence",
+		"description": "Proof that your infrastructure is what you provisioned: verification verdicts, drift posture, and recorded waivers across every environment."
+	},
+	"error": {
+		"title": "Evidence didn't load",
+		"description": "We couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
+		"retry": "Try again"
+	},
+	"page": {
+		"receiptSaved": "Receipt saved as {fileName}",
+		"receiptFailed": "Couldn't save the receipt. Try again.",
+		"loadFailedTitle": "Couldn't load evidence",
+		"loadFailedDescription": "Something went wrong fetching your environment evidence. Check your connection and try again.",
+		"searchPlaceholder": "Filter by project or environment…",
+		"environments": "Environments",
+		"noun": "environments"
+	},
+	"funnel": {
+		"cloud": "Cloud",
+		"stage": "Stage",
+		"status": "Status"
+	},
+	"statusFacet": {
+		"failing": "Failing",
+		"drifted": "Drifted",
+		"vulns": "Crit / high vulns",
+		"waived": "Active waivers",
+		"unverified": "Not verified",
+		"notEvaluable": "Not evaluable",
+		"driftUnknown": "Drift unknown",
+		"securityUnknown": "Unscanned"
+	},
+	"empty": {
+		"title": "No environments yet",
+		"description": "Evidence appears once a project provisions its first environment. Create a project to start proving your infrastructure.",
+		"create": "Create a project",
+		"subject": "evidence"
+	},
+	"marks": {
+		"notVerified": "Not verified",
+		"verified": "Verified",
+		"warnings": "Warnings",
+		"failing": "Failing",
+		"notEvaluable": "Not evaluable",
+		"notScanned": "Not scanned",
+		"inSync": "In sync",
+		"drifted": "{count} drifted",
+		"critical": "{count} critical",
+		"high": "{count} high",
+		"low": "{count} low",
+		"clean": "Clean",
+		"anchored": "Anchored",
+		"signed": "Signed",
+		"unsigned": "Unsigned"
+	},
+	"table": {
+		"environment": "Environment",
+		"verify": "Verify",
+		"drift": "Drift",
+		"security": "Security",
+		"receipt": "Receipt",
+		"checked": "Checked",
+		"openDetail": "Open detail"
+	},
+	"help": {
+		"verify": {
+			"title": "Verification",
+			"body": "Between plan and apply, the elench gate checks the plan for keyless access, least-privilege IAM, and OIDC-subject-bound trust. A hard failure blocks the apply. “Not verified” means no plan has run the gate against this environment yet."
+		},
+		"drift": {
+			"title": "Drift",
+			"body": "A refresh-only plan compares the live cloud against the state Alethia provisioned. “In sync” means nothing diverged; a count means that many managed resources changed outside Alethia. “Not scanned” means no drift scan has run yet."
+		},
+		"security": {
+			"title": "Security scan",
+			"body": "Reads Trivy-Operator vulnerability reports from the cluster and rolls up critical / high / medium / low findings. “Not scanned” means the Trivy-Operator add-on isn’t installed — never a silent all-clear."
+		},
+		"receipt": {
+			"title": "Evidence receipt",
+			"body": "On every apply, Alethia seals a receipt binding the exact plan (SHA-256), the verdict, and the control-catalog version. Signed with an ed25519 key it becomes tamper-evident and verifiable offline. “—” means no apply has sealed one yet."
+		},
+		"waiver": {
+			"title": "Waiver",
+			"body": "An authorized, time-boxed pass of a specific failing control so a fail-closed apply can proceed deliberately — recorded with who, why, and when it expires, and sealed into the receipt as an exception."
+		}
+	},
+	"waivers": {
+		"heading": "Recorded waivers",
+		"viewJob": "View job",
+		"active": "Active",
+		"expired": "Expired",
+		"expiresPrefix": "Expires",
+		"noExpiry": "No expiry",
+		"loadFailedTitle": "Couldn't load the waivers",
+		"loadFailedDescription": "The recorded waivers could not be read.",
+		"emptyTitle": "No waivers",
+		"emptyDescription": "Every apply cleared the gate without an override.",
+		"refreshFailed": "Couldn't refresh — showing earlier waivers",
+		"tryAgain": "Try again",
+		"colWaived": "Waived",
+		"colReason": "Reason",
+		"colRecorded": "Recorded",
+		"colStatus": "Status"
+	},
+	"drawer": {
+		"eyebrow": "Evidence detail",
+		"viewJob": "View job",
+		"report": "Report",
+		"receipt": "Receipt",
+		"drift": "Drift",
+		"learnMore": "Learn more"
+	},
+	"driftTab": {
+		"emptyTitle": "No drift scan recorded",
+		"emptyDescription": "Drift posture appears once a refresh-only plan runs against this environment and compares the cloud with the provisioned state.",
+		"inSync": "In sync — no managed resource has drifted. Scanned {when}.",
+		"diverged": "{count, plural, one {# resource diverged from the provisioned state. Scanned {when}.} other {# resources diverged from the provisioned state. Scanned {when}.}}"
+	},
+	"reportTab": {
+		"blindSpot": "Blind spot",
+		"emptyTitle": "No verification report yet",
+		"emptyDescription": "Evidence is generated when a plan runs against this environment — the verify gate evaluates every control over the plan and records the verdict here.",
+		"openProject": "Open project",
+		"controls": "Controls",
+		"activeWaivers": "Active waivers touching this environment",
+		"viewJob": "View job"
+	},
+	"receiptTab": {
+		"emptyTitle": "No receipt sealed",
+		"emptyDescription": "Receipts are produced when a verified plan is applied — a signed receipt attests the verdict is reproducible given the same plan.",
+		"signed": "Signed receipt",
+		"unsigned": "Unsigned receipt",
+		"download": "Download",
+		"signingKey": "signing key",
+		"runnerHeld": "runner-held",
+		"signature": "signature",
+		"receiptVersion": "receipt version",
+		"catalog": "catalog",
+		"provider": "provider",
+		"evaluated": "evaluated",
+		"transparencyLog": "transparency log",
+		"anchored": "anchored",
+		"anchoredTitle": "Anchored in a transparency log",
+		"anchoredBody": "This receipt’s digest was entered into an append-only Rekor log (entry <code>#{index}</code>), so any third party can confirm offline that it existed and was not altered — no callback to Alethia.",
+		"viewLogEntry": "View log entry",
+		"sealedException": "Sealed exception",
+		"enableTitle": "Enable signed receipts",
+		"enableBody": "Set an ed25519 signing key on the runner and every future receipt becomes tamper-evident and verifiable offline — even the platform key upgrades “trust the database row” to “cryptographically bound to this plan”.",
+		"howToEnable": "How to enable signing",
+		"disclaimer": "A receipt attests that this verdict is reproducible given the same plan — not a proof of compliance. The signing key is held by the runner that executed the job; anchor it with a customer-controlled key or a transparency log to strengthen the root of trust."
+	}
+}
