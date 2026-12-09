@@ -11,6 +11,8 @@ import type { CloudProviderSlug } from "./generated/catalog";
  * 2026-09-23): it is a recorded PROVIDER CEILING — `alidns_managed_certificate` sits under `ceiling:`
  * in infra/templates/project/knob-exclusions.yaml, and `dns.managed_certificate` / alibaba is an
  * exclusion in both infra/offer-exclusions.yaml and infra/config-carriage-exclusions.yaml (#1824).
+ * Re-decided at aliyun/alicloud 2.5.0 (#9051): the provider can now request a certificate, but only
+ * as a prepaid order whose result nothing in an Alibaba project can present, so it stays withheld.
  *
  * The sentence is those ledgers' `reason:` VERBATIM, because they print into the public parity
  * matrices: a canvas that says one thing and a matrix that says another is worse than either.
@@ -25,7 +27,7 @@ import type { CloudProviderSlug } from "./generated/catalog";
  */
 const MANAGED_CERTIFICATE_WITHHELD: Partial<Record<string, string>> = {
 	alibaba:
-		"Unavailable on Alibaba Cloud. The alicloud provider can only upload a certificate you already hold, never order one, and cert-manager ships no Alibaba DNS01 solver — so nothing issues a certificate here, by OpenTofu or in-cluster. Bring your own certificate.",
+		"Unavailable on Alibaba Cloud. The alicloud provider can order a certificate only as a prepaid SSL Certificates Service purchase, billed when it is created, and its request resources return no certificate or private key — only an ID for an Alibaba load balancer, CDN or WAF to reference, none of which an Alethia Alibaba project provisions. cert-manager ships no Alibaba DNS01 solver to issue one in-cluster either. Bring your own certificate.",
 };
 
 /** Why this cloud cannot honour the Managed TLS switch, or null when it can. A null provider returns

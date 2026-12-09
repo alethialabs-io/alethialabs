@@ -249,27 +249,61 @@ exclusions:
     cloud: hetzner
     reason: Hetzner Cloud has no managed NAT gateway — egress routes through the cluster's own nodes, so there is nothing to have one of or one per zone.
 
-  # ── Alibaba managed TLS certificate — settled by #1824 ──────────────────────────────
+  # ── Alibaba managed TLS certificate — settled by #1824, RE-DECIDED by #9051 ───────────
   # This was BASELINE on the reading that the build was merely unfinished — the entry said it "needs
-  # a CAS free-DV request plus the AliDNS validation record". That request resource does not exist.
+  # a CAS free-DV request plus the AliDNS validation record". At aliyun/alicloud 1.286.0 that request
+  # resource did not exist (the original analysis is kept below, marked historical).
   #
-  # ⚠ RE-OPENED by #9048, and NOT YET RE-DECIDED (#9051). The lock moved to aliyun/alicloud 2.x, and
-  # from 1.288.0 the provider DOES have a request path: `alicloud_ssl_certificates_service_instance`,
-  # `alicloud_ssl_certificates_service_certificate_apply` (`instance_id`, `domain`,
-  # `validation_method`, computed `domain_validation_list`) and
-  # `alicloud_ssl_certificates_service_certificate_validation`. The analysis below was true of
-  # 1.286.0 and is no longer true of the pinned provider; the revisit condition at its end is met.
-  # #9051 owns building it or restating the reason (which is copied into the catalog and console).
+  # #9048 moved the lock to aliyun/alicloud 2.5.0, and since 1.287.0 the provider DOES have a request
+  # path, which met this entry's own revisit condition. #9051 re-read it at the pinned 2.5.0, from the
+  # provider's own resource docs at tag v2.5.0 (website/docs/r/ssl_certificates_service_*):
   #
-  # Checked against the then-pinned provider, aliyun/alicloud 1.286.0 (the version
-  # infra/templates/project/alibaba/.terraform.lock.hcl resolved until #9048), by reading its own schema: every
-  # resource whose name mentions `cert`, `ssl` or `cas`, plus a sweep of all 1169 resource schemas
-  # for a validation or challenge attribute.
+  #   · `alicloud_ssl_certificates_service_instance` is a PURCHASE. Its create places a prepaid
+  #     subscription order through BssOpenApi::CreateInstance, "billed on creation"; `period` is in
+  #     months (12 in every example), the specification (`fullSpec`, e.g. `ws.dv.f`) and its price
+  #     differ per account, and destroy refunds only while the order is still protected. The
+  #     instance is a slot a certificate is issued INTO; it issues nothing by itself.
+  #   · `alicloud_ssl_certificates_service_certificate_apply` (`instance_id`, `domain`,
+  #     `validation_method`, computed `domain_validation_list`) submits the application on that
+  #     instance, and `alicloud_ssl_certificates_service_certificate_validation` waits for issuance.
+  #     With `alicloud_alidns_record` carrying the validation record, the SHAPE the other clouds use
+  #     can now be written — the original objection below no longer holds.
+  #   · What comes back is `certificate_id` and `cert_identifier`, "the value ALB, CDN and WAF
+  #     reference". No resource in that chain (nor the read-only
+  #     `alicloud_ssl_certificates_service_instance_certificate`) exports the certificate PEM or its
+  #     private key, so it cannot be put in a Kubernetes Secret for an in-cluster ingress.
+  #
+  # So it is NOT built, for two reasons that each stand alone:
+  #
+  #   1. A switch called "managed certificate" must not place a paid order. That is #1825's ruling on
+  #      Azure, where `azurerm_app_service_certificate_order` was DELETED for exactly this: a
+  #      purchased certificate behind a checkbox (see infra/templates/project/azure/modules/azure-dns/
+  #      main.tf). Every cloud that honours the switch does it free: ACM on AWS, cert-manager with
+  #      Let's Encrypt on GCP and Azure. A prepaid, per-account-priced, refund-only-while-protected
+  #      order is also a poor fit for per-project state: a destroy outside that window refunds
+  #      nothing.
+  #   2. Nothing would present it. The Alibaba template provisions no ALB, NLB or CLB listener, CDN or
+  #      WAF (no `alicloud_alb_*`/`alicloud_slb_*`/`alicloud_nlb_*` resource; the WAF is withdrawn,
+  #      #1841), and `ingressExposure` (packages/core/manifests/generate.go) annotates a cloud
+  #      certificate ID onto an Ingress on AWS only. An issued `cert_identifier` would sit
+  #      unreferenced — billed, and terminating none of the project's traffic, which is the Azure
+  #      failure again.
+  #
+  # cert-manager still ships no Alibaba Cloud DNS DNS01 solver (`certManagerDNS01Solvers` in
+  # packages/core/argocd/infra_facts.go is aws/gcp/azure), so the in-cluster route stays closed too.
+  # Revisit if Alibaba ships a FREE certificate request in the provider (its free DV quota is still
+  # console/OpenAPI only), or if an Alethia Alibaba project starts provisioning a load balancer
+  # listener that takes a certificate by `cert_identifier`.
+  #
+  # HISTORICAL — the 1.286.0 analysis this entry was first settled on. True of that version, and
+  # superseded at 2.5.0 by the request path above. Checked against aliyun/alicloud 1.286.0 by reading
+  # its own schema: every resource whose name mentions `cert`, `ssl` or `cas`, plus a sweep of all
+  # 1169 resource schemas for a validation or challenge attribute.
   #
   #   · `alicloud_ssl_certificates_service_certificate` and its legacy alias `alicloud_cas_certificate`
   #     are the SAME schema, and it is UPLOAD-only — cert, key, encrypt_cert, encrypt_private_key,
   #     sign_cert, sign_private_key, i.e. PEM material you already hold. No domain argument, no
-  #     validation method, no issuance status. There is nothing here to request.
+  #     validation method, no issuance status. (Still true at 2.5.0.)
   #   · `alicloud_ssl_certificates_service_pca_cert` and `_pca_certificate` issue from a PRIVATE CA
   #     you operate (`parent_identifier`, `common_name`, `years`). A private root is not publicly
   #     trusted, so it is not a certificate a browser will accept for the domain.
@@ -277,23 +311,8 @@ exclusions:
   #     separate CDN product this template does not provision and which has no tie to AliDNS.
   #   · `alicloud_waf_certificate` requires a WAF `instance_id` and takes certificate + private_key:
   #     it ATTACHES material you already have.
-  #   · `alicloud_alidns_record` DOES exist, so the validation-record half is expressible — but no
-  #     certificate resource in the provider emits a challenge to put in it. Nothing in the provider
-  #     exposes a validation or challenge attribute at all, which is exactly what the AWS template
-  #     consumes as `aws_acm_certificate.domain_validation_options`. Without one, the shape the other
-  #     clouds use cannot be written here.
-  #
-  # The ceiling is the PROVIDER's declarative surface, not our backlog. Alibaba Cloud does sell free
-  # DV certificates through SSL Certificates Service, but only the console and OpenAPI can order one,
-  # so there is no resource for the template to declare — the same shape as the Hetzner NAT gateway
-  # entry above, a capability the cloud has that its Terraform provider does not expose. That makes
-  # it a ceiling rather than debt. Revisit if aliyun ships a certificate-request resource.
-  #
-  # NOTE the honest consequence, because an exclusion must not read as an excuse: this switch issues
-  # NOTHING on Alibaba, while the canvas still advertises it as "Managed TLS certificate from Alibaba
-  # Cloud SSL Certificates Service" (catalog.json `live.certOptions`). The remaining honest
-  # alternative is to stop offering the switch here, a canvas change rather than a template one,
-  # tracked separately.
+  #   · At 1.286.0 no certificate resource emitted a validation challenge for `alicloud_alidns_record`
+  #     to carry. At 2.5.0 `certificate_apply.domain_validation_list` does.
   #
   # ⚠ The `reason:` below was CORRECTED at merge time and the correction is the point of this note.
   # It used to end "— install the cert-manager add-on to have the cluster issue and renew TLS
@@ -307,7 +326,7 @@ exclusions:
   # ships a false claim about a cloud we support rather than merely reading oddly.
   - offer: dns:managed_certificate
     cloud: alibaba
-    reason: Unavailable on Alibaba Cloud. The alicloud provider can only upload a certificate you already hold, never order one, and cert-manager ships no Alibaba DNS01 solver — so nothing issues a certificate here, by OpenTofu or in-cluster. Bring your own certificate.
+    reason: Unavailable on Alibaba Cloud. The alicloud provider can order a certificate only as a prepaid SSL Certificates Service purchase, billed when it is created, and its request resources return no certificate or private key — only an ID for an Alibaba load balancer, CDN or WAF to reference, none of which an Alethia Alibaba project provisions. cert-manager ships no Alibaba DNS01 solver to issue one in-cluster either. Bring your own certificate.
     issue: #1824
 
   # ── Point-in-time recovery on Alibaba Tablestore — not a property of the table ───────
