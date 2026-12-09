@@ -19,7 +19,8 @@
 // protocols and SUMMARY.md), built by @repo/nra. The input file (version 2) is described in
 // packages/nra/src/input.ts; it names the person who files, so keep it out of the repository.
 //
-// Usage (operator, against production):
+// Usage (operator, against production; ALETHIA_OPERATOR_ACCESS_TOKEN names the operator, as for
+// factura:issue-manual):
 //   pnpm creds prod-env -- pnpm -C apps/console run factura:export -- --month=2026-12 [--out=<dir>] [--nra=<input.json>]
 //
 // Demo (no database, no Stripe, no network): a full sample month from fixtures, every file the real
@@ -47,6 +48,7 @@ import { demoMonth } from "@/lib/billing/nra/demo";
 import { buildNraExport } from "@/lib/billing/nra/package";
 import { auditOrdersFromFacturi, auditOrdersJson, salesFileFromFacturi, salesFileJson } from "@/lib/billing/nra/sales-documents";
 import { getStripe } from "@/lib/billing/stripe";
+import { OPERATOR_ACTIONS, runAsOperator } from "@/lib/billing/operator-identity";
 import { getServiceDb } from "@/lib/db";
 import { type Factura, factura } from "@/lib/db/schema";
 import { storage } from "@/lib/storage";
@@ -254,7 +256,16 @@ async function main(argv: readonly string[]): Promise<number> {
 	);
 	return 0;
 }
-main(process.argv.slice(2)).then(
+// Every run that reads the month's records is a named operator's, and recorded (#9137,
+// lib/billing/operator-identity): staff with a verified Access token in ALETHIA_OPERATOR_ACCESS_TOKEN.
+// The demo reads no record.
+const cliArgs = process.argv.slice(2);
+(flag(cliArgs, "demo")
+	? main(cliArgs)
+	: runAsOperator("read", { action: OPERATOR_ACTIONS.exportFacturi, orgId: null, reason: `factura:export ${cliArgs.join(" ")}` }, () =>
+			main(cliArgs),
+		)
+).then(
 	(code) => process.exit(code),
 	(err: unknown) => {
 		console.error("factura:export failed:", err instanceof Error ? err.message : err);
