@@ -28,7 +28,14 @@ ALETHIA_DIR="${ALETHIA_DIR:-/opt/alethia}"
 trap diagnostics_on_failure EXIT
 
 ci_log "install the previous release, $PREV_TAG"
-ALETHIA_VERSION="$PREV_VERSION" bash "$ROOT/scripts/ci/selfhost-install.sh" tag "$PREV_TAG"
+# The previous release is installed WITH an ACME email. Up to v1.0.0-alpha.4 the self-host Caddyfile
+# wrote `email {$ALETHIA_ACME_EMAIL}` unquoted, so an install without one left `email` with no argument,
+# Caddy refused the whole file and nothing was served (fixed for later releases by #8890). An operator
+# on such a release could only have a working instance by setting one, so that is the instance this
+# leg upgrades. The address is never contacted: without DOMAIN Caddy serves :80 and requests no
+# certificate. `.env` keeps the value through the upgrade; the current Caddyfile accepts it either way.
+ACME_EMAIL="selfhost-ci@example.com" ALETHIA_VERSION="$PREV_VERSION" \
+	bash "$ROOT/scripts/ci/selfhost-install.sh" tag "$PREV_TAG"
 bash "$ROOT/scripts/ci/selfhost-assert.sh" --max-restarts 1 --skip-mcp
 
 marker="$(openssl rand -hex 8)"
