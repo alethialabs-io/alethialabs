@@ -105,7 +105,7 @@ export function DaysInput({
 }) {
 	const t = useTranslations("access.scim.form");
 	const locale = useLocale();
-	const lands = expiryDateFor(days, Date.now(), locale);
+	const lands = expiryDateFor(days, undefined, locale);
 	return (
 		<div className="flex items-center gap-2">
 			<input

@@ -312,10 +312,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/settings/access/access-manager.tsx
-    phrase: "team"
-    count: 9
-    reason: "the Teams object, a grant subject"
   - file: apps/console/components/settings/activity/humanize-event.ts
     phrase: "infrastructure"
     count: 1
@@ -348,62 +344,14 @@ entries:
     phrase: "team"
     count: 3
     reason: "the Teams object, a member's teams"
-  - file: apps/console/components/settings/roles/role-sheet.tsx
-    phrase: "identity"
-    count: 1
-    reason: "the role's own name and description (a form section), not a cloud account"
-  - file: apps/console/components/settings/scim/connection-sheet.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/create-scim-sheet.tsx
-    phrase: "identity"
-    count: 2
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/issue-credential-dialog.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/scim-copy.ts
-    phrase: "Provisioning"
-    count: 1
-    reason: "SCIM provisioning — an identity provider adding members — as the connection's status, not a job's in-flight state"
-  - file: apps/console/components/settings/scim/scim-events.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/scim-form-parts.tsx
-    phrase: "identity"
-    count: 2
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/scim-secret-dialog.tsx
-    phrase: "identity"
-    count: 2
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
-  - file: apps/console/components/settings/scim/scim-section.tsx
-    phrase: "identity"
-    count: 5
-    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
   - file: apps/console/components/settings/settings-nav-items.ts
     phrase: "team"
     count: 1
     reason: "the Teams object (its settings entry)"
-  - file: apps/console/components/settings/sso/provider-sheet.tsx
-    phrase: "identity"
-    count: 3
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso/provider-sheet.tsx
-    phrase: "team"
-    count: 1
-    reason: "your team signs in with SSO: people, not tenancy"
   - file: apps/console/components/settings/sso/sso-manager.tsx
     phrase: "identity"
-    count: 3
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso/sso-manager.tsx
-    phrase: "team"
     count: 1
-    reason: "your team signs in with SSO: people, not tenancy"
+    reason: "an identity provider (SSO), not a cloud account"
   - file: apps/console/components/settings/teams/create-team-dialog.tsx
     phrase: "team"
     count: 4
@@ -440,10 +388,6 @@ entries:
     phrase: "Apply"
     count: 1
     reason: "staff-only test-org toolbar: applies a plan to the org, not a queued deploy"
-  - file: apps/console/app/(private)/[org]/~/settings/sso/page.tsx
-    phrase: "identity"
-    count: 3
-    reason: "an identity provider (SSO), not a cloud account"
   - file: apps/console/app/(public)/step-up/sso/page.tsx
     phrase: "identity"
     count: 1
@@ -456,74 +400,22 @@ entries:
     phrase: "identity"
     count: 1
     reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sign-in-policy/policy-copy.ts
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-policy/enforcement-section.tsx
-    phrase: "identity"
-    count: 3
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-policy/lockout-list.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-policy/sso-policy-copy.ts
-    phrase: "identity"
-    count: 2
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/audit-stream/s3-trust-panel.tsx
-    phrase: "identity"
-    count: 3
-    reason: "an AWS IAM identity provider and a role for web identity (AWS's own terms, which the reader types into the AWS console), not a cloud account"
-  - file: apps/console/components/settings/sso-group-mapping/approval-preview.tsx
-    phrase: "team"
-    count: 5
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/claim-group-dialog.tsx
-    phrase: "identity"
-    count: 3
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-copy.ts
-    phrase: "identity"
-    count: 4
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-copy.ts
-    phrase: "team"
-    count: 6
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+  - file: apps/console/i18n/messages/en/access.json
     phrase: "Apply"
     count: 1
-    reason: "re-applies the identity-provider group mappings to every member, not a queued plan/apply"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    reason: "re-applies the identity-provider group mappings to every member (Apply now), not a queued plan/apply"
+  - file: apps/console/i18n/messages/en/access.json
+    phrase: "Provisioning"
+    count: 3
+    reason: "SCIM provisioning — an identity provider adding members — and the IdP's own Provisioning tab, not a job's in-flight state"
+  - file: apps/console/i18n/messages/en/access.json
     phrase: "identity"
-    count: 2
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    count: 58
+    reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
+  - file: apps/console/i18n/messages/en/access.json
     phrase: "team"
-    count: 10
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/link-preview-lists.tsx
-    phrase: "team"
-    count: 2
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
-    phrase: "team"
-    count: 10
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SSO), not a cloud account"
-  - file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
-    phrase: "team"
-    count: 2
-    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+    count: 74
+    reason: "the Teams object inside an organization (a member or team a grant binds, a team an identity-provider group links), not the tenancy boundary"
   - file: apps/console/i18n/messages/en/billing-settings.json
     phrase: "Apply"
     count: 1
