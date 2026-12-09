@@ -35,35 +35,11 @@ export const DEFAULT_ACCESS_FILTERS: AccessFilters = {
 	effects: [],
 };
 
-/** Human labels for a grant's scope level. */
-export const SCOPE_LEVEL: Record<string, string> = {
-	org: "Org-wide",
-	project: "Project",
-	runner: "Runner",
-	cloud_identity: "Cloud account",
-};
-
 /** The effect facet's options. */
 export const EFFECT_OPTIONS = [
 	{ value: "allow", label: "Allow" },
 	{ value: "deny", label: "Deny" },
 ] as const;
-
-/** Qualitative inheritance reach for a scope (exact counts are a backend gap). */
-export function reachLabel(resourceType: string): string {
-	switch (resourceType) {
-		case "org":
-			return "All Projects";
-		case "project":
-			return "This Project";
-		case "runner":
-			return "This runner";
-		case "cloud_identity":
-			return "This cloud account";
-		default:
-			return "—";
-	}
-}
 
 /** The label for a role facet value produced by {@link grantRoleKey}: a direct permission grant
  *  shows its key, a role shows its on-screen name (`owner` → `Owner`, a custom name verbatim). */

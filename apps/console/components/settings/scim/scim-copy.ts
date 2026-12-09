@@ -10,9 +10,22 @@
 // button and the refusal behind it read the same sentence.
 
 import { formatDate } from "@repo/format";
+import { createTranslator } from "next-intl";
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import type { ScimConnectionRow, ScimCredentialRow } from "@/lib/rpc/procedures/scim";
+
+/** The SCIM copy's translator for one interface language. */
+function copyIn(locale: Locale) {
+	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.copy" });
+}
+
+/** A day in the interface language's date format. */
+function day(iso: string, locale: Locale, style: "date" | "datetime" = "date"): string {
+	return formatDate(iso, style, undefined, dateLocaleFor(locale));
+}
 
 /** The anchor of the SCIM section on the SSO page (the expiry email links here). */
 export const SCIM_ANCHOR = "scim";
@@ -21,8 +34,8 @@ export const SCIM_ANCHOR = "scim";
 export const SCIM_SELECTION_PARAM = "scim";
 
 /** The section's one-line description, under its heading. */
-export function sectionDescription(orgName: string): string {
-	return `Your identity provider adds, updates and removes ${orgName}'s members for you.`;
+export function sectionDescription(orgName: string, locale: Locale = "en"): string {
+	return copyIn(locale)("sectionDescription", { org: orgName });
 }
 
 /**
@@ -40,24 +53,19 @@ export function daysUntil(iso: string, now: number): number {
 }
 
 /** "1 day", "21 days". */
-export function daysPhrase(days: number): string {
-	return `${days} day${days === 1 ? "" : "s"}`;
+export function daysPhrase(days: number, locale: Locale = "en"): string {
+	return copyIn(locale)("days", { count: days });
 }
 
 /** What each mode is called, as a label and as the one line under it in the setup sheet. */
-export const MODE_TEXT: Record<ScimAuthMode, { label: string; short: string; description: string }> = {
-	bearer: {
-		label: "Bearer token",
-		short: "Bearer token",
-		description: "Okta, OneLogin, JumpCloud, Google and most SCIM 2.0 providers. You paste one URL and one token.",
-	},
-	oauth: {
-		label: "OAuth client credentials",
-		short: "OAuth client",
-		description:
-			"The Alethia app in the Microsoft Entra ID gallery. You paste a tenant URL, a token endpoint, a client ID and a client secret.",
-	},
-};
+export function modeText(mode: ScimAuthMode, locale: Locale = "en"): { label: string; short: string; description: string } {
+	const t = copyIn(locale);
+	return {
+		label: t(`mode.${mode}.label`),
+		short: t(`mode.${mode}.short`),
+		description: t(`mode.${mode}.description`),
+	};
+}
 
 /** How a sentence names a connection: its name, or its id for one made before names were stored. */
 export function connectionLabel(connection: Pick<ScimConnectionRow, "name" | "connectionId">): string {
@@ -71,7 +79,9 @@ export function shortId(id: string): string {
 }
 
 /** Who an event or a connection names when the person is gone. */
-export const FORMER_MEMBER = "A former member";
+export function formerMember(locale: Locale = "en"): string {
+	return copyIn(locale)("formerMember");
+}
 
 /** The live credentials of a connection. */
 export function liveCredentials(connection: Pick<ScimConnectionRow, "credentials">): ScimCredentialRow[] {
@@ -90,13 +100,15 @@ export interface CredentialState {
  * A credential's state: Live, "Expires in N days" from the first notice threshold, Expired, or
  * Revoked. An `active` credential past its expiry is expired: the read's `live` already says so.
  */
-export function credentialState(credential: ScimCredentialRow, now: number): CredentialState {
-	if (credential.status === "revoked") return { label: "Revoked", tier: "disabled", live: false };
-	if (credential.status === "decommissioned") return { label: "Disconnected", tier: "disabled", live: false };
-	if (!credential.live) return { label: "Expired", tier: "idle", live: false };
+export function credentialState(credential: ScimCredentialRow, now: number, locale: Locale = "en"): CredentialState {
+	const t = copyIn(locale);
+	if (credential.status === "revoked") return { label: t("cred.revoked"), tier: "disabled", live: false };
+	if (credential.status === "decommissioned") return { label: t("cred.disconnected"), tier: "disabled", live: false };
+	if (!credential.live) return { label: t("cred.expired"), tier: "idle", live: false };
 	const days = daysUntil(credential.expiresAt, now);
-	if (days <= EXPIRY_NOTICE_DAYS[0]) return { label: `Expires in ${daysPhrase(days)}`, tier: "caution", live: true };
-	return { label: "Live", tier: "active", live: true };
+	if (days <= EXPIRY_NOTICE_DAYS[0])
+		return { label: t("cred.expiresIn", { days: daysPhrase(days, locale) }), tier: "caution", live: true };
+	return { label: t("cred.live"), tier: "active", live: true };
 }
 
 /**
@@ -145,57 +157,63 @@ export function connectionBadge(
 	connection: Pick<ScimConnectionRow, "credentials">,
 	now: number,
 	entitled: boolean,
+	locale: Locale = "en",
 ): { label: string; tier: StatusTier } {
+	const t = copyIn(locale);
 	const state = expiryState(connection, now);
-	if (state.kind === "stopped") return { label: "Not provisioning", tier: "failed" };
+	if (state.kind === "stopped") return { label: t("badge.notProvisioning"), tier: "failed" };
 	// A lapsed plan: the identity provider may still deactivate and remove members, never add one.
-	if (!entitled) return { label: "Offboarding only", tier: "idle" };
-	if (state.kind === "soon" || state.kind === "imminent") return { label: `Expires in ${daysPhrase(state.days)}`, tier: "caution" };
-	return { label: "Provisioning", tier: "active" };
+	if (!entitled) return { label: t("badge.offboardingOnly"), tier: "idle" };
+	if (state.kind === "soon" || state.kind === "imminent")
+		return { label: t("cred.expiresIn", { days: daysPhrase(state.days, locale) }), tier: "caution" };
+	return { label: t("badge.provisioning"), tier: "active" };
 }
 
 /**
  * A connection row's date: when its live credential expires, or that the identity provider has not
  * used it yet (the moment after setup, before the admin turns provisioning on in the IdP).
  */
-export function connectionDateLine(connection: Pick<ScimConnectionRow, "credentials">): string | null {
+export function connectionDateLine(
+	connection: Pick<ScimConnectionRow, "credentials">,
+	locale: Locale = "en",
+): string | null {
+	const t = copyIn(locale);
 	const live = liveCredentials(connection);
 	if (live.length === 0) return null;
-	if (live.every((credential) => credential.lastUsedAt === null)) return "Never used";
+	if (live.every((credential) => credential.lastUsedAt === null)) return t("neverUsed");
 	const ends = provisioningEndsAt(connection);
-	return ends ? `Credential expires ${formatDate(ends)}` : null;
+	return ends ? t("credentialExpires", { date: day(ends, locale) }) : null;
 }
 
 /** The sentences of a connection's expiry banner, or null when it needs none. */
 export function expiryBanner(
 	name: string,
 	state: ExpiryState,
+	locale: Locale = "en",
 ): { tone: "status" | "alert"; title: string; body: string } | null {
+	const t = copyIn(locale);
 	switch (state.kind) {
 		case "ok":
 			return null;
 		case "soon":
 			return {
 				tone: "status",
-				title: `${name}'s credential expires on ${formatDate(state.on)}.`,
-				body: `Issue a new credential, give it to ${name}, then revoke the old one.`,
+				title: t("banner.soonTitle", { name, date: day(state.on, locale) }),
+				body: t("banner.soonBody", { name }),
 			};
 		case "imminent":
 			return {
 				tone: "status",
-				title: `${name} stops provisioning in ${daysPhrase(state.days)}, on ${formatDate(state.on)}.`,
-				body:
-					state.live === 1
-						? "Its only live credential expires then. Issue a new one now."
-						: "Its live credentials expire by then. Issue a new one now.",
+				title: t("banner.imminentTitle", { name, days: daysPhrase(state.days, locale), date: day(state.on, locale) }),
+				body: state.live === 1 ? t("banner.imminentOne") : t("banner.imminentMany"),
 			};
 		case "stopped":
 			return {
 				tone: "alert",
 				title: state.expiredOn
-					? `${name} can't provision members: its credential expired on ${formatDate(state.expiredOn)}.`
-					: `${name} can't provision members: it has no live credential.`,
-				body: `Signing in with SSO still won't add members while this connection exists. Issue a new credential to resume, or disconnect ${name} to bring back just-in-time provisioning.`,
+					? t("banner.stoppedOn", { name, date: day(state.expiredOn, locale) })
+					: t("banner.stoppedNone", { name }),
+				body: t("banner.stoppedBody", { name }),
 			};
 	}
 }
@@ -204,59 +222,71 @@ export function expiryBanner(
  * The rotation hint under the credentials while two are live: whether the identity provider has
  * moved to the newer one yet, read from the two credentials' last use. Null unless two are live.
  */
-export function rotationHint(name: string, credentials: readonly ScimCredentialRow[]): { title: string; body: string } | null {
+export function rotationHint(
+	name: string,
+	credentials: readonly ScimCredentialRow[],
+	locale: Locale = "en",
+): { title: string; body: string } | null {
+	const t = copyIn(locale);
 	const live = credentials.filter((credential) => credential.live);
 	if (live.length !== 2) return null;
 	const [newer, older] = [...live].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 	if (!newer || !older) return null;
 	if (newer.lastUsedAt === null) {
 		return {
-			title: `${name} hasn't used the new credential yet.`,
-			body: `Paste it into ${name}, then come back.`,
+			title: t("rotation.unusedTitle", { name }),
+			body: t("rotation.unusedBody", { name }),
 		};
 	}
 	return {
-		title: `${name} is using the new credential.`,
+		title: t("rotation.usingTitle", { name }),
 		body: older.lastUsedAt
-			? `The old one was last used ${formatDate(older.lastUsedAt, "datetime")}. Revoke it once its Last used stops moving.`
-			: "The old one was never used. You can revoke it now.",
+			? t("rotation.oldUsed", { when: day(older.lastUsedAt, locale, "datetime") })
+			: t("rotation.oldNever"),
 	};
 }
 
 /** How the events tab says what happened (the plugin's event types). */
-export function eventLabel(type: string): string {
+export function eventLabel(type: string, locale: Locale = "en"): string {
+	const t = copyIn(locale);
 	switch (type) {
 		case "connection.created":
-			return "Connected, with its first credential";
+			return t("event.created");
 		case "credential.issued":
 		case "credential.rotated":
-			return "Credential issued";
+			return t("event.issued");
 		case "credential.revoked":
-			return "Credential revoked";
+			return t("event.revoked");
 		case "connection.decommissioning":
-			return "Disconnecting";
+			return t("event.decommissioning");
 		case "connection.decommissioned":
-			return "Disconnected";
+			return t("event.decommissioned");
 		default:
 			return type;
 	}
 }
 
 /** "214 members", "1 member". */
-export function membersPhrase(count: number): string {
-	return `${count} member${count === 1 ? "" : "s"}`;
+export function membersPhrase(count: number, locale: Locale = "en"): string {
+	return copyIn(locale)("members", { count });
 }
 
 /**
  * The consequences Disconnect's typed confirm lists (#8652 Q11 names how many members stay).
  */
-export function consequencesOfDisconnecting(name: string, orgName: string, provisionedMembers: number): string[] {
+export function consequencesOfDisconnecting(
+	name: string,
+	orgName: string,
+	provisionedMembers: number,
+	locale: Locale = "en",
+): string[] {
+	const t = copyIn(locale);
 	return [
-		`The connection and all its credentials stop working. ${name} can no longer add, change or remove members.`,
+		t("disconnect.stops", { name }),
 		provisionedMembers > 0
-			? `The ${membersPhrase(provisionedMembers)} ${name} added stay in ${orgName}. You manage them by hand from now on.`
-			: `Members ${name} added stay in ${orgName}. You manage them by hand from now on.`,
-		`Signing in with SSO adds members again, if just-in-time provisioning is on for ${orgName}.`,
-		"This can't be undone. To reconnect, set up SCIM again.",
+			? t("disconnect.stayCount", { members: membersPhrase(provisionedMembers, locale), name, org: orgName })
+			: t("disconnect.stay", { name, org: orgName }),
+		t("disconnect.jit", { org: orgName }),
+		t("disconnect.final"),
 	];
 }

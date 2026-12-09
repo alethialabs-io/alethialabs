@@ -39,6 +39,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -74,7 +75,7 @@ import {
 	linkRemovalTitle,
 	roleMappingRemovalDescription,
 	roleMappingRemovalTitle,
-	SECTION_LEAD,
+	sectionLead,
 	sourceLabel,
 	targetLabelOf,
 } from "./group-mapping-copy";
@@ -99,14 +100,14 @@ export function GroupMappingSection({ orgId, orgSlug }: GroupMappingSectionProps
 	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
 	const boot = useQuery(orpc.ssoGroupMapping.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const mappings = useQuery(orpc.ssoGroupMapping.mappings.queryOptions({ input: undefined, retry: retryUnlessRefused }));
-
+	const t = useTranslations("access.groupMapping.section");
 	if (readRefusalOf(boot.error) === "forbidden" || readRefusalOf(mappings.error) === "forbidden") return null;
 	const failed = (boot.isError && !boot.data) || (mappings.isError && !mappings.data);
 	if (failed) {
 		return (
 			<RegionError
-				title="Couldn't load group mapping"
-				description="The mappings didn't load. Nothing about your teams or roles changed."
+				title={t("loadFailedTitle")}
+				description={t("loadFailedDescription")}
 				onRetry={() => {
 					void boot.refetch();
 					void mappings.refetch();
@@ -133,15 +134,16 @@ export function GroupMappingSection({ orgId, orgSlug }: GroupMappingSectionProps
 /** No Enterprise and nothing mapped: what group mapping is, and the one way to get it. */
 function Upsell() {
 	const [salesOpen, setSalesOpen] = useState(false);
+	const t = useTranslations("access.groupMapping.section");
 	return (
 		<>
 			<div className="rounded-lg border border-border bg-surface" data-slot="sso-group-mapping-upsell">
 				<EmptyState
-					title="Group mapping is part of Enterprise"
-					description="Let your identity provider's groups decide team membership and the Admin role, through SCIM or the SSO sign-in."
+					title={t("upsellTitle")}
+					description={t("upsellDescription")}
 					action={
 						<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
-							Contact sales
+							{t("contactSales")}
 						</Button>
 					}
 				/>
@@ -164,20 +166,23 @@ interface BodyProps {
 function GroupMappingBody({ bootstrap, mappings, mode, orgName, orgSlug }: BodyProps) {
 	const [salesOpen, setSalesOpen] = useState(false);
 	const manage = mode === "manage";
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
 	const apply = useActionMutation(reconcileGroupMappingsNow, {
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
-		onSuccess: (result) => toast.success("Group mappings applied", { description: reconcileSummary(result.reconciled) }),
+		onSuccess: (result) =>
+			toast.success(t("applied"), { description: reconcileSummary(result.reconciled, locale) }),
 	});
 
 	return (
 		<div className="space-y-6" data-slot="sso-group-mapping" data-mode={mode}>
 			<SectionHeading
-				title="Group mapping"
-				description={mode === "read-only" ? `${SECTION_LEAD.replace(" Owners are never changed.", "")} Only owners and admins change this.` : SECTION_LEAD}
+				title={t("title")}
+				description={mode === "read-only" ? t("leadReadOnly") : sectionLead(locale)}
 				actions={
 					manage ? (
 						<Button size="sm" variant="outline" pending={apply.isPending} onClick={() => apply.submit(undefined)}>
-							{apply.isPending ? "Applying…" : "Apply now"}
+							{apply.isPending ? t("applying") : t("applyNow")}
 						</Button>
 					) : undefined
 				}
@@ -186,16 +191,18 @@ function GroupMappingBody({ bootstrap, mappings, mode, orgName, orgSlug }: BodyP
 			{mode === "lapsed" ? (
 				<Alert data-slot="sso-group-mapping-lapsed">
 					<AlertDescription>
-						Group mapping is paused: {orgName}&apos;s Enterprise licence has lapsed. Your mappings are kept, but nothing
-						is applied: nobody is put on or taken off a team, and no role changes. Linked teams stay locked to their
-						groups as they are now; remove a link to edit its team by hand.{" "}
-						<button
-							type="button"
-							onClick={() => setSalesOpen(true)}
-							className="underline underline-offset-2 hover:text-text-primary"
-						>
-							Renew Enterprise
-						</button>
+						{t.rich("lapsed", {
+							org: orgName,
+							renew: (chunks) => (
+								<button
+									type="button"
+									onClick={() => setSalesOpen(true)}
+									className="underline underline-offset-2 hover:text-text-primary"
+								>
+									{chunks}
+								</button>
+							),
+						})}
 					</AlertDescription>
 				</Alert>
 			) : null}
@@ -204,11 +211,11 @@ function GroupMappingBody({ bootstrap, mappings, mode, orgName, orgSlug }: BodyP
 				<GroupSourceForm bootstrap={bootstrap} hasMappings={mappings.length > 0} />
 			) : (
 				<p className="text-ui-sm text-text-secondary" data-slot="sso-group-mapping-source">
-					Groups come from{" "}
-					<span className="text-text-primary">
-						{bootstrap.groupSource === "none" ? "nowhere yet" : sourceLabel(bootstrap.groupSource)}
-					</span>
-					.
+					{t.rich("groupsFrom", {
+						source:
+							bootstrap.groupSource === "none" ? t("nowhereYet") : sourceLabel(bootstrap.groupSource, locale),
+						em: (chunks) => <span className="text-text-primary">{chunks}</span>,
+					})}
 				</p>
 			)}
 
@@ -246,28 +253,31 @@ function ValueCell({ row }: CellContext<ClaimGroupRow, unknown>) {
 
 /** How many people the latest sign-ins placed in the group. */
 function ObservedCell({ row }: CellContext<ClaimGroupRow, unknown>) {
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
 	const n = row.original.observedMembers;
-	return <span className="text-ui-sm text-text-secondary">{n === 0 ? "Nobody yet" : peoplePhrase(n)}</span>;
+	return <span className="text-ui-sm text-text-secondary">{n === 0 ? t("nobodyYet") : peoplePhrase(n, locale)}</span>;
 }
 
 /** A claim group's menu: rename, delete. */
 function ClaimActionsCell({ row }: CellContext<ClaimGroupRow, unknown>) {
 	const { rename, remove } = useClaimCells();
+	const t = useTranslations("access.groupMapping.section");
 	const g = row.original;
 	return (
 		<div className="text-right">
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					render={
-						<Button variant="ghost" size="icon" className="size-7" aria-label={`Manage claim group ${g.label}`}>
+						<Button variant="ghost" size="icon" className="size-7" aria-label={t("manageClaim", { label: g.label })}>
 							<MoreHorizontal size={16} />
 						</Button>
 					}
 				/>
 				<DropdownMenuContent align="end" className="w-48">
-					<DropdownMenuItem onClick={() => rename(g)}>Rename</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => rename(g)}>{t("rename")}</DropdownMenuItem>
 					<DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => remove(g)}>
-						Delete
+						{t("delete")}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -276,11 +286,20 @@ function ClaimActionsCell({ row }: CellContext<ClaimGroupRow, unknown>) {
 }
 
 /** The claim-group table's columns: module-level, so no render hands `DataTable` a new cell type. */
+/** The section's column headers, by message key. */
+type ColumnKey = "colName" | "colValue" | "colProvider" | "colSeen" | "colGroup" | "colGives" | "colStatus";
+
+/** A column header in the interface language (the column defs are module constants, so it renders). */
+function ColumnHeader({ k }: { k: ColumnKey }) {
+	const t = useTranslations("access.groupMapping.section");
+	return <>{t(k)}</>;
+}
+
 const CLAIM_COLUMNS: ColumnDef<ClaimGroupRow>[] = [
-	{ accessorKey: "label", header: "Name" },
-	{ accessorKey: "claimValue", header: "Value", cell: ValueCell },
-	{ accessorKey: "providerId", header: "Provider" },
-	{ accessorKey: "observedMembers", header: "In latest sign-ins", cell: ObservedCell },
+	{ accessorKey: "label", header: () => <ColumnHeader k="colName" /> },
+	{ accessorKey: "claimValue", header: () => <ColumnHeader k="colValue" />, cell: ValueCell },
+	{ accessorKey: "providerId", header: () => <ColumnHeader k="colProvider" /> },
+	{ accessorKey: "observedMembers", header: () => <ColumnHeader k="colSeen" />, cell: ObservedCell },
 	{ id: "actions", header: "", enableSorting: false, cell: ClaimActionsCell },
 ];
 
@@ -298,14 +317,15 @@ function ClaimGroupsBlock({
 	const missing = useQuery(orpc.ssoGroupMapping.claimMissing.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const [dialog, setDialog] = useState<{ renaming: ClaimGroupRow | null } | null>(null);
 	const [deleting, setDeleting] = useState<ClaimGroupRow | null>(null);
-
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
 	const remove = useActionMutation(deleteClaimGroup, {
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onSuccess: (result) =>
 			toast.success(
 				result.mappingsRemoved > 0
-					? `Deleted. ${result.mappingsRemoved} ${result.mappingsRemoved === 1 ? "mapping" : "mappings"} removed.`
-					: "Claim group deleted",
+					? t("claimDeletedWith", { count: result.mappingsRemoved })
+					: t("claimDeleted"),
 			),
 	});
 	const cells = useMemo<ClaimCells>(
@@ -318,38 +338,38 @@ function ClaimGroupsBlock({
 	const noProvider = bootstrap.providers.length === 0;
 
 	return (
-		<section aria-label="Claim groups" className="space-y-3" data-slot="sso-claim-groups">
+		<section aria-label={t("claimGroups")} className="space-y-3" data-slot="sso-claim-groups">
 			<SectionHeading
 				level={3}
-				title="Claim groups"
-				description="Matched on the exact value your IdP sends (for Entra ID, the group's object ID), never on the name. The name is for this page."
+				title={t("claimGroups")}
+				description={t("claimGroupsDescription")}
 				actions={
 					<Button
 						size="sm"
 						variant="outline"
 						disabled={noProvider}
-						title={noProvider ? "Connect an identity provider first." : undefined}
+						title={noProvider ? t("connectFirst") : undefined}
 						onClick={() => setDialog({ renaming: null })}
 					>
-						Add claim group
+						{t("addClaim")}
 					</Button>
 				}
 			/>
 			{missing.data && missing.data.count > 0 ? (
 				<Alert data-slot="sso-claim-missing">
 					<AlertDescription>
-						{claimMissingNotice(missing.data.count, missing.data.days)}
-						{missing.data.lastAt ? ` The latest was ${formatRelative(missing.data.lastAt)}.` : null}{" "}
+						{claimMissingNotice(missing.data.count, missing.data.days, locale)}
+						{missing.data.lastAt ? t("latestWas", { when: formatRelative(missing.data.lastAt) }) : null}{" "}
 						<Link href={claimMissingActivityHref(orgSlug)} className="underline underline-offset-2 hover:text-text-primary">
-							Show the sign-ins
+							{t("showSignIns")}
 						</Link>
 					</AlertDescription>
 				</Alert>
 			) : null}
 			{groups.isError && !groups.data ? (
 				<RegionError
-					title="Couldn't load the claim groups"
-					description="Nothing about your teams or roles changed."
+					title={t("claimLoadFailed")}
+					description={t("nothingChanged")}
 					onRetry={() => void groups.refetch()}
 				/>
 			) : !groups.data ? (
@@ -357,8 +377,8 @@ function ClaimGroupsBlock({
 			) : groups.data.length === 0 ? (
 				<div className="rounded-lg border border-border bg-surface">
 					<EmptyState
-						title="No claim groups yet"
-						description="Add the value your IdP sends for each group you want to map."
+						title={t("noClaimTitle")}
+						description={t("noClaimDescription")}
 					/>
 				</div>
 			) : (
@@ -376,22 +396,20 @@ function ClaimGroupsBlock({
 			<ConfirmAction<{ id: string }>
 				open={deleting !== null}
 				onOpenChange={(open) => setDeleting(open ? deleting : null)}
-				title={deleting ? claimGroupDeletionTitle(deleting.label) : ""}
-				description={claimGroupDeletionDescription(readingIt.length)}
-				confirmLabel={claimGroupDeletionLabel(readingIt.length)}
-				pendingLabel="Deleting…"
+				title={deleting ? claimGroupDeletionTitle(deleting.label, locale) : ""}
+				description={claimGroupDeletionDescription(readingIt.length, locale)}
+				confirmLabel={claimGroupDeletionLabel(readingIt.length, locale)}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
-				gateLabel="Removed with it"
+				gateLabel={t("removedWith")}
 				gate={
 					readingIt.length > 0 ? (
 						<ul className="divide-y divide-border rounded-md border border-border text-ui-sm">
 							{readingIt.map((m) => (
 								<li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2">
-									<span className="text-text-primary">{targetLabelOf(m.target)}</span>
+									<span className="text-text-primary">{targetLabelOf(m.target, locale)}</span>
 									<span className="text-text-secondary">
-										{m.target.kind === "team"
-											? "Everyone but owners taken off"
-											: "People go back to their earlier role, unless another mapping applies"}
+										{m.target.kind === "team" ? t("teamEffect") : t("roleEffect")}
 									</span>
 								</li>
 							))}
@@ -425,23 +443,27 @@ function useMappingCells(): MappingCells {
 
 /** The group a mapping reads. */
 function GroupCell({ row }: CellContext<GroupMappingRow, unknown>) {
-	return <span className="text-ui-sm text-text-primary">{groupLabelOf(row.original.source)}</span>;
+	const locale = useLocale();
+	return <span className="text-ui-sm text-text-primary">{groupLabelOf(row.original.source, locale)}</span>;
 }
 
 /** What a mapping gives. */
 function GivesCell({ row }: CellContext<GroupMappingRow, unknown>) {
-	return <span className="text-ui-sm text-text-primary">{targetLabelOf(row.original.target)}</span>;
+	const locale = useLocale();
+	return <span className="text-ui-sm text-text-primary">{targetLabelOf(row.original.target, locale)}</span>;
 }
 
 /** Whether a mapping applies, and why not. */
 function StatusCell({ row }: CellContext<GroupMappingRow, unknown>) {
 	const { source, mode } = useMappingCells();
-	if (mode === "lapsed") return <StatusBadge status="paused" tier="idle" label="Paused" />;
-	if (mappingApplies(row.original, source)) return <StatusBadge status="applies" tier="active" label="Applies" />;
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
+	if (mode === "lapsed") return <StatusBadge status="paused" tier="idle" label={t("paused")} />;
+	if (mappingApplies(row.original, source)) return <StatusBadge status="applies" tier="active" label={t("applies")} />;
 	return (
 		<span className="flex flex-col gap-0.5">
-			<StatusBadge status="not_applied" tier="idle" label="Not applied" />
-			<span className="text-ui-xs text-text-secondary">{notAppliedReason(source)}</span>
+			<StatusBadge status="not_applied" tier="idle" label={t("notApplied")} />
+			<span className="text-ui-xs text-text-secondary">{notAppliedReason(source, locale)}</span>
 		</span>
 	);
 }
@@ -449,13 +471,14 @@ function StatusCell({ row }: CellContext<GroupMappingRow, unknown>) {
 /** A mapping's removal: "Remove link" for a team, "Remove" for a role; while lapsed, links only. */
 function RemoveCell({ row }: CellContext<GroupMappingRow, unknown>) {
 	const { mode, remove } = useMappingCells();
+	const t = useTranslations("access.groupMapping.section");
 	const m = row.original;
 	if (mode === "read-only") return null;
 	if (mode === "lapsed" && m.target.kind !== "team") return null;
 	return (
 		<div className="text-right">
 			<Button size="sm" variant="ghost" onClick={() => remove(m)}>
-				{m.target.kind === "team" ? "Remove link" : "Remove"}
+				{m.target.kind === "team" ? t("removeLink") : t("remove")}
 			</Button>
 		</div>
 	);
@@ -463,9 +486,9 @@ function RemoveCell({ row }: CellContext<GroupMappingRow, unknown>) {
 
 /** The mapping table's columns: module-level, so no render hands `DataTable` a new cell type. */
 const MAPPING_COLUMNS: ColumnDef<GroupMappingRow>[] = [
-	{ id: "group", header: "Group", enableSorting: false, cell: GroupCell },
-	{ id: "gives", header: "Gives", enableSorting: false, cell: GivesCell },
-	{ id: "status", header: "Status", enableSorting: false, cell: StatusCell },
+	{ id: "group", header: () => <ColumnHeader k="colGroup" />, enableSorting: false, cell: GroupCell },
+	{ id: "gives", header: () => <ColumnHeader k="colGives" />, enableSorting: false, cell: GivesCell },
+	{ id: "status", header: () => <ColumnHeader k="colStatus" />, enableSorting: false, cell: StatusCell },
 	{ id: "actions", header: "", enableSorting: false, cell: RemoveCell },
 ];
 
@@ -486,10 +509,11 @@ function MappingsBlock({
 	const [linkOpen, setLinkOpen] = useState(false);
 	const [removing, setRemoving] = useState<GroupMappingRow | null>(null);
 	const groups = useGroupOptions(bootstrap.groupSource, manage);
-
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
 	const remove = useActionMutation(deleteGroupMapping, {
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
-		onSuccess: (result) => toast.success("Mapping removed", { description: reconcileSummary(result.undone) }),
+		onSuccess: (result) => toast.success(t("mappingRemoved"), { description: reconcileSummary(result.undone, locale) }),
 	});
 	const cells = useMemo<MappingCells>(
 		() => ({ source: bootstrap.groupSource, mode, remove: (m) => setRemoving(m) }),
@@ -497,23 +521,19 @@ function MappingsBlock({
 	);
 
 	return (
-		<section aria-label="Mappings" className="space-y-3" data-slot="sso-group-mappings">
+		<section aria-label={t("mappings")} className="space-y-3" data-slot="sso-group-mappings">
 			<SectionHeading
 				level={3}
-				title="Mappings"
-				description={
-					mode === "read-only"
-						? undefined
-						: "A linked team's members are exactly its group's members. Admin wins over Member; when no role mapping applies, the person's earlier role comes back."
-				}
+				title={t("mappings")}
+				description={mode === "read-only" ? undefined : t("mappingsDescription")}
 				actions={
 					manage ? (
 						<div className="flex gap-2">
 							<Button size="sm" variant="outline" onClick={() => setRoleOpen(true)}>
-								Map to a role
+								{t("mapRole")}
 							</Button>
 							<Button size="sm" variant="outline" onClick={() => setLinkOpen(true)}>
-								Link a team
+								{t("linkTeam")}
 							</Button>
 						</div>
 					) : undefined
@@ -522,12 +542,8 @@ function MappingsBlock({
 			{mappings.length === 0 ? (
 				<div className="rounded-lg border border-border bg-surface">
 					<EmptyState
-						title="No mappings yet"
-						description={
-							bootstrap.groupSource === "none"
-								? "Map a group to the Admin or Member role, or link a team to a group. Nothing applies until you choose a source above."
-								: "Map a group to the Admin or Member role, or link a team to a group."
-						}
+						title={t("noMappingsTitle")}
+						description={bootstrap.groupSource === "none" ? t("noMappingsNone") : t("noMappings")}
 					/>
 				</div>
 			) : (
@@ -569,19 +585,21 @@ function RemoveMappingConfirm({
 	onClose: () => void;
 	mutation: ConfirmableMutation<{ id: string }>;
 }) {
+	const t = useTranslations("access.groupMapping.section");
+	const locale = useLocale();
 	let title = "";
 	let description = "";
-	let confirmLabel = "Remove";
+	let confirmLabel = t("remove");
 	if (mapping) {
-		const group = groupNameOf(mapping.source);
+		const group = groupNameOf(mapping.source, locale);
 		if (mapping.target.kind === "team") {
-			title = linkRemovalTitle(mapping.target.teamName, group);
-			description = linkRemovalDescription(mapping.target.teamName, mapping.people);
-			confirmLabel = linkRemovalLabel(mapping.people);
+			title = linkRemovalTitle(mapping.target.teamName, group, locale);
+			description = linkRemovalDescription(mapping.target.teamName, mapping.people, locale);
+			confirmLabel = linkRemovalLabel(mapping.people, locale);
 		} else {
-			title = roleMappingRemovalTitle(group, mapping.target.role);
-			description = roleMappingRemovalDescription(mapping.target.role, mapping.people);
-			confirmLabel = "Remove mapping";
+			title = roleMappingRemovalTitle(group, mapping.target.role, locale);
+			description = roleMappingRemovalDescription(mapping.target.role, mapping.people, locale);
+			confirmLabel = t("removeMapping");
 		}
 	}
 	return (
@@ -593,7 +611,7 @@ function RemoveMappingConfirm({
 			title={title}
 			description={description}
 			confirmLabel={confirmLabel}
-			pendingLabel="Removing…"
+			pendingLabel={t("removing")}
 			severity={{ level: "confirm" }}
 			mutation={mutation}
 			variables={mapping ? { id: mapping.id } : null}
@@ -606,6 +624,7 @@ function RemoveMappingConfirm({
  * groups while it is SCIM, and both while it is None (when the help says nothing applies yet).
  */
 function useGroupOptions(source: IdpGroupSource, enabled: boolean): { options: GroupOption[]; help: string } {
+	const t = useTranslations("access.groupMapping.section");
 	const wantClaim = enabled && source !== "scim";
 	const wantScim = enabled && source !== "sso_claim";
 	const claim = useQuery({
@@ -636,10 +655,5 @@ function useGroupOptions(source: IdpGroupSource, enabled: boolean): { options: G
 			}),
 		),
 	];
-	const help: Record<IdpGroupSource, string> = {
-		sso_claim: "Claim groups, because the source is the SSO sign-in claim.",
-		scim: "SCIM groups, because the source is SCIM.",
-		none: "Claim groups and SCIM groups. Nothing applies until you choose a source.",
-	};
-	return { options, help: help[source] };
+	return { options, help: t(`help.${source}`) };
 }

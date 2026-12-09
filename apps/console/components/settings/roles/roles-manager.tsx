@@ -14,6 +14,7 @@
 import { Lock, Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
+import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { planMeta } from "@repo/plan-catalog";
 import { deleteRole, type RoleRow } from "@/app/server/actions/roles";
@@ -21,6 +22,8 @@ import { ClassificationChips } from "@/components/classification/classification-
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { roleDisplayName } from "@/lib/authz/registry";
+import type { Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { manageReason } from "@/components/errors/manage-gate";
 import { FEATURE_UPSELLS } from "@/components/settings/upgrade/feature-catalog";
@@ -138,8 +141,11 @@ export const CUSTOM_ROLES_PLAN_REASON = `Custom roles are available on the ${pla
  * the viewer's role. One answer, shown on the disabled button — it used to be an enabled button that
  * opened an upgrade dialog, beside Edit and Delete disabled with no reason at all (R6 E-09).
  */
-export function createRoleReason(entitled: boolean, canManage: boolean): string | null {
-	if (!entitled) return CUSTOM_ROLES_PLAN_REASON;
+export function createRoleReason(entitled: boolean, canManage: boolean, locale: Locale = "en"): string | null {
+	if (!entitled) {
+		const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.roles.manager" });
+		return t("planReason", { plan: planMeta(FEATURE_UPSELLS.roles.requiredPlan).name });
+	}
 	return manageReason({ canManage });
 }
 
@@ -149,6 +155,9 @@ export function RolesManager() {
 	// the addressed org's actor, and the store can still turn authoring on later (an in-session
 	// upgrade), never off.
 	const catalog = useRoleCatalogQuery();
+	const t = useTranslations("access.roles.manager");
+	const tRoles = useTranslations("access.roles");
+	const locale = useLocale();
 	const builtin = catalog.data?.builtin ?? NO_BUILTINS;
 	const canManage = catalog.data?.canManage === true;
 	const storeEntitled = useEntitlement("customRoles");
@@ -202,7 +211,7 @@ export function RolesManager() {
 	const [deleting, setDeleting] = useState<RoleRow | null>(null);
 	// The name the delete confirmation is RENDERING, which outlives `deleting` by one close.
 	const [deletingName, setDeletingName] = useState("");
-	const createReason = createRoleReason(entitled, canManage);
+	const createReason = createRoleReason(entitled, canManage, locale);
 
 	// Built-ins ship with the page bootstrap, not the query, so they are narrowed by the pure
 	// `filterBuiltins` predicate rather than a server round-trip.
@@ -252,7 +261,7 @@ export function RolesManager() {
 
 	const removal = useActionMutation(deleteRole, {
 		invalidates: ROLE_READS,
-		successMessage: "Role deleted",
+		successMessage: t("deleted"),
 		onSuccess: ({ id }) => {
 			if (selectedId === id) setSelectedId("");
 		},
@@ -269,8 +278,8 @@ export function RolesManager() {
 	if (catalog.isError && catalog.data === undefined) {
 		return (
 			<RegionError
-				title="Couldn't load roles"
-				description="The role catalog didn't load. No role was changed."
+				title={t("loadFailedTitle")}
+				description={t("loadFailedDescription")}
 				onRetry={() => void catalog.refetch()}
 			/>
 		);
@@ -282,24 +291,24 @@ export function RolesManager() {
 				search={{
 					value: filters.search,
 					onChange: (v) => set("search", v),
-					placeholder: "Search roles…",
+					placeholder: t("search"),
 					inputRef,
 					shortcut,
 				}}
 				facets={[
 					{
-						label: "Kind",
+						label: t("kind"),
 						icon: Shield,
 						options: ROLE_KIND_OPTIONS.map((o) => ({
 							value: o.value,
-							label: o.label,
+							label: tRoles(`kind.${o.value}`),
 							// From the first page's facet pass, over the unfiltered universe; unstated until it lands.
 							hint: o.value in kindCounts ? String(kindCounts[o.value]) : undefined,
 						})),
 						value: filters.kinds,
 						onChange: (next: string[]) => set("kinds", next),
-						searchPlaceholder: "Filter kind…",
-						emptyText: "No kinds.",
+						searchPlaceholder: t("filterKind"),
+						emptyText: t("noKinds"),
 					},
 				]}
 				extra={
@@ -312,7 +321,7 @@ export function RolesManager() {
 					<DisabledReason reason={createReason}>
 						<Button size="sm" onClick={openCreate}>
 							{entitled ? <Plus size={13} /> : <Lock size={13} />}
-							Create role
+							{t("create")}
 						</Button>
 					</DisabledReason>
 				}
@@ -324,7 +333,7 @@ export function RolesManager() {
 			    F10 reads `[data-slot="empty"]` for exactly this state (#4939). */}
 			{noMatches ? (
 				// The universe always holds the built-ins, so no match is always a FILTERED empty.
-				<FilterEmpty noun="roles" onClear={reset} />
+				<FilterEmpty noun="roles" onClear={reset} title={t("filterEmpty")} clearLabel={t("clearFilters")} />
 			) : (
 			<div
 				className={cn(
@@ -338,12 +347,10 @@ export function RolesManager() {
 					    unexplained empty "Built-in" heading reads as a broken fetch. */}
 					{showsKind(query, "builtin") && (
 						<>
-							<div className={RAIL_HEADING_CLASS}>
-								Built-in
-							</div>
+							<div className={RAIL_HEADING_CLASS}>{tRoles("kind.builtin")}</div>
 							{builtinList.length === 0 ? (
 								<div className={RAIL_NOTE_CLASS}>
-									No matching built-in roles.
+									{t("noMatchingBuiltin")}
 								</div>
 							) : (
 								builtinList.map((r) => (
@@ -363,12 +370,10 @@ export function RolesManager() {
 					)}
 					{showsKind(query, "custom") && (
 						<>
-							<div className={RAIL_HEADING_CLASS}>
-								Custom
-							</div>
+							<div className={RAIL_HEADING_CLASS}>{tRoles("kind.custom")}</div>
 							{custom.length === 0 ? (
 								<div className={RAIL_NOTE_CLASS}>
-									{searching ? "No matching custom roles." : "No custom roles yet."}
+									{searching ? t("noMatchingCustom") : t("noCustom")}
 								</div>
 							) : (
 								<>
@@ -397,7 +402,7 @@ export function RolesManager() {
 							role={selected}
 							manageReason={
 								manageReason({ canManage }) ??
-								(removingId === selected.id ? "This role is being deleted." : null)
+								(removingId === selected.id ? t("beingDeleted") : null)
 							}
 							onEdit={() => openEdit(selected)}
 							onDelete={() => {
@@ -407,8 +412,8 @@ export function RolesManager() {
 						/>
 					) : (
 						<EmptyState
-							title="No role selected"
-							description="Pick a role from the list to see the permissions it grants."
+							title={t("noneSelectedTitle")}
+							description={t("noneSelectedDescription")}
 						/>
 					)}
 				</div>
@@ -430,14 +435,15 @@ export function RolesManager() {
 				onOpenChange={(o) => {
 					if (!o) setDeleting(null);
 				}}
-				title={`Delete role \u201C${deletingName}\u201D?`}
-				description={`${
-					deleting && deleting.grantCount > 0
-						? `${deleting.grantCount} member${deleting.grantCount === 1 ? "" : "s"} ${deleting.grantCount === 1 ? "is" : "are"} granted this role — deleting revokes it for ${deleting.grantCount === 1 ? "them" : "all of them"}.`
-						: "No members are currently granted this role."
-				} This cannot be undone.`}
-				confirmLabel="Delete role"
-				pendingLabel="Deleting…"
+				title={t("deleteTitle", { name: deletingName })}
+				description={t("deleteDescription", {
+					who:
+						deleting && deleting.grantCount > 0
+							? t("granted", { count: deleting.grantCount })
+							: t("noneGranted"),
+				})}
+				confirmLabel={t("deleteConfirm")}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
 				mutation={removal}
 				variables={deleting ? { id: deleting.id } : null}
@@ -461,6 +467,7 @@ function RoleDetail({
 	onDelete: () => void;
 }) {
 	const canManage = reason === null;
+	const t = useTranslations("access.roles");
 	return (
 		<div>
 			<div className={DETAIL_HEADER_CLASS}>
@@ -471,7 +478,7 @@ function RoleDetail({
 							{roleDisplayName(role.name, role.builtin)}
 						</span>
 						<span className={DETAIL_KIND_PILL_CLASS}>
-							{role.builtin ? "Built-in" : "Custom"}
+							{t(role.builtin ? "kind.builtin" : "kind.custom")}
 						</span>
 					</div>
 					{role.description && (
@@ -485,13 +492,13 @@ function RoleDetail({
 						<DisabledReason reason={reason}>
 							<Button variant="outline" size="sm" onClick={onEdit}>
 								<Pencil size={13} />
-								Edit
+								{t("manager.edit")}
 							</Button>
 						</DisabledReason>
 						<DisabledReason reason={reason}>
 							<Button variant="outline" size="sm" onClick={onDelete}>
 								<Trash2 size={13} />
-								Delete
+								{t("manager.delete")}
 							</Button>
 						</DisabledReason>
 					</div>
@@ -499,7 +506,7 @@ function RoleDetail({
 			</div>
 			<div className={DETAIL_BODY_CLASS}>
 				<p className={PERMISSIONS_LABEL_CLASS}>
-					Permissions{" "}
+					{t("manager.permissions")}{" "}
 					<span className={PERMISSIONS_COUNT_CLASS}>
 						({role.permissionKeys.length})
 					</span>

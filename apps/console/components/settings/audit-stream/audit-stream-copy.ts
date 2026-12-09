@@ -15,10 +15,18 @@
 // badge, and the state shows again on resume.
 
 import { formatDate, formatRelative } from "@repo/format";
+import { createTranslator } from "next-intl";
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import type { AuditStreamS3Trust } from "@/lib/rpc/procedures/audit-stream";
 import type { AuditStreamConfig } from "@/types/jsonb.types";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
+
+/** The audit-streaming copy's translator for one interface language. */
+function copyIn(locale: Locale) {
+	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.audit.copy" });
+}
 
 /** A destination's kind. */
 export type AuditStreamKind = AuditStreamConfig["kind"];
@@ -43,35 +51,34 @@ export const KIND_TITLE: Record<AuditStreamKind, string> = {
 };
 
 /** What each kind does, under its name in the kind picker. */
-export const KIND_BLURB: Record<AuditStreamKind, string> = {
-	webhook:
-		"HTTPS POST to your endpoint, JSON array or NDJSON. Signed with HMAC-SHA256 so you can check it came from Alethia.",
-	splunk_hec: "Your HEC URL and token. Optional index, source and sourcetype.",
-	datadog: "Your Datadog site and an API key. Datadog accepts events from the last 18 hours only.",
-	s3: "One object per batch in your bucket. Alethia assumes a role you create; no access key is stored.",
-};
+export function kindBlurb(kind: AuditStreamKind, locale: Locale = "en"): string {
+	return copyIn(locale)(`blurb.${kind}`);
+}
 
 /** What a kind's secret is called (S3 has none). */
-export const SECRET_NOUN: Record<Exclude<AuditStreamKind, "s3">, string> = {
-	webhook: "signing secret",
-	splunk_hec: "HEC token",
-	datadog: "API key",
-};
+export function secretNoun(kind: Exclude<AuditStreamKind, "s3">, locale: Locale = "en"): string {
+	return copyIn(locale)(`secret.${kind}`);
+}
 
 /** The section's lead, above the rows. */
-export const SECTION_DESCRIPTION =
-	"Every activity event is sent to these destinations at least once. Each event has a stable id; deduplicate on it.";
+export function sectionDescription(locale: Locale = "en"): string {
+	return copyIn(locale)("sectionDescription");
+}
 
 /** The line a person who cannot manage members sees in place of the rows (#8655 Q7). */
-export const MEMBER_LINE =
-	"Streaming destinations are visible to people who can manage members, because a destination's address can carry a token. Ask an owner or admin.";
+export function memberLine(locale: Locale = "en"): string {
+	return copyIn(locale)("memberLine");
+}
 
 /** Datadog's intake limit, said on the sheet and on a paused or failing Datadog row. */
-export const DATADOG_NOTICE_TITLE = "Datadog accepts events from the last 18 hours only";
+export function datadogNoticeTitle(locale: Locale = "en"): string {
+	return copyIn(locale)("datadogTitle");
+}
 
 /** The rest of the Datadog notice. */
-export const DATADOG_NOTICE =
-	"If this destination is failing or paused for longer, the older events cannot be sent. They are skipped and recorded as a gap in the activity log, and you can export them from there as CSV.";
+export function datadogNotice(locale: Locale = "en"): string {
+	return copyIn(locale)("datadogNotice");
+}
 
 /**
  * The docs page this section links to.
@@ -90,24 +97,28 @@ export const VERIFY_SIGNATURE_DOCS = `${AUDIT_STREAMING_DOCS}#verify-the-webhook
 export const ALLOW_LISTING_DOCS = `${AUDIT_STREAMING_DOCS}#allow-the-delivery-addresses`;
 
 /** Why "Add destination" is disabled at the limit. */
-export function limitReason(max: number): string {
-	return `An organization can stream to ${max} destinations. Delete one to add another.`;
+export function limitReason(max: number, locale: Locale = "en"): string {
+	return copyIn(locale)("limit", { max: String(max) });
 }
 
 /** The badge a destination shows: Paused wins over the delivery state. */
-export function badgeOf(dest: Pick<AuditStreamDestinationView, "enabled" | "state">): {
+export function badgeOf(
+	dest: Pick<AuditStreamDestinationView, "enabled" | "state">,
+	locale: Locale = "en",
+): {
 	status: string;
 	tier: StatusTier;
 	label: string;
 } {
-	if (!dest.enabled) return { status: "paused", tier: "disabled", label: "Paused" };
+	const t = copyIn(locale);
+	if (!dest.enabled) return { status: "paused", tier: "disabled", label: t("badge.paused") };
 	switch (dest.state) {
 		case "active":
-			return { status: "active", tier: "active", label: "Active" };
+			return { status: "active", tier: "active", label: t("badge.active") };
 		case "failing":
-			return { status: "failing", tier: "pending", label: "Failing" };
+			return { status: "failing", tier: "pending", label: t("badge.failing") };
 		case "invalid":
-			return { status: "stopped", tier: "failed", label: "Stopped" };
+			return { status: "stopped", tier: "failed", label: t("badge.stopped") };
 	}
 }
 
@@ -121,10 +132,10 @@ function hostOf(url: string): string {
 }
 
 /** Where a destination sends, as one line under its name. */
-export function targetOf(config: AuditStreamConfig): string {
+export function targetOf(config: AuditStreamConfig, locale: Locale = "en"): string {
 	switch (config.kind) {
 		case "webhook":
-			return `${config.url} · ${config.format === "ndjson" ? "NDJSON" : "JSON array"}`;
+			return `${config.url} · ${config.format === "ndjson" ? "NDJSON" : copyIn(locale)("jsonArray")}`;
 		case "splunk_hec":
 			return [hostOf(config.url), config.index ? `index ${config.index}` : null].filter(Boolean).join(" · ");
 		case "datadog":
@@ -135,92 +146,72 @@ export function targetOf(config: AuditStreamConfig): string {
 }
 
 /** "1 failed attempt" / "14 failed attempts". */
-function attempts(n: number): string {
-	return n === 1 ? "1 failed attempt" : `${n} failed attempts`;
+function attempts(n: number, locale: Locale): string {
+	return copyIn(locale)("attempts", { count: n });
 }
 
 /**
  * The delivery facts of a row: what is happening, then (for some states) what that means. `now` is
  * the instant relative times are measured against.
  */
-export function deliveryFacts(dest: AuditStreamDestinationView, now: Date): { fact: string; note: string | null } {
-	const since = formatDate(dest.startsAt, "datetime");
+export function deliveryFacts(
+	dest: AuditStreamDestinationView,
+	now: Date,
+	locale: Locale = "en",
+): { fact: string; note: string | null } {
+	const t = copyIn(locale);
+	const at = (iso: string) => formatDate(iso, "datetime", undefined, dateLocaleFor(locale));
+	const since = at(dest.startsAt);
 	if (!dest.enabled) {
 		return {
-			fact: "Paused. Turn it back on to continue from where it stopped.",
-			note:
-				dest.kind === "datadog"
-					? "Datadog only accepts events from the last 18 hours: anything older at resume is skipped and recorded as a gap."
-					: "Nothing written while it is paused is lost: it is sent on resume, within the activity log's retention.",
+			fact: t("pausedFact"),
+			note: dest.kind === "datadog" ? t("pausedDatadog") : t("pausedNote"),
 		};
 	}
 	switch (dest.state) {
 		case "active":
 			if (dest.lastSuccessAt === null) {
-				return {
-					fact: `Waiting for the first delivery · streaming since ${since}. Nothing written before that is sent.`,
-					note: null,
-				};
+				return { fact: t("waiting", { since }), note: null };
 			}
-			return { fact: `Last delivered ${formatRelative(dest.lastSuccessAt, now)} · streaming since ${since}`, note: null };
+			return { fact: t("lastDelivered", { when: formatRelative(dest.lastSuccessAt, now), since }), note: null };
 		case "failing": {
 			const parts = [
 				dest.stateChangedAt
-					? `${attempts(dest.consecutiveFailures)} since ${formatDate(dest.stateChangedAt, "datetime")}`
-					: attempts(dest.consecutiveFailures),
+					? t("attemptsSince", { attempts: attempts(dest.consecutiveFailures, locale), since: at(dest.stateChangedAt) })
+					: attempts(dest.consecutiveFailures, locale),
 				dest.nextAttemptAt
-					? `retrying up to every 15 minutes, next attempt ${formatRelative(dest.nextAttemptAt, now)}`
-					: "retrying up to every 15 minutes",
-				dest.lastSuccessAt ? `last delivered ${formatRelative(dest.lastSuccessAt, now)}` : "nothing delivered yet",
+					? t("retryingNext", { when: formatRelative(dest.nextAttemptAt, now) })
+					: t("retrying"),
+				dest.lastSuccessAt ? t("lastDeliveredLower", { when: formatRelative(dest.lastSuccessAt, now) }) : t("nothingYet"),
 			];
 			return {
 				fact: parts.join(" · "),
-				note:
-					dest.kind === "datadog"
-						? "Events are kept and sent once it recovers; Datadog only accepts those from the last 18 hours. The owners were emailed when it started failing."
-						: "Events are kept and sent once it recovers. The owners were emailed when it started failing.",
+				note: dest.kind === "datadog" ? t("failingDatadog") : t("failingNote"),
 			};
 		}
 		case "invalid":
 			return {
-				fact: `${dest.stateChangedAt ? `Stopped ${formatDate(dest.stateChangedAt, "datetime")}` : "Stopped"}: the destination refused the request or its settings are not valid. Nothing is sent until you edit or re-validate it.`,
-				note: "Events are kept for the activity log's retention.",
+				fact: t("invalidFact", {
+					stopped: dest.stateChangedAt ? t("stoppedAt", { when: at(dest.stateChangedAt) }) : t("stopped"),
+				}),
+				note: t("invalidNote"),
 			};
 	}
 }
 
-/** Where events already delivered stay, by kind. */
-const DELIVERED_TO: Record<AuditStreamKind, string> = {
-	webhook: "your receiver",
-	splunk_hec: "Splunk",
-	datadog: "Datadog",
-	s3: "your bucket",
-};
-
 /** The delete confirmation's description, naming what is erased. */
-export function deletionDescription(dest: Pick<AuditStreamDestinationView, "kind" | "config">): string {
-	const where = DELIVERED_TO[dest.kind];
-	const secret =
-		dest.kind === "s3"
-			? "No secret is stored for it; the role in your AWS account stays until you remove it."
-			: `Its stored ${SECRET_NOUN[dest.kind]} is erased.`;
-	return (
-		`Streaming to it stops now. Events already delivered stay in ${where}; ` +
-		`events not yet delivered are not sent anywhere. ${secret} This cannot be undone. ` +
-		"The deletion is recorded in the activity log and streamed to your other destinations."
-	);
+export function deletionDescription(
+	dest: Pick<AuditStreamDestinationView, "kind" | "config">,
+	locale: Locale = "en",
+): string {
+	const t = copyIn(locale);
+	return t("deletion", { where: t(`where.${dest.kind}`), secret: t(`erased.${dest.kind}`) });
 }
 
 /** The pause confirmation's description. */
-export function pauseDescription(dest: Pick<AuditStreamDestinationView, "kind">): string {
-	const datadog =
-		dest.kind === "datadog"
-			? " Datadog only accepts events from the last 18 hours; anything older at resume is skipped and recorded as a gap."
-			: "";
-	return (
-		"Nothing is sent while it is paused, so your SIEM sees no Alethia events. Turn it back on to continue from " +
-		`where it stopped. Events are kept for the activity log's retention.${datadog} The pause is recorded in the activity log.`
-	);
+export function pauseDescription(dest: Pick<AuditStreamDestinationView, "kind">, locale: Locale = "en"): string {
+	const t = copyIn(locale);
+	return t("pause", { datadog: dest.kind === "datadog" ? t("pauseDatadog") : "" });
 }
 
 /** The activity feed filtered to one destination's events, where its gaps are recorded (#8655 Q3). */

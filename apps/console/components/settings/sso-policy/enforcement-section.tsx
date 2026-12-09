@@ -29,6 +29,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import type { SsoProviderRow } from "@/app/server/actions/sso";
@@ -43,10 +44,8 @@ import { orpc } from "@/lib/rpc/client";
 import type { SsoEnforcementState } from "@/lib/rpc/procedures/sso-enforcement";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
-	SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER,
-	SSO_ENFORCEMENT_OWNERS_ONLY,
-	SSO_ENFORCEMENT_UPSELL,
 	type SsoEnforcementInput,
 } from "@/lib/validations/sso-enforcement";
 import { LockoutList } from "./lockout-list";
@@ -84,6 +83,7 @@ export function EnforcementSection({ orgId, orgSlug }: EnforcementSectionProps) 
 	// The verified providers' names and an unverified one to point at come from the provider list the
 	// page already holds (the pristine key the route prefetches); the read carries only their count.
 	const { data: providers = [] } = useSsoProvidersQuery();
+	const t = useTranslations("access.ssoPolicy.section");
 
 	// A refused read is the page's own no-access render (SsoNoAccess), never a section of its own.
 	if (readRefusalOf(read.error) === "forbidden") return null;
@@ -91,8 +91,8 @@ export function EnforcementSection({ orgId, orgSlug }: EnforcementSectionProps) 
 		// Never drawn as "Not enforced": that would be a claim the page cannot make.
 		return (
 			<RegionError
-				title="Couldn't load the sign-in policy"
-				description={`Something went wrong reading whether ${orgName} enforces single sign-on.`}
+				title={t("loadFailedTitle")}
+				description={t("loadFailedDescription", { org: orgName })}
 				onRetry={() => void read.refetch()}
 			/>
 		);
@@ -115,9 +115,11 @@ export interface EnforcementCardProps extends OrgNaming {
 export function EnforcementCard({ state, providers, orgName, orgSlug }: EnforcementCardProps) {
 	const [confirming, setConfirming] = useState<"on" | "off" | null>(null);
 	const [salesOpen, setSalesOpen] = useState(false);
+	const t = useTranslations("access.ssoPolicy.section");
+	const locale = useLocale();
 
 	const verifiedIds = providers.filter((p) => p.domainVerified).map((p) => p.providerId);
-	const providerLabel = providerLabelOf(verifiedIds);
+	const providerLabel = providerLabelOf(verifiedIds, locale);
 	// `canManage` already says "active owner on an entitled organization". A viewer told who would be
 	// locked out may manage members (an admin, or an owner of a read-only organization); anyone else
 	// is a member, who is shown no control at all.
@@ -137,12 +139,12 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 		onSuccess: (result) => {
 			if (!result.changed) return;
 			if (result.enforced) {
-				toast.success("Single sign-on enforced", {
-					description: `Members must now sign in through ${providerLabel}.`,
+				toast.success(t("enforcedToast"), {
+					description: t("enforcedToastDescription", { provider: providerLabel }),
 				});
 			} else {
-				toast.success("Single sign-on no longer enforced", {
-					description: `Members can again enter ${orgName} however they signed in.`,
+				toast.success(t("relaxedToast"), {
+					description: t("relaxedToastDescription", { org: orgName }),
 				});
 			}
 		},
@@ -150,22 +152,22 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 
 	const reason = !state.canManage
 		? state.readOnly
-			? SSO_ENFORCEMENT_UPSELL
-			: SSO_ENFORCEMENT_OWNERS_ONLY
+			? t("reasonUpsell")
+			: t("reasonOwnersOnly")
 		: !state.enforced && noVerified
-			? SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER
+			? t("reasonNeedsVerified")
 			: null;
 
 	const control: ReactNode =
 		viewer === "member" ? null : neverBought ? (
 			// The only thing the person can do is ask for the plan, so that is the one button.
 			<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
-				Talk to sales
+				{t("talkToSales")}
 			</Button>
 		) : (
 			<DisabledReason reason={reason}>
 				<Button size="sm" variant="outline" onClick={() => setConfirming(state.enforced ? "off" : "on")}>
-					{state.enforced ? "Turn off…" : "Turn on…"}
+					{state.enforced ? t("turnOff") : t("turnOn")}
 				</Button>
 			</DisabledReason>
 		);
@@ -181,11 +183,11 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 				<div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start">
 					<div className="min-w-0 flex-1 space-y-1">
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-ui-md font-medium text-text-primary">Require single sign-on</span>
+							<span className="text-ui-md font-medium text-text-primary">{t("require")}</span>
 							<StatusBadge
 								status={state.enforced ? "enforced" : "not_enforced"}
 								tier={state.enforced ? "active" : "idle"}
-								label={state.enforced ? "Enforced" : "Not enforced"}
+								label={state.enforced ? t("enforced") : t("notEnforced")}
 							/>
 						</div>
 						<p className="text-ui-sm text-text-secondary">
@@ -204,9 +206,9 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 
 				{verifiedRows ? (
 					<dl>
-						<Fact term="Verified providers">
+						<Fact term={t("verifiedProviders")}>
 							{state.verifiedProviders === 0 ? (
-								"None"
+								t("none")
 							) : (
 								<>
 									{state.verifiedProviders}
@@ -219,22 +221,22 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 								</>
 							)}
 						</Fact>
-						<Fact term="Verified domains">
+						<Fact term={t("verifiedDomains")}>
 							{state.verifiedDomains.length === 0 ? (
-								"None"
+								t("none")
 							) : (
 								<>
 									<span className="font-mono">{state.verifiedDomains.join(", ")}</span>
 									{state.enforced ? (
 										<span className="block text-text-secondary">
-											Only addresses in these domains can be invited while single sign-on is enforced.
+											{t("inviteOnlyDomains")}
 										</span>
 									) : null}
 								</>
 							)}
 						</Fact>
 						{showLockout && lockout ? (
-							<Fact term="Would lock out">
+							<Fact term={t("wouldLockOut")}>
 								<LockoutSummary
 									lockout={lockout}
 									viewer={viewer}
@@ -244,19 +246,17 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 							</Fact>
 						) : null}
 						{showOwnerEntry ? (
-							<Fact term="Owners' email-code entry">
-								Always kept.{" "}
-								{viewer === "owner" && !state.enforced
-									? "If the identity provider breaks, an owner can still enter with a code sent by email. "
-									: null}
-								Each entry is recorded in{" "}
-								<Link
-									href={ownerEntriesActivityHref(orgSlug)}
-									className="underline underline-offset-2 hover:text-text-primary"
-								>
-									Activity
-								</Link>{" "}
-								and emailed to every owner.
+							<Fact term={t("ownerEntry")}>
+								{t.rich(viewer === "owner" && !state.enforced ? "ownerEntryOwner" : "ownerEntryOther", {
+									link: (chunks) => (
+										<Link
+											href={ownerEntriesActivityHref(orgSlug)}
+											className="underline underline-offset-2 hover:text-text-primary"
+										>
+											{chunks}
+										</Link>
+									),
+								})}
 							</Fact>
 						) : null}
 					</dl>
@@ -265,16 +265,18 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 
 			{lapsed ? (
 				<p className="mt-2 text-ui-sm text-text-secondary" data-slot="sso-enforcement-lapsed">
-					{orgName}&apos;s Enterprise plan has ended, so this setting is read-only. Single sign-on stays enforced, so
-					nobody loses this protection because a plan lapsed.{" "}
-					<button
-						type="button"
-						onClick={() => setSalesOpen(true)}
-						className="underline underline-offset-2 hover:text-text-primary"
-					>
-						Talk to us
-					</button>{" "}
-					to change it.
+					{t.rich("lapsed", {
+						org: orgName,
+						sales: (chunks) => (
+							<button
+								type="button"
+								onClick={() => setSalesOpen(true)}
+								className="underline underline-offset-2 hover:text-text-primary"
+							>
+								{chunks}
+							</button>
+						),
+					})}
 				</p>
 			) : null}
 
@@ -283,10 +285,10 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 			<ConfirmAction<SsoEnforcementInput>
 				open={confirming === "on"}
 				onOpenChange={(open) => setConfirming(open ? "on" : null)}
-				title={`Require single sign-on for ${orgName}?`}
-				description={turnOnDescription(orgName, providerLabel)}
-				confirmLabel="Require single sign-on"
-				pendingLabel="Turning on…"
+				title={t("confirmOnTitle", { org: orgName })}
+				description={turnOnDescription(orgName, providerLabel, locale)}
+				confirmLabel={t("confirmOnLabel")}
+				pendingLabel={t("turningOn")}
 				severity={{ level: "confirm" }}
 				// Not blocking: an owner may lock people out on purpose (owners themselves are never listed).
 				gate={
@@ -299,17 +301,17 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 						/>
 					) : undefined
 				}
-				gateLabel="Who would be locked out"
+				gateLabel={t("gateLabel")}
 				mutation={switchSso}
 				variables={confirming === "on" ? { enforced: true } : null}
 			/>
 			<ConfirmAction<SsoEnforcementInput>
 				open={confirming === "off"}
 				onOpenChange={(open) => setConfirming(open ? "off" : null)}
-				title={`Stop requiring single sign-on for ${orgName}?`}
-				description={turnOffDescription(orgName)}
-				confirmLabel="Stop requiring it"
-				pendingLabel="Turning off…"
+				title={t("confirmOffTitle", { org: orgName })}
+				description={turnOffDescription(orgName, locale)}
+				confirmLabel={t("confirmOffLabel")}
+				pendingLabel={t("turningOff")}
 				severity={{ level: "confirm" }}
 				mutation={switchSso}
 				variables={confirming === "off" ? { enforced: false } : null}
@@ -334,39 +336,47 @@ function Summary({
 	nothingConnected: boolean;
 	unverified: SsoProviderRow | null;
 }) {
+	const t = useTranslations("access.ssoPolicy.section");
+	const locale = useLocale();
 	if (state.readOnly && !state.enforced) {
-		return <>Make every member sign in through your identity provider. Part of the Enterprise plan.</>;
+		return <>{t("summaryUpsell")}</>;
 	}
 	if (viewer === "member") {
 		return state.enforced ? (
-			<>
-				You sign in to {orgName} through {providerLabel}. Owners decide this setting.
-			</>
+			<>{t("summaryMemberEnforced", { org: orgName, provider: providerLabel })}</>
 		) : (
-			<>Members can enter {orgName} however they signed in. Owners decide this setting.</>
+			<>{t("summaryMemberFree", { org: orgName })}</>
 		);
 	}
 	if (!state.enforced && state.verifiedProviders === 0) {
-		if (nothingConnected || !unverified) return <>Needs a connected identity provider with a verified domain.</>;
+		if (nothingConnected || !unverified) return <>{t("summaryNeedsProvider")}</>;
 		return (
 			<>
-				Verify <span className="font-mono">{unverified.domain}</span> on{" "}
-				<span className="font-mono">{unverified.providerId}</span> first.{" "}
-				<button
-					type="button"
-					onClick={() => showVerification(unverified.id)}
-					className="underline underline-offset-2 hover:text-text-primary"
-				>
-					Verify the domain
-				</button>
+				{t.rich("summaryVerifyFirst", {
+					domain: unverified.domain,
+					provider: unverified.providerId,
+					code: (chunks) => <span className="font-mono">{chunks}</span>,
+					verify: (chunks) => (
+						<button
+							type="button"
+							onClick={() => showVerification(unverified.id)}
+							className="underline underline-offset-2 hover:text-text-primary"
+						>
+							{chunks}
+						</button>
+					),
+				})}
 			</>
 		);
 	}
-	const lead = `Members must sign in through a verified identity provider to enter ${orgName}.`;
+	const lead = t("summaryLead", { org: orgName });
 	if (state.enforced) {
 		// Who turned it on is shown while the plan is in force; a lapsed organization's note below
 		// says why it is still on instead.
-		const by = !state.readOnly && state.updatedAt ? ` ${turnedOnBy(state.updatedBy, formatDate(state.updatedAt))}` : "";
+		const by =
+			!state.readOnly && state.updatedAt
+				? ` ${turnedOnBy(state.updatedBy, formatDate(state.updatedAt, "date", undefined, dateLocaleFor(locale)), locale)}`
+				: "";
 		return (
 			<>
 				{lead}
@@ -377,8 +387,7 @@ function Summary({
 	if (viewer === "owner") {
 		return (
 			<>
-				{lead} Members who signed in another way are asked to sign in again through it on their next request, and
-				their CLI logins stop working here until they do.
+				{lead} {t("summaryOwner")}
 			</>
 		);
 	}
@@ -400,15 +409,22 @@ function LockoutSummary({
 	providerLabel: string;
 	membersHref: string;
 }) {
-	const verb = lockout.count === 1 ? "has" : "have";
-	const lead = `${membersPhrase(lockout.count)} ${verb} not signed in through ${providerLabel} yet`;
-	if (viewer === "owner") return <>{lead}. You&apos;ll see who before you confirm.</>;
+	const t = useTranslations("access.ssoPolicy.section");
+	const locale = useLocale();
+	const lead = t("lockoutLead", {
+		members: membersPhrase(lockout.count, locale),
+		count: lockout.count,
+		provider: providerLabel,
+	});
+	if (viewer === "owner") return <>{t("lockoutOwner", { lead })}</>;
 	const names = lockout.members.map((m) => m.name ?? m.email);
 	return (
 		<>
-			{lockout.count <= 3 && names.length === lockout.count ? `${lead}: ${joinPhrase(names, "and")}.` : `${lead}.`}{" "}
+			{lockout.count <= 3 && names.length === lockout.count
+				? t("lockoutNamed", { lead, names: joinPhrase(names, "and", locale) })
+				: t("lockoutPlain", { lead })}{" "}
 			<Link href={membersHref} className="underline underline-offset-2 hover:text-text-primary">
-				Members
+				{t("members")}
 			</Link>
 		</>
 	);

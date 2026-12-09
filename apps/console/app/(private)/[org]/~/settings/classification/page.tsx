@@ -9,12 +9,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Classification · Settings",
-	description:
-		"Define the dimensions and values used to classify resources across your organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("classificationTitle"), description: t("classificationDescription") });
+}
 
 /**
  * `/{org}/~/settings/classification` — the org's classification taxonomy (#6129, the jobs slice's

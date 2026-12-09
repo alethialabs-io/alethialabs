@@ -29,6 +29,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { Switch } from "@repo/ui/switch";
 import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -40,7 +41,6 @@ import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import { orpc } from "@/lib/rpc/client";
-import { AUDIT_STREAM_UPSELL } from "@/lib/validations/audit-stream-config";
 import {
 	badgeOf,
 	deletionDescription,
@@ -68,6 +68,9 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 	const [confirming, setConfirming] = useState<"pause" | "delete" | null>(null);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const keys = [orpc.auditStream.key()];
+	const t = useTranslations("access.audit.row");
+	const tSection = useTranslations("access.audit.section");
+	const locale = useLocale();
 
 	const revalidate = useActionMutation(revalidateAuditStreamDestination, {
 		invalidates: keys,
@@ -76,9 +79,7 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 		onEntitlement: (_feature, message) => setRefusal(message),
 		onSuccess: () => {
 			setRefusal(null);
-			toast.success(`${dest.name} re-validated`, {
-				description: "It passed the save-time checks and is tried at once, from where it stopped.",
-			});
+			toast.success(t("revalidated", { name: dest.name }), { description: t("revalidatedDescription") });
 		},
 	});
 	const toggle = useActionMutation(setAuditStreamDestinationEnabled, {
@@ -87,12 +88,12 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 	});
 	const remove = useActionMutation(deleteAuditStreamDestination, {
 		invalidates: keys,
-		successMessage: `${dest.name} deleted`,
+		successMessage: t("deleted", { name: dest.name }),
 	});
 
-	const badge = badgeOf(dest);
-	const { fact, note } = deliveryFacts(dest, now);
-	const upsell = entitled ? null : AUDIT_STREAM_UPSELL;
+	const badge = badgeOf(dest, locale);
+	const { fact, note } = deliveryFacts(dest, now, locale);
+	const upsell = entitled ? null : tSection("upsell");
 	const troubled = dest.enabled && dest.state !== "active";
 	const stopped = dest.enabled && dest.state === "invalid";
 	const failing = dest.enabled && dest.state === "failing";
@@ -119,7 +120,7 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 					revalidate.submit({ id: dest.id });
 				}}
 			>
-				{revalidate.isPending ? "Re-validating…" : label}
+				{revalidate.isPending ? t("revalidating") : label}
 			</Button>
 		</DisabledReason>
 	);
@@ -133,17 +134,17 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 						<span className="text-ui-sm text-text-tertiary">{KIND_LABEL[dest.kind]}</span>
 						<StatusBadge status={badge.status} tier={badge.tier} label={badge.label} />
 					</div>
-					<p className="break-all font-mono text-ui-sm text-text-secondary">{targetOf(dest.config)}</p>
+					<p className="break-all font-mono text-ui-sm text-text-secondary">{targetOf(dest.config, locale)}</p>
 					<p className="text-ui-sm text-text-secondary">{fact}</p>
 					{note ? <p className="text-ui-sm text-text-secondary">{note}</p> : null}
 					{!dest.enabled && !entitled ? (
-						<p className="text-ui-sm text-text-secondary">Resuming needs an Enterprise plan.</p>
+						<p className="text-ui-sm text-text-secondary">{t("resumeNeeds")}</p>
 					) : null}
 				</div>
 				<div className="flex shrink-0 items-center gap-2">
 					<DisabledReason reason={!dest.enabled ? upsell : null}>
 						<Switch
-							aria-label={`Streaming to ${dest.name}`}
+							aria-label={t("streamingTo", { name: dest.name })}
 							checked={dest.enabled}
 							disabled={toggle.isPending}
 							onCheckedChange={onToggle}
@@ -152,13 +153,13 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button variant="ghost" size="icon" className="size-8" aria-label={`More actions for ${dest.name}`}>
+								<Button variant="ghost" size="icon" className="size-8" aria-label={t("moreActions", { name: dest.name })}>
 									<MoreHorizontal />
 								</Button>
 							}
 						/>
 						<DropdownMenuContent align="end">
-							<DropdownMenuItem onSelect={onOpen}>{entitled ? "Edit" : "View settings"}</DropdownMenuItem>
+							<DropdownMenuItem onSelect={onOpen}>{entitled ? t("edit") : t("viewSettings")}</DropdownMenuItem>
 							<DropdownMenuItem
 								disabledReason={upsell}
 								onSelect={() => {
@@ -166,25 +167,25 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 									revalidate.submit({ id: dest.id });
 								}}
 							>
-								Re-validate
+								{t("revalidate")}
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								onSelect={() => {
 									void copyText(dest.id).then((ok) =>
-										ok ? toast.success("Destination id copied") : toast.error("Couldn't copy the destination id"),
+										ok ? toast.success(t("idCopied")) : toast.error(t("idCopyFailed")),
 									);
 								}}
 							>
-								Copy destination id
+								{t("copyId")}
 							</DropdownMenuItem>
 							{troubled ? (
 								<DropdownMenuItem render={<Link href={`/${orgSlug}/~/alerts`} />}>
-									Get alerted when it fails
+									{t("alert")}
 								</DropdownMenuItem>
 							) : null}
 							<DropdownMenuSeparator />
 							<DropdownMenuItem variant="destructive" onSelect={() => setConfirming("delete")}>
-								Delete
+								{t("delete")}
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -193,7 +194,7 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 
 			{troubled && dest.lastError ? (
 				<p className="rounded-md bg-surface-sunken px-3 py-2 text-ui-sm text-text-primary">
-					<span className="text-text-secondary">Last error · </span>
+					<span className="text-text-secondary">{t("lastError")}</span>
 					{dest.lastError}
 				</p>
 			) : null}
@@ -209,17 +210,17 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 						<>
 							<DisabledReason reason={upsell}>
 								<Button type="button" size="sm" onClick={onOpen}>
-									Fix settings
+									{t("fix")}
 								</Button>
 							</DisabledReason>
-							{revalidateButton("Re-validate")}
+							{revalidateButton(t("revalidate"))}
 						</>
 					) : (
 						<>
-							{revalidateButton("Retry now")}
+							{revalidateButton(t("retry"))}
 							<DisabledReason reason={upsell}>
 								<Button type="button" size="sm" variant="ghost" onClick={onOpen}>
-									Edit
+									{t("edit")}
 								</Button>
 							</DisabledReason>
 						</>
@@ -229,20 +230,23 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 
 			{dest.kind === "datadog" || !dest.enabled || troubled ? (
 				<p className="text-ui-sm text-text-secondary">
-					Possible gaps are recorded in the activity log.{" "}
-					<Link href={gapsHref(orgSlug, dest.name)} className="underline underline-offset-2 hover:text-text-primary">
-						View gaps
-					</Link>
+					{t.rich("gaps", {
+						link: (chunks) => (
+							<Link href={gapsHref(orgSlug, dest.name)} className="underline underline-offset-2 hover:text-text-primary">
+								{chunks}
+							</Link>
+						),
+					})}
 				</p>
 			) : null}
 
 			<ConfirmAction<{ id: string; enabled: boolean }>
 				open={confirming === "pause"}
 				onOpenChange={(open) => setConfirming(open ? "pause" : null)}
-				title={`Pause streaming to “${dest.name}”?`}
-				description={pauseDescription(dest)}
-				confirmLabel="Pause streaming"
-				pendingLabel="Pausing…"
+				title={t("pauseTitle", { name: dest.name })}
+				description={pauseDescription(dest, locale)}
+				confirmLabel={t("pauseConfirm")}
+				pendingLabel={t("pausing")}
 				severity={{ level: "confirm" }}
 				mutation={toggle}
 				variables={confirming === "pause" ? { id: dest.id, enabled: false } : null}
@@ -250,10 +254,10 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 			<ConfirmAction<{ id: string }>
 				open={confirming === "delete"}
 				onOpenChange={(open) => setConfirming(open ? "delete" : null)}
-				title={`Delete destination “${dest.name}”?`}
-				description={deletionDescription(dest)}
-				confirmLabel="Delete destination"
-				pendingLabel="Deleting…"
+				title={t("deleteTitle", { name: dest.name })}
+				description={deletionDescription(dest, locale)}
+				confirmLabel={t("deleteConfirm")}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
 				mutation={remove}
 				variables={confirming === "delete" ? { id: dest.id } : null}

@@ -34,6 +34,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { useQuery } from "@tanstack/react-query";
 import { MonitorCog, Plus, UserPlus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { IssuedScimCredential } from "@/app/server/actions/scim";
@@ -44,7 +45,6 @@ import type { ScimBootstrap, ScimConnectionRow } from "@/lib/rpc/procedures/scim
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { SCIM_ADMINS_ONLY, SCIM_UNAVAILABLE, SCIM_UPSELL } from "@/lib/validations/scim";
 import { ConnectionSheet, type ScimPermissions } from "./connection-sheet";
 import { CreateScimSheet, verifiedDomainLine } from "./create-scim-sheet";
 import { IssueCredentialDialog, type IssueTarget } from "./issue-credential-dialog";
@@ -55,7 +55,7 @@ import {
 	connectionLabel,
 	expiryBanner,
 	expiryState,
-	MODE_TEXT,
+	modeText,
 	SCIM_SELECTION_PARAM,
 	sectionDescription,
 } from "./scim-copy";
@@ -77,17 +77,19 @@ export function ScimSection({ orgId, orgSlug }: ScimSectionProps) {
 	const list = useQuery(orpc.scim.connections.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const { data: providers = [] } = useSsoProvidersQuery();
 	const verifiedDomains = [...new Set(providers.filter((p) => p.domainVerified).map((p) => p.domain))];
+	const t = useTranslations("access.scim.section");
+	const locale = useLocale();
 
 	// A refused read is the page's own no-access render (SsoNoAccess), never a section of its own.
 	if (readRefusalOf(boot.error) === "forbidden" || readRefusalOf(list.error) === "forbidden") return null;
-	const description = sectionDescription(orgName);
+	const description = sectionDescription(orgName, locale);
 	if ((boot.isError && !boot.data) || (list.isError && !list.data)) {
 		return (
 			<div className="grid gap-3">
-				<SectionHeading title="SCIM provisioning" description={description} />
+				<SectionHeading title={t("title")} description={description} />
 				<RegionError
-					title="Couldn't load your SCIM connections"
-					description="Nothing changed. Your identity provider keeps provisioning while this page can't read it."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => {
 						void boot.refetch();
 						void list.refetch();
@@ -110,9 +112,10 @@ export function ScimSection({ orgId, orgSlug }: ScimSectionProps) {
 
 /** The heading as real text, and skeleton rows where the connections will be. */
 function ScimSkeleton({ description }: { description: string }) {
+	const t = useTranslations("access.scim.section");
 	return (
 		<div className="grid gap-3" aria-busy="true" data-slot="scim-skeleton">
-			<SectionHeading title="SCIM provisioning" description={description} />
+			<SectionHeading title={t("title")} description={description} />
 			<div className="rounded-lg border border-border bg-surface">
 				{[0, 1].map((i) => (
 					<div key={i} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
@@ -144,7 +147,8 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 	const [issued, setIssued] = useState<IssuedScimCredential | null>(null);
 	const [issueTarget, setIssueTarget] = useState<IssueTarget | null>(null);
 	const [revokeTarget, setRevokeTarget] = useState<RevokeTarget | null>(null);
-
+	const t = useTranslations("access.scim.section");
+	const locale = useLocale();
 	// The open connection is URL state, written in place (as SSO's selection), so it is not a navigation.
 	const searchParams = useSearchParams();
 	const selectedId = selectionFromUrl(searchParams, SCIM_SELECTION_PARAM);
@@ -159,16 +163,17 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 	// The moment the section first rendered: expiry states are days apart, so a render-stable clock is enough.
 	const [now] = useState(() => Date.now());
 	const entitled = bootstrap.scim;
+	const tReason = useTranslations("access.scim.reason");
 	const setupReason = !bootstrap.canManage
-		? SCIM_ADMINS_ONLY
+		? tReason("adminsOnly")
 		: !bootstrap.available
-			? SCIM_UNAVAILABLE
+			? tReason("unavailable")
 			: !entitled
-				? SCIM_UPSELL
+				? tReason("upsell")
 				: null;
 	const permissions: ScimPermissions = {
 		issueReason: setupReason,
-		removeReason: bootstrap.canManage ? null : SCIM_ADMINS_ONLY,
+		removeReason: bootstrap.canManage ? null : tReason("adminsOnly"),
 		entitled,
 	};
 	const issueFor = (connection: ScimConnectionRow) =>
@@ -178,7 +183,7 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 		<DisabledReason reason={setupReason}>
 			<Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
 				<Plus aria-hidden />
-				Set up SCIM
+				{t("setUp")}
 			</Button>
 		</DisabledReason>
 	);
@@ -198,9 +203,9 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 					const done = issued;
 					setIssued(null);
 					if (done) {
-						const name = done.name ?? "The identity provider";
-						toast.success(`${name} is connected`, {
-							description: `It starts provisioning when you turn it on in ${done.name ?? "your identity provider"}.`,
+						const name = done.name ?? t("theIdp");
+						toast.success(t("connected", { name }), {
+							description: t("connectedDescription", { where: done.name ?? t("yourIdp") }),
 						});
 					}
 				}}
@@ -225,18 +230,18 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 		if (!entitled) {
 			return (
 				<div className="grid gap-3" data-slot="scim-section" data-state="not-entitled">
-					<SectionHeading title="SCIM provisioning" description={description} />
+					<SectionHeading title={t("title")} description={description} />
 					<EmptyState
 						icon={<UserPlus />}
-						title="SCIM provisioning comes with the Enterprise plan"
-						description="Okta or Microsoft Entra ID adds people when they join and removes them the day they leave, with nobody in Alethia lifting a finger."
+						title={t("upsellTitle")}
+						description={t("upsellDescription")}
 						action={
 							<div className="flex flex-wrap items-center justify-center gap-3">
 								<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
-									Talk to sales
+									{t("talkToSales")}
 								</Button>
 								<a href="/docs/guides/access/scim" target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2">
-									Read the guide
+									{t("readGuide")}
 								</a>
 							</div>
 						}
@@ -248,20 +253,16 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 		if (!bootstrap.available) {
 			return (
 				<div className="grid gap-3" data-slot="scim-section" data-state="not-served">
-					<SectionHeading title="SCIM provisioning" description={description} />
+					<SectionHeading title={t("title")} description={description} />
 					<EmptyState
 						icon={<MonitorCog />}
-						title="SCIM is not set up on this Alethia instance"
-						description={
-							<>
-								Whoever runs this instance turns it on by setting{" "}
-								<span className="font-mono">SCIM_CREDENTIAL_HASH_SECRET</span> (32 characters or more) and restarting the
-								console. Until then, signing in with SSO adds members just in time, as it does today.
-							</>
-						}
+						title={t("notServedTitle")}
+						description={t.rich("notServedDescription", {
+							code: (chunks) => <span className="font-mono">{chunks}</span>,
+						})}
 						action={
 							<a href="/docs/self-host/configuration#instance-secrets" target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2">
-								Self-hosting: instance secrets
+								{t("instanceSecrets")}
 							</a>
 						}
 					/>
@@ -270,10 +271,10 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 		}
 		return (
 			<div className="grid gap-3" data-slot="scim-section" data-state="empty">
-				<SectionHeading title="SCIM provisioning" description={description} actions={setupButton} />
+				<SectionHeading title={t("title")} description={description} actions={setupButton} />
 				<EmptyState
-					title="No identity provider is connected"
-					description={`Set up SCIM, then paste the URL and secret into Okta, Entra ID or any SCIM 2.0 identity provider. ${verifiedDomainLine("It", verifiedDomains)}`}
+					title={t("emptyTitle")}
+					description={t("emptyDescription", { domains: verifiedDomainLine(t("it"), verifiedDomains, locale) })}
 				/>
 				{overlays}
 			</div>
@@ -282,22 +283,18 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 
 	const anyActive = connections.some((c) => c.status === "active");
 	const banners = connections.flatMap((connection) => {
-		const banner = expiryBanner(connectionLabel(connection), expiryState(connection, now));
+		const banner = expiryBanner(connectionLabel(connection), expiryState(connection, now), locale);
 		return banner ? [{ connection, banner }] : [];
 	});
 
 	return (
 		<div className="grid gap-3" data-slot="scim-section" data-state="connections">
-			<SectionHeading title="SCIM provisioning" description={description} actions={setupButton} />
+			<SectionHeading title={t("title")} description={description} actions={setupButton} />
 
 			{!entitled ? (
-				<ScimNotice
-					tone="note"
-					title="Your plan no longer includes SCIM provisioning."
-					body="Your identity provider can still deactivate and remove members, so offboarding keeps working. It can't add new ones. You can still revoke credentials and disconnect."
-				>
+				<ScimNotice tone="note" title={t("lapsedTitle")} body={t("lapsedBody")}>
 					<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
-						Talk to sales
+						{t("talkToSales")}
 					</Button>
 				</ScimNotice>
 			) : null}
@@ -305,8 +302,8 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 			{anyActive ? (
 				<ScimNotice
 					tone="note"
-					title="Signing in with SSO no longer adds members."
-					body={`While a SCIM connection is active, people join ${orgName} only when your identity provider provisions them. Just-in-time provisioning comes back if you disconnect.`}
+					title={t("jitTitle")}
+					body={t("jitBody", { org: orgName })}
 				/>
 			) : null}
 
@@ -314,23 +311,23 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 				<ScimNotice key={connection.connectionId} tone={banner.tone} title={banner.title} body={banner.body}>
 					<DisabledReason reason={setupReason}>
 						<Button size="sm" variant="outline" onClick={() => issueFor(connection)}>
-							Issue a new credential
+							{t("issueNew")}
 						</Button>
 					</DisabledReason>
 					{banner.tone === "alert" ? (
 						<Button size="sm" variant="ghost" onClick={() => select(connection.connectionId)}>
-							Manage
+							{t("manage")}
 						</Button>
 					) : null}
 				</ScimNotice>
 			))}
 
-			<ul className="rounded-lg border border-border bg-surface" aria-label="SCIM connections">
+			<ul className="rounded-lg border border-border bg-surface" aria-label={t("connections")}>
 				{connections.map((connection) => (
 					<ConnectionRow
 						key={connection.connectionId}
 						connection={connection}
-						badge={connectionBadge(connection, now, entitled)}
+						badge={connectionBadge(connection, now, entitled, locale)}
 						canManage={bootstrap.canManage}
 						onOpen={() => select(connection.connectionId)}
 					/>
@@ -353,8 +350,10 @@ function ConnectionRow({
 	canManage: boolean;
 	onOpen: () => void;
 }) {
+	const t = useTranslations("access.scim.section");
+	const locale = useLocale();
 	const label = connectionLabel(connection);
-	const date = connectionDateLine(connection);
+	const date = connectionDateLine(connection, locale);
 	return (
 		<li
 			data-list-item=""
@@ -362,7 +361,7 @@ function ConnectionRow({
 		>
 			<span className="text-ui-md font-medium text-text-primary">{label}</span>
 			{connection.authMode ? (
-				<span className="text-ui-sm text-text-secondary">{MODE_TEXT[connection.authMode].short}</span>
+				<span className="text-ui-sm text-text-secondary">{modeText(connection.authMode, locale).short}</span>
 			) : null}
 			{connection.name ? (
 				<span className="min-w-0 truncate font-mono text-ui-sm text-text-tertiary">{connection.connectionId}</span>
@@ -370,8 +369,8 @@ function ConnectionRow({
 			<span className="ml-auto flex items-center gap-3">
 				{date ? <span className="text-ui-sm text-text-secondary">{date}</span> : null}
 				<StatusBadge status={badge.label} tier={badge.tier} label={badge.label} />
-				<Button size="sm" variant="outline" onClick={onOpen} aria-label={`${canManage ? "Manage" : "View"} ${label}`}>
-					{canManage ? "Manage" : "View"}
+				<Button size="sm" variant="outline" onClick={onOpen} aria-label={t(canManage ? "manageName" : "viewName", { name: label })}>
+					{canManage ? t("manage") : t("view")}
 				</Button>
 			</span>
 		</li>

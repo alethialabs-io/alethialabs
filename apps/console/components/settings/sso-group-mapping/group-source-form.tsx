@@ -18,6 +18,7 @@ import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { cn } from "@repo/ui/utils";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -32,9 +33,9 @@ import { orpc } from "@/lib/rpc/client";
 import type { GroupMappingBootstrap, GroupSourceSwitchPreview } from "@/lib/rpc/procedures/sso-group-mapping";
 import { groupMappingSettingsSchema } from "@/lib/validations/sso-group-mapping";
 import {
-	OWNERS_STAY,
+	ownersStay,
 	reconcileSummary,
-	SOURCE_OPTIONS,
+	sourceOptions,
 	switchConfirmLabel,
 	switchDescription,
 	switchNeedsConfirm,
@@ -61,6 +62,8 @@ export interface GroupSourceFormProps {
 /** The group source and claim form, with the switch confirmation. */
 export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps) {
 	const queryClient = useQueryClient();
+	const t = useTranslations("access.groupMapping.source");
+	const locale = useLocale();
 	const claimId = useId();
 	const claimHelpId = useId();
 	const [preview, setPreview] = useState<GroupSourceSwitchPreview | null>(null);
@@ -81,7 +84,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 		onSuccess: (result) => {
 			setPreview(null);
 			setPending(null);
-			toast.success("Group mapping saved", { description: reconcileSummary(result.reconciled) });
+			toast.success(t("saved"), { description: reconcileSummary(result.reconciled, locale) });
 		},
 	});
 
@@ -106,7 +109,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 			setPreview(next);
 		} catch (err: unknown) {
 			form.setError(ROOT_SERVER_ERROR, {
-				message: err instanceof Error ? err.message : "Couldn't work out what switching would change. Try again.",
+				message: err instanceof Error ? err.message : t("previewFailed"),
 			});
 		} finally {
 			setPreviewing(false);
@@ -119,19 +122,16 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 		<>
 			<form noValidate onSubmit={(e) => void submit(e)} className="space-y-3" data-slot="group-source-form">
 				<fieldset className="space-y-2">
-					<legend className="text-ui-md font-medium text-text-primary">Where groups come from</legend>
+					<legend className="text-ui-md font-medium text-text-primary">{t("legend")}</legend>
 					<p className="text-ui-sm text-text-secondary">
-						One source at a time.{" "}
-						{hasMappings
-							? "Mappings on groups of the other kind do not apply."
-							: "Pick SCIM if your IdP provisions users here; otherwise the SSO sign-in claim."}
+						{t("oneAtATime")} {hasMappings ? t("otherKind") : t("pickHint")}
 					</p>
 					<Controller
 						control={form.control}
 						name="groupSource"
 						render={({ field }) => (
-							<div role="radiogroup" aria-label="Group source" className="grid gap-2 sm:grid-cols-3">
-								{SOURCE_OPTIONS.map((o) => (
+							<div role="radiogroup" aria-label={t("groupSource")} className="grid gap-2 sm:grid-cols-3">
+								{sourceOptions(locale).map((o) => (
 									<label
 										key={o.value}
 										className={cn(
@@ -162,7 +162,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 				{source === "sso_claim" ? (
 					<div className="grid gap-1.5 sm:max-w-md">
 						<label htmlFor={claimId} className="text-ui-xs text-text-tertiary">
-							Claim or attribute that carries the groups
+							{t("claimLabel")}
 						</label>
 						<input
 							id={claimId}
@@ -175,10 +175,8 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 							{...form.register("groupClaim")}
 						/>
 						<p id={claimHelpId} className="text-ui-xs text-text-tertiary">
-							Entra ID: <span className="font-mono">groups</span> · Okta: the name of your Groups claim.
-							{samlProviders.length > 0
-								? ` Saving adds it to ${samlProviders.join(", ")}'s SAML attribute mapping.`
-								: null}
+							{t.rich("claimHelp", { code: (chunks) => <span className="font-mono">{chunks}</span> })}
+							{samlProviders.length > 0 ? t("claimSaml", { providers: samlProviders.join(", ") }) : null}
 						</p>
 						{form.formState.errors.groupClaim?.message ? (
 							<p role="alert" className="text-ui-xs text-destructive">
@@ -196,7 +194,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 						disabled={!form.formState.isDirty}
 						pending={save.isPending || previewing}
 					>
-						{save.isPending ? "Saving…" : previewing ? "Checking…" : "Save"}
+						{save.isPending ? t("saving") : previewing ? t("checking") : t("save")}
 					</Button>
 				</div>
 			</form>
@@ -210,12 +208,12 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 							setPending(null);
 						}
 					}}
-					title={switchTitle(preview)}
-					description={switchDescription(preview)}
-					confirmLabel={switchConfirmLabel(preview)}
-					pendingLabel="Switching…"
+					title={switchTitle(preview, locale)}
+					description={switchDescription(preview, locale)}
+					confirmLabel={switchConfirmLabel(preview, locale)}
+					pendingLabel={t("switching")}
 					severity={{ level: "confirm" }}
-					gateLabel="What switching changes"
+					gateLabel={t("whatChanges")}
 					gate={
 						<div className="space-y-3">
 							<SourceSwitchWarning preview={preview} />
@@ -231,7 +229,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 												className="mt-0.5"
 											/>
 											<span>
-												{switchTick(preview)} {OWNERS_STAY}
+												{switchTick(preview, locale)} {ownersStay(locale)}
 											</span>
 										</label>
 									)}
