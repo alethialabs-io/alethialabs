@@ -19,7 +19,7 @@
 // (`getDeclaredPayer`); the order button then reads "Order with an obligation to pay".
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatMoney, money } from "@repo/format";
+import { type DateLocale, formatMoney, money } from "@repo/format";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -48,7 +48,6 @@ import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import {
 	billingIntentErrorMessage,
-	CHECKOUT_CLOSED_MESSAGE,
 	checkoutErrorMessage,
 } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
@@ -63,6 +62,7 @@ import {
 } from "@repo/ui/dialog";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 interface CreditPackDialogProps {
 	open: boolean;
@@ -83,10 +83,11 @@ interface CreditPackDialogProps {
  * zero, so a $12.50 pack read `$12.5` here and `$12.50` on the invoice for the same purchase.
  *
  * USD because the pack's invoice is raised in USD: `createCreditPackIntent` pins `currency: "usd"`
- * on both the draft invoice and its line (`app/server/actions/billing.ts`).
+ * on both the draft invoice and its line (`app/server/actions/billing.ts`). `locale` is the interface
+ * language's (`useFormatLocale`), so a Bulgarian screen reads `12,50 $`.
  */
-function usd(cents: number): string {
-	return formatMoney(cents, "USD");
+function usd(cents: number, locale: DateLocale): string {
+	return formatMoney(cents, "USD", locale);
 }
 
 /** The pack with the lowest $/credit (the "Best value" badge). */
@@ -106,6 +107,8 @@ export function CreditPackDialog({
 	onUpgradeInstead,
 }: CreditPackDialogProps) {
 	const t = useTranslations("billing.creditPack");
+	const tIntent = useTranslations("checkout.intentError");
+	const formatLocale = useFormatLocale();
 	const router = useRouter();
 	const [summary, setSummary] = useState<AiUsageSummary | null>(null);
 	const [pack, setPack] = useState<CreditPack | null>(null);
@@ -178,14 +181,14 @@ export function CreditPackDialog({
 			// transaction (O6); Stripe answers "stripe" and the invoice + card form continue as before.
 			const started = await startCheckout({ item: { kind: "credit_pack", packId: next.id } });
 			if (!started.ok) {
-				setError(checkoutErrorMessage(started.error));
+				setError(checkoutErrorMessage(started.error, tIntent("fallback")));
 				return;
 			}
 			if (started.data.provider === "paddle") {
 				await openPaddleCheckout({
 					...started.data,
 					onCompleted: () => handleSuccess(next),
-					onClosed: () => setError(CHECKOUT_CLOSED_MESSAGE),
+					onClosed: () => setError(tIntent("checkoutClosed")),
 				});
 				return;
 			}
@@ -196,7 +199,7 @@ export function CreditPackDialog({
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 		} catch (e) {
-			setError(billingIntentErrorMessage(e));
+			setError(billingIntentErrorMessage(e, tIntent("fallback")));
 		}
 	}
 
@@ -222,7 +225,7 @@ export function CreditPackDialog({
 					<DialogTitle>{pack ? t("titleConfirm") : t("titleBuy")}</DialogTitle>
 					<DialogDescription>
 						{pack
-							? t("descriptionPack", { credits: pack.credits, price: usd(pack.amountCents) })
+							? t("descriptionPack", { credits: pack.credits, price: usd(pack.amountCents, formatLocale) })
 							: freeTier
 								? t("descriptionFree")
 								: t("descriptionList")}
@@ -300,6 +303,7 @@ function PackList({
 	onChoose: (pack: CreditPack) => void;
 }) {
 	const t = useTranslations("billing.creditPack");
+	const formatLocale = useFormatLocale();
 	if (!summary) {
 		return (
 			<div className="space-y-2">
@@ -347,7 +351,7 @@ function PackList({
 								</Badge>
 							)}
 							<span className="font-mono text-ui-md text-text-secondary">
-								{usd(p.amountCents)}
+								{usd(p.amountCents, formatLocale)}
 							</span>
 						</span>
 					</button>
@@ -438,6 +442,7 @@ function PurchaseStep({
 }) {
 	const t = useTranslations("billing.creditPack");
 	const locale = useLocale();
+	const formatLocale = useFormatLocale();
 	if (error) {
 		return (
 			<div className="space-y-3">
@@ -463,7 +468,7 @@ function PurchaseStep({
 			<StripeElementsProvider clientSecret={clientSecret}>
 				<PaymentForm
 					mode="payment"
-					submitLabel={orderLabelFor(ask, quote ? t("payAmount", { amount: formatMoney(quote.total) }) : t("pay"), locale)}
+					submitLabel={orderLabelFor(ask, quote ? t("payAmount", { amount: formatMoney(quote.total, formatLocale) }) : t("pay"), locale)}
 					onSuccess={onSuccess}
 					onError={onError}
 				>

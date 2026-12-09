@@ -1,6 +1,6 @@
 {
 	"name": "@repo/legal",
-	"version": "0.11.0",
+	"version": "0.11.2",
 	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents and their public page text, and the markets and processing rules for selling.",
 	"private": true,
 	"exports": {
@@ -26,6 +26,7 @@
 		"./pages/privacy-requests": "./src/pages/privacy-requests.tsx",
 		"./pages/refunds": "./src/pages/refunds.tsx",
 		"./pages/security-text": "./src/pages/security-text.ts",
+		"./pages/security-text.bg": "./src/pages/security-text.bg.ts",
 		"./pages/source-offer": "./src/pages/source-offer.tsx",
 		"./pages/subprocessors": "./src/pages/subprocessors.tsx",
 		"./pages/terms": "./src/pages/terms.tsx",

@@ -164,9 +164,10 @@ export async function mirrorPaidInvoice(
 		.values(values)
 		.onConflictDoUpdate({
 			target: invoice.stripeInvoiceId,
+			// What was paid is fixed once mirrored (#9138): a replay never rewrites the amount, the paid
+			// time or the status. programmables.sql refuses the first two outright, and rewriting the
+			// status to `paid` would undo a refund recorded since the first delivery.
 			set: {
-				status: values.status,
-				amountTotal: values.amountTotal,
 				// A replay re-derives the service period, which corrects a row mirrored before the
 				// period was read off the lines (it held the first invoice's empty usage window).
 				periodStart: values.periodStart,
@@ -174,25 +175,39 @@ export async function mirrorPaidInvoice(
 				// Only a compliant фактура writes the document fields, so a failed retry never
 				// erases one an earlier attempt stored.
 				...(document ?? {}),
-				paidAt: values.paidAt,
 				updatedAt: values.updatedAt,
 			},
 		});
 }
 
 /**
+ * The statuses a mirrored invoice may move to each status FROM (#9138). Forward only: paid → refunded
+ * → void, or paid → void. `invoice_immutable()` in programmables.sql refuses every other transition,
+ * for every role; this map keeps `setInvoiceStatus` from asking for one.
+ */
+const INVOICE_STATUS_FROM: Readonly<Record<InvoiceStatus, readonly InvoiceStatus[]>> = {
+	paid: [],
+	refunded: ["paid"],
+	void: ["paid", "refunded"],
+};
+
+/**
  * Flips a mirrored invoice's status (e.g. → `refunded` on a charge refund, → `void` if a
  * paid invoice is later voided). No-op if we never mirrored the invoice (e.g. it was never
- * paid). Idempotent.
+ * paid), if it already holds `status`, or if `status` would move it backwards (a late refund event
+ * for an invoice already voided). Idempotent. The database records each change in
+ * `invoice_status_event`.
  */
 export async function setInvoiceStatus(
 	stripeInvoiceId: string,
 	status: InvoiceStatus,
 ): Promise<void> {
+	const from = INVOICE_STATUS_FROM[status];
+	if (from.length === 0) return;
 	await getServiceDb()
 		.update(invoice)
 		.set({ status, updatedAt: new Date() })
-		.where(eq(invoice.stripeInvoiceId, stripeInvoiceId));
+		.where(and(eq(invoice.stripeInvoiceId, stripeInvoiceId), inArray(invoice.status, [...from])));
 }
 
 /** Filters for the invoices list (all optional; combined with AND). */

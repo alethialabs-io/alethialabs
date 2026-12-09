@@ -35,3 +35,44 @@ export function countryName(code: string | undefined | null): string {
 	if (!code) return "";
 	return NAME_BY_CODE.get(code) ?? code;
 }
+
+/** Per-language option lists, built once: `Intl.DisplayNames` and the sort are not free. */
+const OPTIONS_BY_LOCALE = new Map<string, CountryOption[]>();
+
+/**
+ * The selectable countries with their names in `locale` (a BCP 47 tag such as "bg"), sorted for that
+ * language. The SET is always {@link COUNTRY_OPTIONS}' — only the words and their order change — and
+ * the names come from the runtime's own CLDR data through `Intl.DisplayNames`, not from a hand list.
+ * A code the runtime cannot name keeps its English name. Without a locale (or with an English one)
+ * this IS `COUNTRY_OPTIONS`, so English output is unchanged.
+ */
+export function countryOptions(locale?: string): CountryOption[] {
+	if (!locale || locale === "en" || locale.startsWith("en-")) return COUNTRY_OPTIONS;
+	const cached = OPTIONS_BY_LOCALE.get(locale);
+	if (cached) return cached;
+	const names = displayNames(locale);
+	const options = COUNTRY_OPTIONS.map((c) => ({ code: c.code, name: names?.of(c.code) ?? c.name })).sort((a, b) =>
+		a.name.localeCompare(b.name, locale),
+	);
+	OPTIONS_BY_LOCALE.set(locale, options);
+	return options;
+}
+
+/**
+ * Resolves an ISO-2 code to its name in `locale`, falling back to the English name and then to the
+ * code itself. Without a locale it is {@link countryName}.
+ */
+export function localizedCountryName(code: string | undefined | null, locale?: string): string {
+	if (!code) return "";
+	if (!locale) return countryName(code);
+	return countryOptions(locale).find((c) => c.code === code)?.name ?? countryName(code);
+}
+
+/** A region-name reader for `locale`, or null when the runtime has none for it. */
+function displayNames(locale: string): Intl.DisplayNames | null {
+	try {
+		return new Intl.DisplayNames([locale], { type: "region", fallback: "none" });
+	} catch {
+		return null;
+	}
+}

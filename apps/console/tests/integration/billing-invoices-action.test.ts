@@ -31,7 +31,7 @@ import { seedAuthz } from "@/lib/authz/seed";
 import type { Actor, Entitlements } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { authzActivityLog, grants, invoice, member, organization, user } from "@/lib/db/schema";
-import { describeIfDb, purgeAuthzActivityLog } from "./db";
+import { describeIfDb, purgeAuthzActivityLog, purgeRetainedRows } from "./db";
 
 const ORG = randomUUID();
 const OTHER_ORG = randomUUID();
@@ -134,7 +134,7 @@ describeIfDb("listInvoices without Stripe configured (#3731)", () => {
 		// DELETE — hence the GC-flagged helper. Skipping it leaves undeletable residue in the
 		// long-lived dev database, in the very table authz-activity-gc.test.ts counts rows in.
 		await purgeAuthzActivityLog(eq(authzActivityLog.org_id, ORG));
-		await db.delete(invoice).where(inArray(invoice.id, [INVOICE_MINE, INVOICE_THEIRS]));
+		await purgeRetainedRows([ORG, OTHER_ORG]);
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(organization).where(inArray(organization.id, [ORG, OTHER_ORG]));
 		await db.delete(user).where(eq(user.id, OWNER));

@@ -1478,6 +1478,13 @@
       "when": 1796550538799,
       "tag": "0210_productive_union_jack",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1796836578959,
+      "tag": "0211_chief_magik",
+      "breakpoints": true
     }
   ]
 }

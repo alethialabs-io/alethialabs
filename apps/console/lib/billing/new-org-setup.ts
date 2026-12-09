@@ -18,10 +18,10 @@
 // is proof of who created it for which charge — which is what lets the resume adopt it, and repair
 // its owner membership when better-auth's separate member insert never landed.
 
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import type { NewOrgPlanState } from "@/lib/billing/new-org-plan-state";
 import type { PendingOrgSetupBilling } from "@/types/jsonb.types";
 import type { OpenPaymentHoldState, PaymentHoldReleaseReason } from "@/lib/db/schema";
+import { sentence } from "@/i18n/sentences";
 
 /** The organization-metadata key that names the subscription an organization was created for. */
 export const NEW_ORG_SUBSCRIPTION_KEY = "newOrgSubscriptionId";
@@ -131,14 +131,12 @@ export const PAID_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
 // The sentences for an ENDED subscription with no open hold (ADR 0002 §5.5, §5.6). The link refuses such
 // a subscription with one of them, and the resume lookup reports it with the same one, so both read them
 // from here. The free-plan sentence is appended once, only when a team exists for the setup.
-const LINK_REFUSED_NOT_CHARGED =
-	"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged.";
-const LINK_REFUSED_UNCONFIRMED = `This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to an organization. Contact support at ${LEGAL_ENTITY.supportEmail} with the time of the payment.`;
-const LINK_REFUSED_ALERT_RAISED = " We have raised an alert.";
+const LINK_REFUSED_NOT_CHARGED = sentence("linkRefusedNotCharged");
+const LINK_REFUSED_UNCONFIRMED = sentence("linkRefusedUnconfirmed");
+const LINK_REFUSED_ALERT_RAISED = " " + sentence("alertRaised");
 /** §5.5's `released(refunded)` clause, for an ended subscription a hold refunded in full. */
-const LINK_REFUSED_REFUNDED =
-	"This checkout was closed, so it was not linked to an organization. An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
-const LINK_REFUSED_FREE_PLAN = " An organization already created for it stays on the Hobby plan.";
+const LINK_REFUSED_REFUNDED = sentence("linkRefusedRefunded");
+const LINK_REFUSED_FREE_PLAN = " " + sentence("linkRefusedFreePlan");
 
 /** What is known of an ended subscription's money: refunded by a hold, never charged, or not proven either. */
 export type EndedSetupRead = "refunded" | "not_charged" | "unconfirmed";

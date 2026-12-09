@@ -75,6 +75,8 @@ export interface ListToolbarReset {
 	/** How many filters differ from their defaults: active facets, the date range, and the search. */
 	count: number;
 	onReset: () => void;
+	/** The button's word, for a screen in another language. Defaults to "Reset". */
+	label?: string;
 }
 
 export interface ListToolbarProps {
@@ -149,7 +151,7 @@ export function ListToolbar({
 			{hasFacets ? facets.map((facet) => <FacetFilter key={facet.label} {...facet} />) : null}
 			{dateRange}
 			{extra}
-			{reset ? <FilterBarReset count={reset.count} onReset={reset.onReset} /> : null}
+			{reset ? <FilterBarReset count={reset.count} onReset={reset.onReset} label={reset.label} /> : null}
 			{hasEnd ? (
 				<div data-slot="list-toolbar-end" className={END}>
 					{view}

@@ -68,6 +68,7 @@ import { orgHost } from "@/lib/org-url";
 import { finishSlugDraft, slugifyDraft, slugifyOrEmpty } from "@/lib/utils/slugify";
 import type { WizardEnvironment, WizardLocation } from "@/lib/wizard/types";
 import { useWizardEngine } from "@/lib/wizard/use-wizard";
+import { useCountrySelectWords, useWizardRestoredWords } from "@/components/i18n/primitive-words";
 
 /** Whether this account can start the Pro trial here, and if not, the reason the tile says. */
 export type OnboardingTrial =
@@ -205,6 +206,7 @@ export function OnboardingForm({
 }: OnboardingFormProps) {
 	const router = useRouter();
 	const t = useTranslations("onboarding.form");
+	const restoredWords = useWizardRestoredWords();
 	const trialAvailable = trial.kind === "available";
 	// The engine calls this once every field passes; it points at the mutation after each render.
 	const send = useRef<(values: OnboardingOutput) => void>(() => undefined);
@@ -306,7 +308,7 @@ export function OnboardingForm({
 
 			{wizard.restored ? (
 				<div className="mb-4">
-					<WizardRestoredNotice onStartOver={wizard.discard} />
+					<WizardRestoredNotice {...restoredWords} onStartOver={wizard.discard} />
 				</div>
 			) : null}
 
@@ -592,6 +594,7 @@ function PayerFacts({
 	disabled: boolean;
 }) {
 	const t = useTranslations("onboarding.form");
+	const countryWords = useCountrySelectWords();
 	const { errors } = useFormState({ control: form.control });
 	const business = form.getValues("business");
 	const countryLabelId = useId();
@@ -614,6 +617,7 @@ function PayerFacts({
 					render={({ field }) => (
 						<div aria-labelledby={countryLabelId} role="group">
 							<CountrySelect
+								{...countryWords}
 								id="billing-country"
 								value={field.value}
 								onChange={field.onChange}

@@ -23,10 +23,8 @@
 //
 // Pure: the purchase in app/server/actions/billing.ts reads the rows and this decides the words.
 
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import type { PaymentHoldRow } from "@/lib/db/schema";
-
-const SUPPORT_EMAIL = LEGAL_ENTITY.supportEmail;
+import { sentence } from "@/i18n/sentences";
 
 /** How long a released refund keeps its clause on every create-a-team response (§5.5). */
 export const REFUND_NOTICE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
@@ -44,43 +42,33 @@ export type HoldForCopy = Pick<
  */
 export type KeptPayment = "in_flight" | "capturable" | "succeeded" | "unproven";
 
-const UNDER_WAY =
-	"An earlier checkout's payment is still being processed, so nothing new was started. A bank debit can take several business days; you can try again once it settles.";
-const AUTHORISED =
-	"An earlier checkout's payment was authorised but not completed, so nothing new was started. Your bank can show the authorisation for up to 7 days before it is released or completed; you can try again once it is.";
-const JUST_THROUGH =
-	"An earlier checkout's payment has just gone through and is being confirmed, so nothing new was started. Try again in a few minutes.";
+const UNDER_WAY = sentence("holdUnderWay");
+const AUTHORISED = sentence("holdAuthorised");
+const JUST_THROUGH = sentence("holdJustThrough");
 /** A closing hold with no payment seen, or one whose clause is not this payer's to read (T0h). */
-export const NOT_CONFIRMED_CLOSED =
-	"We could not confirm an earlier checkout was closed, so nothing new was started. Try again in a few minutes.";
-const KEPT_UNPROVEN =
-	"An earlier checkout is still open and we could not confirm it is unpaid, so nothing new was started. Try again later; it closes on its own within a day.";
-const INVOICE_PAYABLE =
-	"We could not yet close an earlier checkout's invoice, so nothing new was started. Try again in a few minutes.";
-const REFUND_DUE =
-	"An earlier payment went through after that checkout was cancelled. Its refund has not gone through yet; nothing new can be started until it has.";
+export const NOT_CONFIRMED_CLOSED = sentence("holdNotConfirmedClosed");
+const KEPT_UNPROVEN = sentence("holdKeptUnproven");
+const INVOICE_PAYABLE = sentence("holdInvoicePayable");
+const REFUND_DUE = sentence("holdRefundDue");
 /** `refund_pending`, as a refusal reads it: the refund was issued. */
-const REFUND_ISSUED =
-	"An earlier payment went through after that checkout was cancelled. We have issued its refund, and it is on its way back to you.";
+const REFUND_ISSUED = sentence("holdRefundIssued");
 /** `refund_pending`, as a minting response reads it: the §3.1 two-charges window, stated (rev 7). */
-const REFUND_PENDING = `${REFUND_ISSUED} If you buy again now and that refund fails, you may see both charges until we have refunded it again.`;
-const NEEDS_OPERATOR = `We could not settle an earlier checkout's payment automatically, so nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment.`;
-const ALERTED = " We have raised an alert.";
-const REFUNDED = "An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
+const REFUND_PENDING = `${REFUND_ISSUED} ${sentence("holdRefundPendingTail")}`;
+const NEEDS_OPERATOR = sentence("holdNeedsOperator");
+const ALERTED = " " + sentence("alertRaised");
+const REFUNDED = sentence("holdRefunded");
 
 /**
  * T0f (§3.3): the hold could not be written, so nothing was voided or cancelled. It promises no block:
  * nothing recorded this refusal.
  */
-export const HOLD_NOT_RECORDED =
-	"We could not record an earlier checkout before closing it, so it was left as it is and nothing new was started. Try again in a few minutes.";
+export const HOLD_NOT_RECORDED = sentence("holdNotRecorded");
 
 /** §5.1: the live check's `subscriptions.list` failed, so the purchase did not mint on a read it did not make. */
-export const LIVE_CHECK_FAILED =
-	"We could not check your earlier checkouts just now, so nothing new was started. Try again in a few minutes.";
+export const LIVE_CHECK_FAILED = sentence("liveCheckFailed");
 
 /** A paid create-a-team subscription whose setup this user cannot finish here (linked to someone else's team). */
-export const PAID_SETUP_ELSEWHERE = `Your earlier payment went through, but it is linked to an organization you are not an owner of, so it can't be finished here and nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment.`;
+export const PAID_SETUP_ELSEWHERE = sentence("paidSetupElsewhere");
 
 /** The clause of the payment a closing hold, or a kept subscription, last saw. */
 function paymentClause(pay: string | null): string {

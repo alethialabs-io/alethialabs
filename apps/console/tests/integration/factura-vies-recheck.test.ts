@@ -22,7 +22,7 @@ import { dbSweepStore } from "@/lib/billing/factura/sweeper";
 import { getServiceDb } from "@/lib/db";
 import { factura, type FacturaInsert, facturaSeries, invoice, organization } from "@/lib/db/schema";
 import type { FacturaSnapshot, FacturaViesEvidence } from "@/types/jsonb.types";
-import { describeIfDb } from "./db";
+import { describeIfDb, purgeRetainedRows } from "./db";
 
 describeIfDb("фактура: VIES unavailable at payment — earlier confirmation and re-check", () => {
 	const ORG = randomUUID();
@@ -109,7 +109,7 @@ describeIfDb("фактура: VIES unavailable at payment — earlier confirmati
 			if (issuedIds.length) await tx.delete(factura).where(inArray(factura.id, issuedIds));
 			await tx.delete(facturaSeries).where(eq(facturaSeries.id, SERIES));
 		});
-		await db.delete(invoice).where(eq(invoice.organizationId, ORG));
+		await purgeRetainedRows([ORG]);
 		await db.delete(organization).where(eq(organization.id, ORG));
 	});
 

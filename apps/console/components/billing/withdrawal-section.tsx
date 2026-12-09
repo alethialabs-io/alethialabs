@@ -185,8 +185,8 @@ function AvailableRight({
 	const fetchWorkspace = useWorkspaceStore((s) => s.fetchWorkspace);
 	const [confirmOpen, setConfirmOpen] = useState(false);
 
-	const refund = formatMoney(quote.refundMinorUnits, quote.currency);
-	const retained = formatMoney(quote.retainedMinorUnits, quote.currency);
+	const refund = formatMoney(quote.refundMinorUnits, quote.currency, dateLocaleFor(locale));
+	const retained = formatMoney(quote.retainedMinorUnits, quote.currency, dateLocaleFor(locale));
 
 	/** Exercises the right; on success records the outcome and refreshes everything it changed. */
 	const withdraw = async (): Promise<void> => {
@@ -266,6 +266,7 @@ function AvailableRight({
 /** What the consumer sees once the withdrawal is recorded: the figures the server actually moved. */
 function WithdrawnNotice({ result }: { result: WithdrawalResult }) {
 	const t = useTranslations("billing.withdrawal");
+	const locale = useLocale();
 	return (
 		<SettingsSection title={t("title")}>
 			<Alert data-testid="withdrawal-recorded">
@@ -273,8 +274,8 @@ function WithdrawnNotice({ result }: { result: WithdrawalResult }) {
 				<AlertDescription>
 					<p>
 						{t("withdrawnBody", {
-							refund: formatMoney(result.refundMinorUnits, result.currency),
-							retained: formatMoney(result.retainedMinorUnits, result.currency),
+							refund: formatMoney(result.refundMinorUnits, result.currency, dateLocaleFor(locale)),
+							retained: formatMoney(result.retainedMinorUnits, result.currency, dateLocaleFor(locale)),
 						})}
 					</p>
 				</AlertDescription>

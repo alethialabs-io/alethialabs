@@ -114,6 +114,32 @@
 		"harbor": { "k8s_min": "", "k8s_max": "" },
 		"external-dns": { "k8s_min": "", "k8s_max": "" }
 	},
+	"engines": [
+		{
+			"id": "opentofu",
+			"title": "OpenTofu",
+			"default": "1.13.11",
+			"minors": [
+				{ "minor": "1.13", "latest": "1.13.11", "support_ends": "2027-08-01", "supported": true, "baked": true },
+				{ "minor": "1.12", "latest": "1.12.13", "support_ends": "2027-02-01", "supported": false, "baked": false },
+				{ "minor": "1.11", "latest": "1.11.14", "support_ends": "2026-08-01", "supported": false, "baked": false },
+				{ "minor": "1.10", "latest": "1.10.10", "support_ends": "2026-09-30", "supported": false, "baked": false },
+				{ "minor": "1.9", "latest": "1.9.4", "support_ends": "2026-05-14", "supported": false, "baked": false },
+				{ "minor": "1.8", "latest": "1.8.11", "support_ends": "2025-12-09", "supported": false, "baked": false },
+				{ "minor": "1.7", "latest": "1.7.10", "support_ends": "2025-06-24", "supported": false, "baked": false },
+				{ "minor": "1.6", "latest": "1.6.3", "support_ends": "2025-01-09", "supported": false, "baked": false }
+			],
+			"deny": [],
+			"flagged": [],
+			"verify": {
+				"method": "cosign-keyless",
+				"certificate_identity_prefix": "https://github.com/opentofu/opentofu/.github/workflows/release.yml@refs/heads/",
+				"prerelease_ref": "main",
+				"certificate_oidc_issuer": "https://token.actions.githubusercontent.com"
+			},
+			"release_base_url": "https://github.com/opentofu/opentofu/releases/download"
+		}
+	],
 	"static_couplings": [
 		{
 			"id": "infracost",

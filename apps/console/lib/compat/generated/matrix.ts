@@ -83,6 +83,51 @@ export interface StaticCoupling {
 	note?: string;
 }
 
+/** One MAJOR.MINOR line of an IaC engine. */
+export interface EngineMinor {
+	minor: string;
+	/** The newest patch Alethia has recorded for this minor. */
+	latest: string;
+	/** Upstream end of support, an ISO date (YYYY-MM-DD). */
+	support_ends: string;
+	/** Alethia supports it: the template gate runs it. */
+	supported: boolean;
+	/** The runner image carries it. */
+	baked: boolean;
+}
+
+/** A deny or flag rule: releases matched by an OpenTofu version constraint, and why. */
+export interface EngineRule {
+	versions: string;
+	reason: string;
+	upstream?: string;
+	fixed_in?: string;
+}
+
+/** The keyless cosign identity every engine binary is verified against. */
+export interface EngineVerify {
+	method: string;
+	certificate_identity_prefix: string;
+	prerelease_ref: string;
+	certificate_oidc_issuer: string;
+}
+
+/** One IaC engine family's releases, default, refusals and trust root (IAC-P2 §1). */
+export interface EngineCatalog {
+	id: string;
+	title?: string;
+	/** The exact release a new environment resolves to when nothing else decides. */
+	default: string;
+	/** Every minor Alethia knows, newest first. */
+	minors: EngineMinor[];
+	/** Releases known broken for plan or apply: the only catalog-driven refusal. */
+	deny: EngineRule[];
+	/** Releases that run but carry a warning. */
+	flagged: EngineRule[];
+	verify: EngineVerify;
+	release_base_url: string;
+}
+
 /** The parsed compatibility matrix document. */
 export interface Matrix {
 	version: number;
@@ -91,6 +136,7 @@ export interface Matrix {
 	components: Component[];
 	addon_k8s: Record<string, K8sRange>;
 	static_couplings: StaticCoupling[];
+	engines: EngineCatalog[];
 }
 
 export const MATRIX: Matrix = {
@@ -316,6 +362,80 @@ export const MATRIX: Matrix = {
 				"k8s_max": ""
 			}
 		},
+		"engines": [
+			{
+				"id": "opentofu",
+				"title": "OpenTofu",
+				"default": "1.13.11",
+				"minors": [
+					{
+						"minor": "1.13",
+						"latest": "1.13.11",
+						"support_ends": "2027-08-01",
+						"supported": true,
+						"baked": true
+					},
+					{
+						"minor": "1.12",
+						"latest": "1.12.13",
+						"support_ends": "2027-02-01",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.11",
+						"latest": "1.11.14",
+						"support_ends": "2026-08-01",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.10",
+						"latest": "1.10.10",
+						"support_ends": "2026-09-30",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.9",
+						"latest": "1.9.4",
+						"support_ends": "2026-05-14",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.8",
+						"latest": "1.8.11",
+						"support_ends": "2025-12-09",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.7",
+						"latest": "1.7.10",
+						"support_ends": "2025-06-24",
+						"supported": false,
+						"baked": false
+					},
+					{
+						"minor": "1.6",
+						"latest": "1.6.3",
+						"support_ends": "2025-01-09",
+						"supported": false,
+						"baked": false
+					}
+				],
+				"deny": [],
+				"flagged": [],
+				"verify": {
+					"method": "cosign-keyless",
+					"certificate_identity_prefix": "https://github.com/opentofu/opentofu/.github/workflows/release.yml@refs/heads/",
+					"prerelease_ref": "main",
+					"certificate_oidc_issuer": "https://token.actions.githubusercontent.com"
+				},
+				"release_base_url": "https://github.com/opentofu/opentofu/releases/download"
+			}
+		],
 		"static_couplings": [
 			{
 				"id": "infracost",

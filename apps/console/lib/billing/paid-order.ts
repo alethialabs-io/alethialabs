@@ -35,14 +35,15 @@ import {
 	type VatIdStatus,
 } from "@repo/legal/commerce";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
 import { type OrderPerformance, orderPerformanceFor } from "@/lib/billing/immediate-start";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import { isVatTaxIdType, normaliseEuVatNumber, type TaxIdType } from "@/lib/billing/tax-ids";
 import { getServiceDb } from "@/lib/db";
 import { commerceOrder, organization, organizationBilling } from "@/lib/db/schema";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { CommerceBillingAddress, CommerceDocumentVersions } from "@/types/jsonb.types";
+import { sentence } from "@/i18n/sentences";
 
 /** A trimmed string no longer than `max`. */
 function capped(max: number) {
@@ -219,13 +220,13 @@ export async function requireCustomerBillingAddress(input: {
 		const parsed = orderBillingAddressSchema.safeParse(input.billingAddress);
 		if (!parsed.success) {
 			throw new PaidOrderRefusedError(
-				parsed.error.issues[0]?.message ?? "Check the billing address.",
+				parsed.error.issues[0]?.message ?? sentence("checkBillingAddress"),
 			);
 		}
 		const a = parsed.data;
 		if (a.country !== billingCountry) {
 			throw new PaidOrderRefusedError(
-				"The billing address is in a different country from the one declared for this purchase.",
+				sentence("billingAddressCountryMismatch"),
 			);
 		}
 		const address: CommerceBillingAddress = {
@@ -250,7 +251,7 @@ export async function requireCustomerBillingAddress(input: {
 		return { billingName: a.name, address };
 	}
 	const customer = await input.stripe.customers.retrieve(input.customerId);
-	if (customer.deleted) throw new PaidOrderRefusedError("Add a billing address before subscribing.");
+	if (customer.deleted) throw new PaidOrderRefusedError(sentence("addBillingAddress"));
 	const a = customer.address;
 	const line1 = present(a?.line1);
 	const city = present(a?.city);
@@ -258,11 +259,11 @@ export async function requireCustomerBillingAddress(input: {
 	const country = present(a?.country)?.toUpperCase() ?? null;
 	const name = present(customer.name);
 	if (!line1 || !city || !postalCode || !country || !name) {
-		throw new PaidOrderRefusedError("Add a billing address before subscribing.");
+		throw new PaidOrderRefusedError(sentence("addBillingAddress"));
 	}
 	if (country !== billingCountry) {
 		throw new PaidOrderRefusedError(
-			"The billing address is in a different country from the one declared for this purchase.",
+			sentence("billingAddressCountryMismatch"),
 		);
 	}
 	return {
@@ -288,7 +289,7 @@ export async function preparePaidOrder(input: {
 	const capacity = narrowCapacity(facts?.capacity);
 	const billingCountry = present(facts?.billingCountry)?.toUpperCase() ?? null;
 	if (!facts || !capacity || !billingCountry) {
-		throw new PaidOrderRefusedError("Tell us who this purchase is for before subscribing.");
+		throw new PaidOrderRefusedError(sentence("tellUsWhoFor"));
 	}
 	const billingState = billingCountry === "US" ? present(facts.billingState) : null;
 	const vatIdStatus = narrowVatIdStatus(facts.vatIdStatus);
@@ -302,7 +303,7 @@ export async function preparePaidOrder(input: {
 	});
 
 	const vatId = vatIdStatus === "given" ? present(facts.vatId) : null;
-	if (vatId && euVatNumberMayBeRecorded(billingCountry, LEGAL_ENTITY.vatRegistered)) {
+	if (vatId && euVatNumberMayBeRecorded(billingCountry, sellerVatRegistered())) {
 		await ensureEuVatTaxId(input.stripe, input.customerId, vatId);
 	}
 
@@ -338,7 +339,7 @@ export async function prepareMorOrder(input: {
 	const capacity = narrowCapacity(facts?.capacity);
 	const billingCountry = present(facts?.billingCountry)?.toUpperCase() ?? null;
 	if (!facts || !capacity || !billingCountry) {
-		throw new PaidOrderRefusedError("Tell us who this purchase is for before subscribing.");
+		throw new PaidOrderRefusedError(sentence("tellUsWhoFor"));
 	}
 	const billingState = billingCountry === "US" ? present(facts.billingState) : null;
 	const vatIdStatus = narrowVatIdStatus(facts.vatIdStatus);
@@ -348,12 +349,12 @@ export async function prepareMorOrder(input: {
 	if (input.billingAddress) {
 		const parsed = orderBillingAddressSchema.safeParse(input.billingAddress);
 		if (!parsed.success) {
-			throw new PaidOrderRefusedError(parsed.error.issues[0]?.message ?? "Check the billing address.");
+			throw new PaidOrderRefusedError(parsed.error.issues[0]?.message ?? sentence("checkBillingAddress"));
 		}
 		const a = parsed.data;
 		if (a.country !== billingCountry) {
 			throw new PaidOrderRefusedError(
-				"The billing address is in a different country from the one declared for this purchase.",
+				sentence("billingAddressCountryMismatch"),
 			);
 		}
 		billingName = a.name;

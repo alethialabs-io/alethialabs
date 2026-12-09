@@ -143,9 +143,22 @@ cmd_up() {
 		waited=$((waited + 5))
 	done
 	# cloud-init exits 2 for "done, with recoverable errors" on recent releases; jq is what matters.
-	# shellcheck disable=SC2016 # $? and $rc are the VM's, so they stay single-quoted
-	vm_ssh 'cloud-init status --wait >/dev/null; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]' ||
-		ci_fail "cloud-init on $name did not finish"
+	# The first SSH that answers can come while cloud-init is still running, and cloud-init may restart
+	# sshd under it (run 48343345834: SSH answered, then the very next connection timed out during the
+	# banner exchange and the leg failed on a VM that was booting normally). So a TRANSPORT failure
+	# (ssh's own exit 255) is retried within the same 300s budget; only an answer from the VM that
+	# cloud-init failed, or the budget running out, fails the leg.
+	local rc
+	while :; do
+		rc=0
+		# shellcheck disable=SC2016 # $? and $rc are the VM's, so they stay single-quoted
+		vm_ssh 'cloud-init status --wait >/dev/null; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]' || rc=$?
+		[ "$rc" -eq 255 ] || break
+		[ "$waited" -lt 300 ] || ci_fail "SSH to $name kept dropping while waiting for cloud-init (300s)"
+		sleep 5
+		waited=$((waited + 5))
+	done
+	[ "$rc" -eq 0 ] || ci_fail "cloud-init on $name did not finish"
 	vm_ssh 'command -v jq >/dev/null && command -v git >/dev/null && command -v openssl >/dev/null && command -v sudo >/dev/null' ||
 		ci_fail "$name is missing jq, git, openssl or sudo after cloud-init"
 

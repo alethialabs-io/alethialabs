@@ -3544,6 +3544,249 @@ CREATE CONSTRAINT TRIGGER factura_series_number_used_check
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.factura_series_number_used();
 
+-- ── Retained order and payment records (#9138, Наредба Н-18 Прил. 29 т. 2) ───────────
+-- invoice (the mirrored paid Stripe invoice) and commerce_order (the order placed for it) are the
+-- e-shop's order and payment record. The фактура above is fixed; these are the record behind it, and
+-- Прил. 29 т. 2 asks the software to keep that record complete and intact. The model is the one
+-- Stripe uses for its own ledger: a finalized invoice is never edited (a correction is a credit
+-- note), deleting a customer leaves its invoices in place, and each status change is an event.
+-- Enforced here, for every role, because the service role writes both tables and bypasses RLS:
+--
+--  1. RETENTION. Neither table has a foreign key to organization (lib/db/schema/invoices.ts,
+--     legal.ts), so deleting an organization leaves its rows. An INSERT must still name an existing
+--     organization: retained_record_org_exists() is the write half of the dropped foreign key, and
+--     takes the same KEY SHARE lock the foreign key took, so the organization cannot be deleted under
+--     a concurrent insert. Neither table admits DELETE or TRUNCATE.
+--  2. FIXED ONCE PAID. Every invoice row is money that moved. Its whole row is fixed EXCEPT a named
+--     list of lifecycle columns, so a column added later is fixed by default rather than by someone
+--     remembering to list it (the factura idiom). A second list is WRITE-ONCE: NULL to a value, then
+--     fixed (the фактура number, the recipient and tax snapshot written after the mirror). commerce_order
+--     is fixed the same way: its order-time terms never change; its cancellation and withdrawal
+--     outcomes stay writable, and its provider ids are write-once.
+--  3. A FORWARD-ONLY STATUS, RECORDED. invoice.status moves paid → refunded → void or paid → void,
+--     never back (lib/billing/invoices.ts INVOICE_STATUS_FROM is the same map). Every status a row
+--     holds is written to invoice_status_event by a trigger in the same transaction; that table is
+--     append-only, written only from that trigger, and read by the service role alone.
+--
+-- What no role can do from the application is switch these off: DISABLE TRIGGER needs table
+-- ownership and session_replication_role needs superuser. The integration suite's cleanup is the
+-- one deliberate user of the latter (tests/integration/db.ts, purgeRetainedRows).
+
+CREATE OR REPLACE FUNCTION public.retained_record_org_exists()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM 1 FROM public.organization WHERE id = NEW.organization_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '% names organization %, which does not exist', TG_TABLE_NAME, NEW.organization_id
+      USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- Refuses an UPDATE that changes a fixed column, or a write-once column already set. The two lists
+-- are the only columns an UPDATE may touch; every other column is compared whole-row.
+CREATE OR REPLACE FUNCTION public.retained_record_check_update(
+  o jsonb, n jsonb, mutable text[], write_once text[]
+) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  changed text;
+BEGIN
+  SELECT string_agg(e.key, ', ' ORDER BY e.key) INTO changed
+    FROM jsonb_each(n - mutable - write_once) e
+   WHERE e.value IS DISTINCT FROM (o - mutable - write_once) -> e.key;
+  IF changed IS NULL THEN
+    SELECT string_agg(w, ', ' ORDER BY w) INTO changed
+      FROM unnest(write_once) w
+     WHERE o -> w IS NOT NULL AND o -> w <> 'null'::jsonb AND (n -> w) IS DISTINCT FROM (o -> w);
+  END IF;
+  IF changed IS NOT NULL THEN
+    RAISE EXCEPTION 'is a retained record and % cannot be changed once written', changed
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.invoice_immutable()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_LEVEL = 'ROW' AND TG_OP = 'UPDATE' THEN
+    BEGIN
+      PERFORM public.retained_record_check_update(
+        to_jsonb(OLD), to_jsonb(NEW),
+        ARRAY['status', 'factura_status', 'factura_alerted_at', 'vies_recheck', 'pdf_key',
+              'hosted_invoice_url', 'description', 'period_start', 'period_end', 'updated_at'],
+        ARRAY['number', 'customer_country', 'customer_state', 'payer_capacity', 'vat_id_given',
+              'amount_eur_minor', 'eur_rate', 'eur_rate_source']);
+    EXCEPTION WHEN restrict_violation THEN
+      RAISE EXCEPTION 'invoice % %. A paid invoice is corrected by a credit note, never rewritten.',
+        OLD.stripe_invoice_id, SQLERRM USING ERRCODE = 'restrict_violation';
+    END;
+    IF NEW.status IS DISTINCT FROM OLD.status
+       AND NOT ((OLD.status = 'paid' AND NEW.status IN ('refunded', 'void'))
+                OR (OLD.status = 'refunded' AND NEW.status = 'void')) THEN
+      RAISE EXCEPTION 'invoice %: status % → % is not permitted. A paid invoice''s status only moves forward: paid → refunded → void.',
+        OLD.stripe_invoice_id, OLD.status, NEW.status USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION
+    'invoice is a retained payment record: % is not permitted. It is kept for the accounting period, whatever happens to its organization.', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.commerce_order_immutable()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_LEVEL = 'ROW' AND TG_OP = 'UPDATE' THEN
+    BEGIN
+      PERFORM public.retained_record_check_update(
+        to_jsonb(OLD), to_jsonb(NEW),
+        ARRAY['state', 'withdrawn_at', 'withdrawal_retained_minor_units', 'withdrawal_refund_minor_units',
+              'cancelled_at', 'access_ends_at', 'updated_at'],
+        ARRAY['stripe_subscription_id', 'stripe_payment_intent_id', 'paddle_transaction_id',
+              'paddle_subscription_id', 'paddle_deferred_price_id']);
+    EXCEPTION WHEN restrict_violation THEN
+      RAISE EXCEPTION 'commerce_order % %. The terms an order was placed on are never rewritten.',
+        OLD.id, SQLERRM USING ERRCODE = 'restrict_violation';
+    END;
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION
+    'commerce_order is a retained order record: % is not permitted. It is kept for the accounting period, whatever happens to its organization.', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+-- Records the status an invoice was mirrored with, and every change after. SECURITY DEFINER so the
+-- write reaches the service-only history table whichever role changed the invoice; changed_by
+-- defaults to session_user, which a definer function does not change, so it names the caller.
+CREATE OR REPLACE FUNCTION public.invoice_record_status()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO public.invoice_status_event (invoice_id, from_status, to_status)
+  VALUES (NEW.id, CASE WHEN TG_OP = 'UPDATE' THEN OLD.status END, NEW.status);
+  RETURN NULL;
+END;
+$$;
+
+-- invoice_status_event is written only from invoice_record_status() (a direct INSERT runs at trigger
+-- depth 1, one from inside the invoice trigger at 2) and never changed.
+CREATE OR REPLACE FUNCTION public.invoice_status_event_worm()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_LEVEL = 'ROW' AND TG_OP = 'INSERT' AND pg_trigger_depth() > 1 THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION
+    'invoice_status_event is append-only and written by the invoice trigger alone: % is not permitted.', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS invoice_org_exists ON public.invoice;
+CREATE TRIGGER invoice_org_exists
+  BEFORE INSERT ON public.invoice
+  FOR EACH ROW EXECUTE FUNCTION public.retained_record_org_exists();
+
+DROP TRIGGER IF EXISTS invoice_no_mutate ON public.invoice;
+CREATE TRIGGER invoice_no_mutate
+  BEFORE UPDATE OR DELETE ON public.invoice
+  FOR EACH ROW EXECUTE FUNCTION public.invoice_immutable();
+
+DROP TRIGGER IF EXISTS invoice_no_truncate ON public.invoice;
+CREATE TRIGGER invoice_no_truncate
+  BEFORE TRUNCATE ON public.invoice
+  FOR EACH STATEMENT EXECUTE FUNCTION public.invoice_immutable();
+
+DROP TRIGGER IF EXISTS invoice_status_recorded_ins ON public.invoice;
+CREATE TRIGGER invoice_status_recorded_ins
+  AFTER INSERT ON public.invoice
+  FOR EACH ROW EXECUTE FUNCTION public.invoice_record_status();
+
+DROP TRIGGER IF EXISTS invoice_status_recorded_upd ON public.invoice;
+CREATE TRIGGER invoice_status_recorded_upd
+  AFTER UPDATE OF status ON public.invoice
+  FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+  EXECUTE FUNCTION public.invoice_record_status();
+
+DROP TRIGGER IF EXISTS commerce_order_org_exists ON public.commerce_order;
+CREATE TRIGGER commerce_order_org_exists
+  BEFORE INSERT ON public.commerce_order
+  FOR EACH ROW EXECUTE FUNCTION public.retained_record_org_exists();
+
+DROP TRIGGER IF EXISTS commerce_order_no_mutate ON public.commerce_order;
+CREATE TRIGGER commerce_order_no_mutate
+  BEFORE UPDATE OR DELETE ON public.commerce_order
+  FOR EACH ROW EXECUTE FUNCTION public.commerce_order_immutable();
+
+DROP TRIGGER IF EXISTS commerce_order_no_truncate ON public.commerce_order;
+CREATE TRIGGER commerce_order_no_truncate
+  BEFORE TRUNCATE ON public.commerce_order
+  FOR EACH STATEMENT EXECUTE FUNCTION public.commerce_order_immutable();
+
+-- The history starts with the rows mirrored before it existed: one row each, the status the invoice
+-- holds now, dated when it was paid. Runs before the WORM trigger is (re)created, so the one write
+-- this file makes directly is admitted, and is a no-op on every later run.
+DROP TRIGGER IF EXISTS invoice_status_event_no_mutate ON public.invoice_status_event;
+INSERT INTO public.invoice_status_event (invoice_id, from_status, to_status, changed_at, changed_by)
+SELECT i.id, NULL, i.status, coalesce(i.paid_at, i.created_at), 'backfill:#9138'
+  FROM public.invoice i
+ WHERE NOT EXISTS (SELECT 1 FROM public.invoice_status_event e WHERE e.invoice_id = i.id);
+CREATE TRIGGER invoice_status_event_no_mutate
+  BEFORE INSERT OR UPDATE OR DELETE ON public.invoice_status_event
+  FOR EACH ROW EXECUTE FUNCTION public.invoice_status_event_worm();
+
+DROP TRIGGER IF EXISTS invoice_status_event_no_truncate ON public.invoice_status_event;
+CREATE TRIGGER invoice_status_event_no_truncate
+  BEFORE TRUNCATE ON public.invoice_status_event
+  FOR EACH STATEMENT EXECUTE FUNCTION public.invoice_status_event_worm();
+
+-- Reads and writes. invoice is read by the console through the service role, scoped by org in the
+-- query (lib/billing/invoices.ts, lib/queries/billing.ts); the app role keeps no write on it.
+-- invoice_status_event is service-role only: RLS with no policy, and no grant to the app role.
+ALTER TABLE public.invoice_status_event ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.invoice FROM alethia_app';
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.commerce_order FROM alethia_app';
+    EXECUTE 'REVOKE ALL ON public.invoice_status_event FROM alethia_app';
+  END IF;
+END $$;
+
+-- ── The operator of a manual фактура (#9137, Наредба Н-18 Прил. 29 т. 7) ───────────────────────
+-- A manual фактура or credit note (lib/billing/factura/manual.ts) is issued by a named operator, verified
+-- from a Cloudflare Access token (lib/billing/operator-identity). The issuer writes a platform_audit
+-- `result` row naming the operator, with the document number in input.invoiceRef, in the SAME
+-- transaction that takes the number. This checks at COMMIT that the row is there, so a manual document
+-- with no operator cannot exist, whichever code path or role inserted it. platform_audit is append-only
+-- (platform_audit_immutable, further down), so the record cannot be changed afterwards either. Stripe documents
+-- are issued by the webhook, not by a person, and are not checked.
+CREATE OR REPLACE FUNCTION public.factura_manual_has_operator()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.platform_audit a
+     WHERE a.action = CASE NEW.kind WHEN 'credit_note' THEN 'issue_manual_credit_note' ELSE 'issue_manual_factura' END
+       AND a.phase = 'result' AND a.outcome = 'ok'
+       AND a.input ->> 'invoiceRef' = NEW.number
+  ) THEN
+    RAISE EXCEPTION
+      'factura %: a manual document is issued by a named operator, and no platform_audit row names one. Issue it through factura:issue-manual with a verified operator.',
+      NEW.number USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS factura_manual_operator_check ON public.factura;
+CREATE CONSTRAINT TRIGGER factura_manual_operator_check
+  AFTER INSERT ON public.factura
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.source = 'manual')
+  EXECUTE FUNCTION public.factura_manual_has_operator();
+
 -- Public catalogs: readable by anyone; writes only via service role.
 ALTER TABLE public.connectors ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS connectors_read ON public.connectors;

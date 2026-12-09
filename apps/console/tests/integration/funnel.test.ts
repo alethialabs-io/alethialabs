@@ -16,7 +16,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities, invoice, jobs, organization, projects, user } from "@/lib/db/schema";
 import { queryFunnel } from "@/lib/queries/funnel";
-import { describeIfDb } from "./db";
+import { describeIfDb, purgeRetainedRows } from "./db";
 
 const at = (iso: string) => new Date(iso);
 const USERS = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -26,7 +26,6 @@ const ORG_B = randomUUID();
 const identityIds: string[] = [];
 const projectIds: string[] = [];
 const jobIds: string[] = [];
-const invoiceIds: string[] = [];
 
 describeIfDb("queryFunnel against real Postgres", () => {
 	beforeAll(async () => {
@@ -83,14 +82,12 @@ describeIfDb("queryFunnel against real Postgres", () => {
 			.returning({ id: jobs.id });
 		jobIds.push(...jobRows.map((j) => j.id));
 
-		const invoiceRows = await db
+		await db
 			.insert(invoice)
 			.values([
 				{ organizationId: ORG_A, stripeInvoiceId: `in_it_funnel_${ORG_A.slice(0, 12)}_1`, status: "paid", amountTotal: 2000, currency: "eur", paidAt: at("1999-03-06T20:00:00Z") },
 				{ organizationId: ORG_A, stripeInvoiceId: `in_it_funnel_${ORG_A.slice(0, 12)}_2`, status: "paid", amountTotal: 2000, currency: "eur", paidAt: at("1999-03-07T20:00:00Z") },
-			])
-			.returning({ id: invoice.id });
-		invoiceIds.push(...invoiceRows.map((i) => i.id));
+			]);
 	});
 
 	afterAll(async () => {
@@ -98,7 +95,7 @@ describeIfDb("queryFunnel against real Postgres", () => {
 		if (jobIds.length) await db.delete(jobs).where(inArray(jobs.id, jobIds));
 		if (projectIds.length) await db.delete(projects).where(inArray(projects.id, projectIds));
 		if (identityIds.length) await db.delete(cloudIdentities).where(inArray(cloudIdentities.id, identityIds));
-		if (invoiceIds.length) await db.delete(invoice).where(inArray(invoice.id, invoiceIds));
+		await purgeRetainedRows([ORG_A, ORG_B]);
 		await db.delete(organization).where(inArray(organization.id, [ORG_A, ORG_B]));
 		await db.delete(user).where(inArray(user.id, USERS));
 	});

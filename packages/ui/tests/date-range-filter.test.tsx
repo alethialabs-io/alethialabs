@@ -137,6 +137,21 @@ describe("DateRangeFilter", () => {
 		const combo = screen.getByRole("combobox");
 		expect(within(combo).getByText(new RegExp(TZ.replace(/\//g, ".")))).toBeInTheDocument();
 	});
+
+	it("says a translated screen's words, and only the ones it gives", async () => {
+		const user = userEvent.setup();
+		render(
+			<DateRangeFilter
+				value={presetRange("7d")}
+				onChange={vi.fn()}
+				labels={{ start: "Начало", apply: "Приложете" }}
+			/>,
+		);
+		await user.click(screen.getByRole("button", { name: /–|—/ }));
+		expect(screen.getByText("Начало")).toBeInTheDocument();
+		expect(screen.getByText("End")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Приложете" })).toBeInTheDocument();
+	});
 });
 
 // ── DST boundaries (#6142) ──────────────────────────────────────────────────────────────

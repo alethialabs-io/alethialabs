@@ -48,6 +48,11 @@ describe("FilterBarReset", () => {
 		expect(onReset).toHaveBeenCalledTimes(1);
 	});
 
+	it("takes its word from a translated screen", () => {
+		render(<FilterBarReset count={2} onReset={() => {}} label="Нулиране" />);
+		expect(screen.getByRole("button", { name: "Нулиране · 2" })).toBeInTheDocument();
+	});
+
 	it("is mono, uppercase and tracked at 0.14em", () => {
 		render(<FilterBarReset count={1} onReset={() => {}} />);
 		const btn = screen.getByRole("button", { name: /reset · 1/i });
@@ -68,6 +73,12 @@ describe("FilterEmpty", () => {
 		// Built on the shared EmptyState, marked as its filtered variant.
 		const root = container.querySelector('[data-slot="empty"]');
 		expect(root).toHaveAttribute("data-variant", "filtered");
+	});
+
+	it("says what a translated screen gives it instead", () => {
+		render(<FilterEmpty noun="invoices" onClear={() => {}} title="Няма фактури." clearLabel="Изчистете филтрите" />);
+		expect(screen.getByText("Няма фактури.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Изчистете филтрите" })).toBeInTheDocument();
 	});
 
 	it("renders a real heading when given a level", () => {

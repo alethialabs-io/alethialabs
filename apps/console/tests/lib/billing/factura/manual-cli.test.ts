@@ -12,7 +12,11 @@ vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
 
 import { runIssueManualCli } from "@/lib/billing/factura/manual-cli";
 import type { ManualDeps, ManualFacturaStore } from "@/lib/billing/factura/manual";
+import type { OperatorAuditRow, OperatorResolution } from "@/lib/billing/operator-identity";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
+
+/** The verified operator every run here acts as, unless a test says otherwise. */
+const OPERATOR = { email: "operator@alethialabs.io", userId: "00000000-0000-4000-8000-0000000000aa" };
 
 // Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
 // that instance unless it says otherwise.
@@ -75,11 +79,12 @@ function store() {
 	return s;
 }
 
-/** CLI dependencies capturing output. */
-function cli(files: Record<string, string> = {}) {
+/** CLI dependencies capturing output and the `platform_audit` rows written. */
+function cli(files: Record<string, string> = {}, identity: OperatorResolution = { ok: true, operator: OPERATOR }) {
 	const s = store();
 	const out: string[] = [];
 	const err: string[] = [];
+	const audit: OperatorAuditRow[] = [];
 	const manual: Partial<ManualDeps> = {
 		store: s,
 		pdfStorage: { put: async () => undefined, get: async () => null },
@@ -92,7 +97,12 @@ function cli(files: Record<string, string> = {}) {
 		s,
 		out,
 		err,
+		audit,
 		deps: {
+			operator: async () => identity,
+			audit: async (row: OperatorAuditRow) => {
+				audit.push(row);
+			},
 			readFile: async (p: string) => {
 				const f = files[p];
 				if (f === undefined) throw new Error(`ENOENT: ${p}`);
@@ -119,6 +129,49 @@ const PADDLE_FLAGS = [
 	"--period-start=2026-12-01",
 	"--period-end=2026-12-31",
 ];
+
+describe("factura:issue-manual: a named operator (#9137)", () => {
+	it("--issue without a verified operator refuses before a number is taken, and reads nothing", async () => {
+		const c = cli({}, { ok: false, detail: "no operator identity: set ALETHIA_OPERATOR_ACCESS_TOKEN" });
+		const findByManualKey = vi.spyOn(c.s, "findByManualKey");
+		expect(await runIssueManualCli([...PADDLE_FLAGS, "--issue"], c.deps)).toBe(1);
+		expect(c.err.join("\n")).toContain("refused (no_operator): no operator identity");
+		expect(c.s.issues).toBe(0);
+		expect(findByManualKey).not.toHaveBeenCalled();
+		expect(c.audit).toEqual([]);
+	});
+
+	it("a dry run needs the operator too, and is recorded", async () => {
+		const c = cli({}, { ok: false, detail: "nope" });
+		expect(await runIssueManualCli(PADDLE_FLAGS, c.deps)).toBe(1);
+		expect(c.s.issues).toBe(0);
+		const ok = cli();
+		expect(await runIssueManualCli(PADDLE_FLAGS, ok.deps)).toBe(0);
+		expect(ok.audit.map((r) => [r.phase, r.outcome ?? null, r.actorEmail, r.action])).toEqual([
+			["attempt", null, OPERATOR.email, "issue_manual_factura"],
+			["result", "ok", OPERATOR.email, "issue_manual_factura"],
+		]);
+		expect(ok.audit[0].reason).toBe("dry run of manual фактура under key paddle-market:2026-12");
+	});
+
+	it("records an issue between an attempt and a result naming the operator and the number", async () => {
+		const c = cli();
+		expect(await runIssueManualCli([...PADDLE_FLAGS, "--issue"], c.deps)).toBe(0);
+		const [attempt, result] = c.audit;
+		expect(attempt).toMatchObject({ phase: "attempt", actorEmail: OPERATOR.email, reason: "issue manual фактура under key paddle-market:2026-12" });
+		expect(result).toMatchObject({ phase: "result", outcome: "ok", actorEmail: OPERATOR.email });
+		expect(result.detail).toContain("pdf: manual/0000000001.pdf");
+		expect(result.detail).toContain(`operator ${OPERATOR.email} (console account ${OPERATOR.userId}`);
+	});
+
+	it("records a refused issue as an error", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		const c = cli();
+		expect(await runIssueManualCli([...PADDLE_FLAGS, "--issue"], c.deps)).toBe(1);
+		expect(c.audit.at(-1)).toMatchObject({ phase: "result", outcome: "error" });
+		expect(c.audit.at(-1)?.detail).toContain("refused (not_supplier)");
+	});
+});
 
 describe("factura:issue-manual", () => {
 	it("dry run by default: prints the proposed document, takes no number", async () => {

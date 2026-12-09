@@ -109,7 +109,7 @@ import { editionState } from "@/lib/enterprise";
 import { procedurePaths } from "@/lib/rpc/procedure-paths";
 import { router } from "@/lib/rpc/router";
 import { serverOrpc } from "@/lib/rpc/server";
-import { describeIfDb, purgeAuthzActivityLog, seedJob } from "./db";
+import { describeIfDb, purgeAuthzActivityLog, purgeRetainedRows, seedJob } from "./db";
 import {
 	type Fixture,
 	type Org,
@@ -631,7 +631,7 @@ export async function runRpcTenancySuite(opts: {
 			// Inventory rows cascade with their identity.
 			await db.delete(cloudIdentities).where(inArray(cloudIdentities.org_id, [ORG_X, ORG_Y]));
 			await db.delete(projects).where(eq(projects.id, USAGE_PROJECT_X));
-			await db.delete(invoice).where(inArray(invoice.organizationId, [ORG_X, ORG_Y]));
+			await purgeRetainedRows([ORG_X, ORG_Y]);
 			await purgeAuthzActivityLog(inArray(authzActivityLog.org_id, [ORG_X, ORG_Y, ...USERS]));
 			await db.delete(grants).where(inArray(grants.org_id, [ORG_X, ORG_Y, ...USERS]));
 			// Claim groups (ssoGroupMapping's) cascade with their SSO provider, below.

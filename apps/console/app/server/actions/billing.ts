@@ -93,6 +93,7 @@ import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from
 import { startLocalTrial } from "@/lib/billing/trial/local";
 import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 import { providerForOrg } from "@/lib/billing/provider/select";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
@@ -238,7 +239,9 @@ import {
 } from "@/lib/rpc/procedures/usage";
 import { log } from "@/lib/observability/log";
 import { getLocale } from "next-intl/server";
-import { stripeLocaleFor } from "@/i18n/locales";
+import { dateLocaleFor, type Locale, stripeLocaleFor } from "@/i18n/locales";
+import { sentence, sentenceIn } from "@/i18n/sentences";
+import { localizeForRequest, requestLocale } from "@/lib/i18n/request-sentences";
 
 // ── Reads moved to the read router (#6127, ADR 0005 D1) ─────────────────────────────────────────
 // The billing and usage READS live in `lib/rpc/procedures/billing.ts` and `procedures/usage.ts`,
@@ -347,8 +350,7 @@ export async function saveAiSpendLimits(
 }
 
 /** The refusal for a usage control on an org that has never had a billing record. */
-const NO_BILLING_RECORD =
-	"This organization has no billing account yet, so there is nothing to save this on.";
+const NO_BILLING_RECORD = sentence("noBillingRecord");
 
 
 /** Guards that billing is actually wired (hosted control plane) before any Stripe call. */
@@ -512,12 +514,10 @@ interface IncompleteSweep {
  * It does not promise "a minute" (#5463), and it names no deadline: a bank debit (SEPA, ACH) can take
  * several business days to settle. An unreadable payment clears on a retry once Stripe answers.
  */
-const PAYMENT_MAY_BE_UNDER_WAY =
-	"An earlier payment on this checkout is still being processed, or could not be checked. Nothing new was started, and you won't be charged twice. If Stripe could not be reached, try again in a few minutes. A bank debit can take several business days to settle, and a new purchase stays blocked until it does.";
+const PAYMENT_MAY_BE_UNDER_WAY = sentence("paymentMayBeUnderWay");
 
 /** What a caller tells the customer when this request refunded a payment taken for a cancelled checkout. */
-const EARLIER_PAYMENT_REFUNDED =
-	"An earlier payment on this checkout went through after that checkout had been cancelled, so it has been refunded in full. A refund can take 5–10 business days to reach your account. Nothing new was started — start the purchase again to continue.";
+const EARLIER_PAYMENT_REFUNDED = sentence("earlierPaymentRefunded");
 
 /** Where the customer reaches support from a billing refusal: the operator's published support inbox. */
 const SUPPORT_EMAIL = LEGAL_ENTITY.supportEmail;
@@ -531,17 +531,17 @@ const SUPPORT_EMAIL = LEGAL_ENTITY.supportEmail;
  * support first — and it claims no alert (`EARLIER_PAYMENT_UNSETTLED_ALERTED` does, when one reached a
  * channel).
  */
-const EARLIER_PAYMENT_UNSETTLED = `We could not confirm that an earlier checkout was closed without taking a payment — its payment may still be processing, or Stripe could not be reached — so nothing new was started. Try again later: a bank debit can take several business days to settle. If you are not sure whether that payment went through, contact support at ${SUPPORT_EMAIL} with the time of the payment before you try again.`;
+const EARLIER_PAYMENT_UNSETTLED = sentence("earlierPaymentUnsettled");
 
 /** `EARLIER_PAYMENT_UNSETTLED` when the operator alert DID reach a channel (`unsettled_alerted`). */
-const EARLIER_PAYMENT_UNSETTLED_ALERTED = `We could not confirm that an earlier checkout was closed without taking a payment — its payment may still be processing, or Stripe could not be reached — so nothing new was started. We have raised an alert with our team. Try again later: a bank debit can take several business days to settle. If you are not sure whether that payment went through, contact support at ${SUPPORT_EMAIL} with the time of the payment before you try again.`;
+const EARLIER_PAYMENT_UNSETTLED_ALERTED = sentence("earlierPaymentUnsettledAlerted");
 
 /**
  * What a caller tells the customer when a payment taken for a cancelled checkout could not be refunded
  * (`needs_support`). It does not say a later purchase is blocked (nothing records it), and it does not
  * say anyone was alerted: the customer is sent to support before trying again.
  */
-const EARLIER_PAYMENT_NEEDS_SUPPORT = `An earlier payment on this checkout went through after that checkout had been cancelled, and it could not be refunded automatically. Nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment before you try again.`;
+const EARLIER_PAYMENT_NEEDS_SUPPORT = sentence("earlierPaymentNeedsSupport");
 
 /**
  * What a caller tells the customer when nothing proves what an earlier payment took (`unconfirmed`):
@@ -549,14 +549,14 @@ const EARLIER_PAYMENT_NEEDS_SUPPORT = `An earlier payment on this checkout went 
  * It claims neither that money moved nor that a later purchase is blocked, nor that anyone was alerted
  * (#5489): the alert did not reach a channel, so the customer is the one who has to tell support.
  */
-const EARLIER_PAYMENT_UNCONFIRMED = `We could not confirm what happened to an earlier payment on this checkout, so nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment before you try again.`;
+const EARLIER_PAYMENT_UNCONFIRMED = sentence("earlierPaymentUnconfirmed");
 
 /**
  * `EARLIER_PAYMENT_UNCONFIRMED` when the operator alert DID reach a channel (`unconfirmed_alerted`):
  * an alert delivery was queued to a channel bound to an enabled rule for the event, so saying it was
  * raised is true.
  */
-const EARLIER_PAYMENT_UNCONFIRMED_ALERTED = `We could not confirm what happened to an earlier payment on this checkout, so nothing new was started. We have raised an alert with our team. Contact support at ${SUPPORT_EMAIL} with the time of the payment before you try again.`;
+const EARLIER_PAYMENT_UNCONFIRMED_ALERTED = sentence("earlierPaymentUnconfirmedAlerted");
 
 /**
  * What a caller tells the customer when there are more earlier checkouts than the purchase reads before
@@ -564,32 +564,32 @@ const EARLIER_PAYMENT_UNCONFIRMED_ALERTED = `We could not confirm what happened 
  * `SWEEP_SUBSCRIPTION_CAP`, or more unfinished create-a-team setups than `UNLINKED_SETUP_CUSTOMER_CAP`
  * customers. It claims no alert: whether one reached a channel is not threaded through to this copy.
  */
-const TOO_MANY_EARLIER_CHECKOUTS = `This account has more unfinished checkouts than we can check automatically, so nothing new was started. Contact support at ${SUPPORT_EMAIL} and we will clear them.`;
+const TOO_MANY_EARLIER_CHECKOUTS = sentence("tooManyEarlierCheckouts");
 
 /** What the org-plan purchase tells the customer when the org already has a live plan: the row's, or one Stripe lists (#5977). */
-const LIVE_PLAN_REFUSAL = "This organization already has an active subscription — change the plan instead.";
+const LIVE_PLAN_REFUSAL = sentence("livePlanRefusal");
 
 /**
  * What the resume lookup tells the creator about an unpaid create-a-team checkout whose team already has
  * another live plan (ADR 0002 §5.5 style, C120): it is not payable here, and left unpaid it closes itself.
  */
-const NOT_PAYABLE_BESIDE_LIVE_PLAN = `This organization already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at ${SUPPORT_EMAIL} if you meant to buy this plan for another organization.`;
+const NOT_PAYABLE_BESIDE_LIVE_PLAN = sentence("notPayableBesideLivePlan");
 
 /** The same, when the team's plan is `past_due`: the path that charges once is fixing that plan's card (ADR 0004 D7). */
-const NOT_PAYABLE_BESIDE_UNPAID_PLAN = `This organization's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const NOT_PAYABLE_BESIDE_UNPAID_PLAN = sentence("notPayableBesideUnpaidPlan");
 
 /**
  * What the org-plan flows tell the customer when the org's plan is `past_due` (ADR 0004 D7): the row names
  * a Stripe subscription and reads `past_due`, or the live check finds a `past_due` or `unpaid` one. The
  * path that charges once is fixing the card on that plan, so the copy names it.
  */
-const UNPAID_PLAN_REFUSAL = `This organization's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const UNPAID_PLAN_REFUSAL = sentence("unpaidPlanRefusal");
 
 /**
  * What the org-plan flows tell the customer when the org's row is a live, unexpired off-Stripe grant
  * (ADR 0004 D5, D8): no Stripe subscription stands behind it, so it names neither an invoice nor a card.
  */
-const CONTRACT_PLAN_REFUSAL = `This organization's plan is managed under a contract, so a plan cannot be bought here. Contact support at ${SUPPORT_EMAIL}.`;
+const CONTRACT_PLAN_REFUSAL = sentence("contractPlanRefusal");
 
 /**
  * What the org-plan purchase tells the customer when its live check finds a `paused` subscription on the
@@ -597,14 +597,14 @@ const CONTRACT_PLAN_REFUSAL = `This organization's plan is managed under a contr
  * "this organization's plan", because the check counts every non-AI subscription on the customer (a legacy shared one
  * included).
  */
-const PAUSED_PLAN_REFUSAL = `A subscription on this organization's billing account is paused, so a second plan was not started. Contact support at ${SUPPORT_EMAIL}.`;
+const PAUSED_PLAN_REFUSAL = sentence("pausedPlanRefusal");
 
 /**
  * What the org-plan purchase tells the customer when its live check (`liveOrgPlanCheck`) met more
  * subscriptions on the org's customer than `SWEEP_SUBSCRIPTION_CAP`, so it read none of them as clear.
  * It claims no alert: whether one reached a channel is not threaded through to this copy.
  */
-const TOO_MANY_SUBSCRIPTIONS_TO_CHECK = `This organization has more subscriptions than we can check automatically, so nothing new was started. Contact support at ${SUPPORT_EMAIL}.`;
+const TOO_MANY_SUBSCRIPTIONS_TO_CHECK = sentence("tooManySubscriptionsToCheck");
 
 /** The event the platform operator's alert rules route; the one `alertPaymentNeedsSupport` raises. */
 const OPERATOR_ALERT_EVENT = "system.platform.payment_needs_support";
@@ -664,8 +664,7 @@ async function alertSweepOverCap(customerId: string): Promise<void> {
 }
 
 /** What a caller tells the customer when another purchase for the same payer holds the lock or lease past the wait. */
-const PURCHASE_IN_PROGRESS =
-	"Another purchase on this account is being started right now, so nothing new was started. Wait a moment and try again.";
+const PURCHASE_IN_PROGRESS = sentence("purchaseInProgress");
 
 /**
  * What a purchase under a lease (create-a-team's `user:<user>`, or the org-plan flows' `org-plan:<org>`)
@@ -673,18 +672,16 @@ const PURCHASE_IN_PROGRESS =
  * request took it over, OR it simply lapsed while this one was waiting on Stripe and nobody took it.
  * Either way this request stopped before its next Stripe write.
  */
-const PURCHASE_STOPPED =
-	"This purchase took too long and was stopped, or another one on this account took over, so nothing new was started. Wait a moment and try again.";
+const PURCHASE_STOPPED = sentence("purchaseStopped");
 
 /** Where the open-setup guard sends the setup's creator (ADR 0002 §5.5). */
-const OPEN_SETUP_CREATOR_NEXT = `Open Create an organization to see where it stands, or contact support at ${SUPPORT_EMAIL}.`;
+const OPEN_SETUP_CREATOR_NEXT = sentence("openSetupCreatorNext");
 
 /**
  * The open-setup guard's refusal, to the setup's creator (ADR 0002 §5.5). When an open payment hold
  * names the setup's subscription, that hold's clause replaces the first sentence (`holdClause`).
  */
-const OPEN_SETUP_CREATOR_FIRST =
-	"Your paid setup for this organization has not finished, so a plan cannot be started here yet.";
+const OPEN_SETUP_CREATOR_FIRST = sentence("openSetupCreatorFirst");
 const OPEN_SETUP_CREATOR = `${OPEN_SETUP_CREATOR_FIRST} ${OPEN_SETUP_CREATOR_NEXT}`;
 
 /**
@@ -697,8 +694,7 @@ function openSetupOtherMember(creator: string): string {
 }
 
 /** The open-setup guard's refusal when its Stripe read failed — it fails closed (ADR 0002 §5.7). */
-const OPEN_SETUP_UNCHECKED =
-	"We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
+const OPEN_SETUP_UNCHECKED = sentence("openSetupUnchecked");
 
 /**
  * THE OPEN-SETUP GUARD (ADR 0002 §5.7, #5714). An org is created before its paid create-a-team
@@ -1565,23 +1561,31 @@ export async function createSubscriptionIntent(
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
 	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
-		return { error: "Create an organization before subscribing to a plan." };
+		return intentRefusal(sentence("createOrgBeforeSubscribing"));
 	}
 	// The row predicate (ADR 0004 D5, D7), before the lock and any Stripe call.
 	const rowRefusal = orgRowBlocksNewPlan(await getOrgBilling(actor.orgId));
-	if (rowRefusal) return { error: rowRefusal };
+	if (rowRefusal) return intentRefusal(rowRefusal);
 	// After the row predicate (so a live plan still reads "change the plan instead"), before any
 	// Stripe write (#5714): the org's unlinked paid setup must not get a second plan beside it.
 	const openSetup = await openSetupRefusal(actor);
-	if (openSetup) return { error: openSetup };
+	if (openSetup) return intentRefusal(openSetup);
 	const saleCurrency = opts?.currency ?? "usd";
 	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, saleCurrency), saleCurrency));
 	// One purchase per org at a time (#5489): two tabs that each read "nothing in flight" before either
 	// minted would otherwise each mint a payable subscription. ADR 0004 D3: the advisory key, then the
 	// `org-plan:<org>` lease inside it (`withOrgPlanPurchaseKeys`).
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) => startOrgSubscription(actor, plan, opts, lease));
-	if (run.ran) return run.value;
-	return { error: run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS };
+	if (run.ran) return "error" in run.value ? intentRefusal(run.value.error) : run.value;
+	return intentRefusal(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
+}
+
+/**
+ * The org-plan intent's refusal, in the request's interface language (i18n/sentences): the sheet shows
+ * `error` verbatim.
+ */
+async function intentRefusal(message: string): Promise<{ error: string }> {
+	return { error: await localizeForRequest(message) };
 }
 
 /**
@@ -2243,7 +2247,7 @@ export async function createNewOrgSubscriptionIntent(
 	await assertPaidConversionAllowed(newOrgContext);
 	// A consumer's immediate-start request and acknowledgement, before any Stripe write (immediate-start.ts).
 	const consent = orderPerformanceFor(opts.payer?.capacity, opts.immediateStart);
-	if (!consent.ok) return { kind: "refused", message: consent.message };
+	if (!consent.ok) return { kind: "refused", message: await localizeForRequest(consent.message) };
 	// NO ORDER RECORD HERE, and that is a known gap rather than an oversight (#7324): `commerce_order`
 	// names an organization, and this purchase mints before the organization exists. Its order belongs
 	// at the link (`linkSubscriptionToNewOrg`), once the declaration — attestation and VAT facts included
@@ -2254,8 +2258,36 @@ export async function createNewOrgSubscriptionIntent(
 	const leased = await withUserPurchaseLease(actor.userId, (lease) =>
 		startNewOrgSubscription(actor, plan, opts, lease, consent.performance),
 	);
-	if (leased.ran) return leased.value;
-	return { kind: "refused", message: leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS };
+	if (leased.ran) return localizeNewOrgStart(leased.value);
+	return { kind: "refused", message: await localizeForRequest(leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS) };
+}
+
+/**
+ * A create-a-team answer with its sentences (a refusal, a notice, a resumed setup's clauses) in the
+ * request's interface language (i18n/sentences). The code composes them in English; this is the one
+ * place they leave the server.
+ */
+async function localizeNewOrgStart(start: NewOrgSubscriptionStart): Promise<NewOrgSubscriptionStart> {
+	switch (start.kind) {
+		case "refused":
+			return { kind: "refused", message: await localizeForRequest(start.message) };
+		case "resume":
+			return { kind: "resume", setup: await localizeSetupState(start.setup) };
+		case "intent":
+			return start.notice === undefined ? start : { ...start, notice: await localizeForRequest(start.notice) };
+	}
+}
+
+/** A setup state with its customer-facing clauses in the request's interface language. */
+async function localizeSetupState(state: NewOrgSetupState): Promise<NewOrgSetupState> {
+	return {
+		...state,
+		hold: state.hold ? { ...state.hold, notice: await localizeForRequest(state.hold.notice) } : state.hold,
+		ended: state.ended ? { clause: await localizeForRequest(state.ended.clause) } : state.ended,
+		besideLivePlan: state.besideLivePlan
+			? { clause: await localizeForRequest(state.besideLivePlan.clause) }
+			: state.besideLivePlan,
+	};
 }
 
 /**
@@ -3161,7 +3193,8 @@ export async function linkSubscriptionToNewOrg(input: {
 		linkSubscriptionToNewOrgUnderLease(actor, input, lease),
 	);
 	if (!leased.ran) throw new Error(leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
-	return leased.value;
+	const result = leased.value;
+	return result.kind === "refused" ? { kind: "refused", clause: await localizeForRequest(result.clause) } : result;
 }
 
 /**
@@ -3695,7 +3728,8 @@ export async function resolveNewOrgSetup(input: {
 	if (sub.metadata?.created_by !== actor.userId) return null;
 	const subCustomerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
 	if (subCustomerId !== input.customerId) return null;
-	return newOrgSetupStateFor(sub, actor.userId);
+	const state = await newOrgSetupStateFor(sub, actor.userId);
+	return state ? localizeSetupState(state) : null;
 }
 
 /** How many setup records `findUnfinishedNewOrgSetup` reads per page. */
@@ -3768,7 +3802,7 @@ export async function findUnfinishedNewOrgSetup(): Promise<NewOrgSetupState | nu
 				continue;
 			}
 			const state = await newOrgSetupStateFor(sub, actor.userId);
-			if (state && !(state.linked && state.declared)) return state;
+			if (state && !(state.linked && state.declared)) return localizeSetupState(state);
 		}
 		if (!page.next) break;
 		after = page.next;
@@ -3783,7 +3817,7 @@ export async function findUnfinishedNewOrgSetup(): Promise<NewOrgSetupState | nu
 		if (!PAID_SUBSCRIPTION_STATUSES.has(sub.status)) continue;
 		if (sub.metadata?.organization_id || seen.has(sub.id)) continue;
 		const state = await newOrgSetupStateFor(sub, actor.userId);
-		if (state) return state;
+		if (state) return localizeSetupState(state);
 	}
 	return null;
 }
@@ -3825,7 +3859,7 @@ export async function attachTaxIdToCustomer(input: {
 		value: input.value,
 		country: customer.address?.country ?? null,
 		vatIdStatus: null,
-		vatRegistered: LEGAL_ENTITY.vatRegistered,
+		vatRegistered: sellerVatRegistered(),
 	});
 	if (!verdict.ok) throw new Error(verdict.message);
 
@@ -4006,7 +4040,7 @@ export async function createSetupIntent(): Promise<{ clientSecret: string }> {
 	const actor = await authorizeDeferred("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	if (actor.orgId === actor.userId) {
-		throw new ActionRefusal("conflict", "Create an organization before adding a card.");
+		throw new ActionRefusal("conflict", sentence("createOrgBeforeCard"));
 	}
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
 	const si = await getStripe().setupIntents.create({
@@ -4044,7 +4078,7 @@ export async function confirmCardSaved(setupIntentId: string): Promise<{ ok: tru
 	const actor = await authorizeDeferred("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", "No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", sentence("noBillingAccount"));
 	// An id Stripe does not know answers exactly as another org's does, so the reply cannot tell a
 	// caller whether some SetupIntent exists on the account.
 	const si = await getStripe()
@@ -4052,10 +4086,10 @@ export async function confirmCardSaved(setupIntentId: string): Promise<{ ok: tru
 		.catch(() => null);
 	const ownerId = typeof si?.customer === "string" ? si.customer : (si?.customer?.id ?? null);
 	if (ownerId !== billing.stripeCustomerId) {
-		throw new ActionRefusal("not-found", "Card setup not found.");
+		throw new ActionRefusal("not-found", sentence("cardSetupNotFound"));
 	}
 	if (si?.status !== "succeeded") {
-		throw new ActionRefusal("conflict", "The card has not been saved yet.");
+		throw new ActionRefusal("conflict", sentence("cardNotSavedYet"));
 	}
 	// Once per SetupIntent. Both the inline confirm and the 3-D Secure redirect landing call this, and
 	// either can repeat (a reload of the landing URL, a retried request), so the SetupIntent id is
@@ -4080,7 +4114,7 @@ export async function setBackupCards(
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", "No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", sentence("noBillingAccount"));
 	await setBackupOrder(billing.stripeCustomerId, orderedPmIds);
 	return { ok: true };
 }
@@ -4092,7 +4126,7 @@ export async function setDefaultPaymentMethod(
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", "No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", sentence("noBillingAccount"));
 
 	const stripe = getStripe();
 	// A default payment method is what future off-session charges run on, so promoting one is the
@@ -4106,11 +4140,7 @@ export async function setDefaultPaymentMethod(
 	// perfectly good source, and requiring the customer-level one as well would refuse a setup that
 	// is actually complete.
 	if (!(await hasAcceptedCurrentDocuments(actor.userId))) {
-		throw new ActionRefusal(
-			"conflict",
-			"Accept the current Terms of Service before setting a default payment method — " +
-				"renewals charged against it need an agreement that covers them.",
-		);
+		throw new ActionRefusal("conflict", sentence("defaultCardNeedsTerms"));
 	}
 	const pmForDefault = await stripe.paymentMethods.retrieve(pmId);
 	const pmOwner =
@@ -4120,15 +4150,11 @@ export async function setDefaultPaymentMethod(
 	if (pmOwner !== billing.stripeCustomerId) {
 		// Same check detachPaymentMethod makes, and for the same reason: without it one org could
 		// promote another org's card by id.
-		throw new ActionRefusal("not-found", "Payment method not found.");
+		throw new ActionRefusal("not-found", sentence("paymentMethodNotFound"));
 	}
 	const cardCountry = pmForDefault.billing_details?.address?.country ?? null;
 	if (!cardCountry && !billing.billingCountry) {
-		throw new ActionRefusal(
-			"conflict",
-			"Add a billing address before setting a default payment method — without one we cannot " +
-				"determine the tax due on a renewal.",
-		);
+		throw new ActionRefusal("conflict", sentence("defaultCardNeedsAddress"));
 	}
 	await stripe.customers.update(billing.stripeCustomerId, {
 		invoice_settings: { default_payment_method: pmId },
@@ -4146,14 +4172,14 @@ export async function detachPaymentMethod(pmId: string): Promise<{ ok: true }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", "No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new ActionRefusal("conflict", sentence("noBillingAccount"));
 
 	const stripe = getStripe();
 	const pm = await stripe.paymentMethods.retrieve(pmId);
 	const ownerId =
 		typeof pm.customer === "string" ? pm.customer : (pm.customer?.id ?? null);
 	if (ownerId !== billing.stripeCustomerId) {
-		throw new ActionRefusal("not-found", "Payment method not found.");
+		throw new ActionRefusal("not-found", sentence("paymentMethodNotFound"));
 	}
 	await stripe.paymentMethods.detach(pmId);
 	return { ok: true };
@@ -4165,7 +4191,7 @@ export async function detachPaymentMethod(pmId: string): Promise<{ ok: true }> {
 async function requireSubscriptionId(orgId: string): Promise<string> {
 	const billing = await getOrgBilling(orgId);
 	if (!billing?.stripeSubscriptionId) {
-		throw new ActionRefusal("conflict", "No active subscription.");
+		throw new ActionRefusal("conflict", sentence("noActiveSubscription"));
 	}
 	return billing.stripeSubscriptionId;
 }
@@ -4208,10 +4234,10 @@ function isStripePlanUpgrade(current: PaidPlan | null, next: PaidPlan): boolean 
  * Pro trial (no gift rides on Stripe; a kept-Pro gift is Paddle's, app/server/actions/checkout.ts), so
  * the copy says "trial". The date is the subscription's `trial_end`, in UTC.
  */
-function stripeTrialUpgradeRefusalMessage(trialEnd: number | null): string {
-	return trialEnd
-		? `You can upgrade or add seats after your trial ends on ${formatDate(new Date(trialEnd * 1000), "date", "UTC")}.`
-		: "You can upgrade or add seats after your trial ends.";
+function stripeTrialUpgradeRefusalMessage(trialEnd: number | null, locale: Locale): string {
+	if (!trialEnd) return sentenceIn("trialUpgradeAfter", locale);
+	const date = formatDate(new Date(trialEnd * 1000), "date", "UTC", dateLocaleFor(locale));
+	return sentenceIn("trialUpgradeAfterDate", locale, { date });
 }
 
 /**
@@ -4252,7 +4278,10 @@ export async function changeSubscriptionPlan(
 		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
 		const currentPlan = granted === "pro" || granted === "enterprise" ? granted : null;
 		if (isStripePlanUpgrade(currentPlan, plan)) {
-			throw new ActionRefusal("conflict", stripeTrialUpgradeRefusalMessage(sub.trial_end ?? null));
+			throw new ActionRefusal(
+				"conflict",
+				stripeTrialUpgradeRefusalMessage(sub.trial_end ?? null, await requestLocale()),
+			);
 		}
 	}
 
@@ -4395,7 +4424,7 @@ export async function updateBillingAddress(
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new Error("No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new Error(sentence("noBillingAccount"));
 
 	await getStripe().customers.update(billing.stripeCustomerId, {
 		name: input.name,
@@ -4426,13 +4455,13 @@ export async function saveTaxId(
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	const billing = await getOrgBilling(actor.orgId);
-	if (!billing?.stripeCustomerId) throw new Error("No billing account yet.");
+	if (!billing?.stripeCustomerId) throw new Error(sentence("noBillingAccount"));
 	const verdict = taxIdRefusal({
 		type,
 		value,
 		country: billing.billingCountry ?? null,
 		vatIdStatus: billing.vatIdStatus ?? null,
-		vatRegistered: LEGAL_ENTITY.vatRegistered,
+		vatRegistered: sellerVatRegistered(),
 	});
 	if (!verdict.ok) throw new Error(verdict.message);
 
@@ -4463,7 +4492,7 @@ export async function createBillingPortalSession(): Promise<{ url: string }> {
 
 	const billing = await getOrgBilling(actor.orgId);
 	if (!billing?.stripeCustomerId) {
-		throw new Error("No billing account yet — subscribe to a plan first.");
+		throw new Error(sentence("noBillingAccountSubscribeFirst"));
 	}
 	const session = await getStripe().billingPortal.sessions.create({
 		customer: billing.stripeCustomerId,

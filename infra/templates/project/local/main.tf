@@ -25,7 +25,7 @@
 # ---------------------------------------------------------------------------
 
 terraform {
-  required_version = ">= 1.6"
+  required_version = "~> 1.13.0"
 
   # Console HTTP state proxy — the runner supplies address/lock/unlock at
   # `tofu init -backend-config=...` (per-job token via TF_HTTP_PASSWORD), exactly

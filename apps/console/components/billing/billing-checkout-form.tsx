@@ -54,6 +54,7 @@ import {
   TooltipTrigger,
 } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
+import { useCountrySelectWords, useFormatLocale } from "@/components/i18n/primitive-words";
 
 /** The card form's messages (`checkout.card`). */
 type CardT = ReturnType<typeof useTranslations<"checkout.card">>;
@@ -253,6 +254,8 @@ export function BillingCheckoutForm({
   collectTaxId = true,
 }: BillingCheckoutFormProps) {
   const t = useTranslations("checkout.card");
+  const countryWords = useCountrySelectWords();
+  const formatLocale = useFormatLocale();
   // The address hints (`checkout.addressPlaceholders`, shared with the other address form) describe
   // what goes in a field, never a sample value: a sample names a country and a kind of payer, and
   // both are already declared by now. City and postal code have none — the label says it all.
@@ -298,7 +301,7 @@ export function BillingCheckoutForm({
   const planNet = quote?.net ?? unit;
   const seats = unit.minor > 0 && planNet.minor % unit.minor === 0 ? planNet.minor / unit.minor : 1;
   // What the legal sentence names: the invoice's total (VAT included) or, without one, the net plus VAT.
-  const chargeNow = quote ? formatMoney(quote.total) : t("netPlusVat", { amount: formatMoney(planNet) });
+  const chargeNow = quote ? formatMoney(quote.total, formatLocale) : t("netPlusVat", { amount: formatMoney(planNet, formatLocale) });
   const buttonLabel = submitLabel ?? t("create");
 
   const submitting = form.formState.isSubmitting;
@@ -402,7 +405,7 @@ export function BillingCheckoutForm({
                 </Tooltip>
               </div>
               <span className="font-mono text-ui-md text-text-primary">
-                {formatMoney(credit)}
+                {formatMoney(credit, formatLocale)}
               </span>
             </div>
           )}
@@ -462,6 +465,7 @@ export function BillingCheckoutForm({
               name="country"
               render={({ field }) => (
                 <CountrySelect
+                  {...countryWords}
                   value={field.value}
                   onChange={field.onChange}
                   invalid={Boolean(form.formState.errors.country)}
@@ -585,7 +589,7 @@ export function BillingCheckoutForm({
               label={meta.name}
               detail={
                 perSeat
-                  ? t("seatsPerMonth", { seats, price: formatMoney(unit) })
+                  ? t("seatsPerMonth", { seats, price: formatMoney(unit, formatLocale) })
                   : t("perMonth")
               }
               amount={planNet}

@@ -9,12 +9,18 @@
 // lib/billing/nra/sales-documents.ts), so the VAT package can be rebuilt from the export alone with
 // `nra:build`.
 //
+// And `audit-orders-<month>.json`: the console's half of the Наредба Н-18 Прил. 38 monthly audit file
+// (lib/billing/nra/sales-documents.ts, `auditOrdersFromFacturi`): every чл. 52о document of the month with its order number,
+// order date, transaction reference, payment method and lines, and every other number of the series.
+// `nra:audit -- --orders=… --feed=…` joins it with the books' Stripe feed and writes the XML.
+//
 // With `--nra=<nra-input.json>` it also writes `nra/`: the VAT return package of a company registered
 // under чл. 100, ал. 1 ЗДДС (DEKLAR.TXT, PRODAGBI.TXT, POKUPKI.TXT, VIES.TXT when due, the чл. 117
 // protocols and SUMMARY.md), built by @repo/nra. The input file (version 2) is described in
 // packages/nra/src/input.ts; it names the person who files, so keep it out of the repository.
 //
-// Usage (operator, against production):
+// Usage (operator, against production; ALETHIA_OPERATOR_ACCESS_TOKEN names the operator, as for
+// factura:issue-manual):
 //   pnpm creds prod-env -- pnpm -C apps/console run factura:export -- --month=2026-12 [--out=<dir>] [--nra=<input.json>]
 //
 // Demo (no database, no Stripe, no network): a full sample month from fixtures, every file the real
@@ -34,14 +40,15 @@
 
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { and, asc, gte, lte } from "drizzle-orm";
+import { and, asc, desc, gte, lt, lte } from "drizzle-orm";
 import type Stripe from "stripe";
 import { type BalanceRow, buildExport, type ExportFile, monthWindow, type MonthWindow, sha256Hex } from "@/lib/billing/factura/export";
 import { centsToDecimal, type NraInput, parseNraInput } from "@repo/nra";
 import { demoMonth } from "@/lib/billing/nra/demo";
 import { buildNraExport } from "@/lib/billing/nra/package";
-import { salesFileFromFacturi, salesFileJson } from "@/lib/billing/nra/sales-documents";
+import { auditOrdersFromFacturi, auditOrdersJson, salesFileFromFacturi, salesFileJson } from "@/lib/billing/nra/sales-documents";
 import { getStripe } from "@/lib/billing/stripe";
+import { OPERATOR_ACTIONS, runAsOperator } from "@/lib/billing/operator-identity";
 import { getServiceDb } from "@/lib/db";
 import { type Factura, factura } from "@/lib/db/schema";
 import { storage } from "@/lib/storage";
@@ -117,9 +124,25 @@ function flag(argv: readonly string[], name: string): boolean {
 	return argv.includes(`--${name}`);
 }
 
+/** What one month's export reads. */
+interface MonthData {
+	documents: Factura[];
+	/** The last number of the series issued before the month, or null when none was. */
+	previousNumber: string | null;
+	pdfs: Map<string, Uint8Array | null>;
+	balance: BalanceRow[];
+}
+
 /** The month's documents, their PDFs and Stripe balance, read from production. */
-async function readMonth(window: MonthWindow): Promise<{ documents: Factura[]; pdfs: Map<string, Uint8Array | null>; balance: BalanceRow[] }> {
-	const documents = await getServiceDb()
+async function readMonth(window: MonthWindow): Promise<MonthData> {
+	const db = getServiceDb();
+	const [previous] = await db
+		.select({ number: factura.number })
+		.from(factura)
+		.where(lt(factura.issueDate, window.firstDay))
+		.orderBy(desc(factura.number))
+		.limit(1);
+	const documents = await db
 		.select()
 		.from(factura)
 		.where(and(gte(factura.issueDate, window.firstDay), lte(factura.issueDate, window.lastDay)))
@@ -129,11 +152,11 @@ async function readMonth(window: MonthWindow): Promise<{ documents: Factura[]; p
 		pdfs.set(doc.number, doc.pdfKey ? await storage.get(INVOICE_PDF_BUCKET, doc.pdfKey) : null);
 	}
 	const balance = await balanceRows(getStripe(), window.startEpoch, window.endEpoch);
-	return { documents, pdfs, balance };
+	return { documents, previousNumber: previous?.number ?? null, pdfs, balance };
 }
 
 /** The fixture month of `--demo`, with each document's PDF rendered and attached as the issuer would. */
-async function readDemoMonth(): Promise<{ window: MonthWindow; documents: Factura[]; pdfs: Map<string, Uint8Array | null>; balance: BalanceRow[]; operator: NraInput }> {
+async function readDemoMonth(): Promise<MonthData & { window: MonthWindow; operator: NraInput }> {
 	await allowEsmOnlyPackages();
 	const { renderFacturaPdf } = await import("@/lib/billing/factura/document");
 	const demo = demoMonth();
@@ -145,7 +168,7 @@ async function readDemoMonth(): Promise<{ window: MonthWindow; documents: Factur
 		documents.push({ ...doc, pdfKey: `demo/${doc.number}.pdf`, pdfSha256: sha256Hex(pdf) });
 	}
 	// Card sales go through Paddle (the merchant of record): the demo has no Stripe balance.
-	return { window: demo.window, documents, pdfs, balance: [], operator: demo.operator };
+	return { window: demo.window, documents, previousNumber: null, pdfs, balance: [], operator: demo.operator };
 }
 
 /** Runs the export for the arguments in `argv`; returns the exit code. */
@@ -189,7 +212,16 @@ async function main(argv: readonly string[]): Promise<number> {
 		for (const p of sales.problems) console.error(`  ${p}`);
 		return 1;
 	}
-	const extra: ExportFile[] = [{ name: `facturi-${window.month}.json`, data: salesFileJson(sales.value) }];
+	const audit = auditOrdersFromFacturi(window.month, data.documents, data.previousNumber);
+	if (!audit.ok) {
+		console.error(`refused: the documents of ${window.month} cannot be written as audit-orders-${window.month}.json (Прил. 38):`);
+		for (const p of audit.problems) console.error(`  ${p}`);
+		return 1;
+	}
+	const extra: ExportFile[] = [
+		{ name: `facturi-${window.month}.json`, data: salesFileJson(sales.value) },
+		{ name: `audit-orders-${window.month}.json`, data: auditOrdersJson(audit.value) },
+	];
 	let vatLine = "";
 	if (operator) {
 		await allowEsmOnlyPackages();
@@ -224,7 +256,16 @@ async function main(argv: readonly string[]): Promise<number> {
 	);
 	return 0;
 }
-main(process.argv.slice(2)).then(
+// Every run that reads the month's records is a named operator's, and recorded (#9137,
+// lib/billing/operator-identity): staff with a verified Access token in ALETHIA_OPERATOR_ACCESS_TOKEN.
+// The demo reads no record.
+const cliArgs = process.argv.slice(2);
+(flag(cliArgs, "demo")
+	? main(cliArgs)
+	: runAsOperator("read", { action: OPERATOR_ACTIONS.exportFacturi, orgId: null, reason: `factura:export ${cliArgs.join(" ")}` }, () =>
+			main(cliArgs),
+		)
+).then(
 	(code) => process.exit(code),
 	(err: unknown) => {
 		console.error("factura:export failed:", err instanceof Error ? err.message : err);

@@ -1,5 +1,15 @@
 {
 	"language": {
 		"label": "Език"
+	},
+	"countrySelect": {
+		"placeholder": "Изберете държава",
+		"search": "Търсене на държава",
+		"searchPlaceholder": "Търсете държава…",
+		"empty": "Няма намерена държава."
+	},
+	"wizard": {
+		"restored": "Възстановихме черновата Ви",
+		"startOver": "Започнете отначало"
 	}
 }

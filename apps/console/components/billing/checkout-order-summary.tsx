@@ -15,6 +15,7 @@ import { formatMoney, type Money } from "@repo/format";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { type CheckoutQuote, vatPercent } from "@/lib/billing/checkout-quote";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 interface CheckoutOrderSummaryProps {
 	/** The invoice's figures; null until (or unless) Stripe has computed them. */
@@ -28,6 +29,7 @@ interface CheckoutOrderSummaryProps {
 /** The order summary: the caller's product rows, then net, VAT, total and the renewal line. */
 export function CheckoutOrderSummary({ quote, fallbackNet, children }: CheckoutOrderSummaryProps) {
 	const t = useTranslations("checkout.summary");
+	const formatLocale = useFormatLocale();
 	const percent = quote ? vatPercent(quote) : null;
 	return (
 		<div className="border border-border" data-testid="checkout-order-summary">
@@ -37,21 +39,21 @@ export function CheckoutOrderSummary({ quote, fallbackNet, children }: CheckoutO
 			</div>
 			{children}
 			<dl className="space-y-1.5 border-t border-border px-4 py-3 text-ui-sm">
-				<SummaryRow label={t("subtotal")} value={formatMoney(quote?.net ?? fallbackNet)} />
+				<SummaryRow label={t("subtotal")} value={formatMoney(quote?.net ?? fallbackNet, formatLocale)} />
 				<SummaryRow
 					label={percent !== null && percent > 0 ? t("vatPercent", { percent }) : t("vat")}
-					value={quote ? formatMoney(quote.tax) : t("vatAtPayment")}
+					value={quote ? formatMoney(quote.tax, formatLocale) : t("vatAtPayment")}
 				/>
 			</dl>
 			<div className="flex items-baseline justify-between gap-3 border-t border-border px-4 py-3">
 				<span className="text-ui-md font-medium text-text-primary">{t("dueToday")}</span>
 				<span className="font-display text-ui-xl font-semibold text-text-primary" data-testid="checkout-total">
-					{quote ? formatMoney(quote.total) : t("netPlusVat", { amount: formatMoney(fallbackNet) })}
+					{quote ? formatMoney(quote.total, formatLocale) : t("netPlusVat", { amount: formatMoney(fallbackNet, formatLocale) })}
 				</span>
 			</div>
 			{quote?.renews ? (
 				<p className="border-t border-border px-4 py-2.5 text-ui-xs text-text-tertiary">
-					{t("renewsMonthly", { total: formatMoney(quote.total) })}
+					{t("renewsMonthly", { total: formatMoney(quote.total, formatLocale) })}
 				</p>
 			) : null}
 		</div>
@@ -60,13 +62,14 @@ export function CheckoutOrderSummary({ quote, fallbackNet, children }: CheckoutO
 
 /** One product row of the summary: a name (with an optional detail under it) and its net amount. */
 export function SummaryProductRow({ label, detail, amount }: { label: ReactNode; detail?: ReactNode; amount: Money }) {
+	const formatLocale = useFormatLocale();
 	return (
 		<div className="flex items-center justify-between gap-3 px-4 py-3 text-ui-sm">
 			<span className="flex flex-col">
 				<span className="font-medium text-text-primary">{label}</span>
 				{detail ? <span className="text-ui-xs text-text-tertiary">{detail}</span> : null}
 			</span>
-			<span className="font-mono text-ui-sm text-text-secondary">{formatMoney(amount)}</span>
+			<span className="font-mono text-ui-sm text-text-secondary">{formatMoney(amount, formatLocale)}</span>
 		</div>
 	);
 }

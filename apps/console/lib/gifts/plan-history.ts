@@ -15,9 +15,17 @@
 //   a subscription bought while it ran    → "Kept Pro — payment added"
 //
 // A guest pass reads the same with "Guest pass" and its length in days.
+//
+// The words are the console catalogue's (`billingSettings.planHistory.entries`), in the language of
+// the request that reads the timeline (`planHistoryWords`); English when no language is given, so the
+// rows above are exactly what an English request reads. A row is rendered when it is read and is
+// never stored, so it is said in the reader's language rather than recorded in one.
 
-import { formatDate } from "@repo/format";
+import { type DateLocale, formatDate } from "@repo/format";
 import { eq } from "drizzle-orm";
+import { createTranslator } from "next-intl";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
+import { type Messages, MESSAGES } from "@/i18n/messages";
 import { getServiceDb } from "@/lib/db";
 import { planCredit } from "@/lib/db/schema";
 import type { PlanCreditMode, PlanCreditSource } from "@/lib/db/schema/plan-gifts";
@@ -50,54 +58,79 @@ export interface BillingFact {
 /** How long after the redemption a start counts as "later" (a queued gift), not "now". */
 const QUEUED_AFTER_MS = 60_000;
 
+/** A timeline sentence's name in the catalogue (`billingSettings.planHistory.entries`). */
+type PlanHistoryKey = keyof Messages["billingSettings"]["planHistory"]["entries"];
+
+/** The timeline's words in one language: its sentences, and the language its dates are written in. */
+export interface PlanHistoryWords {
+	text: (key: PlanHistoryKey, values?: Readonly<Record<string, string | number>>) => string;
+	dateLocale: DateLocale;
+}
+
+/** The timeline's words in `locale` (English by default), from the console catalogue. */
+export function planHistoryWords(locale: Locale = "en"): PlanHistoryWords {
+	const t = createTranslator({
+		locale,
+		messages: MESSAGES[locale],
+		namespace: "billingSettings.planHistory.entries",
+	});
+	return { text: (key, values) => t(key, values), dateLocale: dateLocaleFor(locale) };
+}
+
 /** A day on the timeline, pinned to UTC so the server's render is the browser's. */
-function day(d: Date): string {
-	return formatDate(d, "date", "UTC");
+function day(d: Date, words: PlanHistoryWords): string {
+	return formatDate(d, "date", "UTC", words.dateLocale);
 }
 
 /** "Gift" or "Guest pass". */
-function noun(source: PlanCreditSource): string {
-	return source === "gift" ? "Gift" : "Guest pass";
+function noun(source: PlanCreditSource, words: PlanHistoryWords): string {
+	return words.text(source === "gift" ? "gift" : "guestPass");
 }
 
 /** "3 months" for a gift (a month is 30 days, as the credit stores it), "14 days" for a pass. */
-function length(c: CreditFact): string {
-	if (c.source === "guest_pass") return c.termDays === 1 ? "1 day" : `${c.termDays} days`;
-	const months = Math.max(1, Math.round(c.termDays / 30));
-	return months === 1 ? "1 month" : `${months} months`;
+function length(c: CreditFact, words: PlanHistoryWords): string {
+	if (c.source === "guest_pass") return words.text("days", { count: c.termDays });
+	return words.text("months", { count: Math.max(1, Math.round(c.termDays / 30)) });
 }
 
 /** The row one redemption gives the timeline. */
-function appliedEntry(c: CreditFact): GiftHistoryEntry {
+function appliedEntry(c: CreditFact, words: PlanHistoryWords): GiftHistoryEntry {
 	const when = c.createdAt.toISOString();
+	const what = { noun: noun(c.source, words), length: length(c, words) };
 	if (c.mode === "renewal_deferred") {
 		return {
 			when,
-			title: `${noun(c.source)} applied — ${length(c)} of credit`,
-			detail: `Renewal moved from ${day(c.startsAt)} to ${day(c.endsAt)}.`,
+			title: words.text("creditApplied", what),
+			detail: words.text("renewalMoved", { from: day(c.startsAt, words), to: day(c.endsAt, words) }),
 		};
 	}
 	if (c.startsAt.getTime() - c.createdAt.getTime() > QUEUED_AFTER_MS) {
 		return {
 			when,
-			title: `${noun(c.source)} queued — starts ${day(c.startsAt)}`,
-			detail: `Pro for ${length(c)}, until ${day(c.endsAt)}.`,
+			title: words.text("queued", { noun: what.noun, date: day(c.startsAt, words) }),
+			detail: words.text("queuedDetail", { length: what.length, date: day(c.endsAt, words) }),
 		};
 	}
 	return {
 		when,
-		title: `${noun(c.source)} applied — Pro for ${length(c)}`,
-		detail: c.source === "gift" ? `From Alethia Labs, until ${day(c.endsAt)}.` : `Until ${day(c.endsAt)}.`,
+		title: words.text("applied", what),
+		detail: words.text(c.source === "gift" ? "giftAppliedDetail" : "passAppliedDetail", { date: day(c.endsAt, words) }),
 	};
 }
 
 /**
  * The gift and guest-pass rows for an organization's timeline, in no particular order (the caller
  * sorts the whole timeline). `credits` are every `plan_credit` row of the org; `billing` is its
- * billing row's subscription facts, or null when it has none.
+ * billing row's subscription facts, or null when it has none. `words` is the reader's language
+ * (`planHistoryWords`), English when omitted.
  */
-export function giftHistoryEntries(credits: CreditFact[], billing: BillingFact | null, now: Date): GiftHistoryEntry[] {
-	const entries = credits.map(appliedEntry);
+export function giftHistoryEntries(
+	credits: CreditFact[],
+	billing: BillingFact | null,
+	now: Date,
+	words: PlanHistoryWords = planHistoryWords(),
+): GiftHistoryEntry[] {
+	const entries = credits.map((c) => appliedEntry(c, words));
 	// The own layer is the plan time that held the org's plan; a deferral is owed by a provider.
 	const own = credits.filter((c) => c.mode !== "renewal_deferred");
 	if (own.length === 0) return entries;
@@ -110,14 +143,14 @@ export function giftHistoryEntries(credits: CreditFact[], billing: BillingFact |
 	if (subscribed && welcomedAt && welcomedAt.getTime() >= firstStart && welcomedAt.getTime() <= last.endsAt.getTime()) {
 		entries.push({
 			when: welcomedAt.toISOString(),
-			title: "Kept Pro — payment added",
-			detail: `Billed from ${day(last.endsAt)}, when the gifted time ends.`,
+			title: words.text("keptPro"),
+			detail: words.text("keptProDetail", { date: day(last.endsAt, words) }),
 		});
 	} else if (!subscribed && last.endsAt.getTime() <= now.getTime()) {
 		entries.push({
 			when: last.endsAt.toISOString(),
-			title: `${noun(last.source)} ended — moved to Hobby`,
-			detail: "Nothing was deleted and nobody was removed.",
+			title: words.text("ended", { noun: noun(last.source, words) }),
+			detail: words.text("endedDetail"),
 		});
 	}
 	return entries;
