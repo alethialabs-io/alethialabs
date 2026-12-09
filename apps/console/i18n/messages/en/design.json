@@ -1,0 +1,435 @@
+{
+	"workbench": {
+		"loadFailedTitle": "Couldn't load this environment's design",
+		"loadFailedDescription": "The board was not drawn rather than shown blank. Nothing was changed."
+	},
+	"placement": {
+		"include": "Include the {environment} environment",
+		"default": "Default",
+		"ephemeral": "Ephemeral",
+		"environment": {
+			"production": {
+				"label": "Production",
+				"description": "Its own isolated cluster."
+			},
+			"staging": {
+				"label": "Staging",
+				"description": "A dedicated pre-prod cluster."
+			},
+			"dev": {
+				"label": "Development",
+				"description": "A namespace on a shared cluster."
+			},
+			"preview": {
+				"label": "Preview",
+				"description": "Ephemeral namespaces for pull requests."
+			}
+		},
+		"mode": {
+			"namespace": {
+				"label": "Namespace",
+				"hint": "Shares a cluster — cheapest."
+			},
+			"vcluster": {
+				"label": "Virtual cluster",
+				"hint": "Own control plane on a shared cluster."
+			},
+			"dedicated": {
+				"label": "Dedicated",
+				"hint": "Its own cluster (1:1)."
+			}
+		}
+	},
+	"identity": {
+		"none": "No cloud account connected",
+		"connect": "Connect",
+		"select": "Select cloud account",
+		"loading": "Loading resources",
+		"loadingEllipsis": "Loading resources…"
+	},
+	"sourceRepos": {
+		"label": "Source repositories",
+		"repos": "{count, plural, one {# source repo} other {# source repos}}",
+		"services": "{count, plural, one {# service} other {# services}}"
+	},
+	"boardGuide": {
+		"title": "Nothing designed yet",
+		"sentence": "This environment is one Kubernetes cluster. Size it, add what runs on it, then review the plan.",
+		"waysToStart": "Ways to start",
+		"gate": {
+			"loading": "Loading the clouds available here.",
+			"error": "The clouds available here could not be loaded. Reload the page to try again.",
+			"none": "No cloud a cluster can run on is available here."
+		},
+		"template": {
+			"title": "Start from a template",
+			"descriptionFor": "Sizes the cluster for {cloud}: a version, a machine type and an auto-scaling node pool.",
+			"descriptionPick": "Sizes the cluster: a version, a machine type and an auto-scaling node pool. No cloud account is connected yet, so pick the cloud to size for.",
+			"cloudToSizeFor": "Cloud to size for",
+			"startFrom": "Start from the {template} template"
+		},
+		"templates": {
+			"standard": {
+				"title": "Standard",
+				"description": "A general-purpose cluster, and an apps repository for ArgoCD to deploy your manifests from.",
+				"nextStep": "Copy it, then set your copy as the environment's ArgoCD apps repository under Repositories."
+			},
+			"ai": {
+				"title": "AI Workloads",
+				"description": "The same cluster, with a retrieval-augmented generation stack: a vector database, embeddings and CPU inference.",
+				"nextStep": "Copy it. Its add-ons go in the apps repository and its workloads in a bring-your-own chart. Alethia installs the cert-manager KServe needs for you — no domain required."
+			},
+			"custom": {
+				"title": "Custom",
+				"description": "The same cluster and no starter repository. You attach your own repositories in Architecture.",
+				"nextStep": "Attach your own apps repository or Helm chart in Architecture after you create the project."
+			}
+		},
+		"add": {
+			"title": "Add the first piece yourself",
+			"description": "A service, a database, a queue: pick one and it is drawn here. Press A to add from anywhere on the board.",
+			"button": "Add a component"
+		},
+		"byo": {
+			"title": "Bring your own",
+			"description": "Attach a Helm chart or an infrastructure-as-code module from your repository. It is scanned, then drawn here.",
+			"notEnabled": "Not enabled on this instance.",
+			"chart": "Attach a Helm chart",
+			"iac": "Attach an IaC module"
+		},
+		"applied": "The cluster is sized from the {template} template for {cloud}.",
+		"newTab": "(opens in a new tab)",
+		"openCluster": "Open cluster settings"
+	},
+	"statusNotice": {
+		"forbidden": "You don't have permission to see this environment's live status.",
+		"failed": "Couldn't load this environment's live status — cards show their design only.",
+		"tryAgain": "Try again"
+	},
+	"seed": {
+		"unchecked": "This link's starting point could not be checked, so nothing was added. Reload the page to try again, or pick a starting point below.",
+		"refused": {
+			"cloud-not-offered": "This link starts the design on a cloud that is not available here, so nothing was added. Pick a starting point below.",
+			"version": "This link was made by another version of Alethia, so its starting point was not applied. Pick a starting point below.",
+			"malformed": "This link's starting point could not be read, so nothing was added. Pick a starting point below."
+		},
+		"byoOff": {
+			"chart": "Attaching a Helm chart is not enabled on this instance, so nothing was opened. Pick another starting point below.",
+			"iac": "Attaching an IaC module is not enabled on this instance, so nothing was opened. Pick another starting point below."
+		}
+	},
+	"proposalNotice": {
+		"ifAllAccepted": "{amount} if all accepted",
+		"scanningBadge": "Scanning",
+		"scanning": "Designing this project from its repositories. The proposed components appear here as suggestions to accept or reject; nothing is added to your design until you accept it.",
+		"failedBadge": "Failed",
+		"continueWithout": "Continue without it",
+		"eyebrow": "Proposal",
+		"toDecide": "{count, plural, one {# change to decide} other {# changes to decide}}",
+		"review": "Review proposal"
+	},
+	"toolbar": {
+		"environment": "Environment",
+		"environmentNamed": "Environment {name}",
+		"environmentSources": "This environment's sources",
+		"environmentSettings": "Environment settings",
+		"tools": "Architecture tools",
+		"select": "Select",
+		"hand": "Hand tool (pan)",
+		"add": "Add",
+		"connect": "Connect the selected service",
+		"undo": "Undo",
+		"redo": "Redo",
+		"tidy": "Tidy layout",
+		"fit": "Fit view",
+		"run": "Run",
+		"sources": "Sources",
+		"palette": "Command palette",
+		"shortcuts": "Keyboard shortcuts",
+		"more": "More",
+		"zoomOut": "Zoom out",
+		"zoomIn": "Zoom in"
+	},
+	"reasons": {
+		"governed": "A bring-your-own IaC module governs this environment, so its component design is not what gets deployed. Detach the module to add components.",
+		"governedRow": "Not while an IaC module governs this environment.",
+		"connectNeedsService": "Select one service first. A connection starts from a service.",
+		"nothingToUndo": "Nothing to undo",
+		"nothingToRedo": "Nothing to redo",
+		"nothingToFit": "Nothing on the board to fit",
+		"nothingToTidy": "Nothing on the board to tidy",
+		"noEnvironment": "No environment is selected, so there is nothing to run a job on.",
+		"notOnCloud": "Not available on {cloud}."
+	},
+	"zoom": {
+		"group": "Zoom",
+		"out": "Zoom out",
+		"in": "Zoom in",
+		"fit": "Fit view",
+		"atDefault": "The board is at 100%",
+		"level": "Zoom {percent}",
+		"levelReset": "Zoom {percent}. Reset to 100%",
+		"reset": "Reset zoom to 100%"
+	},
+	"palette": {
+		"alreadyOnBoard": "Already on the board. An environment has one.",
+		"soon": "Soon",
+		"deprecated": "Deprecated",
+		"free": "Free",
+		"back": "Back to services",
+		"chooseType": "Choose {kind} type",
+		"title": "Add a service",
+		"description": "Search and add infrastructure to your project.",
+		"chooseTypePlaceholder": "Choose a {kind} type…",
+		"noOption": "No option matches.",
+		"search": "Search services — database, redis, bucket, queue…",
+		"noService": "No service matches.",
+		"tip": "Tip: connect a cloud account to provision these for real — you can still design now."
+	},
+	"contextMenu": {
+		"addService": "Add service…",
+		"tidy": "Tidy layout",
+		"repair": "Repair overlaps",
+		"fit": "Fit view",
+		"showConnections": "Show connections",
+		"configure": "Configure",
+		"duplicate": "Duplicate",
+		"hide": "Hide {kind}",
+		"notInDesign": "Not part of the design. It is removed from its own card.",
+		"removeMembers": "Open the list to remove its members one at a time.",
+		"remove": "Remove",
+		"selected": "{count} selected",
+		"onlyOfKind": "Each selected card is the only one of its kind.",
+		"noneInDesign": "None of the selected cards is part of the design."
+	},
+	"moreMenu": {
+		"more": "More",
+		"environment": "Environment",
+		"cost": "Cost, from the last plan",
+		"environmentSettings": "Environment settings",
+		"activity": "Activity",
+		"view": "View",
+		"showConnections": "Show connections",
+		"tidy": "Tidy layout",
+		"repair": "Repair overlaps",
+		"fit": "Fit view",
+		"layers": "Layers",
+		"shortcuts": "Keyboard shortcuts"
+	},
+	"commandPalette": {
+		"addKind": "Add {kind}",
+		"byoChart": "Bring your own Helm chart",
+		"byoIac": "Bring your own IaC",
+		"askAi": "Ask AI",
+		"save": "Save project",
+		"environmentSettings": "Environment settings",
+		"activity": "Activity",
+		"fit": "Fit view",
+		"tidy": "Tidy layout",
+		"repair": "Repair overlaps",
+		"hideConnections": "Hide connections",
+		"showConnections": "Show connections",
+		"undo": "Undo",
+		"redo": "Redo",
+		"shortcuts": "Keyboard shortcuts",
+		"switchToForm": "Switch to form",
+		"showLayer": "Show {kind} cards",
+		"hideLayer": "Hide {kind} cards",
+		"search": "Search services and actions…",
+		"empty": "No results.",
+		"groups": {
+			"sources": "Sources",
+			"add": "Add",
+			"jumpTo": "Jump to",
+			"actions": "Actions",
+			"layers": "Layers"
+		}
+	},
+	"flow": {
+		"a11y": {
+			"card": "Press Enter to open this card in the inspector. Arrow keys move it, and Shift makes the step larger. Delete removes it. On a service, press C to connect it to another card.",
+			"moved": "Moved {direction}.",
+			"edge": "Press Enter to open this connection in the inspector, or Delete to remove it.",
+			"handle": "Connection handle"
+		},
+		"connected": "Connected {source} to {target}. Choose what it injects in the inspector.",
+		"addedAndConnected": "Added {created} and connected {source} to it. Choose what it injects in the inspector.",
+		"nothingToConnect": "There is nothing to connect {source} to. Add a database, cache, queue or secret first.",
+		"removed": "{count, plural, one {Connection removed. Undo brings it back.} other {# connections removed. Undo brings them back.}}",
+		"board": "Architecture board",
+		"releaseToChoose": "Release to choose which one to connect",
+		"releaseToConnect": "Release to connect",
+		"releaseToConnectNamed": "Release to connect {source}"
+	},
+	"review": {
+		"announce": {
+			"deploying": "Queueing the deploy.",
+			"planning": "Saving the design and queueing a plan.",
+			"waiting": "The plan is queued.",
+			"running": "The plan is running.",
+			"failed": "The plan failed.",
+			"completeWith": "Plan complete: {counts}.",
+			"complete": "Plan complete."
+		},
+		"issues": {
+			"label": "Issues to fix before planning",
+			"title": "Fix before planning",
+			"description": "The design cannot be saved until these are fixed, and a plan saves it first.",
+			"goToField": "Go to {subject}, {field}",
+			"goToSubject": "Go to {subject}",
+			"goTo": "Go to"
+		},
+		"title": "Review and deploy",
+		"description": "{environment}: check what changed, run the plan, then deploy it.",
+		"thisEnvironment": "This environment",
+		"close": "Close review",
+		"steps": {
+			"changes": "Design changes",
+			"plan": "Plan"
+		}
+	},
+	"reviewPlan": {
+		"notQueued": "The plan was not queued. {reason}",
+		"draftMoved": "The design changed while it was being saved, so the plan that was queued is of the earlier design. Run the plan again to include the newer changes.",
+		"saving": "Saving and queueing…",
+		"runAgain": "Run plan again",
+		"run": "Run plan",
+		"savesThenPlans": "Saves your {count, plural, one {# change} other {# changes}} to this environment, then plans. Nothing is created.",
+		"plansSaved": "Plans the saved design. Nothing is created.",
+		"viewLog": "View the plan log",
+		"loadingLatest": "Loading the latest plan",
+		"loadError": {
+			"title": "Couldn't load the latest plan",
+			"description": "Whether this environment has a plan to deploy did not load."
+		},
+		"none": "No plan yet. A plan works out what would be added, changed and destroyed in your cloud, and what it would cost, without creating anything.",
+		"badge": {
+			"queued": "Queued",
+			"running": "Running",
+			"failed": "Failed",
+			"cancelled": "Cancelled",
+			"current": "Current",
+			"outOfDate": "Out of date"
+		},
+		"waiting": "The plan is queued. It starts when a runner picks it up.",
+		"running": "Working out what would change. This usually takes a few minutes; you can keep working.",
+		"failed": "The plan failed, so there is nothing to deploy.",
+		"cancelled": "The plan was cancelled before it finished.",
+		"standing": {
+			"current": "This plan is of the saved design.",
+			"designChanged": "The design was saved after this plan ran.",
+			"runSince": "Something ran on this environment after this plan."
+		},
+		"standingRan": "{standing} It ran {ran}.",
+		"noSummary": "This plan stored no summary of its changes.",
+		"loadingResources": "Loading the plan's resources",
+		"resourcesError": "The list of resources did not load. The counts above come from the plan itself, and the plan log has every resource.",
+		"noChanges": "This plan changes nothing: what is running already matches the design.",
+		"resourcesLabel": "What the plan would change",
+		"action": {
+			"destroy": "Destroy",
+			"replace": "Replace",
+			"change": "Change",
+			"add": "Add",
+			"keep": "Keep"
+		},
+		"showFewer": "Show fewer",
+		"showAll": "Show all {count} resources",
+		"costAfter": "Cost after this plan:",
+		"notPriced": "not priced. This plan has no cost estimate."
+	},
+	"reviewDeploy": {
+		"consequence": {
+			"destroys": "Destroys {name} ({address})",
+			"replaces": "Replaces {name} ({address})",
+			"more": "and {count, plural, one {# more resource} other {# more resources}}",
+			"unnamed": "Destroys or replaces {count, plural, one {# resource} other {# resources}}. The plan log lists them."
+		},
+		"waitingBadge": "Waiting to start",
+		"deployingBadge": "Deploying",
+		"waiting": "The deploy is queued and has not started. {explanation}",
+		"running": "The deploy is running. Its log shows each step as it happens.",
+		"openJob": "Open the job",
+		"viewLog": "View log",
+		"notQueued": "The deploy was not queued. {reason}",
+		"readyWith": "Ready. Deploy applies the plan you reviewed: {counts}.",
+		"ready": "Ready. Deploy applies the plan you reviewed.",
+		"willConfirm": " It destroys or replaces {count, plural, one {# resource} other {# resources}}, so you will be asked to confirm.",
+		"noPlan": "There is no reviewed plan to deploy.",
+		"queueing": "Queueing deploy…",
+		"confirm": {
+			"title": "Deploy a plan that destroys resources?",
+			"description": "This plan destroys or replaces {count, plural, one {# resource} other {# resources}} in {environment}. What is destroyed cannot be brought back."
+		},
+		"fix": {
+			"saving": "Saving and queueing…",
+			"runPlan": "Run plan",
+			"usePlan": "Use this plan",
+			"showIssues": "Show issues",
+			"showChanges": "Show changes",
+			"deploying": "Deploying…",
+			"deployNow": "Deploy now",
+			"retry": "Try again"
+		}
+	},
+	"proposalReview": {
+		"sourceRepository": "Source repository",
+		"pricedOn": "Priced on",
+		"aCloudAccount": "A cloud account",
+		"livePrices": "live prices",
+		"builtInPrices": "built-in prices",
+		"unpricedNote": "No cloud account yet, so the changes are not priced. Accepting them still works; Review plan asks for an account.",
+		"priceOn": "Price on {name}",
+		"standing": {
+			"pending": "To decide",
+			"accepted": "Accepted",
+			"edited": "Accepted with changes",
+			"rejected": "Rejected"
+		},
+		"confidence": "{level} confidence",
+		"staged": "{decidedBy}, staged",
+		"aria": {
+			"acceptRemoval": "Accept removal of {name}",
+			"accept": "Accept {name}",
+			"keep": "Keep {name}",
+			"reject": "Reject {name}",
+			"restore": "Restore {name}",
+			"undo": "Undo accepting {name}"
+		},
+		"acceptRemoval": "Accept removal",
+		"accept": "Accept",
+		"keep": "Keep it",
+		"reject": "Reject",
+		"restore": "Restore",
+		"undo": "Undo",
+		"allDecided": "Every change is decided.",
+		"toDecide": "{count, plural, one {# change} other {# changes}} to decide",
+		"toDecideCost": "{count, plural, one {# change} other {# changes}} to decide · {cost} if all accepted",
+		"eyebrow": "Proposal",
+		"title": "Proposed design",
+		"titleUnpriced": "Proposed design · unpriced",
+		"acceptAll": "Accept all",
+		"setAside": "Set the proposal aside",
+		"joinsDraftGit": "Accepted changes join the draft. This project's design lives in its repository, so they reach it through Open pull request in the bar.",
+		"joinsDraft": "Accepted changes join the draft as pending changes. Nothing is deployed until you review the plan and deploy it.",
+		"removalsLeft": " Accept all leaves removals for you to decide one by one.",
+		"changes": "Changes",
+		"nothing": {
+			"title": "Nothing to review",
+			"none": "This project has no open proposal. It was decided to the end, or set aside.",
+			"scanning": "The repositories are still being scanned. The proposal appears here when the scan finishes."
+		}
+	},
+	"proposalDecision": {
+		"refusal": {
+			"not_found": "This proposal was closed or set aside, so nothing was decided.",
+			"not_ready": "The proposal is being read again, so nothing was decided. Try again in a moment.",
+			"stale_revision": "This change was decided elsewhere while you were looking at it. The proposal now shows where it stands.",
+			"unknown_change": "This change is no longer part of the proposal.",
+			"invalid_payload": "These settings are not valid for this component, so nothing was decided.",
+			"base_moved": "The design this proposal was made against has changed since, so nothing was decided. Scan again, or set the proposal aside.",
+			"unusable_identity": "That cloud account cannot be used for this project, so nothing was decided."
+		},
+		"nothingToApply": "The decision was recorded, but the design no longer has the component this change is about, so the draft is unchanged."
+	}
+}

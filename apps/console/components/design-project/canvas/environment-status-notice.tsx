@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { CircleAlert, Lock } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { useEnvironmentStatusLoad } from "./environment-status-scope";
@@ -20,6 +21,7 @@ import { useEnvironmentStatusLoad } from "./environment-status-scope";
  */
 export function EnvironmentStatusNotice() {
 	const load = useEnvironmentStatusLoad();
+	const t = useTranslations("design.statusNotice");
 	if (!load.failed) return null;
 
 	return (
@@ -31,14 +33,14 @@ export function EnvironmentStatusNotice() {
 			{load.forbidden ? (
 				<>
 					<Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-					<span>You don&apos;t have permission to see this environment&apos;s live status.</span>
+					<span>{t("forbidden")}</span>
 				</>
 			) : (
 				<>
 					<CircleAlert className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden />
-					<span>Couldn&apos;t load this environment&apos;s live status — cards show their design only.</span>
+					<span>{t("failed")}</span>
 					<Button type="button" variant="outline" size="sm" className="h-6 px-2 text-ui-sm" onClick={load.retry}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 				</>
 			)}

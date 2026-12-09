@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { coerceEnum } from "@/lib/coerce";
 import type {
 	EnvironmentLifecycle,
@@ -21,11 +22,9 @@ import { Switch } from "@repo/ui/switch";
 
 /** A row in the onboarding environment catalog — the default fan-out the selector starts from. */
 interface EnvironmentTemplate {
-	name: string;
+	/** Also the key of its label and one-line intent, `design.placement.environment.<name>`. */
+	name: "production" | "staging" | "dev" | "preview";
 	stage: EnvironmentStage;
-	/** Human label + one-line intent shown in the row. */
-	label: string;
-	description: string;
 	placement_mode: PlacementMode;
 	namespace?: string;
 	lifecycle?: EnvironmentLifecycle;
@@ -38,47 +37,30 @@ const ENVIRONMENT_CATALOG: EnvironmentTemplate[] = [
 	{
 		name: "production",
 		stage: "production",
-		label: "Production",
-		description: "Its own isolated cluster.",
 		placement_mode: "dedicated",
 		required: true,
 	},
 	{
 		name: "staging",
 		stage: "staging",
-		label: "Staging",
-		description: "A dedicated pre-prod cluster.",
 		placement_mode: "dedicated",
 	},
 	{
 		name: "dev",
 		stage: "development",
-		label: "Development",
-		description: "A namespace on a shared cluster.",
 		placement_mode: "namespace",
 		namespace: "dev",
 	},
 	{
 		name: "preview",
 		stage: "development",
-		label: "Preview",
-		description: "Ephemeral namespaces for pull requests.",
 		placement_mode: "namespace",
 		namespace: "preview",
 		lifecycle: "ephemeral",
 	},
 ];
 
-/** Placement options in cost/isolation order, with the copy shown in the dropdown. */
-const PLACEMENT_META: Record<PlacementMode, { label: string; hint: string }> = {
-	namespace: { label: "Namespace", hint: "Shares a cluster — cheapest." },
-	vcluster: {
-		label: "Virtual cluster",
-		hint: "Own control plane on a shared cluster.",
-	},
-	dedicated: { label: "Dedicated", hint: "Its own cluster (1:1)." },
-};
-
+/** Placement options in cost/isolation order; their copy is `design.placement.mode.<mode>`. */
 const PLACEMENT_ORDER: PlacementMode[] = ["namespace", "vcluster", "dedicated"];
 
 /** The default environment matrix — the initial value the host form seeds the selector with. */
@@ -108,6 +90,7 @@ interface PlacementSelectorProps {
  * `DRAFT` — nothing provisions until a deploy — so seeding the full matrix is free.
  */
 export function PlacementSelector({ value, onChange }: PlacementSelectorProps) {
+	const t = useTranslations("design.placement");
 	/** The spec for a catalog entry if it's currently enabled. */
 	const enabledSpec = (name: string) => value.find((v) => v.name === name);
 
@@ -171,26 +154,26 @@ export function PlacementSelector({ value, onChange }: PlacementSelectorProps) {
 							checked={on}
 							disabled={template.required}
 							onCheckedChange={(next) => toggle(template, next)}
-							aria-label={`Include the ${template.label} environment`}
+							aria-label={t("include", { environment: t(`environment.${template.name}.label`) })}
 						/>
 						<div className="min-w-0 flex-1">
 							<div className="flex items-center gap-2">
 								<span className="text-ui-md font-medium text-foreground">
-									{template.label}
+									{t(`environment.${template.name}.label`)}
 								</span>
 								{template.required && (
 									<span className="rounded-full border border-border px-1.5 py-0.5 font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
-										Default
+										{t("default")}
 									</span>
 								)}
 								{spec?.lifecycle === "ephemeral" && (
 									<span className="rounded-full border border-border px-1.5 py-0.5 font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
-										Ephemeral
+										{t("ephemeral")}
 									</span>
 								)}
 							</div>
 							<p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
-								{template.description}
+								{t(`environment.${template.name}.description`)}
 							</p>
 						</div>
 						<Select
@@ -210,9 +193,9 @@ export function PlacementSelector({ value, onChange }: PlacementSelectorProps) {
 								{PLACEMENT_ORDER.map((mode) => (
 									<SelectItem key={mode} value={mode}>
 										<span className="flex flex-col">
-											<span>{PLACEMENT_META[mode].label}</span>
+											<span>{t(`mode.${mode}.label`)}</span>
 											<span className="text-ui-2xs text-muted-foreground">
-												{PLACEMENT_META[mode].hint}
+												{t(`mode.${mode}.hint`)}
 											</span>
 										</span>
 									</SelectItem>

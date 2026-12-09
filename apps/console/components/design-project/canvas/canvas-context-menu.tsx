@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useReactFlow, type NodeChange } from "@xyflow/react";
 import {
 	Copy,
@@ -29,8 +30,8 @@ import { useBoard, useOthers } from "@/lib/canvas/store/canvas-store-provider";
 import { useAllNodes, useBoardActions, useShowConnections } from "@/lib/canvas/store/use-board";
 import type { CanvasNode, NodeKind } from "./graph/types";
 import { NODE_REGISTRY } from "./graph/node-registry";
-import { GOVERNED_ROW_REASON } from "./toolbar/reasons";
-import { NOTHING_TO_FIT, useHasDrawnNodes } from "./use-has-drawn-nodes";
+import { useToolReasons } from "./toolbar/reasons";
+import { useHasDrawnNodes } from "./use-has-drawn-nodes";
 
 /**
  * What a right-click pointed at. `pane` is empty board; `node` is one card (a real store node or a
@@ -200,6 +201,8 @@ export function CanvasContextMenu({
 }: CanvasContextMenuProps) {
 	const { fitView } = useReactFlow();
 	const canFit = useHasDrawnNodes();
+	const t = useTranslations("design.contextMenu");
+	const reasons = useToolReasons();
 	const board = useBoard();
 	const others = useOthers();
 	const nodes = useAllNodes();
@@ -244,36 +247,36 @@ export function CanvasContextMenu({
 				{target?.kind === "pane" && (
 					<>
 						<ContextMenuItem
-							disabledReason={iacGoverned ? GOVERNED_ROW_REASON : null}
+							disabledReason={iacGoverned ? reasons.governedRow : null}
 							onSelect={() => {
 								if (state) onAddService(state.point);
 							}}
 						>
 							<Plus className="mr-2 h-4 w-4 text-muted-foreground" />
-							Add service…
+							{t("addService")}
 						</ContextMenuItem>
 						<ContextMenuSeparator />
 						<ContextMenuItem onSelect={() => void arrangeBoard(board, others, fitView)}>
 							<LayoutGrid className="mr-2 h-4 w-4 text-muted-foreground" />
-							Tidy layout
+							{t("tidy")}
 						</ContextMenuItem>
 						<ContextMenuItem onSelect={() => repairOverlaps()}>
 							<Shuffle className="mr-2 h-4 w-4 text-muted-foreground" />
-							Repair overlaps
+							{t("repair")}
 						</ContextMenuItem>
 						<ContextMenuItem
-							disabledReason={canFit ? null : NOTHING_TO_FIT}
+							disabledReason={canFit ? null : reasons.nothingToFit}
 							onSelect={() => void fitView({ padding: 0.3 })}
 						>
 							<Maximize className="mr-2 h-4 w-4 text-muted-foreground" />
-							Fit view
+							{t("fit")}
 						</ContextMenuItem>
 						<ContextMenuSeparator />
 						<ContextMenuCheckboxItem
 							checked={showConnections}
 							onCheckedChange={() => toggleConnections()}
 						>
-							Show connections
+							{t("showConnections")}
 						</ContextMenuCheckboxItem>
 					</>
 				)}
@@ -302,6 +305,7 @@ function NodeItems({
 	duplicateNodes: (ids: string[]) => void;
 	toggleKindVisibility: (kind: NodeKind) => void;
 }) {
+	const t = useTranslations("design.contextMenu");
 	const node = nodes.find((n) => n.id === nodeId);
 	const kind: NodeKind | null = node?.data.kind ?? kindFromCollectionId(nodeId);
 	const def = kind ? NODE_REGISTRY[kind] : null;
@@ -318,18 +322,18 @@ function NodeItems({
 				onSelect={() => openCard({ kind: "inspector", nodeId })}
 			>
 				<Settings2 className="mr-2 h-4 w-4 text-muted-foreground" />
-				Configure
+				{t("configure")}
 			</ContextMenuItem>
 			{canDuplicate && (
 				<ContextMenuItem onSelect={() => duplicateNodes([nodeId])}>
 					<Copy className="mr-2 h-4 w-4 text-muted-foreground" />
-					Duplicate
+					{t("duplicate")}
 				</ContextMenuItem>
 			)}
 			{kind && (
 				<ContextMenuItem onSelect={() => toggleKindVisibility(kind)}>
 					<EyeOff className="mr-2 h-4 w-4 text-muted-foreground" />
-					Hide {def?.label ?? kind}
+					{t("hide", { kind: def?.label ?? kind })}
 				</ContextMenuItem>
 			)}
 			<ContextMenuSeparator />
@@ -339,13 +343,13 @@ function NodeItems({
 					canRemove
 						? null
 						: node
-							? "Not part of the design. It is removed from its own card."
-							: "Open the list to remove its members one at a time."
+							? t("notInDesign")
+							: t("removeMembers")
 				}
 				onSelect={() => removeNodes([nodeId])}
 			>
 				<Trash2 className="mr-2 h-4 w-4" />
-				Remove
+				{t("remove")}
 			</ContextMenuItem>
 		</>
 	);
@@ -367,6 +371,7 @@ function SelectionItems({
 	removeNodes: (ids: string[]) => void;
 	duplicateNodes: (ids: string[]) => void;
 }) {
+	const t = useTranslations("design.contextMenu");
 	const selected = nodes.filter((n) => ids.includes(n.id));
 	const canDuplicate = selected.some(
 		(n) => NODE_REGISTRY[n.data.kind].cardinality === "array",
@@ -375,26 +380,26 @@ function SelectionItems({
 
 	return (
 		<>
-			<ContextMenuLabel>{ids.length} selected</ContextMenuLabel>
+			<ContextMenuLabel>{t("selected", { count: ids.length })}</ContextMenuLabel>
 			<ContextMenuItem
 				disabledReason={
-					canDuplicate ? null : "Each selected card is the only one of its kind."
+					canDuplicate ? null : t("onlyOfKind")
 				}
 				onSelect={() => duplicateNodes(ids)}
 			>
 				<Copy className="mr-2 h-4 w-4 text-muted-foreground" />
-				Duplicate
+				{t("duplicate")}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem
 				variant="destructive"
 				disabledReason={
-					canRemove ? null : "None of the selected cards is part of the design."
+					canRemove ? null : t("noneInDesign")
 				}
 				onSelect={() => removeNodes(ids)}
 			>
 				<Trash2 className="mr-2 h-4 w-4" />
-				Remove
+				{t("remove")}
 			</ContextMenuItem>
 		</>
 	);
