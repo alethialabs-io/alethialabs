@@ -6,6 +6,7 @@ import { formatMinutes, formatRelative } from "@repo/format";
 import { Ban, CheckCircle2, Clock, Hourglass } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { jobHref, useSecondsClock } from "@/components/jobs/columns";
 import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 
@@ -63,6 +64,7 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
 export function JobApprovalNotice({ approval, org }: { approval: JobApproval; org: string }) {
 	// Ticks once a second while mounted; only this notice re-renders with it.
 	const now = useSecondsClock();
+	const t = useTranslations("jobs.approval");
 	const standing = approvalStanding(approval, now);
 	const operation = approval.operation;
 	const icon = "size-4 shrink-0 text-text-tertiary";
@@ -73,51 +75,48 @@ export function JobApprovalNotice({ approval, org }: { approval: JobApproval; or
 		case "waiting": {
 			const left = now === null ? null : new Date(approval.expires_at).getTime() - now;
 			return (
-				<Notice icon={<Hourglass className={icon} aria-hidden />} title="Waiting for approval">
-					A {operation} from this plan was requested{ago(approval.requested_at)}. It is waiting for a person to
-					approve it and starts when they do — nothing is running yet, and nothing is stuck.
-					{left !== null && <> The request stays open for {formatMinutes(left / 60_000)} more.</>}
+				<Notice icon={<Hourglass className={icon} aria-hidden />} title={t("waitingTitle")}>
+					{t("waiting", { operation, ago: ago(approval.requested_at) })}
+					{left !== null && t("waitingLeft", { left: formatMinutes(left / 60_000) })}
 				</Notice>
 			);
 		}
 		case "approved":
 			return (
-				<Notice icon={<CheckCircle2 className={icon} aria-hidden />} title="Approved — not started yet">
-					The {operation} from this plan was approved{approval.decided_at ? ago(approval.decided_at) : ""}. Its job
-					appears here when it starts.
+				<Notice icon={<CheckCircle2 className={icon} aria-hidden />} title={t("approvedTitle")}>
+					{t("approved", { operation, ago: approval.decided_at ? ago(approval.decided_at) : "" })}
 				</Notice>
 			);
 		case "started":
 			return (
-				<Notice icon={<CheckCircle2 className={icon} aria-hidden />} title={`Approved — the ${operation} has started`}>
-					The request was approved and used.{" "}
+				<Notice icon={<CheckCircle2 className={icon} aria-hidden />} title={t("startedTitle", { operation })}>
+					{t("started")}{" "}
 					{approval.consumed_job_id && (
 						<Link
 							href={jobHref(org, approval.consumed_job_id)}
 							className="text-text-primary underline underline-offset-4"
 						>
-							View the {operation} job
+							{t("viewJob", { operation })}
 						</Link>
 					)}
 				</Notice>
 			);
 		case "rejected":
 			return (
-				<Notice icon={<Ban className={icon} aria-hidden />} title="Approval rejected">
-					The {operation} requested from this plan was rejected. Nothing was changed.
+				<Notice icon={<Ban className={icon} aria-hidden />} title={t("rejectedTitle")}>
+					{t("rejected", { operation })}
 				</Notice>
 			);
 		case "expired":
 			return (
-				<Notice icon={<Clock className={icon} aria-hidden />} title="Approval request expired">
-					Nobody decided the request in time, so the {operation} did not start and nothing was changed. Request it
-					again to go ahead.
+				<Notice icon={<Clock className={icon} aria-hidden />} title={t("expiredTitle")}>
+					{t("expired", { operation })}
 				</Notice>
 			);
 		case "superseded":
 			return (
-				<Notice icon={<Ban className={icon} aria-hidden />} title="Approval request replaced">
-					A newer plan or a change to the project replaced this request before it was used. Nothing was changed.
+				<Notice icon={<Ban className={icon} aria-hidden />} title={t("supersededTitle")}>
+					{t("superseded")}
 				</Notice>
 			);
 	}

@@ -13,15 +13,16 @@ import {
 	type Observed,
 	type Posture,
 	controlPlaneBadge,
+	controlPlaneWord,
 	humanize,
-	inFlightLabel,
+	inFlightWord,
 	offersMissingActions,
 	runInFlight,
 } from "@/components/clusters/cluster-posture";
 import { KubeconfigDownload } from "@/components/clusters/kubeconfig-download/kubeconfig-download";
 import { MissingClusterActions } from "@/components/clusters/missing-cluster-actions";
+import { healthDetail, postureWordText } from "@/components/clusters/clusters-facets";
 import { RelativeStamp } from "@/components/environments/env-ui";
-import { ARCHITECTURE } from "@/lib/copy/vocabulary";
 import { envHref, projectHref } from "@/lib/routing";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 import { Button } from "@repo/ui/button";
@@ -33,6 +34,7 @@ import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { Boxes, Check, Copy, Database, ExternalLink, Globe, HardDrive, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
 /** The managed-Kubernetes product name per cloud — labels the control-plane row. */
 const K8S_KIND: Record<string, string> = {
@@ -118,6 +120,7 @@ function ComponentRow({
 	/** Overrides the tier the status resolves to (the control plane's is derived, not looked up). */
 	tier?: StatusTier;
 }) {
+	const t = useTranslations("environments.clusters.detail");
 	return (
 		<li data-slot="cluster-component" className="flex flex-wrap items-center gap-2.5 py-2 first:pt-0 last:pb-0">
 			<Icon className="h-3.5 w-3.5 shrink-0 text-text-tertiary" aria-hidden />
@@ -126,7 +129,7 @@ function ComponentRow({
 			{endpoint && (
 				<div className="ml-auto flex min-w-0 items-center gap-1">
 					<code className="max-w-[160px] truncate font-mono text-ui-2xs text-text-tertiary">{endpoint}</code>
-					<CopyButton value={endpoint} label={`Copy ${name} endpoint`} />
+					<CopyButton value={endpoint} label={t("copyEndpoint", { name })} />
 				</div>
 			)}
 			<div className={endpoint ? "shrink-0" : "ml-auto shrink-0"}>
@@ -145,34 +148,38 @@ function ComponentRow({
  */
 function ObservationLine({ observed, envStatus }: { observed: Observed; envStatus: string }) {
 	const { observation } = observed;
+	const tAll = useTranslations("environments");
+	const t = useTranslations("environments.clusters.detail");
+	const stamp = (at: string) => () => <RelativeStamp at={at} />;
 	return (
 		<div data-slot="cluster-observed" className="flex flex-col gap-1 text-ui-xs text-text-tertiary">
 			{runInFlight(envStatus) && (
 				<p>
-					{inFlightLabel(envStatus)} since <RelativeStamp at={observed.statusSince} />
+					{t.rich("inFlightSince", {
+						state: postureWordText(tAll, inFlightWord(envStatus)),
+						when: stamp(observed.statusSince),
+					})}
 				</p>
 			)}
 			{observation.kind === "missing" &&
 				(observation.source === "drift" ? (
 					<p className="text-text-secondary">
-						Drift scan <RelativeStamp at={observation.observedAt} /> reports deleted:{" "}
+						{t.rich("driftDeleted", { when: stamp(observation.observedAt) })}{" "}
 						<span className="font-mono">{observation.deleted.join(", ")}</span>
 					</p>
 				) : (
 					<p className="text-text-secondary">
-						Probe <RelativeStamp at={observation.observedAt} /> found the cluster deleted: the cloud reports
-						it not found
+						{t.rich("probeDeleted", { when: stamp(observation.observedAt) })}
 					</p>
 				))}
 			{observation.kind === "unreachable" && (
 				<div className="text-text-secondary">
 					<p>
-						A probe <RelativeStamp at={observation.observedAt} /> could not reach the control plane. Check
-						that the cluster is running and that the runner can reach its endpoint.
+						{t.rich("unreachable", { when: stamp(observation.observedAt) })}
 					</p>
 					{observation.message && (
 						<details className="mt-1">
-							<summary className="cursor-pointer text-text-tertiary">Details</summary>
+							<summary className="cursor-pointer text-text-tertiary">{t("details")}</summary>
 							<p className="mt-1 break-words font-mono text-ui-2xs">{observation.message}</p>
 						</details>
 					)}
@@ -181,11 +188,12 @@ function ObservationLine({ observed, envStatus }: { observed: Observed; envStatu
 			{observation.kind === "reported" &&
 				(observation.observedAt ? (
 					<p>
-						Control plane last observed <RelativeStamp at={observation.observedAt} />, by{" "}
-						{observation.source === "probe" ? "a liveness probe" : "the last successful deploy"}
+						{t.rich(observation.source === "probe" ? "observedByProbe" : "observedByDeploy", {
+							when: stamp(observation.observedAt),
+						})}
 					</p>
 				) : (
-					<p>Control plane never observed</p>
+					<p>{t("neverObserved")}</p>
 				))}
 		</div>
 	);
@@ -210,15 +218,16 @@ export function ClusterDetailSheet({
 	orgSlug: string;
 	onClose: () => void;
 }) {
+	const t = useTranslations("environments");
 	return (
 		<DetailSheet
 			open={cluster !== null}
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title={cluster ? `${cluster.environment_stage} · ${cluster.project_name}` : "Cluster"}
+			title={cluster ? `${cluster.environment_stage} · ${cluster.project_name}` : t("clusters.detail.cluster")}
 			description={cluster ? clusterMeta(cluster) : undefined}
-			badge={posture ? <StatusBadge status={posture.tier} tier={posture.tier} label={posture.name} /> : null}
+			badge={posture ? <StatusBadge status={posture.tier} tier={posture.tier} label={postureWordText(t, posture.nameWord)} /> : null}
 			footer={cluster ? <ClusterLinks cluster={cluster} orgSlug={orgSlug} /> : undefined}
 			className="sm:max-w-lg"
 		>
@@ -230,11 +239,12 @@ export function ClusterDetailSheet({
 /** Where a cluster's record leads: its project, its environment on the board, and its last run. */
 function ClusterLinks({ cluster, orgSlug }: { cluster: ClusterListItem; orgSlug: string }) {
 	const slug = cluster.project_slug;
+	const t = useTranslations("environments.clusters.detail");
 	return (
 		<div className="flex flex-wrap gap-2">
 			{slug && (
 				<Button variant="outline" size="sm" nativeButton={false} render={<Link href={projectHref(orgSlug, slug)} />}>
-					Open project
+					{t("openProject")}
 				</Button>
 			)}
 			{slug && cluster.environment_id && (
@@ -244,7 +254,7 @@ function ClusterLinks({ cluster, orgSlug }: { cluster: ClusterListItem; orgSlug:
 					nativeButton={false}
 					render={<Link href={envHref(orgSlug, slug, cluster.environment_id)} />}
 				>
-					Open {ARCHITECTURE}
+					{t("openArchitecture")}
 				</Button>
 			)}
 			{cluster.last_job_id && (
@@ -254,7 +264,7 @@ function ClusterLinks({ cluster, orgSlug }: { cluster: ClusterListItem; orgSlug:
 					nativeButton={false}
 					render={<Link href={lastRunHref(orgSlug, cluster.last_job_id)} />}
 				>
-					View last run
+					{t("viewLastRun")}
 				</Button>
 			)}
 		</div>
@@ -271,6 +281,8 @@ function ClusterDetail({
 	posture: Posture;
 	orgSlug: string;
 }) {
+	const tAll = useTranslations("environments");
+	const t = useTranslations("environments.clusters.detail");
 	const provider = data.cloud_identities?.provider ?? null;
 	const cluster = data.project_cluster;
 	const dns = data.project_dns;
@@ -295,8 +307,8 @@ function ClusterDetail({
 			{/* The rollup, and what was last observed. */}
 			<div className="flex flex-col gap-2">
 				<div className="flex flex-wrap items-center gap-2">
-					<StatusBadge status={posture.rollupTier} tier={posture.rollupTier} label={posture.rollup} />
-					<span className="font-mono text-ui-2xs tabular-nums text-text-tertiary">{posture.detail}</span>
+					<StatusBadge status={posture.rollupTier} tier={posture.rollupTier} label={postureWordText(tAll, posture.rollupWord)} />
+					<span className="font-mono text-ui-2xs tabular-nums text-text-tertiary">{healthDetail(tAll, posture.health)}</span>
 				</div>
 				<ObservationLine observed={observed} envStatus={data.status} />
 				<ClassificationControl
@@ -304,7 +316,7 @@ function ClusterDetail({
 					id={cluster.id}
 					canEdit
 					initialAssignments={data.classification}
-					label={`${data.environment_stage} in ${data.project_name}`}
+					label={t("classificationLabel", { environment: data.environment_stage, project: data.project_name })}
 					compact
 				/>
 			</div>
@@ -313,7 +325,7 @@ function ClusterDetail({
 			    out, each a click (#6736). */}
 			{offersMissingActions(data) && data.environment_id && (
 				<div className={BLOCK}>
-					<SectionHeading level={3} title="Resolve the missing cluster" />
+					<SectionHeading level={3} title={t("resolveMissing")} />
 					<MissingClusterActions
 						orgSlug={orgSlug}
 						projectSlug={data.project_slug}
@@ -326,15 +338,15 @@ function ClusterDetail({
 
 			{/* Components — each with its own derived status. */}
 			<div className={BLOCK}>
-				<SectionHeading level={3} title="Components" />
+				<SectionHeading level={3} title={t("components")} />
 				<ul className="flex flex-col divide-y divide-border-faint">
 					<ComponentRow
 						icon={Boxes}
-						name="Control plane"
+						name={t("controlPlane")}
 						engine={provider ? (K8S_KIND[provider] ?? "k8s") : "k8s"}
 						status={controlPlane.tier}
 						tier={controlPlane.tier}
-						label={controlPlane.label}
+						label={postureWordText(tAll, controlPlaneWord(controlPlane.label))}
 					/>
 					{data.project_databases.map((db) => (
 						<ComponentRow
@@ -362,7 +374,7 @@ function ClusterDetail({
 							name={dns.domain_name}
 							engine="dns"
 							status={dns.enabled ? "active" : "disabled"}
-							label={dns.enabled ? "Enabled" : "Disabled"}
+							label={dns.enabled ? t("enabled") : t("disabled")}
 						/>
 					)}
 				</ul>
@@ -371,13 +383,13 @@ function ClusterDetail({
 			{/* Cluster access. */}
 			{cluster.cluster_endpoint && (
 				<div className={BLOCK} data-slot="cluster-access">
-					<SectionHeading level={3} title="Cluster access" />
-					<CodeRow value={cluster.cluster_endpoint} label="Copy cluster endpoint" />
-					{kubeconfigCmd && <CodeRow value={kubeconfigCmd} label="Copy kubeconfig command" />}
+					<SectionHeading level={3} title={t("access")} />
+					<CodeRow value={cluster.cluster_endpoint} label={t("copyClusterEndpoint")} />
+					{kubeconfigCmd && <CodeRow value={kubeconfigCmd} label={t("copyKubeconfigCommand")} />}
 					{kubeconfigCmd && kubeconfigAlt && (
 						<>
-							<p className="text-ui-xs text-text-tertiary">Or, with access to the cloud account:</p>
-							<CodeRow value={kubeconfigAlt} label="Copy cloud CLI kubeconfig command" />
+							<p className="text-ui-xs text-text-tertiary">{t("orCloudCli")}</p>
+							<CodeRow value={kubeconfigAlt} label={t("copyCloudCliCommand")} />
 						</>
 					)}
 					{!kubeconfigCmd && kubeconfigNote && <p className="text-ui-xs text-text-tertiary">{kubeconfigNote}</p>}
@@ -405,7 +417,7 @@ function ClusterDetail({
 							variant="ghost"
 							size="icon"
 							className="h-6 w-6 shrink-0 text-text-tertiary"
-							aria-label="Open ArgoCD in a new tab"
+							aria-label={t("openArgo")}
 							nativeButton={false}
 							render={<a href={cluster.argocd_url} target="_blank" rel="noopener noreferrer" />}
 						>
@@ -414,10 +426,10 @@ function ClusterDetail({
 					</div>
 					<p className="text-ui-xs text-text-tertiary">
 						{kubeconfigCmd
-							? "Admin password — after the kubeconfig command above, run:"
-							: "Admin password — with a kubeconfig for this cluster, run:"}
+							? t("argoPasswordAfter")
+							: t("argoPasswordWith")}
 					</p>
-					<CodeRow value={argocdPasswordCmd} label="Copy ArgoCD admin password command" />
+					<CodeRow value={argocdPasswordCmd} label={t("copyArgoPassword")} />
 				</div>
 			)}
 		</div>

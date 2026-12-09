@@ -1,0 +1,253 @@
+{
+	"types": {
+		"PLAN": {
+			"label": "Plan",
+			"description": "Dry-run infrastructure plan"
+		},
+		"DEPLOY": {
+			"label": "Deploy",
+			"description": "Provision infrastructure from config"
+		},
+		"DESTROY": {
+			"label": "Destroy",
+			"description": "Tear down infrastructure"
+		},
+		"DEPLOY_RUNNER": {
+			"label": "Deploy Runner",
+			"description": "Provision a runner into your cloud account"
+		},
+		"UPDATE_RUNNER": {
+			"label": "Update Runner",
+			"description": "Update a runner to a newer version"
+		},
+		"DESTROY_RUNNER": {
+			"label": "Destroy Runner",
+			"description": "Tear down a provisioned runner"
+		},
+		"ANALYZE_REPO": {
+			"label": "Analyze Repo",
+			"description": "Scan a repository for infrastructure config"
+		},
+		"DETECT_DRIFT": {
+			"label": "Detect Drift",
+			"description": "Refresh-only check for drift between state and live cloud"
+		},
+		"AUDIT": {
+			"label": "Audit",
+			"description": "Audit bring-your-own IaC (an OpenTofu/Terraform plan or Kubernetes manifests) with elench"
+		},
+		"CHART_SCAN": {
+			"label": "Chart Scan",
+			"description": "Scan a bring-your-own Helm chart for security issues (elench verify)"
+		},
+		"IAC_SCAN": {
+			"label": "IaC Scan",
+			"description": "Validate a bring-your-own IaC module and pin the commit it deploys from"
+		},
+		"STATE_SURGERY": {
+			"label": "State Surgery",
+			"description": "Break-glass privileged tofu-state repair (executor ships inert / fail-closed)"
+		},
+		"PROBE_CLUSTER": {
+			"label": "Probe Cluster",
+			"description": "Live cluster-alive probe — dials the cluster API server to record reachability"
+		},
+		"BUILD": {
+			"label": "Build",
+			"description": "Build & push service images in-cluster (kaniko → registry, keyless)"
+		},
+		"MINT_KUBECONFIG": {
+			"label": "Mint Kubeconfig",
+			"description": "Mint a short-lived kubeconfig on the runner, sealed to the requesting client's key"
+		},
+		"DESIGN_FILE": {
+			"label": "Design File",
+			"description": "Render, plan or sync the alethia.yaml design file of a git-managed project"
+		}
+	},
+	"statuses": {
+		"QUEUED": "Queued",
+		"CLAIMED": "Claimed",
+		"PROCESSING": "Processing",
+		"SUCCESS": "Success",
+		"FAILED": "Failed",
+		"CANCELLED": "Cancelled"
+	},
+	"metadata": {
+		"listTitle": "Jobs",
+		"listDescription": "Job history and execution logs.",
+		"detailTitle": "Job {id}",
+		"detailDescription": "Job logs, status, and execution details."
+	},
+	"error": {
+		"title": "Jobs didn't load",
+		"description": "We couldn't read your jobs just now. The rest of the console still works, and no job was started or cancelled.",
+		"retry": "Try again",
+		"ref": "ref {digest}"
+	},
+	"notFound": {
+		"title": "Nothing here.",
+		"description": "This job doesn't exist, or it belongs to another organization.",
+		"back": "Back to jobs"
+	},
+	"list": {
+		"failedTitle": "Couldn't load jobs",
+		"failedDescription": "Something went wrong fetching your jobs. Check your connection and try again.",
+		"refusalSubject": "jobs",
+		"projectEmptyTitle": "No jobs for this project yet",
+		"projectEmptyDescription": "A job is one run of a plan, a deploy or a destroy. Plan or deploy this project from its Architecture and the run appears here.",
+		"openArchitecture": "Open Architecture",
+		"emptyTitle": "No jobs yet",
+		"emptyDescription": "A job is one run of a plan, a deploy or a destroy. Your first appears here when you plan or deploy a project.",
+		"createProject": "Create a project",
+		"searchPlaceholder": "Filter by project, environment, or error…",
+		"searchLabel": "Search jobs",
+		"noun": "jobs"
+	},
+	"facets": {
+		"author": "Author",
+		"environment": "Environment",
+		"project": "Project",
+		"status": "Status",
+		"type": "Type"
+	},
+	"columns": {
+		"type": "Type",
+		"status": "Status",
+		"project": "Project",
+		"runner": "Runner",
+		"environment": "Environment",
+		"initiated": "Initiated",
+		"openProject": "Open project"
+	},
+	"duration": {
+		"neverStarted": "Never started",
+		"neverStartedWaited": "Never started · waited {duration}"
+	},
+	"author": {
+		"unknown": "Unknown",
+		"initiatedBy": "Initiated by {name}"
+	},
+	"detail": {
+		"sections": {
+			"details": "Job details",
+			"config": "Config snapshot",
+			"metadata": "Execution metadata"
+		},
+		"rerunCopy": "A new job is queued with the same input as this one.",
+		"rerunOperation": "A new {operation} is queued for {environment}{project}. It runs with the project's current configuration, not the configuration this job ran with.",
+		"rerunEnvironmentNamed": "the environment {name}",
+		"rerunEnvironmentDefault": "the project's default environment",
+		"rerunOfProject": " of {name}",
+		"toastRerun": "Job re-queued",
+		"toastCancelled": "Job cancelled",
+		"toastDeploy": "Deploy job created",
+		"refusalSubject": "this job",
+		"failedTitle": "Couldn't load this job",
+		"failedDescription": "Something went wrong fetching the job. Check your connection and try again.",
+		"runner": "· Runner <id></id>",
+		"cancel": "Cancel",
+		"cancelling": "Cancelling…",
+		"deploy": "Deploy",
+		"deploying": "Deploying…",
+		"rerun": "Re-run",
+		"rerunning": "Re-running…",
+		"jobFailed": "Job failed",
+		"jobCancelled": "Job cancelled",
+		"facts": {
+			"id": "Job ID",
+			"type": "Type",
+			"runner": "Runner",
+			"created": "Created",
+			"started": "Started",
+			"completed": "Completed",
+			"project": "Project"
+		},
+		"noConfig": "No configuration snapshot was recorded for this job.",
+		"noMetadata": "No execution metadata was recorded for this job.",
+		"cancelTitle": "Cancel this job?",
+		"cancelStarted": "The job is marked cancelled and its runner is signalled to abort the run in flight. Anything already applied is not rolled back, and a cancelled job cannot be resumed — re-running it starts a new one.",
+		"cancelQueued": "This job has not started — no runner has claimed it and nothing has been applied. It is marked cancelled and never runs. A cancelled job cannot be resumed — re-running it starts a new one.",
+		"cancelConfirm": "Cancel job",
+		"rerunTitle": "Re-run this job?",
+		"rerunConfirm": "Re-run job",
+		"completed": "Job completed successfully."
+	},
+	"approval": {
+		"waitingTitle": "Waiting for approval",
+		"waiting": "A {operation} from this plan was requested{ago}. It is waiting for a person to approve it and starts when they do — nothing is running yet, and nothing is stuck.",
+		"waitingLeft": " The request stays open for {left} more.",
+		"approvedTitle": "Approved — not started yet",
+		"approved": "The {operation} from this plan was approved{ago}. Its job appears here when it starts.",
+		"startedTitle": "Approved — the {operation} has started",
+		"started": "The request was approved and used.",
+		"viewJob": "View the {operation} job",
+		"rejectedTitle": "Approval rejected",
+		"rejected": "The {operation} requested from this plan was rejected. Nothing was changed.",
+		"expiredTitle": "Approval request expired",
+		"expired": "Nobody decided the request in time, so the {operation} did not start and nothing was changed. Request it again to go ahead.",
+		"supersededTitle": "Approval request replaced",
+		"superseded": "A newer plan or a change to the project replaced this request before it was used. Nothing was changed."
+	},
+	"outcome": {
+		"kind": {
+			"modified": "Modified",
+			"deleted": "Deleted",
+			"other": "Other"
+		},
+		"inSync": "In sync — no managed resource has drifted.",
+		"drifted": "{count, plural, one {# resource} other {# resources}} drifted",
+		"driftLabel": "Drift result",
+		"normalized": "{count, plural, one {# difference} other {# differences}} dismissed as representational",
+		"unmanaged": "{count, plural, one {# unmanaged resource} other {# unmanaged resources}} found",
+		"unmanagedUnchecked": "Unmanaged resources: not checked by a refresh-only scan",
+		"driftedList": "Drifted resources",
+		"more": "… {count} more",
+		"showFewer": "Show fewer",
+		"showAll": "Show all {count}",
+		"noChanges": "No changes — the infrastructure matches the configuration.",
+		"planned": "{count, plural, one {# change} other {# changes}} planned",
+		"planLabel": "Plan result",
+		"planCounts": "+{create} to create · ~{update} to update · −{destroy} to destroy · ±{replace} to replace",
+		"costDelta": "Monthly cost change <value></value>",
+		"costTotal": "Estimated total <value></value>",
+		"warningsLabel": "Deploy warnings",
+		"warnings": "{count, plural, one {# deploy warning} other {# deploy warnings}}",
+		"warningsIntro": "The runner went on without these while it generated the manifests. A deploy can succeed with part of what was asked for missing, so check each one.",
+		"warningsList": "Warnings",
+		"unreadableTitle": {
+			"drift": "Drift summary unavailable",
+			"plan": "Plan summary unavailable"
+		},
+		"unreadableLabel": {
+			"drift": "Drift result",
+			"plan": "Plan result"
+		},
+		"unreadable": "The job completed, but its stored result could not be read. The raw output is in the log below."
+	},
+	"log": {
+		"waitingTitle": "Waiting for a runner",
+		"waitingDescription": "This job is queued. A runner claims it when one is free, and its output appears here.",
+		"stillWaitingTitle": "Still waiting for a runner",
+		"stillWaitingDescription": "No runner has claimed this job in {waited}. It stays queued until one does: check that a runner is online and able to take it.",
+		"viewRunners": "View runners",
+		"queuedAgo": "queued {duration} ago",
+		"claimedTitle": "A runner has claimed this job",
+		"claimedDescription": "It is preparing the run. Output appears here when it starts.",
+		"runningTitle": "Running — no output yet",
+		"runningDescription": "The job has started. Its output appears here as the runner writes it.",
+		"noLogs": "No logs recorded for this job.",
+		"lines": "{count, plural, one {# line} other {# lines}}",
+		"connecting": "Connecting to the live log…",
+		"loadingRest": "Loading the rest of the log…",
+		"live": "Live",
+		"disconnected": "Live log disconnected",
+		"restFailed": "The rest of this log didn't load",
+		"reconnect": "Reconnect",
+		"retry": "Retry",
+		"label": "Job log",
+		"showEarlier": "Show earlier lines",
+		"earlierHidden": "{count, plural, one {# earlier line is not drawn} other {# earlier lines are not drawn}}",
+		"jumpToLatest": "Jump to latest"
+	}
+}

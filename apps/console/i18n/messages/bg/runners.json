@@ -1,0 +1,54 @@
+{
+	"error": {
+		"title": "Runners не се заредиха",
+		"description": "Точно сега не успяхме да прочетем runners-ите ти. Останалата част от конзолата работи, а runners-ите ти не са засегнати.",
+		"retry": "Опитай пак",
+		"ref": "ref {digest}"
+	},
+	"metadata": {
+		"title": "Runners",
+		"description": "Warm pools и runners, които изпълняват jobs-ите ти."
+	},
+	"list": {
+		"anyCloud": "Всеки",
+		"title": "Runners",
+		"refusalSubject": "runners",
+		"failedTitle": "Runners не се заредиха",
+		"failedDescription": "Нещо се обърка при зареждането на runners. Провери връзката си и опитай пак.",
+		"noun": "runners",
+		"emptyTitle": "Още нямаш runners",
+		"emptyDescription": "Runners изпълняват jobs. Managed runners се поддържат и таксуват от Alethia; можеш и да пуснеш свой в cloud акаунт или да регистрираш вече съществуващ.",
+		"add": "Добави runner"
+	},
+	"toolbar": {
+		"searchPlaceholder": "Търси runner по име…",
+		"searchLabel": "Търси в runners",
+		"cloud": "Cloud",
+		"status": "Статус",
+		"operator": "Оператор",
+		"region": "Регион",
+		"version": "Версия",
+		"statuses": {
+			"ONLINE": "Онлайн",
+			"OFFLINE": "Офлайн",
+			"DRAINING": "Освобождава се"
+		},
+		"operators": {
+			"managed": "Managed",
+			"deployed": "Собствен · Пуснат",
+			"registered": "Собствен · Регистриран"
+		}
+	},
+	"copy": {
+		"copied": "{label} е копирано",
+		"copy": "Копирай {label}"
+	},
+	"pools": {
+		"add": "Добави pool",
+		"title": "Pools",
+		"advisory": "Няма свързан cloud доставчик — pools са само препоръчителни. Задай <code>FLEET_PROVIDER=hcloud</code>, за да се пускат истински runners.",
+		"refusalSubject": "warm pools",
+		"failedTitle": "Pools не се заредиха",
+		"failedDescription": "Нещо се обърка при зареждането на warm pools. Опитай пак."
+	}
+}

@@ -12,6 +12,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
 import { globalHref } from "@/lib/routing";
@@ -19,15 +20,16 @@ import { globalHref } from "@/lib/routing";
 /** The job route's 404: the job is what is missing, and the way back is this organization's jobs. */
 export default function JobNotFound() {
 	const { org } = useParams<{ org: string }>();
+	const t = useTranslations("jobs.notFound");
 	return (
 		<ErrorState
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
-			description="This job doesn't exist, or it belongs to another organization."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<Button size="sm" nativeButton={false} render={<Link href={globalHref(org, "jobs")} />}>
-					Back to jobs
+					{t("back")}
 				</Button>
 			}
 		/>

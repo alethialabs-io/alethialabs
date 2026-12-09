@@ -26,6 +26,7 @@ import type {
 	KubeconfigDownloadRefusal,
 	KubeconfigDownloadRequest,
 } from "@/app/server/actions/kubeconfig-download";
+import type { EnvironmentsT } from "@/components/environments/environments-facets";
 import { type OpenedKubeconfig, readOpenedCredential } from "./credential";
 import { type RecipientKey, generateRecipientKey, openSealed, toBase64Url } from "./hpke";
 
@@ -145,42 +146,45 @@ export function saveAsFile(fileName: string, contents: string): void {
 }
 
 /** What the card says for an outcome that is not a saved file, in the CLI's terms where they overlap. */
-export function outcomeMessage(outcome: Exclude<DownloadOutcome, { kind: "saved" } | { kind: "cancelled" }>): string {
+export function outcomeMessage(
+	t: EnvironmentsT,
+	outcome: Exclude<DownloadOutcome, { kind: "saved" } | { kind: "cancelled" }>,
+): string {
 	switch (outcome.kind) {
 		case "unsupported":
-			return "This browser cannot create the X25519 key the download is sealed to. Use the CLI instead: alethia cluster kubeconfig.";
+			return t("kubeconfig.outcome.unsupported");
 		case "insecure-context":
-			return "Downloading a kubeconfig in the browser needs HTTPS: browsers create the key the download is sealed to only on a secure page. Use the CLI instead: alethia cluster kubeconfig.";
+			return t("kubeconfig.outcome.insecure");
 		case "failed":
 			return outcome.reason;
 		case "expired":
-			return "No runner finished the kubeconfig in time. Check that a runner is online, then try again.";
+			return t("kubeconfig.outcome.expired");
 		case "unreadable":
-			return "The kubeconfig arrived but could not be opened in this browser. Nothing was saved. Try again.";
+			return t("kubeconfig.outcome.unreadable");
 		case "lost":
-			return "The kubeconfig request is no longer available. Try again.";
+			return t("kubeconfig.outcome.lost");
 		case "refused":
-			return refusalMessage(outcome.status, outcome.message);
+			return refusalMessage(t, outcome.status, outcome.message);
 	}
 }
 
 /** The message for each refusal status. 402 carries the billing guard's own sentence when it has one. */
-function refusalMessage(status: KubeconfigDownloadRefusal, message?: string): string {
+function refusalMessage(t: EnvironmentsT, status: KubeconfigDownloadRefusal, message?: string): string {
 	switch (status) {
 		case 402:
-			return message ?? "Your plan's usage limit is reached, so no new kubeconfig can be minted.";
+			return message ?? t("kubeconfig.refused.limit");
 		case 403:
-			return "You need cluster read-only access to download a kubeconfig.";
+			return t("kubeconfig.refused.forbidden");
 		case 404:
-			return "This cluster was not found.";
+			return t("kubeconfig.refused.notFound");
 		case 409:
-			return "This cluster has not finished provisioning, so there is no kubeconfig to mint yet.";
+			return t("kubeconfig.refused.notProvisioned");
 		case 422:
-			return message ?? "This cluster's cloud cannot mint a kubeconfig through Alethia.";
+			return message ?? t("kubeconfig.refused.unsupportedCloud");
 		case 429:
-			return "Too many kubeconfig requests. Try again in a few minutes.";
+			return t("kubeconfig.refused.tooMany");
 		case 400:
 		case 500:
-			return "The kubeconfig could not be requested. Try again.";
+			return t("kubeconfig.refused.failed");
 	}
 }

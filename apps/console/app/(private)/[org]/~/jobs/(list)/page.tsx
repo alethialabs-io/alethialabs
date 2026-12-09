@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import { getTranslations } from "next-intl/server";
 import { prefetchJobsList } from "@/components/jobs/jobs-prefetch";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { JobsClient } from "../jobs-client";
 
-export const metadata = pageMetadata({
-	title: "Jobs",
-	description: "Job history and execution logs.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("jobs.metadata");
+	return pageMetadata({ title: t("listTitle"), description: t("listDescription") });
+}
 
 /**
  * Jobs route (#6113, the ADR 0005 slice). Prefetches EXACTLY the key the client asks for on first

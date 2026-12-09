@@ -1,0 +1,54 @@
+{
+	"error": {
+		"title": "Runners didn't load",
+		"description": "We couldn't read your runners just now. The rest of the console still works, and your runners are unaffected.",
+		"retry": "Try again",
+		"ref": "ref {digest}"
+	},
+	"metadata": {
+		"title": "Runners",
+		"description": "Warm pools and the runners that execute your provisioning jobs."
+	},
+	"list": {
+		"anyCloud": "Any",
+		"title": "Runners",
+		"refusalSubject": "runners",
+		"failedTitle": "Couldn't load runners",
+		"failedDescription": "Something went wrong fetching your runners. Check your connection and try again.",
+		"noun": "runners",
+		"emptyTitle": "No runners yet",
+		"emptyDescription": "Runners execute provisioning jobs. Managed runners are operated and billed by Alethia; you can also deploy your own into a cloud account or register an existing one.",
+		"add": "Add runner"
+	},
+	"toolbar": {
+		"searchPlaceholder": "Search runners by name…",
+		"searchLabel": "Search runners",
+		"cloud": "Cloud",
+		"status": "Status",
+		"operator": "Operator",
+		"region": "Region",
+		"version": "Version",
+		"statuses": {
+			"ONLINE": "Online",
+			"OFFLINE": "Offline",
+			"DRAINING": "Draining"
+		},
+		"operators": {
+			"managed": "Managed",
+			"deployed": "Self · Deployed",
+			"registered": "Self · Registered"
+		}
+	},
+	"copy": {
+		"copied": "{label} copied",
+		"copy": "Copy {label}"
+	},
+	"pools": {
+		"add": "Add pool",
+		"title": "Pools",
+		"advisory": "No cloud provider wired — pools are advisory. Set <code>FLEET_PROVIDER=hcloud</code> to provision real runners.",
+		"refusalSubject": "the warm pools",
+		"failedTitle": "Couldn't load pools",
+		"failedDescription": "Something went wrong fetching the warm pools. Try again."
+	}
+}

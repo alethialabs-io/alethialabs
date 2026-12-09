@@ -55,6 +55,7 @@ import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import { Server } from "lucide-react";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 
 /**
  * The runners page body, rendered only for a viewer the server has already found entitled
@@ -72,6 +73,7 @@ export function RunnersClient({
 	lapse?: PlanLapse | null;
 	windDownEnd?: string | null;
 }) {
+	const t = useTranslations("runners.list");
 	const readOnly = lapse !== null;
 	const addReason = readOnly ? MANAGE_READ_ONLY_REASON : null;
 	// The console filter standard (#578), now end to end: zustand store → URL sync → debounced
@@ -116,7 +118,7 @@ export function RunnersClient({
 			value: o.value,
 			label:
 				o.value === ANY_CLOUD
-					? "Any"
+					? t("anyCloud")
 					: (lookup(PROVIDER_LABELS, o.value) ?? o.value.toUpperCase()),
 			count: o.count,
 		}));
@@ -130,7 +132,7 @@ export function RunnersClient({
 			regions: plain(list.facets?.regions ?? [], (v) => v),
 			versions: plain(list.facets?.versions ?? [], (v) => `v${v}`),
 		};
-	}, [list.facets]);
+	}, [list.facets, t]);
 
 	// One batched query hydrates the loaded runner cards' classification chips.
 	const { data: classMap = {} } = useAssignmentsForKind(
@@ -162,12 +164,12 @@ export function RunnersClient({
 					// "Add runner" and no filter bar over rows this viewer cannot read. Retrying it would
 					// answer the same (RUBRIC B4).
 					<>
-						<SectionHeading title="Runners" />
-						<RegionRefusal refusal="forbidden" subject="runners" className="py-12" />
+						<SectionHeading title={t("title")} />
+						<RegionRefusal refusal="forbidden" subject={t("refusalSubject")} className="py-12" />
 					</>
 				) : (
 					<>
-						<SectionHeading title="Runners" />
+						<SectionHeading title={t("title")} />
 
 						<RunnersToolbar
 							actions={<AddRunnerButton disabledReason={addReason} />}
@@ -181,8 +183,8 @@ export function RunnersClient({
 				{refused ? null : firstPageFailed ? (
 					// A fetch failure must not render as "no runners".
 					<RegionError
-						title="Couldn't load runners"
-						description="Something went wrong fetching your runners. Check your connection and try again."
+						title={t("failedTitle")}
+						description={t("failedDescription")}
 						onRetry={() => void list.query.refetch()}
 					/>
 				) : list.isPending ? (
@@ -194,7 +196,7 @@ export function RunnersClient({
 				) : firstRun ? (
 					<EmptyRunners disabledReason={addReason} />
 				) : rows.length === 0 ? (
-					<FilterEmpty noun="runners" onClear={resetFilters} className="py-12" />
+					<FilterEmpty noun={t("noun")} onClear={resetFilters} className="py-12" />
 				) : (
 					/* The filter standard's `isPlaceholderData` dim: these cards are the PREVIOUS
 					   query's answer, kept so the grid does not blank on a filter change and
@@ -223,12 +225,13 @@ export function RunnersClient({
 
 /** First-run state when no runners exist at all. `disabledReason` closes its Add runner. */
 function EmptyRunners({ disabledReason }: { disabledReason: string | null }) {
+	const t = useTranslations("runners.list");
 	return (
 		<EmptyState
 			icon={<Server />}
 			level={3}
-			title="No runners yet"
-			description="Runners execute provisioning jobs. Managed runners are operated and billed by Alethia; you can also deploy your own into a cloud account or register an existing one."
+			title={t("emptyTitle")}
+			description={t("emptyDescription")}
 			action={<AddRunnerButton disabledReason={disabledReason} />}
 			className="py-16"
 		/>

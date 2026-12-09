@@ -8,7 +8,9 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { createTranslator } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EN_MESSAGES } from "@/i18n/messages";
 import type {
 	KubeconfigDownloadPoll,
 	KubeconfigDownloadRequest,
@@ -259,7 +261,7 @@ describe("outcomeMessage", () => {
 	] satisfies [Exclude<DownloadOutcome, { kind: "saved" } | { kind: "cancelled" }>, RegExp][])(
 		"%o → %s",
 		(outcome, re) => {
-			expect(outcomeMessage(outcome)).toMatch(re);
+			expect(outcomeMessage(createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "environments" }), outcome)).toMatch(re);
 		},
 	);
 });

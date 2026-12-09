@@ -3,6 +3,7 @@
 
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
+import { useTranslations } from "next-intl";
 
 import { JOB_DETAIL_COLUMN, JOB_DETAIL_SECTIONS, JOB_LOG_STRIP, JOB_VIEWPORT_HEIGHT } from "./detail-column";
 
@@ -45,6 +46,7 @@ function TextBar({ children }: { children: string }) {
  * cannot be passed by a skeleton that is no longer the page's shape.
  */
 export default function JobDetailLoading() {
+	const t = useTranslations("jobs.detail");
 	return (
 		<div
 			aria-busy
@@ -71,7 +73,7 @@ export default function JobDetailLoading() {
 					    invalid nesting, which React reports as a hydration error. */}
 					<div data-slot="job-outcome-skeleton" className="mt-3 flex items-center gap-2 text-ui-md">
 						<Skeleton className="size-4 shrink-0 rounded-full" />
-						<TextBar>Job completed successfully.</TextBar>
+						<TextBar>{t("completed")}</TextBar>
 					</div>
 				</div>
 			</div>
@@ -110,7 +112,7 @@ export default function JobDetailLoading() {
 									// Spans only: this sits inside the heading, which takes phrasing content.
 									<span className="flex items-center gap-2">
 										<span data-slot="skeleton" className="size-3 shrink-0 animate-pulse rounded-md bg-accent" />
-										<TextBar>{title}</TextBar>
+										<TextBar>{t(`sections.${title}`)}</TextBar>
 									</span>
 								}
 							/>

@@ -10,7 +10,9 @@
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import { ArrowRight, Check, TriangleAlert } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { PromotionDetail } from "@/lib/rpc/procedures/environments";
+import type { EnvironmentsT } from "./environments-facets";
 import {
 	Avatar,
 	gateView,
@@ -20,16 +22,14 @@ import {
 } from "./env-ui";
 
 /** The blocked/failed/cancelled banner copy for a promotion. */
-export function promotionBanner(detail: PromotionDetail): { title: string; body: string } | null {
+export function promotionBanner(t: EnvironmentsT, detail: PromotionDetail): { title: string; body: string } | null {
 	if (detail.status === "BLOCKED")
 		return {
-			title: "Blocked — a required gate failed",
-			body:
-				detail.gates.find((g) => g.status === "fail")?.detail ??
-				"A required gate failed. Resolve it, re-run the plan, then promote again.",
+			title: t("banner.blockedTitle"),
+			body: detail.gates.find((g) => g.status === "fail")?.detail ?? t("banner.blocked"),
 		};
 	if (detail.status === "FAILED")
-		return { title: "Deploy failed", body: "The promotion's deploy did not complete." };
+		return { title: t("banner.failedTitle"), body: t("banner.failed") };
 	if (detail.status === "CANCELLED") {
 		// A rejection and a cancel both end as CANCELLED; only a rejection leaves a rejected approval
 		// slot behind. Saying "a reviewer rejected it" about a promotion somebody cancelled names a
@@ -37,10 +37,10 @@ export function promotionBanner(detail: PromotionDetail): { title: string; body:
 		const rejection = detail.approvals.find((slot) => slot.status === "rejected");
 		if (rejection)
 			return {
-				title: "Promotion rejected",
-				body: `${rejection.name ?? "A reviewer"} rejected this promotion. Nothing was deployed.`,
+				title: t("banner.rejectedTitle"),
+				body: rejection.name ? t("banner.rejectedBy", { name: rejection.name }) : t("banner.rejected"),
 			};
-		return { title: "Promotion cancelled", body: "This promotion was cancelled before it completed." };
+		return { title: t("banner.cancelledTitle"), body: t("banner.cancelled") };
 	}
 	return null;
 }
@@ -65,10 +65,11 @@ export function ActivePromotionPanel({
 	/** A decision on this promotion is in flight: its buttons are disabled (the double-submit guard). */
 	busy: boolean;
 }) {
-	const status = promoStatus(detail.status);
-	const steps = pipelineSteps(detail.status);
-	const gates = detail.gates.map(gateView);
-	const b = promotionBanner(detail);
+	const t = useTranslations("environments");
+	const status = promoStatus(t, detail.status);
+	const steps = pipelineSteps(t, detail.status);
+	const gates = detail.gates.map((g) => gateView(t, g));
+	const b = promotionBanner(t, detail);
 
 	return (
 		<section className="overflow-hidden rounded-lg border bg-surface shadow-sm">
@@ -87,11 +88,11 @@ export function ActivePromotionPanel({
 				<div className="flex items-center gap-2">
 					{canCancel && (
 						<Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-							Cancel
+							{t("promotion.cancel")}
 						</Button>
 					)}
 					<Button variant="ghost" size="sm" onClick={onOpenDetail} className="gap-1">
-						Open detail
+						{t("promotion.openDetail")}
 						<ArrowRight className="size-3.5" />
 					</Button>
 				</div>
@@ -140,11 +141,11 @@ export function ActivePromotionPanel({
 			<div className="grid grid-cols-1 gap-0 p-2 sm:grid-cols-2">
 				<div className="border-border px-4 sm:border-r">
 					<div className="mb-1.5 font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
-						Gates
+						{t("promotion.gates")}
 					</div>
 					{gates.length === 0 ? (
 						<div className="py-3 font-mono text-ui-sm text-text-tertiary">
-							Evaluated once the plan completes.
+							{t("promotion.gatesPending")}
 						</div>
 					) : (
 						gates.map((g) => (
@@ -163,7 +164,7 @@ export function ActivePromotionPanel({
 				<div className="px-4">
 					<div className="mb-1.5 flex items-baseline justify-between">
 						<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
-							Approvals
+							{t("promotion.approvals")}
 						</span>
 						<span className="font-mono text-ui-xs text-text-secondary">
 							{detail.approved} / {detail.required}
@@ -171,7 +172,7 @@ export function ActivePromotionPanel({
 					</div>
 					{detail.approvals.length === 0 ? (
 						<div className="py-3 font-mono text-ui-sm text-text-tertiary">
-							No approval required.
+							{t("promotion.noApproval")}
 						</div>
 					) : (
 						detail.approvals.map((slot) => (
@@ -184,19 +185,19 @@ export function ActivePromotionPanel({
 								<div className="min-w-0 flex-1">
 									<div className="flex items-center gap-2">
 										<span className="text-ui-md font-medium text-text-primary">
-											{slot.name ?? "Awaiting a reviewer"}
+											{slot.name ?? t("promotion.awaitingReviewer")}
 										</span>
 										{slot.status === "approved" && (
-											<StatusDot tier="active" label="Approved" className="text-ui-xs" />
+											<StatusDot tier="active" label={t("promotion.approved")} className="text-ui-xs" />
 										)}
 										{slot.status === "rejected" && (
-											<StatusDot tier="failed" label="Rejected" className="text-ui-xs" />
+											<StatusDot tier="failed" label={t("promotion.rejected")} className="text-ui-xs" />
 										)}
 									</div>
 									<div className="mt-px text-ui-xs text-text-tertiary">
 										{slot.requiredRole
-											? `Any ${slot.requiredRole}`
-											: "Any listed approver"}
+											? t("promotion.anyRole", { role: slot.requiredRole })
+											: t("promotion.anyApprover")}
 									</div>
 									{slot.comment && (
 										<div className="mt-1.5 rounded-md bg-surface-muted px-2.5 py-1.5 text-ui-sm leading-relaxed text-text-secondary">
@@ -216,7 +217,7 @@ export function ActivePromotionPanel({
 								onClick={onApprove}
 							>
 								<Check className="size-3.5" />
-								Approve
+								{t("promotion.approve")}
 							</Button>
 							<Button
 								size="sm"
@@ -225,7 +226,7 @@ export function ActivePromotionPanel({
 								disabled={busy}
 								onClick={onReject}
 							>
-								Reject
+								{t("promotion.reject")}
 							</Button>
 						</div>
 					)}

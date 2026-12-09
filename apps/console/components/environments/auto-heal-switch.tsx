@@ -14,6 +14,7 @@ import { setAutoHeal } from "@/app/server/actions/projects";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import type { EnvironmentsOverview } from "@/lib/rpc/procedures/environments";
+import { useTranslations } from "next-intl";
 import { settleThrown } from "./settle-action";
 
 /** Narrows a cached value to the Environments page's read. */
@@ -53,6 +54,7 @@ export function AutoHealSwitch({
 	overviewKey: QueryKey;
 	deniedReason: string | null;
 }) {
+	const t = useTranslations("environments.autoHeal");
 	const heal = useActionMutation(
 		(next: boolean) =>
 			settleThrown(async () => {
@@ -62,7 +64,7 @@ export function AutoHealSwitch({
 		{
 			invalidates: [orpc.environments.key()],
 			optimistic: [{ key: overviewKey, update: (current, next) => withAutoHeal(current, environmentId, next) }],
-			successMessage: (next) => `Auto-heal ${next ? "on" : "off"} for ${environmentName}`,
+			successMessage: (next) => (next ? t("on", { name: environmentName }) : t("off", { name: environmentName })),
 		},
 	);
 	return (
@@ -72,7 +74,7 @@ export function AutoHealSwitch({
 				disabled={heal.isPending}
 				aria-busy={heal.isPending || undefined}
 				onCheckedChange={(next) => heal.submit(next)}
-				aria-label={`Toggle auto-heal for ${environmentName}`}
+				aria-label={t("toggle", { name: environmentName })}
 			/>
 		</DisabledReason>
 	);

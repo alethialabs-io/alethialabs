@@ -7,8 +7,9 @@
 // project.
 
 import type { ListToolbarFacet } from "@repo/ui/list-toolbar";
+import type { useTranslations } from "next-intl";
 import { Activity, Layers } from "lucide-react";
-import { envLifecycleBadge, stageLabel } from "@/components/environments/environment-status";
+import { envLifecycleKey, namedStage } from "@/components/environments/environment-status";
 import type { EnvironmentPageFilters } from "@/components/environments/environments-query";
 import type { EnvironmentFacetSet } from "@/lib/queries/environments";
 import type { useEnvironmentsFilters } from "@/lib/stores/use-environments-filters";
@@ -16,9 +17,18 @@ import type { useEnvironmentsFilters } from "@/lib/stores/use-environments-filte
 /** The store's setter: each facet writes its own key through it. */
 type SetEnvironmentFilter = ReturnType<typeof useEnvironmentsFilters.getState>["set"];
 
-/** A lifecycle status's label, as its badge words it. */
-function statusLabel(status: string): string {
-	return envLifecycleBadge(status).label;
+/** The environments catalogue's translator. */
+export type EnvironmentsT = ReturnType<typeof useTranslations<"environments">>;
+
+/** A lifecycle status's label, as its badge words it, in the interface language. */
+export function envStatusLabel(t: EnvironmentsT, status: string): string {
+	return t(`lifecycle.${envLifecycleKey(status)}`);
+}
+
+/** A stage's label in the interface language, or the stage itself when it is not one of the three. */
+export function envStageLabel(t: EnvironmentsT, stage: string): string {
+	const named = namedStage(stage);
+	return named ? t(`stages.${named}`) : stage;
 }
 
 /**
@@ -29,10 +39,13 @@ export function environmentToolbarFacets(
 	filters: EnvironmentPageFilters,
 	set: SetEnvironmentFilter,
 	facets: EnvironmentFacetSet | undefined,
+	t: EnvironmentsT,
 ): ListToolbarFacet[] {
+	const statusLabel = (status: string) => envStatusLabel(t, status);
+	const stageLabel = (stage: string) => envStageLabel(t, stage);
 	return [
 		{
-			label: "Stage",
+			label: t("facets.stage"),
 			icon: Layers,
 			options: (facets?.stages ?? []).map((option) => ({
 				value: option.value,
@@ -44,7 +57,7 @@ export function environmentToolbarFacets(
 			formatValue: stageLabel,
 		},
 		{
-			label: "Status",
+			label: t("facets.status"),
 			icon: Activity,
 			options: (facets?.statuses ?? []).map((option) => ({
 				value: option.value,

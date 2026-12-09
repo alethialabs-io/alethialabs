@@ -200,8 +200,3 @@ export function readDeployWarnings(job: { job_type: string; execution_metadata: 
 	if (!parsed.success) return [];
 	return (parsed.data.gitops_status?.manifest_warnings ?? []).filter((warning) => warning.trim() !== "");
 }
-
-/** "1 resource" / "21 resources" — a count with its noun agreed. */
-export function countNoun(n: number, singular: string, plural = `${singular}s`): string {
-	return `${n} ${n === 1 ? singular : plural}`;
-}

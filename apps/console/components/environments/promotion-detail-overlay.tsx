@@ -8,14 +8,15 @@
 import { Sheet, SheetContent, SheetTitle } from "@repo/ui/sheet";
 import { cn } from "@repo/ui/utils";
 import { MinusCircle, Pencil, PlusCircle, X, type LucideIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { PromotionDetail } from "@/lib/rpc/procedures/environments";
 import type { ComponentChange } from "@/types/jsonb.types";
 import { Avatar, gateView, pipelineSteps, promoStatus, StatusDot } from "./env-ui";
 
-const OP_META: Record<ComponentChange["op"], { label: string; icon: LucideIcon }> = {
-	CREATE: { label: "add", icon: PlusCircle },
-	UPDATE: { label: "update", icon: Pencil },
-	DELETE: { label: "remove", icon: MinusCircle },
+const OP_ICON: Record<ComponentChange["op"], LucideIcon> = {
+	CREATE: PlusCircle,
+	UPDATE: Pencil,
+	DELETE: MinusCircle,
 };
 
 /** Renders a single field before → after, stringified. */
@@ -31,6 +32,7 @@ export function PromotionDetailOverlay({
 	detail: PromotionDetail | null;
 	onClose: () => void;
 }) {
+	const t = useTranslations("environments");
 	return (
 		<Sheet open={Boolean(detail)} onOpenChange={(o) => !o && onClose()}>
 			<SheetContent
@@ -47,25 +49,25 @@ export function PromotionDetailOverlay({
 										{/* The sheet's accessible name: "Promotion <source> to <target>". */}
 										<SheetTitle className="flex flex-col gap-1.5 font-normal">
 											<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
-												Promotion
+												{t("promotion.title")}
 											</span>
 											<span className="font-mono text-ui-lg text-text-primary">
 												{detail.sourceName} <span aria-hidden>→</span>
-												<span className="sr-only"> to </span> {detail.targetName}
+												<span className="sr-only"> {t("promotion.to")} </span> {detail.targetName}
 											</span>
 										</SheetTitle>
-										<StatusDot {...promoStatus(detail.status)} className="self-end text-ui-xs" />
+										<StatusDot {...promoStatus(t, detail.status)} className="self-end text-ui-xs" />
 									</div>
 									{detail.initiator && (
 										<div className="mt-1 font-mono text-ui-xs text-text-tertiary">
-											by {detail.initiator}
+											{t("promotion.by", { name: detail.initiator })}
 										</div>
 									)}
 								</div>
 								<button
 									type="button"
 									onClick={onClose}
-									aria-label="Close"
+									aria-label={t("promotion.close")}
 									className="grid size-[30px] place-items-center rounded-[2px] border border-border-strong bg-surface text-text-secondary transition-colors hover:bg-surface-muted hover:text-text-primary"
 								>
 									<X className="size-[15px]" />
@@ -76,7 +78,7 @@ export function PromotionDetailOverlay({
 						<div className="flex-1 space-y-6 overflow-y-auto px-5 pb-10 pt-4">
 							{/* pipeline */}
 							<div className="flex items-start">
-								{pipelineSteps(detail.status).map((s, i, arr) => (
+								{pipelineSteps(t, detail.status).map((s, i, arr) => (
 									<div key={s.label} className={cn("flex items-start", i < arr.length - 1 && "flex-1")}>
 										<div className="flex w-[62px] shrink-0 flex-col items-center gap-1.5">
 											<StatusDot tier={s.tier} />
@@ -95,10 +97,10 @@ export function PromotionDetailOverlay({
 							{detail.gates.length > 0 && (
 								<div>
 									<div className="mb-2 font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
-										Gates
+										{t("promotion.gates")}
 									</div>
 									<div className="flex flex-col gap-2.5">
-										{detail.gates.map(gateView).map((g) => (
+										{detail.gates.map((gate) => gateView(t, gate)).map((g) => (
 											<div key={g.type} className="rounded-md border bg-surface px-3.5 py-2.5">
 												<div className="flex items-center gap-2.5">
 													<g.icon className="size-[15px] shrink-0 text-text-secondary" />
@@ -121,7 +123,7 @@ export function PromotionDetailOverlay({
 								<div>
 									<div className="mb-2 flex items-baseline justify-between">
 										<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
-											Approvals
+											{t("promotion.approvals")}
 										</span>
 										<span className="font-mono text-ui-xs text-text-secondary">
 											{detail.approved} / {detail.required}
@@ -138,17 +140,17 @@ export function PromotionDetailOverlay({
 												<div className="min-w-0 flex-1">
 													<div className="flex items-center gap-2">
 														<span className="text-ui-md font-medium text-text-primary">
-															{slot.name ?? "Awaiting a reviewer"}
+															{slot.name ?? t("promotion.awaitingReviewer")}
 														</span>
 														{slot.status === "approved" && (
-															<StatusDot tier="active" label="Approved" className="text-ui-xs" />
+															<StatusDot tier="active" label={t("promotion.approved")} className="text-ui-xs" />
 														)}
 														{slot.status === "rejected" && (
-															<StatusDot tier="failed" label="Rejected" className="text-ui-xs" />
+															<StatusDot tier="failed" label={t("promotion.rejected")} className="text-ui-xs" />
 														)}
 													</div>
 													<div className="mt-px text-ui-xs text-text-tertiary">
-														{slot.requiredRole ? `Any ${slot.requiredRole}` : "Any listed approver"}
+														{slot.requiredRole ? t("promotion.anyRole", { role: slot.requiredRole }) : t("promotion.anyApprover")}
 													</div>
 													{slot.comment && (
 														<div className="mt-1.5 rounded-md bg-surface-muted px-2.5 py-1.5 text-ui-sm leading-relaxed text-text-secondary">
@@ -167,7 +169,7 @@ export function PromotionDetailOverlay({
 								<div>
 									<div className="mb-2 flex items-baseline justify-between">
 										<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
-											Changes
+											{t("promotion.changes")}
 										</span>
 										<span className="font-mono text-ui-xs text-text-tertiary">
 											{detail.diff.summary.join(" · ")}
@@ -175,16 +177,16 @@ export function PromotionDetailOverlay({
 									</div>
 									<div className="flex flex-col overflow-hidden rounded-md border">
 										{detail.diff.changes.map((c) => {
-											const op = OP_META[c.op];
+											const OpIcon = OP_ICON[c.op];
 											return (
 												<div
 													key={`${c.component_type}-${c.key}`}
 													className="border-b border-border-faint bg-surface px-3.5 py-2.5 last:border-0"
 												>
 													<div className="flex items-center gap-2.5">
-														<op.icon className="size-[15px] shrink-0 text-text-secondary" />
+														<OpIcon className="size-[15px] shrink-0 text-text-secondary" />
 														<span className="font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
-															{op.label}
+															{t(`promotion.op.${c.op}`)}
 														</span>
 														<span className="text-ui-sm text-text-tertiary">{c.component_type}</span>
 														<span className="font-mono text-ui-sm text-text-primary">{c.key}</span>

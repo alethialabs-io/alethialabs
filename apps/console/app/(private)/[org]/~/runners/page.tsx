@@ -3,6 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { Suspense } from "react";
+import { getTranslations } from "next-intl/server";
 import { isRunnersRead, prefetchRunnersList } from "@/components/runners/runners-prefetch";
 import { runnersQueryFromUrl } from "@/components/runners/runners-query";
 import { RunnersSkeleton } from "@/components/runners/runners-skeleton";
@@ -17,10 +18,11 @@ import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { RunnersClient } from "./runners-client";
 
-export const metadata = pageMetadata({
-	title: "Runners",
-	description: "Warm pools and the runners that execute your provisioning jobs.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("runners.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
