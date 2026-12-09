@@ -7,11 +7,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Agents · Settings",
-	description: "What agents may do in this organization, and how approvals work.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("agentsTitle"), description: t("agentsDescription") });
+}
 
 /** Whether a cached query is this page's own settled read. */
 function isAgentPolicyRead(query: Pick<Query, "queryKey" | "state">): boolean {

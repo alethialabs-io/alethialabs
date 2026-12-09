@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { RegionError } from "@repo/ui/region-error";
 
 /**
@@ -14,10 +15,11 @@ import { RegionError } from "@repo/ui/region-error";
  */
 export function SsoReadFailed() {
 	const router = useRouter();
+	const t = useTranslations("access.sso.readFailed");
 	return (
 		<RegionError
-			title="Couldn't load SSO settings"
-			description="Something went wrong reading this organization's single sign-on settings. Check your connection and try again."
+			title={t("title")}
+			description={t("description")}
 			onRetry={() => router.refresh()}
 		/>
 	);
