@@ -40,12 +40,18 @@ function localIdOf(doc: Factura): string | null {
 	return null;
 }
 
-/** The treatment of `doc` (see the header). */
+/** The treatment of `doc` (see the header), given the recipient's VAT number of its own member state. */
 function treatmentOf(doc: Factura, euVat: string | null): SalesDocument["treatment"] {
 	const country = doc.snapshot.recipient.country;
 	if (country === "BG") return "bg_vat_20";
 	if (isEuCountry(country)) return euVat ? "eu_b2b_services_21_2" : "bg_vat_20";
 	return "outside_eu_69_2";
+}
+
+/** The treatment of `doc` as facturi-M.json records it; the Прил. 38 file derives each line's default tax group from it. */
+export function saleTreatmentOf(doc: Factura): SalesDocument["treatment"] {
+	const country = doc.snapshot.recipient.country;
+	return treatmentOf(doc, country !== "BG" ? vatNumberOf(doc, country) : null);
 }
 
 /** One document as the package reads it; null when a non-EUR document has no EUR equivalent. */

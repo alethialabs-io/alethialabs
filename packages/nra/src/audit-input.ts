@@ -86,7 +86,7 @@ export const AUDIT_PAYMENT_METHODS = [
 export const REFUND_METHODS = { bank_account: 1, card: 2, cash: 3, other: 4 } as const;
 
 /** One item of an order (one `artenum`). */
-const lineSchema = z.strictObject({
+export const auditLineSchema = z.strictObject({
 	/** What was sold, as on the document ("Alethia Pro, monthly"). Cut to the XSD's 200 characters. */
 	name: z.string().min(1),
 	quantity,
@@ -101,7 +101,7 @@ const lineSchema = z.strictObject({
 });
 
 /** One document under чл. 52о (or a фактура carrying its data, чл. 52о, ал. 2–3), for one order. */
-const documentSchema = z.strictObject({
+export const auditDocumentSchema = z.strictObject({
 	/** The ten-digit number of the document. */
 	number: documentNumber,
 	/** The document's date; must lie in the month. */
@@ -115,7 +115,7 @@ const documentSchema = z.strictObject({
 	paymentMethod: z.enum(AUDIT_PAYMENT_METHODS),
 	/** The VAT treatment, as in facturi-M.json; decides the default tax group of every line. */
 	treatment: z.enum(SALE_TREATMENTS),
-	lines: z.array(lineSchema).min(1),
+	lines: z.array(auditLineSchema).min(1),
 	/**
 	 * The order's discount, net of VAT (`ord_disc`): for a Stripe invoice, the sum of its
 	 * `total_discount_amounts` (the console records it on the фактура's чл. 52о block as `discountEur`).
@@ -133,14 +133,14 @@ const documentSchema = z.strictObject({
 });
 
 /** A number of the same series used in the month by something that is not a shop order. */
-const otherNumberSchema = z.strictObject({
+export const auditOtherNumberSchema = z.strictObject({
 	number: documentNumber,
 	/** What took it: "credit note to 0000000101", "manual фактура", "cancelled". */
 	reason: z.string().min(1),
 });
 
 /** One refund paid to a buyer in the month (one `rorderenum`). */
-const refundSchema = z.strictObject({
+export const auditRefundSchema = z.strictObject({
 	/** The refunded order's number in the shop software; the order may be of an earlier month. */
 	orderNumber: z.string().min(1).max(300),
 	/** The amount returned, VAT included; greater than zero. */
@@ -150,6 +150,20 @@ const refundSchema = z.strictObject({
 	method: z.enum(["bank_account", "card", "cash", "other"]),
 });
 
+/** The e-shop as the NRA registered it (Прил. 33): the `<e_shop>` header of the file. */
+export const auditShopSchema = z.strictObject({
+	/** The company's ЕИК (`eik`): 9 or 13 digits. */
+	eik: z.string().regex(/^\d{9}(\d{4})?$/, "the 9- or 13-digit ЕИК"),
+	/** The company's VAT number; when given it must be "BG" + the ЕИК. */
+	vatNumber: z.string().regex(/^BG\d{9,10}$/, "BG followed by the 9- or 10-digit number").optional(),
+	/** The unique number the NRA assigned to the e-shop at registration (`e_shop_n`, max 10). */
+	eShopNumber: z.string().min(1).max(10),
+	/** The shop's domain (`domain_name`, max 200): "alethialabs.io". */
+	domain: z.string().min(1).max(200),
+	/** `e_shop_type`: 1 own domain, 2 an online marketplace. */
+	type: z.union([z.literal(1), z.literal(2)]).default(1),
+});
+
 /** audit-M.json, version 1. */
 export const auditInputSchema = z.strictObject({
 	version: z.literal(1),
@@ -157,18 +171,7 @@ export const auditInputSchema = z.strictObject({
 	month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "a month as YYYY-MM"),
 	/** The file's creation date (`creation_date`); after the month has ended. */
 	creationDate: isoDate,
-	shop: z.strictObject({
-		/** The company's ЕИК (`eik`): 9 or 13 digits. */
-		eik: z.string().regex(/^\d{9}(\d{4})?$/, "the 9- or 13-digit ЕИК"),
-		/** The company's VAT number; when given it must be "BG" + the ЕИК. */
-		vatNumber: z.string().regex(/^BG\d{9,10}$/, "BG followed by the 9- or 10-digit number").optional(),
-		/** The unique number the NRA assigned to the e-shop at registration (`e_shop_n`, max 10). */
-		eShopNumber: z.string().min(1).max(10),
-		/** The shop's domain (`domain_name`, max 200): "alethialabs.io". */
-		domain: z.string().min(1).max(200),
-		/** `e_shop_type`: 1 own domain, 2 an online marketplace. */
-		type: z.union([z.literal(1), z.literal(2)]).default(1),
-	}),
+	shop: auditShopSchema,
 	/**
 	 * How Stripe payments are coded. Defaults to the research's ruling (§1): PAYM 4 with
 	 * `STRIPE_PROC_ID` and no POS number; `trans_n` is each document's `transactionRef` (`pi_…`).
@@ -192,10 +195,10 @@ export const auditInputSchema = z.strictObject({
 		.default({ noVatCharged: "А" }),
 	/** The last number of the series issued before this month; when given, the month must start at the next one. */
 	previousNumber: documentNumber.nullable().default(null),
-	documents: z.array(documentSchema),
+	documents: z.array(auditDocumentSchema),
 	/** Numbers of the series used in the month by credit notes and other non-order documents, so the series can be checked for gaps. */
-	otherNumbers: z.array(otherNumberSchema).default([]),
-	refunds: z.array(refundSchema).default([]),
+	otherNumbers: z.array(auditOtherNumberSchema).default([]),
+	refunds: z.array(auditRefundSchema).default([]),
 });
 
 /** The parsed audit-M.json. */
@@ -203,11 +206,11 @@ export type AuditInput = z.infer<typeof auditInputSchema>;
 /** audit-M.json as written, before defaults. */
 export type AuditInputFile = z.input<typeof auditInputSchema>;
 /** One document of the month. */
-export type AuditDocument = z.infer<typeof documentSchema>;
+export type AuditDocument = z.infer<typeof auditDocumentSchema>;
 /** One line of a document. */
-export type AuditLine = z.infer<typeof lineSchema>;
+export type AuditLine = z.infer<typeof auditLineSchema>;
 /** One refund of the month. */
-export type AuditRefund = z.infer<typeof refundSchema>;
+export type AuditRefund = z.infer<typeof auditRefundSchema>;
 
 /** The PAYM code of a payment method under `stripe`. */
 export function paymOf(method: (typeof AUDIT_PAYMENT_METHODS)[number], stripe: AuditInput["stripe"]): PaymCode {

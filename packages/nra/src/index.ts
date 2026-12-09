@@ -16,7 +16,12 @@ export {
 	type AuditInputFile,
 	type AuditLine,
 	type AuditRefund,
+	auditDocumentSchema,
 	auditInputSchema,
+	auditLineSchema,
+	auditOtherNumberSchema,
+	auditRefundSchema,
+	auditShopSchema,
 	checkAuditInput,
 	type PaymCode,
 	type ParsedAudit,
@@ -28,6 +33,18 @@ export {
 	TAX_GROUPS,
 	type TaxGroup,
 } from "./audit-input";
+export {
+	type AssembledAudit,
+	type AssembleOptions,
+	assembleAuditInput,
+	type AuditFeed,
+	auditFeedSchema,
+	auditLineOf,
+	type AuditOrdersFile,
+	auditOrdersFileSchema,
+	parseAuditFeed,
+	parseAuditOrders,
+} from "./audit-orders";
 export {
 	type AuditBuildOptions,
 	type AuditEncoding,
