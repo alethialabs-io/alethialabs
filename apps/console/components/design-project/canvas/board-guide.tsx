@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +29,6 @@ import {
 	lastSeededTemplate,
 	planTemplate,
 	readSeedParam,
-	seedRefusalSentence,
 	templateClouds,
 	templateNextStep,
 	type AppliedTemplate,
@@ -61,15 +61,6 @@ export function boardIsEmpty(
 	return others.length === 0 && !designNodes.some((n) => !SUBSTRATE.has(n.data.kind));
 }
 
-/** The sentence for a seed that could not be checked because the offered clouds did not load. */
-export const SEED_UNCHECKED =
-	"This link's starting point could not be checked, so nothing was added. Reload the page to try again, or pick a starting point below.";
-
-/** The sentence for a bring-your-own seed on an instance that has that attach flow off. */
-function byoOffSentence(attach: "chart" | "iac"): string {
-	const what = attach === "chart" ? "a Helm chart" : "an IaC module";
-	return `Attaching ${what} is not enabled on this instance, so nothing was opened. Pick another starting point below.`;
-}
 
 interface BoardGuideProps {
 	/** The project and environment the board is drawing: which cards beside the design to read. */
@@ -125,6 +116,7 @@ export function BoardGuide({
 	noticeRegion,
 }: BoardGuideProps) {
 	const board = useBoard();
+	const t = useTranslations("design.seed");
 	const identities = useIdentities();
 	const router = useRouter();
 	const searchParams = useSearchParams();
@@ -227,12 +219,12 @@ export function BoardGuide({
 	/** The sentence the board owes the viewer about the seed in the URL, or null. */
 	const seedSentence = (): string | null => {
 		if (wire === null) return null;
-		if (seedParam === null) return offeredFailed ? SEED_UNCHECKED : null;
-		if (seedParam.status === "refused") return seedRefusalSentence(seedParam.reason);
+		if (seedParam === null) return offeredFailed ? t("unchecked") : null;
+		if (seedParam.status === "refused") return t(`refused.${seedParam.reason}`);
 		if (seedParam.status !== "ready") return null;
 		const { seed } = seedParam;
 		if (seed.kind === "byo" && !(seed.attach === "chart" ? canAttachChart : canAttachIac)) {
-			return byoOffSentence(seed.attach);
+			return t(`byoOff.${seed.attach}`);
 		}
 		return null;
 	};

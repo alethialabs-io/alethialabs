@@ -36,16 +36,19 @@ vi.mock("@/lib/cloud-providers/unsupported-kinds", async (importOriginal) => {
 import { CanvasCommandPalette } from "@/components/design-project/canvas/canvas-command-palette";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import { NodePalette } from "@/components/design-project/canvas/node-palette";
-import {
-	GOVERNED_REASON,
-	GOVERNED_ROW_REASON,
-	notOnCloud,
-} from "@/components/design-project/canvas/toolbar/reasons";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { addCatalogue, catalogueKinds } from "@/lib/canvas/store/add-catalogue";
 import { getProvider, type CloudProviderSlug } from "@/lib/cloud-providers";
 import { CLOUD_PROVIDER_SLUGS, isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { board } from "@/lib/canvas/store/board";
 import { boardNodes, setBoardNodes } from "@/tests/fixtures/canvas/board";
+
+
+// The tool reasons in English, as the catalogue (and so the components under test) has them.
+const GOVERNED_REASON = EN_MESSAGES.design.reasons.governed;
+const GOVERNED_ROW_REASON = EN_MESSAGES.design.reasons.governedRow;
+/** `design.reasons.notOnCloud` for `cloud`. */
+const notOnCloud = (cloud: string) => EN_MESSAGES.design.reasons.notOnCloud.replace("{cloud}", cloud);
 
 /** The fixture's blocked kinds, as node kinds. */
 function blockedKinds(): NodeKind[] {

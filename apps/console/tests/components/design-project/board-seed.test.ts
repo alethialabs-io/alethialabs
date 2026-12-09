@@ -11,7 +11,6 @@ import {
 	lastSeededTemplate,
 	planTemplate,
 	readSeedParam,
-	seedRefusalSentence,
 	templateClouds,
 } from "@/components/design-project/canvas/empty/seed";
 import { formToGraph } from "@/components/design-project/canvas/graph/form-to-graph";
@@ -21,6 +20,7 @@ import { createBoard, type Board } from "@/lib/canvas/store/board";
 import { pendingCount } from "@/lib/canvas/store/document-store";
 import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
 import type { HandoffRefusal } from "@/lib/projects/connected-account";
+import { EN_MESSAGES } from "@/i18n/messages";
 
 const SCOPE = "proj-1:env-a";
 const OFFERED = ["aws", "gcp", "azure", "hetzner"];
@@ -101,7 +101,7 @@ describe("readSeedParam — the seed in the URL, checked against the offered clo
 
 	it("says each refusal in a sentence that names no code", () => {
 		const reasons: HandoffRefusal[] = ["malformed", "version", "cloud-not-offered"];
-		const sentences = reasons.map(seedRefusalSentence);
+		const sentences = reasons.map((reason) => EN_MESSAGES.design.seed.refused[reason]);
 		expect(new Set(sentences).size).toBe(3);
 		expect(sentences.filter((s) => /malformed|cloud-not-offered|v1/.test(s))).toEqual([]);
 	});

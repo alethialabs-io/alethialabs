@@ -28,6 +28,7 @@
 // row of the ⋯ menu or a row of the command palette, and the environment's settings are a row of
 // the ⋯ menu.
 
+import { useTranslations } from "next-intl";
 import {
 	Cable,
 	GitBranch,
@@ -76,13 +77,7 @@ import {
 	SHORTCUT_CANVAS_UNDO,
 } from "./canvas-keys";
 import {
-	CONNECT_NEEDS_SERVICE,
-	GOVERNED_REASON,
-	NO_ENVIRONMENT,
-	NOTHING_TO_FIT_REASON,
-	NOTHING_TO_REDO,
-	NOTHING_TO_TIDY,
-	NOTHING_TO_UNDO,
+	useToolReasons,
 } from "./reasons";
 import { ToolButton, ToolSeparator } from "./tool-button";
 
@@ -172,8 +167,9 @@ function EnvironmentChip({ governed }: { governed: boolean }) {
 	const env = useEnvironmentStatus();
 	const k8s = useClusterK8sVersion();
 	const provider = useEffectiveProvider(PROJECT_NODE_ID);
+	const t = useTranslations("design.toolbar");
 	const name = env.environment?.name ?? null;
-	const called = name ? `Environment ${name}` : "Environment";
+	const called = name ? t("environmentNamed", { name }) : t("environment");
 	const service = provider ? getProvider(provider).clusterService : null;
 	const cluster = [service && service !== "—" ? service : null, k8s.version ?? null]
 		.filter((part): part is string => part !== null)
@@ -197,7 +193,7 @@ function EnvironmentChip({ governed }: { governed: boolean }) {
 									.setSubject({ kind: "environment" }, governed ? "sources" : undefined)
 							}
 						>
-							<span className="truncate font-medium">{name ?? "Environment"}</span>
+							<span className="truncate font-medium">{name ?? t("environment")}</span>
 							{cluster && (
 								<span className="shrink-0 font-mono text-ui-xs text-muted-foreground">{cluster}</span>
 							)}
@@ -205,7 +201,7 @@ function EnvironmentChip({ governed }: { governed: boolean }) {
 					}
 				/>
 				<TooltipContent side="bottom">
-					{governed ? "This environment's sources" : "Environment settings"}
+					{governed ? t("environmentSources") : t("environmentSettings")}
 				</TooltipContent>
 			</Tooltip>
 			<span aria-hidden className="mx-1 hidden h-5 w-px shrink-0 bg-border @[37rem]:block" />
@@ -231,6 +227,8 @@ export function CanvasToolbar({
 	sourcesOpen,
 	onToggleSources,
 }: CanvasToolbarProps) {
+	const t = useTranslations("design.toolbar");
+	const reasons = useToolReasons();
 	const board = useBoard();
 	const handTool = useStore(board.view, (s) => s.handTool);
 	const canUndo = useCanUndo();
@@ -257,7 +255,7 @@ export function CanvasToolbar({
 	return (
 		<div
 			role="toolbar"
-			aria-label="Architecture tools"
+			aria-label={t("tools")}
 			aria-orientation="horizontal"
 			data-slot="canvas-toolbar"
 			onKeyDown={moveAlongToolbar}
@@ -266,7 +264,7 @@ export function CanvasToolbar({
 			<EnvironmentChip governed={governed} />
 
 			<ToolButton
-				label="Select"
+				label={t("select")}
 				shortcutId={SHORTCUT_CANVAS_SELECT}
 				pressed={!handTool}
 				onClick={() => board.view.getState().setHandTool(false)}
@@ -274,7 +272,7 @@ export function CanvasToolbar({
 				<MousePointer2 className="h-3.5 w-3.5" />
 			</ToolButton>
 			<ToolButton
-				label="Hand tool (pan)"
+				label={t("hand")}
 				shortcutId={SHORTCUT_CANVAS_HAND}
 				pressed={handTool}
 				onClick={() => board.view.getState().setHandTool(true)}
@@ -286,20 +284,20 @@ export function CanvasToolbar({
 
 			<ToolButton
 				primary
-				label="Add"
+				label={t("add")}
 				shortcutId={SHORTCUT_CANVAS_ADD}
 				expanded={addOpen}
-				disabledReason={governed ? GOVERNED_REASON : null}
+				disabledReason={governed ? reasons.governed : null}
 				onClick={onAdd}
 			>
 				<Plus className="h-3.5 w-3.5" />
-				Add
+				{t("add")}
 			</ToolButton>
 			<ToolButton
 				secondary
-				label="Connect the selected service"
+				label={t("connect")}
 				shortcutId={SHORTCUT_BOARD_CONNECT}
-				disabledReason={governed ? GOVERNED_REASON : service ? null : CONNECT_NEEDS_SERVICE}
+				disabledReason={governed ? reasons.governed : service ? null : reasons.connectNeedsService}
 				onClick={connect}
 				className="ml-0.5"
 			>
@@ -309,17 +307,17 @@ export function CanvasToolbar({
 			<ToolSeparator />
 
 			<ToolButton
-				label="Undo"
+				label={t("undo")}
 				shortcutId={SHORTCUT_CANVAS_UNDO}
-				disabledReason={canUndo ? null : NOTHING_TO_UNDO}
+				disabledReason={canUndo ? null : reasons.nothingToUndo}
 				onClick={onUndo}
 			>
 				<Undo2 className="h-3.5 w-3.5" />
 			</ToolButton>
 			<ToolButton
-				label="Redo"
+				label={t("redo")}
 				shortcutId={SHORTCUT_CANVAS_REDO}
-				disabledReason={canRedo ? null : NOTHING_TO_REDO}
+				disabledReason={canRedo ? null : reasons.nothingToRedo}
 				onClick={onRedo}
 			>
 				<Redo2 className="h-3.5 w-3.5" />
@@ -329,18 +327,18 @@ export function CanvasToolbar({
 
 			<ToolButton
 				secondary
-				label="Tidy layout"
+				label={t("tidy")}
 				shortcutId={SHORTCUT_CANVAS_TIDY}
-				disabledReason={drawsNodes ? null : NOTHING_TO_TIDY}
+				disabledReason={drawsNodes ? null : reasons.nothingToTidy}
 				onClick={onTidy}
 			>
 				<LayoutGrid className="h-3.5 w-3.5" />
 			</ToolButton>
 			<ToolButton
 				secondary
-				label="Fit view"
+				label={t("fit")}
 				shortcutId={SHORTCUT_CANVAS_FIT}
-				disabledReason={drawsNodes ? null : NOTHING_TO_FIT_REASON}
+				disabledReason={drawsNodes ? null : reasons.nothingToFit}
 				onClick={onFitView}
 			>
 				<Maximize className="h-3.5 w-3.5" />
@@ -353,8 +351,8 @@ export function CanvasToolbar({
 				<RunMenu projectId={projectId} environmentId={environmentId} />
 			) : (
 				<ToolButton
-					label="Run"
-					disabledReason={released ? RELEASED_REFUSAL.message : NO_ENVIRONMENT}
+					label={t("run")}
+					disabledReason={released ? RELEASED_REFUSAL.message : reasons.noEnvironment}
 					onClick={() => {}}
 				>
 					<Play className="h-3.5 w-3.5" />
@@ -362,14 +360,14 @@ export function CanvasToolbar({
 			)}
 
 			{/* Where the design came from: scanned repositories, the IaC module, attached charts. */}
-			<ToolButton label="Sources" expanded={sourcesOpen} onClick={onToggleSources}>
+			<ToolButton label={t("sources")} expanded={sourcesOpen} onClick={onToggleSources}>
 				<GitBranch className="h-3.5 w-3.5" />
 			</ToolButton>
 
 			<ToolSeparator />
 
 			<ToolButton
-				label="Command palette"
+				label={t("palette")}
 				shortcutId={SHORTCUT_CANVAS_PALETTE}
 				expanded={paletteOpen}
 				onClick={onOpenPalette}
@@ -378,7 +376,7 @@ export function CanvasToolbar({
 			</ToolButton>
 			<ToolButton
 				secondary
-				label="Keyboard shortcuts"
+				label={t("shortcuts")}
 				shortcutId={SHORTCUT_CANVAS_SHORTCUTS}
 				expanded={shortcutsOpen}
 				onClick={onShowShortcuts}

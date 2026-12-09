@@ -38,20 +38,21 @@ import {
 	CanvasToolbar,
 	type CanvasToolbarProps,
 } from "@/components/design-project/canvas/toolbar/canvas-toolbar";
-import {
-	CONNECT_NEEDS_SERVICE,
-	GOVERNED_REASON,
-	NO_ENVIRONMENT,
-	NOTHING_TO_FIT_REASON,
-	NOTHING_TO_REDO,
-	NOTHING_TO_TIDY,
-	NOTHING_TO_UNDO,
-} from "@/components/design-project/canvas/toolbar/reasons";
-import { NOTHING_TO_FIT } from "@/components/design-project/canvas/use-has-drawn-nodes";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { EMPTY_ENVIRONMENT_STATUS, RELEASED_REFUSAL } from "@/lib/canvas/component-status";
 import { EnvironmentStatusProvider } from "@/lib/canvas/environment-status-context";
 import { board } from "@/lib/canvas/store/board";
 import { boardCard } from "@/tests/fixtures/canvas/board";
+
+// The tool reasons in English, as the catalogue (and so the toolbar under test) has them.
+const CONNECT_NEEDS_SERVICE = EN_MESSAGES.design.reasons.connectNeedsService;
+const GOVERNED_REASON = EN_MESSAGES.design.reasons.governed;
+const NO_ENVIRONMENT = EN_MESSAGES.design.reasons.noEnvironment;
+const NOTHING_TO_FIT_REASON = EN_MESSAGES.design.reasons.nothingToFit;
+const NOTHING_TO_REDO = EN_MESSAGES.design.reasons.nothingToRedo;
+const NOTHING_TO_TIDY = EN_MESSAGES.design.reasons.nothingToTidy;
+const NOTHING_TO_UNDO = EN_MESSAGES.design.reasons.nothingToUndo;
+const NOTHING_TO_FIT = EN_MESSAGES.design.reasons.nothingToFit;
 
 /** The toolbar's callbacks, as spies a test can read. */
 function handlers() {

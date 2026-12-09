@@ -244,10 +244,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/design-project/canvas/empty/board-guide-view.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/design-project/canvas/inspector-shell/environment-sources.tsx
     phrase: "infrastructure"
     count: 1
@@ -268,10 +264,6 @@ entries:
     phrase: "configuration"
     count: 1
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/components/design-project/canvas/node-palette.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/enterprise/enterprise-copy.ts
     phrase: "team"
     count: 3
@@ -524,6 +516,10 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/i18n/messages/en/design.json
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "team"
     count: 2

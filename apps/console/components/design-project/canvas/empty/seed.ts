@@ -63,18 +63,6 @@ export function readSeedParam(params: ParamReader, offered: readonly string[]): 
 	return { status: "refused", reason: parsed.ok ? "malformed" : parsed.reason };
 }
 
-/** Why a seed was refused, as one sentence a person can act on. The board stays usable. */
-export function seedRefusalSentence(reason: HandoffRefusal): string {
-	switch (reason) {
-		case "cloud-not-offered":
-			return "This link starts the design on a cloud that is not available here, so nothing was added. Pick a starting point below.";
-		case "version":
-			return "This link was made by another version of Alethia, so its starting point was not applied. Pick a starting point below.";
-		case "malformed":
-			return "This link's starting point could not be read, so nothing was added. Pick a starting point below.";
-	}
-}
-
 /** The offered clouds a cluster can be provisioned on, in the order the server listed them. */
 export function templateClouds(offered: readonly string[]): CloudProviderSlug[] {
 	return offered.filter(isCloudProviderSlug);
@@ -243,10 +231,8 @@ export function lastSeededTemplate(appliedSeedKeys: readonly string[]): AppliedT
 
 /** What to do with a template's starter once it is applied: one sentence, and the starter's link. */
 export function templateNextStep(templateId: TemplateId): {
-	title: string;
-	sentence: string;
+	templateId: TemplateId;
 	starter: { name: string; url: string } | null;
 } {
-	const option = templateOption(templateId);
-	return { title: option.title, sentence: option.nextStep, starter: option.starter };
+	return { templateId, starter: templateOption(templateId).starter };
 }

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	Background,
 	BackgroundVariant,
@@ -164,16 +165,17 @@ const CARD_HELP_ID = `react-flow__node-desc-${BOARD_ID}`;
  * What React Flow says about its own controls, rewritten for THIS board's key map. Its defaults
  * describe a board where Delete removes a node through React Flow and where there is no inspector.
  */
-const BOARD_ARIA_LABELS: Partial<AriaLabelConfig> = {
-	"node.a11yDescription.default":
-		"Press Enter to open this card in the inspector. Arrow keys move it, and Shift makes the step larger. Delete removes it. On a service, press C to connect it to another card.",
-	"node.a11yDescription.keyboardDisabled":
-		"Press Enter to open this card in the inspector. Arrow keys move it, and Shift makes the step larger. Delete removes it. On a service, press C to connect it to another card.",
-	"node.a11yDescription.ariaLiveMessage": ({ direction }) => `Moved ${direction}.`,
-	"edge.a11yDescription.default":
-		"Press Enter to open this connection in the inspector, or Delete to remove it.",
-	"handle.ariaLabel": "Connection handle",
-};
+function boardAriaLabels(t: FlowT): Partial<AriaLabelConfig> {
+	return {
+		"node.a11yDescription.default": t("a11y.card"),
+		"node.a11yDescription.keyboardDisabled": t("a11y.card"),
+		"node.a11yDescription.ariaLiveMessage": ({ direction }) => t("a11y.moved", { direction }),
+		"edge.a11yDescription.default": t("a11y.edge"),
+		"handle.ariaLabel": t("a11y.handle"),
+	};
+}
+
+type FlowT = ReturnType<typeof useTranslations<"design.flow">>;
 
 /** The focus ring a card's wrapper shows: the same ring every button in the console shows. */
 const CARD_FOCUS_CLASS = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -327,6 +329,8 @@ export function CanvasFlow({
 	onSelectionContextMenu,
 }: CanvasFlowProps = {}) {
 	const board = useBoard();
+	const t = useTranslations("design.flow");
+	const ariaLabels = useMemo(() => boardAriaLabels(t), [t]);
 	const nodes = useAllNodes();
 	const edges = useAllEdges();
 	const actions = useBoardActions();
@@ -482,10 +486,10 @@ export function CanvasFlow({
 			// The line is drawn; what it injects is the person's next choice, and that is made here.
 			board.view.getState().setSubject({ kind: "node", id: sourceId }, "connections");
 			announce(
-				`Connected ${nodeTitle(source)} to ${targetTitle}. Choose what it injects in the inspector.`,
+				t("connected", { source: nodeTitle(source), target: targetTitle }),
 			);
 		},
-		[board, announce],
+		[board, announce, t],
 	);
 
 	/** Add a card of `kind` at `position` AND the binding to it, as ONE undo step. */
@@ -511,10 +515,10 @@ export function CanvasFlow({
 			setNotice(null);
 			board.view.getState().setSubject({ kind: "node", id: sourceId }, "connections");
 			announce(
-				`Added ${createdTitle} and connected ${nodeTitle(source)} to it. Choose what it injects in the inspector.`,
+				t("addedAndConnected", { created: createdTitle, source: nodeTitle(source) }),
 			);
 		},
-		[board, announce],
+		[board, announce, t],
 	);
 
 	/** Open the connect menu for a service, or say why there is nothing to offer. */
@@ -545,7 +549,7 @@ export function CanvasFlow({
 			if (offered.length === 0 && kinds.length === 0) {
 				refuse(
 					options.sourceId,
-					`There is nothing to connect ${sourceName} to. Add a database, cache, queue or secret first.`,
+					t("nothingToConnect", { source: sourceName }),
 				);
 				return;
 			}
@@ -564,7 +568,7 @@ export function CanvasFlow({
 			// would take that click as a press outside itself and close again.
 			window.setTimeout(() => setMenu(next), 0);
 		},
-		[actions, iacGoverned, refuse],
+		[actions, iacGoverned, refuse, t],
 	);
 
 	/** Act on what a connection would do: make it, ask which one, or say why not. */
@@ -621,15 +625,13 @@ export function CanvasFlow({
 			});
 			setSelectedEdges([]);
 			announce(
-				removed === 1
-					? "Connection removed. Undo brings it back."
-					: `${removed} connections removed. Undo brings them back.`,
+				t("removed", { count: removed }),
 			);
 			// The line that held the focus is gone; the service it started from is the nearest thing.
 			const first = targets[0];
 			if (first) focusCard(first.source);
 		},
-		[actions, board, boardEdges, announce, refuse, focusCard],
+		[actions, board, boardEdges, announce, refuse, focusCard, t],
 	);
 
 	const connections = useMemo(
@@ -813,7 +815,7 @@ export function CanvasFlow({
 				<ReactFlow<BoardNode, BoardEdge>
 					id={BOARD_ID}
 					ref={wrapper}
-					aria-label="Architecture board"
+					aria-label={t("board")}
 					nodes={cards}
 					edges={visibleEdges}
 					onInit={(instance) => {
@@ -941,7 +943,7 @@ export function CanvasFlow({
 					// selection, so the arrow keys move it and Delete removes it with no second step.
 					nodesFocusable
 					edgesFocusable
-					ariaLabelConfig={BOARD_ARIA_LABELS}
+					ariaLabelConfig={ariaLabels}
 					onPointerDownCapture={() => {
 						pointerLast.current = true;
 					}}
@@ -1014,8 +1016,10 @@ export function CanvasFlow({
 									hint.outcome === "refused"
 										? hint.reason
 										: hint.outcome === "choose"
-											? "Release to choose which one to connect"
-											: `Release to connect${hintSource ? ` ${nodeTitle(hintSource)}` : ""}`
+											? t("releaseToChoose")
+											: hintSource
+												? t("releaseToConnectNamed", { source: nodeTitle(hintSource) })
+												: t("releaseToConnect")
 								}
 							/>
 						</NodeToolbar>
