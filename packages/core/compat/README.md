@@ -99,6 +99,36 @@ The matrix feeds a **two-gate** design (epic #1186), neither wired by this seam:
   required, and its literal is drift-checked like any other. There is none today: hetzner's
   `tofu test` exclusion retired when the runner moved to OpenTofu 1.13 (#9056).
 
+## The engine catalog
+
+`engines` is the IaC engine catalog (IAC-P2b, #9061; contract: `docs/design/iac-engine-selection.md`
+§1 and §7). It says which OpenTofu releases Alethia knows, which one a new environment gets
+(`default`), which minors the template gate runs (`supported`) and the runner image carries
+(`baked`), which releases are refused (`deny`, the only catalog-driven refusal) or warned about
+(`flagged`), and the keyless cosign identity every engine binary is verified against.
+
+- **One engine family.** Founder ruling Q1 (OpenTofu only) admits exactly one entry, `opentofu`.
+  It stays an array so a second family is a data change.
+- **Rules are enforced on load.** `ValidateEngines` (Go, called by `Load`) and `gen-matrix.mjs`
+  (TypeScript) refuse the same malformed catalog: an inexact default, a default that is not the
+  latest of a supported, baked minor or that differs from `static_couplings[tofu].value`, unsorted
+  or duplicate minors, a `latest` outside its minor, a non-ISO `support_ends`, a supported minor
+  that is not baked (or the reverse), an unparseable or reason-less rule, a denied default.
+- **Held to its copies.** `TestEngineCatalogCouplings` asserts the default equals the `tofu`
+  coupling and `tofu.DefaultIaCVersion`; the image bakes exactly `Baked()`, each with both sha256
+  ARGs; `scripts/verify-opentofu-release.sh` verifies against the catalog's identity; and
+  `infra-templates.yml` reads its engine list from this file rather than a literal.
+- **The gate runs every supported minor.** `infra-templates.yml`'s `engines` job emits the supported
+  minors' `latest`; `check` runs as a matrix over it. Today that is `["1.13.11"]`.
+- **Where the data comes from.** `latest` is the newest `v<minor>.<patch>` release tag in
+  `github.com/opentofu/opentofu`. `support_ends` is the date the `CHANGELOG.md` on the minor's
+  `v<minor>` branch states (1.11 onwards); for 1.6–1.10, whose changelogs state none, it is the date
+  upstream support ended as recorded by endoflife.date's OpenTofu page. Those five are unsupported
+  here either way; the date only decides when a pin to them starts carrying the end-of-support
+  warning.
+- **This repository is public.** A `deny` or `flagged` reason states the effect and the way out,
+  never an advisory identifier or an affected package.
+
 ## Regenerate
 
 ```sh

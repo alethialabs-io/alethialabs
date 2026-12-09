@@ -4,10 +4,11 @@
 // The engine version a new project stores when nobody pins one (#9054).
 //
 // The console used to hard-code "1.11.4" in five places. That engine never ran: the runner applies
-// the OpenTofu it bakes, which the compat matrix records as the `tofu` static coupling (Go const
-// packages/core/tofu/tofu.go ↔ apps/runner/Dockerfile.base `TOFU_VERSION`). Reading the default
-// from that coupling makes the stored value the engine that actually applies, and moves it with the
-// runner instead of drifting from it.
+// the OpenTofu it bakes. The default now comes from the engine catalog in the compat matrix
+// (`engines[opentofu].default`, IAC-P2b, docs/design/iac-engine-selection.md §1), which the Go
+// loader and the couplings drift test hold equal to the `tofu` static coupling (Go const
+// packages/core/tofu/tofu.go ↔ apps/runner/Dockerfile.base `TOFU_VERSION`). The stored value is
+// therefore the engine that actually applies, and it moves with the runner instead of drifting.
 //
 // The value a project stores is what was REQUESTED; the engine that RAN is recorded per job in
 // `execution_metadata.iac_engine` (#9068). This only makes the request truthful by default.
@@ -17,21 +18,21 @@
 
 import { MATRIX, type Matrix } from "./generated/matrix";
 
-/** The matrix id of the OpenTofu coupling the runner bakes. */
-const TOFU_COUPLING_ID = "tofu";
+/** The catalog id of the one engine family founder ruling Q1 admits. */
+const OPENTOFU_ENGINE_ID = "opentofu";
 
 /**
- * Return the OpenTofu version the runner applies, from a matrix's `tofu` coupling. Throws if the
- * matrix has no such coupling, so a matrix edit that drops it fails at module load (and in the
+ * Return the default OpenTofu release from a matrix's engine catalog. Throws if the catalog has no
+ * `opentofu` entry with a default, so a matrix edit that drops it fails at module load (and in the
  * tests) rather than silently storing an empty version.
  */
-export function runnerTofuVersion(matrix: Pick<Matrix, "static_couplings">): string {
-	const coupling = matrix.static_couplings.find((c) => c.id === TOFU_COUPLING_ID);
-	if (!coupling?.value) {
-		throw new Error(`compat matrix has no "${TOFU_COUPLING_ID}" static coupling with a value`);
+export function defaultTofuVersion(matrix: Pick<Matrix, "engines">): string {
+	const engine = matrix.engines.find((e) => e.id === OPENTOFU_ENGINE_ID);
+	if (!engine?.default) {
+		throw new Error(`compat matrix has no "${OPENTOFU_ENGINE_ID}" engine catalog with a default`);
 	}
-	return coupling.value;
+	return engine.default;
 }
 
 /** The engine version a new project stores when the caller does not pin one. */
-export const DEFAULT_IAC_VERSION: string = runnerTofuVersion(MATRIX);
+export const DEFAULT_IAC_VERSION: string = defaultTofuVersion(MATRIX);

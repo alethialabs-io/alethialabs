@@ -4,9 +4,10 @@
 // The console's default engine version is the engine the runner applies (#9054).
 //
 // The console hard-coded "1.11.4" as the default in five places, and that engine never ran: the
-// runner applies the OpenTofu the compat matrix records as the `tofu` coupling. These tests hold the
-// default to the matrix, the matrix to the Go const the runner reads, and every console source file
-// to the one helper, so a literal cannot creep back in as a default.
+// runner applies the OpenTofu the compat matrix's engine catalog names as its default (and records
+// as the `tofu` coupling). These tests hold the default to the catalog and the coupling, the matrix
+// to the Go const the runner reads, and every console source file to the one helper, so a literal
+// cannot creep back in as a default.
 //
 // Test fixtures that pass an engine version as INPUT data are not defaults and are not scanned: the
 // scan covers the console's source directories and skips `tests/`.
@@ -15,7 +16,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MATRIX } from "@/lib/compat";
-import { DEFAULT_IAC_VERSION, runnerTofuVersion } from "@/lib/compat/iac-engine";
+import { DEFAULT_IAC_VERSION, defaultTofuVersion } from "@/lib/compat/iac-engine";
 import { createProjectBody } from "@/lib/validations/cli-request-bodies";
 
 /** The console app root. */
@@ -70,6 +71,12 @@ function hardcodedDefaults(): { files: string[]; hits: string[] } {
 }
 
 describe("the console's default engine version", () => {
+	it("is the engine catalog's default", () => {
+		const opentofu = MATRIX.engines.find((e) => e.id === "opentofu");
+		expect(opentofu?.default).toBeTruthy();
+		expect(DEFAULT_IAC_VERSION).toBe(opentofu?.default);
+	});
+
 	it("is the compat matrix's tofu coupling", () => {
 		const tofu = MATRIX.static_couplings.find((c) => c.id === "tofu");
 		expect(tofu?.value).toBeTruthy();
@@ -88,9 +95,12 @@ describe("the console's default engine version", () => {
 		expect(body.iac_version).toBe(DEFAULT_IAC_VERSION);
 	});
 
-	it("refuses a matrix with no tofu coupling instead of storing an empty version", () => {
-		expect(() => runnerTofuVersion({ static_couplings: [] })).toThrow(/tofu/);
-		expect(() => runnerTofuVersion({ static_couplings: [{ id: "tofu", value: "" }] })).toThrow(/tofu/);
+	it("refuses a matrix with no opentofu catalog instead of storing an empty version", () => {
+		const opentofu = MATRIX.engines.find((e) => e.id === "opentofu");
+		if (!opentofu) throw new Error("the shipped matrix has no opentofu catalog");
+		expect(() => defaultTofuVersion({ engines: [] })).toThrow(/opentofu/);
+		expect(() => defaultTofuVersion({ engines: [{ ...opentofu, default: "" }] })).toThrow(/opentofu/);
+		expect(() => defaultTofuVersion({ engines: [{ ...opentofu, id: "terraform" }] })).toThrow(/opentofu/);
 	});
 });
 

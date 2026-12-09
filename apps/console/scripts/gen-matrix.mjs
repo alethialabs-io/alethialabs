@@ -37,6 +37,7 @@ const REQUIRED_KEYS = [
 	"components",
 	"addon_k8s",
 	"static_couplings",
+	"engines",
 ];
 for (const k of REQUIRED_KEYS) {
 	if (!(k in data)) throw new Error(`matrix.json is missing '${k}' (#1211)`);
@@ -65,6 +66,84 @@ for (const [id, rng] of Object.entries(data.addon_k8s)) {
 	if (!("k8s_min" in rng) || !("k8s_max" in rng)) {
 		throw new Error(`matrix.json addon_k8s.${id} must carry k8s_min + k8s_max (#1211)`);
 	}
+}
+
+// The engine catalog's field rules (IAC-P2b, docs/design/iac-engine-selection.md §1.2). The Go
+// loader (packages/core/compat/matrix.go ValidateEngines) enforces the same rules, so a malformed
+// catalog fails on both sides of the matrix.
+const EXACT = /^\d+\.\d+\.\d+$/;
+const MINOR = /^\d+\.\d+$/;
+const CLAUSE = /^(=|!=|>=|<=|>|<|~>)?\s*v?\d+(?:\.\d+){0,2}$/;
+
+/** Compare dotted numeric versions part by part, padding missing parts with 0. */
+const cmpVersion = (a, b) => {
+	const as = a.split(".").map(Number);
+	const bs = b.split(".").map(Number);
+	for (let i = 0; i < Math.max(as.length, bs.length); i++) {
+		const d = (as[i] ?? 0) - (bs[i] ?? 0);
+		if (d !== 0) return Math.sign(d);
+	}
+	return 0;
+};
+
+/** Whether exact version `v` satisfies one OpenTofu constraint clause. */
+const clauseMatches = (clause, v) => {
+	const m = clause.trim().match(/^(=|!=|>=|<=|>|<|~>)?\s*v?(\d+(?:\.\d+){0,2})$/);
+	if (!m) return false;
+	const op = m[1] ?? "=";
+	const c = cmpVersion(v, m[2]);
+	if (op === "~>") {
+		const parts = m[2].split(".").map(Number);
+		const upper = parts.length === 1 ? [parts[0] + 1] : [...parts.slice(0, -2), parts[parts.length - 2] + 1];
+		return c >= 0 && cmpVersion(v, upper.join(".")) < 0;
+	}
+	return { "=": c === 0, "!=": c !== 0, ">": c > 0, ">=": c >= 0, "<": c < 0, "<=": c <= 0 }[op];
+};
+
+if (!Array.isArray(data.engines) || data.engines.length !== 1 || data.engines[0].id !== "opentofu") {
+	throw new Error("matrix.json `engines` must hold exactly one engine, `opentofu` (ruling Q1, #9061)");
+}
+{
+	const eng = data.engines[0];
+	const fail = (msg) => {
+		throw new Error(`matrix.json engines[opentofu]: ${msg} (#9061)`);
+	};
+	if (!EXACT.test(eng.default ?? "")) fail(`default '${eng.default}' is not an exact MAJOR.MINOR.PATCH`);
+	if (!Array.isArray(eng.minors) || eng.minors.length === 0) fail("no minors listed");
+	const seen = new Set();
+	eng.minors.forEach((mn, i) => {
+		if (!MINOR.test(mn.minor ?? "")) fail(`minor '${mn.minor}' is not MAJOR.MINOR`);
+		if (seen.has(mn.minor)) fail(`minor ${mn.minor} is listed twice`);
+		seen.add(mn.minor);
+		if (i > 0 && cmpVersion(eng.minors[i - 1].minor, mn.minor) <= 0) fail(`minors are not sorted newest first at ${mn.minor}`);
+		if (!EXACT.test(mn.latest ?? "") || !mn.latest.startsWith(`${mn.minor}.`)) {
+			fail(`minor ${mn.minor}: latest '${mn.latest}' is not an exact version inside the minor`);
+		}
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(mn.support_ends ?? "") || Number.isNaN(Date.parse(mn.support_ends))) {
+			fail(`minor ${mn.minor}: support_ends '${mn.support_ends}' is not an ISO date`);
+		}
+		if (mn.supported !== mn.baked) fail(`minor ${mn.minor}: every supported minor is baked and every baked minor is supported`);
+	});
+	if (!eng.minors.some((mn) => mn.supported)) fail("no minor is supported");
+	if (!eng.minors.some((mn) => mn.supported && mn.baked && mn.latest === eng.default)) {
+		fail(`default ${eng.default} is not the latest of a supported, baked minor`);
+	}
+	for (const [name, rules] of [["deny", eng.deny], ["flagged", eng.flagged]]) {
+		if (!Array.isArray(rules)) fail(`\`${name}\` must be an array`);
+		for (const r of rules) {
+			if (!(r.versions ?? "").split(",").every((c) => CLAUSE.test(c.trim()))) fail(`${name} rule '${r.versions}' is not a version constraint`);
+			if (!(r.reason ?? "").trim()) fail(`${name} rule '${r.versions}' has no reason`);
+		}
+	}
+	if (eng.deny.some((r) => r.versions.split(",").every((c) => clauseMatches(c, eng.default)))) fail(`default ${eng.default} is denied`);
+	const tofu = data.static_couplings.find((c) => c.id === "tofu");
+	if (tofu && tofu.value !== eng.default) fail(`default ${eng.default} differs from static_couplings[tofu].value ${tofu.value}`);
+	const v = eng.verify ?? {};
+	if (v.method !== "cosign-keyless") fail(`verify.method '${v.method}' is not cosign-keyless`);
+	if (!v.certificate_identity_prefix || !v.certificate_oidc_issuer || !v.prerelease_ref) {
+		fail("verify is missing its identity prefix, prerelease ref or OIDC issuer");
+	}
+	if (!eng.release_base_url) fail("release_base_url is empty");
 }
 
 const json = emit(data);
@@ -154,6 +233,51 @@ export interface StaticCoupling {
 	note?: string;
 }
 
+/** One MAJOR.MINOR line of an IaC engine. */
+export interface EngineMinor {
+	minor: string;
+	/** The newest patch Alethia has recorded for this minor. */
+	latest: string;
+	/** Upstream end of support, an ISO date (YYYY-MM-DD). */
+	support_ends: string;
+	/** Alethia supports it: the template gate runs it. */
+	supported: boolean;
+	/** The runner image carries it. */
+	baked: boolean;
+}
+
+/** A deny or flag rule: releases matched by an OpenTofu version constraint, and why. */
+export interface EngineRule {
+	versions: string;
+	reason: string;
+	upstream?: string;
+	fixed_in?: string;
+}
+
+/** The keyless cosign identity every engine binary is verified against. */
+export interface EngineVerify {
+	method: string;
+	certificate_identity_prefix: string;
+	prerelease_ref: string;
+	certificate_oidc_issuer: string;
+}
+
+/** One IaC engine family's releases, default, refusals and trust root (IAC-P2 §1). */
+export interface EngineCatalog {
+	id: string;
+	title?: string;
+	/** The exact release a new environment resolves to when nothing else decides. */
+	default: string;
+	/** Every minor Alethia knows, newest first. */
+	minors: EngineMinor[];
+	/** Releases known broken for plan or apply: the only catalog-driven refusal. */
+	deny: EngineRule[];
+	/** Releases that run but carry a warning. */
+	flagged: EngineRule[];
+	verify: EngineVerify;
+	release_base_url: string;
+}
+
 /** The parsed compatibility matrix document. */
 export interface Matrix {
 	version: number;
@@ -162,6 +286,7 @@ export interface Matrix {
 	components: Component[];
 	addon_k8s: Record<string, K8sRange>;
 	static_couplings: StaticCoupling[];
+	engines: EngineCatalog[];
 }
 
 export const MATRIX: Matrix = ${json};
