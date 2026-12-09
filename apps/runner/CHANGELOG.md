@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.17.0...runner-v0.18.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** move the baked OpenTofu engine to 1.13.11 and retire the hetzner 1.9.4 exclusion (IAC-P1a) ([#9080](https://github.com/alethialabs-io/alethialabs/issues/9080)) ([28b8b2e](https://github.com/alethialabs-io/alethialabs/commit/28b8b2e81ad5ec7da8844101242f031a30b5c0f8))
+
 ## [0.17.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.16.0...runner-v0.17.0) (2026-12-08)
 
 
