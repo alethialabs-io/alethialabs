@@ -17,7 +17,7 @@ import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import type { GiftNotice } from "@/lib/gifts/banner";
 import { globalHref } from "@/lib/routing";
-import { NOTICE, noticeDay } from "./gift-notice-copy";
+import { useNoticeCopy } from "./gift-notice-copy";
 
 /** How long a dismissal lasts, by banner. */
 const DISMISS_MS = { ending: 3 * 86_400_000, ended: 14 * 86_400_000 } as const;
@@ -75,8 +75,9 @@ function Bar({ strong, label, children, actions }: { strong: boolean; label: str
 
 /** The dismiss button on a quiet banner. */
 function Dismiss({ onDismiss }: { onDismiss: () => void }) {
+	const words = useNoticeCopy();
 	return (
-		<Button type="button" variant="ghost" size="icon-sm" aria-label={NOTICE.dismiss} onClick={onDismiss}>
+		<Button type="button" variant="ghost" size="icon-sm" aria-label={words.dismiss} onClick={onDismiss}>
 			<X aria-hidden />
 		</Button>
 	);
@@ -84,6 +85,7 @@ function Dismiss({ onDismiss }: { onDismiss: () => void }) {
 
 /** The gift notice for this org, or nothing. */
 export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; orgSlug: string }) {
+	const words = useNoticeCopy();
 	const [dismissedNow, setDismissedNow] = useState(false);
 	const [showWhat, setShowWhat] = useState(false);
 	const dismissible = notice !== null && notice.kind !== "read_only" && !(notice.kind === "ending" && notice.strong);
@@ -105,8 +107,8 @@ export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; 
 
 	if (notice.kind === "read_only") {
 		return (
-			<Bar strong={false} label={NOTICE.readOnlyTitle}>
-				<b className="font-medium text-text-primary">{NOTICE.readOnlyTitle}</b> · {NOTICE.readOnlyMember(notice.orgName)}
+			<Bar strong={false} label={words.readOnlyTitle}>
+				<b className="font-medium text-text-primary">{words.readOnlyTitle}</b> · {words.readOnlyMember(notice.orgName)}
 			</Bar>
 		);
 	}
@@ -115,19 +117,19 @@ export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; 
 		// Keep Pro (#8019) opens Billing with the Keep Pro dialog (`?keep=pro`).
 		const keep = notice.canKeep ? (
 			<Button size="sm" nativeButton={false} render={<a href={keepHref(orgSlug)} />}>
-				{NOTICE.keepPro}
+				{words.keepPro}
 			</Button>
 		) : (
-			<span className="text-ui-sm text-text-tertiary">{NOTICE.askOwner}</span>
+			<span className="text-ui-sm text-text-tertiary">{words.askOwner}</span>
 		);
 		return notice.strong ? (
-			<Bar strong label={NOTICE.endsTomorrow} actions={keep}>
-				<b className="font-medium text-text-primary">{NOTICE.endsTomorrow}</b> · {NOTICE.endsTomorrowBody(notice.orgName)}
+			<Bar strong label={words.endsTomorrow} actions={keep}>
+				<b className="font-medium text-text-primary">{words.endsTomorrow}</b> · {words.endsTomorrowBody(notice.orgName)}
 			</Bar>
 		) : (
 			<Bar
 				strong={false}
-				label={NOTICE.endsOn(noticeDay(notice.endsAt))}
+				label={words.endsOn(words.day(notice.endsAt))}
 				actions={
 					<>
 						{keep}
@@ -135,7 +137,7 @@ export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; 
 					</>
 				}
 			>
-				<b className="font-medium text-text-primary">{NOTICE.endsOn(noticeDay(notice.endsAt))}</b> · {NOTICE.endsOnBody(notice.orgName)}
+				<b className="font-medium text-text-primary">{words.endsOn(words.day(notice.endsAt))}</b> · {words.endsOnBody(notice.orgName)}
 			</Bar>
 		);
 	}
@@ -144,26 +146,26 @@ export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; 
 		<div>
 			<Bar
 				strong={false}
-				label={NOTICE.endedTitle(notice.orgName)}
+				label={words.endedTitle(notice.orgName)}
 				actions={
 					<>
 						{notice.canRestore ? (
 							<Button size="sm" nativeButton={false} render={<a href={keepHref(orgSlug)} />}>
-								{NOTICE.restorePro}
+								{words.restorePro}
 							</Button>
 						) : null}
 						<Button size="sm" variant="ghost" aria-expanded={showWhat} onClick={() => setShowWhat((v) => !v)}>
-							{NOTICE.whatsReadOnly}
+							{words.whatsReadOnly}
 						</Button>
 						<Dismiss onDismiss={dismiss} />
 					</>
 				}
 			>
-				<b className="font-medium text-text-primary">{NOTICE.endedTitle(notice.orgName)}</b> {NOTICE.endedBody}
+				<b className="font-medium text-text-primary">{words.endedTitle(notice.orgName)}</b> {words.endedBody}
 			</Bar>
 			{showWhat ? (
 				<ul className="space-y-1 border-b border-border bg-surface px-4 py-3 text-ui-sm text-text-secondary sm:px-6">
-					{NOTICE.readOnlyItems.map((item) => (
+					{words.readOnlyItems.map((item) => (
 						<li key={item}>{item}</li>
 					))}
 				</ul>

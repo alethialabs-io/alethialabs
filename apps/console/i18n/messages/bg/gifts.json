@@ -1,4 +1,57 @@
 {
+	"card": {
+		"badgeGift": "Подарък",
+		"badgePass": "Гост пропуск",
+		"until": "До {date}",
+		"fromGift": "Подарък от Alethia Labs",
+		"fromPass": "Гост пропуск",
+		"ends": "изтича на {date}",
+		"nextGift": "Следващ подарък",
+		"nextUntil": "Pro до {date}",
+		"noCharge": "Без такса"
+	},
+	"keepPro": {
+		"title": "Запази Pro",
+		"bodyGift": "Добави метод на плащане сега. Няма да те таксуваме, докато подаръкът не изтече.",
+		"bodyPass": "Добави метод на плащане сега. Няма да те таксуваме, докато гост пропускът не изтече.",
+		"plan": "План",
+		"seats": "Места",
+		"firstCharge": "Първо таксуване",
+		"vat": "ДДС",
+		"then": "След това",
+		"everyMonth": "всеки месец",
+		"firstChargeOn": "{amount} на {date}",
+		"firstChargeDate": "На {date}",
+		"add": "Добави плащане и запази Pro",
+		"cancel": "Не сега",
+		"fine": "Откажи по всяко време преди {date} и нищо няма да бъде таксувано."
+	},
+	"notice": {
+		"endsOn": "Pro изтича на {date}",
+		"endsOnBody": "след това {org} минава на Hobby.",
+		"endsTomorrow": "Pro изтича утре",
+		"endsTomorrowBody": "{org} минава на Hobby и всичко над лимитите на Hobby става само за четене.",
+		"keepPro": "Запази Pro",
+		"askOwner": "Помоли собственик да запази Pro",
+		"endedTitle": "{org} вече е на Hobby.",
+		"endedBody": "Нищо не е изтрито; някои неща са само за четене.",
+		"restorePro": "Върни Pro",
+		"whatsReadOnly": "Какво е само за четене",
+		"readOnlyItems": {
+			"members": "Членовете без собственика виждат всичко, но не могат да променят нищо.",
+			"alerts": "Политиките за сигнали и другите Pro настройки се пазят, само за преглед, и се връщат, когато върнеш Pro.",
+			"runners": "Собствените ти runners продължават да правят plan и teardown. Новите deploy-и на тях следват лимитите на Hobby."
+		},
+		"dismiss": "Затвори",
+		"readOnlyTitle": "Само за четене в Hobby",
+		"readOnlyMember": "Можеш да разглеждаш {org}, но промените са спрени, докато собственик не върне Pro.",
+		"readOnlyRunners": "Runners продължават да правят plan и teardown. Новите deploy-и са спрени, докато не върнеш Pro.",
+		"readOnlyRunnersWindDown": "Runners продължават да правят plan и teardown и приемат нови deploy-и в лимитите на Hobby до {date}. След това новите deploy-и са спрени, докато не върнеш Pro.",
+		"readOnlyAlerts": "Политиките за сигнали са част от Pro. Настройките ти се пазят и се връщат, когато върнеш Pro.",
+		"readOnlyMembers": "Hobby е за един човек. Членовете без теб могат да разглеждат {org}, но не могат да променят нищо, докато не върнеш Pro.",
+		"accessFull": "Пълен достъп",
+		"accessViewOnly": "Само преглед"
+	},
 	"redeem": {
 		"months": "{count, plural, one {# месец} other {# месеца}}",
 		"days": "{count, plural, one {# ден} other {# дни}}",

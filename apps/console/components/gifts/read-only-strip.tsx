@@ -12,25 +12,26 @@ import { AlethiaMark } from "@repo/brand/lockup";
 import { Button } from "@repo/ui/button";
 import { globalHref } from "@/lib/routing";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
-import { NOTICE } from "./banners/gift-notice-copy";
+import { useNoticeCopy } from "./banners/gift-notice-copy";
 
 /** The strip: the mark, `Read-only on Hobby · {body}`, and `Restore Pro` when the viewer may. */
 export function ReadOnlyStrip({ body, canRestore }: { body: string; canRestore: boolean }) {
+	const words = useNoticeCopy();
 	const orgSlug = useActiveOrgSlug();
 	return (
 		<div
 			role="status"
-			aria-label={NOTICE.readOnlyTitle}
+			aria-label={words.readOnlyTitle}
 			data-slot="read-only-strip"
 			className="flex flex-wrap items-center gap-3 rounded-md border border-border-strong bg-surface-sunken px-3.5 py-3 text-ui-md"
 		>
 			<AlethiaMark size={18} aria-hidden className="shrink-0 text-text-primary" />
 			<p className="min-w-0 flex-[1_1_260px] text-text-secondary">
-				<b className="font-semibold text-text-primary">{NOTICE.readOnlyTitle}</b> · {body}
+				<b className="font-semibold text-text-primary">{words.readOnlyTitle}</b> · {body}
 			</p>
 			{canRestore ? (
 				<Button size="sm" nativeButton={false} render={<a href={`${globalHref(orgSlug, "settings/billing")}?keep=pro`} />}>
-					{NOTICE.restorePro}
+					{words.restorePro}
 				</Button>
 			) : null}
 		</div>
