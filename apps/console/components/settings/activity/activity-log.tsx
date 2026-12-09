@@ -15,6 +15,7 @@
 // pinned to a `projectId` (project settings) the feed locks to that project and hides the facet.
 
 import { Boxes, Download, ListFilter, ScrollText, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ListFooter } from "@/components/list/list-footer";
@@ -70,7 +71,7 @@ import {
 import { ActivityFeed } from "./activity-feed";
 import { ActivityNoAccess } from "./activity-no-access";
 import { ActivityRowsSkeleton } from "./activity-skeleton";
-import { type ActivityContext, EVENT_GROUPS } from "./humanize-event";
+import { type ActivityContext, eventGroups as buildEventGroups } from "./humanize-event";
 
 const DAY = 86_400_000;
 // A small grace so a preset that lands exactly on the retention boundary (e.g. Hobby's
@@ -123,6 +124,7 @@ export function ActivityLog({
 	exportEntitled?: boolean;
 	defaultWindow?: ActivityWindow;
 } = {}) {
+	const t = useTranslations("settings.activity");
 	// The route's answer when it gave one; otherwise the workspace store's, which is `null` while it
 	// has not answered (#5864): the Export button is then not rendered at all, rather than shown
 	// disabled with the "requires Enterprise" reason to an org that may well have it.
@@ -295,7 +297,7 @@ export function ActivityLog({
 			if (known.has(a.value)) continue;
 			options.push({
 				value: a.value,
-				label: a.label ?? "Former member",
+				label: a.label ?? t("formerMember"),
 				hint: undefined,
 				count: a.count,
 			});
@@ -311,17 +313,18 @@ export function ActivityLog({
 		}));
 	}, [projects, facets]);
 	const eventGroups = useMemo(() => {
-		if (!facets) return EVENT_GROUPS;
+		const groups = buildEventGroups(t);
+		if (!facets) return groups;
 		const types = facetCounts(facets.resourceTypes);
 		const decisions = facetCounts(facets.decisions);
-		return EVENT_GROUPS.map((g) => ({
+		return groups.map((g) => ({
 			...g,
 			options: g.options.map((o) => ({
 				...o,
 				count: eventTokenCount(o.value, types, decisions),
 			})),
 		}));
-	}, [facets]);
+	}, [facets, t]);
 	const activeFilters = countActiveFilters(filters, DEFAULT_ACTIVITY_FILTERS);
 	/** The filters other than the time window: what makes an empty feed "nothing matches". */
 	const narrowingFilters = countActiveFilters(
@@ -369,33 +372,33 @@ export function ActivityLog({
 				search={{
 					value: filters.search,
 					onChange: (v) => set("search", v),
-					placeholder: "Search actor, action or resource…",
+					placeholder: t("searchPlaceholder"),
 					inputRef,
 					shortcut,
 				}}
 				facets={[
 					{
 						// "Member", Settings' word for a person in the org (R6 E-25); the facet lists members.
-						label: "Member",
+						label: t("memberFacet"),
 						icon: Users,
 						options: userOptions,
 						value: filters.actorIds,
 						onChange: (next: string[]) => set("actorIds", next),
-						searchPlaceholder: "Search members…",
-						emptyText: "No members.",
+						searchPlaceholder: t("searchMembers"),
+						emptyText: t("noMembers"),
 					},
 					// Project scope is locked when the feed is pinned to a project — hide the facet.
 					...(projectId
 						? []
 						: [
 								{
-									label: "Project",
+									label: t("projectFacet"),
 									icon: Boxes,
 									options: projectOptions,
 									value: filters.projectIds,
 									onChange: (next: string[]) => set("projectIds", next),
-									searchPlaceholder: "Search projects…",
-									emptyText: "No projects.",
+									searchPlaceholder: t("searchProjects"),
+									emptyText: t("noProjects"),
 								},
 							]),
 				]}
@@ -407,13 +410,13 @@ export function ActivityLog({
 				}
 				extra={
 					<GroupedFilterSheet
-						label="Events"
+						label={t("events")}
 						icon={ListFilter}
 						groups={eventGroups}
 						value={filters.eventTokens}
 						onChange={(next) => set("eventTokens", next)}
-						title="Filter by event"
-						description="Show only the event types you care about."
+						title={t("eventsTitle")}
+						description={t("eventsDescription")}
 					/>
 				}
 				reset={{ count: activeFilters, onReset: reset }}
@@ -422,9 +425,9 @@ export function ActivityLog({
 						<DisabledReason
 							reason={
 								exportEntitled === false
-									? "Activity export requires the Enterprise plan."
+									? t("exportNeedsEnterprise")
 									: !exportPermitted
-										? "Your role does not include exporting the Activity log."
+										? t("exportNeedsRole")
 										: null
 							}
 						>
@@ -436,7 +439,7 @@ export function ActivityLog({
 								onClick={() => exportCsv.submit({})}
 							>
 								<Download size={13} />
-								{exporting ? "Exporting…" : "Export CSV"}
+								{exporting ? t("exporting") : t("exportCsv")}
 							</Button>
 						</DisabledReason>
 					) : undefined
@@ -448,8 +451,8 @@ export function ActivityLog({
 				// failure never replaces them (R6 E-26): a failed "Load more" is said under the rows
 				// it would have extended, and a failed background refresh keeps what was loaded.
 				<RegionError
-					title="Couldn't load activity"
-					description="Something went wrong fetching the activity log. Check your connection and try again."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void activity.query.refetch()}
 				/>
 			) : loading && rows.length === 0 ? (
@@ -458,9 +461,9 @@ export function ActivityLog({
 				<div className={stale ? "opacity-60 transition-opacity" : undefined}>
 					{refreshFailed && (
 						<p role="status" className="mb-3 flex items-center gap-2 text-ui-sm text-text-secondary">
-							Couldn&apos;t refresh the activity log; showing what was loaded.
+							{t("refreshFailed")}
 							<Button variant="outline" size="sm" onClick={() => void activity.query.refetch()}>
-								Try again
+								{t("tryAgain")}
 							</Button>
 						</p>
 					)}
@@ -521,16 +524,17 @@ function ActivityEmpty({
 	onClearFilters: () => void;
 	onWiden: () => void;
 }) {
+	const t = useTranslations("settings.activity");
 	if (narrowed) {
 		return (
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<ScrollText />}
-				title="No activity matches these filters."
-				description="Clear the filters to see every event in this time range."
+				title={t("noMatchTitle")}
+				description={t("noMatchDescription")}
 				action={
 					<Button variant="outline" size="sm" onClick={onClearFilters}>
-						Clear filters
+						{t("clearFilters")}
 					</Button>
 				}
 			/>
@@ -541,12 +545,8 @@ function ActivityEmpty({
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<ScrollText />}
-				title={pinnedToProject ? "This Project has no activity yet" : "No activity yet"}
-				description={
-					pinnedToProject
-						? "Changes to this Project and the access decisions made on it appear here as they happen."
-						: "Every change made in this organization, and every access decision, appears here as it happens."
-				}
+				title={pinnedToProject ? t("projectEmptyTitle") : t("emptyTitle")}
+				description={pinnedToProject ? t("projectEmptyDescription") : t("emptyDescription")}
 			/>
 		);
 	}
@@ -554,12 +554,12 @@ function ActivityEmpty({
 		<EmptyState
 			className="bg-surface-sunken"
 			icon={<ScrollText />}
-			title="Nothing recorded in this time range"
-			description="Nothing was recorded in this window. Earlier events are one range away."
+			title={t("quietTitle")}
+			description={t("quietDescription")}
 			action={
 				canWiden ? (
 					<Button variant="outline" size="sm" onClick={onWiden}>
-						Show the {WIDER_RANGE_LABEL.toLowerCase()}
+						{t("showWider")}
 					</Button>
 				) : undefined
 			}
