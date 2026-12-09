@@ -10,7 +10,8 @@
 // RunnerSnapshotCapabilities); a runner that names none — every runner built before the header — is
 // served the snapshot exactly as it was before the key.
 //
-// One case is refused instead of stripped — a DEPLOY holding an OCI BYO chart — see refusalForRunner.
+// Two cases are refused instead of stripped — a DEPLOY holding an OCI BYO chart, and any job carrying
+// `iac_engine` — see refusalForRunner.
 //
 // Applied at CLAIM, to the copy in the response: the stored snapshot, and the signature verified over
 // it, are unchanged. The two halves are pinned by the shared fixtures in
@@ -57,6 +58,53 @@ export const RUNNER_CAPABILITY_BYO_ADMISSION = "byo-admission";
 /** The top-level snapshot key {@link RUNNER_CAPABILITY_BYO_ADMISSION} gates. */
 const BYO_ADMISSION_KEY = "byo_admission";
 
+/**
+ * The runner reads the top-level `iac_engine` and resolves the OpenTofu engine per environment
+ * (IAC-P2, docs/design/iac-engine-selection.md §2.1). Mirrors Go `types.RunnerCapabilityIacEngineSelect`.
+ *
+ * REFUSED, never stripped. A runner without it runs the engine baked into its image, which can be
+ * older than the engine that last applied the environment: that is the downgrade the ratchet forbids,
+ * because OpenTofu does not promise that an older release can read state a newer one wrote. So a job
+ * whose snapshot carries the key needs this capability, in SQL (`job_required_capabilities`) and here
+ * ({@link refusalForRunner}).
+ */
+export const RUNNER_CAPABILITY_IAC_ENGINE_SELECT = "iac-engine-select";
+
+/** The top-level snapshot key {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT} gates. */
+export const IAC_ENGINE_KEY = "iac_engine";
+
+/**
+ * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. FALSE until the runner that
+ * models the key and advertises {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT} is released (#9063): until
+ * then no runner could be served such a job, so every one would fail with "update the runner". The
+ * spec's ordering rule (§9): the console's snapshot change is merged dark, and turned on after.
+ * The columns, the back-fill and the capability gate are live regardless.
+ */
+export const IAC_ENGINE_SNAPSHOT_LIVE = false;
+
+/** The environment's engine selection input, the snapshot's `iac_engine`. Mirrors Go `types.EngineSelection`. */
+export interface IacEngineSelection {
+	/** `project_environments.engine_pin`: the owner's exact OpenTofu version, or null. */
+	pin: string | null;
+	/** `project_environments.engine_last_applied`: the ratchet, or null when never applied. */
+	last_applied: string | null;
+}
+
+/**
+ * The `iac_engine` value for an environment, or `null` to leave the key off the snapshot: while the
+ * key is dark (`live` false), and when the environment has neither a pin nor a last-applied engine.
+ * The second is what the resolver reads from an absent key anyway ("no pin, never applied", §2.5),
+ * so such an environment freezes the same snapshot bytes as before and needs no new runner.
+ */
+export function iacEngineSnapshot(
+	environment: { engine_pin: string | null; engine_last_applied: string | null },
+	live = IAC_ENGINE_SNAPSHOT_LIVE,
+): IacEngineSelection | null {
+	if (!live) return null;
+	if (environment.engine_pin === null && environment.engine_last_applied === null) return null;
+	return { pin: environment.engine_pin, last_applied: environment.engine_last_applied };
+}
+
 /** The capabilities a runner advertised, from its header value (`null` when it sent none). */
 export function parseRunnerCapabilities(header: string | null): ReadonlySet<string> {
 	if (!header) return new Set();
@@ -90,7 +138,10 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
 /**
  * Why this job must NOT be served to a runner with `capabilities`, or `null` when it may be.
  *
- * FAIL CLOSED, for one case. Stripping `byo` is safe when every BYO chart in the snapshot is a git
+ * FAIL CLOSED, for two cases. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
+ * runner without {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}: see `iacEngineRefusal`.
+ *
+ * The second is an OCI BYO chart. Stripping `byo` is safe when every BYO chart in the snapshot is a git
  * source: a runner without the capability still recognises those as BYO by their source and pins
  * them to the hardened project. An OCI BYO chart has no such signal — to that runner it is a plain
  * Helm add-on, rendered under the catalogue's project with no namespace check — and on a cluster a
@@ -116,6 +167,8 @@ export function refusalForRunner(
 	snapshot: Record<string, unknown>,
 	capabilities: ReadonlySet<string>,
 ): string | null {
+	const engine = iacEngineRefusal(snapshot, capabilities);
+	if (engine) return engine;
 	if (capabilities.has(RUNNER_CAPABILITY_ADDON_BYO_MARKER) || !ADDON_DEPLOYING_JOB_TYPES.has(jobType)) {
 		return null;
 	}
@@ -123,6 +176,16 @@ export function refusalForRunner(
 	if (oci.length === 0) return null;
 	const named = oci.filter(Boolean).map((id) => `“${id}”`).join(", ");
 	return `This project deploys a bring-your-own OCI chart${named ? ` (${named})` : ""}, which needs a runner newer than runner-v0.8.0 — one that reads the BYO chart marker (it sends the ${RUNNER_CAPABILITY_ADDON_BYO_MARKER} capability). Update the runner, then deploy again.`;
+}
+
+/**
+ * Why a job whose snapshot carries `iac_engine` must not be served to a runner with `capabilities`,
+ * or `null` when it may be. Any job type: the runner decodes the snapshot strictly whatever the job,
+ * and every job that runs `tofu` for the environment must run the engine the console chose for it.
+ */
+function iacEngineRefusal(snapshot: Record<string, unknown>, capabilities: ReadonlySet<string>): string | null {
+	if (capabilities.has(RUNNER_CAPABILITY_IAC_ENGINE_SELECT) || !(IAC_ENGINE_KEY in snapshot)) return null;
+	return `This environment needs a runner that chooses its OpenTofu engine (it sends the ${RUNNER_CAPABILITY_IAC_ENGINE_SELECT} capability). An older runner would run the engine baked into its image, which can be older than the one that last applied this environment, and Alethia never applies an environment with an older engine. Update the runner, then run the job again.`;
 }
 
 /** Each gated top-level snapshot key and the capability a runner names to be served it. */
