@@ -1,5 +1,15 @@
 # console
 
+## 0.2.21
+
+### Patch Changes
+
+- Updated dependencies [caf4546]
+  - @repo/plan-catalog@2.1.0
+  - @repo/legal@0.10.0
+  - @repo/brand@0.5.0
+  - @repo/nra@0.0.21
+
 ## 0.2.20
 
 ### Patch Changes
