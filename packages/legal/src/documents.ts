@@ -109,7 +109,10 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		version: "2026-12-07",
 		effectiveDate: "2026-12-07",
 		path: "/privacy",
-		locales: ["en"],
+		// "bg-BG" since 2026-12-09: the Bulgarian translation is a separate module
+		// (`pages/privacy.bg.tsx`) rendered as the page's #bg section, so the sealed source and this
+		// hash are unchanged.
+		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
 			"0b904c4ad739828d594f742943f07552ca2b72d934d8b61359a999bfe9747460",
@@ -121,7 +124,10 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		version: "2026-08-12",
 		effectiveDate: "2026-08-12",
 		path: "/cookies",
-		locales: ["en"],
+		// "bg-BG" since 2026-12-09: the Bulgarian translation is a separate module
+		// (`pages/cookies.bg.tsx`) rendered as the page's #bg section, so the sealed source and this
+		// hash are unchanged.
+		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
 			"4281a0b6539953390d67beebf34ed615e5272ed9c0b211adba6e01cbb449dae1",
