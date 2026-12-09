@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -10,7 +11,6 @@ import { useState } from "react";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import {
-	countOf,
 	DEPLOY_WAITING_EXPLANATION,
 	destructiveCount,
 	isJobWaiting,
@@ -46,6 +46,7 @@ export function ReviewDeployStep({
 	/** Bring the changes list into view. */
 	onShowChanges: () => void;
 }) {
+	const t = useTranslations("design.reviewDeploy");
 	const env = useEnvironmentStatus();
 	const [confirming, setConfirming] = useState(false);
 	const blocked = review.deployBlocked;
@@ -70,12 +71,17 @@ export function ReviewDeployStep({
 	const consequences = [
 		...destroyed
 			.slice(0, NAMED_IN_CONFIRMATION)
-			.map((r) => `${r.action === "delete" ? "Destroys" : "Replaces"} ${r.displayName} (${r.address})`),
+			.map((r) =>
+				t(r.action === "delete" ? "consequence.destroys" : "consequence.replaces", {
+					name: r.displayName,
+					address: r.address,
+				}),
+			),
 		...(destroyed.length > NAMED_IN_CONFIRMATION
-			? [`and ${countOf(destroyed.length - NAMED_IN_CONFIRMATION, "more resource")}`]
+			? [t("consequence.more", { count: destroyed.length - NAMED_IN_CONFIRMATION })]
 			: []),
 		...(destroyed.length === 0
-			? [`Destroys or replaces ${countOf(destroys, "resource")}. The plan log lists them.`]
+			? [t("consequence.unnamed", { count: destroys })]
 			: []),
 	];
 
@@ -85,19 +91,19 @@ export function ReviewDeployStep({
 				<div className="flex items-start gap-2.5" data-testid="deploy-in-flight">
 					<span className="mt-0.5 shrink-0">
 						{isJobWaiting(deployJob.status) ? (
-							<StatusBadge status="queued" label="Waiting to start" />
+							<StatusBadge status="queued" label={t("waitingBadge")} />
 						) : (
-							<StatusBadge status="deploying" tier="live" label="Deploying" />
+							<StatusBadge status="deploying" tier="live" label={t("deployingBadge")} />
 						)}
 					</span>
 					<div className="min-w-0 flex-1 space-y-1.5">
 						<p className="text-ui-md">
 							{isJobWaiting(deployJob.status)
-								? `The deploy is queued and has not started. ${DEPLOY_WAITING_EXPLANATION}`
-								: "The deploy is running. Its log shows each step as it happens."}
+								? t("waiting", { explanation: DEPLOY_WAITING_EXPLANATION })
+								: t("running")}
 						</p>
 						<JobLink jobId={deployJob.id}>
-							{isJobWaiting(deployJob.status) ? "Open the job" : "View log"}
+							{isJobWaiting(deployJob.status) ? t("openJob") : t("viewLog")}
 						</JobLink>
 					</div>
 				</div>
@@ -105,7 +111,7 @@ export function ReviewDeployStep({
 
 			{review.deployRefusal && (
 				<Alert variant="destructive">
-					<AlertDescription>The deploy was not queued. {review.deployRefusal}</AlertDescription>
+					<AlertDescription>{t("notQueued", { reason: review.deployRefusal })}</AlertDescription>
 				</Alert>
 			)}
 
@@ -114,10 +120,10 @@ export function ReviewDeployStep({
 					{blocked
 						? blocked.reason
 						: review.server?.summary
-							? `Ready. Deploy applies the plan you reviewed: ${planCountsSentence(review.server.summary)}.`
-							: "Ready. Deploy applies the plan you reviewed."}
+							? t("readyWith", { counts: planCountsSentence(review.server.summary) })
+							: t("ready")}
 					{!blocked && destroys > 0
-						? ` It destroys or replaces ${countOf(destroys, "resource")}, so you will be asked to confirm.`
+						? t("willConfirm", { count: destroys })
 						: null}
 				</p>
 			)}
@@ -137,7 +143,7 @@ export function ReviewDeployStep({
 							? blocked.reason
 							: review.commitInput
 								? null
-								: "There is no reviewed plan to deploy."
+								: t("noPlan")
 					}
 				>
 					<Button
@@ -148,7 +154,7 @@ export function ReviewDeployStep({
 						disabled={review.deployPending}
 						onClick={onDeploy}
 					>
-						{review.deployPending ? "Queueing deploy…" : review.deployLabel}
+						{review.deployPending ? t("queueing") : review.deployLabel}
 					</Button>
 				</DisabledReason>
 			</div>
@@ -157,10 +163,10 @@ export function ReviewDeployStep({
 				// A refused deploy closes the question: the reason is shown above, in the view.
 				open={confirming && review.deployRefusal === null && review.commitInput !== null}
 				onOpenChange={setConfirming}
-				title="Deploy a plan that destroys resources?"
-				description={`This plan destroys or replaces ${countOf(destroys, "resource")} in ${environmentName}. What is destroyed cannot be brought back.`}
+				title={t("confirm.title")}
+				description={t("confirm.description", { count: destroys, environment: environmentName })}
 				confirmLabel={review.deployLabel}
-				pendingLabel="Queueing deploy…"
+				pendingLabel={t("queueing")}
 				severity={{ level: "destroy", subject: environmentName || "deploy", consequences }}
 				mutation={review.commit}
 				variables={review.commitInput}
@@ -181,6 +187,7 @@ function BlockFixAction({
 	onShowIssues: () => void;
 	onShowChanges: () => void;
 }) {
+	const t = useTranslations("design.reviewDeploy");
 	switch (blocked.fix) {
 		case "run-plan":
 			return (
@@ -192,29 +199,29 @@ function BlockFixAction({
 						disabled={review.planPending}
 						onClick={review.runPlan}
 					>
-						{review.planPending ? "Saving and queueing…" : "Run plan"}
+						{review.planPending ? t("fix.saving") : t("fix.runPlan")}
 					</Button>
 				</DisabledReason>
 			);
 		case "use-plan":
 			return (
 				<Button type="button" size="sm" onClick={review.acceptPlan}>
-					Use this plan
+					{t("fix.usePlan")}
 				</Button>
 			);
 		case "view-job":
-			return blocked.jobId ? <JobLink jobId={blocked.jobId}>View log</JobLink> : null;
+			return blocked.jobId ? <JobLink jobId={blocked.jobId}>{t("viewLog")}</JobLink> : null;
 		case "show-issues":
 			return (
 				<Button type="button" size="sm" onClick={onShowIssues}>
-					Show issues
+					{t("fix.showIssues")}
 				</Button>
 			);
 		case "apply-operations":
 			return (
 				<>
 					<Button type="button" size="sm" variant="ghost" onClick={onShowChanges}>
-						Show changes
+						{t("fix.showChanges")}
 					</Button>
 					<Button
 						type="button"
@@ -223,14 +230,14 @@ function BlockFixAction({
 						disabled={review.operationsPending}
 						onClick={review.applyOperations}
 					>
-						{review.operationsPending ? "Deploying…" : "Deploy now"}
+						{review.operationsPending ? t("fix.deploying") : t("fix.deployNow")}
 					</Button>
 				</>
 			);
 		case "retry-read":
 			return (
 				<Button type="button" size="sm" onClick={review.retryRead}>
-					Try again
+					{t("fix.retry")}
 				</Button>
 			);
 		case null:

@@ -4,9 +4,11 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import type React from "react";
+import { AdoptProfileLocale } from "@/components/i18n/adopt-profile-locale";
 import { ViewerProvider } from "@/components/providers/viewer-provider";
 import { getViewer } from "@/lib/auth/owner";
 import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
+import { profileLocaleToAdopt } from "@/lib/i18n/profile-locale";
 
 // Every route under (private) is behind authentication — crawlers only ever reach a login
 // redirect, so the whole group is marked noindex. Per-page titles + OpenGraph still apply
@@ -47,5 +49,14 @@ export default async function PrivateLayout({
 	// The same session, handed to the client as the seed `useViewer()` renders with until it has
 	// hydrated — so the shell's avatar, name and email are the SERVER's answer on both sides of
 	// hydration, whenever the browser's own session fetch happens to resolve (#5382).
-	return <ViewerProvider viewer={viewer}>{children}</ViewerProvider>;
+	//
+	// The interface language stored on the profile, when this browser has not chosen one itself: a
+	// choice made on another browser follows the user here (lib/i18n/profile-locale.ts).
+	const storedLocale = viewer ? await profileLocaleToAdopt(viewer.id) : null;
+	return (
+		<ViewerProvider viewer={viewer}>
+			{storedLocale ? <AdoptProfileLocale locale={storedLocale} /> : null}
+			{children}
+		</ViewerProvider>
+	);
 }

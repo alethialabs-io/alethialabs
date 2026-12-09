@@ -85,8 +85,13 @@ jobs:
   versions:
     name: Which chart
     runs-on: ubuntu-latest
-    # A release tag waits here for release-chart.yml to publish the chart (CHART_WAIT_MINUTES).
+    # A release tag waits here for release-chart.yml to publish the chart (CHART_WAIT_MINUTES); the
+    # release PR waits here for deploy-console.yml to push main's images (CANDIDATE_WAIT_MINUTES).
     timeout-minutes: 170
+    permissions:
+      contents: read
+      # selfhost-release-versions.sh reads whether a deploy-console.yml run is still pushing images.
+      actions: read
     outputs:
       source: ${{ steps.v.outputs.source }}
       version: ${{ steps.v.outputs.version }}
@@ -107,6 +112,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
           CHART_WAIT_MINUTES: "150"
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           . scripts/ci/selfhost-lib.sh
@@ -225,7 +231,7 @@ jobs:
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
       - name: Download the release candidate's console-community
         if: needs.versions.outputs.image_tag != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: candidate-console-community-${{ github.run_id }}
       - name: kind load the release candidate's console-community
@@ -276,7 +282,7 @@ jobs:
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
       - name: Download the release candidate's console-community
         if: needs.versions.outputs.image_tag != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: candidate-console-community-${{ github.run_id }}
       - name: kind load the release candidate's console-community
@@ -338,7 +344,7 @@ jobs:
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
       - name: Download the release candidate's console-community
         if: needs.versions.outputs.image_tag != '' && needs.versions.outputs.previous != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: candidate-console-community-${{ github.run_id }}
       - name: kind load the release candidate's console-community
@@ -398,7 +404,7 @@ jobs:
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
       - name: Download the release candidate's console-community
         if: needs.versions.outputs.image_tag != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: candidate-console-community-${{ github.run_id }}
       - name: kind load the release candidate's console-community

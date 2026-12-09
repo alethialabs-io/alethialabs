@@ -12,6 +12,10 @@ export const profiles = pgTable("profiles", {
 	full_name: text(),
 	avatar_url: text(),
 	created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	// The interface language the user last chose with the language switch ("en", "bg"), so it
+	// follows them to a browser that has no LOCALE_COOKIE yet. NULL until they choose; then English,
+	// except on the purchase path (i18n/locales.ts ACCEPT_LANGUAGE_ROUTES). Read through `isLocale`, never trusted as a Locale.
+	locale: text(),
 });
 
 // CLI device-code flow scratch records (service-role access only).

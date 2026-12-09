@@ -742,6 +742,30 @@ func TestReceiptRowsRenderWaiverAndAnchor(t *testing.T) {
 	}
 }
 
+// The engine resolver's fields (IAC-P2d) reach the card: what Alethia chose to run after the
+// ratchet, and why. A receipt signed before the resolver carries neither and gets no such row.
+func TestReceiptRowsRenderResolvedEngine(t *testing.T) {
+	sr, _ := signedFixture(t, sampleReport())
+	sr.Receipt.TofuVersionRequested = "1.12.13"
+	sr.Receipt.TofuVersionResolved = "1.13.11"
+	sr.Receipt.TofuVersionReason = "pinned on this environment — raised from 1.12.13"
+	v := signatureVerdict{Verified: true, Reason: "ok", Trust: string(trustPlatform)}
+	rows := receiptRows(sr, v, ui.FormatTable)
+	if got := receiptRowValue(t, rows, "OpenTofu resolved"); got != "1.13.11" {
+		t.Errorf("OpenTofu resolved = %q, want 1.13.11", got)
+	}
+	if got := receiptRowValue(t, rows, "OpenTofu reason"); !strings.Contains(got, "pinned on this environment") {
+		t.Errorf("OpenTofu reason = %q, want the resolver's reason", got)
+	}
+
+	sr.Receipt.TofuVersionResolved, sr.Receipt.TofuVersionReason = "", ""
+	for _, r := range receiptRows(sr, v, ui.FormatTable) {
+		if r[0] == "OpenTofu resolved" || r[0] == "OpenTofu reason" {
+			t.Errorf("a receipt without resolver fields rendered a %q row", r[0])
+		}
+	}
+}
+
 // A passing control that nonetheless carries coverage notes must not be printed in the findings
 // block — the block exists to explain what went wrong, and a pass is not that.
 func TestWriteFindingsSkipsPassingControls(t *testing.T) {

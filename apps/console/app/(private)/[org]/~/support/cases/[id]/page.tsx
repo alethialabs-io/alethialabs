@@ -11,11 +11,13 @@ import { CASE_RESOURCE_KIND } from "@/components/support/cases/case-query";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Case",
-	description: "A support case and its conversation thread.",
-});
+/** The page's tab title and description, in the viewer's language. */
+export async function generateMetadata() {
+	const t = await getTranslations("support.metadata");
+	return pageMetadata({ title: t("caseTitle"), description: t("caseDescription") });
+}
 
 /**
  * Case-detail route (#6130). Reads the case in-process through the read router's `support.case`

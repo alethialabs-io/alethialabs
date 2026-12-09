@@ -35,6 +35,7 @@ import {
 	useSecurityFlow,
 } from "@/components/account/security/sign-in-security";
 import { LEAVE_CODES_DESCRIPTION, LEAVE_CODES_TITLE } from "@/components/account/security/security-copy";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
 import { ReleaseEmailsSetting } from "./release-emails-setting";
 
 /** Friendly labels for the auth providers surfaced as badges. */
@@ -88,7 +89,8 @@ interface AccountSettingsDialogProps {
  * lets them edit their display name (persisted via Better Auth `updateUser`), manage their second
  * factors (`SignInSecuritySection`, EDN-E9-UI #8656 — whose set-up steps replace the dialog's body
  * while they run, and whose recovery codes are never dismissed unsaved without asking), turn release
- * emails on or off on the hosted service (`ReleaseEmailsSetting`), and exposes
+ * emails on or off on the hosted service (`ReleaseEmailsSetting`), choose the interface language
+ * (`LanguageSwitch` — the console's only language choice), and exposes
  * the account danger zone, whose "Request deletion" button opens an erasure privacy case
  * about the signed-in user (`requestMyErasure`) behind a confirmation — a request a person
  * fulfils, not a deletion (#4273).
@@ -321,6 +323,16 @@ export function AccountSettingsDialog({
 					{user ? <SignInSecuritySection userId={user.id} open={open} onStep={security.setStep} /> : null}
 
 					{user ? <ReleaseEmailsSetting open={open} /> : null}
+
+					{/* The console's ONE language choice (ruling 2026-12-09): no switch in the header,
+					    the sidebar or the account menu. It saves to the profile; English until it is set. */}
+					<div className="h-px bg-border" />
+					<SectionHeading
+						title="Language"
+						level={4}
+						description="The language of the console's interface."
+						actions={<LanguageSwitch className="shrink-0" />}
+					/>
 
 					<div className="h-px bg-border" />
 

@@ -1,5 +1,39 @@
 # console
 
+## 0.2.27
+
+### Patch Changes
+
+- Updated dependencies [966267a]
+  - @repo/email@0.3.2
+  - @repo/platform@1.0.2
+  - @repo/privacy@0.1.3
+  - @repo/ui@0.6.1
+  - @repo/support@0.3.2
+  - @repo/brand@0.5.6
+  - @repo/legal@0.12.1
+  - @repo/nra@0.1.2
+
+## 0.2.26
+
+### Patch Changes
+
+- Updated dependencies [4fd02fe]
+  - @repo/brand@0.5.5
+
+## 0.2.25
+
+### Patch Changes
+
+- Updated dependencies [9a33a51]
+- Updated dependencies [00dabd9]
+- Updated dependencies [f73d55a]
+  - @repo/legal@0.12.0
+  - @repo/format@0.4.0
+  - @repo/ui@0.6.0
+  - @repo/brand@0.5.4
+  - @repo/nra@0.1.1
+
 ## 0.2.24
 
 ### Patch Changes

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	CommandDialog,
 	CommandEmpty,
@@ -31,7 +32,7 @@ import {
 import { NODE_REGISTRY } from "./graph/node-registry";
 import type { NodeKind } from "./graph/types";
 import { configName } from "./graph/node-config";
-import { NOTHING_TO_FIT } from "./use-has-drawn-nodes";
+import { useToolReasons } from "./toolbar/reasons";
 
 /** Maps a node kind to its provider-specific service-name field. */
 const SERVICE_FIELD: Partial<Record<NodeKind, keyof CloudProviderMeta>> = {
@@ -84,6 +85,15 @@ function keywordsFor(kind: NodeKind): string[] {
 /** The palette's groups, in the order they list for an empty search. */
 type PaletteGroup = "Sources" | "Add" | "Jump to" | "Actions" | "Layers";
 
+/** Each group's heading key in `design.commandPalette.groups`. */
+const GROUP_KEY = {
+	Sources: "sources",
+	Add: "add",
+	"Jump to": "jumpTo",
+	Actions: "actions",
+	Layers: "layers",
+} as const satisfies Record<PaletteGroup, string>;
+
 /** One palette row: what it shows, what it runs, and the ONE string its search matches. */
 interface PaletteCommand {
 	/** Stable id: the React key. Action and "Add" rows also fold it into their search text, as
@@ -113,7 +123,7 @@ interface CanvasCommandPaletteProps {
 	/** Optional — only present while the legacy form view still exists. */
 	onToggleView?: () => void;
 	onFitView: () => void;
-	/** The board draws nothing, so "Fit view" is shown disabled with {@link NOTHING_TO_FIT}. */
+	/** The board draws nothing, so "Fit view" is shown disabled with `useToolReasons().nothingToFit`. */
 	fitViewDisabled?: boolean;
 	onAskAi: () => void;
 	/** Auto-arrange the board (shared with the ⋯ menu and the pane context menu). */
@@ -166,6 +176,8 @@ export function CanvasCommandPalette({
 	onShowShortcuts,
 	dropPosition,
 }: CanvasCommandPaletteProps) {
+	const t = useTranslations("design.commandPalette");
+	const reasons = useToolReasons();
 	const board = useBoard();
 	const { addNode, undo, redo, repairOverlaps } = useBoardActions();
 	const openInspector = (id: string) => board.view.getState().openInspector(id);
@@ -192,12 +204,12 @@ export function CanvasCommandPalette({
 		return {
 			id: `add-${kind}`,
 			group,
-			searchText: [`Add ${def.label}`, `add-${kind}`, ...keywordsFor(kind)].join(" "),
+			searchText: [t("addKind", { kind: def.label }), `Add ${def.label}`, `add-${kind}`, ...keywordsFor(kind)].join(" "),
 			run: () => addNode(kind, dropPosition?.()),
 			content: (
 				<>
 					<Icon className="h-4 w-4" />
-					<span>Add {def.label}</span>
+					<span>{t("addKind", { kind: def.label })}</span>
 					{serviceName && serviceName !== "—" && (
 						<span className="ml-auto font-mono text-ui-xs text-muted-foreground">
 							{serviceName}
@@ -239,6 +251,7 @@ export function CanvasCommandPalette({
 			id: "attach-helm-chart",
 			group: "Sources",
 			searchText: [
+				t("byoChart"),
 				"Bring your own Helm chart attach-helm-chart",
 				"helm", "chart", "byo", "bring your own", "gitops", "argocd", "repo",
 			].join(" "),
@@ -246,7 +259,7 @@ export function CanvasCommandPalette({
 			content: (
 				<>
 					<GitBranch className="h-4 w-4" />
-					<span>Bring your own Helm chart</span>
+					<span>{t("byoChart")}</span>
 					<span className="ml-auto font-mono text-ui-xs text-muted-foreground">
 						Helm · GitOps
 					</span>
@@ -260,6 +273,7 @@ export function CanvasCommandPalette({
 			id: "attach-iac-source",
 			group: "Sources",
 			searchText: [
+				t("byoIac"),
 				"Bring your own IaC attach-iac-source",
 				"iac", "tofu", "opentofu", "terraform", "byo", "bring your own", "module", "repo",
 			].join(" "),
@@ -267,7 +281,7 @@ export function CanvasCommandPalette({
 			content: (
 				<>
 					<Boxes className="h-4 w-4" />
-					<span>Bring your own IaC</span>
+					<span>{t("byoIac")}</span>
 					<span className="ml-auto font-mono text-ui-xs text-muted-foreground">
 						OpenTofu · replace
 					</span>
@@ -297,30 +311,30 @@ export function CanvasCommandPalette({
 			),
 		});
 	}
-	commands.push(action("ask-ai", "Ask AI", onAskAi));
-	if (onSave) commands.push(action("save", "Save project", onSave));
+	commands.push(action("ask-ai", t("askAi"), onAskAi));
+	if (onSave) commands.push(action("save", t("save"), onSave));
 	if (onEnvSettings) {
-		commands.push(action("environment-settings", "Environment settings", onEnvSettings));
+		commands.push(action("environment-settings", t("environmentSettings"), onEnvSettings));
 	}
-	if (onActivity) commands.push(action("activity", "Activity", onActivity));
+	if (onActivity) commands.push(action("activity", t("activity"), onActivity));
 	commands.push(
-		action("fit-view", "Fit view", onFitView, fitViewDisabled ? NOTHING_TO_FIT : null),
-		action("auto-arrange", "Tidy layout", onArrange),
-		action("repair-overlaps", "Repair overlaps", repairOverlaps),
+		action("fit-view", t("fit"), onFitView, fitViewDisabled ? reasons.nothingToFit : null),
+		action("auto-arrange", t("tidy"), onArrange),
+		action("repair-overlaps", t("repair"), repairOverlaps),
 		action(
 			"toggle-connections",
-			showConnections ? "Hide connections" : "Show connections",
+			showConnections ? t("hideConnections") : t("showConnections"),
 			toggleConnections,
 		),
-		action("undo", "Undo", undo),
-		action("redo", "Redo", redo),
+		action("undo", t("undo"), undo),
+		action("redo", t("redo"), redo),
 	);
-	if (onShowShortcuts) commands.push(action("shortcuts", "Keyboard shortcuts", onShowShortcuts));
-	if (onToggleView) commands.push(action("toggle-form", "Switch to form", onToggleView));
+	if (onShowShortcuts) commands.push(action("shortcuts", t("shortcuts"), onShowShortcuts));
+	if (onToggleView) commands.push(action("toggle-form", t("switchToForm"), onToggleView));
 	// One row per kind this board can hold, to draw or stop drawing its cards.
 	for (const kind of addableKinds) {
 		const hidden = hiddenKinds.includes(kind);
-		const label = `${hidden ? "Show" : "Hide"} ${NODE_REGISTRY[kind].label} cards`;
+		const label = t(hidden ? "showLayer" : "hideLayer", { kind: NODE_REGISTRY[kind].label });
 		commands.push({
 			id: `layer-${kind}`,
 			group: "Layers",
@@ -346,11 +360,11 @@ export function CanvasCommandPalette({
 			onSearchChange={onSearchChange}
 			filteredItems={groups.flatMap((g) => g.items)}
 		>
-			<CommandInput placeholder="Search services and actions…" />
+			<CommandInput placeholder={t("search")} />
 			<CommandList>
-				<CommandEmpty>No results.</CommandEmpty>
+				<CommandEmpty>{t("empty")}</CommandEmpty>
 				{groups.map(({ group, items }) => (
-					<CommandGroup key={group} heading={group}>
+					<CommandGroup key={group} heading={t(`groups.${GROUP_KEY[group]}`)}>
 						{items.map((c) => (
 							<CommandItem
 								key={c.id}

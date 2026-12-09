@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -121,8 +122,15 @@ func TestExecuteIacScan_BadModule(t *testing.T) {
 // `tofu validate` → ok=true, validated=true, no findings, pinned commit. Requires the
 // tofu binary (skipped otherwise — never triggers a network download in CI).
 func TestExecuteIacScan_ValidModule(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
+	path, err := exec.LookPath("tofu")
+	if err != nil {
 		t.Skip("tofu binary not available — skipping the validate path (would require a download)")
+	}
+	// The module carries no constraint, so the scan resolves the default engine, and a PATH tofu
+	// is used only at exactly that version (IAC-P2d). CI installs the default; a developer's other
+	// OpenTofu skips.
+	if out, verr := exec.Command(path, "version").Output(); verr != nil || !strings.Contains(string(out), "v"+tofu.DefaultIaCVersion+"\n") {
+		t.Skipf("the tofu on PATH is not the default %s — skipping", tofu.DefaultIaCVersion)
 	}
 	repo, branch := gitInitScanRepo(t)
 	api := &mockAPI{}

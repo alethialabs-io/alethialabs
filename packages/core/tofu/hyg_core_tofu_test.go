@@ -7,21 +7,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
-
-// hygCoreTofuAsset returns the release asset name downloadTofu will ask for at ver on
-// this OS/arch — the name the fake SHA256SUMS body must key its checksum under.
-func hygCoreTofuAsset(ver string) string {
-	return fmt.Sprintf("tofu_%s_%s_%s.zip", ver, runtime.GOOS, runtime.GOARCH)
-}
 
 // hygCoreTofuGoodZip builds a well-formed release zip carrying `tofu` with the given body.
 func hygCoreTofuGoodZip(t *testing.T, body string) []byte {
@@ -66,36 +58,11 @@ func hygCoreTofuBadCRCZip(t *testing.T, body string) []byte {
 	return buf.Bytes()
 }
 
-// hygCoreTofuServe points the httpGet seam at zipBytes plus a SHA256SUMS body that matches
-// it, so the download reaches extraction instead of failing checksum verification. It
-// returns a counter of the calls made.
-func hygCoreTofuServe(t *testing.T, ver string, zipBytes []byte) *int {
+// hygCoreTofuServe serves a signed fake release of ver carrying zipBytes, so the download passes
+// signature and checksum verification and reaches extraction.
+func hygCoreTofuServe(t *testing.T, ver string, zipBytes []byte) {
 	t.Helper()
-	calls := 0
-	sum := fmt.Sprintf("%x", sha256.Sum256(zipBytes))
-	httpGet = func(_ context.Context, url string) ([]byte, error) {
-		calls++
-		if strings.HasSuffix(url, ".zip") {
-			return zipBytes, nil
-		}
-		return []byte(sum + "  " + hygCoreTofuAsset(ver) + "\n"), nil
-	}
-	return &calls
-}
-
-// hygCoreTofuRunnableStub writes an executable no-op stub at path — a file that both looks
-// like a binary to os.Stat AND actually runs, which is what a healthy cache entry must be.
-func hygCoreTofuRunnableStub(t *testing.T, path string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the cache probe runs the binary; the shell stub is POSIX-only")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir cache dir: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("write runnable stub: %v", err)
-	}
+	newFakeRelease(ver, zipBytes).install(t)
 }
 
 // TestHygCoreTofuDownloadIsAtomic proves the extraction is all-or-nothing: a good zip lands
@@ -109,7 +76,7 @@ func TestHygCoreTofuDownloadIsAtomic(t *testing.T) {
 
 		dir := t.TempDir()
 		dst := filepath.Join(dir, "tofu_1.2.3")
-		if err := downloadTofu(context.Background(), "1.2.3", dst); err != nil {
+		if err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify); err != nil {
 			t.Fatalf("downloadTofu: %v", err)
 		}
 		data, err := os.ReadFile(dst)
@@ -135,7 +102,7 @@ func TestHygCoreTofuDownloadIsAtomic(t *testing.T) {
 			t.Fatalf("precondition: %s already exists", dst)
 		}
 
-		err := downloadTofu(context.Background(), "1.2.3", dst)
+		err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify)
 		if err == nil {
 			t.Fatal("downloadTofu succeeded on a corrupt payload")
 		}
@@ -158,7 +125,7 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 	hygCoreTofuServe(t, "1.2.3", hygCoreTofuGoodZip(t, "real-tofu"))
 
 	dst := filepath.Join(t.TempDir(), "no-such-dir", "tofu_1.2.3")
-	err := downloadTofu(context.Background(), "1.2.3", dst)
+	err := downloadTofu(context.Background(), "1.2.3", testBase, dst, testVerify)
 	if err == nil || !strings.Contains(err.Error(), "failed to create temp file") {
 		t.Fatalf("downloadTofu error = %v, want the temp-file failure", err)
 	}
@@ -166,8 +133,9 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 
 // TestHygCoreTofuEnsureBinaryRejectsPoisonedCache proves the cache probe is not
 // existence-only: a zero-byte, a non-executable and a truncated-garbage file at the cache
-// path are all rejected and re-downloaded, so one interrupted download cannot brick the
-// host forever.
+// path are all rejected, so one interrupted write cannot hand terraform-exec a broken binary.
+// Downloading is off here (baked-only), so the run is refused with a reason rather than replaced
+// by a verified download, which download_test.go covers.
 func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -182,64 +150,52 @@ func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resetTofuSeams(t)
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			t.Setenv("USERPROFILE", home)
+			cacheDir := t.TempDir()
+			t.Setenv(EngineCacheDirEnv, cacheDir)
+			t.Setenv(EngineDirEnv, t.TempDir())
+			t.Setenv(engineSourceEnv, "baked-only")
 			lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
-			cached := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3")
+			cached := filepath.Join(cacheDir, "1.2.3", "tofu")
 			if err := os.MkdirAll(filepath.Dir(cached), 0o755); err != nil {
 				t.Fatalf("mkdir cache dir: %v", err)
 			}
 			if err := os.WriteFile(cached, tt.content, tt.mode); err != nil {
 				t.Fatalf("plant poisoned cache: %v", err)
 			}
-			// Precondition: the poison really is on disk, so an existence-only probe
-			// would have blessed it and skipped the download below.
-			if _, err := os.Stat(cached); err != nil {
-				t.Fatalf("precondition: poisoned file missing at %s: %v", cached, err)
-			}
-
-			calls := hygCoreTofuServe(t, "1.2.3", hygCoreTofuGoodZip(t, "fresh-tofu"))
 			got, err := ensureBinary(context.Background(), "1.2.3")
-			if err != nil {
-				t.Fatalf("ensureBinary: %v", err)
-			}
-			if got.Path != cached {
-				t.Fatalf("ensureBinary = %q, want %q", got.Path, cached)
-			}
-			if *calls == 0 {
-				t.Fatal("ensureBinary returned the poisoned cache entry without re-downloading")
-			}
-			if data, err := os.ReadFile(cached); err != nil || string(data) != "fresh-tofu" {
-				t.Fatalf("cached binary = %q err=%v, want the re-downloaded fresh-tofu", data, err)
+			if err == nil || got.Path != "" {
+				t.Fatalf("ensureBinary = %+v, %v; want the poisoned entry refused", got, err)
 			}
 		})
 	}
 }
 
 // TestHygCoreTofuEnsureBinaryKeepsRunnableCache is the other half of the probe: a cache
-// entry that actually runs must still short-circuit the download.
+// entry that runs and reports the requested version is used.
 func TestHygCoreTofuEnsureBinaryKeepsRunnableCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
 	resetTofuSeams(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	cacheDir := t.TempDir()
+	t.Setenv(EngineCacheDirEnv, cacheDir)
+	t.Setenv(EngineDirEnv, t.TempDir())
 	lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
-	cached := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3")
-	hygCoreTofuRunnableStub(t, cached)
-	httpGet = func(context.Context, string) ([]byte, error) {
-		t.Fatal("ensureBinary re-downloaded despite a runnable cached binary")
-		return nil, nil
+	cached := filepath.Join(cacheDir, "1.2.3", "tofu")
+	if err := os.MkdirAll(filepath.Dir(cached), 0o755); err != nil {
+		t.Fatal(err)
 	}
-
+	if err := os.WriteFile(cached, []byte("#!/bin/sh\necho '{\"terraform_version\":\"1.2.3\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	got, err := ensureBinary(context.Background(), "1.2.3")
 	if err != nil {
 		t.Fatalf("ensureBinary: %v", err)
 	}
-	if got.Path != cached {
-		t.Fatalf("ensureBinary = %q, want the cached %q", got.Path, cached)
+	if got.Path != cached || got.Source != EngineSourceCache {
+		t.Fatalf("ensureBinary = %+v, want the cached %q", got, cached)
 	}
 }
 

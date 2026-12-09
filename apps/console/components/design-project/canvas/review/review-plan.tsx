@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -12,7 +13,7 @@ import { useState, type ReactNode } from "react";
 import { RegionError } from "@repo/ui/region-error";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { PlanResource } from "@/lib/plan/parse-plan";
-import { countOf, planCountsSentence } from "./changeset-status";
+import { planCountsSentence } from "./changeset-status";
 import { JobLink } from "./job-link";
 import type { ReviewController } from "./use-review";
 
@@ -20,12 +21,15 @@ import type { ReviewController } from "./use-review";
 const RESOURCES_SHOWN = 8;
 
 /** A planned action's mark and word. */
-const ACTION: Record<PlanResource["action"], { glyph: string; word: string; rank: number }> = {
-	delete: { glyph: "−", word: "Destroy", rank: 0 },
-	replace: { glyph: "±", word: "Replace", rank: 1 },
-	update: { glyph: "~", word: "Change", rank: 2 },
-	create: { glyph: "+", word: "Add", rank: 3 },
-	"no-op": { glyph: "·", word: "Keep", rank: 4 },
+const ACTION: Record<
+	PlanResource["action"],
+	{ glyph: string; word: "destroy" | "replace" | "change" | "add" | "keep"; rank: number }
+> = {
+	delete: { glyph: "−", word: "destroy", rank: 0 },
+	replace: { glyph: "±", word: "replace", rank: 1 },
+	update: { glyph: "~", word: "change", rank: 2 },
+	create: { glyph: "+", word: "add", rank: 3 },
+	"no-op": { glyph: "·", word: "keep", rank: 4 },
 };
 
 /** The plan's resources, the ones a deploy cannot give back first. */
@@ -39,6 +43,7 @@ function byConsequence(resources: readonly PlanResource[]): PlanResource[] {
  * one button that makes a new one. Run plan saves the design first; the button's caption says so.
  */
 export function ReviewPlanStep({ review }: { review: ReviewController }) {
+	const t = useTranslations("design.reviewPlan");
 	const { phase, server } = review;
 	const pendingCount = review.changes.length;
 	const hasPlan = phase !== "none" && phase !== "loading" && phase !== "unknown";
@@ -53,15 +58,14 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 			{review.planRefusal && (
 				<Alert variant="destructive">
 					<AlertDescription>
-						The plan was not queued. {review.planRefusal}
+						{t("notQueued", { reason: review.planRefusal })}
 					</AlertDescription>
 				</Alert>
 			)}
 			{review.draftMoved && (
 				<Alert>
 					<AlertDescription>
-						The design changed while it was being saved, so the plan that was queued is of the
-						earlier design. Run the plan again to include the newer changes.
+						{t("draftMoved")}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -78,24 +82,24 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 							onClick={review.runPlan}
 						>
 							{review.planPending
-								? "Saving and queueing…"
+								? t("saving")
 								: hasPlan
-									? "Run plan again"
-									: "Run plan"}
+									? t("runAgain")
+									: t("run")}
 						</Button>
 					</DisabledReason>
 					<p className="min-w-0 flex-1 text-ui-sm text-muted-foreground">
 						{review.planBlocked
 							? review.planBlocked.reason
 							: pendingCount > 0
-								? `Saves your ${countOf(pendingCount, "change")} to this environment, then plans. Nothing is created.`
-								: "Plans the saved design. Nothing is created."}
+								? t("savesThenPlans", { count: pendingCount })
+								: t("plansSaved")}
 					</p>
 				</div>
 			)}
 			{server?.planJobId && (phase === "waiting" || phase === "running") && (
 				<JobLink jobId={server.planJobId} variant="link">
-					View the plan log
+					{t("viewLog")}
 				</JobLink>
 			)}
 		</div>
@@ -104,11 +108,12 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 
 /** Where the latest plan stands, and what it found. */
 function PlanStatus({ review }: { review: ReviewController }) {
+	const t = useTranslations("design.reviewPlan");
 	const { phase, server } = review;
 	switch (phase) {
 		case "loading":
 			return (
-				<SkeletonRoot className="space-y-2" aria-label="Loading the latest plan">
+				<SkeletonRoot className="space-y-2" aria-label={t("loadingLatest")}>
 					<Skeleton className="h-4 w-2/3 rounded-none" />
 					<Skeleton className="h-4 w-1/2 rounded-none" />
 				</SkeletonRoot>
@@ -116,38 +121,37 @@ function PlanStatus({ review }: { review: ReviewController }) {
 		case "unknown":
 			return (
 				<RegionError
-					title="Couldn't load the latest plan"
-					description="Whether this environment has a plan to deploy did not load."
+					title={t("loadError.title")}
+					description={t("loadError.description")}
 					onRetry={review.retryRead}
 				/>
 			);
 		case "none":
 			return (
 				<p className="text-ui-md text-muted-foreground">
-					No plan yet. A plan works out what would be added, changed and destroyed in your cloud,
-					and what it would cost, without creating anything.
+					{t("none")}
 				</p>
 			);
 		case "waiting":
 			return (
 				<PlanLine
-					badge={<StatusBadge status="queued" label="Queued" />}
-					text="The plan is queued. It starts when a runner picks it up."
+					badge={<StatusBadge status="queued" label={t("badge.queued")} />}
+					text={t("waiting")}
 				/>
 			);
 		case "running":
 			return (
 				<PlanLine
-					badge={<StatusBadge status="running" tier="live" label="Running" />}
-					text="Working out what would change. This usually takes a few minutes; you can keep working."
+					badge={<StatusBadge status="running" tier="live" label={t("badge.running")} />}
+					text={t("running")}
 				/>
 			);
 		case "failed":
 			return (
 				<div className="space-y-1.5">
 					<PlanLine
-						badge={<StatusBadge status="failed" label="Failed" />}
-						text="The plan failed, so there is nothing to deploy."
+						badge={<StatusBadge status="failed" label={t("badge.failed")} />}
+						text={t("failed")}
 					/>
 					{review.planError && (
 						<p className="break-words border border-border bg-surface-sunken px-2.5 py-1.5 font-mono text-ui-xs">
@@ -156,7 +160,7 @@ function PlanStatus({ review }: { review: ReviewController }) {
 					)}
 					{server?.planJobId && (
 						<JobLink jobId={server.planJobId} variant="link">
-							View the plan log
+							{t("viewLog")}
 						</JobLink>
 					)}
 				</div>
@@ -164,8 +168,8 @@ function PlanStatus({ review }: { review: ReviewController }) {
 		case "cancelled":
 			return (
 				<PlanLine
-					badge={<StatusBadge status="cancelled" label="Cancelled" />}
-					text="The plan was cancelled before it finished."
+					badge={<StatusBadge status="cancelled" label={t("badge.cancelled")} />}
+					text={t("cancelled")}
 				/>
 			);
 		case "current":
@@ -187,37 +191,38 @@ function PlanLine({ badge, text }: { badge: ReactNode; text: string }) {
 
 /** A finished plan: whether it is still the one to deploy, its counts, its resources, its cost. */
 function PlanResult({ review }: { review: ReviewController }) {
+	const t = useTranslations("design.reviewPlan");
 	const { phase, server, resources } = review;
 	const [showAll, setShowAll] = useState(false);
 	if (!server) return null;
-	const ran = server.createdAt ? `ran ${formatRelative(server.createdAt)}` : null;
+	const ran = server.createdAt ? formatRelative(server.createdAt) : null;
 	const standing =
 		phase === "current"
-			? { badge: <StatusBadge status="active" label="Current" />, text: "This plan is of the saved design." }
+			? { badge: <StatusBadge status="active" label={t("badge.current")} />, text: t("standing.current") }
 			: phase === "design-changed"
 				? {
-						badge: <StatusBadge status="idle" label="Out of date" />,
-						text: "The design was saved after this plan ran.",
+						badge: <StatusBadge status="idle" label={t("badge.outOfDate")} />,
+						text: t("standing.designChanged"),
 					}
 				: {
-						badge: <StatusBadge status="idle" label="Out of date" />,
-						text: "Something ran on this environment after this plan.",
+						badge: <StatusBadge status="idle" label={t("badge.outOfDate")} />,
+						text: t("standing.runSince"),
 					};
 	const ordered = resources.state === "ready" ? byConsequence(resources.resources) : [];
 	const visible = showAll ? ordered : ordered.slice(0, RESOURCES_SHOWN);
 
 	return (
 		<div className="space-y-3">
-			<PlanLine badge={standing.badge} text={ran ? `${standing.text} It ${ran}.` : standing.text} />
+			<PlanLine badge={standing.badge} text={ran ? t("standingRan", { standing: standing.text, ran }) : standing.text} />
 
 			<p className="text-ui-md" data-testid="plan-counts">
 				{server.summary
 					? planCountsSentence(server.summary)
-					: "This plan stored no summary of its changes."}
+					: t("noSummary")}
 			</p>
 
 			{resources.state === "loading" && (
-				<SkeletonRoot className="space-y-1.5" aria-label="Loading the plan's resources">
+				<SkeletonRoot className="space-y-1.5" aria-label={t("loadingResources")}>
 					<Skeleton className="h-6 w-full rounded-none" />
 					<Skeleton className="h-6 w-full rounded-none" />
 					<Skeleton className="h-6 w-full rounded-none" />
@@ -225,17 +230,16 @@ function PlanResult({ review }: { review: ReviewController }) {
 			)}
 			{resources.state === "error" && (
 				<p className="text-ui-sm text-muted-foreground">
-					The list of resources did not load. The counts above come from the plan itself, and the
-					plan log has every resource.
+					{t("resourcesError")}
 				</p>
 			)}
 			{resources.state === "ready" && ordered.length === 0 && (
 				<p className="text-ui-sm text-muted-foreground">
-					This plan changes nothing: what is running already matches the design.
+					{t("noChanges")}
 				</p>
 			)}
 			{visible.length > 0 && (
-				<ul className="space-y-1" aria-label="What the plan would change">
+				<ul className="space-y-1" aria-label={t("resourcesLabel")}>
 					{visible.map((resource) => (
 						<li
 							key={resource.address}
@@ -248,7 +252,7 @@ function PlanResult({ review }: { review: ReviewController }) {
 								{ACTION[resource.action].glyph}
 							</span>
 							<span className="w-14 shrink-0 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-								{ACTION[resource.action].word}
+								{t(`action.${ACTION[resource.action].word}`)}
 							</span>
 							<span className="shrink-0 text-ui-sm">{resource.displayName}</span>
 							<span className="min-w-0 flex-1 truncate font-mono text-ui-xs text-muted-foreground" title={resource.address}>
@@ -266,15 +270,15 @@ function PlanResult({ review }: { review: ReviewController }) {
 					aria-expanded={showAll}
 					onClick={() => setShowAll((all) => !all)}
 				>
-					{showAll ? "Show fewer" : `Show all ${ordered.length} resources`}
+					{showAll ? t("showFewer") : t("showAll", { count: ordered.length })}
 				</Button>
 			)}
 
 			<p className="text-ui-md">
-				<span className="text-muted-foreground">Cost after this plan: </span>
+				<span className="text-muted-foreground">{t("costAfter")} </span>
 				{server.cost && server.cost.totalMonthly !== null
 					? formatMonthlyRate(server.cost.totalMonthly, "exact", server.cost.currency)
-					: "not priced. This plan has no cost estimate."}
+					: t("notPriced")}
 			</p>
 		</div>
 	);

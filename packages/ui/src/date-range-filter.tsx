@@ -25,6 +25,7 @@ import {
 } from "./range";
 import { Button } from "./button";
 import { Calendar, type CalendarRange } from "./calendar";
+import { useDateLocale } from "./date-locale";
 import { Label } from "./label";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import {
@@ -49,7 +50,7 @@ interface DateRangeFilterProps {
   emptyLabel?: string;
   /**
    * The panel's words, for a screen in another language; each defaults to its English. The trigger's
-   * range and the calendar are rendered by date-fns and react-day-picker in English.
+   * range and the calendar follow the app's `DateLocaleProvider` (default English).
    */
   labels?: Partial<DateRangeLabels>;
 }
@@ -104,6 +105,7 @@ export function DateRangeFilter({
   labels,
 }: DateRangeFilterProps) {
   const words: DateRangeLabels = { ...DEFAULT_LABELS, ...labels };
+  const dateLocale = useDateLocale();
   const [open, setOpen] = useState(false);
   const [tz, setTz] = useState(defaultTimeZone ?? localTimeZone());
   const [from, setFrom] = useState<Date>(value.from);
@@ -177,7 +179,7 @@ export function DateRangeFilter({
             {emptyLabel !== undefined ? (
               emptyLabel
             ) : mounted ? (
-              formatRangeLabel(value, tz)
+              formatRangeLabel(value, tz, undefined, dateLocale)
             ) : (
               <span className="inline-grid">
                 <span aria-hidden className="invisible col-start-1 row-start-1">

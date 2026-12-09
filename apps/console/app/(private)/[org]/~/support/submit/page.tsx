@@ -5,12 +5,13 @@ import { headers } from "next/headers";
 import { SubmitCaseForm } from "@/components/support/submit/submit-case-form";
 import { auth } from "@/lib/auth";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Submit a case · Support",
-	description:
-		"Open a new Alethia support case — pick the type, area, and severity, then describe the issue.",
-});
+/** The page's tab title and description, in the viewer's language. */
+export async function generateMetadata() {
+	const t = await getTranslations("support.metadata");
+	return pageMetadata({ title: t("submitTitle"), description: t("submitDescription") });
+}
 
 /**
  * The new-case route. Prefills the notification email from the signed-in user's session

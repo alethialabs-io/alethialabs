@@ -3,8 +3,8 @@
 
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 import type { SupportCaseStatus } from "@/lib/db/schema/enums";
-import { SUPPORT_STATUS_LABELS } from "@/lib/validations/support";
 
 /**
  * Support-case status onto the shared grayscale status tiers. This used to be a private
@@ -36,11 +36,12 @@ export function CaseStatusBadge({
 	status: SupportCaseStatus;
 	className?: string;
 }) {
+	const t = useTranslations("support.labels");
 	return (
 		<StatusBadge
 			status={status}
 			tier={STATUS_TIER[status]}
-			label={SUPPORT_STATUS_LABELS[status]}
+			label={t(`status.${status}`)}
 			className={cn("whitespace-nowrap", className)}
 		/>
 	);

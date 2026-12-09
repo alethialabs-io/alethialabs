@@ -3,8 +3,8 @@
 
 import { cn } from "@repo/ui/utils";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { CaseListItem as CaseListItemData } from "@/lib/queries/support";
-import { SUPPORT_CATEGORY_LABELS } from "@/lib/validations/support";
 import { CaseSeverityBadge } from "./case-severity-badge";
 import { CaseStatusBadge } from "./case-status-badge";
 import { CaseTime } from "./case-time";
@@ -37,6 +37,7 @@ export function CaseListItem({
 	item: CaseListItemData;
 	orgSlug: string;
 }) {
+	const t = useTranslations("support");
 	return (
 		<Link
 			href={`/${orgSlug}/~/support/cases/${item.id}`}
@@ -50,7 +51,7 @@ export function CaseListItem({
 				{item.unread && (
 					<>
 						<span aria-hidden className="size-2 rounded-full bg-foreground" />
-						<span className="sr-only">Unread</span>
+						<span className="sr-only">{t("list.unread")}</span>
 					</>
 				)}
 			</span>
@@ -70,7 +71,7 @@ export function CaseListItem({
 					</span>
 				</div>
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-					<span>{SUPPORT_CATEGORY_LABELS[item.category]}</span>
+					<span>{t(`labels.category.${item.category}`)}</span>
 					<span aria-hidden>·</span>
 					<CaseTime value={item.last_message_at} style="relative" />
 					{/* Whose case — shown only on rows the caller didn't open (i.e. an admin
@@ -78,7 +79,7 @@ export function CaseListItem({
 					{!item.is_mine && item.requester_name && (
 						<>
 							<span aria-hidden>·</span>
-							<span>Opened by {item.requester_name}</span>
+							<span>{t("list.openedBy", { name: item.requester_name })}</span>
 						</>
 					)}
 				</div>

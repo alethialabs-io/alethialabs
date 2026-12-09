@@ -5,9 +5,7 @@ package tofu
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +44,7 @@ func TestNewTofuCLI_ErrorPaths(t *testing.T) {
 		t.Setenv("USERPROFILE", home)
 		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
 		httpGet = func(context.Context, string) ([]byte, error) { return nil, errors.New("no network") }
+		lookCosign = func() (string, error) { return "", errors.New("no cosign") }
 
 		_, err := NewTofuCLI(context.Background(), "1.2.3", t.TempDir(), io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "failed to ensure OpenTofu binary") {
@@ -78,76 +77,9 @@ func TestEnsurePluginCache_NoHomeDirIsBestEffort(t *testing.T) {
 	}
 }
 
-// TestEnsureBinary_SetupFailures covers ensureBinary's non-download failure branches: an
-// unresolvable home directory and an install directory that cannot be created.
-func TestEnsureBinary_SetupFailures(t *testing.T) {
-	tests := []struct {
-		name string
-		// setup prepares HOME and returns the substring the error must contain.
-		setup func(t *testing.T) string
-	}{
-		{
-			name: "home directory unresolvable",
-			setup: func(t *testing.T) string {
-				t.Setenv("HOME", "")
-				t.Setenv("USERPROFILE", "")
-				return "failed to get home directory"
-			},
-		},
-		{
-			name: "install directory blocked by a file",
-			setup: func(t *testing.T) string {
-				home := t.TempDir()
-				// ~/.alethia is a regular FILE, so MkdirAll(~/.alethia/bin) must fail.
-				if err := os.WriteFile(filepath.Join(home, ".alethia"), []byte("x"), 0o600); err != nil {
-					t.Fatalf("seed blocking file: %v", err)
-				}
-				t.Setenv("HOME", home)
-				t.Setenv("USERPROFILE", home)
-				return "failed to create install directory"
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resetTofuSeams(t)
-			lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
-			httpGet = func(context.Context, string) ([]byte, error) {
-				t.Fatal("ensureBinary attempted a download despite a setup failure")
-				return nil, nil
-			}
-			want := tt.setup(t)
-
-			_, err := ensureBinary(context.Background(), "1.2.3")
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("ensureBinary error = %v, want containing %q", err, want)
-			}
-		})
-	}
-}
-
-// TestEnsureBinary_PropagatesDownloadFailure covers the branch that surfaces a download
-// error out of ensureBinary unwrapped, and asserts no cache entry is claimed as usable.
-func TestEnsureBinary_PropagatesDownloadFailure(t *testing.T) {
-	resetTofuSeams(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
-	httpGet = func(context.Context, string) ([]byte, error) { return nil, errors.New("registry unreachable") }
-
-	got, err := ensureBinary(context.Background(), "1.2.3")
-	if err == nil || !strings.Contains(err.Error(), "registry unreachable") {
-		t.Fatalf("ensureBinary error = %v, want the download failure", err)
-	}
-	if got.Path != "" {
-		t.Fatalf("ensureBinary returned path %q alongside an error", got.Path)
-	}
-}
-
-// TestDownloadTofu_ExtractionFailures covers the post-checksum extraction branches: a
-// payload that is not a zip at all, and a destination path that cannot be opened.
+// TestDownloadTofu_ExtractionFailures covers the extraction branches after the SUMS file verified
+// and the archive matched it: a payload that is not a zip at all, and a destination path that
+// cannot be opened.
 func TestDownloadTofu_ExtractionFailures(t *testing.T) {
 	tests := []struct {
 		name string
@@ -176,29 +108,13 @@ func TestDownloadTofu_ExtractionFailures(t *testing.T) {
 			if body == nil {
 				body = tofuZip(t, "tofu", "real")
 			}
-			httpGet = stubReleaseFetch(body)
+			newFakeRelease("1.2.3", body).install(t)
 
-			err := downloadTofu(context.Background(), "1.2.3", tt.dst(t))
+			err := downloadTofu(context.Background(), "1.2.3", testBase, tt.dst(t), testVerify)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("downloadTofu error = %v, want containing %q", err, tt.want)
 			}
 		})
-	}
-}
-
-// sha256Hex returns the lowercase hex SHA256 of b, in SHA256SUMS form.
-func sha256Hex(b []byte) string {
-	return fmt.Sprintf("%x", sha256.Sum256(b))
-}
-
-// stubReleaseFetch returns an httpGet stub that serves body for the release zip and a
-// matching SHA256SUMS line, so the checksum gate passes and extraction is reached.
-func stubReleaseFetch(body []byte) func(context.Context, string) ([]byte, error) {
-	return func(_ context.Context, url string) ([]byte, error) {
-		if strings.HasSuffix(url, ".zip") {
-			return body, nil
-		}
-		return []byte(sha256Hex(body) + "  " + assetName() + "\n"), nil
 	}
 }
 

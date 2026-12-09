@@ -17,7 +17,6 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/k8s"
-	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -113,8 +112,13 @@ type ProbeResult struct {
 // ReadStateOutputsParams configures an in-process read of an environment's OpenTofu
 // outputs from the console's http state proxy.
 type ReadStateOutputsParams struct {
-	// IacVersion is the OpenTofu version to init with (defaults to the pinned version).
+	// IacVersion is ignored since IAC-P2d: the project's stored `iac_version` is not an engine
+	// input (docs/design/iac-engine-selection.md §10 O1). It stays so existing callers compile.
 	IacVersion string
+	// IacEngine is the environment's engine selection (ProjectConfig.IacEngine). The state is read
+	// with the engine the resolver picks for it: the pin, the engine that last applied the
+	// environment, or the default. Nil means "no pin, never applied" — the default.
+	IacEngine *types.EngineSelection
 	// StateBackend reads project tofu state from the console's per-job http proxy
 	// (the same backend RunDeployV2 writes / RunDriftDetection reads). Required.
 	StateBackend *cloud.HTTPBackendConfig
@@ -172,7 +176,7 @@ func ReadStateOutputs(ctx context.Context, params ReadStateOutputsParams) (map[s
 		return nil, fmt.Errorf("failed to write state-read config: %w", err)
 	}
 
-	tf, err := tofu.NewTofuCLI(ctx, params.IacVersion, tmpDir, io.Discard, stderr)
+	tf, err := newEnvironmentTofuCLI(ctx, &types.ProjectConfig{IacEngine: params.IacEngine}, tmpDir, "", io.Discard, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("tofu init failed: %w", err)
 	}
@@ -202,7 +206,8 @@ type ProbeParams struct {
 	ProjectConfig *types.ProjectConfig
 	// Provider is the cloud slug (aws/gcp/azure/hetzner/alibaba). Required.
 	Provider string
-	// IacVersion is the OpenTofu version used to read state (optional; defaults).
+	// IacVersion is ignored since IAC-P2d (see ReadStateOutputsParams.IacVersion); the engine is
+	// resolved from ProjectConfig.IacEngine.
 	IacVersion string
 	// StateBackend reads the environment's tofu outputs (incl. the kubeconfig for alibaba
 	// and the talosconfig for hetzner) from the console http proxy. Required.
@@ -265,7 +270,7 @@ func RunProbe(ctx context.Context, params ProbeParams) (*ProbeResult, error) {
 
 	// 1. Read the environment's outputs from the state proxy, in-process only.
 	outputs, err := ReadStateOutputs(ctx, ReadStateOutputsParams{
-		IacVersion:   params.IacVersion,
+		IacEngine:    params.ProjectConfig.IacEngine,
 		StateBackend: params.StateBackend,
 		Stdout:       stdout,
 		Stderr:       stderr,

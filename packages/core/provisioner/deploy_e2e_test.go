@@ -71,9 +71,7 @@ func requireDockerOrSkip(t *testing.T) {
 // cluster spine actually executed against a real Kubernetes API — not that "tofu
 // apply exited 0". See the assertions block for how each silent-skip is defeated.
 func TestE2ELocalKindProvisioning(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping the kind E2E")
-	}
+	requireDefaultTofu(t)
 	requireDockerOrSkip(t)
 
 	// Fail FAST if the kind cluster is broken: the gates default to 15m, which would

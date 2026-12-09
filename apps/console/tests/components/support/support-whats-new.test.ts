@@ -11,13 +11,13 @@ import { whatsNewLinks } from "@/components/support/support-whats-new";
 
 describe("whatsNewLinks", () => {
 	it("links the configured status page, opening it in a new tab", () => {
-		const status = whatsNewLinks("https://status.example.test").find((l) => l.label === "Platform status");
+		const status = whatsNewLinks("https://status.example.test").find((l) => l.id === "status");
 		expect(status).toMatchObject({ href: "https://status.example.test", external: true });
 	});
 
 	it("omits the status chip when no status URL is configured", () => {
 		const links = whatsNewLinks(null);
-		expect(links.map((l) => l.label)).toEqual(["News", "Documentation"]);
+		expect(links.map((l) => l.id)).toEqual(["news", "docs"]);
 	});
 
 	it("never hard-codes a status host", () => {

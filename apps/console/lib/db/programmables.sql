@@ -680,6 +680,10 @@ $$;
 -- tests/integration/claim-capability-skip.test.ts, so a change to one without the other reds there.
 -- Nested CASE, not AND: SQL does not promise AND's evaluation order, and jsonb_array_elements raises
 -- on a non-array.
+-- IAC-P2 (#9062, docs/design/iac-engine-selection.md §2.1): ANY job whose snapshot carries the
+-- top-level `iac_engine` key also needs `iac-engine-select`. It is required, never stripped: a runner
+-- without it would run its baked engine, which can be older than the one that last applied the
+-- environment. `?` only on an object: on an array it would match a string element instead.
 CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     p_job_type public.provision_job_type, p_snapshot JSONB
 ) RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
@@ -696,6 +700,11 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
         ) THEN ARRAY['addon-byo-marker']::TEXT[]
         ELSE ARRAY[]::TEXT[]
       END
+    END
+    || CASE
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'iac_engine'
+        THEN ARRAY['iac-engine-select']::TEXT[]
+      ELSE ARRAY[]::TEXT[]
     END;
 $$;
 

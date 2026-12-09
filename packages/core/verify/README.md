@@ -213,6 +213,22 @@ that ran is a different release or its version is unknown — the runner's reaso
 removing or adding either breaks it. They were added after cli-v0.16.1 shipped the rule above, so
 every released CLI from that one on verifies them (as "other signed fields" until it models them).
 
+**The resolver fields (IAC-P2d).** Since the engine resolver, `tofu_version_requested` is the
+version the resolver's deciding step yielded (a pin, `.opentofu-version`, the module's
+`required_version`, the default, the engine that last applied the environment, or the saved plan's
+engine) rather than the project's `iac_version`. Beside it the runner signs `tofu_version_resolved`,
+what Alethia chose to run after the engine ratchet (the requested version, or the engine that last
+applied the environment when the ratchet raised it), and `tofu_version_reason`, the resolver's
+one-line why (`pinned on this environment`, `from required_version "~> 1.13.0" in versions.tofu:
+newest allowed is 1.13.11`, …). After a raise, `tofu_version_note` carries the same reason. Both new
+fields are additive under the rule above: not receipt-1 keys, omitted when empty, placed after the
+receipt-1 keys sorted bytewise (`tofu_version_note` < `tofu_version_reason` <
+`tofu_version_requested` < `tofu_version_resolved`), and covered by the signature. A verifier that
+predates them (any release with the canonical rule) verifies them as "other signed fields". The
+resolver's warnings (end of support, flagged, untested) are deliberately not sealed: they are
+judgements that change with time, not facts of the run; they live in the job's unsigned
+`execution_metadata.iac_engine`.
+
 **Receipt versions: additive fields stay on `elench-receipt-1`.** Decided with #9070. The
 `version` string is not what makes a new field safe — the canonical rule is — and every verifier
 that contains the rule places an added field correctly whatever `version` says. A bump would tell

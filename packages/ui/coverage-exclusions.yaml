@@ -98,6 +98,12 @@ tier_separation:
     issue: "#2649"
     reason: The list-toolbar suite mounts a real FunnelFilter and asserts its trigger is the 40px square (h-10 w-10) that ListToolbarSkeleton's `icon` extra part draws (#7876). Only the trigger is executed, not the popover's facet, group or sort menus, so the file stays outside the coverage scope under #2649.
 
+  - path: src/form.tsx
+    suite: [tests/form-message-translator.test.tsx]
+    symbols: [Form, FormField, FormItem, FormMessage, FormMessageTranslatorProvider]
+    issue: "#2649"
+    reason: The form-message-translator suite mounts a real react-hook-form Form, FormField, FormItem and FormMessage, and asserts the message shows the schema's text with no provider and the provider's wording under FormMessageTranslatorProvider. The control, label and description wrappers are not executed, so the file stays outside the coverage scope under #2649.
+
   - path: src/sonner.tsx
     suite: [tests/sonner.test.tsx]
     symbols: [Toaster]
@@ -307,10 +313,10 @@ baseline:
     reason: The form field help text is named by no suite in this package.
 
   - path: src/form.tsx
-    symbols: [Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage, useFormField]
+    symbols: [FormControl, FormDescription, FormLabel, useFormField, useFormMessageTranslator]
     issue: "#2649"
-    state: no-test
-    reason: The react-hook-form bindings every console form is required to use, and the hook behind them, are named by no suite in this package.
+    state: untested-export
+    reason: The form-message-translator suite mounts a real form, field, item and message; the control, label and description wrappers, the field hook and the translator hook are reached by no suite in this package.
 
   - path: src/hover-card.tsx
     symbols: [HoverCard, HoverCardContent, HoverCardTrigger]

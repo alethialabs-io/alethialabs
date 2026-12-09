@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
+import { useTranslations } from "next-intl";
 import { asCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { CloudIdentityOption } from "@/app/server/actions/aws/identities";
 import { ProviderIcon } from "@repo/ui/provider-icon";
@@ -54,6 +55,7 @@ export function CloudIdentitySelector({
 	// The auto-select reads the CURRENT `onChange` when it runs, without re-running for a new one —
 	// what a ref assigned during render used to do, without writing a ref while rendering.
 	const autoSelect = useEffectEvent(selectIdentity);
+	const t = useTranslations("design.identity");
 
 	useEffect(() => {
 		if (identities.length === 1 && !value) {
@@ -67,11 +69,11 @@ export function CloudIdentitySelector({
 			<div className="flex items-center justify-between p-3 rounded-md border border-dashed border-destructive/30 bg-destructive/5">
 				<div className="flex items-center gap-2 text-sm text-destructive">
 					<AlertTriangle className="h-4 w-4" />
-					No cloud account connected
+					{t("none")}
 				</div>
 				<Link href="/dashboard/connectors">
 					<Button variant="outline" size="sm" className="h-7 text-xs">
-						Connect
+						{t("connect")}
 					</Button>
 				</Link>
 			</div>
@@ -90,7 +92,7 @@ export function CloudIdentitySelector({
 				}}
 			>
 				<SelectTrigger className="h-9 text-sm">
-					<SelectValue placeholder="Select cloud account" />
+					<SelectValue placeholder={t("select")} />
 				</SelectTrigger>
 				<SelectContent>
 					{identities.map((identity) => {
@@ -110,8 +112,8 @@ export function CloudIdentitySelector({
 			</Select>
 			{loading && (
 				<div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
-					<MarkLoader size="inline" label="Loading resources" />
-					<span aria-hidden="true">Loading resources…</span>
+					<MarkLoader size="inline" label={t("loading")} />
+					<span aria-hidden="true">{t("loadingEllipsis")}</span>
 				</div>
 			)}
 		</div>

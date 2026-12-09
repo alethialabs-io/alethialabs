@@ -21,19 +21,20 @@ export type Locale = (typeof LOCALES)[number];
 const DEFAULT_LOCALE: Locale = "en";
 
 /**
- * The cookie that remembers the visitor's choice. `NEXT_LOCALE` is next-intl's own default name,
- * and it is the SAME cookie the marketing site writes: both apps are served from one origin
- * (`marketing-zones.json`), so a buyer who picks Bulgarian on the pricing page arrives at sign-up
- * already in Bulgarian, and a choice made in the console carries back to the site.
+ * The cookie that mirrors the language saved in account settings (`profiles.locale`) on this
+ * browser, so a request can be rendered in it without a database read. Only two things write it:
+ * the choice in account settings, and `AdoptProfileLocale` copying the saved setting into a browser
+ * that has none. It is NOT next-intl's `NEXT_LOCALE`: that name was shared with the marketing site
+ * and written by the language switches removed on 2026-12-09, so a value one of them left behind is
+ * ignored rather than read as a saved setting.
  */
-export const LOCALE_COOKIE = "NEXT_LOCALE";
+export const LOCALE_COOKIE = "alethia_locale";
 
 /** One year, in seconds — the choice is a preference, not a session. */
 const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 /**
- * The `document.cookie` string that stores a language choice: the whole origin (`path=/`, so the
- * marketing routes see it too), a year, `SameSite=Lax`, and `Secure` on https. Not HttpOnly by
+ * The `document.cookie` string that stores a language choice: the whole origin (`path=/`), a year, `SameSite=Lax`, and `Secure` on https. Not HttpOnly by
  * nature — the browser sets it — and it carries nothing but the two-letter code.
  */
 export function localeCookie(locale: Locale, secure: boolean): string {
@@ -46,15 +47,29 @@ export function isLocale(value: unknown): value is Locale {
 }
 
 /**
- * The language for a request: an explicit choice (the cookie) wins; with none, the first
- * supported language in `Accept-Language`, by its stated order of preference; else English.
- *
- * Only the primary subtag is read (`bg-BG` → `bg`), and a `q=0` entry is a refusal, not a
- * preference.
+ * The ONLY console routes where the browser's `Accept-Language` may choose the language — the
+ * purchase path, for a person who has saved no language in account settings. Bulgarian there is a
+ * legal commitment: the НАП e-shop declaration (field 7.3.4) states that a Bulgarian buyer gets a
+ * Bulgarian interface from 01.01.2027. Every other route is English unless the person saved
+ * Bulgarian in account settings (founder ruling, 2026-12-09: English by default; Bulgarian only
+ * once a surface is fully translated). Matched against the request path.
  */
-export function resolveLocale(cookieValue: string | undefined, acceptLanguage: string | null): Locale {
-	if (isLocale(cookieValue)) return cookieValue;
-	if (!acceptLanguage) return DEFAULT_LOCALE;
+const ACCEPT_LANGUAGE_ROUTES: readonly RegExp[] = [
+	/^\/start(?:\/|$)/, // the public "Start free trial" hand-off into checkout
+	/^\/checkout(?:\/|$)/, // the card payment's 3-D Secure return
+	/^\/[^/]+\/~\/settings\/billing(?:\/|$)/, // plans, payment, invoices and фактури
+];
+
+/** True when `path` is on the purchase path, where `Accept-Language` may choose the language. */
+function followsAcceptLanguage(path: string | null): boolean {
+	return path !== null && ACCEPT_LANGUAGE_ROUTES.some((route) => route.test(path));
+}
+
+/**
+ * The first supported language in an `Accept-Language` header, by its stated order of preference,
+ * or null. Only the primary subtag is read (`bg-BG` → `bg`), and a `q=0` entry is a refusal.
+ */
+function preferredLocale(acceptLanguage: string): Locale | null {
 	const ranked = acceptLanguage
 		.split(",")
 		.map((part, index) => {
@@ -68,7 +83,22 @@ export function resolveLocale(cookieValue: string | undefined, acceptLanguage: s
 	for (const entry of ranked) {
 		if (isLocale(entry.lang)) return entry.lang;
 	}
-	return DEFAULT_LOCALE;
+	return null;
+}
+
+/**
+ * The language for a request: the language saved in account settings (its cookie mirror) wins;
+ * with none, `Accept-Language` decides only on {@link ACCEPT_LANGUAGE_ROUTES}; everywhere else,
+ * English.
+ */
+export function resolveLocale(
+	cookieValue: string | undefined,
+	acceptLanguage: string | null,
+	path: string | null,
+): Locale {
+	if (isLocale(cookieValue)) return cookieValue;
+	if (!acceptLanguage || !followsAcceptLanguage(path)) return DEFAULT_LOCALE;
+	return preferredLocale(acceptLanguage) ?? DEFAULT_LOCALE;
 }
 
 /** The `@repo/format` date language for an interface language. */

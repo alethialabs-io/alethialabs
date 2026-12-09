@@ -12,13 +12,20 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/compat"
 )
 
 // stubPathEngine puts a `tofu` on the lookPath seam whose version probe answers ran (or fails
-// with probeErr), and forbids any download.
+// with probeErr), points the baked and cache directories at empty temp dirs, and turns downloading
+// off (ALETHIA_ENGINE_SOURCE=baked-only), so a version nothing carries reaches the step-6 refusal.
+// The download step itself is tested in download_test.go.
 func stubPathEngine(t *testing.T, ran string, probeErr error) string {
 	t.Helper()
 	resetTofuSeams(t)
+	t.Setenv(EngineDirEnv, t.TempDir())
+	t.Setenv(EngineCacheDirEnv, t.TempDir())
+	t.Setenv(engineSourceEnv, "baked-only")
 	const path = "/opt/runner/bin/tofu"
 	lookPath = func(string) (string, error) { return path, nil }
 	probeVersion = func(_ context.Context, p string) (string, error) {
@@ -28,110 +35,180 @@ func stubPathEngine(t *testing.T, ran string, probeErr error) string {
 		return ran, probeErr
 	}
 	httpGet = func(context.Context, string) ([]byte, error) {
-		t.Fatal("a tofu is on PATH; no download should be attempted")
+		t.Fatal("ensureBinary downloaded although ALETHIA_ENGINE_SOURCE=baked-only")
 		return nil, nil
 	}
 	return path
 }
 
-// TestEnsureBinary_RecordsRequestedAndRan is the #9053 acceptance test: a requested version
-// different from the PATH engine is recorded with both values and a reason — not silently
-// dropped — and the run still uses the PATH engine (no behaviour change until P2).
-func TestEnsureBinary_RecordsRequestedAndRan(t *testing.T) {
-	t.Run("mismatch is recorded, not an error, and the PATH engine still runs", func(t *testing.T) {
-		path := stubPathEngine(t, "1.9.0", nil)
-		eng, err := ensureBinary(context.Background(), "1.11.4")
-		if err != nil {
-			t.Fatalf("ensureBinary: %v (a mismatch must not fail the run before P2)", err)
-		}
-		if eng.Path != path || eng.Source != EngineSourcePath {
-			t.Fatalf("engine = %+v, want the PATH engine %q", eng, path)
-		}
-		if eng.Requested != "1.11.4" || eng.Ran != "1.9.0" {
-			t.Fatalf("engine requested/ran = %q/%q, want 1.11.4/1.9.0", eng.Requested, eng.Ran)
-		}
-		if eng.Matches() {
-			t.Fatal("Matches() = true for 1.11.4 vs 1.9.0")
-		}
-		if !strings.Contains(eng.Reason, "requested 1.11.4, ran 1.9.0") {
-			t.Fatalf("Reason = %q, want it to name both versions", eng.Reason)
+// TestEnsureBinary_PathOnlyOnExactMatch is §5.1 step 3: a `tofu` on PATH is used only when it is
+// exactly the version resolved. Before IAC-P2d it was used whatever its version.
+func TestEnsureBinary_PathOnlyOnExactMatch(t *testing.T) {
+	t.Run("another version on PATH is refused, not run", func(t *testing.T) {
+		stubPathEngine(t, "1.9.0", nil)
+		_, err := ensureBinary(context.Background(), "1.11.4")
+		if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.11.4 is not available on this runner: it is not baked into the image") ||
+			!strings.Contains(err.Error(), "ALETHIA_ENGINE_SOURCE=baked-only does not allow downloading it") {
+			t.Fatalf("ensureBinary err = %v, want the not-available refusal", err)
 		}
 	})
 
-	t.Run("match carries no reason", func(t *testing.T) {
-		stubPathEngine(t, "1.9.0", nil)
+	t.Run("the exact version on PATH runs", func(t *testing.T) {
+		path := stubPathEngine(t, "1.9.0", nil)
 		eng, err := ensureBinary(context.Background(), "1.9.0")
 		if err != nil {
 			t.Fatalf("ensureBinary: %v", err)
 		}
-		if !eng.Matches() || eng.Reason != "" {
-			t.Fatalf("engine = %+v, want a match with no reason", eng)
+		if eng.Path != path || eng.Source != EngineSourcePath || !eng.Matches() {
+			t.Fatalf("engine = %+v, want the matching PATH engine", eng)
 		}
 	})
 
 	t.Run("a leading v is the same release", func(t *testing.T) {
 		stubPathEngine(t, "1.9.0", nil)
-		eng, _ := ensureBinary(context.Background(), "v1.9.0")
-		if !eng.Matches() {
-			t.Fatalf("engine = %+v, want v1.9.0 to match 1.9.0", eng)
+		eng, err := ensureBinary(context.Background(), "v1.9.0")
+		if err != nil || !eng.Matches() {
+			t.Fatalf("engine = %+v, err %v, want v1.9.0 to match 1.9.0", eng, err)
 		}
 	})
 
-	t.Run("an unreadable version is recorded as unknown, never as a match", func(t *testing.T) {
-		path := stubPathEngine(t, "", errors.New("exit status 1"))
-		eng, err := ensureBinary(context.Background(), "1.9.0")
-		if err != nil {
-			t.Fatalf("ensureBinary: %v", err)
-		}
-		if eng.Path != path || eng.Ran != "" || eng.Matches() {
-			t.Fatalf("engine = %+v, want the PATH engine with an unknown version", eng)
-		}
-		if !strings.Contains(eng.Reason, "could not be read") {
-			t.Fatalf("Reason = %q, want it to say the version could not be read", eng.Reason)
+	t.Run("an unreadable PATH version is never taken as a match", func(t *testing.T) {
+		stubPathEngine(t, "", errors.New("exit status 1"))
+		if _, err := ensureBinary(context.Background(), "1.9.0"); err == nil {
+			t.Fatal("ensureBinary ran a PATH tofu whose version it could not read")
 		}
 	})
 }
 
-// TestNewTofuCLI_LogsRequestedAndRan proves the mismatch reaches the job log through the real
-// constructor, and that a matching run logs an informational line, not a warning.
-func TestNewTofuCLI_LogsRequestedAndRan(t *testing.T) {
-	t.Run("mismatch is a warning naming both versions", func(t *testing.T) {
-		stubPathEngine(t, "1.9.0", nil)
-		var logBuf bytes.Buffer
-		cli, err := NewTofuCLI(context.Background(), "1.11.4", t.TempDir(), &logBuf, &logBuf)
+// TestEnsureBinary_BakedThenCache covers §5.1 steps 2 and 4: the image's engine directory wins
+// over PATH, and the engine cache serves a version nothing else carries.
+func TestEnsureBinary_BakedThenCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binaries are shell scripts")
+	}
+	writeStub := func(t *testing.T, path, version string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		script := "#!/bin/sh\necho '{\"terraform_version\":\"" + version + "\"}'\n"
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("baked wins over PATH", func(t *testing.T) {
+		stubPathEngine(t, "1.13.11", nil)
+		probeVersion = defaultProbeVersion
+		baked := filepath.Join(os.Getenv(EngineDirEnv), "1.13.11", "tofu")
+		writeStub(t, baked, "1.13.11")
+		eng, err := ensureBinary(context.Background(), "1.13.11")
 		if err != nil {
-			t.Fatalf("NewTofuCLI: %v", err)
+			t.Fatalf("ensureBinary: %v", err)
 		}
-		got := logBuf.String()
-		if !strings.Contains(got, "Warning: OpenTofu engine: requested 1.11.4, running 1.9.0") {
-			t.Fatalf("job log = %q, want the requested/running warning", got)
-		}
-		if eng := cli.Engine(); eng.Requested != "1.11.4" || eng.Ran != "1.9.0" {
-			t.Fatalf("cli.Engine() = %+v, want requested 1.11.4, ran 1.9.0", eng)
+		if eng.Path != baked || eng.Source != EngineSourceBaked || eng.Ran != "1.13.11" {
+			t.Fatalf("engine = %+v, want the baked engine", eng)
 		}
 	})
 
-	t.Run("match is informational", func(t *testing.T) {
-		stubPathEngine(t, "1.9.0", nil)
+	t.Run("the cache serves a version nothing else carries", func(t *testing.T) {
+		stubPathEngine(t, "1.13.11", nil)
+		probeVersion = defaultProbeVersion
+		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
+		cached := filepath.Join(os.Getenv(EngineCacheDirEnv), "1.12.13", "tofu")
+		writeStub(t, cached, "1.12.13")
+		eng, err := ensureBinary(context.Background(), "1.12.13")
+		if err != nil {
+			t.Fatalf("ensureBinary: %v", err)
+		}
+		if eng.Path != cached || eng.Source != EngineSourceCache {
+			t.Fatalf("engine = %+v, want the cached engine", eng)
+		}
+	})
+
+	t.Run("a cache entry that reports another version is not used", func(t *testing.T) {
+		stubPathEngine(t, "1.13.11", nil)
+		probeVersion = defaultProbeVersion
+		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
+		writeStub(t, filepath.Join(os.Getenv(EngineCacheDirEnv), "1.12.13", "tofu"), "1.12.1")
+		if _, err := ensureBinary(context.Background(), "1.12.13"); err == nil {
+			t.Fatal("ensureBinary used a cache entry that reports a different version")
+		}
+	})
+
+	t.Run("the old SHA256-only cache is not read", func(t *testing.T) {
+		stubPathEngine(t, "1.13.11", nil)
+		probeVersion = defaultProbeVersion
+		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv(EngineCacheDirEnv, "")
+		writeStub(t, filepath.Join(home, ".alethia", "bin", "tofu_1.12.13"), "1.12.13")
+		if _, err := ensureBinary(context.Background(), "1.12.13"); err == nil {
+			t.Fatal("ensureBinary used the legacy ~/.alethia/bin cache")
+		}
+	})
+}
+
+// TestEnsureBinary_RefusesADeniedRelease is §5.1 step 1, defence in depth behind the resolver. The
+// engine source allows downloading here, and the stub still fails on any fetch: a denied release is
+// refused before step 5 is reached.
+func TestEnsureBinary_RefusesADeniedRelease(t *testing.T) {
+	stubPathEngine(t, "1.9.0", nil)
+	t.Setenv(engineSourceEnv, "")
+	loadCatalog = func() (compat.EngineCatalog, error) {
+		return compat.EngineCatalog{Default: "1.13.11", Deny: []compat.EngineRule{{Versions: "= 1.9.0", Reason: "It corrupts state on apply."}}}, nil
+	}
+	_, err := ensureBinary(context.Background(), "1.9.0")
+	if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.9.0 is refused: It corrupts state on apply.") {
+		t.Fatalf("ensureBinary err = %v, want the engine_denied refusal", err)
+	}
+}
+
+// TestNewTofuCLIResolved_LogsTheResolution proves the resolution reaches the job log and the
+// Engine through the real constructor: the why, each warning and notice, and a binary whose
+// probe disagrees with what was resolved.
+func TestNewTofuCLIResolved_LogsTheResolution(t *testing.T) {
+	t.Run("reason, warnings and notices are logged and recorded", func(t *testing.T) {
+		stubPathEngine(t, "1.13.11", nil)
+		res := Resolution{
+			Requested: "1.12.13", Resolved: "1.13.11", Step: StepPin, Raised: true,
+			Reason: "pinned on this environment — raised from 1.12.13",
+			Warnings: []EngineWarning{
+				{Code: WarnEngineEOL, Level: LevelWarning, Message: "past support."},
+				{Code: WarnEngineRaised, Level: LevelNotice, Message: "raised."},
+			},
+		}
 		var logBuf bytes.Buffer
-		if _, err := NewTofuCLI(context.Background(), "1.9.0", t.TempDir(), &logBuf, &logBuf); err != nil {
-			t.Fatalf("NewTofuCLI: %v", err)
+		cli, err := NewTofuCLIResolved(context.Background(), res, t.TempDir(), &logBuf, &logBuf)
+		if err != nil {
+			t.Fatalf("NewTofuCLIResolved: %v", err)
 		}
 		got := logBuf.String()
-		if strings.Contains(got, "Warning") || !strings.Contains(got, "OpenTofu engine: requested 1.9.0, running 1.9.0") {
-			t.Fatalf("job log = %q, want one informational engine line", got)
+		for _, want := range []string{
+			"OpenTofu engine: requested 1.12.13, running 1.13.11 (path) — pinned on this environment",
+			"Warning: past support.",
+			"Notice: raised.",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("job log lacks %q:\n%s", want, got)
+			}
+		}
+		eng := cli.Engine()
+		if eng.Requested != "1.12.13" || eng.Resolved != "1.13.11" || eng.Ran != "1.13.11" || eng.Step != StepPin || !eng.Raised || len(eng.Warnings) != 2 {
+			t.Fatalf("cli.Engine() = %+v, want the resolution recorded", eng)
 		}
 	})
 
-	t.Run("an empty request resolves to the default and is compared as such", func(t *testing.T) {
+	t.Run("an empty request resolves to the default", func(t *testing.T) {
 		stubPathEngine(t, DefaultIaCVersion, nil)
 		var logBuf bytes.Buffer
 		cli, err := NewTofuCLI(context.Background(), "", t.TempDir(), &logBuf, &logBuf)
 		if err != nil {
 			t.Fatalf("NewTofuCLI: %v", err)
 		}
-		if eng := cli.Engine(); eng.Requested != DefaultIaCVersion || !eng.Matches() {
-			t.Fatalf("cli.Engine() = %+v, want the default requested and matched", eng)
+		if eng := cli.Engine(); eng.Requested != DefaultIaCVersion || eng.Resolved != DefaultIaCVersion || !eng.Matches() {
+			t.Fatalf("cli.Engine() = %+v, want the default requested, resolved and matched", eng)
 		}
 	})
 }
@@ -200,10 +277,15 @@ func TestSameVersion(t *testing.T) {
 	}
 }
 
-// TestEngineLogLine_UnknownVersion pins the wording when the PATH version could not be read.
-func TestEngineLogLine_UnknownVersion(t *testing.T) {
-	eng := Engine{Requested: "1.9.0", Source: EngineSourcePath, Reason: "x"}
-	if got := eng.LogLine(); !strings.Contains(got, "requested 1.9.0, running unknown") {
+// TestEngineLogLine_ProbeDisagrees pins the warning when the binary reports another version than
+// the one resolved, or none: the probe is the evidence.
+func TestEngineLogLine_ProbeDisagrees(t *testing.T) {
+	eng := Engine{Requested: "1.9.0", Resolved: "1.9.0", Source: EngineSourceBaked}
+	if got := eng.LogLine(); !strings.Contains(got, "Warning: OpenTofu engine: resolved 1.9.0, but the baked binary reports unknown") {
 		t.Fatalf("LogLine = %q, want it to say the running version is unknown", got)
+	}
+	eng.Ran = "1.9.1"
+	if got := eng.LogLine(); !strings.Contains(got, "reports 1.9.1") {
+		t.Fatalf("LogLine = %q, want it to name the reported version", got)
 	}
 }

@@ -1,5 +1,23 @@
 # @repo/legal
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [966267a]
+  - @repo/privacy@0.1.3
+
+## 0.12.0
+
+### Minor Changes
+
+- 9a33a51: Adds `@repo/legal/pages/security-text.bg`: `SECURITY_PAGE_BG`, the public security page's text in Bulgarian, with the same shape (`SecurityPageText`) as `SECURITY_PAGE`. The English `security-text.ts` is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [00dabd9]
+  - @repo/format@0.4.0
+
 ## 0.11.2
 
 ### Patch Changes

@@ -8,6 +8,7 @@ import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { ClockSlot, JOB_TYPES, JobDuration, RelativeTime } from "@/components/jobs/columns";
+import { EngineVersion } from "@/components/jobs/engine-version";
 import { RunnerSelectPopover } from "@/components/runners/runner-select-popover";
 // `FactList`/`Fact` are the console's ONE label-and-value list. They live under `settings/usage`
 // because that is where they were first needed, and this page is their second consumer — which is
@@ -489,6 +490,9 @@ export function JobDetail({
 								)}
 							</FactList>
 						</div>
+						{/* The OpenTofu engine it asked for, ran and why, with any engine warning (IAC-P2f).
+						    Nothing for a job that recorded no engine. */}
+						<EngineVersion metadata={job.execution_metadata} />
 					</DetailSection>
 
 					<DetailSection title={CONFIG_TITLE}>

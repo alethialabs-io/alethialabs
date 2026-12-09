@@ -5,6 +5,8 @@
 import { formatDate, formatRelative } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useLocale } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 
 /**
  * A support timestamp that reads the clock or the browser's time zone — and therefore cannot be
@@ -26,8 +28,11 @@ export function CaseTime({
 	className?: string;
 }) {
 	const hydrated = useHydrated();
+	const locale = dateLocaleFor(useLocale());
 	const sizer = SIZERS[style];
-	const text = style === "relative" ? formatRelative(value) : formatDate(value, style);
+	// Absolute dates render in the interface language. `formatRelative` takes no language yet, so
+	// "3 minutes ago" stays English until @repo/format offers one.
+	const text = style === "relative" ? formatRelative(value) : formatDate(value, style, undefined, locale);
 	return (
 		<span className={cn("inline-grid whitespace-nowrap", className)}>
 			<span aria-hidden className="invisible col-start-1 row-start-1">

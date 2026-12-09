@@ -7,12 +7,13 @@ import { unstable_rethrow } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { isLocale, type Locale } from "@/i18n/locales";
 import { localizeSentence, type SentenceKey, sentenceIn, type SentenceValues } from "@/i18n/sentences";
+import { translateValidationMessage } from "@/i18n/validation-messages";
 
 // The request half of i18n/sentences: the language the sentence leaves the server in.
 
 /**
- * The interface language of the request being served (i18n/request.ts: the `NEXT_LOCALE` cookie,
- * else `Accept-Language`, else English). English when there is no request to ask — a server action
+ * The interface language of the request being served (i18n/request.ts: the saved setting's cookie,
+ * else `Accept-Language` on the purchase path, else English). English when there is no request to ask — a server action
  * invoked from a job or a test — because a refusal must never fail for want of a language.
  */
 export async function requestLocale(): Promise<Locale> {
@@ -25,9 +26,14 @@ export async function requestLocale(): Promise<Locale> {
 	}
 }
 
-/** `message` in the request's language when it is made of known server sentences; as it came otherwise. */
+/**
+ * `message` in the request's language when it is made of known server sentences, or is one of the
+ * shared schemas' validation messages (`i18n/validation-messages.ts`); as it came otherwise.
+ */
 export async function localizeForRequest(message: string): Promise<string> {
-	return localizeSentence(message, await requestLocale());
+	const locale = await requestLocale();
+	const sentence = localizeSentence(message, locale);
+	return sentence !== message ? sentence : translateValidationMessage(locale, message);
 }
 
 /** The server sentence `key` in the request's language, with its own values filled in. */

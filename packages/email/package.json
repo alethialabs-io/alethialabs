@@ -1,6 +1,6 @@
 {
   "name": "@repo/email",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Transactional email for the Alethia web apps: templates and the send helper.",
   "private": true,
   "exports": {
@@ -15,10 +15,10 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-sesv2": "^3.1184.0",
+    "@aws-sdk/client-sesv2": "^3.1185.0",
     "@react-email/components": "^1.0.12",
     "next-runtime-env": "^3.3.0",
-    "nodemailer": "10.6.3"
+    "nodemailer": "10.6.4"
   },
   "peerDependencies": {
     "react": "^19.3.1",

@@ -13,6 +13,7 @@
 //
 // Nothing is drawn when there is no open proposal, or when every change has been decided.
 
+import { useTranslations } from "next-intl";
 import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -24,15 +25,13 @@ import { undecided, undecidedMonthly } from "./proposal-model";
 import { useProposalReconcile } from "./use-proposal-reconcile";
 import { projectProposalQuery, useProjectProposal } from "./use-project-proposal";
 
-/** The sentence while the scan runs. */
-export const PROPOSAL_SCANNING =
-	"Designing this project from its repositories. The proposed components appear here as suggestions to accept or reject; nothing is added to your design until you accept it.";
-
 /** What a ready proposal would cost a month if everything still undecided were accepted, in words. */
-function totalLine(monthly: number | null): string | null {
+function totalLine(t: NoticeT, monthly: number | null): string | null {
 	if (monthly === null) return null;
-	return monthly < 0 ? `${formatMonthlyDelta(monthly)} if all accepted` : `${formatMonthlyRate(monthly)} if all accepted`;
+	return t("ifAllAccepted", { amount: monthly < 0 ? formatMonthlyDelta(monthly) : formatMonthlyRate(monthly) });
 }
+
+type NoticeT = ReturnType<typeof useTranslations<"design.proposalNotice">>;
 
 /** The notice's content for a proposal view, or null when there is nothing to say. */
 function ProposalNoticeView({
@@ -47,36 +46,37 @@ function ProposalNoticeView({
 	onReview: () => void;
 	settingAside?: boolean;
 }) {
+	const t = useTranslations("design.proposalNotice");
 	if (!view) return null;
 	if (view.state === "scanning") {
 		return (
 			<div role="status" data-slot="proposal-notice" className="pointer-events-auto flex max-w-xl items-start gap-2.5 border border-border bg-background p-2.5 shadow-sm">
-				<StatusBadge status="Scanning" tier="pending" className="shrink-0" />
-				<p className="text-ui-sm text-foreground">{PROPOSAL_SCANNING}</p>
+				<StatusBadge status={t("scanningBadge")} tier="pending" className="shrink-0" />
+				<p className="text-ui-sm text-foreground">{t("scanning")}</p>
 			</div>
 		);
 	}
 	if (view.state === "failed") {
 		return (
 			<div role="alert" data-slot="proposal-notice" className="pointer-events-auto flex max-w-xl flex-wrap items-center gap-2.5 border border-border bg-background p-2.5 shadow-sm">
-				<StatusBadge status="Failed" tier="failed" className="shrink-0" />
+				<StatusBadge status={t("failedBadge")} tier="failed" className="shrink-0" />
 				<p className="min-w-0 flex-1 text-ui-sm text-foreground">{view.failure}</p>
 				<Button type="button" size="xs" variant="outline" pending={settingAside} onClick={onSetAside}>
-					Continue without it
+					{t("continueWithout")}
 				</Button>
 			</div>
 		);
 	}
 	const left = undecided(view.changeset);
 	if (left.length === 0) return null;
-	const total = totalLine(undecidedMonthly(view.changeset));
+	const total = totalLine(t, undecidedMonthly(view.changeset));
 	return (
 		<div role="status" data-slot="proposal-notice" className="pointer-events-auto flex max-w-xl flex-wrap items-center gap-x-2 gap-y-1 border border-border bg-background px-3 py-2 text-ui-sm shadow-sm">
-			<span className="vx-eyebrow text-foreground">Proposal</span>
+			<span className="vx-eyebrow text-foreground">{t("eyebrow")}</span>
 			<span aria-hidden="true" className="text-muted-foreground">
 				·
 			</span>
-			<span>{left.length === 1 ? "1 change to decide" : `${left.length} changes to decide`}</span>
+			<span>{t("toDecide", { count: left.length })}</span>
 			{total && (
 				<>
 					<span aria-hidden="true" className="text-muted-foreground">
@@ -86,7 +86,7 @@ function ProposalNoticeView({
 				</>
 			)}
 			<Button type="button" size="xs" variant="outline" className="ml-1" onClick={onReview}>
-				Review proposal
+				{t("review")}
 			</Button>
 		</div>
 	);

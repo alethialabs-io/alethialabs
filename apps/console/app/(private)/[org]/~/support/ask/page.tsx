@@ -5,12 +5,13 @@ import { SupportAskChat } from "@/components/support/ask/support-ask-chat";
 import { SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
 import { getOwner } from "@/lib/auth/owner";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Ask AI",
-	description:
-		"Get instant answers about your Alethia projects, clusters, runners, and billing — or open a support case.",
-});
+/** The page's tab title and description, in the viewer's language. */
+export async function generateMetadata() {
+	const t = await getTranslations("support.metadata");
+	return pageMetadata({ title: t("askTitle"), description: t("askDescription") });
+}
 
 /**
  * The Ask-AI support page — a full-height conversation with the elench support

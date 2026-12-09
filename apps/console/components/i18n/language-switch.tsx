@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { SegmentedControl } from "@repo/ui/segmented-control";
+import { setInterfaceLanguage } from "@/app/server/actions/language";
 import { LOCALES, type Locale, localeCookie } from "@/i18n/locales";
 
 /** The switch's short codes — the form every bilingual Bulgarian site uses ("EN · BG"). */
@@ -14,13 +15,13 @@ const CODES: Readonly<Record<Locale, string>> = { en: "EN", bg: "BG" };
 /**
  * The interface-language switch (English / Bulgarian).
  *
- * It writes the visitor's choice to the `NEXT_LOCALE` cookie and re-renders the current route on the
- * server, so the page swaps language in place: no navigation, no `/bg/` URL, and whatever was typed
- * into a client form stays where it is. The marketing site reads and writes the same cookie, so the
- * choice follows the buyer between the site and the console.
+ * It saves the choice on the user's profile (`profiles.locale`) and mirrors it in `LOCALE_COOKIE` on
+ * this browser, then re-renders the current route on the server, so the page swaps language in
+ * place: no navigation and no `/bg/` URL. The saved profile value follows the user to another
+ * browser (`AdoptProfileLocale`).
  *
- * It sits on every screen of the purchase path: the sign-in and sign-up shell, the checkout, and the
- * account menu inside the console.
+ * It appears in ONE place: account settings. The console shows no language switch anywhere else —
+ * not in the header, the sidebar, the account menu or the sign-in screens (ruling 2026-12-09).
  */
 export function LanguageSwitch({ className }: { className?: string }) {
 	const locale = useLocale();
@@ -32,7 +33,12 @@ export function LanguageSwitch({ className }: { className?: string }) {
 	const choose = (next: Locale) => {
 		if (next === locale) return;
 		document.cookie = localeCookie(next, window.location.protocol === "https:");
-		startTransition(() => router.refresh());
+		startTransition(async () => {
+			// Best effort: the cookie already carries the choice for this browser, so a failed or
+			// signed-out profile write changes nothing the visitor sees.
+			await setInterfaceLanguage({ locale: next }).catch(() => undefined);
+			router.refresh();
+		});
 	};
 
 	return (

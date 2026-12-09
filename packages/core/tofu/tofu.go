@@ -4,19 +4,14 @@
 package tofu
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -24,13 +19,11 @@ import (
 	"github.com/hashicorp/terraform-exec/tfexec"
 	tfjson "github.com/hashicorp/terraform-json"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/compat"
 	"github.com/alethialabs-io/alethialabs/packages/core/utils"
 )
 
-var (
-	lookPath = exec.LookPath
-	httpGet  = defaultHTTPGet
-)
+var lookPath = exec.LookPath
 
 // DefaultIaCVersion is the OpenTofu version the runner provisions with when a project
 // snapshot doesn't pin one. OpenTofu (MPL-2.0) replaces Terraform (BUSL); it is
@@ -102,14 +95,38 @@ type TofuCLI struct {
 	stdout io.Writer
 }
 
+// NewTofuCLI builds a CLI on exactly OpenTofu tfVersion (DefaultIaCVersion when empty). It does not
+// resolve anything: an environment's job resolves its engine first (Resolve) and builds the CLI with
+// NewTofuCLIResolved. This form is for the runner's own infra path and for tests.
 func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr io.Writer) (*TofuCLI, error) {
 	if tfVersion == "" {
 		tfVersion = DefaultIaCVersion
 	}
-	engine, err := ensureBinary(ctx, tfVersion)
+	v := normalizeVersion(tfVersion)
+	return NewTofuCLIResolved(ctx, Resolution{Requested: v, Resolved: v}, workDir, stdout, stderr)
+}
+
+// NewTofuCLIResolved builds a CLI on the resolver's answer: the binary for exactly res.Resolved, with
+// the resolution (requested, step, reason, warnings) recorded on its Engine and written to the job
+// log.
+func NewTofuCLIResolved(ctx context.Context, res Resolution, workDir string, stdout, stderr io.Writer) (*TofuCLI, error) {
+	engine, err := ensureBinary(ctx, res.Resolved)
 	if err != nil {
 		return nil, fmt.Errorf("failed to ensure OpenTofu binary: %w", err)
 	}
+	if res.Resolved != "" {
+		engine.Resolved = normalizeVersion(res.Resolved)
+	} else {
+		engine.Resolved = engine.Requested // ensureBinary's: the default
+	}
+	if res.Requested != "" {
+		engine.Requested = res.Requested
+	}
+	engine.Step = res.Step
+	engine.Reason = res.Reason
+	engine.Raised = res.Raised
+	engine.Warnings = res.Warnings
+	tfVersion := engine.Resolved
 	execPath := engine.Path
 
 	ensurePluginCache()
@@ -130,9 +147,12 @@ func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr i
 	}
 	tf.SetStderr(resolvedStderr)
 
-	// State the engine for this run in the job log — "requested X, running Y" — so a request
-	// the runner did not honour is visible where the run is read, not only in the receipt.
+	// State the engine for this run in the job log — what was asked for, what runs and why — and
+	// each of the resolver's warnings and notices, where the run is read, not only in the receipt.
 	fmt.Fprintln(resolvedStdout, engine.LogLine())
+	for _, line := range engine.WarningLines() {
+		fmt.Fprintln(resolvedStdout, line)
+	}
 
 	// Stage-aware graceful cancellation. terraform-exec always SIGINTs the `tofu`
 	// child when ctx is cancelled; setting WaitDelay makes the stdlib escalate to
@@ -569,53 +589,102 @@ func ensurePluginCache() {
 	_ = os.MkdirAll(dir, 0o755)
 }
 
-// ensureBinary resolves the `tofu` binary for a run and says which version it is. It prefers
-// one already on PATH (e.g. baked into the runner image), then a cached download, then
-// fetching + SHA256-verifying the release from the OpenTofu GitHub releases.
+// Engine binary locations (docs/design/iac-engine-selection.md §5.1). Each holds <version>/tofu.
+const (
+	// EngineDirEnv overrides where the runner image bakes its engines.
+	EngineDirEnv = "ALETHIA_ENGINE_DIR"
+	// DefaultEngineDir is where the runner image bakes its engines.
+	DefaultEngineDir = "/opt/alethia/engines/tofu"
+	// EngineCacheDirEnv overrides the runner host's engine cache.
+	EngineCacheDirEnv = "ALETHIA_ENGINE_CACHE_DIR"
+)
+
+// loadCatalog returns the opentofu engine catalog ensureBinary checks the denylist against. A
+// seam so tests can deny a release.
+var loadCatalog = func() (compat.EngineCatalog, error) {
+	m, err := compat.Load()
+	if err != nil {
+		return compat.EngineCatalog{}, err
+	}
+	return m.OpenTofu()
+}
+
+// ensureBinary returns a `tofu` binary for EXACTLY version, never "whatever is on PATH". In order:
 //
-// A PATH binary is used whatever its version — that is unchanged — but its version is now READ
-// and compared with the request (IAC-P0a, #9053). A mismatch is not an error until per-version
-// selection exists: the returned Engine carries both versions and the reason, which NewTofuCLI
-// logs and the provisioner hands to the runner for the job's metadata. The cache and download paths are
-// keyed by the requested version, so the engine they return is the requested one by
-// construction.
-func ensureBinary(ctx context.Context, tfVersion string) (Engine, error) {
-	if path, err := lookPath("tofu"); err == nil {
-		eng := Engine{Requested: tfVersion, Path: path, Source: EngineSourcePath}
-		ran, perr := probeVersion(ctx, path)
-		switch {
-		case perr != nil:
-			eng.Reason = unknownVersionReason(tfVersion, perr)
-		default:
+//  1. a denied release is refused (defence in depth: the resolver refused it first);
+//  2. baked: $ALETHIA_ENGINE_DIR/<version>/tofu (default /opt/alethia/engines/tofu);
+//  3. PATH, but only a `tofu` whose probed version is exactly version;
+//  4. the engine cache: $ALETHIA_ENGINE_CACHE_DIR/<version>/tofu (default ~/.alethia/engines/tofu),
+//     when it runs and reports exactly version;
+//  5. a verified download into the engine cache (download.go: the SUMS file's cosign signature
+//     first, then the archive's line in it), when the engine source allows downloading;
+//  6. otherwise it refuses, naming what it looked for.
+//
+// A denied release is refused before anything is downloaded. The old SHA256-only cache
+// (~/.alethia/bin/tofu_<v>) is not read.
+func ensureBinary(ctx context.Context, version string) (Engine, error) {
+	v := normalizeVersion(version)
+	if v == "" {
+		v = DefaultIaCVersion
+	}
+	cat, catErr := loadCatalog()
+	if catErr == nil {
+		if rule, denied := cat.Denied(v); denied {
+			return Engine{}, deniedError(v, rule, cat.Default)
+		}
+	}
+
+	bakedDir := strings.TrimSpace(os.Getenv(EngineDirEnv))
+	if bakedDir == "" {
+		bakedDir = DefaultEngineDir
+	}
+	if p := filepath.Join(bakedDir, v, "tofu"); isExecutableFile(p) {
+		eng := Engine{Requested: v, Path: p, Source: EngineSourceBaked}
+		// The probe is evidence, not a gate: a baked binary that reports another version is
+		// logged as a warning (LogLine), because the image says what it carries.
+		if ran, err := probeVersion(ctx, p); err == nil {
 			eng.Ran = ran
-			if !SameVersion(tfVersion, ran) {
-				eng.Reason = mismatchReason(tfVersion, ran)
-			}
 		}
 		return eng, nil
 	}
 
+	if p, err := lookPath("tofu"); err == nil {
+		if ran, perr := probeVersion(ctx, p); perr == nil && SameVersion(v, ran) {
+			return Engine{Requested: v, Ran: ran, Path: p, Source: EngineSourcePath}, nil
+		}
+	}
+
+	if cacheDir := engineCacheDir(); cacheDir != "" {
+		p := filepath.Join(cacheDir, v, "tofu")
+		if cachedBinaryUsable(ctx, p) {
+			if ran, err := probeVersion(ctx, p); err == nil && SameVersion(v, ran) {
+				return Engine{Requested: v, Ran: ran, Path: p, Source: EngineSourceCache}, nil
+			}
+		}
+	}
+
+	// A catalog that cannot be read cannot say what identity a release is signed with, nor
+	// whether it is denied, so nothing is downloaded without one.
+	return downloadEngine(ctx, v, cat, catErr, bakedDir)
+}
+
+// engineCacheDir is the runner host's engine cache, or "" when neither the setting nor a home
+// directory is available.
+func engineCacheDir() string {
+	if d := strings.TrimSpace(os.Getenv(EngineCacheDirEnv)); d != "" {
+		return d
+	}
 	home, err := os.UserHomeDir()
-	if err != nil {
-		return Engine{}, fmt.Errorf("failed to get home directory: %w", err)
+	if err != nil || home == "" {
+		return ""
 	}
+	return filepath.Join(home, ".alethia", "engines", "tofu")
+}
 
-	installDir := filepath.Join(home, ".alethia", "bin")
-	cachedPath := filepath.Join(installDir, fmt.Sprintf("tofu_%s", tfVersion))
-	if cachedBinaryUsable(ctx, cachedPath) {
-		return Engine{Requested: tfVersion, Ran: normalizeVersion(tfVersion), Path: cachedPath, Source: EngineSourceCache}, nil
-	}
-
-	if err := os.MkdirAll(installDir, 0755); err != nil {
-		return Engine{}, fmt.Errorf("failed to create install directory: %w", err)
-	}
-
-	fmt.Printf("Downloading OpenTofu v%s...\n", tfVersion)
-	if err := downloadTofu(ctx, tfVersion, cachedPath); err != nil {
-		return Engine{}, err
-	}
-	fmt.Println("OpenTofu downloaded successfully.")
-	return Engine{Requested: tfVersion, Ran: normalizeVersion(tfVersion), Path: cachedPath, Source: EngineSourceDownload}, nil
+// isExecutableFile reports whether path is a regular, non-empty, executable file.
+func isExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Mode().Perm()&0o111 != 0
 }
 
 // cachedBinaryProbeTimeout bounds the `<cached tofu> version` liveness probe below. A
@@ -639,95 +708,6 @@ func cachedBinaryUsable(ctx context.Context, path string) bool {
 	probeCtx, cancel := context.WithTimeout(ctx, cachedBinaryProbeTimeout)
 	defer cancel()
 	return exec.CommandContext(probeCtx, path, "version").Run() == nil
-}
-
-// downloadTofu fetches the OpenTofu release zip for the current OS/arch, verifies
-// its SHA256 against the release SHA256SUMS, extracts the `tofu` binary, and
-// writes it to dst (0755) ATOMICALLY — dst either does not exist or is a complete
-// binary, never a partially-extracted one. (Cosign verification of the SUMS is a future hardening;
-// the SUMS are fetched over HTTPS from the OpenTofu releases.)
-func downloadTofu(ctx context.Context, ver, dst string) error {
-	asset := fmt.Sprintf("tofu_%s_%s_%s.zip", ver, runtime.GOOS, runtime.GOARCH)
-	base := fmt.Sprintf("https://github.com/opentofu/opentofu/releases/download/v%s", ver)
-
-	zipBytes, err := httpGet(ctx, base+"/"+asset)
-	if err != nil {
-		return fmt.Errorf("failed to download %s: %w", asset, err)
-	}
-
-	sums, err := httpGet(ctx, fmt.Sprintf("%s/tofu_%s_SHA256SUMS", base, ver))
-	if err != nil {
-		return fmt.Errorf("failed to download SHA256SUMS: %w", err)
-	}
-	want, err := sha256For(string(sums), asset)
-	if err != nil {
-		return err
-	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(zipBytes)); got != want {
-		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", asset, got, want)
-	}
-
-	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
-	if err != nil {
-		return fmt.Errorf("failed to open release zip: %w", err)
-	}
-	for _, f := range zr.File {
-		if filepath.Base(f.Name) != "tofu" {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		defer rc.Close()
-		// Extract through a temp file in dst's OWN directory and rename it into place only
-		// after the copy, the chmod and the close have all succeeded. Streaming straight
-		// into dst leaves a TRUNCATED executable there whenever the copy dies part-way
-		// (disk full, a zip CRC mismatch, a killed process), which ensureBinary's cache
-		// probe would then hand to terraform-exec forever. The temp file must share dst's
-		// directory: os.Rename is only atomic within one filesystem.
-		tmp, err := os.CreateTemp(filepath.Dir(dst), ".tofu-download-*")
-		if err != nil {
-			return fmt.Errorf("failed to create temp file for %s: %w", dst, err)
-		}
-		tmpName := tmp.Name()
-		defer os.Remove(tmpName) // a no-op once the rename below has consumed it
-		_, copyErr := io.Copy(tmp, rc)
-		chmodErr := tmp.Chmod(0o755) // CreateTemp makes 0600; the binary must be executable
-		closeErr := tmp.Close()
-		if err := errors.Join(copyErr, chmodErr, closeErr); err != nil {
-			return fmt.Errorf("failed to extract `tofu` from %s: %w", asset, err)
-		}
-		return os.Rename(tmpName, dst)
-	}
-	return fmt.Errorf("`tofu` binary not found in %s", asset)
-}
-
-func defaultHTTPGet(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
-}
-
-// sha256For returns the checksum for asset from a SHA256SUMS body (lines of
-// "<hex>  <filename>").
-func sha256For(sums, asset string) (string, error) {
-	for _, line := range strings.Split(sums, "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == asset {
-			return fields[0], nil
-		}
-	}
-	return "", fmt.Errorf("no checksum for %s in SHA256SUMS", asset)
 }
 
 // ── Orphan reconciliation primitives (issue #526) ────────────────────────────────────────────

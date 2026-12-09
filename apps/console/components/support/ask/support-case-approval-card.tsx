@@ -5,6 +5,7 @@
 import { ArrowUpRight, Check, LifeBuoy, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { z } from "zod";
 import { fitClientToolText } from "@/components/agent/approval-card";
@@ -14,11 +15,6 @@ import { type ActionError, describeActionError } from "@/lib/actions/result";
 import { createSupportCaseOutputSchema } from "@/lib/ai/client-tools";
 import type { SupportCaseProposal } from "@/lib/ai/support/case";
 import { globalHref } from "@/lib/routing";
-import {
-	SUPPORT_CASE_TYPE_LABELS,
-	SUPPORT_CATEGORY_LABELS,
-	SUPPORT_SEVERITY_LABELS,
-} from "@/lib/validations/support";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 
@@ -95,6 +91,7 @@ export function SupportCaseApprovalCard({
 	onResolve?: (output: Outcome) => void;
 }) {
 	const router = useRouter();
+	const t = useTranslations("support");
 	const [state, setState] = useState<CardState>(() => cardStateFromOutput(output));
 	const { phase, reason, caseNumber, caseId, unconfirmed } = state;
 	const casesHref = `${globalHref(orgSlug, "support")}/my-cases`;
@@ -165,8 +162,8 @@ export function SupportCaseApprovalCard({
 				<div className="min-w-0">
 					<div className="truncate text-ui-md font-medium">{proposal.subject}</div>
 					<div className="vx-eyebrow text-ui-3xs">
-						{SUPPORT_CASE_TYPE_LABELS[proposal.type]} · {SUPPORT_CATEGORY_LABELS[proposal.category]} ·{" "}
-						{SUPPORT_SEVERITY_LABELS[proposal.severity]}
+						{t(`labels.type.${proposal.type}`)} · {t(`labels.category.${proposal.category}`)} ·{" "}
+						{t(`labels.severity.${proposal.severity}`)}
 					</div>
 				</div>
 			</div>
@@ -180,7 +177,9 @@ export function SupportCaseApprovalCard({
 					<div className="flex items-center justify-between gap-3">
 						<div className="flex items-center gap-2 font-mono text-ui-xs text-muted-foreground">
 							<span className="h-1.5 w-1.5 rounded-full bg-foreground" />
-							{caseNumber != null ? `${formatCaseNumber(caseNumber)} opened.` : "Case opened."}
+							{caseNumber != null
+								? t("approval.opened", { reference: formatCaseNumber(caseNumber) })
+								: t("approval.caseOpened")}
 						</div>
 						{caseId && (
 							<Button
@@ -188,14 +187,14 @@ export function SupportCaseApprovalCard({
 								className="h-8 gap-1.5 rounded-none"
 								onClick={() => router.push(`${globalHref(orgSlug, "support")}/cases/${caseId}`)}
 							>
-								View case
+								{t("approval.viewCase")}
 								<ArrowUpRight className="h-3.5 w-3.5" />
 							</Button>
 						)}
 					</div>
 				) : phase === "rejected" ? (
 					<div className="font-mono text-ui-xs text-muted-foreground">
-						Dismissed.
+						{t("approval.dismissed")}
 					</div>
 				) : phase === "denied" ? (
 					<div className="flex items-start gap-2.5 border border-foreground bg-muted/40 px-3 py-2.5">
@@ -204,16 +203,16 @@ export function SupportCaseApprovalCard({
 						</span>
 						<div className="text-ui-sm leading-relaxed text-muted-foreground">
 							<span className="font-medium text-foreground">
-								Case not opened.
+								{t("approval.notOpened")}
 							</span>{" "}
 							{reason}
 							{unconfirmed ? (
 								<>
 									{" "}
 									<Link href={casesHref} className="underline underline-offset-4 hover:text-foreground">
-										Check your cases
+										{t("approval.checkCases")}
 									</Link>{" "}
-									before asking again.
+									{t("approval.beforeAskingAgain")}
 								</>
 							) : null}
 						</div>
@@ -221,7 +220,7 @@ export function SupportCaseApprovalCard({
 				) : (
 					<div className="flex items-center justify-between gap-3">
 						<span role={reason ? "alert" : undefined} className="text-ui-xs text-muted-foreground">
-							{reason ?? "Review the details, then submit this case to support."}
+							{reason ?? t("approval.review")}
 						</span>
 						<div className="flex flex-none gap-2">
 							<Button
@@ -231,7 +230,7 @@ export function SupportCaseApprovalCard({
 								disabled={phase === "running"}
 								onClick={dismiss}
 							>
-								Dismiss
+								{t("approval.dismiss")}
 							</Button>
 							<Button
 								size="sm"
@@ -240,7 +239,7 @@ export function SupportCaseApprovalCard({
 								onClick={approve}
 							>
 								<Check className="h-3.5 w-3.5" />
-								Submit case
+								{t("approval.submit")}
 							</Button>
 						</div>
 					</div>
