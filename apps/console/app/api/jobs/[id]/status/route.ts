@@ -44,6 +44,7 @@ import {
 } from "@/lib/db/env-status";
 import { JOB_NOT_OWNED_SQLSTATE, pgErrorCode } from "@/lib/db/pg-error";
 import { jobs, projectEnvironments } from "@/lib/db/schema";
+import { recordTerminalJobEngine } from "@/lib/iac-engine/terminal";
 import { scrubExecutionMetadata } from "@/lib/jobs/scrub-metadata";
 import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
 import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
@@ -208,6 +209,26 @@ export async function PUT(
 							jlog.error("failed to record the plan digest on the plan job", { err });
 						});
 				}
+			}
+
+			// The OpenTofu engine (IAC-P2f, docs/design/iac-engine-selection.md §3.2, §4.2): a terminal
+			// state-writing job raises its environment's engine ratchet to the engine that wrote state —
+			// failed and cancelled ones too, since an apply that died part-way may already have written
+			// it — and a job that ran on an out-of-support, flagged or untested engine gets its one
+			// `iac_engine.warning` audit row. Best-effort: it never fails the runner's status report.
+			if (job && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+				await recordTerminalJobEngine(
+					db,
+					{
+						id: jobId,
+						job_type: job.job_type,
+						project_id: job.project_id,
+						environment_id: job.environment_id,
+						user_id: job.user_id,
+						execution_metadata: job.execution_metadata,
+					},
+					jlog,
+				);
 			}
 
 			// Telemetry (no-op unless an OTLP endpoint is configured): on a terminal status,

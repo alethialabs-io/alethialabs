@@ -882,6 +882,63 @@ export interface ExecutionMetadata {
 	// helm-template render. An opaque wire payload — validated by lib/validations/chart-workloads.ts
 	// before reconcileChartWorkloads persists it into project_chart_workloads.
 	chart_workloads?: unknown;
+	// PLAN/DEPLOY/DESTROY jobs (IAC-P0a, IAC-P2d): the OpenTofu engine the run asked for, resolved
+	// and ran, and why. Unsigned; parsed by lib/iac-engine/metadata.ts before anything reads it.
+	iac_engine?: IacEngineMetadata;
+}
+
+/**
+ * The engine resolver's deciding step (Go `tofu.Step*`, docs/design/iac-engine-selection.md §2.2).
+ * `plan` is an apply that carries out a saved plan and runs that plan's engine.
+ */
+export type IacEngineStep = "pin" | "version_file" | "required_version" | "default" | "held" | "plan";
+
+/** A stable engine warning code (Go `tofu.WarnEngine*`, §4.1). */
+export type IacEngineWarningCode = "engine_eol" | "engine_flagged" | "engine_unlisted" | "engine_raised";
+
+/** The warning codes that are `warning`-level and audited (§4.2); `engine_raised` is a notice. */
+export type IacEngineAuditedCode = Exclude<IacEngineWarningCode, "engine_raised">;
+
+/** One non-blocking finding about the resolved engine. Mirrors Go `tofu.EngineWarning`. */
+export interface IacEngineWarning {
+	/** Stable code; kept a string because a newer runner may send one this console does not know. */
+	code: string;
+	/** `warning` is shown with a warning badge and audited; `notice` is shown, not audited. */
+	level: "warning" | "notice";
+	message: string;
+}
+
+/**
+ * `execution_metadata.iac_engine` as the runner writes it. Mirrors Go `tofu.Engine` (its JSON form).
+ * A job from before IAC-P2d carries only `requested`, `ran`, `source` and, on a mismatch, `reason`.
+ */
+export interface IacEngineMetadata {
+	/** The version the deciding step yielded, before the ratchet. */
+	requested: string;
+	/** The version the job ran with: `requested`, or the engine that last applied when raised. */
+	resolved?: string;
+	/** The version the binary itself reported. */
+	ran?: string;
+	/** Where the binary came from: baked | path | cache | download. */
+	source: string;
+	step?: string;
+	reason?: string;
+	raised?: boolean;
+	warnings?: IacEngineWarning[];
+}
+
+/**
+ * `audit_log.changes` for a job that ran on an out-of-support, flagged or untested engine (IAC-P2f,
+ * docs/design/iac-engine-selection.md §4.2; lib/iac-engine/audit.ts). One row per such job.
+ */
+export interface IacEngineWarningAuditChanges extends AuditChanges {
+	event: "iac_engine.warning";
+	job_id: string;
+	environment_id: string | null;
+	requested: string;
+	resolved: string;
+	step: IacEngineStep;
+	codes: IacEngineAuditedCode[];
 }
 
 /** ArgoCD Application/resource health (packages/core/argocd). ArgoCD's fixed health set. */
