@@ -9,7 +9,8 @@
 // the dialog closes only once the team exists.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { viaAuth } from "@/components/settings/members/auth-action";
 import { settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
@@ -39,11 +40,13 @@ export function CreateTeamDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const t = useTranslations("settings.teams");
 	const nameId = useId();
 	const errorId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
+	const schema = useMemo(() => teamNameSchema(t), [t]);
 	const form = useForm<TeamNameInput>({
-		resolver: zodResolver(teamNameSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: "" },
 	});
 
@@ -51,7 +54,7 @@ export function CreateTeamDialog({
 		({ name }: TeamNameInput) => viaAuth(() => authClient.organization.createTeam({ name })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: "Team created",
+			successMessage: t("createdToast"),
 			closes: (next) => {
 				form.reset({ name: "" });
 				onOpenChange(next);
@@ -81,20 +84,20 @@ export function CreateTeamDialog({
 		>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Create team</DialogTitle>
+					<DialogTitle>{t("create")}</DialogTitle>
 					<DialogDescription>
-						Grant access to a group of members at once. Add members after it is created.
+						{t("createDescription")}
 					</DialogDescription>
 				</DialogHeader>
 				<form noValidate onSubmit={(e) => void submit(e)} className="grid gap-4">
 					<div className="grid gap-1.5">
 						<label htmlFor={nameId} className="text-ui-xs text-text-tertiary">
-							Team name
+							{t("nameLabel")}
 						</label>
 						<input
 							id={nameId}
 							className={cn(settingsControl, settingsControlSize)}
-							placeholder="e.g. Networking"
+							placeholder={t("namePlaceholder")}
 							autoComplete="off"
 							aria-invalid={fieldError ? true : undefined}
 							aria-describedby={fieldError ? errorId : undefined}
@@ -115,10 +118,10 @@ export function CreateTeamDialog({
 							disabled={create.isPending}
 							onClick={() => onOpenChange(false)}
 						>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button type="submit" size="sm" disabled={create.isPending} aria-busy={create.isPending}>
-							{create.isPending ? "Creating…" : "Create team"}
+							{create.isPending ? t("creating") : t("create")}
 						</Button>
 					</DialogFooter>
 				</form>
