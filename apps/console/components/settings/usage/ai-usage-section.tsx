@@ -16,6 +16,7 @@
 // The read is `usage.ai` over GET, prefetched by the Usage route (#6127), so the first paint carries
 // the plan and the meters. No poll: AI spend moves through the `usage` topic of the change stream.
 
+import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Zap } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -53,6 +54,7 @@ function PctMeter({
 	pct: number;
 	sub: ReactNode;
 }) {
+	const t = useTranslations("settings.usage.ai");
 	const atLimit = pct >= 100;
 	return (
 		<div className="border-r border-border px-6 py-4 last:border-r-0">
@@ -73,7 +75,7 @@ function PctMeter({
 				/>
 			</div>
 			<div className="mt-2 font-mono text-ui-2xs text-text-tertiary">
-				{atLimit ? "At limit · " : ""}
+				{atLimit ? t("atLimit") : ""}
 				{sub}
 			</div>
 		</div>
@@ -86,19 +88,20 @@ const WEEKLY_RESET_SIZER = "Resets Wed 12:00 PM";
 
 /** The AI plan & usage card: the plan, the session and weekly meters, and the admin spend limits. */
 export function AiUsageSection() {
+	const t = useTranslations("settings.usage.ai");
 	const ai = useQuery(orpc.usage.ai.queryOptions({ retry: retryUnlessRefused }));
 
 	if (ai.data === undefined) {
 		if (ai.isError) {
 			const refusal = refusalOf(ai.error);
 			return (
-				<SettingsSection title="AI plan & usage">
+				<SettingsSection title={t("title")}>
 					{refusal ? (
 						<RegionRefusal refusal={refusal} />
 					) : (
 						<RegionError
-							title="Couldn't load AI usage"
-							description="Something went wrong reading this organization's AI plan and usage."
+							title={t("loadFailedTitle")}
+							description={t("loadFailedDescription")}
 							onRetry={() => void ai.refetch()}
 						/>
 					)}
@@ -112,8 +115,9 @@ export function AiUsageSection() {
 
 /** The section's pending render, in the card's shape. */
 function AiSectionSkeleton() {
+	const t = useTranslations("settings.usage.ai");
 	return (
-		<SettingsSection title="AI plan & usage">
+		<SettingsSection title={t("title")}>
 			<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm" aria-busy="true">
 				<div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4 last:border-b-0">
 					<div className="flex flex-col gap-1.5">
@@ -132,6 +136,7 @@ function AiSectionSkeleton() {
 
 /** The card for a loaded AI summary. */
 function AiCard({ ai }: { ai: AiUsageSummary }) {
+	const t = useTranslations("settings.usage.ai");
 	const queryClient = useQueryClient();
 	const [upgradeOpen, setUpgradeOpen] = useState(false);
 	const [creditsOpen, setCreditsOpen] = useState(false);
@@ -156,7 +161,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 	const showBalance = paid || ai.purchasedBalance > 0;
 
 	return (
-		<SettingsSection title="AI plan & usage">
+		<SettingsSection title={t("title")}>
 			<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 				{/* plan header */}
 				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4 last:border-b-0">
@@ -181,7 +186,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 								onClick={() => setCreditsOpen(true)}
 								className="inline-flex items-center gap-1 text-ui-sm text-text-secondary transition-colors hover:text-text-primary"
 							>
-								Buy credits
+								{t("buyCredits")}
 								<ArrowUpRight size={13} />
 							</button>
 						)}
@@ -192,7 +197,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 								className="inline-flex items-center gap-1 rounded-md border border-border-strong px-2.5 py-1 text-ui-sm text-text-primary transition-colors hover:bg-surface-muted"
 							>
 								<Zap size={12} />
-								Upgrade AI plan
+								{t("upgrade")}
 							</button>
 						)}
 					</div>
@@ -202,7 +207,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 				    the viewer's zone), so they render after hydration in a reserved slot. */}
 				<div className="grid grid-cols-1 sm:grid-cols-2">
 					<PctMeter
-						label="Current session"
+						label={t("session")}
 						pct={pctOf(ai.sessionUsed, ai.sessionBudget)}
 						sub={
 							<ClockText
@@ -212,7 +217,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 						}
 					/>
 					<PctMeter
-						label="Weekly limit"
+						label={t("weekly")}
 						pct={pctOf(ai.weeklyUsed, ai.weeklyBudget)}
 						sub={
 							<ClockText
@@ -226,9 +231,9 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 				{/* purchased top-up balance — paid tiers (or a leftover balance) only */}
 				{showBalance && (
 					<div className="flex items-center justify-between border-t border-border bg-surface-sunken px-6 py-3 text-ui-sm text-text-tertiary">
-						<span>Top-up credits never expire and stack on your plan.</span>
+						<span>{t("topUp")}</span>
 						<span className="font-mono text-text-secondary">
-							{count(ai.purchasedBalance)} credits
+							{t("credits", { count: count(ai.purchasedBalance) })}
 						</span>
 					</div>
 				)}
