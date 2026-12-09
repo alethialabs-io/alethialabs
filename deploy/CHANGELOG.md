@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.0.0-alpha.5](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.4...v1.0.0-alpha.5) (2026-12-09)
+
+
+### Features
+
+* **billing:** remove the legacy plan id team; rename *_TEAM price env vars to *_PRO ([#8323](https://github.com/alethialabs-io/alethialabs/issues/8323)) ([#8880](https://github.com/alethialabs-io/alethialabs/issues/8880)) ([604e4ab](https://github.com/alethialabs-io/alethialabs/commit/604e4abfc079fb6e5d8995d742ec0c74fd1f4268))
+* **helm:** backup and restore in the compose archive format (EDN-H9b) ([#9021](https://github.com/alethialabs-io/alethialabs/issues/9021)) ([ba4436b](https://github.com/alethialabs-io/alethialabs/commit/ba4436b894d96ac882a21c0acb88e4b76ba93528)), closes [#8981](https://github.com/alethialabs-io/alethialabs/issues/8981)
+* **helm:** EDN-H9a chart seams — in-cluster secrets Job, image map, restricted pods, podLabels ([#9003](https://github.com/alethialabs-io/alethialabs/issues/9003)) ([b35722f](https://github.com/alethialabs-io/alethialabs/commit/b35722f8927eec7b58d4e512dcfc08c9b794ddeb))
+* **helm:** optional OpenFGA in the chart, pinned through images.openfga (EDN-H9-F1) ([#9084](https://github.com/alethialabs-io/alethialabs/issues/9084)) ([2b40bfd](https://github.com/alethialabs-io/alethialabs/commit/2b40bfd266dd648af9914dd74391ca2a30fe6c62))
+* **oneclick:** pin the one-click templates to a release, harden them, fail on an unhealthy install (EDN-H10a) ([#9019](https://github.com/alethialabs-io/alethialabs/issues/9019)) ([9f4bc41](https://github.com/alethialabs-io/alethialabs/commit/9f4bc41f89104fe752d4c897bbf64a5e162a972e)), closes [#8989](https://github.com/alethialabs-io/alethialabs/issues/8989)
+* **selfhost:** install CI legs L1–L4, backup and restore scripts (EDN-H4) ([#8879](https://github.com/alethialabs-io/alethialabs/issues/8879)) ([716f99c](https://github.com/alethialabs-io/alethialabs/commit/716f99c6bac9e8bb64b46eb0e5b632f21bc8209c))
+* **selfhost:** the Helm chart minimum — manifest secrets by reference, a registering runner, a pinned release (EDN-H8) ([#8862](https://github.com/alethialabs-io/alethialabs/issues/8862)) ([b0c5858](https://github.com/alethialabs-io/alethialabs/commit/b0c5858e064842c0a00fea968bb664605a084e22))
+* **selfhost:** tunnel mode preserves the real client IP behind the local cloudflared ([#9014](https://github.com/alethialabs-io/alethialabs/issues/9014)) ([0dd4a8c](https://github.com/alethialabs-io/alethialabs/commit/0dd4a8c6e40be0bcb7ca6b99b0356ec3f0cc8c1c))
+
+
+### Bug Fixes
+
+* **brand:** drop the Services link from the site header and footer ([#8727](https://github.com/alethialabs-io/alethialabs/issues/8727)) ([b0cbb67](https://github.com/alethialabs-io/alethialabs/commit/b0cbb67ceb5294aaf2b0a6427968fda45e746685))
+* **selfhost:** Caddy boots without an ACME email; L4 shows why a pod died ([#6941](https://github.com/alethialabs-io/alethialabs/issues/6941)) ([#8890](https://github.com/alethialabs-io/alethialabs/issues/8890)) ([8799148](https://github.com/alethialabs-io/alethialabs/commit/8799148e7759937b4a3b70c3a0607da44e3c6885))
+
 ## 1.0.0-alpha.4 (2026-12-04)
 
 
