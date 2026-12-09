@@ -602,7 +602,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		const field = checkoutFieldOf(first.field);
 		return {
 			field,
-			message: field ? first.message : t("teamUrlRefusal", { message: first.message }),
+			message: field ? first.message : t("orgUrlRefusal", { message: first.message }),
 		};
 	}
 

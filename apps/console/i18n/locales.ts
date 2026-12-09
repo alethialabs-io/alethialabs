@@ -42,7 +42,7 @@ export function localeCookie(locale: Locale, secure: boolean): string {
 
 /** Narrows an untrusted value (a cookie, a header) to a supported locale. */
 export function isLocale(value: unknown): value is Locale {
-	return typeof value === "string" && (LOCALES as readonly string[]).includes(value);
+	return LOCALES.some((locale) => locale === value);
 }
 
 /**
