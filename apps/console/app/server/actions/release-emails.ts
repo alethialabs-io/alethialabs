@@ -10,6 +10,7 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
+import { sentence } from "@/i18n/sentences";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { auth } from "@/lib/auth";
@@ -22,7 +23,7 @@ import { writeReleaseSubscription } from "@/lib/release-emails/subscription";
 const setReleaseEmailsSchema = z.object({ subscribed: z.boolean() });
 
 /** Shown when this instance has no release emails, which the switch normally hides. */
-const NOT_OFFERED = "Release emails are not offered on this instance.";
+const NOT_OFFERED = sentence("releaseEmailsNotOffered");
 
 /**
  * Turns release emails on or off for the signed-in user's own address, and answers the new state.

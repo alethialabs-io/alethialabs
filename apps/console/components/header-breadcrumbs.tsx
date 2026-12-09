@@ -17,7 +17,61 @@ import { useSupportCasesQuery } from "@/lib/query/use-support-cases-query";
 import { caseLabel as formatCaseLabel } from "@/lib/support/case-status";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Fragment, useCallback, useMemo } from "react";
+
+/**
+ * The crumbs the trail can produce, by their English label (`breadcrumb-trail.ts` is pure and writes
+ * English: its labels are also its test anchors). A label not listed here — a project or job name, a
+ * case number — is a name, and is shown as it is.
+ */
+const CRUMB_KEYS = {
+	"New project": "newProject",
+	"Clusters": "clusters",
+	"Jobs": "jobs",
+	"Connectors": "connectors",
+	"Alerts": "alerts",
+	"Runners": "runners",
+	"Settings": "settings",
+	"General": "general",
+	"Members": "members",
+	"Teams": "teams",
+	"Roles": "roles",
+	"Access": "access",
+	"Single Sign-On": "sso",
+	"Activity": "activity",
+	"Billing": "billing",
+	"Usage": "usage",
+	"Agent": "agent",
+	"Agents": "agents",
+	"Service tokens": "serviceTokens",
+	"Connected agents": "connectedAgents",
+	"Support": "support",
+	"Cases": "cases",
+	"Report abuse": "reportAbuse",
+	"Submit a case": "submitCase",
+	"Ask": "ask",
+	"Overview": "overview",
+	"Job": "job",
+	"Case": "case",
+	"Approvals": "approvals",
+	"Architecture": "architecture",
+	"Classification": "classification",
+	"Early-access": "earlyAccess",
+	"Environments": "environments",
+	"Events": "events",
+	"Evidence": "evidence",
+	"Invoices": "invoices",
+	"License": "license",
+	"Preview": "preview",
+} as const;
+
+type CrumbLabel = keyof typeof CRUMB_KEYS;
+
+/** Narrows a crumb label to one the catalogue translates. */
+function isCrumbLabel(label: string): label is CrumbLabel {
+	return Object.hasOwn(CRUMB_KEYS, label);
+}
 
 /**
  * Branding + route-aware breadcrumb bar for the dashboard header.
@@ -28,6 +82,7 @@ import { Fragment, useCallback, useMemo } from "react";
  */
 export function HeaderBreadcrumbs() {
 	const pathname = usePathname();
+	const t = useTranslations("shell.crumbs");
 	const { data: jobs = [] } = useRecentJobsQuery();
 
 	const jobLabel = useCallback(
@@ -57,6 +112,9 @@ export function HeaderBreadcrumbs() {
 	// On /dashboard there are no route crumbs — the bar is just "[·] / Org".
 	if (crumbs.length === 0) return null;
 
+	/** A crumb's text in the interface language. */
+	const text = (label: string) => (isCrumbLabel(label) ? t(CRUMB_KEYS[label]) : label);
+
 	// `min-w-0` on both the nav and the list: the topbar gives the trail its own grid track, and a
 	// track can only be narrower than the trail if every box between the track and the truncating
 	// crumb is allowed to shrink below its content. Without these two the `truncate` on each crumb
@@ -78,11 +136,11 @@ export function HeaderBreadcrumbs() {
 										/>
 									}
 								>
-									{crumb.label}
+									{text(crumb.label)}
 								</BreadcrumbLink>
 							) : (
 								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px]">
-									{crumb.label}
+									{text(crumb.label)}
 								</BreadcrumbPage>
 							)}
 						</BreadcrumbItem>

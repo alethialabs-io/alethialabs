@@ -6,6 +6,7 @@ import { Check, Plus, RotateCw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { SwitcherEnv } from "@/app/server/actions/resolve";
 import { NewEnvironmentDialog } from "@/components/environments/new-environment-dialog";
 import { ShortcutHint } from "@/components/shell/shortcut-hint";
@@ -82,6 +83,7 @@ export function environmentHref(pathname: string, search: string, environmentId:
  */
 export function EnvSwitcher() {
 	const router = useRouter();
+	const t = useTranslations("shell.envSwitcher");
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
 	const [open, setOpen] = useState(false);
@@ -167,7 +169,7 @@ export function EnvSwitcher() {
 					className="gap-2 px-2 text-muted-foreground"
 				>
 					<RotateCw className="h-3.5 w-3.5 shrink-0" />
-					Retry environments
+					{t("retry")}
 				</Button>
 			</>
 		);
@@ -208,21 +210,21 @@ export function EnvSwitcher() {
 				<SwitcherTrigger
 					variant="topbar"
 					open={open}
-					ariaLabel="Switch environment"
+					ariaLabel={t("switch")}
 					label={active?.name ?? ""}
 				/>
 				<PopoverContent className="w-64 p-0" align="start">
 					<Command
-						label="Find environment"
+						label={t("find")}
 						search={envSearch.search}
 						onSearchChange={envSearch.onSearchChange}
 						filteredItems={envSearch.results}
 					>
-						<CommandInput placeholder="Find environment…" className="h-9" />
+						<CommandInput placeholder={t("findPlaceholder")} className="h-9" />
 						<CommandList>
-							<CommandEmpty>No environment found.</CommandEmpty>
+							<CommandEmpty>{t("empty")}</CommandEmpty>
 							{envSearch.results.length > 0 && (
-								<CommandGroup heading="Environments">
+								<CommandGroup heading={t("group")}>
 									{envSearch.results.map((e) => (
 										<CommandItem
 											key={e.id}
@@ -252,14 +254,14 @@ export function EnvSwitcher() {
 								className="w-full justify-start gap-2 px-2 text-muted-foreground"
 							>
 								<Plus className="h-4 w-4 shrink-0" />
-								<span className="flex-1 text-left">New environment</span>
+								<span className="flex-1 text-left">{t("create")}</span>
 							</Button>
 						</div>
 						{/* The shortcut that steps through the list, shown while there is somewhere to
 						    step to. Read from the registry, so it is the chord the listener answers. */}
 						{envs.length >= 2 && (
 							<p className="flex items-center justify-between gap-2 border-t px-3 py-2 text-ui-sm text-muted-foreground">
-								Next environment
+								{t("next")}
 								<ShortcutHint id={SHORTCUT_ENVIRONMENT_NEXT} />
 							</p>
 						)}

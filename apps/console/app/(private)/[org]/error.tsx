@@ -13,6 +13,8 @@
 // of them covers.
 
 import { useEffect, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatDate } from "@repo/format";
@@ -34,6 +36,8 @@ export default function OrgError({
 	const [retrying, startRetry] = useTransition();
 	// The instant the boundary first rendered, reported in UTC on the `ref` line.
 	const [at] = useState(() => new Date());
+	const t = useTranslations("shell.errors");
+	const formatLocale = useFormatLocale();
 
 	useEffect(() => {
 		console.error("[org] error:", error.digest ?? error.message, error);
@@ -50,12 +54,12 @@ export default function OrgError({
 
 	return (
 		<ErrorState
-			title="Something broke on our side."
-			description="Nothing in your cloud changed."
+			title={t("brokeTitle")}
+			description={t("brokeDescription")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 					<Button
 						size="sm"
@@ -63,14 +67,14 @@ export default function OrgError({
 						nativeButton={false}
 						render={<Link href={globalHref(org, "support")} />}
 					>
-						Contact support
+						{t("contactSupport")}
 					</Button>
 					<span
 						suppressHydrationWarning
 						className="basis-full select-all font-mono text-ui-xs text-text-tertiary"
 					>
 						{error.digest ? `ref ${error.digest} · ` : ""}
-						{formatDate(at, "datetime", "UTC")} UTC
+						{formatDate(at, "datetime", "UTC", formatLocale)} UTC
 					</span>
 				</>
 			}

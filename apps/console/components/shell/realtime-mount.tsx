@@ -5,6 +5,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { useTranslations } from "next-intl";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { useRealtimeConnection } from "@/hooks/use-realtime";
 import { getQueryClient } from "@/lib/query/client";
@@ -72,6 +73,7 @@ export const CONNECTION_NOTICE_POSITION =
  */
 function ConnectionIndicator() {
 	const { state, hasBeenLive, noticeable } = useRealtimeConnection();
+	const t = useTranslations("shell.realtime");
 	const sessionEnded = useSessionState((session) => session.status === "ended");
 	useEffect(() => {
 		if (state === "signed-out") endSession();
@@ -80,8 +82,8 @@ function ConnectionIndicator() {
 		!noticeable || sessionEnded || state === "signed-out"
 			? ""
 			: hasBeenLive
-				? "Live updates paused — retrying"
-				: "Connecting…"; // nothing was live yet, so nothing is "paused"
+				? t("paused")
+				: t("connecting"); // nothing was live yet, so nothing is "paused"
 	return (
 		<div
 			role="status"

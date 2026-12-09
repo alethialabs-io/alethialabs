@@ -15,6 +15,7 @@ import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
 import bgProjects from "./bg/projects.json";
 import bgSupport from "./bg/support.json";
+import bgShell from "./bg/shell.json";
 import enAgent from "./en/agent.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
@@ -28,6 +29,7 @@ import enOnboarding from "./en/onboarding.json";
 import enPlans from "./en/plans.json";
 import enProjects from "./en/projects.json";
 import enSupport from "./en/support.json";
+import enShell from "./en/shell.json";
 
 /**
  * The English catalogue, one namespace per file. It is the SOURCE: the message types
@@ -52,6 +54,7 @@ export const EN_MESSAGES = {
 	support: enSupport,
 	cli: enCli,
 	invites: enInvites,
+	shell: enShell,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -73,5 +76,6 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		support: bgSupport,
 		cli: bgCli,
 		invites: bgInvites,
+		shell: bgShell,
 	},
 };
