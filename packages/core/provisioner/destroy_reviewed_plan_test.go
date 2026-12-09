@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -26,7 +27,7 @@ const reviewedPlanTofuScript = `#!/bin/sh
 printf '%s\n' "$*" >> "LOGPATH"
 case "$1" in
   version)
-    echo '{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
+    echo '{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
     ;;
   output)
     echo '{}'

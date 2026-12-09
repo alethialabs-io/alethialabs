@@ -125,7 +125,7 @@ func TestRunnerHeaders_AdvertiseTheSnapshotCapabilities(t *testing.T) {
 	if _, err := NewRunnerAPIClient(server.URL, "r1", "tok").ClaimJob(); err != nil {
 		t.Fatalf("ClaimJob: %v", err)
 	}
-	if want := "addon-byo-marker,preview-namespace-prefix,placement-host-namespaces,byo-admission"; got != want {
+	if want := "addon-byo-marker,preview-namespace-prefix,placement-host-namespaces,byo-admission,iac-engine-select"; got != want {
 		t.Errorf("%s = %q, want %q (the console matches these exact names)", types.RunnerCapabilitiesHeader, got, want)
 	}
 }
