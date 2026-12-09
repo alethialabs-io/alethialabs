@@ -12,6 +12,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, MinusCircle, PencilLine, PlusCircle } from "lucide-react";
 import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
 import { promoteEnvironment } from "@/app/server/actions/promotions";
 import { RegionError } from "@repo/ui/region-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -43,10 +44,10 @@ interface EnvOption {
 	stage: string;
 }
 
-const OP_META = {
-	CREATE: { icon: PlusCircle, label: "add" },
-	UPDATE: { icon: PencilLine, label: "update" },
-	DELETE: { icon: MinusCircle, label: "remove" },
+const OP_ICON = {
+	CREATE: PlusCircle,
+	UPDATE: PencilLine,
+	DELETE: MinusCircle,
 } as const;
 
 /** The identity of one promotion request: the pair and the removals choice. */
@@ -68,6 +69,8 @@ export function PromoteDialog({
 	envs: EnvOption[];
 	onPromoted: () => void | Promise<void>;
 }) {
+	const t = useTranslations("environments.promote");
+	const tOp = useTranslations("environments.promotion.op");
 	const sourceLabelId = useId();
 	const targetLabelId = useId();
 	const removalsLabelId = useId();
@@ -96,13 +99,16 @@ export function PromoteDialog({
 	// What the preview is comparing, for the line under the loader: the two environments by name,
 	// and whether removals are counted.
 	const envName = (id: string): string => envs.find((e) => e.id === id)?.name ?? id;
-	const previewFacts = `Computing changes · ${envName(sourceId)} → ${envName(targetId)}${includeRemovals ? " · with removals" : ""}`;
+	const previewFacts = t(includeRemovals ? "computingFactsRemovals" : "computingFacts", {
+		source: envName(sourceId),
+		target: envName(targetId),
+	});
 
 	const promote = useActionMutation(promoteEnvironment, {
 		// A promotion writes the target's design and records itself: the page's read (the promotions
 		// history, the active-promotion panel, the consistency matrix) shows both.
 		invalidates: [orpc.environments.key()],
-		successMessage: "Promotion queued",
+		successMessage: t("queued"),
 		// A refusal the user can act on stays in the dialog (below), where the pair can be changed and
 		// Promote pressed again — handed here so it is not ALSO toasted.
 		onRefusal: () => {},
@@ -144,10 +150,9 @@ export function PromoteDialog({
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Promote environment</DialogTitle>
+					<DialogTitle>{t("title")}</DialogTitle>
 					<DialogDescription>
-						Carry a source environment&apos;s structural changes onto a target. Sizing,
-						capacity, and placement stay the target&apos;s.
+						{t("description")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -157,11 +162,11 @@ export function PromoteDialog({
 						    button, and a `<label>` that neither wraps it nor names it in `htmlFor` names
 						    nothing at all. */}
 						<label id={sourceLabelId} className="text-xs font-medium">
-							From
+							{t("from")}
 						</label>
 						<Select value={sourceId} onValueChange={setSourceId}>
 							<SelectTrigger aria-labelledby={sourceLabelId} className="h-9 text-sm">
-								<SelectValue placeholder="Source" />
+								<SelectValue placeholder={t("source")} />
 							</SelectTrigger>
 							<SelectContent>
 								{envs.map((e) => (
@@ -175,11 +180,11 @@ export function PromoteDialog({
 					<ArrowRight className="mb-2 h-4 w-4 shrink-0 text-muted-foreground" />
 					<div className="flex-1 space-y-1.5">
 						<label id={targetLabelId} className="text-xs font-medium">
-							To
+							{t("to")}
 						</label>
 						<Select value={targetId} onValueChange={setTargetId}>
 							<SelectTrigger aria-labelledby={targetLabelId} className="h-9 text-sm">
-								<SelectValue placeholder="Target" />
+								<SelectValue placeholder={t("target")} />
 							</SelectTrigger>
 							<SelectContent>
 								{envs.map((e) => (
@@ -199,27 +204,27 @@ export function PromoteDialog({
 						// is comparing as the facts line — never a percentage, nothing knows how far along it is.
 						<MarkLoader
 							size="region"
-							label="Computing changes"
+							label={t("computing")}
 							status={previewFacts}
 							className="py-4"
 						/>
 					) : previewFailed ? (
 						// A failed preview is not "nothing to promote" and not "pick a pair" (RUBRIC B4).
 						<RegionError
-							title="Couldn't compute the changes"
-							description="The preview for these environments failed to load."
+							title={t("failedTitle")}
+							description={t("failedDescription")}
 							onRetry={() => void preview.refetch()}
 						/>
 					) : diff ? (
 						nothingToDo ? (
 							<p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-								These environments are already aligned — nothing to promote.
+								{t("aligned")}
 							</p>
 						) : (
 							<div>
 								<div className="mb-2 flex items-baseline justify-between">
 									<span className="font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary">
-										Plan preview
+										{t("planPreview")}
 									</span>
 									<span className="font-mono text-ui-xs text-text-secondary">
 										{diff.summary.join(" · ")}
@@ -228,14 +233,13 @@ export function PromoteDialog({
 								<ScrollArea className="max-h-56 rounded-md border border-border">
 									<ul className="divide-y divide-border">
 										{shown?.map((c: ComponentChange, i) => {
-										const meta = OP_META[c.op];
-										const Icon = meta.icon;
+										const Icon = OP_ICON[c.op];
 										return (
 											<li key={`${c.component_type}-${c.key}-${i}`} className="flex items-start gap-2.5 p-2.5">
 												<Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 												<div className="min-w-0 text-xs">
 													<span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-														{meta.label}
+														{tOp(c.op)}
 													</span>{" "}
 													<span className="text-foreground">{c.component_type}</span>{" "}
 													<span className="font-mono">{c.key}</span>
@@ -256,7 +260,7 @@ export function PromoteDialog({
 						)
 					) : (
 						<p className="text-xs text-muted-foreground">
-							Pick a source and target to preview the changes.
+							{t("pickPair")}
 						</p>
 					)}
 				</div>
@@ -272,9 +276,9 @@ export function PromoteDialog({
 				{diff && diff.changes.some((c) => c.op === "DELETE") && (
 					<div className="flex items-center justify-between rounded-md border border-border p-2.5">
 						<span className="text-xs">
-							<span id={removalsLabelId}>Apply removals</span>
+							<span id={removalsLabelId}>{t("removals")}</span>
 							<span id={removalsDescId} className="block text-ui-xs text-muted-foreground">
-								Delete target components the source no longer has (destructive).
+								{t("removalsDescription")}
 							</span>
 						</span>
 						<Switch
@@ -298,7 +302,7 @@ export function PromoteDialog({
 
 				<DialogFooter>
 					<Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
-						Cancel
+						{t("cancel")}
 					</Button>
 					<Button
 						onClick={submit}
@@ -306,7 +310,7 @@ export function PromoteDialog({
 						pending={submitting}
 						disabled={!sourceId || !targetId || sourceId === targetId || nothingToDo}
 					>
-						{submitting ? "Promoting…" : "Promote"}
+						{submitting ? t("promoting") : t("submit")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

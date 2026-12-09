@@ -23,7 +23,8 @@ import {
 } from "@repo/ui/select";
 import { cn } from "@repo/ui/utils";
 import { Copy, FileStack } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -33,7 +34,7 @@ import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ENVIRONMENT_STAGES } from "@/lib/queries/environments";
 import { orpc } from "@/lib/rpc/client";
-import { stageLabel } from "./environment-status";
+import { type EnvironmentsT, envStageLabel } from "./environments-facets";
 import { settleFieldRefusal } from "./settle-action";
 
 /** Docs entry for the "Learn more" link in the dialog header. */
@@ -43,21 +44,22 @@ const ENV_DOCS_HREF = "/docs/concepts/domain-model#environments";
  * What the dialog collects. A duplicate names its base and takes the base's stage; an empty
  * environment names its own stage — it used to be created as Development whatever it was called.
  */
-export const newEnvironmentSchema = z
-	.object({
-		name: z.string().trim().min(1, "Environment name is required"),
-		mode: z.enum(["duplicate", "empty"]),
-		baseId: z.string(),
-		stage: z.enum(ENVIRONMENT_STAGES),
-	})
-	.superRefine((value, ctx) => {
-		if (value.mode === "duplicate" && value.baseId === "") {
-			ctx.addIssue({ code: "custom", path: ["baseId"], message: "Pick an environment to duplicate" });
-		}
-	});
+export const newEnvironmentSchema = (t: EnvironmentsT) =>
+	z
+		.object({
+			name: z.string().trim().min(1, t("create.nameRequired")),
+			mode: z.enum(["duplicate", "empty"]),
+			baseId: z.string(),
+			stage: z.enum(ENVIRONMENT_STAGES),
+		})
+		.superRefine((value, ctx) => {
+			if (value.mode === "duplicate" && value.baseId === "") {
+				ctx.addIssue({ code: "custom", path: ["baseId"], message: t("create.baseRequired") });
+			}
+		});
 
 /** The dialog's form values. */
-export type NewEnvironmentValues = z.infer<typeof newEnvironmentSchema>;
+export type NewEnvironmentValues = z.infer<ReturnType<typeof newEnvironmentSchema>>;
 
 /**
  * The "New Environment" dialog, hosted by the Environments page and the env switcher. Collects a
@@ -95,10 +97,12 @@ export function NewEnvironmentDialog({
 	// something associates the two (#4630).
 	const baseLabelId = useId();
 	const stageLabelId = useId();
+	const t = useTranslations("environments");
+	const schema = useMemo(() => newEnvironmentSchema(t), [t]);
 	const seedBaseId = defaultBaseId ?? (envs.find((e) => e.is_default) ?? envs[0])?.id ?? "";
 
 	const form = useForm<NewEnvironmentValues>({
-		resolver: zodResolver(newEnvironmentSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: "", mode: "duplicate", baseId: seedBaseId, stage: "development" },
 	});
 	const mode = useWatch({ control: form.control, name: "mode" });
@@ -124,7 +128,7 @@ export function NewEnvironmentDialog({
 			form: { instance: form, fields: ["name"] },
 			closes: onOpenChange,
 			onSuccess: (createdName, values) => {
-				toast.success(values.mode === "duplicate" ? "Environment duplicated" : "Environment created");
+				toast.success(values.mode === "duplicate" ? t("create.duplicated") : t("create.created"));
 				void onCreated(createdName);
 			},
 		},
@@ -142,16 +146,16 @@ export function NewEnvironmentDialog({
 		>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>New Environment</DialogTitle>
+					<DialogTitle>{t("view.new")}</DialogTitle>
 					<DialogDescription>
-						Changes made in an environment stay in it until you promote them to another.{" "}
+						{t("create.description")}{" "}
 						<a
 							href={ENV_DOCS_HREF}
 							target="_blank"
 							rel="noreferrer"
 							className="font-medium text-foreground underline underline-offset-2"
 						>
-							Learn more
+							{t("create.learnMore")}
 						</a>
 					</DialogDescription>
 				</DialogHeader>
@@ -163,7 +167,7 @@ export function NewEnvironmentDialog({
 							name="name"
 							render={({ field }) => (
 								<FormItem>
-									<FormLabel>Environment name</FormLabel>
+									<FormLabel>{t("create.name")}</FormLabel>
 									<FormControl>
 										<Input placeholder="staging" autoComplete="off" autoFocus disabled={submitting} {...field} />
 									</FormControl>
@@ -175,8 +179,8 @@ export function NewEnvironmentDialog({
 						<div className="space-y-2">
 							<ModeCard
 								icon={<Copy className="h-4 w-4" aria-hidden />}
-								title="Duplicate Environment"
-								description="Copy all the services, variables, and configuration from an existing environment."
+								title={t("create.duplicateTitle")}
+								description={t("create.duplicateDescription")}
 								selected={mode === "duplicate"}
 								disabled={submitting}
 								onSelect={() => form.setValue("mode", "duplicate", { shouldValidate: form.formState.isSubmitted })}
@@ -187,10 +191,10 @@ export function NewEnvironmentDialog({
 										name="baseId"
 										render={({ field }) => (
 											<FormItem className="mt-3">
-												<FormLabel id={baseLabelId}>Base environment</FormLabel>
+												<FormLabel id={baseLabelId}>{t("create.base")}</FormLabel>
 												<Select value={field.value} onValueChange={field.onChange} disabled={submitting}>
 													<SelectTrigger aria-labelledby={baseLabelId} className="h-8 text-sm">
-														<SelectValue placeholder="Select an environment" />
+														<SelectValue placeholder={t("create.basePlaceholder")} />
 													</SelectTrigger>
 													<SelectContent>
 														{envs.map((e) => (
@@ -209,8 +213,8 @@ export function NewEnvironmentDialog({
 
 							<ModeCard
 								icon={<FileStack className="h-4 w-4" aria-hidden />}
-								title="Empty Environment"
-								description="An empty environment with no services or variables included."
+								title={t("create.emptyTitle")}
+								description={t("create.emptyDescription")}
 								selected={mode === "empty"}
 								disabled={submitting}
 								onSelect={() => form.setValue("mode", "empty", { shouldValidate: form.formState.isSubmitted })}
@@ -221,15 +225,15 @@ export function NewEnvironmentDialog({
 										name="stage"
 										render={({ field }) => (
 											<FormItem className="mt-3">
-												<FormLabel id={stageLabelId}>Stage</FormLabel>
+												<FormLabel id={stageLabelId}>{t("create.stage")}</FormLabel>
 												<Select value={field.value} onValueChange={field.onChange} disabled={submitting}>
 													<SelectTrigger aria-labelledby={stageLabelId} className="h-8 text-sm">
-														<SelectValue placeholder="Select a stage" />
+														<SelectValue placeholder={t("create.stagePlaceholder")} />
 													</SelectTrigger>
 													<SelectContent>
 														{ENVIRONMENT_STAGES.map((stage) => (
 															<SelectItem key={stage} value={stage}>
-																{stageLabel(stage)}
+																{envStageLabel(t, stage)}
 															</SelectItem>
 														))}
 													</SelectContent>
@@ -246,10 +250,10 @@ export function NewEnvironmentDialog({
 
 						<DialogFooter>
 							<Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
-								Cancel
+								{t("create.cancel")}
 							</Button>
 							<Button type="submit" disabled={submitting} aria-busy={submitting}>
-								{submitting ? "Creating…" : "Create environment"}
+								{submitting ? t("create.creating") : t("create.submit")}
 							</Button>
 						</DialogFooter>
 					</form>

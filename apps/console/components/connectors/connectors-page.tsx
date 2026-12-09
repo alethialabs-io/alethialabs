@@ -55,7 +55,7 @@ import {
 } from "@/components/cloud-connect/use-cloud-connect";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
 import { connectRoute } from "@/lib/connectors/helpers";
-import { CLOUD_ACCOUNT, sentenceStart } from "@/lib/copy/vocabulary";
+import { connectorGroupCopy, type ConnectorsT } from "@/components/connectors/connectors-facets";
 import { hrefWithParamPatch, readViewParam } from "@/lib/query/view-url-params";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useHydrated } from "@repo/ui/use-hydrated";
@@ -83,6 +83,7 @@ import { track, captureException } from "@/lib/analytics/track";
 import { BookOpen, CircleAlert, Plug } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 interface ConnectorsPageProps {
@@ -144,13 +145,14 @@ type ConnectLink =
  * Anything else is a sentence, so a link that does nothing still says why.
  */
 function resolveConnectLink(
+	t: ConnectorsT,
 	integration: ConnectorWithConnection | undefined,
 	offeredClouds: readonly string[],
 	platformConfigured: boolean,
 	canManage: boolean,
 ): ConnectLink {
 	if (!integration) {
-		return { kind: "refused", message: "This link names a connector that is not available here." };
+		return { kind: "refused", message: t("link.unknown") };
 	}
 	// GitHub: the link (the CLI's and the agents' refusal points here, GIT-G3) opens the GitHub sheet,
 	// where the installation is read and its one action is offered — or, with no App on this
@@ -163,15 +165,15 @@ function resolveConnectLink(
 	if (!acceptsNewConnections(integration, offeredClouds)) {
 		return {
 			kind: "refused",
-			message: `${integration.name} is not available for new projects in this release.`,
+			message: t("link.notOffered", { name: integration.name }),
 		};
 	}
 	const { health } = connectorState(integration, platformConfigured);
 	if (health === "coming_soon") {
-		return { kind: "refused", message: `${integration.name} is not available yet.` };
+		return { kind: "refused", message: t("link.comingSoon", { name: integration.name }) };
 	}
 	if (health === "unavailable") {
-		return { kind: "refused", message: `${integration.name} is not enabled on this instance.` };
+		return { kind: "refused", message: t("link.unavailable", { name: integration.name }) };
 	}
 	if (!canManage) return { kind: "refused", message: MANAGE_DENIED_REASON };
 	return { kind: "open", integration };
@@ -187,6 +189,7 @@ function resolveConnectLink(
  * no list of clouds and no permission rule of its own.
  */
 export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
+	const t = useTranslations("connectors");
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
@@ -280,15 +283,15 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		onSuccess: (result) => {
 			// The reason a verification failed is the account's own `lastError`, which the manage
 			// sheet prints under the account once the board has re-read. It is not repeated here.
-			if (result.verified) toast.success(`${sentenceStart(CLOUD_ACCOUNT.one)} verified.`);
-			else toast.error("Verification failed. Open Manage to read the reason on the account.");
+			if (result.verified) toast.success(t("page.verified"));
+			else toast.error(t("page.verifyFailed"));
 		},
 	});
 	const disconnect = useActionMutation(disconnectConnector, {
 		// A disconnected cloud account also leaves its projects without one, so they are re-read.
 		invalidates: [...connectorKeys(), orpc.workspace.projects.key()],
 		onSuccess: (_data, target) => {
-			toast.success(`Disconnected ${target.integration.name}.`);
+			toast.success(t("page.disconnected", { name: target.integration.name }));
 		},
 	});
 
@@ -397,6 +400,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 	const [connectLink, setConnectLink] = useState<ConnectLink | undefined>(undefined);
 	if (connectLink === undefined && board.data && connectParam) {
 		const resolved = resolveConnectLink(
+			t,
 			integrations.find((i) => i.slug === connectParam),
 			offeredClouds,
 			platformConfigured[connectParam] ?? true,
@@ -456,7 +460,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		const notice = githubAppNotice(outcome, { accountLogin, orgName: orgSlug });
 		const retry = notice.retry
 			? {
-					label: "Try again",
+					label: t("page.retry"),
 					onClick: () => window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`)),
 				}
 			: undefined;
@@ -490,11 +494,11 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 	const refusal = board.isError ? boardRefusalOf(board.error) : null;
 	if (board.isError && board.data === undefined) {
 		return refusal ? (
-			<RegionRefusal refusal={refusal} subject="connectors" />
+			<RegionRefusal refusal={refusal} subject={t("page.noun")} />
 		) : (
 			<RegionError
-				title="Couldn't load connectors"
-				description="The connector list did not load. Your connections are unchanged."
+				title={t("page.failedTitle")}
+				description={t("page.failedDescription")}
 				onRetry={() => void board.refetch()}
 			/>
 		);
@@ -514,7 +518,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 						data-slot="connectors-read-only"
 						className="-mt-2 rounded-md border px-4 py-1.5 text-ui-sm text-text-secondary"
 					>
-						You can see connectors but not connect or change them. {MANAGE_DENIED_REASON}
+						{t("page.readOnly")} {MANAGE_DENIED_REASON}
 					</p>
 				)}
 
@@ -530,15 +534,15 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 						search={{
 							value: filters.search,
 							onChange: (value) => setFilter("search", value),
-							placeholder: "Filter connectors…",
+							placeholder: t("page.searchPlaceholder"),
 							// "Search connectors" — the ACCESSIBLE NAME is the stable e2e hook, and the
 							// connector specs target it. Placeholder copy is presentation and may move; the
 							// a11y name must not, or a copy edit silently reds the gating hero path.
-							ariaLabel: "Search connectors",
+							ariaLabel: t("page.searchLabel"),
 							inputRef,
 							shortcut,
 						}}
-						facets={connectorToolbarFacets(filters, setFilter, facets)}
+						facets={connectorToolbarFacets(filters, setFilter, facets, t)}
 						reset={{
 							count: countActiveFilters(filters, DEFAULT_CONNECTOR_FILTERS),
 							onReset: resetFilters,
@@ -549,8 +553,8 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 								href="/docs/concepts/connectors"
 								target="_blank"
 								rel="noopener noreferrer"
-								title="What are connectors?"
-								aria-label="What are connectors?"
+								title={t("page.whatAre")}
+								aria-label={t("page.whatAre")}
 								className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/20 text-muted-foreground transition-colors hover:text-foreground"
 							>
 								<BookOpen className="size-4" aria-hidden />
@@ -562,7 +566,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 				{/* Always mounted, so a screen reader announces the hint when its text appears. */}
 				<p role="status" className="-mt-4 text-ui-sm text-text-tertiary empty:hidden">
 					{filters.search.trim().length > CONNECTOR_SEARCH_MAX
-						? `Search uses the first ${CONNECTOR_SEARCH_MAX} characters.`
+						? t("page.searchTruncated", { max: CONNECTOR_SEARCH_MAX })
 						: ""}
 				</p>
 
@@ -579,14 +583,14 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 						<span className="flex items-center gap-2">
 							<CircleAlert className="size-3.5 shrink-0" aria-hidden />
 							{refusal === "sign-in"
-								? "Your session has ended — showing earlier data"
+								? t("page.staleSession")
 								: refusal
-									? "Your access to connectors changed — showing earlier data"
-									: "Couldn't refresh — showing earlier data"}
+									? t("page.staleAccess")
+									: t("page.staleFailed")}
 						</span>
 						{!refusal && (
 							<Button variant="ghost" size="xs" onClick={() => void board.refetch()}>
-								Try again
+								{t("page.retry")}
 							</Button>
 						)}
 					</div>
@@ -603,32 +607,33 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 						if (items.length === 0) return null;
 						const connected = items.filter((i) => i.connected).length;
 						const Icon = group.icon;
+						const copy = connectorGroupCopy(t, group.id);
 						return (
 							<section key={group.id} className="space-y-3.5">
 								<div className="flex items-center gap-3">
 									<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/20 text-muted-foreground">
 										<Icon className="size-3.5" aria-hidden />
 									</span>
-									<SectionHeading level={2} title={group.label} />
+									<SectionHeading level={2} title={copy.label} />
 									<a
 										href={group.docsHref}
 										target="_blank"
 										rel="noopener noreferrer"
-										title={`Learn about ${group.label.toLowerCase()} connectors`}
+										title={copy.learn}
 										// The name is an attribute, not an `sr-only` span: that span is
 										// absolutely positioned, the shell's <main> is not a positioned
 										// ancestor, so a span this far down the board escaped main's
 										// clip and made the document itself scroll (audit R3).
-										aria-label={`Learn about ${group.label.toLowerCase()} connectors`}
+										aria-label={copy.learn}
 										className="text-text-tertiary transition-colors hover:text-foreground"
 									>
 										<BookOpen className="size-3.5" aria-hidden />
 									</a>
 									<span className="hidden max-w-[52ch] text-xs text-muted-foreground md:inline">
-										{group.description}
+										{copy.description}
 									</span>
 									<span className="ml-auto shrink-0 font-mono text-ui-2xs text-muted-foreground">
-										{connected} connected
+										{t("page.connectedCount", { count: connected })}
 									</span>
 								</div>
 
@@ -658,10 +663,10 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 										<Table>
 											<TableHeader>
 												<TableRow className="hover:bg-transparent">
-													<TableHead>Connector</TableHead>
-													<TableHead>Status</TableHead>
-													<TableHead>Details</TableHead>
-													<TableHead className="text-right">Action</TableHead>
+													<TableHead>{t("page.columns.connector")}</TableHead>
+													<TableHead>{t("page.columns.status")}</TableHead>
+													<TableHead>{t("page.columns.details")}</TableHead>
+													<TableHead className="text-right">{t("page.columns.action")}</TableHead>
 												</TableRow>
 											</TableHeader>
 											<TableBody>
@@ -696,17 +701,17 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					    so it says what a connector is and offers a re-read instead of a Reset that
 					    would change nothing. */}
 					{rows.length === 0 && (filtered || total > 0) && (
-						<FilterEmpty className="border" noun="connectors" onClear={resetFilters} />
+						<FilterEmpty className="border" noun={t("page.noun")} onClear={resetFilters} />
 					)}
 					{rows.length === 0 && !filtered && total === 0 && (
 						<EmptyState
 							className="border"
 							icon={<Plug />}
-							title="No connectors are available"
-							description="A connector is a credential Alethia acts through: a cloud account, a git provider, a registry. This instance's catalog has none, so there is nothing to connect yet."
+							title={t("page.emptyTitle")}
+							description={t("page.emptyDescription")}
 							action={
 								<Button variant="outline" onClick={() => void board.refetch()}>
-									Reload
+									{t("page.reload")}
 								</Button>
 							}
 						/>
@@ -761,13 +766,13 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					{apiKeySlug &&
 						(() => {
 							const provider = getConnectorProviderBySlug(apiKeySlug);
-							const name = provider?.name ?? bySlug(apiKeySlug)?.name ?? "connector";
+							const name = provider?.name ?? bySlug(apiKeySlug)?.name ?? t("page.connectorFallback");
 							return (
 								<>
 									<ConnectSheetHeader
 										integration={bySlug(apiKeySlug)}
-										title={`Connect ${name}`}
-										description="Provide an API credential. It is encrypted at rest and shared with your organization."
+										title={t("page.connectTitle", { name })}
+										description={t("page.apiKeyDescription")}
 									/>
 									<div className="px-6 py-6">
 										{provider ? (
@@ -782,8 +787,8 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 											<EmptyState
 												className="border"
 												icon={<Plug />}
-												title={`${name} can't be connected from here`}
-												description="This connector has no connect form in this release. Nothing was changed."
+												title={t("page.noFormTitle", { name })}
+												description={t("page.noFormDescription")}
 											/>
 										)}
 									</div>

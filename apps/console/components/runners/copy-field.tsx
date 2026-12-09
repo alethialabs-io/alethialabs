@@ -8,6 +8,7 @@ import { copyText } from "@repo/ui/copy-text";
 import { Label } from "@repo/ui/label";
 import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 
 /**
  * A read-only value with a copy button. When the copy does not happen (no clipboard access, or a
@@ -15,6 +16,7 @@ import { useRef, useState } from "react";
  * copy it by hand: the runner token is shown once.
  */
 export function CopyField({ label, value }: { label: string; value: string }) {
+	const t = useTranslations("runners.copy");
 	const [copied, setCopied] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const valueRef = useRef<HTMLElement>(null);
@@ -46,7 +48,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 					size="icon"
 					className="h-9 w-9 shrink-0"
 					onClick={copy}
-					aria-label={copied ? `${label} copied` : `Copy ${label}`}
+					aria-label={copied ? t("copied", { label }) : t("copy", { label })}
 				>
 					{copied ? <Check className="h-3.5 w-3.5 text-foreground" /> : <Copy className="h-3.5 w-3.5" />}
 				</Button>

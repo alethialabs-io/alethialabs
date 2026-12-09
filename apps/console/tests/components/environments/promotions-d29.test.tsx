@@ -22,7 +22,9 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc(h.handlers).orpc };
 });
 
+import { createTranslator } from "next-intl";
 import { promotionBanner } from "@/components/environments/active-promotion-panel";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { PromotionsHistory } from "@/components/environments/promotions-history";
 import type { PromotionDetail, PromotionRowView } from "@/lib/rpc/procedures/environments";
 
@@ -144,9 +146,13 @@ describe("PromotionsHistory — the list standard (LST-3 #7485)", () => {
 	});
 });
 
+/** The environments catalogue in English, which the banner words itself from. */
+const t = createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "environments" });
+
 describe("promotionBanner — a stopped promotion", () => {
 	it("a rejected promotion names who rejected it", () => {
 		const banner = promotionBanner(
+			t,
 			detail([
 				{
 					id: "s1",
@@ -167,6 +173,7 @@ describe("promotionBanner — a stopped promotion", () => {
 
 	it("a cancelled promotion does not claim a reviewer rejected it", () => {
 		const banner = promotionBanner(
+			t,
 			detail([
 				{
 					id: "s1",

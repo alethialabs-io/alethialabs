@@ -7,15 +7,23 @@ import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
 import bgCheckout from "./bg/checkout.json";
 import bgCommon from "./bg/common.json";
+import bgConnectors from "./bg/connectors.json";
+import bgEnvironments from "./bg/environments.json";
+import bgJobs from "./bg/jobs.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
+import bgRunners from "./bg/runners.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
 import enCheckout from "./en/checkout.json";
 import enCommon from "./en/common.json";
+import enConnectors from "./en/connectors.json";
+import enEnvironments from "./en/environments.json";
+import enJobs from "./en/jobs.json";
 import enOnboarding from "./en/onboarding.json";
 import enPlans from "./en/plans.json";
+import enRunners from "./en/runners.json";
 
 /**
  * The English catalogue, one namespace per file. It is the SOURCE: the message types
@@ -34,6 +42,10 @@ export const EN_MESSAGES = {
 	plans: enPlans,
 	billing: enBilling,
 	billingSettings: enBillingSettings,
+	connectors: enConnectors,
+	environments: enEnvironments,
+	jobs: enJobs,
+	runners: enRunners,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -49,5 +61,9 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		plans: bgPlans,
 		billing: bgBilling,
 		billingSettings: bgBillingSettings,
+		connectors: bgConnectors,
+		environments: bgEnvironments,
+		jobs: bgJobs,
+		runners: bgRunners,
 	},
 };

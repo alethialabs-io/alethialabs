@@ -20,6 +20,7 @@ import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { DataTable } from "@/components/data-table";
 import { RegionError } from "@repo/ui/region-error";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
@@ -44,39 +45,40 @@ export function PromotionsHistory({
 	activeId: string | null;
 	onView: () => void;
 }) {
+	const t = useTranslations("environments");
 	const query = useMemo(() => ({ project }), [project]);
 	const list = useKeysetList(orpc.environments.promotions, query);
 	const columns = useMemo<ColumnDef<PromotionRowView>[]>(
 		() => [
 			{
 				id: "promotion",
-				header: "Promotion",
+				header: t("history.promotion"),
 				enableSorting: false,
 				cell: ({ row }) => (
 					<span className="font-mono text-ui-md text-text-primary">
 						{envName(row.original.source_environment_id)} <span aria-hidden>→</span>
-						<span className="sr-only"> to </span> {envName(row.original.target_environment_id)}
+						<span className="sr-only"> {t("promotion.to")} </span> {envName(row.original.target_environment_id)}
 					</span>
 				),
 			},
 			{
 				id: "status",
-				header: "Status",
+				header: t("history.status"),
 				enableSorting: false,
 				cell: ({ row }) => {
-					const status = promoStatus(row.original.status);
+					const status = promoStatus(t, row.original.status);
 					return <StatusBadge status={row.original.status} tier={status.tier} label={status.label} />;
 				},
 			},
 			{
 				id: "started",
-				header: "Started",
+				header: t("history.started"),
 				enableSorting: false,
 				cell: ({ row }) => <RelativeStamp at={row.original.created_at} />,
 			},
 			{
 				id: "reason",
-				header: "Reason",
+				header: t("history.reason"),
 				enableSorting: false,
 				cell: ({ row }) =>
 					row.original.error_message ? (
@@ -87,19 +89,19 @@ export function PromotionsHistory({
 			},
 			{
 				id: "actions",
-				header: () => <span className="sr-only">Actions</span>,
+				header: () => <span className="sr-only">{t("history.actions")}</span>,
 				enableSorting: false,
 				cell: ({ row }) =>
 					row.original.id === activeId ? (
 						<div className="text-right">
 							<Button variant="ghost" size="sm" onClick={onView}>
-								View
+								{t("history.view")}
 							</Button>
 						</div>
 					) : null,
 			},
 		],
-		[envName, activeId, onView],
+		[envName, activeId, onView, t],
 	);
 
 	// A failed FIRST page is the region error with a retry — never an absent section, which would
@@ -110,11 +112,11 @@ export function PromotionsHistory({
 
 	return (
 		<section>
-			<SectionHeading className="mb-3" level={2} title="Promotions" />
+			<SectionHeading className="mb-3" level={2} title={t("history.title")} />
 			{firstPageFailed ? (
 				<RegionError
-					title="Couldn't load promotions"
-					description="Something went wrong fetching this project's promotions. Check your connection and try again."
+					title={t("history.failedTitle")}
+					description={t("history.failedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 			) : (

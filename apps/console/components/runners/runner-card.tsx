@@ -14,6 +14,8 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { JOB_TYPES } from "@/components/jobs/columns";
+import { jobTypeLabel } from "@/components/jobs/jobs-facets";
+import { useTranslations } from "next-intl";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import type { AssignedValue } from "@/lib/queries/classification";
 import {
@@ -32,10 +34,10 @@ import Link from "next/link";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
 
-/** Human label for a runner's operator + provisioning mode. */
-function operatorLabel(runner: RunnerRow): string {
-	if (runner.operator === "managed") return "Managed";
-	return runner.provisioning === "deployed" ? "Self · Deployed" : "Self · Registered";
+/** Which operator + provisioning mode a runner has, as its catalogue key. */
+function operatorKey(runner: RunnerRow): "managed" | "deployed" | "registered" {
+	if (runner.operator === "managed") return "managed";
+	return runner.provisioning === "deployed" ? "deployed" : "registered";
 }
 
 /** The StatusBadge status for a runner, lifting in-flight lifecycle jobs to their own state. */
@@ -80,6 +82,9 @@ export function RunnerCard({
 	readOnly?: boolean;
 }) {
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("runners.card");
+	const tToolbar = useTranslations("runners.toolbar");
+	const tJobs = useTranslations("jobs");
 	const isManaged = runner.operator === "managed";
 	const OperatorIcon = isManaged ? Cloud : Server;
 	const providers = runner.supported_providers ?? [];
@@ -114,13 +119,13 @@ export function RunnerCard({
 				</div>
 				<span className="inline-flex shrink-0 items-center gap-1 border border-border bg-muted px-1.5 py-0.5 font-mono text-ui-3xs uppercase tracking-[0.08em] text-muted-foreground">
 					<OperatorIcon className="h-3 w-3" />
-					{operatorLabel(runner)}
+					{tToolbar(`operators.${operatorKey(runner)}`)}
 				</span>
 			</div>
 
 			{/* body */}
 			<div className="grid grid-cols-2 gap-x-4 gap-y-3 p-4">
-				<Fact label="Cloud">
+				<Fact label={t("cloud")}>
 					{providers.length ? (
 						<span className="flex items-center gap-1.5">
 							{providers.slice(0, 4).map((p) => (
@@ -129,32 +134,32 @@ export function RunnerCard({
 							<span className="truncate text-muted-foreground">
 								{providers.length === 1
 									? (lookup(PROVIDER_LABELS, providers[0]) ?? providers[0])
-									: `${providers.length} clouds`}
+									: t("clouds", { count: providers.length })}
 							</span>
 						</span>
 					) : (
-						<span className="text-muted-foreground">Any</span>
+						<span className="text-muted-foreground">{t("anyCloud")}</span>
 					)}
 				</Fact>
 				{/* The location the Region facet filters on, for every runner (R6 C-24): it used to be
 				    shown for managed runners only, so a self-hosted runner the facet matched read "—". */}
-				<Fact label="Region">
+				<Fact label={t("region")}>
 					{runner.location ? (
 						<span className="font-mono text-muted-foreground">{runner.location}</span>
 					) : (
-						<span className="text-muted-foreground">Not reported</span>
+						<span className="text-muted-foreground">{t("notReported")}</span>
 					)}
 				</Fact>
-				<Fact label="Version">
+				<Fact label={t("version")}>
 					<RunnerVersion runner={runner} />
 				</Fact>
-				<Fact label={isManaged ? "Provisioned" : "Last seen"}>
+				<Fact label={isManaged ? t("provisioned") : t("lastSeen")}>
 					<span className="text-muted-foreground">
 						{isManaged
 							? formatMinutes((runner.provisioned_hours ?? 0) * 60)
 							: runner.last_heartbeat
 								? <LastSeen at={runner.last_heartbeat} />
-								: "Never"}
+								: t("never")}
 					</span>
 				</Fact>
 			</div>
@@ -166,7 +171,7 @@ export function RunnerCard({
 					className="flex items-center gap-1.5 border-t border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
 				>
 					{JobIcon && <JobIcon className="h-3 w-3 shrink-0" />}
-					<span className="font-medium">{jobInfo.label}</span>
+					<span className="font-medium">{jobTypeLabel(tJobs, job.job_type)}</span>
 					{job.project_name && <span className="truncate">· {job.project_name}</span>}
 				</Link>
 			)}
@@ -184,7 +189,7 @@ export function RunnerCard({
 				{readOnly ? (
 					<DisabledReason reason={MANAGE_READ_ONLY_REASON}>
 						<Button size="sm" variant="ghost">
-							Edit
+							{t("edit")}
 						</Button>
 					</DisabledReason>
 				) : (

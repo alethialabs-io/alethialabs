@@ -21,7 +21,6 @@ import { buildJobColumns, jobHref } from "@/components/jobs/columns";
 import type { JobAuthorInfo } from "@/components/jobs/job-author";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
 import { DEFAULT_JOBS_FILTERS, jobsRangeWindow, normalizeJobsQuery } from "@/components/jobs/jobs-query";
-import { ARCHITECTURE } from "@/lib/copy/vocabulary";
 import { displayName } from "@/lib/user-display";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
@@ -44,6 +43,7 @@ import { ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 
 /**
  * Jobs list UI. Filters live in the jobs filter store (URL-synced, the date range included); rows
@@ -56,6 +56,8 @@ import { useMemo, useState } from "react";
  */
 export function JobsClient({ projectId }: { projectId?: string } = {}) {
 	const router = useRouter();
+	const t = useTranslations("jobs.list");
+	const tFacets = useTranslations("jobs");
 	const orgSlug = useActiveOrgSlug();
 	const { project: projectSlug } = useParams<{ project?: string }>();
 
@@ -142,14 +144,14 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 	return (
 		<div className="space-y-6" aria-busy={busy}>
 			{refusal ? (
-				<RegionRefusal className="min-h-[60vh]" refusal={refusal} subject="jobs" />
+				<RegionRefusal className="min-h-[60vh]" refusal={refusal} subject={t("refusalSubject")} />
 			) : failed ? (
 				// A failed read must NOT fall through to the empty state — that would tell the user
 				// they have no jobs when the request failed.
 				<RegionError
 					className="min-h-[60vh]"
-					title="Couldn't load jobs"
-					description="Something went wrong fetching your jobs. Check your connection and try again."
+					title={t("failedTitle")}
+					description={t("failedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 			) : firstRun ? (
@@ -159,8 +161,8 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 						data-state="first-run"
 						icon={<ClipboardList />}
 						level={2}
-						title="No jobs for this project yet"
-						description={`A job is one run of a plan, a deploy or a destroy. Plan or deploy this project from its ${ARCHITECTURE} and the run appears here.`}
+						title={t("projectEmptyTitle")}
+						description={t("projectEmptyDescription")}
 						action={
 							projectSlug ? (
 								<Button
@@ -169,7 +171,7 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 									nativeButton={false}
 									render={<Link href={projectHref(orgSlug, projectSlug)} />}
 								>
-									Open {ARCHITECTURE}
+									{t("openArchitecture")}
 								</Button>
 							) : undefined
 						}
@@ -180,11 +182,11 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 						data-state="first-run"
 						icon={<ClipboardList />}
 						level={2}
-						title="No jobs yet"
-						description="A job is one run of a plan, a deploy or a destroy. Your first appears here when you plan or deploy a project."
+						title={t("emptyTitle")}
+						description={t("emptyDescription")}
 						action={
 							<Button variant="outline" size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/new`} />}>
-								Create a project
+								{t("createProject")}
 							</Button>
 						}
 					/>
@@ -197,18 +199,18 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 						search={{
 							value: filters.search,
 							onChange: (v) => set("search", v),
-							placeholder: "Filter by project, environment, or error…",
-							ariaLabel: "Search jobs",
+							placeholder: t("searchPlaceholder"),
+							ariaLabel: t("searchLabel"),
 							inputRef,
 							shortcut,
 						}}
-						facets={jobsToolbarFacets({ filters, set, facets, authorLabel, showProject: !projectId })}
+						facets={jobsToolbarFacets({ filters, set, facets, authorLabel, showProject: !projectId, t: tFacets })}
 						dateRange={<JobsRangeControls filters={filters} set={set} range={range} />}
 						reset={{ count: countActiveFilters(filters, DEFAULT_JOBS_FILTERS), onReset: reset }}
 					/>
 
 					{noMatch ? (
-						<FilterEmpty className="min-h-[50vh]" level={2} noun="jobs" onClear={reset} />
+						<FilterEmpty className="min-h-[50vh]" level={2} noun={t("noun")} onClear={reset} />
 					) : (
 						<TooltipProvider delayDuration={300}>
 							{/* keepPreviousData: the previous filters' rows stay visible, dimmed, while

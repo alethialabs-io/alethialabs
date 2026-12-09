@@ -24,6 +24,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useId } from "react";
+import { useTranslations } from "next-intl";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setByoAdmissionEnforce } from "@/app/server/actions/projects";
@@ -40,6 +41,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@repo/ui/shee
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { Switch } from "@repo/ui/switch";
+import type { EnvironmentsT } from "./environments-facets";
 import { settleThrown } from "./settle-action";
 
 /**
@@ -47,16 +49,16 @@ import { settleThrown } from "./settle-action";
  * report is `reportComplete`: turning refusal ON needs a complete report AND the acknowledgement;
  * keeping it, or turning it off, needs neither — the off switch is never blocked.
  */
-export function byoAdmissionFormSchema(current: boolean, reportComplete: boolean) {
+export function byoAdmissionFormSchema(current: boolean, reportComplete: boolean, t: EnvironmentsT) {
 	return z
 		.object({ enforce: z.boolean(), acknowledged: z.boolean() })
 		.refine((v) => current || !v.enforce || reportComplete, {
 			path: ["enforce"],
-			message: "Deploy this environment first: refusal can be turned on only over a complete report from the latest deploy.",
+			message: t("admission.needsReport"),
 		})
 		.refine((v) => current || !v.enforce || v.acknowledged, {
 			path: ["acknowledged"],
-			message: "Confirm you have read what turning refusal on will refuse.",
+			message: t("admission.needsAck"),
 		});
 }
 type ByoAdmissionForm = z.infer<ReturnType<typeof byoAdmissionFormSchema>>;
@@ -69,23 +71,19 @@ function modeTier(mode: ByoAdmissionNamespaceReport["mode"]): StatusTier {
 }
 
 /** A check kind as a person reads it. */
-const CHECK_LABEL: Record<string, string> = {
-	Service: "Services",
-	Ingress: "Ingresses",
-	Secret: "Secrets",
-	PodSecurity: "Pod Security",
-};
+const CHECK_KINDS = ["Service", "Ingress", "Secret", "PodSecurity"] as const;
 
 /** The kinds a deployed namespace's report did not check: failed, or absent (an older runner). */
-function uncheckedKinds(ns: ByoAdmissionNamespaceReport): string[] {
+function uncheckedKinds(ns: ByoAdmissionNamespaceReport): (typeof CHECK_KINDS)[number][] {
 	if (ns.mode === "refused") return [];
-	return Object.keys(CHECK_LABEL).filter(
+	return CHECK_KINDS.filter(
 		(kind) => !(ns.checks ?? []).some((c) => c.kind === kind && c.state !== "failed"),
 	);
 }
 
 /** One namespace of the report: its mode, its charts, and what its rules refuse there. */
 function NamespaceReport({ ns }: { ns: ByoAdmissionNamespaceReport }) {
+	const t = useTranslations("environments.admission");
 	const findings = ns.findings ?? [];
 	const unchecked = uncheckedKinds(ns);
 	return (
@@ -106,13 +104,13 @@ function NamespaceReport({ ns }: { ns: ByoAdmissionNamespaceReport }) {
 			) : unchecked.length === 0 || ns.mode === "refused" ? (
 				<p className="mt-1.5 text-ui-xs text-text-tertiary">
 					{ns.mode === "refused"
-						? "Its charts were not deployed: the namespace is not this environment's."
-						: "Nothing found that refusal would refuse."}
+						? t("notDeployed")
+						: t("nothingFound")}
 				</p>
 			) : null}
 			{unchecked.length > 0 && (
 				<p className="mt-1.5 text-ui-xs text-text-secondary" data-state="unchecked">
-					Could not be checked: {unchecked.map((k) => CHECK_LABEL[k]).join(", ")}.
+					{t("unchecked", { kinds: unchecked.map((k) => t(`checks.${k}`)).join(", ") })}
 				</p>
 			)}
 		</div>
@@ -137,6 +135,8 @@ export function ByoAdmissionSheet({
 }) {
 	const titleId = useId();
 	const ackId = useId();
+	const tAll = useTranslations("environments");
+	const t = useTranslations("environments.admission");
 	// Read fresh on every open: the report is the reason a person turns this on.
 	const report = useQuery({
 		...orpc.environments.byoAdmissionReport.queryOptions({
@@ -152,7 +152,7 @@ export function ByoAdmissionSheet({
 	const reportAt = report.data?.reportAt ?? null;
 
 	const { control, handleSubmit, reset, formState } = useForm<ByoAdmissionForm>({
-		resolver: zodResolver(byoAdmissionFormSchema(enforce, complete)),
+		resolver: zodResolver(byoAdmissionFormSchema(enforce, complete, tAll)),
 		defaultValues: { enforce, acknowledged: false },
 	});
 	useEffect(() => {
@@ -169,8 +169,7 @@ export function ByoAdmissionSheet({
 		{
 			// The page's read (the card's mode and "Redeploy to apply"), and this drawer's own.
 			invalidates: [orpc.environments.key()],
-			successMessage: (on) =>
-				`BYO admission ${on ? "set to refuse" : "set to report"} for ${envName} — it applies on the next deploy`,
+			successMessage: (on) => (on ? t("savedRefuse", { name: envName }) : t("savedReport", { name: envName })),
 			onSuccess: () => onOpenChange(false),
 		},
 	);
@@ -190,19 +189,18 @@ export function ByoAdmissionSheet({
 							{/* The sheet's accessible name: "BYO admission <environment>". */}
 							<SheetTitle className="flex flex-col gap-1.5 font-normal">
 								<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
-									BYO admission
+									{t("title")}
 								</span>
 								<span className="font-mono text-ui-xl text-text-primary">{envName}</span>
 							</SheetTitle>
 							<SheetDescription className="mt-2 max-w-[44ch] text-ui-sm text-text-tertiary">
-								A bring-your-own namespace where a chart already ran only reports what its admission
-								rules refuse. Turn refusal on to make every BYO namespace of this environment refuse it.
+								{t("description")}
 							</SheetDescription>
 						</div>
 						<button
 							type="button"
 							onClick={() => onOpenChange(false)}
-							aria-label="Close"
+							aria-label={t("close")}
 							className="grid size-8 shrink-0 place-items-center rounded-sm text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
 						>
 							<X className="size-4" />
@@ -212,13 +210,13 @@ export function ByoAdmissionSheet({
 					<div className="flex flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-[18px]">
 						<div>
 							<div className="vx-eyebrow pb-1 text-ui-3xs">
-								What refusal would refuse · latest deploy
+								{t("reportHeading")}
 								{reportAt ? ` · ${formatRelative(reportAt)}` : ""}
 							</div>
 							{report.isError ? (
 								<RegionError
-									title="Couldn't load the admission report"
-									description="The latest deploy's report for this environment failed to load."
+									title={t("failedTitle")}
+									description={t("failedDescription")}
 									onRetry={() => void report.refetch()}
 								/>
 							) : report.data === undefined ? (
@@ -226,15 +224,14 @@ export function ByoAdmissionSheet({
 							) : namespaces.length === 0 ? (
 								<EmptyState
 									className="border border-dashed border-border-strong"
-									title="No admission report yet"
-									description="Deploy this environment with a runner that reports BYO admission; the report then lists each BYO namespace and what it runs that refusal would refuse."
+									title={t("emptyTitle")}
+									description={t("emptyDescription")}
 								/>
 							) : (
 								<>
 									{!complete && (
 										<p className="mb-2 text-ui-sm text-text-secondary" data-state="incomplete">
-											This report is incomplete: some namespaces could not be checked. Deploy again for a
-											complete report before turning refusal on.
+											{t("incomplete")}
 										</p>
 									)}
 									<div className="border border-border px-3" data-testid="byo-admission-report">
@@ -245,19 +242,17 @@ export function ByoAdmissionSheet({
 								</>
 							)}
 							<p className="mt-1.5 text-ui-xs text-text-tertiary">
-								The report covers the pods that were running at that deploy. A CronJob between runs, a
-								workload scaled to zero, and a chart attached after that deploy are not in it.
+								{t("coverage")}
 							</p>
 						</div>
 
 						<div className="flex items-start justify-between gap-3 rounded-lg border px-3.5 py-3">
 							<div>
 								<div id={titleId} className="text-ui-md text-text-primary">
-									Refuse in every BYO namespace
+									{t("refuseTitle")}
 								</div>
 								<p className="mt-0.5 text-ui-xs text-text-tertiary">
-									Applies on the next new deploy; a re-run, or a deploy of a plan made before the change,
-									keeps the old value. Turning it off returns the namespaces it moved to reporting.
+									{t("refuseDescription")}
 								</p>
 							</div>
 							<Controller
@@ -270,8 +265,7 @@ export function ByoAdmissionSheet({
 						</div>
 						{turningOnBlocked && (
 							<p role="alert" className="text-ui-xs text-destructive">
-								Refusal can be turned on only over a complete report from the latest deploy. Deploy this
-								environment, then come back.
+								{t("blocked")}
 							</p>
 						)}
 
@@ -290,8 +284,8 @@ export function ByoAdmissionSheet({
 											/>
 											<span id={ackId} className="text-ui-sm text-text-secondary">
 												{findings > 0
-													? `I have read the ${findings} finding${findings === 1 ? "" : "s"} above. Each one is refused on its next change, and a pod that breaks Pod Security baseline is refused when it is next created.`
-													: "I understand that from the next deploy, a change or a pod that breaks the rules is refused in every BYO namespace."}
+													? t("ackFindings", { count: findings })
+													: t("ackNone")}
 											</span>
 										</div>
 										{fieldState.error?.message ? (
@@ -305,17 +299,16 @@ export function ByoAdmissionSheet({
 						)}
 
 						<p className="text-ui-xs text-text-tertiary">
-							A runner older than this setting deploys as before and does not apply it. The Deploy tab
-							shows the mode each namespace actually got.
+							{t("oldRunner")}
 						</p>
 					</div>
 
 					<div className="flex justify-end gap-2 border-t px-[22px] py-4">
 						<Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button type="submit" size="sm" disabled={save.isPending || !formState.isDirty || turningOnBlocked}>
-							Save
+							{t("save")}
 						</Button>
 					</div>
 				</form>

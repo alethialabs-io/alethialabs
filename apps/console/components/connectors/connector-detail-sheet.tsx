@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { connectorStateLabel, type ConnectorsT } from "@/components/connectors/connectors-facets";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type {
@@ -25,13 +27,11 @@ import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connect
 import { connectorKeys } from "@/components/connectors/connectors-board";
 import {
 	connectorState,
-	notOfferedSentence,
 	type ConnectorHealth,
 } from "@/components/connectors/connectors-query";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { CLOUD_ACCOUNT, sentenceStart } from "@/lib/copy/vocabulary";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { DetailSheet } from "@repo/ui/detail-sheet";
@@ -64,13 +64,19 @@ import {
  */
 const ACCOUNT_BADGE: Record<
 	CloudAccountStatus,
-	{ tier?: StatusTier; label: string }
+	{ tier?: StatusTier; key: "connected" | "limited" | "verifying" | "verifyFailed" }
 > = {
-	connected: { label: "Connected" },
-	degraded: { tier: "pending", label: "Limited permissions" },
-	testing: { tier: "pending", label: "Verifying…" },
-	failed: { label: "Verification failed" },
+	connected: { key: "connected" },
+	degraded: { tier: "pending", key: "limited" },
+	testing: { tier: "pending", key: "verifying" },
+	failed: { key: "verifyFailed" },
 };
+
+/** A cloud account's status badge props, its label in the interface language. */
+function accountBadge(t: ConnectorsT, status: CloudAccountStatus): { tier?: StatusTier; label: string } {
+	const { tier, key } = ACCOUNT_BADGE[status];
+	return { tier, label: t(`state.${key}`) };
+}
 
 /** Grayscale tier for the connector-level rollup shown in the sheet header. */
 const HEALTH_TIER: Record<ConnectorHealth, StatusTier> = {
@@ -86,15 +92,13 @@ const HEALTH_TIER: Record<ConnectorHealth, StatusTier> = {
  * (`renameCloudAccount`), so an empty or over-long name is answered under the field before any
  * request is made. An empty name used to make Save do nothing, with no message.
  */
-const renameSchema = z.object({
-	name: z
-		.string()
-		.trim()
-		.min(1, "Name cannot be empty.")
-		.max(120, "Keep the name under 120 characters."),
-});
+/** The rename form's schema, its messages in the interface language. */
+const renameSchema = (t: ConnectorsT) =>
+	z.object({
+		name: z.string().trim().min(1, t("detail.nameEmpty")).max(120, t("detail.nameTooLong")),
+	});
 
-type RenameValues = z.infer<typeof renameSchema>;
+type RenameValues = z.infer<ReturnType<typeof renameSchema>>;
 
 /**
  * The inline form that renames one cloud account: a field, Save and Cancel. Save is pending while
@@ -103,14 +107,16 @@ type RenameValues = z.infer<typeof renameSchema>;
  * itself (`onDone`) once the rename has succeeded, or at once when the name was not changed.
  */
 function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone: () => void }) {
+	const t = useTranslations("connectors");
+	const schema = useMemo(() => renameSchema(t), [t]);
 	const form = useForm<RenameValues>({
-		resolver: zodResolver(renameSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: account.name },
 	});
 	const rename = useActionMutation(renameCloudAccount, {
 		invalidates: connectorKeys(),
 		form: { instance: form, fields: ["name"] },
-		successMessage: `${sentenceStart(CLOUD_ACCOUNT.one)} renamed.`,
+		successMessage: t("detail.renamed"),
 		onSuccess: onDone,
 	});
 
@@ -139,7 +145,7 @@ function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone:
 									<Input
 										{...field}
 										className="h-7 text-xs"
-										aria-label="Account name"
+										aria-label={t("detail.accountName")}
 										autoComplete="off"
 										autoFocus
 										disabled={rename.isPending}
@@ -153,8 +159,8 @@ function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone:
 									size="sm"
 									variant="ghost"
 									className="size-7 shrink-0 p-0"
-									title="Save name"
-									aria-label={rename.isPending ? "Renaming…" : "Save name"}
+									title={t("detail.saveName")}
+									aria-label={rename.isPending ? t("detail.renaming") : t("detail.saveName")}
 									pending={rename.isPending}
 								>
 									<Check className="size-3.5" aria-hidden />
@@ -164,8 +170,8 @@ function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone:
 									size="sm"
 									variant="ghost"
 									className="size-7 shrink-0 p-0"
-									title="Cancel rename"
-									aria-label="Cancel rename"
+									title={t("detail.cancelRename")}
+									aria-label={t("detail.cancelRename")}
 									disabled={rename.isPending}
 									onClick={onDone}
 								>
@@ -233,6 +239,7 @@ export function ConnectorDetailSheet({
 	onDisconnectAccount,
 	onReverifyAccount,
 }: ConnectorDetailSheetProps) {
+	const t = useTranslations("connectors");
 	const [reverifyingId, setReverifyingId] = useState<string | null>(null);
 	const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -291,7 +298,7 @@ export function ConnectorDetailSheet({
 						onClick={onConnect}
 					>
 						<Plus className="mr-1.5 size-3.5" aria-hidden />
-						{isConnecting ? "Connecting…" : "Add another account"}
+						{isConnecting ? t("action.connecting") : t("detail.addAccount")}
 					</Button>
 				</DisabledReason>
 			) : null;
@@ -300,7 +307,7 @@ export function ConnectorDetailSheet({
 				offered && state.health !== "unavailable" ? (
 					<DisabledReason reason={denied} className="flex w-full">
 						<Button className="w-full" pending={isConnecting} onClick={onConnect}>
-							{isConnecting ? `Connecting ${integration.name}…` : `Connect ${integration.name}`}
+							{isConnecting ? t("action.connectingLabel", { name: integration.name }) : t("action.connectLabel", { name: integration.name })}
 						</Button>
 					</DisabledReason>
 				) : null;
@@ -313,7 +320,7 @@ export function ConnectorDetailSheet({
 						onClick={onDisconnectConnector}
 					>
 						<Unlink className="mr-2 size-4" aria-hidden />
-						Disconnect {integration.name}
+						{t("detail.disconnect", { name: integration.name })}
 					</Button>
 				</DisabledReason>
 			);
@@ -338,7 +345,7 @@ export function ConnectorDetailSheet({
 				<StatusBadge
 					status={state.health}
 					tier={HEALTH_TIER[state.health]}
-					label={state.label}
+					label={connectorStateLabel(t, state.label)}
 				/>
 			}
 			footer={footer}
@@ -352,7 +359,7 @@ export function ConnectorDetailSheet({
 						data-slot="connector-not-offered"
 						className="rounded-md border px-3 py-2 text-ui-sm leading-relaxed text-text-secondary"
 					>
-						{notOfferedSentence(integration.name)}
+						{t("detail.notOffered", { name: integration.name })}
 					</p>
 				)}
 
@@ -362,7 +369,7 @@ export function ConnectorDetailSheet({
 						data-slot="connector-read-only"
 						className="rounded-md border px-3 py-2 text-ui-sm leading-relaxed text-text-secondary"
 					>
-						You can see this connection but not change it. {MANAGE_DENIED_REASON}
+						{t("detail.readOnly")} {MANAGE_DENIED_REASON}
 					</p>
 				)}
 
@@ -374,7 +381,7 @@ export function ConnectorDetailSheet({
 						variant="outline"
 						className="border-border/50 text-ui-2xs text-muted-foreground"
 					>
-						Org-wide
+						{t("detail.orgWide")}
 					</Badge>
 				)}
 
@@ -402,7 +409,7 @@ export function ConnectorDetailSheet({
 				    be re-verified or removed, and while it was hidden a broken connection was stuck. */}
 				{isCloud && accounts.length > 0 && (
 					<div className="space-y-3">
-						<SectionHeading level={3} title={sentenceStart(CLOUD_ACCOUNT.many)} />
+						<SectionHeading level={3} title={t("detail.accounts")} />
 						<div className="space-y-2">
 							{accounts.map((acc) => (
 								<div
@@ -420,7 +427,7 @@ export function ConnectorDetailSheet({
 													</span>
 													<StatusBadge
 														status={acc.status}
-														{...ACCOUNT_BADGE[acc.status]}
+														{...accountBadge(t, acc.status)}
 													/>
 												</div>
 												{acc.label && (
@@ -438,7 +445,7 @@ export function ConnectorDetailSheet({
 												{acc.status === "degraded" &&
 													(acc.missingPermissions?.length ?? 0) > 0 && (
 														<p className="mt-1 text-ui-2xs leading-relaxed text-muted-foreground">
-															Missing:{" "}
+															{t("detail.missing")}{" "}
 															<span className="font-mono">
 																{acc.missingPermissions?.join(", ")}
 															</span>
@@ -476,11 +483,11 @@ export function ConnectorDetailSheet({
 													size="sm"
 													variant="ghost"
 													className="size-7 p-0 text-muted-foreground"
-													title={`Re-verify ${acc.name} with the stored configuration`}
+													title={t("detail.reverifyTitle", { name: acc.name })}
 													aria-label={
 														reverifyingId === acc.identityId
-															? `Re-verifying ${acc.name}…`
-															: `Re-verify ${acc.name}`
+															? t("action.reverifyingLabel", { name: acc.name })
+															: t("action.reverifyLabel", { name: acc.name })
 													}
 													pending={reverifyingId === acc.identityId}
 													disabled={acc.status === "testing"}
@@ -501,8 +508,8 @@ export function ConnectorDetailSheet({
 													size="sm"
 													variant="ghost"
 													className="size-7 p-0 text-muted-foreground"
-													title={`Rename ${acc.name}`}
-													aria-label={`Rename ${acc.name}`}
+													title={t("detail.rename", { name: acc.name })}
+													aria-label={t("detail.rename", { name: acc.name })}
 													onClick={() => setEditingId(acc.identityId)}
 												>
 													<Pencil className="size-3.5" aria-hidden />
@@ -513,8 +520,8 @@ export function ConnectorDetailSheet({
 													size="sm"
 													variant="ghost"
 													className="size-7 p-0 text-destructive hover:text-destructive"
-													title={`Disconnect ${acc.name}`}
-													aria-label={`Disconnect ${acc.name}`}
+													title={t("detail.disconnect", { name: acc.name })}
+													aria-label={t("detail.disconnect", { name: acc.name })}
 													onClick={() => onDisconnectAccount(acc.identityId)}
 												>
 													<Unlink className="size-3.5" aria-hidden />
@@ -538,7 +545,7 @@ export function ConnectorDetailSheet({
 						className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
 					>
 						<BookOpen className="size-4" />
-						Documentation
+						{t("detail.docs")}
 						<ExternalLink className="ml-auto size-3" />
 					</a>
 				)}
@@ -546,7 +553,7 @@ export function ConnectorDetailSheet({
 				{/* Classification (Workstream B) — for a connected non-cloud credential. */}
 				{isConnected && !isCloud && integration.credential_id && (
 					<div className="space-y-2">
-						<SectionHeading level={3} title="Classification" />
+						<SectionHeading level={3} title={t("detail.classification")} />
 						<ClassificationControl
 							kind="connector_credential"
 							id={integration.credential_id}

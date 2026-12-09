@@ -13,6 +13,7 @@
 
 import type { EnvConsistency } from "@/app/server/actions/projects";
 import { SectionHeading } from "@repo/ui/section-heading";
+import { useTranslations } from "next-intl";
 import {
 	Table,
 	TableBody,
@@ -24,13 +25,14 @@ import {
 
 /** One matrix cell. */
 function Cell({ state }: { state: "present" | "differs" | "absent" }) {
+	const t = useTranslations("environments.consistency");
 	if (state === "present")
 		return <span className="font-mono text-text-primary">●</span>;
 	if (state === "differs")
 		return (
 			<span
 				className="font-mono font-bold text-text-primary"
-				title="Differs across environments"
+				title={t("differsTitle")}
 			>
 				≠
 			</span>
@@ -39,18 +41,19 @@ function Cell({ state }: { state: "present" | "differs" | "absent" }) {
 }
 
 export function ConsistencyMatrix({ consistency }: { consistency: EnvConsistency }) {
+	const t = useTranslations("environments.consistency");
 	return (
 		<section>
 			<SectionHeading
 				className="mb-3"
 				level={2}
-				title="Consistency"
+				title={t("title")}
 				description={
 					<>
-						Which services each environment defines, and where they diverge.{" "}
-						<span className="font-mono text-text-primary">●</span> present ·{" "}
-						<span className="font-mono font-bold text-text-primary">≠</span> differs ·{" "}
-						<span className="font-mono text-text-disabled">–</span> absent
+						{t("description")}{" "}
+						<span className="font-mono text-text-primary">●</span> {t("present")} ·{" "}
+						<span className="font-mono font-bold text-text-primary">≠</span> {t("differs")} ·{" "}
+						<span className="font-mono text-text-disabled">–</span> {t("absent")}
 					</>
 				}
 			/>
@@ -73,7 +76,7 @@ export function ConsistencyMatrix({ consistency }: { consistency: EnvConsistency
 								scope="col"
 								className="font-mono text-ui-xs uppercase tracking-[0.1em] text-text-tertiary"
 							>
-								Component
+								{t("component")}
 							</TableHead>
 							{consistency.envs.map((e) => (
 								<TableHead

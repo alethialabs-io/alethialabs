@@ -19,7 +19,6 @@ import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 import type { DeployableAccount } from "@/lib/rpc/procedures/runners";
 import { RUNNER_DEPLOY_PROVIDERS_LABEL } from "@/lib/runners/deploy-providers";
 import { groupRegions } from "@/lib/cloud-providers";
-import { CLOUD_ACCOUNT } from "@/lib/copy/vocabulary";
 import { orpc } from "@/lib/rpc/client";
 import { useCloudProviderResources as useCloudProvider } from "@/lib/stores/use-cloud-provider-store";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
@@ -65,6 +64,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -76,25 +76,20 @@ interface AddRunnerDialogProps {
 
 type Path = "deploy" | "register";
 
-const PATHS: {
-	id: Path;
-	icon: typeof Cloud;
-	title: string;
-	desc: string;
-}[] = [
-	{
-		id: "deploy",
-		icon: Cloud,
-		title: "Deploy to a cloud",
-		desc: `Provision a runner into your ${RUNNER_DEPLOY_PROVIDERS_LABEL} account through an existing runner — Alethia runs Terraform for you. Other clouds must register their own.`,
-	},
-	{
-		id: "register",
-		icon: Server,
-		title: "Register your own",
-		desc: "Bring your own runner — run `alethia runner start` (or your Terraform) and register it here.",
-	},
+const PATHS: { id: Path; icon: typeof Cloud }[] = [
+	{ id: "deploy", icon: Cloud },
+	{ id: "register", icon: Server },
 ];
+
+/** The add-runner catalogue's translator. */
+type AddRunnerT = ReturnType<typeof useTranslations<"runners.add">>;
+
+/** A path's title and description, in the interface language. */
+function pathCopy(t: AddRunnerT, path: Path): { title: string; desc: string } {
+	return path === "deploy"
+		? { title: t("deployTitle"), desc: t("deployDesc", { providers: RUNNER_DEPLOY_PROVIDERS_LABEL }) }
+		: { title: t("registerTitle"), desc: t("registerDesc") };
+}
 
 /** The deploy path's read of the cloud accounts a runner can be deployed into. */
 type DeployableAccountsRead =
@@ -134,6 +129,7 @@ function useDeployableAccounts(open: boolean): {
  * because the token cannot be shown again once the sheet forgets it.
  */
 export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
+	const t = useTranslations("runners.add");
 	const [path, setPath] = useState<Path | null>(null);
 	const [credentials, setCredentials] = useState<RegisterCredentials | null>(null);
 	const accounts = useDeployableAccounts(open);
@@ -155,12 +151,12 @@ export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
 		finish();
 	};
 
-	const title = !path ? "Add a runner" : path === "deploy" ? "Deploy to a cloud" : "Register your own";
+	const title = !path ? t("title") : pathCopy(t, path).title;
 	const description = credentials
-		? "Save these credentials — the token cannot be recovered."
+		? t("credentialsDescription")
 		: !path
-			? "Runners execute provisioning jobs. Choose how to add one."
-			: PATHS.find((p) => p.id === path)?.desc;
+			? t("chooseDescription")
+			: pathCopy(t, path).desc;
 
 	return (
 		<Sheet open={open} onOpenChange={handleOpenChange}>
@@ -176,7 +172,7 @@ export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
 								type="button"
 								onClick={() => setPath(null)}
 								className="-ml-1 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-								aria-label="Back"
+								aria-label={t("back")}
 							>
 								<ArrowLeft className="h-4 w-4" />
 							</button>
@@ -201,10 +197,10 @@ export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
 									</span>
 									<span className="min-w-0 flex-1">
 										<span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-											{p.title}
+											{pathCopy(t, p.id).title}
 										</span>
 										<span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-											{p.desc}
+											{pathCopy(t, p.id).desc}
 										</span>
 									</span>
 									<ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -216,9 +212,9 @@ export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
 									<Layers className="h-4 w-4" />
 								</span>
 								<p className="text-xs leading-relaxed text-muted-foreground">
-									<span className="font-medium text-foreground">Managed runners</span> are provisioned
-									automatically by warm Pools and billed by Alethia — add a pool from the Pools panel
-									instead of here.
+									{t.rich("managedNote", {
+										strong: (chunks) => <span className="font-medium text-foreground">{chunks}</span>,
+									})}
 								</p>
 							</div>
 						</div>
@@ -242,13 +238,15 @@ export function AddRunnerDialog({ open, onOpenChange }: AddRunnerDialogProps) {
 // Deploy path
 // ---------------------------------------------------------------------------
 
-const deployRunnerSchema = z.object({
-	name: z.string().trim().min(1, "Runner name is required").max(60),
-	cloud_identity_id: z.string().min(1, "Cloud account is required"),
-	region: z.string().min(1, "Region is required"),
-});
+/** The deploy form's schema, its messages in the interface language. */
+const deployRunnerSchema = (t: AddRunnerT) =>
+	z.object({
+		name: z.string().trim().min(1, t("nameRequired")).max(60),
+		cloud_identity_id: z.string().min(1, t("accountRequired")),
+		region: z.string().min(1, t("regionRequired")),
+	});
 
-type DeployRunnerFormData = z.infer<typeof deployRunnerSchema>;
+type DeployRunnerFormData = z.infer<ReturnType<typeof deployRunnerSchema>>;
 
 /** The deploy form's fields a server message can be placed under. */
 const DEPLOY_FIELDS = ["name", "cloud_identity_id", "region"] as const;
@@ -266,13 +264,14 @@ function DeployPane({
 	onClose: () => void;
 }) {
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("runners.add");
 
 	if (accounts.status === "pending") return <DeployFormSkeleton />;
 	if (accounts.status === "error") {
 		return (
 			<RegionError
-				title={`Couldn't load your ${CLOUD_ACCOUNT.many}`}
-				description={`We couldn't check which ${RUNNER_DEPLOY_PROVIDERS_LABEL} ${CLOUD_ACCOUNT.many} you have connected. Nothing was changed.`}
+				title={t("accountsFailedTitle")}
+				description={t("accountsFailedDescription", { providers: RUNNER_DEPLOY_PROVIDERS_LABEL })}
 				onRetry={onRetryAccounts}
 			/>
 		);
@@ -291,21 +290,15 @@ function DeployPane({
 				className="border border-border"
 				level={3}
 				icon={<Cloud />}
-				title={`No ${RUNNER_DEPLOY_PROVIDERS_LABEL} account connected`}
-				description={
-					<>
-						Deployed runners are {RUNNER_DEPLOY_PROVIDERS_LABEL} only. Connect an{" "}
-						{RUNNER_DEPLOY_PROVIDERS_LABEL} account to deploy one, or register your own runner —
-						that runs on any cloud, and needs none connected here.
-					</>
-				}
+				title={t("noAccountTitle", { providers: RUNNER_DEPLOY_PROVIDERS_LABEL })}
+				description={t("noAccountDescription", { providers: RUNNER_DEPLOY_PROVIDERS_LABEL })}
 				action={
 					<div className="flex flex-wrap justify-center gap-2">
 						<Button size="sm" onClick={onClose} nativeButton={false} render={<Link href={globalHref(orgSlug, "connectors")} />}>
-							Connect {RUNNER_DEPLOY_PROVIDERS_LABEL}
+							{t("connect", { providers: RUNNER_DEPLOY_PROVIDERS_LABEL })}
 						</Button>
 						<Button size="sm" variant="outline" onClick={onRegisterInstead}>
-							Register your own
+							{t("registerTitle")}
 						</Button>
 					</div>
 				}
@@ -319,13 +312,11 @@ function DeployPane({
 }
 
 /** Why the deploy cannot be submitted for want of a runner to run it, or null when it can. */
-function deployRunnerGateReason(read: { isError: boolean; runnerCount: number | null }): string | null {
+function deployRunnerGateReason(t: AddRunnerT, read: { isError: boolean; runnerCount: number | null }): string | null {
 	if (read.runnerCount === null) {
-		return read.isError
-			? "We couldn't check your runners, so a deploy can't be sent yet."
-			: "Checking for a runner to run the deploy.";
+		return read.isError ? t("gateFailed") : t("gateChecking");
 	}
-	if (read.runnerCount === 0) return "A deploy runs on an existing runner. Register one first.";
+	if (read.runnerCount === 0) return t("gateNone");
 	return null;
 }
 
@@ -341,14 +332,16 @@ function DeployForm({
 }) {
 	const router = useRouter();
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("runners.add");
 	const runnersRead = useRunnersQuery();
 	const runnerCount = runnersRead.data ? runnersRead.data.runners.length : null;
-	const gateReason = deployRunnerGateReason({ isError: runnersRead.isError, runnerCount });
+	const gateReason = deployRunnerGateReason(t, { isError: runnersRead.isError, runnerCount });
 	const { provider, identityId, cachedResources, isLoading: regionsLoading, error: regionsError } =
 		useCloudProvider();
 
+	const schema = useMemo(() => deployRunnerSchema(t), [t]);
 	const form = useForm<DeployRunnerFormData>({
-		resolver: zodResolver(deployRunnerSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: "", cloud_identity_id: "", region: "" },
 		mode: "onChange",
 	});
@@ -383,11 +376,11 @@ function DeployForm({
 						? "empty"
 						: "ready";
 	const regionPlaceholder = {
-		"no-account": `Select a ${CLOUD_ACCOUNT.one} first`,
-		loading: "Loading regions…",
-		error: "Regions unavailable",
-		empty: "No regions available for this account",
-		ready: "Select region",
+		"no-account": t("regionNoAccount"),
+		loading: t("regionLoading"),
+		error: t("regionError"),
+		empty: t("regionEmpty"),
+		ready: t("regionReady"),
 	}[regionState];
 
 	// A server-side validation refusal lands on the field it is about (the action's input names
@@ -413,7 +406,7 @@ function DeployForm({
 			},
 			{
 				onSuccess: ({ jobId }) => {
-					toast.success("Runner deployment queued");
+					toast.success(t("deployQueued"));
 					onClose();
 					router.push(globalHref(orgSlug, `jobs/${jobId}`));
 				},
@@ -425,7 +418,7 @@ function DeployForm({
 	// Not a fragment: `<Button pending>` swaps its LEADING ICON for the [·] mark, and it can only
 	// see that icon among its direct children.
 	const submitIcon = <Rocket className="mr-2 h-3.5 w-3.5" />;
-	const submitLabel = deploy.isPending ? "Deploying runner…" : "Deploy runner";
+	const submitLabel = deploy.isPending ? t("deploying") : t("deploy");
 
 	return (
 		<FormProvider {...form}>
@@ -438,11 +431,10 @@ function DeployForm({
 						<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
 						<div className="space-y-2">
 							<p>
-								A deploy is executed <em>by</em> an existing runner. You have none yet — register one
-								first, or let a managed Pool provision runners for you.
+								{t.rich("noRunnerNote", { em: (chunks) => <em>{chunks}</em> })}
 							</p>
 							<Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onRegisterInstead}>
-								Register a runner
+								{t("registerARunner")}
 							</Button>
 						</div>
 					</div>
@@ -454,7 +446,7 @@ function DeployForm({
 					>
 						<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
 						<div className="space-y-2">
-							<p>We couldn&rsquo;t check which runners you have, and a deploy needs one to run it.</p>
+							<p>{t("runnersFailed")}</p>
 							<Button
 								type="button"
 								size="sm"
@@ -462,7 +454,7 @@ function DeployForm({
 								className="h-7 text-xs"
 								onClick={() => void runnersRead.refetch()}
 							>
-								Try again
+								{t("retry")}
 							</Button>
 						</div>
 					</div>
@@ -477,16 +469,13 @@ function DeployForm({
 							    id FormControl gives the input, so "Name" is the field's accessible name. */}
 							<div className="flex items-center gap-1.5">
 								<FormLabel className="text-sm">
-									Name
+									{t("name")}
 									<RequiredMark />
 								</FormLabel>
-								<FieldHelp
-									title="Runner name"
-									description="A label to identify this runner in the list and in logs."
-								/>
+								<FieldHelp title={t("nameHelpTitle")} description={t("nameHelpDeploy")} />
 							</div>
 							<FormControl>
-								<Input placeholder="e.g. prod-eu-west-1" className="h-9" autoFocus {...field} />
+								<Input placeholder={t("namePlaceholder", { example: "prod-eu-west-1" })} className="h-9" autoFocus {...field} />
 							</FormControl>
 							<FormMessage className="text-ui-xs" />
 						</FormItem>
@@ -498,7 +487,7 @@ function DeployForm({
 					name="cloud_identity_id"
 					render={({ field }) => (
 						<FormItem>
-							<FieldLabel required>Cloud account</FieldLabel>
+							<FieldLabel required>{t("account")}</FieldLabel>
 							<FormControl>
 								<CloudIdentitySelector
 									identities={identities}
@@ -519,11 +508,11 @@ function DeployForm({
 							<FieldLabel
 								required
 								help={{
-									title: "Region",
-									description: "The cloud region the runner's container runs in. Pick one close to your workloads.",
+									title: t("region"),
+									description: t("regionHelp"),
 								}}
 							>
-								Region
+								{t("region")}
 							</FieldLabel>
 							<Select
 								value={field.value || ""}
@@ -555,8 +544,7 @@ function DeployForm({
 				/>
 
 				<p className="text-xs leading-relaxed text-muted-foreground">
-					The runner deploys as a container with full cloud permissions. It polls Alethia for jobs
-					and executes Terraform in your account.
+					{t("deployFootnote")}
 				</p>
 
 				<FormRootError form={form} />
@@ -590,9 +578,10 @@ function DeployForm({
 /** The Region field's failure: what happened, and a retry of the account's inventory read. */
 function RegionReadError() {
 	const queryClient = useQueryClient();
+	const t = useTranslations("runners.add");
 	return (
 		<div role="alert" className="flex items-center justify-between gap-2 text-ui-xs text-destructive">
-			<span>We couldn&rsquo;t load this account&rsquo;s regions.</span>
+			<span>{t("regionsFailed")}</span>
 			<Button
 				type="button"
 				size="sm"
@@ -600,7 +589,7 @@ function RegionReadError() {
 				className="h-7 text-xs"
 				onClick={() => void queryClient.refetchQueries({ queryKey: orpc.canvas.cloudInventory.key() })}
 			>
-				Try again
+				{t("retry")}
 			</Button>
 		</div>
 	);
@@ -608,9 +597,10 @@ function RegionReadError() {
 
 /** The deploy form's shape while the cloud-account read is in flight. */
 function DeployFormSkeleton() {
+	const t = useTranslations("runners.add");
 	return (
 		<SkeletonRoot className="space-y-5">
-			<span className="sr-only">Loading your {CLOUD_ACCOUNT.many}</span>
+			<span className="sr-only">{t("accountsLoading")}</span>
 			{[1, 2, 3].map((i) => (
 				<div key={i} className="space-y-2">
 					<Skeleton className="h-4 w-24" />
@@ -626,11 +616,13 @@ function DeployFormSkeleton() {
 // Register path
 // ---------------------------------------------------------------------------
 
-const registerRunnerSchema = z.object({
-	name: z.string().trim().min(1, "Runner name is required").max(60),
-});
+/** The register form's schema, its message in the interface language. */
+const registerRunnerSchema = (t: AddRunnerT) =>
+	z.object({
+		name: z.string().trim().min(1, t("nameRequired")).max(60),
+	});
 
-type RegisterRunnerFormData = z.infer<typeof registerRunnerSchema>;
+type RegisterRunnerFormData = z.infer<ReturnType<typeof registerRunnerSchema>>;
 
 interface RegisterCredentials {
 	runnerId: string;
@@ -648,8 +640,10 @@ function RegisterForm({
 	setCredentials: (c: RegisterCredentials | null) => void;
 	onDone: () => void;
 }) {
+	const t = useTranslations("runners.add");
+	const schema = useMemo(() => registerRunnerSchema(t), [t]);
 	const form = useForm<RegisterRunnerFormData>({
-		resolver: zodResolver(registerRunnerSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: "" },
 		mode: "onChange",
 	});
@@ -677,20 +671,17 @@ function RegisterForm({
 					<div className="flex gap-3">
 						<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
 						<div className="space-y-1">
-							<p className="text-sm font-medium">Save these credentials now</p>
-							<p className="text-xs text-muted-foreground">
-								The runner token is shown only once and cannot be recovered. If you lose it, register
-								a new runner. This panel stays open until you choose Done.
-							</p>
+							<p className="text-sm font-medium">{t("saveNow")}</p>
+							<p className="text-xs text-muted-foreground">{t("saveNowDescription")}</p>
 						</div>
 					</div>
 				</div>
 
-				<CopyField label="Runner ID" value={credentials.runnerId} />
-				<CopyField label="Runner Token" value={credentials.runnerToken} />
+				<CopyField label={t("runnerId")} value={credentials.runnerId} />
+				<CopyField label={t("runnerToken")} value={credentials.runnerToken} />
 
 				<div className="space-y-2 pt-2">
-					<Label className="text-xs text-muted-foreground">Start with environment variables</Label>
+					<Label className="text-xs text-muted-foreground">{t("startWithEnv")}</Label>
 					<pre className="overflow-x-auto rounded-md border border-border/50 bg-muted p-3 font-mono text-xs leading-relaxed">
 {`export ALETHIA_RUNNER_ID=${credentials.runnerId}
 export ALETHIA_RUNNER_TOKEN=${credentials.runnerToken}
@@ -699,7 +690,7 @@ alethia runner start`}
 				</div>
 
 				<Button className="w-full" onClick={onDone}>
-					Done
+					{t("done")}
 				</Button>
 			</div>
 		);
@@ -717,16 +708,13 @@ alethia runner start`}
 							    id FormControl gives the input, so "Name" is the field's accessible name. */}
 							<div className="flex items-center gap-1.5">
 								<FormLabel className="text-sm">
-									Name
+									{t("name")}
 									<RequiredMark />
 								</FormLabel>
-								<FieldHelp
-									title="Runner name"
-									description="A human-readable label to identify this runner in the list and in logs."
-								/>
+								<FieldHelp title={t("nameHelpTitle")} description={t("nameHelpRegister")} />
 							</div>
 							<FormControl>
-								<Input placeholder="e.g. fargate-eu-west-1" className="h-9" autoFocus {...field} />
+								<Input placeholder={t("namePlaceholder", { example: "fargate-eu-west-1" })} className="h-9" autoFocus {...field} />
 							</FormControl>
 							<FormMessage className="text-ui-xs" />
 						</FormItem>
@@ -734,8 +722,7 @@ alethia runner start`}
 				/>
 
 				<p className="text-xs leading-relaxed text-muted-foreground">
-					The runner runs in your own infrastructure with your cloud permissions. You&rsquo;ll get a
-					one-time token to start it.
+					{t("registerFootnote")}
 				</p>
 
 				<FormRootError form={form} />
@@ -747,7 +734,7 @@ alethia runner start`}
 					pending={form.formState.isSubmitting}
 				>
 					<Server className="mr-2 h-3.5 w-3.5" />
-					{form.formState.isSubmitting ? "Registering runner…" : "Register runner"}
+					{form.formState.isSubmitting ? t("registering") : t("register")}
 				</Button>
 			</form>
 		</FormProvider>

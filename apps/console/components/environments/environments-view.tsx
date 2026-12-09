@@ -69,7 +69,7 @@ import { RegionRefusal } from "@/components/errors/region-refusal";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { JOB_ACTION } from "@/lib/copy/vocabulary";
+import { useTranslations } from "next-intl";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
 import { type KeysetList, useKeysetList } from "@/lib/query/use-keyset-list";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
@@ -92,25 +92,6 @@ import { PromotionsHistory } from "./promotions-history";
 
 /** The page's one line of supporting copy (the breadcrumb already names the page). */
 
-/**
- * What the delete confirmation says before anything is sent: the rule the server applies
- * (`deleteEnvironment` refuses a live or in-flight environment), then what the delete does and
- * does not do.
- */
-export const DELETE_RULE =
-	"An environment that is live or in flight cannot be deleted: destroy it first. Deleting removes the following and destroys nothing in the cloud. This cannot be undone.";
-
-/**
- * What the delete confirmation says for an environment whose last run FAILED. Such an environment
- * is not live, so the delete is allowed — and the run that failed may have created cloud resources
- * before it stopped. The delete would remove the only record of them.
- */
-export const DELETE_FAILED_RULE =
-	"This environment's last run failed, so it may still have cloud resources that run created. Deleting removes the following and destroys nothing in the cloud: anything left keeps running, and keeps costing, in your cloud account. Destroy the environment first to remove it. This cannot be undone.";
-
-/** What a failed environment's notice says, after its name. */
-export const FAILED_NOTICE =
-	"may still have cloud resources. Its last run failed, and a run that fails part-way can leave what it had already created. Deleting the environment does not remove them.";
 
 /**
  * The panels' environments: the canonical list (`workspace.environments`, the switcher's entry),
@@ -142,6 +123,7 @@ export function listedEnvironments(
  * keyset read (`environments.page`), keyed by the normalized filter query.
  */
 export function EnvironmentsView({ org, project }: { org: string; project: string }) {
+	const t = useTranslations("environments.view");
 	const filters = useEnvironmentsFilters((s) => s.filters);
 	const urlRead = useFilterUrlSync(useEnvironmentsFilters, DEFAULT_ENVIRONMENT_FILTERS);
 	// Only TYPING waits: a search the link carried lands in the key at once (`urlRead`).
@@ -171,7 +153,7 @@ export function EnvironmentsView({ org, project }: { org: string; project: strin
 			return (
 				<RegionRefusal
 					refusal={refusal}
-					subject="this project's environments"
+					subject={t("refusalSubject")}
 					className={ENVIRONMENTS_REGION}
 				/>
 			);
@@ -179,8 +161,8 @@ export function EnvironmentsView({ org, project }: { org: string; project: strin
 		return (
 			<RegionError
 				className={ENVIRONMENTS_REGION}
-				title="Couldn't load environments"
-				description="Something went wrong fetching this project's environments. Check your connection and try again."
+				title={t("failedTitle")}
+				description={t("failedDescription")}
 				onRetry={() => {
 					if (overview.data === undefined) void overview.refetch();
 					if (environments.data === undefined) void environments.refetch();
@@ -224,6 +206,8 @@ function EnvironmentsBody({
 	/** What the list shows may not answer the URL and the bar yet. */
 	busy: boolean;
 }) {
+	const t = useTranslations("environments.view");
+	const tFacets = useTranslations("environments");
 	const { projectId, consistency, reconcile, activePromotion, protectionByEnv } = data;
 	const envs = useMemo(() => listedEnvironments(canonical, data.facts), [canonical, data.facts]);
 	const filters = useEnvironmentsFilters((s) => s.filters);
@@ -254,21 +238,21 @@ function EnvironmentsBody({
 
 	const approve = useActionMutation(approvePromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: "Promotion approved",
+		successMessage: t("toastApproved"),
 	});
 	const reject = useActionMutation(rejectPromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: "Promotion rejected",
+		successMessage: t("toastRejected"),
 	});
 	const cancel = useActionMutation(cancelPromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: "Promotion cancelled",
+		successMessage: t("toastCancelled"),
 	});
 	const remove = useActionMutation(
 		(env: EnvRow) => deleteEnvironment({ projectId, environmentId: env.id }),
 		{
 			invalidates: environmentReads,
-			successMessage: (deleted) => `Deleted ${deleted.name}`,
+			successMessage: (deleted) => t("toastDeleted", { name: deleted.name }),
 			// Shown in the dialog, which stays open on a refusal, and so not toasted as well.
 			onRefusal: (error) => setDeleteRefusal(error.message),
 		},
@@ -362,21 +346,21 @@ function EnvironmentsBody({
 						? {
 								value: filters.search,
 								onChange: (value) => set("search", value),
-								placeholder: "Search environments by name…",
-								ariaLabel: "Search environments",
+								placeholder: t("searchPlaceholder"),
+								ariaLabel: t("searchLabel"),
 								inputRef,
 								shortcut,
 							}
 						: undefined
 				}
-				facets={filtering ? environmentToolbarFacets(filters, set, list.facets ?? undefined) : undefined}
+				facets={filtering ? environmentToolbarFacets(filters, set, list.facets ?? undefined, tFacets) : undefined}
 				reset={filtering ? { count: countActiveFilters(filters, DEFAULT_ENVIRONMENT_FILTERS), onReset: reset } : undefined}
 				actions={
 					<>
 						<DisabledReason reason={manageDenied}>
 							<Button size="sm" onClick={() => setCreateOpen(true)}>
 								<Plus className="mr-1.5 size-3.5" aria-hidden />
-								New Environment
+								{t("new")}
 							</Button>
 						</DisabledReason>
 						{/* Always rendered: the toolbar keeps one shape whatever the count, so the route
@@ -385,12 +369,12 @@ function EnvironmentsBody({
 						<DisabledReason
 							reason={
 								promoteDenied ??
-								(envs.length < 2 ? "Promoting needs two environments. Create another first." : null)
+								(envs.length < 2 ? t("promoteNeedsTwo") : null)
 							}
 						>
 							<Button size="sm" variant="outline" onClick={() => setPromoteOpen(true)}>
 								<ArrowUpFromLine className="mr-1.5 size-3.5" aria-hidden />
-								Promote
+								{t("promote")}
 							</Button>
 						</DisabledReason>
 					</>
@@ -404,13 +388,10 @@ function EnvironmentsBody({
 				<Alert key={env.id} data-slot="failed-environment-notice">
 					<TriangleAlert aria-hidden />
 					<AlertTitle>
-						<span className="font-mono">{env.name}</span> failed
+						{t.rich("envFailedTitle", { name: () => <span className="font-mono">{env.name}</span> })}
 					</AlertTitle>
 					<AlertDescription>
-						<p>
-							<span className="font-mono">{env.name}</span> {FAILED_NOTICE} To remove them, open the
-							environment and run {JOB_ACTION.destroy} from its settings; delete it only after that.
-						</p>
+						<p>{t.rich("failedNotice", { name: () => <span className="font-mono">{env.name}</span> })}</p>
 						<Button
 							className="mt-2"
 							variant="outline"
@@ -418,7 +399,7 @@ function EnvironmentsBody({
 							nativeButton={false}
 							render={<Link href={envHref(org, project, env.id)} />}
 						>
-							Open {env.name} to {JOB_ACTION.destroy.toLowerCase()} it
+							{t("openToDestroy", { name: env.name })}
 						</Button>
 					</AlertDescription>
 				</Alert>
@@ -430,8 +411,9 @@ function EnvironmentsBody({
 				<Alert key={state.environmentId} data-slot="missing-cluster-notice">
 					<TriangleAlert aria-hidden />
 					<AlertTitle>
-						The cluster of <span className="font-mono">{envName(state.environmentId)}</span> was deleted
-						outside Alethia
+						{t.rich("clusterMissingTitle", {
+							name: () => <span className="font-mono">{envName(state.environmentId)}</span>,
+						})}
 					</AlertTitle>
 					<AlertDescription>
 						{manageDenied === null ? (
@@ -443,7 +425,7 @@ function EnvironmentsBody({
 								environmentName={envName(state.environmentId)}
 							/>
 						) : (
-							<p>Someone who can edit this project can redeploy it, destroy it, or mark it as destroyed.</p>
+							<p>{t("clusterMissingDenied")}</p>
 						)}
 					</AlertDescription>
 				</Alert>
@@ -471,11 +453,11 @@ function EnvironmentsBody({
 			)}
 
 			{/* The environments list */}
-			<section className="space-y-4" aria-label="Environments" aria-busy={busy}>
+			<section className="space-y-4" aria-label={t("sectionLabel")} aria-busy={busy}>
 				{firstPageFailed ? (
 					<RegionError
-						title="Couldn't load environments"
-						description="Something went wrong fetching this project's environments. Check your connection and try again."
+						title={t("failedTitle")}
+						description={t("failedDescription")}
 						onRetry={() => void list.query.refetch()}
 					/>
 				) : list.universeEmpty === true ? (
@@ -484,12 +466,12 @@ function EnvironmentsBody({
 						level={2}
 						className="border border-dashed border-border-strong"
 						icon={<Layers />}
-						title="No environments"
-						description="Create one to deploy this project, then add a second to promote changes up a chain."
+						title={t("emptyTitle")}
+						description={t("emptyDescription")}
 						action={
 							<DisabledReason reason={manageDenied}>
 								<Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-									New Environment
+									{t("new")}
 								</Button>
 							</DisabledReason>
 						}
@@ -497,7 +479,7 @@ function EnvironmentsBody({
 				) : (
 					<>
 						{list.universeEmpty === false && list.rows.length === 0 ? (
-							<FilterEmpty level={2} noun="environments" onClear={reset} />
+							<FilterEmpty level={2} noun={t("noun")} onClear={reset} />
 						) : (
 							<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
 								<DataTable columns={columns} keyset={table} />
@@ -507,8 +489,7 @@ function EnvironmentsBody({
 						    environment it would read as "this list is empty" when it is not. */}
 						{envs.length === 1 && (
 							<p className="rounded-lg border border-dashed border-border-strong px-4 py-3 text-ui-md text-text-tertiary">
-								Only one environment. Create another to compare configuration and promote changes up
-								the chain.
+								{t("onlyOne")}
 							</p>
 						)}
 					</>
@@ -571,16 +552,20 @@ function EnvironmentsBody({
 			<ConfirmAction
 				open={!!pendingDelete}
 				onOpenChange={(o) => !o && setPendingDelete(null)}
-				title={`Delete ${pendingDelete?.name ?? "environment"}?`}
-				confirmLabel="Delete environment"
+				title={pendingDelete ? t("deleteTitle", { name: pendingDelete.name }) : t("deleteTitleFallback")}
+				confirmLabel={t("deleteConfirm")}
 				description={
-					deleteRefusal ? `Not deleted. ${deleteRefusal}` : deletingFailed ? DELETE_FAILED_RULE : DELETE_RULE
+					deleteRefusal
+						? t("notDeleted", { reason: deleteRefusal })
+						: deletingFailed
+							? t("deleteFailedRule")
+							: t("deleteRule")
 				}
-				pendingLabel="Deleting…"
+				pendingLabel={t("deleting")}
 				severity={{
 					level: "destroy",
 					subject: pendingDelete?.name ?? "",
-					consequences: ["The environment record", "Its staged configuration"],
+					consequences: [t("consequenceRecord"), t("consequenceConfig")],
 				}}
 				gate={deleteBlockers.gate}
 				blocked={deleteBlockers.blocked}
@@ -590,10 +575,10 @@ function EnvironmentsBody({
 			<ConfirmAction
 				open={confirmReject}
 				onOpenChange={setConfirmReject}
-				title="Reject this promotion?"
-				description="The promotion is cancelled and nothing is deployed. The initiator can start a new one."
-				confirmLabel="Reject promotion"
-				pendingLabel="Rejecting…"
+				title={t("rejectTitle")}
+				description={t("rejectDescription")}
+				confirmLabel={t("rejectConfirm")}
+				pendingLabel={t("rejecting")}
 				severity={{ level: "confirm" }}
 				mutation={reject}
 				variables={activePromotion ? { promotionId: activePromotion.id } : null}
@@ -601,10 +586,10 @@ function EnvironmentsBody({
 			<ConfirmAction
 				open={confirmCancel}
 				onOpenChange={setConfirmCancel}
-				title="Cancel this promotion?"
-				description="The in-flight promotion is stopped. Nothing further is deployed."
-				confirmLabel="Cancel promotion"
-				pendingLabel="Cancelling…"
+				title={t("cancelTitle")}
+				description={t("cancelDescription")}
+				confirmLabel={t("cancelConfirm")}
+				pendingLabel={t("cancelling")}
 				severity={{ level: "confirm" }}
 				mutation={cancel}
 				variables={activePromotion ? { promotionId: activePromotion.id } : null}

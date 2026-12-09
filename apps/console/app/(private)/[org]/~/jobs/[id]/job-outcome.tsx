@@ -7,15 +7,11 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { cn } from "@repo/ui/utils";
 import { CheckCircle2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { DriftDetail, DriftPosture } from "@/types/jsonb.types";
-import { DRIFT_PREVIEW_COUNT, type JobResult, countNoun, readDeployWarnings, readJobResult } from "./job-result";
+import { DRIFT_PREVIEW_COUNT, type JobResult, readDeployWarnings, readJobResult } from "./job-result";
 
 /** The kind pill's word for each way a resource diverged (the Go `drift.Kind`). */
-const KIND_LABEL: Record<DriftDetail["kind"], string> = {
-	modified: "Modified",
-	deleted: "Deleted",
-	other: "Other",
-};
 
 /** The frame every result shares: bordered, under the status line, headed by its finding. */
 function ResultFrame({
@@ -39,10 +35,11 @@ function ResultFrame({
 
 /** One drifted resource: a grayscale kind pill, its address, and the attribute paths that differed. */
 function DriftRow({ detail }: { detail: DriftDetail }) {
+	const t = useTranslations("jobs.outcome.kind");
 	return (
 		<li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1">
 			<span className="w-16 shrink-0 rounded-sm border border-border px-1.5 text-center font-mono text-ui-3xs uppercase text-text-secondary">
-				{KIND_LABEL[detail.kind]}
+				{t(detail.kind)}
 			</span>
 			<span className="min-w-0 break-all font-mono text-ui-sm text-text-primary">{detail.address}</span>
 			{/* Paths, never values (`DriftDetail.attributes`). Empty means "not computed". */}
@@ -58,30 +55,31 @@ function DriftRow({ detail }: { detail: DriftDetail }) {
  * checked, then the first {@link DRIFT_PREVIEW_COUNT} resources with a disclosure for the rest.
  */
 function DriftResult({ posture }: { posture: DriftPosture }) {
+	const t = useTranslations("jobs.outcome");
 	const [showAll, setShowAll] = useState(false);
 	const details = posture.details ?? [];
 	const shown = showAll ? details : details.slice(0, DRIFT_PREVIEW_COUNT);
 	const hidden = details.length - DRIFT_PREVIEW_COUNT;
 	const finding = posture.in_sync
-		? "In sync — no managed resource has drifted."
-		: `${countNoun(posture.drifted, "resource")} drifted`;
+		? t("inSync")
+		: t("drifted", { count: posture.drifted });
 	const normalized = posture.normalized ?? 0;
 
 	return (
-		<ResultFrame finding={finding} label="Drift result">
+		<ResultFrame finding={finding} label={t("driftLabel")}>
 			<div className="mt-1 space-y-0.5 text-ui-sm text-text-tertiary">
-				{normalized > 0 && <p>{countNoun(normalized, "difference")} dismissed as representational</p>}
+				{normalized > 0 && <p>{t("normalized", { count: normalized })}</p>}
 				{/* So the count is never read as "everything": a refresh-only scan cannot see what is
 				    in the cloud but not in state. */}
 				{posture.unmanaged_known ? (
-					posture.unmanaged > 0 && <p>{countNoun(posture.unmanaged, "unmanaged resource")} found</p>
+					posture.unmanaged > 0 && <p>{t("unmanaged", { count: posture.unmanaged })}</p>
 				) : (
-					<p>Unmanaged resources: not checked by a refresh-only scan</p>
+					<p>{t("unmanagedUnchecked")}</p>
 				)}
 			</div>
 			{details.length > 0 && (
 				<ul
-					aria-label="Drifted resources"
+					aria-label={t("driftedList")}
 					className={cn(
 						"mt-2 divide-y divide-border/40 border-t border-border/40",
 						// Expanded, the list scrolls inside the header rather than pushing the log off screen.
@@ -95,7 +93,7 @@ function DriftResult({ posture }: { posture: DriftPosture }) {
 			)}
 			{hidden > 0 && (
 				<div className="mt-1 flex items-center gap-2 text-ui-sm text-text-tertiary">
-					{!showAll && <span>… {hidden} more</span>}
+					{!showAll && <span>{t("more", { count: hidden })}</span>}
 					<Button
 						variant="link"
 						size="sm"
@@ -103,7 +101,7 @@ function DriftResult({ posture }: { posture: DriftPosture }) {
 						aria-expanded={showAll}
 						onClick={() => setShowAll((v) => !v)}
 					>
-						{showAll ? "Show fewer" : `Show all ${details.length}`}
+						{showAll ? t("showFewer") : t("showAll", { count: details.length })}
 					</Button>
 				</div>
 			)}
@@ -113,30 +111,39 @@ function DriftResult({ posture }: { posture: DriftPosture }) {
 
 /** A plan job's result: the change total as the finding, the per-action counts, and the cost line. */
 function PlanResult({ result }: { result: Extract<NonNullable<JobResult>, { kind: "plan" }> }) {
+	const t = useTranslations("jobs.outcome");
 	const { counts, cost } = result;
 	const total = counts.create + counts.update + counts.delete + counts.replace;
 	const finding =
 		total === 0
-			? "No changes — the infrastructure matches the configuration."
-			: `${countNoun(total, "change")} planned`;
+			? t("noChanges")
+			: t("planned", { count: total });
 
 	return (
-		<ResultFrame finding={finding} label="Plan result">
+		<ResultFrame finding={finding} label={t("planLabel")}>
 			<p className="mt-1 font-mono text-ui-sm text-text-secondary">
-				+{counts.create} to create · ~{counts.update} to update · −{counts.delete} to destroy · ±{counts.replace} to
-				replace
+				{t("planCounts", {
+					create: counts.create,
+					update: counts.update,
+					destroy: counts.delete,
+					replace: counts.replace,
+				})}
 			</p>
 			{cost && (
 				<p className="mt-0.5 text-ui-sm text-text-tertiary">
 					{cost.delta !== null && (
 						<>
-							Monthly cost change <span className="font-mono text-text-secondary">{cost.delta}</span>
+							{t.rich("costDelta", {
+								value: () => <span className="font-mono text-text-secondary">{cost.delta}</span>,
+							})}
 						</>
 					)}
 					{cost.delta !== null && cost.total !== null && " · "}
 					{cost.total !== null && (
 						<>
-							Estimated total <span className="font-mono text-text-secondary">{cost.total}</span>
+							{t.rich("costTotal", {
+								value: () => <span className="font-mono text-text-secondary">{cost.total}</span>,
+							})}
 						</>
 					)}
 				</p>
@@ -157,6 +164,7 @@ const WARNING_PREVIEW_COUNT = 3;
  * warning is the runner's own sentence, rendered as text.
  */
 export function DeployWarnings({ job }: { job: { job_type: string; execution_metadata: unknown } }) {
+	const t = useTranslations("jobs.outcome");
 	const [showAll, setShowAll] = useState(false);
 	const warnings = readDeployWarnings(job);
 	if (warnings.length === 0) return null;
@@ -165,7 +173,7 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 
 	return (
 		<section
-			aria-label="Deploy warnings"
+			aria-label={t("warningsLabel")}
 			data-slot="job-deploy-warnings"
 			className="mt-3 rounded-md border border-border px-3 py-2.5"
 		>
@@ -174,16 +182,15 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 				title={
 					<span className="flex items-center gap-2">
 						<TriangleAlert className="size-4 shrink-0 text-text-secondary" aria-hidden />
-						{countNoun(warnings.length, "deploy warning")}
+						{t("warnings", { count: warnings.length })}
 					</span>
 				}
 			/>
 			<p className="mt-1 text-ui-sm text-text-tertiary">
-				The runner went on without these while it generated the manifests. A deploy can succeed with part
-				of what was asked for missing, so check each one.
+				{t("warningsIntro")}
 			</p>
 			<ul
-				aria-label="Warnings"
+				aria-label={t("warningsList")}
 				className={cn(
 					"mt-2 divide-y divide-border/40 border-t border-border/40",
 					// Expanded, the list scrolls inside the header rather than pushing the log off screen.
@@ -198,7 +205,7 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 			</ul>
 			{hidden > 0 && (
 				<div className="mt-1 flex items-center gap-2 text-ui-sm text-text-tertiary">
-					{!showAll && <span>… {hidden} more</span>}
+					{!showAll && <span>{t("more", { count: hidden })}</span>}
 					<Button
 						variant="link"
 						size="sm"
@@ -206,7 +213,7 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 						aria-expanded={showAll}
 						onClick={() => setShowAll((v) => !v)}
 					>
-						{showAll ? "Show fewer" : `Show all ${warnings.length}`}
+						{showAll ? t("showFewer") : t("showAll", { count: warnings.length })}
 					</Button>
 				</div>
 			)}
@@ -224,23 +231,24 @@ export function JobOutcome({
 }: {
 	job: { job_type: string; status: string; execution_metadata: unknown };
 }) {
+	const t = useTranslations("jobs");
 	const result = readJobResult(job);
 
 	if (result === null) {
 		return (
 			<p className="mt-3 flex items-center gap-2 text-ui-md text-text-secondary">
 				<CheckCircle2 className="size-4 shrink-0" />
-				Job completed successfully.
+				{t("detail.completed")}
 			</p>
 		);
 	}
 
 	if (result.kind === "unreadable") {
-		const subject = result.subject === "drift" ? "Drift" : "Plan";
+		const subject = result.subject === "drift" ? "drift" : "plan";
 		return (
-			<ResultFrame finding={`${subject} summary unavailable`} label={`${subject} result`}>
+			<ResultFrame finding={t(`outcome.unreadableTitle.${subject}`)} label={t(`outcome.unreadableLabel.${subject}`)}>
 				<p className="mt-1 text-ui-sm text-text-tertiary">
-					The job completed, but its stored result could not be read. The raw output is in the log below.
+					{t("outcome.unreadable")}
 				</p>
 			</ResultFrame>
 		);

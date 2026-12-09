@@ -20,15 +20,12 @@
 import { Button } from "@repo/ui/button";
 import Link from "next/link";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { markEnvironmentDestroyedAction } from "@/app/server/actions/missing-cluster";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import { envHref } from "@/lib/routing";
-
-/** The confirmation's body: what marking does, and — plainly — what it does not. */
-export const MARK_DESTROYED_DESCRIPTION =
-	"Alethia records this environment and its cluster as destroyed. No cloud resources are touched and no job runs: anything that still exists in the cloud account (node pools, disks, load balancers, networks) is yours to check and remove there. The environment's history (jobs, drift scans, probes and the activity log) is kept, and you can deploy it again later.";
 
 export interface MissingClusterActionsProps {
 	orgSlug: string;
@@ -49,10 +46,11 @@ export function MissingClusterActions({
 	environmentName,
 	className,
 }: MissingClusterActionsProps) {
+	const t = useTranslations("environments.missingCluster");
 	const [confirming, setConfirming] = useState(false);
 	const mark = useActionMutation(markEnvironmentDestroyedAction, {
 		invalidates: [orpc.clusters.key(), orpc.environments.key(), orpc.workspace.environments.key()],
-		successMessage: `Marked ${environmentName} as destroyed`,
+		successMessage: t("marked", { name: environmentName }),
 	});
 	const board = projectSlug ? envHref(orgSlug, projectSlug, environmentId) : null;
 
@@ -62,30 +60,29 @@ export function MissingClusterActions({
 				{board && (
 					<>
 						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={board} />}>
-							Redeploy
+							{t("redeploy")}
 						</Button>
 						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={board} />}>
-							Tear down
+							{t("tearDown")}
 						</Button>
 					</>
 				)}
 				<Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-					Mark as destroyed
+					{t("mark")}
 				</Button>
 			</div>
 			{board && (
 				<p className="mt-1.5 text-ui-2xs text-text-tertiary">
-					Redeploy and Tear down open the environment on the board, where its Deploy and its Destroy
-					run. Nothing changes until you choose.
+					{t("hint")}
 				</p>
 			)}
 			<ConfirmAction
 				open={confirming}
 				onOpenChange={setConfirming}
-				title={`Mark ${environmentName} as destroyed?`}
-				description={MARK_DESTROYED_DESCRIPTION}
-				confirmLabel="Mark as destroyed"
-				pendingLabel="Marking…"
+				title={t("confirmTitle", { name: environmentName })}
+				description={t("description")}
+				confirmLabel={t("mark")}
+				pendingLabel={t("marking")}
 				severity={{ level: "confirm" }}
 				mutation={mark}
 				variables={confirming ? { projectId, environmentId } : null}

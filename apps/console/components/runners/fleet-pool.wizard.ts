@@ -20,23 +20,47 @@ import { DEFAULT_REGION } from "@/lib/cloud-providers/generated/catalog";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { cloudProvider } from "@/lib/db/schema/enums";
 import type { FleetPoolCreateInput } from "@/lib/validations/fleet";
+import { typedKeys } from "@/lib/typed-object";
 import { defineWizard } from "@/lib/wizard/define";
 
 /** The wizard's URL and draft namespace (`?wizard=fleet-pool`). */
 export const FLEET_POOL_WIZARD_ID = "fleet-pool";
 
+/**
+ * The English sentences the schema refuses with, keyed by their catalogue key under
+ * `runners.poolWizard.errors`. The schema stays English (the contract the tests share); the sheet
+ * shows each one translated. "At least N" is matched by shape, since it carries its floor.
+ */
+export const FLEET_POOL_SCHEMA_MESSAGES = {
+	required: "Required",
+	wholeNumber: "Use a whole number.",
+	negative: "Can't be negative",
+	chooseCloud: "Choose a cloud.",
+	nameTooLong: "Keep the name to 60 characters.",
+	locationRequired: "Add at least one location code.",
+	maxBelowWarm: "Max must be at least the warm minimum.",
+	bufferAboveMax: "Buffer can't exceed max.",
+	versionRequired: "Enter a version to pin.",
+	channelRequired: "Enter a channel name.",
+} as const;
+
+/** The catalogue key of each schema sentence, looked up by the sentence the form holds. */
+export const FLEET_POOL_SCHEMA_MESSAGE_KEY: ReadonlyMap<string, keyof typeof FLEET_POOL_SCHEMA_MESSAGES> = new Map(
+	typedKeys(FLEET_POOL_SCHEMA_MESSAGES).map((key) => [FLEET_POOL_SCHEMA_MESSAGES[key], key]),
+);
+
 /** A whole-number field with a floor, saying "Required" when it is empty. */
 function count(min: number) {
 	return z
-		.number({ error: "Required" })
-		.int("Use a whole number.")
-		.min(min, min === 0 ? "Can't be negative" : `At least ${min}`);
+		.number({ error: FLEET_POOL_SCHEMA_MESSAGES.required })
+		.int(FLEET_POOL_SCHEMA_MESSAGES.wholeNumber)
+		.min(min, min === 0 ? FLEET_POOL_SCHEMA_MESSAGES.negative : `At least ${min}`);
 }
 
 /** Every field of the form, without the rules that compare two of them. */
 const fieldsSchema = z.object({
-	provider: z.enum(cloudProvider.enumValues, { error: "Choose a cloud." }),
-	name: z.string().trim().max(60, "Keep the name to 60 characters."),
+	provider: z.enum(cloudProvider.enumValues, { error: FLEET_POOL_SCHEMA_MESSAGES.chooseCloud }),
+	name: z.string().trim().max(60, FLEET_POOL_SCHEMA_MESSAGES.nameTooLong),
 	locationsCsv: z.string(),
 	minPerLocation: count(0),
 	warmMin: count(0),
@@ -69,7 +93,7 @@ export function defaultLocationsFor(provider: string | undefined): string {
 /** Placement: at least one location. */
 function placementRule<T extends { locationsCsv: string }>(v: T, ctx: z.RefinementCtx<T>): void {
 	if (parseLocations(v.locationsCsv).length === 0) {
-		ctx.addIssue({ code: "custom", path: ["locationsCsv"], message: "Add at least one location code." });
+		ctx.addIssue({ code: "custom", path: ["locationsCsv"], message: FLEET_POOL_SCHEMA_MESSAGES.locationRequired });
 	}
 }
 
@@ -83,10 +107,10 @@ function capacityRule<T extends { warmMin: number; max: number; buffer: number }
 ): void {
 	const known = (n: number) => Number.isFinite(n);
 	if (known(v.max) && known(v.warmMin) && v.max < v.warmMin) {
-		ctx.addIssue({ code: "custom", path: ["max"], message: "Max must be at least the warm minimum." });
+		ctx.addIssue({ code: "custom", path: ["max"], message: FLEET_POOL_SCHEMA_MESSAGES.maxBelowWarm });
 	}
 	if (known(v.max) && known(v.buffer) && v.buffer > v.max) {
-		ctx.addIssue({ code: "custom", path: ["buffer"], message: "Buffer can't exceed max." });
+		ctx.addIssue({ code: "custom", path: ["buffer"], message: FLEET_POOL_SCHEMA_MESSAGES.bufferAboveMax });
 	}
 }
 
@@ -96,10 +120,10 @@ function versionRule<T extends { versionSource: "channel" | "pin"; channel: stri
 	ctx: z.RefinementCtx<T>,
 ): void {
 	if (v.versionSource === "pin" && !v.version.trim()) {
-		ctx.addIssue({ code: "custom", path: ["version"], message: "Enter a version to pin." });
+		ctx.addIssue({ code: "custom", path: ["version"], message: FLEET_POOL_SCHEMA_MESSAGES.versionRequired });
 	}
 	if (v.versionSource === "channel" && !v.channel.trim()) {
-		ctx.addIssue({ code: "custom", path: ["channel"], message: "Enter a channel name." });
+		ctx.addIssue({ code: "custom", path: ["channel"], message: FLEET_POOL_SCHEMA_MESSAGES.channelRequired });
 	}
 }
 

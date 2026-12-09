@@ -35,6 +35,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useId, useLayoutEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { type Control, Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setProtectionRules } from "@/app/server/actions/protection";
@@ -102,6 +103,7 @@ export function ProtectionRulesDialog({
 	envName: string;
 }) {
 	const minCountLabelId = useId();
+	const t = useTranslations("environments.protection");
 	const minCountErrorId = useId();
 	const form = useForm<RulesForm>({
 		resolver: zodResolver(rulesSchema),
@@ -154,7 +156,7 @@ export function ProtectionRulesDialog({
 	const save = useActionMutation(setProtectionRules, {
 		// The rules editor's own read, and the page's (the env card's "gates into this env" chips).
 		invalidates: [orpc.environments.key()],
-		successMessage: "Protection rules saved",
+		successMessage: t("saved"),
 		// A message about a field the drawer renders lands under it; any other is shown above the footer.
 		form: { instance: form, fields: RULES_FIELDS, keys: FIELD_OF_PATH },
 		onSuccess: () => onOpenChange(false),
@@ -194,18 +196,18 @@ export function ProtectionRulesDialog({
 							{/* The sheet's accessible name: "Protection rules <environment>". */}
 							<SheetTitle className="flex flex-col gap-1.5 font-normal">
 								<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
-									Protection rules
+									{t("title")}
 								</span>
 								<span className="font-mono text-ui-xl text-text-primary">{envName}</span>
 							</SheetTitle>
 							<SheetDescription className="mt-2 max-w-[40ch] text-ui-sm text-text-tertiary">
-								Gates a promotion must clear before it deploys into this environment.
+								{t("description")}
 							</SheetDescription>
 						</div>
 						<button
 							type="button"
 							onClick={() => onOpenChange(false)}
-							aria-label="Close"
+							aria-label={t("close")}
 							className="grid size-8 shrink-0 place-items-center rounded-sm text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
 						>
 							<X className="size-4" />
@@ -216,8 +218,8 @@ export function ProtectionRulesDialog({
 					{failed ? (
 						<div className="flex-1 px-[22px] py-[18px]">
 							<RegionError
-								title="Couldn't load the protection rules"
-								description="The rules for this environment failed to load."
+								title={t("failedTitle")}
+								description={t("failedDescription")}
 								onRetry={() => void rulesQuery.refetch()}
 							/>
 						</div>
@@ -238,25 +240,25 @@ export function ProtectionRulesDialog({
 							<ToggleRow
 								control={control}
 								name="require_predecessor"
-								title="Require predecessor"
-								desc="The lower environment must have deployed this design and be in sync."
+								title={t("predecessorTitle")}
+								desc={t("predecessorDescription")}
 							/>
 							<ToggleRow
 								control={control}
 								name="require_verify_pass"
-								title="Require verify pass"
-								desc="The plan's elench report must have no unwaived hard failures."
+								title={t("verifyTitle")}
+								desc={t("verifyDescription")}
 							/>
 							<ToggleRow
 								control={control}
 								name="require_approval"
-								title="Require approval"
-								desc="A reviewer must approve before the deploy runs."
+								title={t("approvalTitle")}
+								desc={t("approvalDescription")}
 							/>
 							{requireApproval && (
 								<div className="flex items-center justify-between gap-3 pl-[26px] pr-3.5">
 									<span id={minCountLabelId} className="text-ui-sm text-text-secondary">
-										Approvals required
+										{t("approvalsRequired")}
 									</span>
 									<Controller
 										control={control}
@@ -289,14 +291,14 @@ export function ProtectionRulesDialog({
 							<NumberRow
 								control={control}
 								name="soak_minutes"
-								title="Soak timer (min)"
-								desc="Minutes to wait after the predecessor deploy. Blank = off."
+								title={t("soakTitle")}
+								desc={t("soakDescription")}
 							/>
 							<NumberRow
 								control={control}
 								name="cost_delta_threshold"
-								title="Cost threshold ($/mo)"
-								desc="Cost increases above this force approval. Blank = off."
+								title={t("costTitle")}
+								desc={t("costDescription")}
 							/>
 						</div>
 					)}
@@ -306,10 +308,10 @@ export function ProtectionRulesDialog({
 					{/* footer */}
 					<div className="flex justify-end gap-2 border-t px-[22px] py-4">
 						<Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-							Close
+							{t("close")}
 						</Button>
 						<Button type="submit" size="sm" disabled={!ready} pending={save.isPending}>
-							{save.isPending ? "Saving rules…" : "Save rules"}
+							{save.isPending ? t("saving") : t("save")}
 						</Button>
 					</div>
 				</form>

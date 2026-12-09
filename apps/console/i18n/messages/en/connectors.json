@@ -1,0 +1,183 @@
+{
+	"error": {
+		"title": "Connectors didn't load",
+		"description": "We couldn't read your connectors just now. The rest of the console still works, and your connections are unaffected.",
+		"retry": "Try again",
+		"ref": "ref {digest}"
+	},
+	"metadata": {
+		"title": "Connectors",
+		"description": "Connect {clouds} accounts to Alethia."
+	},
+	"facets": {
+		"status": "Status",
+		"group": "Group",
+		"searchGroups": "Search groups…",
+		"noGroups": "No groups.",
+		"vendor": "Vendor",
+		"searchVendors": "Search vendors…",
+		"noVendors": "No vendors."
+	},
+	"health": {
+		"connected": "Connected",
+		"attention": "Needs attention",
+		"disconnected": "Not connected",
+		"unavailable": "Unavailable here",
+		"coming_soon": "Coming soon"
+	},
+	"groups": {
+		"clouds": {
+			"label": "Clouds",
+			"description": "Provider accounts Alethia provisions into, via short-lived federated credentials.",
+			"learn": "Learn about clouds connectors"
+		},
+		"source": {
+			"label": "Source",
+			"description": "Git providers Alethia reads repositories from and wires GitOps deployments through.",
+			"learn": "Learn about source connectors"
+		},
+		"registries": {
+			"label": "Registries",
+			"description": "Container registries clusters pull from. Pull credentials are injected & rotated automatically.",
+			"learn": "Learn about registries connectors"
+		},
+		"chart_repos": {
+			"label": "Chart Repos",
+			"description": "Private Helm chart repositories (OCI or HTTPS) ArgoCD pulls add-on & BYO charts from. Repo credentials are seeded automatically at deploy.",
+			"learn": "Learn about chart repos connectors"
+		},
+		"secrets": {
+			"label": "Secrets",
+			"description": "External secret stores Projects read secrets from at deploy time — fetched just-in-time, never written to state.",
+			"learn": "Learn about secrets connectors"
+		},
+		"observability": {
+			"label": "Observability",
+			"description": "External destinations Alethia ships cluster metrics, logs, and traces to.",
+			"learn": "Learn about observability connectors"
+		},
+		"dns": {
+			"label": "DNS",
+			"description": "DNS providers Alethia manages records and certificates through.",
+			"learn": "Learn about dns connectors"
+		}
+	},
+	"link": {
+		"unknown": "This link names a connector that is not available here.",
+		"notOffered": "{name} is not available for new projects in this release.",
+		"comingSoon": "{name} is not available yet.",
+		"unavailable": "{name} is not enabled on this instance."
+	},
+	"page": {
+		"verified": "Cloud account verified.",
+		"verifyFailed": "Verification failed. Open Manage to read the reason on the account.",
+		"disconnected": "Disconnected {name}.",
+		"retry": "Try again",
+		"noun": "connectors",
+		"failedTitle": "Couldn't load connectors",
+		"failedDescription": "The connector list did not load. Your connections are unchanged.",
+		"readOnly": "You can see connectors but not connect or change them.",
+		"searchPlaceholder": "Filter connectors…",
+		"searchLabel": "Search connectors",
+		"whatAre": "What are connectors?",
+		"searchTruncated": "Search uses the first {max} characters.",
+		"staleSession": "Your session has ended — showing earlier data",
+		"staleAccess": "Your access to connectors changed — showing earlier data",
+		"staleFailed": "Couldn't refresh — showing earlier data",
+		"connectedCount": "{count} connected",
+		"columns": {
+			"connector": "Connector",
+			"status": "Status",
+			"details": "Details",
+			"action": "Action"
+		},
+		"emptyTitle": "No connectors are available",
+		"emptyDescription": "A connector is a credential Alethia acts through: a cloud account, a git provider, a registry. This instance's catalog has none, so there is nothing to connect yet.",
+		"reload": "Reload",
+		"connectorFallback": "connector",
+		"connectTitle": "Connect {name}",
+		"apiKeyDescription": "Provide an API credential. It is encrypted at rest and shared with your organization.",
+		"noFormTitle": "{name} can't be connected from here",
+		"noFormDescription": "This connector has no connect form in this release. Nothing was changed."
+	},
+	"state": {
+		"connected": "Connected",
+		"attention": "Needs attention",
+		"disconnected": "Not connected",
+		"unavailable": "Unavailable here",
+		"comingSoon": "Coming soon",
+		"notEnabled": "Not enabled on this instance",
+		"needsReconnection": "Needs reconnection",
+		"limited": "Limited permissions",
+		"verifyFailed": "Verification failed",
+		"verifying": "Verifying…",
+		"linkedNotInstalled": "Account linked · App not installed",
+		"pendingOwner": "Waiting for a GitHub owner",
+		"suspended": "Suspended on GitHub"
+	},
+	"card": {
+		"select": "Select {name}",
+		"notOffered": "Not available for new projects in this release.",
+		"accounts": "{count, plural, one {# account} other {# accounts}}",
+		"org": "Org"
+	},
+	"action": {
+		"manageLabel": "Manage {name}",
+		"manage": "Manage",
+		"unavailableGithub": "This instance has no GitHub app yet. An instance admin creates one from this card.",
+		"unavailableGit": "This git provider has no OAuth app configured on this instance. See the docs to enable it.",
+		"unavailableCloud": "This cloud needs Alethia platform credentials, which aren't configured on this instance. See the docs to enable managed cloud connections.",
+		"unavailable": "Unavailable",
+		"installingLabel": "Installing app on {name}…",
+		"installLabel": "Install app on {name}",
+		"installing": "Installing…",
+		"install": "Install app",
+		"reconnectingLabel": "Reconnecting {name}…",
+		"reconnectLabel": "Reconnect {name}",
+		"reconnecting": "Reconnecting…",
+		"reconnect": "Reconnect",
+		"reverifyingLabel": "Re-verifying {name}…",
+		"reverifyLabel": "Re-verify {name}",
+		"reverifying": "Re-verifying…",
+		"reverify": "Re-verify",
+		"connectingLabel": "Connecting {name}…",
+		"connectLabel": "Connect {name}",
+		"connecting": "Connecting…",
+		"connect": "Connect"
+	},
+	"disconnect": {
+		"opening": "This disconnects the cloud account {account} and removes its stored configuration.",
+		"until": "Alethia will no longer be able to plan, deploy or destroy with it until you connect it again.",
+		"resources": "Resources already running in your cloud are not changed or deleted.",
+		"noProject": "No project uses it.",
+		"unknown": "Alethia could not check which projects use this cloud account. Any project that does is left without one and cannot be planned, deployed or destroyed until you choose another.",
+		"some": "{count, plural, one {# project uses it and is left without a cloud account:} other {# projects use it and are left without a cloud account:}}",
+		"projectLine": "{index}. {name} cannot be planned, deployed or destroyed until you choose another cloud account for it.",
+		"more": "{count, plural, one {And # more project.} other {And # more projects.}}",
+		"git": "This unlinks your {name} account. Alethia can no longer read its repositories until you connect it again.",
+		"credential": "This removes the stored credential for the whole organization. {name} cannot be used until you connect it again.",
+		"title": "Disconnect {name}?",
+		"confirm": "Disconnect",
+		"pending": "Disconnecting…"
+	},
+	"detail": {
+		"nameEmpty": "Name cannot be empty.",
+		"nameTooLong": "Keep the name under 120 characters.",
+		"renamed": "Cloud account renamed.",
+		"accountName": "Account name",
+		"saveName": "Save name",
+		"renaming": "Renaming…",
+		"cancelRename": "Cancel rename",
+		"addAccount": "Add another account",
+		"disconnect": "Disconnect {name}",
+		"notOffered": "{name} is not available for new projects in this release. Accounts connected earlier can still be re-verified, renamed and disconnected.",
+		"readOnly": "You can see this connection but not change it.",
+		"orgWide": "Org-wide",
+		"accounts": "Cloud accounts",
+		"missing": "Missing:",
+		"reverifyTitle": "Re-verify {name} with the stored configuration",
+		"rename": "Rename {name}",
+		"docs": "Documentation",
+		"classification": "Classification"
+	}
+}

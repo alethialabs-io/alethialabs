@@ -25,17 +25,18 @@ import {
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Check, MoreHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { ProtectionSummary } from "@/app/server/actions/protection";
 import type { EnvReconcileState } from "@/app/server/actions/reconcile";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { releasedLine, useHandoverDownload } from "@/components/deletion/released-environment";
-import { ARCHITECTURE } from "@/lib/copy/vocabulary";
 import type { AssignedValue } from "@/lib/queries/classification";
 import { envHref } from "@/lib/routing";
 import type { EnvRow } from "@/lib/rpc/procedures/environments";
 import { AutoHealSwitch } from "./auto-heal-switch";
 import { RelativeStamp } from "./env-ui";
-import { envLifecycleBadge, stageLabel } from "./environment-status";
+import { type EnvironmentsT, envStageLabel, envStatusLabel } from "./environments-facets";
+import { envLifecycleBadge } from "./environment-status";
 
 /** One table row: the environment and everything the page read about it. */
 export interface EnvironmentRow {
@@ -52,28 +53,29 @@ export interface EnvironmentRow {
 }
 
 /** The gates a classification value tagged on this environment forces onto promotions into it. */
-function inheritedGates(assignments: AssignedValue[] | undefined): string[] {
+function inheritedGates(t: EnvironmentsT, assignments: AssignedValue[] | undefined): string[] {
 	const out: string[] = [];
 	for (const a of assignments ?? []) {
 		const e = a.enforcement;
 		if (!e) continue;
 		if (e.require_approval) {
-			out.push(`${e.min_approvals > 1 ? `Approval ×${e.min_approvals}` : "Approval"} · ${a.value_label}`);
+			const gate = e.min_approvals > 1 ? t("gates.approvalTimes", { count: e.min_approvals }) : t("gates.approval");
+			out.push(`${gate} · ${a.value_label}`);
 		}
-		if (e.require_verify_pass) out.push(`Verify · ${a.value_label}`);
+		if (e.require_verify_pass) out.push(`${t("gates.verify")} · ${a.value_label}`);
 	}
 	return out;
 }
 
 /** The protection rules that are ENFORCED, as short labels. */
-function enforcedGates(p: ProtectionSummary | undefined): string[] {
+function enforcedGates(t: EnvironmentsT, p: ProtectionSummary | undefined): string[] {
 	if (!p) return [];
 	const out: string[] = [];
-	if (p.require_predecessor) out.push("Predecessor");
-	if (p.require_verify_pass) out.push("Verify");
-	if (p.require_approval) out.push(p.min_count ? `Approval ×${p.min_count}` : "Approval");
-	if (p.soak_minutes != null) out.push(`Soak ${p.soak_minutes}m`);
-	if (p.cost_delta_threshold != null) out.push(`Cost ${formatMonthlyRate(p.cost_delta_threshold, "exact")}`);
+	if (p.require_predecessor) out.push(t("gates.predecessor"));
+	if (p.require_verify_pass) out.push(t("gates.verify"));
+	if (p.require_approval) out.push(p.min_count ? t("gates.approvalTimes", { count: p.min_count }) : t("gates.approval"));
+	if (p.soak_minutes != null) out.push(t("gates.soak", { minutes: p.soak_minutes }));
+	if (p.cost_delta_threshold != null) out.push(t("gates.cost", { amount: formatMonthlyRate(p.cost_delta_threshold, "exact") }));
 	return out;
 }
 
@@ -106,6 +108,7 @@ interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project"
  */
 function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, onDuplicate, onDelete }: RowMenuProps) {
 	// Held here, not in the item: the menu closes on the click, and the item with it.
+	const t = useTranslations("environments.columns");
 	const handover = useHandoverDownload();
 	const released = env.status === "RELEASED";
 	return (
@@ -116,7 +119,7 @@ function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, 
 						variant="ghost"
 						size="icon"
 						className="size-7"
-						aria-label={`Environment actions for ${env.name}`}
+						aria-label={t("actionsFor", { name: env.name })}
 					>
 						<MoreHorizontal size={16} aria-hidden />
 					</Button>
@@ -124,23 +127,23 @@ function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, 
 			/>
 			<DropdownMenuContent align="start" className="w-64">
 				<DropdownMenuItem render={<Link href={envHref(org, project, env.id)} />}>
-					Open in {ARCHITECTURE}
+					{t("openInArchitecture")}
 				</DropdownMenuItem>
 				{/* A released environment's read-only state stays downloadable until it is deleted
 				    (#6927); the action itself asks for the Release permission. */}
 				{released && (
 					<DropdownMenuItem disabled={handover.pending} onClick={() => handover.download(projectId, env.id)}>
-						Download handover bundle
+						{t("downloadHandover")}
 					</DropdownMenuItem>
 				)}
 				<DropdownMenuSeparator />
 				{env.byo_admission_has_charts && (
 					<DropdownMenuItem disabledReason={manageDenied} onClick={() => onEditAdmission(env)}>
-						Change BYO admission
+						{t("changeAdmission")}
 					</DropdownMenuItem>
 				)}
 				<DropdownMenuItem disabledReason={manageDenied} onClick={() => onDuplicate(env)}>
-					Duplicate
+					{t("duplicate")}
 				</DropdownMenuItem>
 				{/* The default environment is the project's anchor and has no delete: the item is
 				    absent for it, as it always was, not offered and refused. */}
@@ -150,7 +153,7 @@ function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, 
 						disabledReason={manageDenied}
 						onClick={() => onDelete(env)}
 					>
-						Delete
+						{t("delete")}
 					</DropdownMenuItem>
 				)}
 			</DropdownMenuContent>
@@ -158,192 +161,212 @@ function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, 
 	);
 }
 
+/** A cell of the Environments table, in the interface language. */
+function EnvironmentNameCell({ row, ...options }: { row: EnvironmentRow } & EnvironmentColumnsOptions) {
+	const t = useTranslations("environments");
+	const { org, project, manageDenied, onEditAdmission, onDuplicate, onDelete } = options;
+	const { env, reconcile, classAssignments } = row;
+	const clusterMissing = reconcile?.clusterMissing ?? null;
+	const drifted = reconcile?.driftInSync === false;
+	return (
+		// A table cell does not wrap; this one holds badges, so it is given a width to wrap in —
+		// eight unwrapped columns pushed the row's menu past the table's clipped edge.
+		<div className="flex min-w-0 max-w-sm flex-col gap-1.5 whitespace-normal">
+			<div className="flex flex-wrap items-center gap-2">
+				<Link
+					href={envHref(org, project, env.id)}
+					className="font-mono text-ui-md font-medium text-text-primary hover:underline"
+				>
+					{env.name}
+				</Link>
+				<RowMenu
+					env={env}
+					projectId={row.projectId}
+					org={org}
+					project={project}
+					manageDenied={manageDenied}
+					onEditAdmission={onEditAdmission}
+					onDuplicate={onDuplicate}
+					onDelete={onDelete}
+				/>
+				{env.is_default && (
+					<span className="shrink-0 rounded-full border px-1.5 py-px font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
+						{t("columns.default")}
+					</span>
+				)}
+				{reconcile?.deployPending && (
+					<Badge variant="secondary" className="text-ui-2xs">
+						{t("columns.undeployed")}
+					</Badge>
+				)}
+				{clusterMissing && (
+					<Badge variant="destructive" className="gap-1.5 text-ui-2xs">
+						<TriangleAlert className="size-3" aria-hidden />
+						{t("columns.clusterMissing")}
+					</Badge>
+				)}
+				{drifted && !clusterMissing && (
+					<Badge variant="secondary" className="gap-1.5 text-ui-2xs">
+						<TriangleAlert className="size-3" aria-hidden />
+						{t("columns.drifted")}
+					</Badge>
+				)}
+			</div>
+			<span className="text-ui-xs text-text-tertiary">
+				{t.rich("columns.stageUpdated", {
+					stage: envStageLabel(t, env.stage),
+					when: () => <RelativeStamp at={env.updated_at} />,
+				})}
+			</span>
+			{/* Shown only where a BYO chart makes the setting mean something (#6541); changing it is
+			    in the row's menu. */}
+			{env.byo_admission_has_charts && (
+				<span className="text-ui-xs text-text-tertiary" data-slot="byo-admission">
+					{env.byo_admission_enforce ? t("columns.admissionRefuse") : t("columns.admissionReport")}
+					{env.byo_admission_pending && t("columns.redeployToApply")}
+				</span>
+			)}
+			<ClassificationControl
+				kind="project_environment"
+				id={env.id}
+				canEdit={manageDenied === null}
+				initialAssignments={classAssignments}
+				label={env.name}
+				compact
+			/>
+		</div>
+	);
+}
+
+/** A cell of the Environments table, in the interface language. */
+function EnvironmentStatusCell({ row }: { row: EnvironmentRow } & EnvironmentColumnsOptions) {
+	const t = useTranslations("environments");
+	const { env, reconcile } = row;
+	const lifecycle = envLifecycleBadge(env.status);
+	return (
+		<div className="flex flex-col gap-1">
+			<StatusBadge status={env.status} tier={lifecycle.tier} label={envStatusLabel(t, env.status)} />
+			<span className="text-ui-xs text-text-tertiary">
+				{env.status === "RELEASED" ? (
+					// Nothing compares a released environment with the cloud any more (#6927).
+					releasedLine(env.released_at)
+				) : reconcile?.clusterMissing ? (
+					t("columns.clusterDeleted")
+				) : reconcile?.driftInSync === false ? (
+					t("columns.diverged")
+				) : reconcile?.driftInSync !== true ? (
+					// Never scanned is not "in sync": nothing has compared the cloud with the state.
+					t("columns.notScanned")
+				) : (
+					<span className="inline-flex items-center gap-1.5">
+						<Check className="size-3" aria-hidden />
+						{t("columns.inSync")}
+					</span>
+				)}
+			</span>
+		</div>
+	);
+}
+
+/** A cell of the Environments table, in the interface language. */
+function EnvironmentGatesCell({ row, ...options }: { row: EnvironmentRow } & EnvironmentColumnsOptions) {
+	const t = useTranslations("environments");
+	const { manageDenied, onEditRules } = options;
+	const { env } = row;
+	const own = enforcedGates(t, row.protection);
+	const inherited = inheritedGates(t, row.classAssignments);
+	return (
+		<div className="flex max-w-[15rem] flex-col items-start gap-1.5 whitespace-normal">
+			{own.length === 0 && inherited.length === 0 ? (
+				<span className="text-text-tertiary">{t("columns.noGates")}</span>
+			) : (
+				<div className="flex flex-wrap gap-1">
+					{own.map((gate) => (
+						<span key={gate} className={GATE_CHIP}>
+							{gate}
+						</span>
+					))}
+					{inherited.map((gate) => (
+						<span
+							key={`inherited-${gate}`}
+							className={`${GATE_CHIP} border-dashed`}
+							title={t("columns.inheritedGate")}
+						>
+							{gate}
+						</span>
+					))}
+				</div>
+			)}
+			<DisabledReason reason={manageDenied}>
+				<Button
+					variant="link"
+					size="xs"
+					className="h-auto p-0 text-ui-sm text-text-secondary"
+					aria-label={t("columns.editRulesFor", { name: env.name })}
+					onClick={() => onEditRules(env)}
+				>
+					{t("columns.editRules")}
+				</Button>
+			</DisabledReason>
+		</div>
+	);
+}
+
+/** A cell of the Environments table, in the interface language. */
+function EnvironmentAutoHealCell({ row, ...options }: { row: EnvironmentRow } & EnvironmentColumnsOptions) {
+	const t = useTranslations("environments");
+	const { manageDenied } = options;
+	const { env, reconcile, projectId, overviewKey } = row;
+	// Alethia no longer manages a released environment, so nothing heals it (#6927).
+	if (env.status === "RELEASED") return <span className="text-text-tertiary">{t("columns.autoHealReleased")}</span>;
+	return (
+		<AutoHealSwitch
+			projectId={projectId}
+			environmentId={env.id}
+			environmentName={env.name}
+			enabled={reconcile?.autoHeal ?? false}
+			overviewKey={overviewKey}
+			deniedReason={manageDenied}
+		/>
+	);
+}
+
+/** A column's header, in the interface language. */
+function ColumnHeader({ label }: { label: "environment" | "status" | "gates" | "autoHeal" }) {
+	const t = useTranslations("environments.columns");
+	return t(label);
+}
+
 /**
  * The columns. A control the viewer may not use is rendered disabled WITH its reason
  * (`manageDenied`), never hidden: the auto-heal switch through `DisabledReason` (`AutoHealSwitch`),
  * the row's menu items through their own `disabledReason`.
  */
-export function buildEnvironmentColumns({
-	org,
-	project,
-	manageDenied,
-	onEditRules,
-	onEditAdmission,
-	onDuplicate,
-	onDelete,
-}: EnvironmentColumnsOptions): ColumnDef<EnvironmentRow>[] {
+export function buildEnvironmentColumns(options: EnvironmentColumnsOptions): ColumnDef<EnvironmentRow>[] {
 	return [
 		{
 			id: "environment",
-			header: "Environment",
+			header: () => <ColumnHeader label="environment" />,
 			accessorFn: (row) => row.env.name,
-			cell: ({ row }) => {
-				const { env, reconcile, classAssignments } = row.original;
-				const clusterMissing = reconcile?.clusterMissing ?? null;
-				const drifted = reconcile?.driftInSync === false;
-				return (
-					// A table cell does not wrap; this one holds badges, so it is given a width to wrap in —
-					// eight unwrapped columns pushed the row's menu past the table's clipped edge.
-					<div className="flex min-w-0 max-w-sm flex-col gap-1.5 whitespace-normal">
-						<div className="flex flex-wrap items-center gap-2">
-							<Link
-								href={envHref(org, project, env.id)}
-								className="font-mono text-ui-md font-medium text-text-primary hover:underline"
-							>
-								{env.name}
-							</Link>
-							<RowMenu
-								env={env}
-								projectId={row.original.projectId}
-								org={org}
-								project={project}
-								manageDenied={manageDenied}
-								onEditAdmission={onEditAdmission}
-								onDuplicate={onDuplicate}
-								onDelete={onDelete}
-							/>
-							{env.is_default && (
-								<span className="shrink-0 rounded-full border px-1.5 py-px font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
-									Default
-								</span>
-							)}
-							{reconcile?.deployPending && (
-								<Badge variant="secondary" className="text-ui-2xs">
-									Undeployed changes
-								</Badge>
-							)}
-							{clusterMissing && (
-								<Badge variant="destructive" className="gap-1.5 text-ui-2xs">
-									<TriangleAlert className="size-3" aria-hidden />
-									Cluster missing
-								</Badge>
-							)}
-							{drifted && !clusterMissing && (
-								<Badge variant="secondary" className="gap-1.5 text-ui-2xs">
-									<TriangleAlert className="size-3" aria-hidden />
-									Drifted
-								</Badge>
-							)}
-						</div>
-						<span className="text-ui-xs text-text-tertiary">
-							{stageLabel(env.stage)} · Updated <RelativeStamp at={env.updated_at} />
-						</span>
-						{/* Shown only where a BYO chart makes the setting mean something (#6541); changing it is
-						    in the row's menu. */}
-						{env.byo_admission_has_charts && (
-							<span className="text-ui-xs text-text-tertiary" data-slot="byo-admission">
-								BYO admission: {env.byo_admission_enforce ? "Refuse" : "Report"}
-								{env.byo_admission_pending && " · Redeploy to apply"}
-							</span>
-						)}
-						<ClassificationControl
-							kind="project_environment"
-							id={env.id}
-							canEdit={manageDenied === null}
-							initialAssignments={classAssignments}
-							label={env.name}
-							compact
-						/>
-					</div>
-				);
-			},
+			cell: ({ row }) => <EnvironmentNameCell row={row.original} {...options} />,
 		},
 		{
 			id: "status",
-			header: "Status",
+			header: () => <ColumnHeader label="status" />,
 			accessorFn: (row) => envLifecycleBadge(row.env.status).label,
-			cell: ({ row }) => {
-				const { env, reconcile } = row.original;
-				const lifecycle = envLifecycleBadge(env.status);
-				return (
-					<div className="flex flex-col gap-1">
-						<StatusBadge status={env.status} tier={lifecycle.tier} label={lifecycle.label} />
-						<span className="text-ui-xs text-text-tertiary">
-							{env.status === "RELEASED" ? (
-								// Nothing compares a released environment with the cloud any more (#6927).
-								releasedLine(env.released_at)
-							) : reconcile?.clusterMissing ? (
-								"Cluster deleted outside Alethia"
-							) : reconcile?.driftInSync === false ? (
-								"Diverged from provisioned state"
-							) : reconcile?.driftInSync !== true ? (
-								// Never scanned is not "in sync": nothing has compared the cloud with the state.
-								"Not scanned for drift"
-							) : (
-								<span className="inline-flex items-center gap-1.5">
-									<Check className="size-3" aria-hidden />
-									In sync
-								</span>
-							)}
-						</span>
-					</div>
-				);
-			},
+			cell: ({ row }) => <EnvironmentStatusCell row={row.original} {...options} />,
 		},
 		{
 			id: "gates",
-			header: "Gates into it",
+			header: () => <ColumnHeader label="gates" />,
 			enableSorting: false,
-			cell: ({ row }) => {
-				const { env } = row.original;
-				const own = enforcedGates(row.original.protection);
-				const inherited = inheritedGates(row.original.classAssignments);
-				return (
-					<div className="flex max-w-[15rem] flex-col items-start gap-1.5 whitespace-normal">
-						{own.length === 0 && inherited.length === 0 ? (
-							<span className="text-text-tertiary">None — any editor can promote in</span>
-						) : (
-							<div className="flex flex-wrap gap-1">
-								{own.map((gate) => (
-									<span key={gate} className={GATE_CHIP}>
-										{gate}
-									</span>
-								))}
-								{inherited.map((gate) => (
-									<span
-										key={`inherited-${gate}`}
-										className={`${GATE_CHIP} border-dashed`}
-										title="Required by a classification on this environment"
-									>
-										{gate}
-									</span>
-								))}
-							</div>
-						)}
-						<DisabledReason reason={manageDenied}>
-							<Button
-								variant="link"
-								size="xs"
-								className="h-auto p-0 text-ui-sm text-text-secondary"
-								aria-label={`Edit rules for ${env.name}`}
-								onClick={() => onEditRules(env)}
-							>
-								Edit rules
-							</Button>
-						</DisabledReason>
-					</div>
-				);
-			},
+			cell: ({ row }) => <EnvironmentGatesCell row={row.original} {...options} />,
 		},
 		{
 			id: "autoHeal",
-			header: "Auto-heal",
+			header: () => <ColumnHeader label="autoHeal" />,
 			enableSorting: false,
-			cell: ({ row }) => {
-				const { env, reconcile, projectId, overviewKey } = row.original;
-				// Alethia no longer manages a released environment, so nothing heals it (#6927).
-				if (env.status === "RELEASED") return <span className="text-text-tertiary">Off: released</span>;
-				return (
-					<AutoHealSwitch
-						projectId={projectId}
-						environmentId={env.id}
-						environmentName={env.name}
-						enabled={reconcile?.autoHeal ?? false}
-						overviewKey={overviewKey}
-						deniedReason={manageDenied}
-					/>
-				);
-			},
+			cell: ({ row }) => <EnvironmentAutoHealCell row={row.original} {...options} />,
 		},
 	];
 }

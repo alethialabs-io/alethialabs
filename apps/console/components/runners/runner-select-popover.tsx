@@ -20,6 +20,7 @@ import {
 import { Check, Server } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@repo/ui/utils";
 
 interface RunnerSelectPopoverProps {
@@ -36,11 +37,11 @@ interface RunnerSelectPopoverProps {
   excludeId?: string;
 }
 
-/** A runner's heartbeat status as a word a person reads, not the backend's enum. */
-function statusWord(status: string): string {
-  if (status === "ONLINE") return "Online";
-  if (status === "DRAINING") return "Draining";
-  return "Offline";
+/** A runner's heartbeat status as its catalogue key, not the backend's enum. */
+function statusKey(status: string): "ONLINE" | "DRAINING" | "OFFLINE" {
+  if (status === "ONLINE") return "ONLINE";
+  if (status === "DRAINING") return "DRAINING";
+  return "OFFLINE";
 }
 
 /**
@@ -51,11 +52,14 @@ function statusWord(status: string): string {
  * on. An org with no runner at all has nothing that could ever claim the job, so the job is not
  * sent; a read that has not answered (or failed) is not taken to mean "none".
  */
-export function runnerPickerConfirmReason(read: { isError: boolean; runnerCount: number | null }): string | null {
+export function runnerPickerConfirmReason(
+  t: ReturnType<typeof useTranslations<"runners.picker">>,
+  read: { isError: boolean; runnerCount: number | null },
+): string | null {
   if (read.runnerCount === null) {
-    return read.isError ? "We couldn't load your runners." : "Loading runners…";
+    return read.isError ? t("reasonFailed") : t("reasonLoading");
   }
-  if (read.runnerCount === 0) return "No runner is registered to run this job.";
+  if (read.runnerCount === 0) return t("reasonNone");
   return null;
 }
 
@@ -67,10 +71,12 @@ export function RunnerSelectPopover({
   showRePlan,
   variant = "default",
   confirmLabel,
-  title = "Select runner",
-  subtitle = "Choose which runner runs this job.",
+  title,
+  subtitle,
   excludeId,
 }: RunnerSelectPopoverProps) {
+  const t = useTranslations("runners.picker");
+  const tStatus = useTranslations("runners.toolbar.statuses");
   // Live through the `runners` topic, so opening the popover needs no refetch of its own.
   const { data: runnersData, isError, refetch } = useRunnersQuery();
   const orgSlug = useActiveOrgSlug();
@@ -81,7 +87,7 @@ export function RunnerSelectPopover({
     return excludeId ? allRunners.filter((t) => t.id !== excludeId) : allRunners;
   }, [runnersData, excludeId]);
   const runnerCount = runnersData ? runnersData.runners.length : null;
-  const confirmReason = runnerPickerConfirmReason({ isError, runnerCount });
+  const confirmReason = runnerPickerConfirmReason(t, { isError, runnerCount });
   const [open, setOpen] = useState(false);
   // What the user picked since the popover last opened; `undefined` until they pick. The selection
   // is derived on every render: the pick while it is still selectable ("Any available", or a runner
@@ -114,29 +120,29 @@ export function RunnerSelectPopover({
       <PopoverTrigger disabled={disabled} render={trigger} />
       <PopoverContent align="end" className="w-72 p-0">
         <div className="px-3 pt-3 pb-2 border-b border-border">
-          <p id={headingId} className="text-sm font-medium">{title}</p>
+          <p id={headingId} className="text-sm font-medium">{title ?? t("title")}</p>
           <p id={subtitleId} className="text-xs text-muted-foreground">
-            {subtitle}
+            {subtitle ?? t("subtitle")}
           </p>
         </div>
 
         {runnerCount === null && isError ? (
           <div role="alert" className="space-y-2 px-3 py-4 text-xs text-muted-foreground">
-            <p>We couldn&rsquo;t load your runners, so this job can&rsquo;t be sent yet.</p>
+            <p>{t("failed")}</p>
             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetch()}>
-              Try again
+              {t("retry")}
             </Button>
           </div>
         ) : runnerCount === null ? (
           <SkeletonRoot className="space-y-2 px-3 py-3">
-            <span className="sr-only">Loading runners</span>
+            <span className="sr-only">{t("loading")}</span>
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-6 w-full" />
             ))}
           </SkeletonRoot>
         ) : runnerCount === 0 ? (
           <div className="space-y-2 px-3 py-4 text-xs text-muted-foreground">
-            <p>No runner is registered yet, so nothing could pick this job up.</p>
+            <p>{t("none")}</p>
             <Button
               size="sm"
               variant="outline"
@@ -145,7 +151,7 @@ export function RunnerSelectPopover({
               render={<Link href={globalHref(orgSlug, "runners")} />}
               onClick={() => setOpen(false)}
             >
-              Register a runner
+              {t("register")}
             </Button>
           </div>
         ) : (
@@ -155,7 +161,7 @@ export function RunnerSelectPopover({
           // being destroyed, not the choice), and described by the line that explains the choice.
           <div
             role="radiogroup"
-            aria-label="Select runner"
+            aria-label={t("title")}
             aria-describedby={subtitleId}
             className="max-h-52 overflow-y-auto py-1"
           >
@@ -173,7 +179,7 @@ export function RunnerSelectPopover({
                 {selected === null && <Check className="h-3.5 w-3.5" aria-hidden />}
               </div>
               <Server className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-              <span>Any available</span>
+              <span>{t("any")}</span>
             </button>
 
             {runners.map((w) => {
@@ -210,19 +216,19 @@ export function RunnerSelectPopover({
                         }
                       />
                       <TooltipContent side="top" className="text-xs">
-                        {statusWord(status)}
+                        {tStatus(statusKey(status))}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
                   <span className="truncate flex-1">{w.name}</span>
-                  <span className="sr-only">, {statusWord(status)}</span>
+                  <span className="sr-only">, {tStatus(statusKey(status))}</span>
                   {w.is_default && (
                     <span className="text-ui-2xs text-muted-foreground font-medium uppercase tracking-wide">
-                      Default
+                      {t("default")}
                     </span>
                   )}
                   <span className="text-ui-2xs text-muted-foreground">
-                    {w.operator === "managed" ? "managed" : "self"}
+                    {w.operator === "managed" ? t("managed") : t("self")}
                   </span>
                 </button>
               );
@@ -240,7 +246,7 @@ export function RunnerSelectPopover({
                 className="h-3.5 w-3.5 rounded border-border accent-primary"
               />
               <span className="text-xs text-muted-foreground">
-                Re-plan before applying
+                {t("rePlan")}
               </span>
             </label>
           )}
@@ -251,7 +257,7 @@ export function RunnerSelectPopover({
               className="w-full h-8 text-xs"
               onClick={handleConfirm}
             >
-              {confirmLabel ?? "Confirm"}
+              {confirmLabel ?? t("confirm")}
             </Button>
           </DisabledReason>
         </div>

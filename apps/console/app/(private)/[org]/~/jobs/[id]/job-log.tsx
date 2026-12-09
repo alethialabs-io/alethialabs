@@ -12,6 +12,7 @@ import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { ArrowDown, Clock, Terminal } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useSecondsClock } from "@/components/jobs/columns";
 import type { EventStreamState } from "@/hooks/use-event-stream";
@@ -83,14 +84,15 @@ const LogBlock = memo(
 /** A job that has been queued long enough to say so: how long, and where the runners are. */
 function QueuedWait({ createdAt, org }: { createdAt: string | Date | null; org: string }) {
 	const now = useSecondsClock();
+	const t = useTranslations("jobs.log");
 	const waited = now === null || createdAt === null ? 0 : now - new Date(createdAt).getTime();
 	if (waited < RUNNER_WAIT_NOTICE_MS) {
 		return (
 			<EmptyState
 				className="min-h-[40dvh] font-sans"
 				icon={<Clock />}
-				title="Waiting for a runner"
-				description="This job is queued. A runner claims it when one is free, and its output appears here."
+				title={t("waitingTitle")}
+				description={t("waitingDescription")}
 			/>
 		);
 	}
@@ -99,11 +101,11 @@ function QueuedWait({ createdAt, org }: { createdAt: string | Date | null; org: 
 			className="min-h-[40dvh] font-sans"
 			data-state="runner-wait"
 			icon={<Clock />}
-			title="Still waiting for a runner"
-			description={`No runner has claimed this job in ${formatMinutes(waited / 60_000)}. It stays queued until one does: check that a runner is online and able to take it.`}
+			title={t("stillWaitingTitle")}
+			description={t("stillWaitingDescription", { waited: formatMinutes(waited / 60_000) })}
 			action={
 				<Button variant="outline" size="sm" nativeButton={false} render={<Link href={globalHref(org, "runners")} />}>
-					View runners
+					{t("viewRunners")}
 				</Button>
 			}
 		/>
@@ -132,8 +134,9 @@ function LogWaiting({
 	createdAt: string | Date | null;
 }) {
 	const now = useSecondsClock();
+	const t = useTranslations("jobs.log");
 	const queuedAgo = now === null || createdAt === null ? null : now - new Date(createdAt).getTime();
-	const facts = [jobId ? jobId.slice(0, 8) : null, queuedAgo === null ? null : `queued ${formatDuration(queuedAgo)} ago`]
+	const facts = [jobId ? jobId.slice(0, 8) : null, queuedAgo === null ? null : t("queuedAgo", { duration: formatDuration(queuedAgo) })]
 		.filter((fact): fact is string => fact !== null)
 		.join(" · ");
 	return (
@@ -177,12 +180,13 @@ function LogEmpty({
 	org: string;
 	jobId: string | undefined;
 }) {
+	const t = useTranslations("jobs.log");
 	if (status === "QUEUED") return <QueuedWait createdAt={createdAt} org={org} />;
 	if (status === "CLAIMED") {
 		return (
 			<LogWaiting
-				title="A runner has claimed this job"
-				description="It is preparing the run. Output appears here when it starts."
+				title={t("claimedTitle")}
+				description={t("claimedDescription")}
 				jobId={jobId}
 				createdAt={createdAt}
 			/>
@@ -191,14 +195,14 @@ function LogEmpty({
 	if (status === "PROCESSING") {
 		return (
 			<LogWaiting
-				title="Running — no output yet"
-				description="The job has started. Its output appears here as the runner writes it."
+				title={t("runningTitle")}
+				description={t("runningDescription")}
 				jobId={jobId}
 				createdAt={createdAt}
 			/>
 		);
 	}
-	return <EmptyState className="min-h-[40dvh] font-sans" icon={<Terminal />} title="No logs recorded for this job." />;
+	return <EmptyState className="min-h-[40dvh] font-sans" icon={<Terminal />} title={t("noLogs")} />;
 }
 
 /**
@@ -225,22 +229,23 @@ function LogStrip({
 	state: EventStreamState | null;
 	onReconnect: () => void;
 }) {
+	const t = useTranslations("jobs.log");
 	return (
 		<div className={cn(JOB_LOG_STRIP, "font-sans text-ui-sm text-text-tertiary")} data-slot="job-log-strip">
-			<span className="tabular-nums">{count === 1 ? "1 line" : `${count} lines`}</span>
+			<span className="tabular-nums">{t("lines", { count })}</span>
 			{/* Polite: a reader following the log is told when it stops being live, without the
 			    page interrupting them. */}
 			<span role="status" className="flex items-center gap-2" data-stream={state ?? "none"}>
-				{state === "connecting" && (active ? "Connecting to the live log…" : "Loading the rest of the log…")}
+				{state === "connecting" && (active ? t("connecting") : t("loadingRest"))}
 				{state === "open" &&
-					(active ? <StatusBadge status="live" tier="live" label="Live" /> : "Loading the rest of the log…")}
+					(active ? <StatusBadge status="live" tier="live" label={t("live")} /> : t("loadingRest"))}
 				{state === "closed" && (
 					<>
 						<span className="text-text-primary">
-							{active ? "Live log disconnected" : "The rest of this log didn't load"}
+							{active ? t("disconnected") : t("restFailed")}
 						</span>
 						<Button variant="outline" size="sm" className="h-6 px-2 text-ui-sm" onClick={onReconnect}>
-							{active ? "Reconnect" : "Retry"}
+							{active ? t("reconnect") : t("retry")}
 						</Button>
 					</>
 				)}
@@ -282,6 +287,7 @@ export interface JobLogProps {
  * are the line's place in the whole log, whatever the window.
  */
 export function JobLog({ logs, status, active, createdAt, org, jobId, stream, onReconnect }: JobLogProps) {
+	const t = useTranslations("jobs.log");
 	const hydrated = useHydrated();
 	const scroller = useRef<HTMLDivElement>(null);
 	const [following, setFollowing] = useState(true);
@@ -350,7 +356,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 				onScroll={onScroll}
 				tabIndex={0}
 				role="region"
-				aria-label="Job log"
+				aria-label={t("label")}
 				className="min-h-0 flex-1 overflow-y-auto p-6 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
 			>
 				{logs.length === 0 ? (
@@ -360,10 +366,10 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 						{first > 0 && (
 							<div className="mb-2 flex items-center gap-3 px-2 font-sans text-ui-sm text-text-tertiary">
 								<Button variant="outline" size="sm" className="h-6 px-2 text-ui-sm" onClick={showEarlier}>
-									Show earlier lines
+									{t("showEarlier")}
 								</Button>
 								<span className="tabular-nums">
-									{first === 1 ? "1 earlier line is not drawn" : `${first} earlier lines are not drawn`}
+									{t("earlierHidden", { count: first })}
 								</span>
 							</div>
 						)}
@@ -393,7 +399,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 					onClick={jumpToLatest}
 				>
 					<ArrowDown className="mr-1.5 size-3.5" aria-hidden />
-					Jump to latest
+					{t("jumpToLatest")}
 				</Button>
 			)}
 		</div>

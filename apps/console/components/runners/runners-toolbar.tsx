@@ -10,23 +10,16 @@
 
 import { Activity, Cloud, Globe, Tag, UserCog } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { DEFAULT_RUNNER_FILTERS } from "@/components/runners/runners-query";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { useRunnerFilters } from "@/lib/stores/use-runner-filters";
 
-const STATUS_OPTIONS = [
-	{ value: "ONLINE", label: "Online" },
-	{ value: "OFFLINE", label: "Offline" },
-	{ value: "DRAINING", label: "Draining" },
-];
+const STATUSES = ["ONLINE", "OFFLINE", "DRAINING"] as const;
 
-const OPERATOR_OPTIONS = [
-	{ value: "managed", label: "Managed" },
-	{ value: "deployed", label: "Self · Deployed" },
-	{ value: "registered", label: "Self · Registered" },
-];
+const OPERATORS = ["managed", "deployed", "registered"] as const;
 
 /** A facet option whose count comes from the UNFILTERED runner set (the standard: options
  * never disappear as you select them). */
@@ -55,48 +48,49 @@ export function RunnersToolbar({
 	const set = useRunnerFilters((s) => s.set);
 	const reset = useRunnerFilters((s) => s.reset);
 	const { inputRef, shortcut } = useListSearchShortcut();
+	const t = useTranslations("runners.toolbar");
 
 	return (
 		<ListToolbar
 			search={{
 				value: filters.search,
 				onChange: (v) => set("search", v),
-				placeholder: "Search runners by name…",
-				ariaLabel: "Search runners",
+				placeholder: t("searchPlaceholder"),
+				ariaLabel: t("searchLabel"),
 				inputRef,
 				shortcut,
 			}}
 			facets={[
 				{
-					label: "Cloud",
+					label: t("cloud"),
 					icon: Cloud,
 					options: cloudOptions,
 					value: filters.clouds,
 					onChange: (next) => set("clouds", next),
 				},
 				{
-					label: "Status",
+					label: t("status"),
 					icon: Activity,
-					options: STATUS_OPTIONS,
+					options: STATUSES.map((value) => ({ value, label: t(`statuses.${value}`) })),
 					value: filters.statuses,
 					onChange: (next) => set("statuses", next),
 				},
 				{
-					label: "Operator",
+					label: t("operator"),
 					icon: UserCog,
-					options: OPERATOR_OPTIONS,
+					options: OPERATORS.map((value) => ({ value, label: t(`operators.${value}`) })),
 					value: filters.operators,
 					onChange: (next) => set("operators", next),
 				},
 				{
-					label: "Region",
+					label: t("region"),
 					icon: Globe,
 					options: regionOptions,
 					value: filters.regions,
 					onChange: (next) => set("regions", next),
 				},
 				{
-					label: "Version",
+					label: t("version"),
 					icon: Tag,
 					options: versionOptions,
 					value: filters.versions,

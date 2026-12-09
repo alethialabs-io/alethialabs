@@ -38,6 +38,39 @@ export function envLifecycleBadge(status: string): { tier: StatusTier; label: st
 	}
 }
 
+/** The catalogue key of an environment's lifecycle word (`environments.lifecycle.<key>`). */
+export type EnvLifecycleKey = "queued" | "deploying" | "destroying" | "failed" | "draft" | "destroyed" | "released" | "live";
+
+/** Which lifecycle word `envLifecycleBadge` uses for a status, as a catalogue key the interface translates. */
+export function envLifecycleKey(status: string): EnvLifecycleKey {
+	switch (status) {
+		case "QUEUED":
+			return "queued";
+		case "PROVISIONING":
+			return "deploying";
+		case "DESTROYING":
+			return "destroying";
+		case "FAILED":
+			return "failed";
+		case "DRAFT":
+			return "draft";
+		case "DESTROYED":
+			return "destroyed";
+		case "RELEASED":
+			return "released";
+		default:
+			return "live";
+	}
+}
+
+/** The three named stages, as catalogue keys (`environments.stages.<stage>`). */
+const STAGES = ["development", "staging", "production"] as const;
+
+/** A stage that has a name of its own, or null for any other stage (which reads as itself). */
+export function namedStage(stage: string): (typeof STAGES)[number] | null {
+	return STAGES.find((s) => s === stage) ?? null;
+}
+
 /** What each stage is called. */
 export const STAGE_LABEL: Record<string, string> = {
 	development: "Development",
