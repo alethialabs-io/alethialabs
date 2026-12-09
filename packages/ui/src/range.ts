@@ -9,6 +9,7 @@
 // tests are deterministic.
 
 import { tz as inZone, tzOffset } from "@date-fns/tz";
+import type { Locale } from "date-fns";
 import {
 	endOfDay,
 	endOfMonth,
@@ -199,9 +200,20 @@ export function timeZoneOptions(): string[] {
 	return [local, ...all.filter((z) => z !== local)];
 }
 
-/** Formats an instant as the wall-clock it reads in the IANA zone `zone` (date-fns tokens). */
-export function formatInZone(d: Date, zone: string, fmt: string): string {
-	return format(d, fmt, { in: inZone(zone) });
+/**
+ * Formats an instant as the wall-clock it reads in the IANA zone `zone` (date-fns tokens), with
+ * month and weekday names in `locale` when one is given (date-fns' default English otherwise).
+ */
+export function formatInZone(d: Date, zone: string, fmt: string, locale?: Locale): string {
+	return format(d, fmt, locale ? { in: inZone(zone), locale } : { in: inZone(zone) });
+}
+
+/**
+ * Whether a range label uses the English grammar — month first, 12-hour clock — which is also what
+ * no locale at all means. Every other language here reads day first on a 24-hour clock.
+ */
+function isEnglishGrammar(locale: Locale | undefined): boolean {
+	return locale === undefined || locale.code.startsWith("en");
 }
 
 const MINUTE_MS = 60_000;
@@ -242,8 +254,12 @@ export function zonedWallClockToInstant(dateStr: string, timeStr: string, zone: 
 	return new Date(asUtc - before * MINUTE_MS);
 }
 
-/** A short, lowercase-meridiem time ("11pm", "9:30am") in the given zone. */
-function timePart(d: Date, tz: string): string {
+/**
+ * A short time in the given zone: lowercase-meridiem in English ("11pm", "9:30am"), a 24-hour clock
+ * in any other language ("23:00", "09:30").
+ */
+function timePart(d: Date, tz: string, locale?: Locale): string {
+	if (!isEnglishGrammar(locale)) return formatInZone(d, tz, "HH:mm", locale);
 	const minutes = formatInZone(d, tz, "m");
 	const fmt = minutes === "0" ? "ha" : "h:mma";
 	return formatInZone(d, tz, fmt).toLowerCase();
@@ -254,18 +270,23 @@ function timePart(d: Date, tz: string): string {
  * Drops the year when both ends fall in the current year, and collapses a same-day
  * range to one side. All comparisons are evaluated in the DISPLAY zone (`tz`), not the
  * machine's local zone, so the rendered wall-clock is correct. Zone defaults to the browser's.
+ *
+ * With a non-English `locale` the label follows that language's grammar: day before month, month
+ * names in the language, a 24-hour clock ("27 май, 23:00 – 26 юни, 00:00").
  */
 export function formatRangeLabel(
 	range: DateRange,
 	tz: string = localTimeZone(),
 	now: Date = new Date(),
+	locale?: Locale,
 ): string {
 	const year = (d: Date) => formatInZone(d, tz, "yyyy");
 	const day = (d: Date) => formatInZone(d, tz, "yyyy-MM-dd");
 	const yearless = year(range.from) === year(now) && year(range.to) === year(now);
-	const dateFmt = yearless ? "MMM d" : "MMM d, yyyy";
+	const english = isEnglishGrammar(locale);
+	const dateFmt = english ? (yearless ? "MMM d" : "MMM d, yyyy") : yearless ? "d MMM" : "d MMM yyyy";
 	const side = (d: Date) =>
-		`${formatInZone(d, tz, dateFmt)}, ${timePart(d, tz)}`;
+		`${formatInZone(d, tz, dateFmt, locale)}, ${timePart(d, tz, locale)}`;
 	if (day(range.from) === day(range.to)) return side(range.from);
 	return `${side(range.from)} – ${side(range.to)}`;
 }

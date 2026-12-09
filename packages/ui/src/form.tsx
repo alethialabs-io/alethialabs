@@ -150,9 +150,42 @@ function FormDescription({ className, ...props }: React.ComponentProps<"p">) {
   );
 }
 
+/** Turns a validation message into the language the page is in. */
+type FormMessageTranslator = (message: string) => string;
+
+/** The identity: with no provider, a validation message is shown as the schema wrote it. */
+const untranslated: FormMessageTranslator = (message) => message;
+
+const FormMessageTranslatorContext = React.createContext<FormMessageTranslator>(untranslated);
+
+/**
+ * Sets how every `FormMessage` below it words a validation error. A schema's messages are written
+ * once, in English, and are shared with the API and the CLI, which must keep answering in English;
+ * an app in another language passes a `translate` that maps them for the screen only.
+ */
+function FormMessageTranslatorProvider({
+  translate,
+  children,
+}: {
+  translate: FormMessageTranslator;
+  children: React.ReactNode;
+}) {
+  return (
+    <FormMessageTranslatorContext.Provider value={translate}>
+      {children}
+    </FormMessageTranslatorContext.Provider>
+  );
+}
+
+/** The nearest provider's translator, for a field that renders its error without `FormMessage`. */
+function useFormMessageTranslator(): FormMessageTranslator {
+  return React.useContext(FormMessageTranslatorContext);
+}
+
 function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
   const { error, formMessageId } = useFormField();
-  const body = error ? String(error?.message ?? "") : props.children;
+  const translate = useFormMessageTranslator();
+  const body = error ? translate(String(error?.message ?? "")) : props.children;
 
   if (!body) {
     return null;
@@ -178,5 +211,8 @@ export {
   FormControl,
   FormDescription,
   FormMessage,
+  FormMessageTranslatorProvider,
+  useFormMessageTranslator,
   FormField,
 };
+export type { FormMessageTranslator };

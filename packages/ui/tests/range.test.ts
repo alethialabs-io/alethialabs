@@ -10,6 +10,7 @@ import {
 	subDays,
 	subMonths,
 } from "date-fns";
+import { bg } from "date-fns/locale/bg";
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_PRESET,
@@ -118,6 +119,16 @@ describe("parseRangeInput — fixed dates", () => {
 });
 
 describe("formatRangeLabel", () => {
+	it("follows a non-English locale's grammar: day first, its month names, a 24-hour clock", () => {
+		const range = {
+			from: new Date("2026-05-27T23:00:00.000Z"),
+			to: new Date("2026-06-26T09:30:00.000Z"),
+		};
+		expect(formatRangeLabel(range, "UTC", NOW, bg)).toBe("27 май, 23:00 – 26 юни, 09:30");
+		const lastYear = { from: new Date("2025-12-31T10:00:00.000Z"), to: new Date("2026-01-01T10:00:00.000Z") };
+		expect(formatRangeLabel(lastYear, "UTC", NOW, bg)).toBe("31 дек 2025, 10:00 – 1 яну 2026, 10:00");
+	});
+
 	// Explicit UTC zone so the rendered wall-clock is deterministic regardless of the
 	// machine's local timezone.
 	it("renders a tz-aware range with lowercase meridiem, year dropped in-year", () => {
