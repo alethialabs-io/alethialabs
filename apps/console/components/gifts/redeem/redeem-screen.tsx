@@ -51,20 +51,11 @@ import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 import { slugifyDraft, slugifyOrEmpty } from "@/lib/utils/slugify";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
 import {
-	CHOOSE,
-	CONTACT,
-	DONE,
-	day,
-	doneCopy,
-	EYEBROW,
-	LANDING,
 	type LinkKind,
-	monthsPhrase,
-	outcomeSentence,
-	PLAN_LABEL,
+	type RedeemCopy,
 	type RedeemScreenReason,
 	type RefusalContext,
-	refusalScreen,
+	useRedeemCopy,
 } from "./redeem-copy";
 import {
 	actionHref,
@@ -98,8 +89,8 @@ const PLAN_TIER = {
 } as const;
 
 /** The eyebrow over a link's screens. */
-function eyebrowFor(kind: LinkKind): string {
-	return kind === "gift" ? EYEBROW.gift : EYEBROW.pass;
+function eyebrowFor(kind: LinkKind, copy: RedeemCopy): string {
+	return kind === "gift" ? copy.EYEBROW.gift : copy.EYEBROW.pass;
 }
 
 /** The redeem flow, at whichever step the page opened it. */
@@ -116,11 +107,12 @@ export function RedeemScreen({ view }: { view: RedeemView }) {
 
 /** A link's summary rows: plan, length, redeem by. */
 function Summary({ link }: { link: LinkSummary }) {
-	const length = link.termMonths !== null ? monthsPhrase(link.termMonths) : `${link.termDays} days`;
+	const copy = useRedeemCopy();
+	const length = link.termMonths !== null ? copy.monthsPhrase(link.termMonths) : copy.daysPhrase(link.termDays);
 	const rows: [string, string][] = [
-		[LANDING.plan, "Pro"],
-		[LANDING.length, length],
-		[LANDING.redeemBy, day(link.expiresAt)],
+		[copy.LANDING.plan, "Pro"],
+		[copy.LANDING.length, length],
+		[copy.LANDING.redeemBy, copy.day(link.expiresAt)],
 	];
 	return (
 		<dl className="overflow-hidden rounded-lg border border-border">
@@ -136,14 +128,15 @@ function Summary({ link }: { link: LinkSummary }) {
 
 /** Step 1, signed out: what the link gives, and the way in. */
 function Landing({ link }: { link: LinkSummary }) {
+	const copy = useRedeemCopy();
 	const gift = link.kind === "gift";
 	const title = gift
-		? LANDING.giftTitle(link.termMonths ?? 1)
-		: LANDING.passTitle(link.sender?.name ?? null, link.termDays);
-	const lede = gift ? LANDING.giftLede : LANDING.passLede(link.sender?.orgName ?? "Alethia");
+		? copy.LANDING.giftTitle(link.termMonths ?? 1)
+		: copy.LANDING.passTitle(link.sender?.name ?? null, link.termDays);
+	const lede = gift ? copy.LANDING.giftLede : copy.LANDING.passLede(link.sender?.orgName ?? "Alethia");
 	return (
 		<div className="space-y-6">
-			<ConsentHeading eyebrow={eyebrowFor(link.kind)} title={title}>
+			<ConsentHeading eyebrow={eyebrowFor(link.kind, copy)} title={title}>
 				{lede}
 			</ConsentHeading>
 			<Summary link={link} />
@@ -159,7 +152,7 @@ function Landing({ link }: { link: LinkSummary }) {
 			) : null}
 			<div className="flex flex-col gap-2">
 				<Button size="lg" className="h-12 w-full" nativeButton={false} render={<a href={authHref("signup", link.kind, link.code)} />}>
-					{LANDING.create}
+					{copy.LANDING.create}
 				</Button>
 				<Button
 					size="lg"
@@ -168,10 +161,10 @@ function Landing({ link }: { link: LinkSummary }) {
 					nativeButton={false}
 					render={<a href={authHref("login", link.kind, link.code)} />}
 				>
-					{LANDING.signIn}
+					{copy.LANDING.signIn}
 				</Button>
 			</div>
-			<p className="text-ui-sm text-text-tertiary">{gift ? LANDING.giftFine : LANDING.passFine}</p>
+			<p className="text-ui-sm text-text-tertiary">{gift ? copy.LANDING.giftFine : copy.LANDING.passFine}</p>
 		</div>
 	);
 }
@@ -241,6 +234,7 @@ interface ChooserProps {
 
 /** "Where should Pro go?": the person's organizations, with what redeeming does in each. */
 function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefused }: ChooserProps) {
+	const copy = useRedeemCopy();
 	const gift = link.kind === "gift";
 	const form = useForm<ChooseValues>({
 		resolver: zodResolver(chooseSchema),
@@ -326,54 +320,54 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 		});
 		if (outcome === "failed") {
 			setSwitching(false);
-			toast.error(CHOOSE.signOutFailed);
+			toast.error(copy.CHOOSE.signOutFailed);
 		}
 	};
 
 	const account = (
 		<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2.5" data-ph-mask>
 			<p className="min-w-0 truncate text-ui-sm text-text-tertiary">
-				{CHOOSE.signedInAs} <span className="font-mono text-text-primary">{email}</span>
+				{copy.CHOOSE.signedInAs} <span className="font-mono text-text-primary">{email}</span>
 			</p>
 			<Button type="button" variant="link" size="sm" className="px-0" onClick={() => void switchAccount()} disabled={submitting} pending={switching}>
-				{CHOOSE.switchAccount}
+				{copy.CHOOSE.switchAccount}
 			</Button>
 		</div>
 	);
 
 	const label = creating
-		? CHOOSE.createApply(newName.trim() || CHOOSE.createFallbackName)
+		? copy.CHOOSE.createApply(newName.trim() || copy.CHOOSE.createFallbackName)
 		: chosen
 			? gift
-				? CHOOSE.applyGift(chosen.name)
-				: CHOOSE.applyPass(chosen.name)
-			: CHOOSE.title;
-	const lede = choices.length === 0 ? CHOOSE.noOrgsLede : gift ? CHOOSE.giftLede : CHOOSE.passLede;
+				? copy.CHOOSE.applyGift(chosen.name)
+				: copy.CHOOSE.applyPass(chosen.name)
+			: copy.CHOOSE.title;
+	const lede = choices.length === 0 ? copy.CHOOSE.noOrgsLede : gift ? copy.CHOOSE.giftLede : copy.CHOOSE.passLede;
 	const note = creating
-		? CHOOSE.createNote
+		? copy.CHOOSE.createNote
 		: gift && chosen?.outcome.kind === "renewal_deferred"
-			? CHOOSE.creditNote(day(chosen.outcome.endsAt))
+			? copy.CHOOSE.creditNote(copy.day(chosen.outcome.endsAt))
 			: gift
-				? CHOOSE.giftNote
-				: CHOOSE.passNote;
+				? copy.CHOOSE.giftNote
+				: copy.CHOOSE.passNote;
 
 	return (
 		<Form {...form}>
 			<form noValidate onSubmit={(e) => void submit(e)} className="space-y-5" aria-labelledby="redeem-choose-title">
-				<ConsentHeading eyebrow={eyebrowFor(link.kind)} title={CHOOSE.title} id="redeem-choose-title">
+				<ConsentHeading eyebrow={eyebrowFor(link.kind, copy)} title={copy.CHOOSE.title} id="redeem-choose-title">
 					{lede}
 				</ConsentHeading>
 				{account}
 				{failed ? (
 					<Alert role="alert" className="border-foreground">
 						<TriangleAlert aria-hidden />
-						<AlertTitle>{CHOOSE.failedTitle(link.kind)}</AlertTitle>
-						<AlertDescription>{CHOOSE.failedBody}</AlertDescription>
+						<AlertTitle>{copy.CHOOSE.failedTitle(link.kind)}</AlertTitle>
+						<AlertDescription>{copy.CHOOSE.failedBody}</AlertDescription>
 					</Alert>
 				) : null}
 				<fieldset className="space-y-1.5" disabled={submitting}>
-					<legend className="mb-1.5 text-ui-sm font-medium text-text-primary">{CHOOSE.legend}</legend>
-					<div role="radiogroup" aria-label={CHOOSE.legend} className="overflow-hidden rounded-lg border border-border">
+					<legend className="mb-1.5 text-ui-sm font-medium text-text-primary">{copy.CHOOSE.legend}</legend>
+					<div role="radiogroup" aria-label={copy.CHOOSE.legend} className="overflow-hidden rounded-lg border border-border">
 						{choices.map((c) => {
 							const blocked = c.outcome.kind === "blocked";
 							const outcomeId = `redeem-outcome-${c.orgId}`;
@@ -400,10 +394,10 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 												{c.name}
 											</span>
 											{c.slug ? <span className="shrink-0 font-mono text-ui-sm text-text-tertiary">{c.slug}</span> : null}
-											<StatusBadge status={c.plan} tier={PLAN_TIER[c.plan]} label={PLAN_LABEL[c.plan]} />
+											<StatusBadge status={c.plan} tier={PLAN_TIER[c.plan]} label={copy.PLAN_LABEL[c.plan]} />
 										</span>
 										<span id={outcomeId} className="block text-ui-sm text-text-tertiary">
-											{outcomeSentence(link.kind, c.name, c.outcome)}
+											{copy.outcomeSentence(link.kind, c.name, c.outcome)}
 										</span>
 									</span>
 								</label>
@@ -419,9 +413,9 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 								className="mt-1 size-3.5 accent-[var(--ink)]"
 							/>
 							<span className="min-w-0 flex-1">
-								<span className="block text-ui-md font-medium text-text-primary">{CHOOSE.createRow}</span>
+								<span className="block text-ui-md font-medium text-text-primary">{copy.CHOOSE.createRow}</span>
 								<span id="redeem-outcome-new" className="block text-ui-sm text-text-tertiary">
-									{CHOOSE.createNote}
+									{copy.CHOOSE.createNote}
 								</span>
 							</span>
 						</label>
@@ -433,7 +427,7 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 								name="name"
 								render={({ field }) => (
 									<FormItem>
-										<FormLabel>{CHOOSE.createName}</FormLabel>
+										<FormLabel>{copy.CHOOSE.createName}</FormLabel>
 										<FormControl>
 											<Input
 												{...field}
@@ -453,7 +447,7 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 								name="slug"
 								render={({ field }) => (
 									<FormItem>
-										<FormLabel>{CHOOSE.createSlug}</FormLabel>
+										<FormLabel>{copy.CHOOSE.createSlug}</FormLabel>
 										<FormControl>
 											<Input
 												{...field}
@@ -481,7 +475,7 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 						disabled={(!creating && (!chosen || chosen.outcome.kind === "blocked")) || submitting}
 						pending={submitting}
 					>
-						{submitting ? CHOOSE.applying : failed ? CHOOSE.tryAgain : label}
+						{submitting ? copy.CHOOSE.applying : failed ? copy.CHOOSE.tryAgain : label}
 					</Button>
 					<p className="text-ui-sm text-text-tertiary">{note}</p>
 				</div>
@@ -492,19 +486,20 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 
 /** Step 3: what the redemption did, and where to go next. */
 function Done({ link, choice, result }: { link: LinkSummary; choice: ChoiceView; result: Extract<RedeemResult, { ok: true }> }) {
-	const copy = doneCopy(doneInputFor(link, choice, result));
+	const copy = useRedeemCopy();
+	const done = copy.doneCopy(doneInputFor(link, choice, result));
 	const secondary =
 		link.kind === "gift"
-			? { label: DONE.seeBilling, href: orgBilling(choice.slug) }
-			: { label: DONE.inviteTeammates, href: orgMembers(choice.slug) };
+			? { label: copy.DONE.seeBilling, href: orgBilling(choice.slug) }
+			: { label: copy.DONE.inviteTeammates, href: orgMembers(choice.slug) };
 	return (
 		<div className="space-y-6">
-			<ConsentHeading eyebrow={copy.eyebrow} title={copy.title}>
-				{copy.lede}
+			<ConsentHeading eyebrow={done.eyebrow} title={done.title}>
+				{done.lede}
 			</ConsentHeading>
 			<div className="flex flex-col gap-2">
 				<Button size="lg" className="h-12 w-full" nativeButton={false} render={<a href={orgHome(choice.slug)} />}>
-					{DONE.goTo(choice.name)}
+					{copy.DONE.goTo(choice.name)}
 				</Button>
 				<Button size="lg" variant="outline" className="h-12 w-full" nativeButton={false} render={<a href={secondary.href} />}>
 					{secondary.label}
@@ -516,11 +511,12 @@ function Done({ link, choice, result }: { link: LinkSummary; choice: ChoiceView;
 
 /** "Your Alethia contact": who to ask about an Enterprise organization's plan. */
 function ContactCard() {
+	const copy = useRedeemCopy();
 	return (
 		<div className="space-y-0.5 rounded-lg border border-border px-3 py-2.5">
-			<p className="vx-eyebrow">{CONTACT.label}</p>
-			<p className="text-ui-md font-medium text-text-primary">{CONTACT.name}</p>
-			<p className="font-mono text-ui-sm text-text-secondary">{CONTACT.email}</p>
+			<p className="vx-eyebrow">{copy.CONTACT.label}</p>
+			<p className="text-ui-md font-medium text-text-primary">{copy.CONTACT.name}</p>
+			<p className="font-mono text-ui-sm text-text-secondary">{copy.CONTACT.email}</p>
 		</div>
 	);
 }
@@ -535,10 +531,11 @@ interface RefusalViewProps {
 
 /** A screen that ends the flow: why, whether the code was used up, and what to do. */
 function RefusalView({ reason, ctx, code, onChooseAgain }: RefusalViewProps) {
-	const screen = refusalScreen(reason, ctx);
+	const copy = useRedeemCopy();
+	const screen = copy.refusalScreen(reason, ctx);
 	return (
 		<div className="space-y-6">
-			<ConsentHeading eyebrow={eyebrowFor(ctx.kind)} title={screen.title}>
+			<ConsentHeading eyebrow={eyebrowFor(ctx.kind, copy)} title={screen.title}>
 				{screen.body}
 			</ConsentHeading>
 			{screen.note ? <p className="text-ui-md text-text-secondary">{screen.note}</p> : null}

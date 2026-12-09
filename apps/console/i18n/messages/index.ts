@@ -15,6 +15,7 @@ import bgCli from "./bg/cli.json";
 import bgCommon from "./bg/common.json";
 import bgDesign from "./bg/design.json";
 import bgEvidence from "./bg/evidence.json";
+import bgGifts from "./bg/gifts.json";
 import bgInvites from "./bg/invites.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgOverview from "./bg/overview.json";
@@ -37,6 +38,7 @@ import enCli from "./en/cli.json";
 import enCommon from "./en/common.json";
 import enDesign from "./en/design.json";
 import enEvidence from "./en/evidence.json";
+import enGifts from "./en/gifts.json";
 import enInvites from "./en/invites.json";
 import enOnboarding from "./en/onboarding.json";
 import enOverview from "./en/overview.json";
@@ -79,6 +81,7 @@ export const EN_MESSAGES = {
 	routeError: enRouteError,
 	shell: enShell,
 	settings: enSettings,
+	gifts: enGifts,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -109,5 +112,6 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		routeError: bgRouteError,
 		shell: bgShell,
 		settings: bgSettings,
+		gifts: bgGifts,
 	},
 };
