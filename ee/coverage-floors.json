@@ -5,14 +5,62 @@
   "env": {
     "os": "Linux",
     "node": "22",
-    "coverage_provider": "@vitest/coverage-v8@4.1.11",
+    "coverage_provider": "@vitest/coverage-v8@4.1.12",
     "ee_dist": true,
     "edition": "unset"
   },
   "directories": {
     "src": {
-      "covered": 87,
-      "total": 235
+      "covered": 677,
+      "total": 804
+    },
+    "src/activity-export": {
+      "covered": 21,
+      "total": 21
+    },
+    "src/advanced-alerting": {
+      "covered": 19,
+      "total": 19
+    },
+    "src/agent-policy": {
+      "covered": 14,
+      "total": 14
+    },
+    "src/audit-stream": {
+      "covered": 416,
+      "total": 465
+    },
+    "src/custom-roles": {
+      "covered": 50,
+      "total": 51
+    },
+    "src/enforced-sso": {
+      "covered": 99,
+      "total": 120
+    },
+    "src/entitlements": {
+      "covered": 8,
+      "total": 8
+    },
+    "src/group-mapping": {
+      "covered": 213,
+      "total": 237
+    },
+    "src/scim": {
+      "covered": 369,
+      "total": 521
+    },
+    "src/session-policy": {
+      "covered": 472,
+      "total": 497
+    },
+    "src/sign-in-policy": {
+      "covered": 26,
+      "total": 26
+    },
+    "src/sso-ports": {
+      "covered": 462,
+      "total": 484
     }
   }
 }

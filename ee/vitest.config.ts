@@ -28,9 +28,10 @@ export default defineConfig({
 			reporter: ["text", "json", "json-summary"],
 			reportsDirectory: "./coverage",
 			// The WHOLE licensed tier. ee/ is the paid surface and was measured by nothing at all —
-			// no coverage block, so no artefact, so nothing for the ratchet to hold. Six files, one
-			// test (license.test.ts), so this starts low; a floor at the real number is worth more
-			// than no floor over the code customers pay for.
+			// no coverage block, so no artefact, so nothing for the ratchet to hold. It started at six
+			// files and one test; since EDN-E11 (#6900) coverage-floors.json floors every module
+			// directory under src/ separately, so a module that loses its tests fails by name. A floor
+			// at the real number is worth more than no floor over the code customers pay for.
 			include: ["src/**"],
 			exclude: ["**/*.d.ts", "**/*.test.ts"],
 		},
