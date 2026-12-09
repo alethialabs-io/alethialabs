@@ -51,7 +51,6 @@ export const CREDENTIAL_LABEL: Record<CredentialKind, string> = {
  * language's (`useApprovalWords`). Each helper defaults to {@link ENGLISH_WORDS}.
  */
 export interface ApprovalWords {
-	status: Record<ApprovalStatus, string>;
 	operation: Record<ApprovalOperation, string>;
 	credential: Record<CredentialKind, string>;
 	/** The "Requested through" kind line for a console request (the second-person case). */
@@ -60,14 +59,6 @@ export interface ApprovalWords {
 
 /** The English words: the labels above, as one {@link ApprovalWords}. */
 export const ENGLISH_WORDS: ApprovalWords = {
-	status: {
-		pending: APPROVAL_STATUS.pending.label,
-		approved: APPROVAL_STATUS.approved.label,
-		consumed: APPROVAL_STATUS.consumed.label,
-		rejected: APPROVAL_STATUS.rejected.label,
-		expired: APPROVAL_STATUS.expired.label,
-		superseded: APPROVAL_STATUS.superseded.label,
-	},
 	operation: OPERATION_LABEL,
 	credential: CREDENTIAL_LABEL,
 	secondPerson: "Started by them, needs a second person",

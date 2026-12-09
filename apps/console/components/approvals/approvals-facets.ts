@@ -13,6 +13,7 @@ import type { ApprovalFacets } from "@/lib/queries/approvals";
 import type { FacetOption } from "@/lib/queries/facets";
 import type { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
 import { lookup } from "@/lib/typed-object";
+import { APPROVAL_STATUSES, type ApprovalStatus } from "@/lib/approvals/types";
 import type { ApprovalWords } from "./approval-vocabulary";
 
 /** The approvals filter store's state; the facets' values and mutators are the store's own. */
@@ -54,8 +55,12 @@ export function approvalToolbarFacets(
 	facets: ApprovalFacets | undefined,
 	words: ApprovalWords,
 	t: ApprovalFacetTranslator,
+	statusWord: (status: ApprovalStatus) => string,
 ): ListToolbarFacet[] {
-	const statusLabel = (value: string) => labelOf(words.status, value);
+	const statusLabel = (value: string) => {
+		const status = APPROVAL_STATUSES.find((s) => s === value);
+		return status ? statusWord(status) : value;
+	};
 	const operationLabel = (value: string) => labelOf(words.operation, value);
 	const credentialLabel = (value: string) => labelOf(words.credential, value);
 	return [

@@ -100,6 +100,7 @@ export function ApprovalsList() {
 	};
 	const t = useTranslations("approvals.list");
 	const tf = useTranslations("approvals.facets");
+	const tw = useTranslations("approvals.words.status");
 	const words = useApprovalWords();
 	const columns = useMemo(
 		() =>
@@ -195,7 +196,7 @@ export function ApprovalsList() {
 					inputRef,
 					shortcut,
 				}}
-				facets={approvalToolbarFacets(filters, set, list.facets ?? undefined, words, tf)}
+				facets={approvalToolbarFacets(filters, set, list.facets ?? undefined, words, tf, (s) => tw(s))}
 				reset={{ count: countActiveFilters(filters, DEFAULT_APPROVALS_FILTERS), onReset: reset }}
 			/>
 			{noMatch ? (
