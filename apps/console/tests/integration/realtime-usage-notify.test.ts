@@ -25,7 +25,7 @@ import {
 	organizationBilling,
 } from "@/lib/db/schema";
 import { emitUsageHint } from "@/lib/realtime/usage-hint";
-import { describeIfDb } from "./db";
+import { describeIfDb, purgeRetainedRows } from "./db";
 
 const ORG = randomUUID();
 const USER = randomUUID();
@@ -80,7 +80,7 @@ describeIfDb("billing and usage change triggers — what reaches alethia_change 
 		await listener?.end({ timeout: 1 });
 		await db().delete(aiUsageLedger).where(eq(aiUsageLedger.user_id, USER));
 		await db().delete(aiCreditGrant).where(eq(aiCreditGrant.user_id, USER));
-		await db().delete(invoice).where(eq(invoice.organizationId, ORG));
+		await purgeRetainedRows([ORG]);
 		await db().delete(organizationBilling).where(eq(organizationBilling.organizationId, ORG));
 		await db().delete(organization).where(eq(organization.id, ORG));
 	});

@@ -31,7 +31,7 @@ import type {
 import { getServiceDb } from "@/lib/db";
 import { aiCreditGrant, commerceOrder, organization, organizationBilling, paddleTransaction, user } from "@/lib/db/schema";
 import type { PaddleTransactionCustomData } from "@/types/jsonb.types";
-import { describeIfDb } from "./db";
+import { describeIfDb, purgeRetainedRows } from "./db";
 
 const touchedOrgs: string[] = [];
 const touchedTxns: string[] = [];
@@ -169,7 +169,7 @@ describeIfDb("applyBillingEvent over Postgres", () => {
 			await db.delete(aiCreditGrant).where(inArray(aiCreditGrant.paddle_transaction_id, touchedTxns));
 		}
 		if (touchedOrgs.length > 0) {
-			await db.delete(commerceOrder).where(inArray(commerceOrder.organizationId, touchedOrgs));
+			await purgeRetainedRows(touchedOrgs);
 			await db.delete(organization).where(inArray(organization.id, touchedOrgs));
 		}
 		if (touchedUsers.length > 0) await db.delete(user).where(inArray(user.id, touchedUsers));

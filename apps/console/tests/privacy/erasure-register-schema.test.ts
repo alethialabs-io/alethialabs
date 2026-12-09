@@ -227,4 +227,19 @@ describe("the erasure register against the schema", () => {
 			onDelete: "restrict",
 		});
 	});
+
+	// #9138: the order and payment record outlives its organization. A cascade from organization
+	// would delete it with the organization, which is the defect; a restrict would block deleting
+	// the organization. So neither retained record references organization at all (a trigger checks
+	// the id on insert instead), the same as `factura`.
+	it("keeps no reference from the retained order and payment records to organization", () => {
+		for (const table of ["invoice", "commerce_order", "factura"]) {
+			const declared = TABLES.get(table);
+			if (!declared) throw new Error(`${table} is not a declared table`);
+			const parents = getTableConfig(declared).foreignKeys.map(
+				(fk) => `${table} → ${getTableConfig(fk.reference().foreignTable).name}`,
+			);
+			expect(parents).not.toContain(`${table} → organization`);
+		}
+	});
 });

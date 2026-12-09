@@ -200,7 +200,15 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		expect(set).not.toHaveProperty("pdfKey");
 		expect(set).not.toHaveProperty("hostedInvoiceUrl");
 		expect(set).not.toHaveProperty("facturaStatus");
-		expect(set.status).toBe("paid");
+	});
+
+	it("a replay never rewrites what was paid, nor the status a refund set since (#9138)", async () => {
+		issueForPaidInvoice.mockResolvedValueOnce(issued());
+		await mirrorPaidInvoice(paidInvoice(), "org_1");
+		const set = conflictSet.mock.calls[0][0];
+		for (const fixed of ["status", "amountTotal", "currency", "paidAt", "organizationId", "stripeCustomerId"]) {
+			expect(set).not.toHaveProperty(fixed);
+		}
 	});
 
 	it("schedules the shadow experiment with the same source, only after the port issued (design 2026-12-03 §3.4)", async () => {
