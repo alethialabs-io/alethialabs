@@ -9,12 +9,14 @@ import { isPeopleRead } from "@/components/settings/members/people-reads";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Members · Settings",
-	description: "Organization members and pending invitations.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("membersTitle"), description: t("membersDescription") });
+}
 
 /**
  * Settings · Members route (#6129, the jobs slice's shape). Prefetches EXACTLY the keys the table

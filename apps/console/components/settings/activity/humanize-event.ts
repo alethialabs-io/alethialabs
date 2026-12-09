@@ -293,63 +293,84 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 
 // ── Event-type taxonomy (filter) ────────────────────────────────────────────────
 
-/** Category → the resource types it covers, with display labels. */
-const CATEGORIES: { label: string; types: [string, string][] }[] = [
+/** The `settings.activity` group and type keys the Events sheet is built from, in display order. */
+type GroupKey = "infrastructure" | "cloud" | "people" | "access" | "billing" | "alerts" | "activity" | "signIn";
+type TypeKey =
+	| "project"
+	| "environment"
+	| "runner"
+	| "job"
+	| "fleet"
+	| "cloud_identity"
+	| "connector"
+	| "member"
+	| "invitation"
+	| "team"
+	| "role"
+	| "grant"
+	| "org"
+	| "billing"
+	| "alert"
+	| "activity"
+	| "ownerBypass";
+
+/** Each category and its resource types: the filter value, and the message key it is named by. */
+const CATEGORIES: { key: GroupKey; types: [string, TypeKey][] }[] = [
 	{
-		label: "Infrastructure",
+		key: "infrastructure",
 		types: [
-			["project", "Projects"],
-			["environment", "Environments"],
-			["runner", "Runners"],
-			["job", "Jobs"],
-			["fleet", "Fleet"],
+			["project", "project"],
+			["environment", "environment"],
+			["runner", "runner"],
+			["job", "job"],
+			["fleet", "fleet"],
 		],
 	},
 	{
-		label: "Cloud accounts & connectors",
+		key: "cloud",
 		types: [
-			["cloud_identity", "Cloud accounts"],
-			["connector", "Connectors"],
+			["cloud_identity", "cloud_identity"],
+			["connector", "connector"],
 		],
 	},
 	{
-		label: "Members & teams",
+		key: "people",
 		types: [
-			["member", "Members"],
-			["invitation", "Invitations"],
-			["team", "Teams"],
+			["member", "member"],
+			["invitation", "invitation"],
+			["team", "team"],
 		],
 	},
 	{
-		label: "Roles & access",
+		key: "access",
 		types: [
-			["role", "Roles"],
-			["grant", "Grants"],
-			["org", "Organization"],
+			["role", "role"],
+			["grant", "grant"],
+			["org", "org"],
 		],
 	},
-	{ label: "Billing", types: [["billing", "Billing"]] },
-	{ label: "Alerts", types: [["alert", "Alerts"]] },
-	{ label: "Activity", types: [["activity", "Activity log"]] },
-	// An owner's email-code entry while single sign-on is enforced is the only event written under
-	// `session` (ee/src/enforced-sso/owner-bypass.ts), so this option IS that filter: the SSO page's
-	// "recorded in Activity" links here with it selected (#8650 Q8).
-	{ label: "Sign-in", types: [[OWNER_BYPASS_RESOURCE, "Owner email-code entries"]] },
+	{ key: "billing", types: [["billing", "billing"]] },
+	{ key: "alerts", types: [["alert", "alert"]] },
+	{ key: "activity", types: [["activity", "activity"]] },
+	{ key: "signIn", types: [[OWNER_BYPASS_RESOURCE, "ownerBypass"]] },
 ];
 
-/** The grouped, namespaced options for the event-type filter sheet. Type tokens are
- *  `type:<resource>`; the trailing Result group uses `result:allow` / `result:deny`. */
-export const EVENT_GROUPS: GroupedFilterGroup[] = [
-	...CATEGORIES.map((c) => ({
-		label: c.label,
-		options: c.types.map(([value, label]) => ({ value: `type:${value}`, label })),
-	})),
-	{
-		label: "Result",
-		options: [
-			{ value: "result:allow", label: "Allowed" },
-			{ value: "result:deny", label: "Denied" },
-		],
-	},
-];
+/** The `settings.activity` translator the Events sheet's labels come from. */
+export type ActivityT = (key: `groups.${GroupKey | "result"}` | `types.${TypeKey}` | `result.${"allow" | "deny"}`) => string;
 
+/** The Events sheet's groups (resource-type categories, then the decision), named in the interface language. */
+export function eventGroups(t: ActivityT): GroupedFilterGroup[] {
+	return [
+		...CATEGORIES.map((c) => ({
+			label: t(`groups.${c.key}`),
+			options: c.types.map(([value, key]) => ({ value: `type:${value}`, label: t(`types.${key}`) })),
+		})),
+		{
+			label: t("groups.result"),
+			options: [
+				{ value: "result:allow", label: t("result.allow") },
+				{ value: "result:deny", label: t("result.deny") },
+			],
+		},
+	];
+}

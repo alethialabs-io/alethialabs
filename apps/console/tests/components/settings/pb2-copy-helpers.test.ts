@@ -5,6 +5,7 @@
 // read them — the partial-bulk-failure message (E-12), an invitation's expiry (#6827 addition),
 // the counted policy noun (C-29) and the Create role reason (E-09).
 
+import { getTranslations } from "next-intl/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth/client", () => ({ authClient: { organization: {} } }));
@@ -13,8 +14,11 @@ vi.mock("@/app/server/actions/roles", () => ({ deleteRole: vi.fn() }));
 
 import { policyCount } from "@/components/alerts/channels-panel";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
-import { bulkFailureMessage, invitationExpiry } from "@/components/settings/members/members-table";
+import { bulkFailureMessage, invitationExpiry, type MembersT } from "@/components/settings/members/members-table";
 import { createRoleReason, CUSTOM_ROLES_PLAN_REASON } from "@/components/settings/roles/roles-manager";
+
+// The English `settings.members` translator (tests/setup.ts serves the English catalogue).
+const t = (await getTranslations("settings.members")) as unknown as MembersT;
 
 describe("bulkFailureMessage (R6 E-12)", () => {
 	it("names the failed rows with their reasons and says they stay selected", () => {
@@ -25,6 +29,7 @@ describe("bulkFailureMessage (R6 E-12)", () => {
 					{ label: "linus@example.test", reason: null },
 				],
 				5,
+				t,
 			),
 		).toBe(
 			"2 of 5 selected rows could not be changed: Ada Lovelace (Only an owner can remove an admin), linus@example.test. They stay selected.",
@@ -33,13 +38,13 @@ describe("bulkFailureMessage (R6 E-12)", () => {
 
 	it("names three and counts the rest", () => {
 		const failures = ["a", "b", "c", "d", "e"].map((label) => ({ label, reason: null }));
-		expect(bulkFailureMessage(failures, 6)).toBe(
+		expect(bulkFailureMessage(failures, 6, t)).toBe(
 			"5 of 6 selected rows could not be changed: a, b, c and 2 more. They stay selected.",
 		);
 	});
 
 	it("one failure out of one", () => {
-		expect(bulkFailureMessage([{ label: "a", reason: null }], 1)).toBe(
+		expect(bulkFailureMessage([{ label: "a", reason: null }], 1, t)).toBe(
 			"1 of 1 selected row could not be changed: a. It stays selected.",
 		);
 	});
@@ -49,14 +54,14 @@ describe("invitationExpiry (#6827)", () => {
 	const asOf = "2026-01-04T00:00:00.000Z";
 
 	it("a link still live expires in the future", () => {
-		expect(invitationExpiry("2026-01-09T00:00:00.000Z", asOf)).toEqual({
+		expect(invitationExpiry("2026-01-09T00:00:00.000Z", asOf, t)).toEqual({
 			label: "expires in 5 days",
 			expired: false,
 		});
 	});
 
 	it("a link past its expiry has expired", () => {
-		expect(invitationExpiry("2026-01-03T00:00:00.000Z", asOf)).toEqual({
+		expect(invitationExpiry("2026-01-03T00:00:00.000Z", asOf, t)).toEqual({
 			label: "expired 1 day ago",
 			expired: true,
 		});

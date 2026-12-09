@@ -12,7 +12,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { settingsControl } from "@/components/settings/settings-ui";
@@ -23,14 +23,16 @@ import { DetailSheet } from "@repo/ui/detail-sheet";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import type { InstanceCapability } from "@/types/edition.types";
-import { dateWithDistance, featureCount, featureDelta, isCapability, LICENSE, LICENSE_ENV, licenseDay } from "./license-copy";
+import { isCapability, LICENSE_ENV, type LicenseCopy, useLicenseCopy } from "./license-copy";
 import { tierLabel } from "./license-status-card";
 
 /** The form: the pasted license, trimmed and non-empty. */
-const checkFormSchema = z.object({ license: z.string().trim().min(1, LICENSE.required) });
+function checkFormSchema(LICENSE: LicenseCopy) {
+	return z.object({ license: z.string().trim().min(1, LICENSE.required) });
+}
 
 /** The form's values. */
-type CheckForm = z.infer<typeof checkFormSchema>;
+type CheckForm = z.infer<ReturnType<typeof checkFormSchema>>;
 
 const nullableIso = z.string().nullable();
 
@@ -88,6 +90,7 @@ function ResultRow({ label, children }: { label: string; children: React.ReactNo
 
 /** B2: a license that can be installed, what it would do, and the line to install it with. */
 function ValidResult({ result, license, now }: { result: Extract<LicenseCheckResult, { kind: "valid" }>; license: string; now: Date }) {
+	const LICENSE = useLicenseCopy();
 	const envLine = `${LICENSE_ENV}=${license}`;
 	return (
 		<div className="grid gap-5" data-slot="license-check-result" data-result="valid">
@@ -95,15 +98,15 @@ function ValidResult({ result, license, now }: { result: Extract<LicenseCheckRes
 			<dl className="divide-y divide-border">
 				<ResultRow label={LICENSE.licensedTo}>{result.subject}</ResultRow>
 				<ResultRow label={LICENSE.tier}>{tierLabel(result.tier)}</ResultRow>
-				<ResultRow label={LICENSE.expires}>{result.expiresAt === null ? LICENSE.noEnd : dateWithDistance(result.expiresAt, now)}</ResultRow>
+				<ResultRow label={LICENSE.expires}>{result.expiresAt === null ? LICENSE.noEnd : LICENSE.dateWithDistance(result.expiresAt, now)}</ResultRow>
 				<ResultRow label={LICENSE.unlocks}>
-					{featureCount(result.capabilities.length)}, {featureDelta(result.capabilityDelta)}
+					{LICENSE.featureCount(result.capabilities.length)}, {LICENSE.featureDelta(result.capabilityDelta)}
 				</ResultRow>
 				{result.replaces ? (
 					<ResultRow label={LICENSE.replaces}>
 						{result.replaces.expiresAt === null
 							? LICENSE.replacesLicenseNoEnd
-							: LICENSE.replacesLicenseEnding(licenseDay(result.replaces.expiresAt))}
+							: LICENSE.replacesLicenseEnding(LICENSE.day(result.replaces.expiresAt))}
 					</ResultRow>
 				) : null}
 			</dl>
@@ -132,8 +135,10 @@ export interface CheckLicenseSheetProps {
 
 /** The Check a license sheet. */
 export function CheckLicenseSheet({ open, onOpenChange, now }: CheckLicenseSheetProps) {
+	const LICENSE = useLicenseCopy();
 	const ids = { field: useId(), hint: useId(), error: useId() };
-	const form = useForm<CheckForm>({ resolver: zodResolver(checkFormSchema), defaultValues: { license: "" } });
+	const schema = useMemo(() => checkFormSchema(LICENSE), [LICENSE]);
+	const form = useForm<CheckForm>({ resolver: zodResolver(schema), defaultValues: { license: "" } });
 	const check = useMutation({ mutationFn: checkLicense });
 	const result = check.data ?? null;
 
@@ -202,8 +207,8 @@ export function CheckLicenseSheet({ open, onOpenChange, now }: CheckLicenseSheet
 					<dl className="divide-y divide-border">
 						<ResultRow label={LICENSE.licensedTo}>{result.subject}</ResultRow>
 						<ResultRow label={LICENSE.ended}>
-							{result.expiresAt === null ? "—" : licenseDay(result.expiresAt)}
-							{result.graceEndsAt === null ? null : ` · ${LICENSE.graceEndedOn(licenseDay(result.graceEndsAt))}`}
+							{result.expiresAt === null ? "—" : LICENSE.day(result.expiresAt)}
+							{result.graceEndsAt === null ? null : ` · ${LICENSE.graceEndedOn(LICENSE.day(result.graceEndsAt))}`}
 						</ResultRow>
 					</dl>
 					<p className="text-ui-sm text-text-secondary">{LICENSE.alreadyExpiredBody}</p>

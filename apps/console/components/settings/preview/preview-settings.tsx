@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
@@ -56,12 +57,6 @@ import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import type { GitProvider } from "@/lib/db/schema";
-import {
-	PREVIEW_ROWS,
-	PREVIEW_SAVE_NOTE,
-	PREVIEW_SECTION_TITLE,
-	PREVIEW_UNSAVED_NOTE,
-} from "./preview-copy";
 import { PreviewSettingsSkeleton, linkedFromProviders } from "./preview-settings-skeleton";
 
 type PreviewConfigRow = StoredPreviewConfig | null;
@@ -86,20 +81,6 @@ function previewField(key: string): FieldPath<PreviewConfigInput> | undefined {
 	const name = key.startsWith("config.") ? key.slice("config.".length) : key;
 	return PREVIEW_FIELDS.find((field) => field === name);
 }
-
-const PLACEMENT_MODE_LABELS: Record<
-	(typeof PREVIEW_PLACEMENT_MODES)[number],
-	{ label: string; hint: string }
-> = {
-	namespace: {
-		label: "Namespace",
-		hint: `One namespace per pull request, on the chosen ${FABRIC.label}.`,
-	},
-	vcluster: {
-		label: "vCluster",
-		hint: `A virtual control plane per pull request, on the chosen ${FABRIC.label}.`,
-	},
-};
 
 const METHOD_LABELS: Record<GitCredentialOption["method"], string> = {
 	oauth: "OAuth",
@@ -162,9 +143,6 @@ function applyRepositoryParts(
 	form.clearErrors(["git_provider", "repo_owner", "repo_name"]);
 }
 
-/** The option that leaves the preview on the project's default Fabric (`fabric_id: null`). */
-const DEFAULT_FABRIC_LABEL = "Project default";
-
 /**
  * A row's inline error (R6 F-33): in the destructive ink, announced (`role="alert"` — a refusal
  * from the server changes nothing else on screen), and with an `id` the control it is about points
@@ -216,6 +194,8 @@ export function PreviewSettings({
 	 */
 	canManage?: boolean;
 }) {
+	const t = useTranslations("settings.preview");
+	const fabric = FABRIC.label;
 	const writeReason = manageReason(canManage === undefined ? undefined : { canManage });
 	const readOnly = writeReason !== null;
 	const ids = { repo: useId(), appsPath: useId(), placement: useId(), credential: useId() };
@@ -242,7 +222,7 @@ export function PreviewSettings({
 		if (!parts) {
 			// Preview stores provider/owner/name only, so the URL must be https:// on a configured host.
 			setRepoError(
-				`Use an https:// URL on github.com, bitbucket.org or ${gitlabHost(gitlabBaseUrl)}, naming the owner and repo (owner/repo).`,
+				t("badUrl", { gitlab: gitlabHost(gitlabBaseUrl) }),
 			);
 			form.setValue("repo_owner", "", { shouldDirty: true, shouldValidate: true });
 			form.setValue("repo_name", "", { shouldDirty: true, shouldValidate: true });
@@ -257,7 +237,7 @@ export function PreviewSettings({
 	// was saved (it replaced a `router.refresh()` of the whole route).
 	const save = useActionMutation(savePreviewConfig, {
 		invalidates: [orpc.settings.preview.key()],
-		successMessage: "Preview settings saved.",
+		successMessage: t("saved"),
 		// The server names fields under `config.`; each lands under its row, and a message about no
 		// row on this form lands in the form's root error rather than nowhere.
 		form: { instance: form, fields: PREVIEW_FIELDS, keys: previewField },
@@ -300,15 +280,15 @@ export function PreviewSettings({
 	});
 
 	return (
-		<SettingsSection title={PREVIEW_SECTION_TITLE} className="mb-0">
+		<SettingsSection title={t("sectionTitle")} className="mb-0">
 			<SettingsPanel>
-				<form noValidate onSubmit={onSave} aria-label="Preview environment settings">
+				<form noValidate onSubmit={onSave} aria-label={t("formLabel")}>
 					{/* A viewer who may not save cannot edit either: every control is read-only, and
 					    Save says why. The switch and the selects are not native controls, so each is
 					    disabled by name as well. */}
 					<fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
 						<div className="py-1">
-							<SettingsField label={PREVIEW_ROWS.enable.label} hint={PREVIEW_ROWS.enable.hint}>
+							<SettingsField label={t("rows.enable.label")} hint={t("rows.enable.hint")}>
 								<Controller
 									control={form.control}
 									name="enabled"
@@ -317,26 +297,24 @@ export function PreviewSettings({
 											<div className="flex min-w-0 items-center gap-2">
 												<StatusBadge
 													status={enabled ? "active" : "disabled"}
-													label={enabled ? "Enabled" : "Disabled"}
+													label={enabled ? t("enabled") : t("disabled")}
 												/>
 												<span className="truncate text-ui-sm text-text-tertiary">
-													{enabled
-														? "Previews will be reconciled after deploy."
-														: "No preview ApplicationSet is rendered."}
+													{enabled ? t("enabledHint") : t("disabledHint")}
 												</span>
 											</div>
 											<Switch
 												checked={field.value ?? false}
 												onCheckedChange={field.onChange}
 												disabled={readOnly}
-												aria-label="Enable preview environments"
+												aria-label={t("enableLabel")}
 											/>
 										</div>
 									)}
 								/>
 							</SettingsField>
 
-							<SettingsField label={PREVIEW_ROWS.source.label} hint={PREVIEW_ROWS.source.hint}>
+							<SettingsField label={t("rows.source.label")} hint={t("rows.source.hint")}>
 								<RepositorySelector
 									label=""
 									value={repoUrl}
@@ -347,10 +325,10 @@ export function PreviewSettings({
 											setRepoError(null);
 											applyRepositoryParts(form, parts);
 										} else {
-											setRepoError("Nested repository namespaces are not supported here.");
+											setRepoError(t("nestedNamespaces"));
 										}
 									}}
-									placeholder="Select repository..."
+									placeholder={t("selectRepo")}
 									variant="settings"
 									providerAvailability={providerAvailability}
 									linkedProviders={linkedProviders}
@@ -365,7 +343,7 @@ export function PreviewSettings({
 								<FieldError id={ids.repo} message={repoMessage} />
 								<div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_160px]">
 									<SettingsInput
-										aria-label="Apps path"
+										aria-label={t("appsPath")}
 										className={cn(settingsControl, settingsControlSize, "font-mono text-ui-sm")}
 										autoComplete="off"
 										placeholder="."
@@ -380,8 +358,8 @@ export function PreviewSettings({
 							</SettingsField>
 
 							<SettingsField
-								label={PREVIEW_ROWS.placement.label}
-								hint={PREVIEW_ROWS.placement.hint}
+								label={t("rows.placement.label")}
+								hint={t("rows.placement.hint", { fabricLabel: fabric })}
 							>
 								<Controller
 									control={form.control}
@@ -398,7 +376,7 @@ export function PreviewSettings({
 											    row label inside it (WCAG 2.5.3): a user who says "placement mode"
 											    must reach a control a user who reads "Placement" can find. */}
 											<SelectTrigger
-												aria-label="Placement mode"
+												aria-label={t("placementMode")}
 												className="w-full"
 												{...describedBy(ids.placement, errors.placement_mode?.message)}
 											>
@@ -408,9 +386,9 @@ export function PreviewSettings({
 												{PREVIEW_PLACEMENT_MODES.map((mode) => (
 													<SelectItem key={mode} value={mode}>
 														<div className="flex flex-col gap-0.5">
-															<span>{PLACEMENT_MODE_LABELS[mode].label}</span>
+															<span>{t(`modes.${mode}.label`)}</span>
 															<span className="text-ui-xs text-text-tertiary">
-																{PLACEMENT_MODE_LABELS[mode].hint}
+																{t(`modes.${mode}.hint`, { fabricLabel: fabric })}
 															</span>
 														</div>
 													</SelectItem>
@@ -421,7 +399,7 @@ export function PreviewSettings({
 								/>
 								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 									<SettingsInput
-										aria-label="Namespace prefix"
+										aria-label={t("namespacePrefix")}
 										className={cn(settingsControl, settingsControlSize, "font-mono text-ui-sm")}
 										autoComplete="off"
 										placeholder="preview"
@@ -440,14 +418,14 @@ export function PreviewSettings({
 												disabled={readOnly}
 											>
 												<SelectTrigger
-													aria-label={`Placement ${FABRIC.label}`}
+													aria-label={t("placementFabric", { fabricLabel: fabric })}
 													className="w-full"
 													{...describedBy(ids.placement, errors.fabric_id?.message)}
 												>
-													<SelectValue placeholder={DEFAULT_FABRIC_LABEL} />
+													<SelectValue placeholder={t("projectDefault")} />
 												</SelectTrigger>
 												<SelectContent>
-													<SelectItem value="default">{DEFAULT_FABRIC_LABEL}</SelectItem>
+													<SelectItem value="default">{t("projectDefault")}</SelectItem>
 													{fabrics.map((fabric) => (
 														<SelectItem key={fabric.id} value={fabric.id}>
 															<div className="flex min-w-0 items-center gap-2">
@@ -473,15 +451,15 @@ export function PreviewSettings({
 								    reserve it exactly (RUBRIC B2, #6335). */}
 								<div className="rounded-sm border border-dashed border-border-strong bg-surface-sunken px-3 py-2 text-ui-sm text-text-tertiary">
 									{fabrics.length === 0
-										? `This project has no ${FABRIC.label} yet. Previews use its default once it has one.`
-										: `Pick a ${FABRIC.label}, or keep ${DEFAULT_FABRIC_LABEL} to use the project's default.`}
+										? t("noFabric", { fabricLabel: fabric })
+										: t("pickFabric", { fabricLabel: fabric, projectDefault: t("projectDefault") })}
 								</div>
 								<FieldError id={ids.placement} message={placementMessage} />
 							</SettingsField>
 
 							<SettingsField
-								label={PREVIEW_ROWS.credentials.label}
-								hint={PREVIEW_ROWS.credentials.hint}
+								label={t("rows.credentials.label")}
+								hint={t("rows.credentials.hint")}
 							>
 								<Controller
 									control={form.control}
@@ -495,14 +473,14 @@ export function PreviewSettings({
 											disabled={readOnly}
 										>
 											<SelectTrigger
-												aria-label="Credentials"
+												aria-label={t("credentials")}
 												className="w-full"
 												{...describedBy(ids.credential, errors.git_credential_id?.message)}
 											>
-												<SelectValue placeholder="None · public repos only" />
+												<SelectValue placeholder={t("noCredential")} />
 											</SelectTrigger>
 											<SelectContent>
-												<SelectItem value="none">None · public repos only</SelectItem>
+												<SelectItem value="none">{t("noCredential")}</SelectItem>
 												{argocdCredentials.map((credential) => (
 													<SelectItem key={credential.id} value={credential.id}>
 														ArgoCD · {METHOD_LABELS[credential.method]}
@@ -514,8 +492,8 @@ export function PreviewSettings({
 								/>
 								<div className="rounded-sm border border-dashed border-border-strong bg-surface-sunken px-3 py-2 text-ui-sm text-text-tertiary">
 									{credentialId
-										? "Only ArgoCD-purpose credentials are listed here."
-										: "Without a credential, the generator can poll public repositories only."}
+										? t("argocdOnly")
+										: t("publicOnly")}
 								</div>
 								<FieldError id={ids.credential} message={errors.git_credential_id?.message} />
 							</SettingsField>
@@ -523,11 +501,11 @@ export function PreviewSettings({
 					</fieldset>
 					<FormRootError form={form} className="mx-[22px] mb-3" />
 					<SettingsCardFoot
-						note={dirty && !readOnly ? PREVIEW_UNSAVED_NOTE : PREVIEW_SAVE_NOTE}
+						note={dirty && !readOnly ? t("unsavedNote") : t("saveNote")}
 					>
 						<DisabledReason reason={writeReason}>
 							<Button type="submit" size="sm" disabled={saveDisabled}>
-								{busy ? "Saving…" : "Save changes"}
+								{busy ? t("saving") : t("saveChanges")}
 							</Button>
 						</DisabledReason>
 					</SettingsCardFoot>
@@ -557,6 +535,7 @@ export function PreviewSettingsPage({
 	gitlabBaseUrl: string;
 	providerAvailability: GitProviderAvailability;
 }) {
+	const t = useTranslations("settings.preview");
 	const query = useQuery(
 		orpc.settings.preview.queryOptions({ input: { project }, retry: retryUnlessRefused }),
 	);
@@ -568,7 +547,7 @@ export function PreviewSettingsPage({
 			if (refusal) return <GeneralRefusal refusal={refusal} />;
 			return (
 				<RegionError
-					title="Couldn't load preview settings"
+					title={t("loadFailed")}
 					onRetry={() => void query.refetch()}
 				/>
 			);
@@ -580,8 +559,8 @@ export function PreviewSettingsPage({
 		return (
 			<GeneralRefusal
 				refusal="not-found"
-				title="This project is gone"
-				description="It was deleted, or its address changed, while this page was open."
+				title={t("goneTitle")}
+				description={t("goneDescription")}
 			/>
 		);
 	}

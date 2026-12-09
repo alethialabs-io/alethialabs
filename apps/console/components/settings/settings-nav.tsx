@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { settingsScope } from "@/components/shell/nav-config";
 import { settingsPlanSlot } from "@/components/shell/shell-edition";
@@ -18,6 +19,7 @@ import { cn } from "@repo/ui/utils";
  * instance edition (`settingsPlanSlot`). */
 export function SettingsNav() {
 	const pathname = usePathname();
+	const t = useTranslations("settings.nav");
 	const orgSlug = useActiveOrgSlug();
 	const scope = settingsScope(pathname) ?? { kind: "org" as const };
 	const items = settingsNavItemsForScope(scope.kind, settingsPlanSlot(useShellEdition()));
@@ -46,7 +48,7 @@ export function SettingsNav() {
 						)}
 					>
 						<item.icon className="h-4 w-4 shrink-0" />
-						<span className="flex-1 truncate">{item.label}</span>
+						<span className="flex-1 truncate">{t(item.sub)}</span>
 					</Link>
 				);
 			})}

@@ -16,6 +16,7 @@
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Plus, Shield, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import {
   createContext,
@@ -69,7 +70,7 @@ import {
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { authClient } from "@/lib/auth/client";
 import { type OrgRole, toOrgRole, toPdpRole } from "@/lib/authz/org-access-control";
-import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { useNoticeCopy } from "@/components/gifts/banners/gift-notice-copy";
 import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import { BUILT_IN_ROLE_LABELS, roleDisplayName } from "@/lib/authz/registry";
 import { userInitials } from "@/lib/user-display";
@@ -102,11 +103,12 @@ const MEMBER_STATUS_TIER: Record<MemberRowView["status"], StatusTier> = {
 
 /** The grayscale pill for one member's lifecycle state. */
 function MemberStatusBadge({ status }: { status: MemberRowView["status"] }) {
+  const t = useTranslations("settings.members");
   return (
     <StatusBadge
       status={status}
       tier={MEMBER_STATUS_TIER[status]}
-      label={<span className="capitalize">{status}</span>}
+      label={<span className="capitalize">{t(`status.${status}`)}</span>}
     />
   );
 }
@@ -129,11 +131,11 @@ function MemberStatusBadge({ status }: { status: MemberRowView["status"] }) {
  * The KIND comes before the name so the prefix is selectable on its own ("Manage member …",
  * "Manage suspended member …", "Manage invitation …") without any fixture having to be named.
  */
-function rowMenuSubject(r: MemberRowView): string {
-  if (r.kind !== "member") return `invitation ${r.name}`;
+function rowMenuSubject(r: MemberRowView, t: MembersT): string {
+  if (r.kind !== "member") return t("subject.invitation", { name: r.name });
   return r.status === "suspended"
-    ? `suspended member ${r.name}`
-    : `member ${r.name}`;
+    ? t("subject.suspended", { name: r.name })
+    : t("subject.member", { name: r.name });
 }
 
 /**
@@ -155,6 +157,9 @@ type PendingMemberAction =
   | { kind: "bulk-remove"; count: number }
   | { kind: "bulk-suspend"; count: number };
 
+/** The `settings.members` translator the table's non-hook helpers are handed. */
+export type MembersT = ReturnType<typeof useTranslations<"settings.members">>;
+
 interface ConfirmCopy {
   title: string;
   description: string;
@@ -168,11 +173,9 @@ interface ConfirmCopy {
  * the first render, so the fields have to hold something, and an empty title on an
  * `AlertDialogTitle` is a nameless dialog rather than an unused one.
  */
-const CLOSED_COPY: ConfirmCopy = {
-  title: "Confirm this change?",
-  description: "",
-  confirmLabel: "Confirm",
-};
+function closedCopy(t: MembersT): ConfirmCopy {
+  return { title: t("confirm.closedTitle"), description: "", confirmLabel: t("confirm.closedLabel") };
+}
 
 /**
  * The confirmation copy for one pending action.
@@ -184,43 +187,43 @@ const CLOSED_COPY: ConfirmCopy = {
  * is therefore confirmed with "Revoke invitation": the menu item says "Cancel invitation" and the
  * way out says "Cancel", so a third spelling is what keeps all three legible.
  */
-function confirmCopy(pending: PendingMemberAction): ConfirmCopy {
+function confirmCopy(pending: PendingMemberAction, t: MembersT): ConfirmCopy {
   switch (pending.kind) {
     case "remove":
       return {
-        title: "Remove this member?",
-        description: `${pending.who} loses access to this organization immediately, along with every grant their membership carried. Re-adding them means a fresh invitation they have to accept.`,
-        confirmLabel: "Remove member",
+        title: t("confirm.removeTitle"),
+        description: t("confirm.removeDescription", { who: pending.who }),
+        confirmLabel: t("confirm.removeLabel"),
       };
     case "cancel-invite":
       return {
-        title: "Cancel this invitation?",
-        description: `The pending invitation for ${pending.who} stops working. If they have not accepted yet, the link in their email dies with it and they need a new invitation.`,
-        confirmLabel: "Revoke invitation",
+        title: t("confirm.cancelInviteTitle"),
+        description: t("confirm.cancelInviteDescription", { who: pending.who }),
+        confirmLabel: t("confirm.cancelInviteLabel"),
       };
     case "suspend":
       return {
-        title: "Suspend this member?",
-        description: `${pending.who} keeps their membership and role but loses every access grant until they are reactivated. Anything they have running is unaffected; they simply cannot reach it.`,
-        confirmLabel: "Suspend member",
+        title: t("confirm.suspendTitle"),
+        description: t("confirm.suspendDescription", { who: pending.who }),
+        confirmLabel: t("confirm.suspendLabel"),
       };
     case "reactivate":
       return {
-        title: "Reactivate this member?",
-        description: `${pending.who} regains the access grants their role carries and can reach this organization again.`,
-        confirmLabel: "Reactivate member",
+        title: t("confirm.reactivateTitle"),
+        description: t("confirm.reactivateDescription", { who: pending.who }),
+        confirmLabel: t("confirm.reactivateLabel"),
       };
     case "bulk-remove":
       return {
-        title: "Remove the selected people?",
-        description: `${pending.count} selected ${pending.count === 1 ? "row" : "rows"} — members lose access to this organization and pending invitations are revoked. Owners in the selection are skipped. This runs row by row and is not undone by closing the page.`,
-        confirmLabel: "Remove selected",
+        title: t("confirm.bulkRemoveTitle"),
+        description: t("confirm.bulkRemoveDescription", { count: pending.count }),
+        confirmLabel: t("confirm.bulkRemoveLabel"),
       };
     case "bulk-suspend":
       return {
-        title: "Suspend the selected members?",
-        description: `Every active, non-owner member in the ${pending.count} selected ${pending.count === 1 ? "row" : "rows"} loses their access grants until they are reactivated one at a time.`,
-        confirmLabel: "Suspend selected",
+        title: t("confirm.bulkSuspendTitle"),
+        description: t("confirm.bulkSuspendDescription", { count: pending.count }),
+        confirmLabel: t("confirm.bulkSuspendLabel"),
       };
   }
 }
@@ -241,11 +244,12 @@ function RoleSelect({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
+  const t = useTranslations("settings.members");
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger
         size="sm"
-        aria-label="Role"
+        aria-label={t("roleLabel")}
         className="h-7 w-auto gap-1 border-0 bg-transparent px-2 text-xs font-medium shadow-none hover:bg-muted focus-visible:ring-0"
       >
         <SelectValue />
@@ -314,12 +318,13 @@ function useMembersCells(): MembersCells {
 /** The row-selection checkbox. The viewer's own row has none: no bulk action applies to yourself. */
 function SelectCell({ row }: CellContext<MemberRowView, unknown>) {
   const { selected, toggle } = useMembersCells();
+  const t = useTranslations("settings.members");
   const r = row.original;
   if (r.isYou) return null;
   return (
     <input
       type="checkbox"
-      aria-label={`Select ${r.name}`}
+      aria-label={t("selectLabel", { name: r.name })}
       className="size-4 cursor-pointer accent-ink align-middle"
       checked={selected.has(r.key)}
       onChange={() => toggle(r.key)}
@@ -330,6 +335,7 @@ function SelectCell({ row }: CellContext<MemberRowView, unknown>) {
 /** Avatar, name, address and (members only) classification chips. */
 function MemberCell({ row }: CellContext<MemberRowView, unknown>) {
   const { canManage, classMap } = useMembersCells();
+  const t = useTranslations("settings.members");
   const r = row.original;
   return (
     <div className="flex items-center gap-2.5">
@@ -349,7 +355,7 @@ function MemberCell({ row }: CellContext<MemberRowView, unknown>) {
           {r.name}
           {r.isYou && (
             <span className="rounded-full border px-1.5 py-px font-mono text-ui-3xs uppercase tracking-wide text-muted-foreground">
-              You
+              {t("you")}
             </span>
           )}
         </span>
@@ -381,11 +387,12 @@ function MemberCell({ row }: CellContext<MemberRowView, unknown>) {
 export function invitationExpiry(
   expiresAt: string,
   asOf: string | undefined,
+  t: MembersT,
 ): { label: string; expired: boolean } {
   const now = asOf ? new Date(asOf) : undefined;
   const expired = new Date(expiresAt).getTime() <= (now ?? new Date()).getTime();
   const when = formatRelative(expiresAt, now);
-  return { label: expired ? `expired ${when}` : `expires ${when}`, expired };
+  return { label: expired ? t("expired", { when }) : t("expires", { when }), expired };
 }
 
 /**
@@ -394,11 +401,12 @@ export function invitationExpiry(
  */
 function InvitationExpiryLine({ row: r }: { row: MemberRowView }) {
   const { canManage, resend, busy } = useMembersCells();
+  const t = useTranslations("settings.members");
   if (!r.expiry) return null;
-  const reason = resendReason(r);
+  const reason = resendReason(r, t);
   return (
     <span className="flex flex-wrap items-center gap-2 font-mono text-ui-2xs text-muted-foreground">
-      <span>Link {r.expiry.label}</span>
+      <span>{t("link", { state: r.expiry.label })}</span>
       {r.expiry.expired && canManage && (
         <DisabledReason reason={reason}>
           <Button
@@ -406,9 +414,9 @@ function InvitationExpiryLine({ row: r }: { row: MemberRowView }) {
             size="xs"
             disabled={busy.has(r.key)}
             onClick={() => resend(r)}
-            aria-label={`Resend invitation to ${r.name}`}
+            aria-label={t("resendLabel", { name: r.name })}
           >
-            Resend
+            {t("resend")}
           </Button>
         </DisabledReason>
       )}
@@ -419,6 +427,7 @@ function InvitationExpiryLine({ row: r }: { row: MemberRowView }) {
 /** The owner's fixed label, an editable role for a manageable member, plain text otherwise. */
 function RoleCell({ row }: CellContext<MemberRowView, unknown>) {
   const { canManage, changeRole, busy } = useMembersCells();
+  const t = useTranslations("settings.members");
   const r = row.original;
   if (r.kind === "member" && r.role === "owner") {
     return (
@@ -429,7 +438,7 @@ function RoleCell({ row }: CellContext<MemberRowView, unknown>) {
         </span>
         {/* An owner on a linked team is the one person the group does not move (#8651 Q11). */}
         {r.managedTeams ? (
-          <span className="px-2 text-ui-2xs text-text-secondary">Owners are never changed by your IdP</span>
+          <span className="px-2 text-ui-2xs text-text-secondary">{t("ownersNeverChanged")}</span>
         ) : null}
       </span>
     );
@@ -460,28 +469,29 @@ function RoleCell({ row }: CellContext<MemberRowView, unknown>) {
 
 /** A row's team chips, or a dashed "No team" placeholder. */
 function TeamsCell({ row }: CellContext<MemberRowView, unknown>) {
+  const t = useTranslations("settings.members");
   return (
     <div className="flex flex-wrap gap-1.5">
       {row.original.teams.length > 0 ? (
-        row.original.teams.map((t) => {
+        row.original.teams.map((team) => {
           // A linked team's chip carries the managed mark's ringed dot and says which group put
           // the member there (#8651 Q3).
-          const linked = row.original.managedTeams?.has(t) === true;
+          const linked = row.original.managedTeams?.has(team) === true;
           return (
             <span
-              key={t}
-              title={linked ? managedTeamChipTitle(t, row.original.managedTeams?.get(t) ?? null) : undefined}
+              key={team}
+              title={linked ? managedTeamChipTitle(team, row.original.managedTeams?.get(team) ?? null) : undefined}
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-ui-2xs text-muted-foreground"
             >
               {linked ? <StatusBadge status="managed" tier="idle" showLabel={false} aria-hidden /> : null}
-              {t}
+              {team}
               {linked ? <span className="sr-only"> ({MANAGED_BY_IDP})</span> : null}
             </span>
           );
         })
       ) : (
         <span className="rounded-full border border-dashed px-2 py-0.5 font-mono text-ui-2xs text-text-tertiary">
-          No team
+          {t("noTeam")}
         </span>
       )}
     </div>
@@ -490,8 +500,9 @@ function TeamsCell({ row }: CellContext<MemberRowView, unknown>) {
 
 /** The row's lifecycle pill; an invitation whose link has expired says so instead of "Pending". */
 function StatusCell({ row }: CellContext<MemberRowView, unknown>) {
+  const t = useTranslations("settings.members");
   if (row.original.expiry?.expired) {
-    return <StatusBadge status="expired" tier="disabled" label="Expired" />;
+    return <StatusBadge status="expired" tier="disabled" label={t("expiredBadge")} />;
   }
   return <MemberStatusBadge status={row.original.status} />;
 }
@@ -501,12 +512,13 @@ function StatusCell({ row }: CellContext<MemberRowView, unknown>) {
  * full access, everyone else can view and change nothing. Nobody is removed. An invitation has none.
  */
 function AccessCell({ row }: CellContext<MemberRowView, unknown>) {
+  const words = useNoticeCopy();
   const r = row.original;
   if (r.kind !== "member") return <span className="text-muted-foreground">—</span>;
   return toPdpRole(r.role) === "owner" ? (
-    <StatusBadge status="active" label={NOTICE.accessFull} />
+    <StatusBadge status="active" label={words.accessFull} />
   ) : (
-    <StatusBadge status="disabled" label={NOTICE.accessViewOnly} />
+    <StatusBadge status="disabled" label={words.accessViewOnly} />
   );
 }
 
@@ -524,11 +536,11 @@ function ActivityCell({ row }: CellContext<MemberRowView, unknown>) {
  * invitation at its role, and only the three invitable roles can be sent; anything else (a role
  * stored by an older path) is cancelled and invited again instead.
  */
-function resendReason(r: MemberRowView): string | null {
+function resendReason(r: MemberRowView, t: MembersT): string | null {
   const role = toOrgRole(r.role);
   return role && role !== "owner"
     ? null
-    : "This invitation's role can't be sent again. Cancel it and invite them afresh.";
+    : t("resendRefused");
 }
 
 /**
@@ -538,6 +550,7 @@ function resendReason(r: MemberRowView): string | null {
  */
 function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
   const { askFor, busy, resend } = useMembersCells();
+  const t = useTranslations("settings.members");
   const r = row.original;
   if (r.kind === "member" && r.role === "owner") return null;
   if (r.isYou) return null;
@@ -554,7 +567,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
               variant="ghost"
               size="icon"
               className="size-7"
-              aria-label={`Manage ${rowMenuSubject(r)}`}
+              aria-label={t("manageLabel", { subject: rowMenuSubject(r, t) })}
               aria-busy={pending || undefined}
               disabled={pending}
             >
@@ -571,7 +584,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
                     askFor({ kind: "reactivate", memberId: r.refId, who: r.name })
                   }
                 >
-                  Reactivate
+                  {t("reactivate")}
                 </DropdownMenuItem>
               ) : (
                 <DropdownMenuItem
@@ -579,7 +592,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
                     askFor({ kind: "suspend", memberId: r.refId, who: r.name })
                   }
                 >
-                  Suspend
+                  {t("suspend")}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
@@ -588,13 +601,13 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
                   askFor({ kind: "remove", memberId: r.refId, who: r.name })
                 }
               >
-                Remove from organization
+                {t("removeFromOrg")}
               </DropdownMenuItem>
             </>
           ) : (
             <>
-              <DropdownMenuItem disabledReason={resendReason(r)} onClick={() => resend(r)}>
-                Resend invitation
+              <DropdownMenuItem disabledReason={resendReason(r, t)} onClick={() => resend(r)}>
+                {t("resendInvitation")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
@@ -606,7 +619,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
                   })
                 }
               >
-                Cancel invitation
+                {t("cancelInvitation")}
               </DropdownMenuItem>
             </>
           )}
@@ -621,7 +634,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
  * all — and on `lapsed`, whether the Access column of an org whose gifted plan ended exists (#8089).
  * Every `cell` is a module-level component, so the same two answers always yield the same types.
  */
-function membersColumns(canManage: boolean, lapsed: boolean): ColumnDef<MemberRowView>[] {
+function membersColumns(canManage: boolean, lapsed: boolean, t: MembersT): ColumnDef<MemberRowView>[] {
   const selectCols: ColumnDef<MemberRowView>[] = canManage
     ? [{ id: "select", header: "", enableSorting: false, cell: SelectCell }]
     : [];
@@ -630,14 +643,14 @@ function membersColumns(canManage: boolean, lapsed: boolean): ColumnDef<MemberRo
     : [];
   return [
     ...selectCols,
-    { id: "member", header: "Member", enableSorting: false, cell: MemberCell },
-    { id: "role", header: "Role", enableSorting: false, cell: RoleCell },
-    { id: "teams", header: "Teams", enableSorting: false, cell: TeamsCell },
-    { accessorKey: "status", header: "Status", cell: StatusCell },
-    ...(lapsed ? [{ id: "access", header: "Access", enableSorting: false, cell: AccessCell }] : []),
+    { id: "member", header: t("columns.member"), enableSorting: false, cell: MemberCell },
+    { id: "role", header: t("columns.role"), enableSorting: false, cell: RoleCell },
+    { id: "teams", header: t("columns.teams"), enableSorting: false, cell: TeamsCell },
+    { accessorKey: "status", header: t("columns.status"), cell: StatusCell },
+    ...(lapsed ? [{ id: "access", header: t("columns.access"), enableSorting: false, cell: AccessCell }] : []),
     {
       accessorKey: "activity",
-      header: "Last active",
+      header: t("columns.lastActive"),
       enableSorting: false,
       cell: ActivityCell,
     },
@@ -671,13 +684,14 @@ const BULK_FAILURES_NAMED = 3;
 export function bulkFailureMessage(
   failures: readonly { label: string; reason: string | null }[],
   total: number,
+  t: MembersT,
 ): string {
   const named = failures
     .slice(0, BULK_FAILURES_NAMED)
     .map((f) => (f.reason ? `${f.label} (${f.reason})` : f.label));
   const more = failures.length - named.length;
-  const list = more > 0 ? `${named.join(", ")} and ${more} more` : named.join(", ");
-  return `${failures.length} of ${total} selected ${total === 1 ? "row" : "rows"} could not be changed: ${list}. ${failures.length === 1 ? "It stays" : "They stay"} selected.`;
+  const list = more > 0 ? t("bulkFailedMore", { named: named.join(", "), more }) : named.join(", ");
+  return t("bulkFailed", { failed: failures.length, total, list });
 }
 
 /**
@@ -685,7 +699,7 @@ export function bulkFailureMessage(
  * `conflict` naming the rows that did not — the rows that did are already written, and the list is
  * invalidated either way. The failed rows' keys come back so the table can keep them selected.
  */
-async function runBulk(steps: BulkStep[]): Promise<BulkOutcome> {
+async function runBulk(steps: BulkStep[], t: MembersT): Promise<BulkOutcome> {
   const failures: { key: string; label: string; reason: string | null }[] = [];
   for (const step of steps) {
     const result = await step.run();
@@ -698,7 +712,7 @@ async function runBulk(steps: BulkStep[]): Promise<BulkOutcome> {
       failedKeys: failures.map((f) => f.key),
       result: {
         ok: false,
-        error: { kind: "conflict", message: bulkFailureMessage(failures, steps.length) },
+        error: { kind: "conflict", message: bulkFailureMessage(failures, steps.length, t) },
       },
     };
   }
@@ -709,7 +723,7 @@ async function runBulk(steps: BulkStep[]): Promise<BulkOutcome> {
  * One row of the `members.page` read as the table renders it — a member or a pending invitation.
  * Every relative time is measured from the row's own `asOf` (the instant its page was read, #5377).
  */
-function toRowView(r: MembersListRow): MemberRowView {
+function toRowView(r: MembersListRow, t: MembersT): MemberRowView {
   const asOf = new Date(r.asOf);
   if (r.kind === "member") {
     return {
@@ -728,7 +742,7 @@ function toRowView(r: MembersListRow): MemberRowView {
       roleManagedBy: r.roleManagedBy ? r.roleManagedBy.groups : undefined,
       managedTeams:
         r.managedTeams && r.managedTeams.length > 0
-          ? new Map(r.managedTeams.map((t) => [t.team, t.group]))
+          ? new Map(r.managedTeams.map((mt) => [mt.team, mt.group]))
           : undefined,
     };
   }
@@ -742,16 +756,16 @@ function toRowView(r: MembersListRow): MemberRowView {
     // active", which is `whitespace-nowrap`: "invited less than a minute ago" there widened that
     // column until the row's last column — the "Manage …" trigger — was pushed past the table's clip
     // edge.
-    meta: `invited by ${r.inviterName} · ${formatRelative(r.createdAt, asOf)}`,
+    meta: t("invitedBy", { name: r.inviterName, when: formatRelative(r.createdAt, asOf) }),
     avatar: userInitials({ email: r.email }),
     role: r.role,
     teams: [],
     status: "pending",
-    activity: "— invited",
+    activity: t("invitedActivity"),
     isYou: false,
     // When its link stops working (#6827, CON-PB2): Better Auth keeps an expired invitation
     // `pending`, so this comparison is the only thing that tells the two apart.
-    expiry: invitationExpiry(r.expiresAt, r.asOf),
+    expiry: invitationExpiry(r.expiresAt, r.asOf, t),
   };
 }
 
@@ -776,6 +790,8 @@ function oneRowList(row: MemberRowView): KeysetList<MemberRowView> {
 
 /** Settings · Members: the filterable members + invitations table and its confirmations. */
 export function MembersTable() {
+  const t = useTranslations("settings.members");
+  const words = useNoticeCopy();
   // The gate is the SERVER's answer, prefetched with the rows (#6129, F017): whether this org may
   // manage members (the select and actions columns) and invite, and why not. `canManage` unlocks
   // on a known `true` only, so a gate that has not answered renders no management column at all.
@@ -817,11 +833,11 @@ export function MembersTable() {
   // This is presentation only — `pending` remains the single source of truth for what happens and
   // for whether the dialog is open — and `askFor` is the only writer of either, so the two cannot
   // drift apart.
-  const [copy, setCopy] = useState<ConfirmCopy>(CLOSED_COPY);
+  const [copy, setCopy] = useState<ConfirmCopy>(() => closedCopy(t));
   const askFor = useCallback((action: PendingMemberAction) => {
-    setCopy(confirmCopy(action));
+    setCopy(confirmCopy(action, t));
     setPending(action);
-  }, []);
+  }, [t]);
 
   // Filtered AND paged SERVER-SIDE: `members.page` narrows members AND pending invitations in SQL,
   // a page at a time in one alphabetical keyset order, and its first page carries the status/role/
@@ -845,21 +861,21 @@ export function MembersTable() {
   const roleChange = useActionMutation(
     ({ memberId, role }: { memberId: string; role: OrgRole }) =>
       viaAuth(() => authClient.organization.updateMemberRole({ memberId, role })),
-    { invalidates: MEMBERS_READS, successMessage: "Role updated" },
+    { invalidates: MEMBERS_READS, successMessage: t("roleUpdated") },
   );
   const removal = useActionMutation(
     ({ memberId }: { memberId: string }) =>
       viaAuth(() => authClient.organization.removeMember({ memberIdOrEmail: memberId })),
-    { invalidates: MEMBERS_READS, successMessage: "Member removed" },
+    { invalidates: MEMBERS_READS, successMessage: t("memberRemoved") },
   );
   const cancellation = useActionMutation(
     ({ invitationId }: { invitationId: string }) =>
       viaAuth(() => authClient.organization.cancelInvitation({ invitationId })),
-    { invalidates: MEMBERS_READS, successMessage: "Invitation revoked" },
+    { invalidates: MEMBERS_READS, successMessage: t("invitationRevoked") },
   );
   const suspension = useActionMutation(setMemberSuspended, {
     invalidates: MEMBERS_READS,
-    successMessage: (d) => (d.suspended ? "Member suspended" : "Member reactivated"),
+    successMessage: (d) => (d.suspended ? t("memberSuspended") : t("memberReactivated")),
   });
   // Re-sending repeats the invitation at its role: Better Auth refreshes the pending row's expiry and
   // sends the email again rather than creating a second invitation.
@@ -868,19 +884,19 @@ export function MembersTable() {
       viaAuth(() => authClient.organization.inviteMember({ email, role, resend: true })),
     {
       invalidates: MEMBERS_READS,
-      successMessage: "Invitation sent again",
+      successMessage: t("invitationResent"),
     },
   );
   const bulk = useActionMutation(
     async ({ steps }: { steps: BulkStep[]; keys: string[] }) => {
-      const outcome = await runBulk(steps);
+      const outcome = await runBulk(steps, t);
       // A partial failure keeps exactly the rows that failed selected, so a retry acts on them.
       if (outcome.failedKeys.length > 0) setSelected(new Set(outcome.failedKeys));
       return outcome.result;
     },
     {
       invalidates: MEMBERS_READS,
-      successMessage: (d) => `${d.done} ${d.done === 1 ? "row" : "rows"} updated`,
+      successMessage: (d) => t("rowsUpdated", { count: d.done }),
       onSuccess: () => setSelected(new Set()),
     },
   );
@@ -927,7 +943,7 @@ export function MembersTable() {
   // is viewing (`isYou`) and WHEN each page was read (`asOf`) both come from the payload, never from
   // this renderer: the route dehydrates the payload, so the server render and the hydrating client
   // read the same values and produce the same markup (#5377, React #418).
-  const rows = useMemo(() => list.rows.map(toRowView), [list.rows]);
+  const rows = useMemo(() => list.rows.map((r) => toRowView(r, t)), [list.rows, t]);
   // The table renders the SAME list, its rows mapped for display: the footer, the busy state and
   // the stale notice all still read the list's own paging state.
   const tableList = useMemo<KeysetList<MemberRowView>>(() => ({ ...list, rows }), [list, rows]);
@@ -945,7 +961,7 @@ export function MembersTable() {
     retry: retryUnlessRefused,
   });
   const selectedRow = loadedSelected ?? selectedRead.data?.rows.find((r) => r.id === selectedId);
-  const linked = useMemo(() => (selectedRow ? oneRowList(toRowView(selectedRow)) : null), [selectedRow]);
+  const linked = useMemo(() => (selectedRow ? oneRowList(toRowView(selectedRow, t)) : null), [selectedRow, t]);
   const clearSelection = useCallback(() => {
     window.history.replaceState(
       null,
@@ -1064,7 +1080,7 @@ export function MembersTable() {
   // Memoized on `canManage` alone, and every `cell` is a module-level component (see STABLE
   // CELLS above): a re-render of this table must never hand DataTable a new cell TYPE.
   const lapsed = lapse !== null;
-  const columns = useMemo(() => membersColumns(canManage, lapsed), [canManage, lapsed]);
+  const columns = useMemo(() => membersColumns(canManage, lapsed, t), [canManage, lapsed, t]);
   const resend = useCallback(
     (r: MemberRowView) => {
       const role = toOrgRole(r.role);
@@ -1097,8 +1113,8 @@ export function MembersTable() {
   if (list.query.isError && list.query.data === undefined) {
     return (
       <RegionError
-        title="Couldn't load members"
-        description="The member list didn't load. Nothing about your organization changed."
+        title={t("loadFailedTitle")}
+        description={t("loadFailedDescription")}
         onRetry={() => void list.query.refetch()}
       />
     );
@@ -1107,7 +1123,7 @@ export function MembersTable() {
   const inviteButton = (
     <Button size="sm">
       <Plus size={13} />
-      Invite member
+      {t("inviteMember")}
     </Button>
   );
   // Invite is offered when the server says this org may invite; otherwise the SAME button is shown
@@ -1127,7 +1143,7 @@ export function MembersTable() {
       {/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
       {lapse !== null && !lapse.viewerReadOnly ? (
         <div className="mb-4">
-          <ReadOnlyStrip body={NOTICE.readOnlyMembers(lapse.orgName)} canRestore={lapse.canRestore} />
+          <ReadOnlyStrip body={words.readOnlyMembers(lapse.orgName)} canRestore={lapse.canRestore} />
         </div>
       ) : null}
       {/* The stat-card strip that used to sit here is gone (banned by CLAUDE.md §6). Every
@@ -1137,26 +1153,26 @@ export function MembersTable() {
         search={{
           value: filters.search,
           onChange: (v) => set("search", v),
-          placeholder: "Search name or email…",
+          placeholder: t("searchPlaceholder"),
           inputRef,
           shortcut,
         }}
         facets={[
           {
-            label: "Status",
+            label: t("statusFacet"),
             icon: Users,
             options: MEMBER_STATUS_OPTIONS.map((o) => ({
               value: o.value,
-              label: o.label,
+              label: t(`statusOption.${o.value}`),
               hint: String(counts.statuses[o.value] ?? 0),
             })),
             value: filters.statuses,
             onChange: (next: string[]) => set("statuses", next),
-            searchPlaceholder: "Filter status…",
-            emptyText: "No statuses.",
+            searchPlaceholder: t("filterStatus"),
+            emptyText: t("noStatuses"),
           },
           {
-            label: "Role",
+            label: t("roleFacet"),
             icon: Shield,
             options: MEMBER_ROLE_FILTER_OPTIONS.map((o) => ({
               value: o.value,
@@ -1165,8 +1181,8 @@ export function MembersTable() {
             })),
             value: filters.roles,
             onChange: (next: string[]) => set("roles", next),
-            searchPlaceholder: "Filter role…",
-            emptyText: "No roles.",
+            searchPlaceholder: t("filterRole"),
+            emptyText: t("noRoles"),
           },
         ]}
         extra={
@@ -1174,15 +1190,15 @@ export function MembersTable() {
              a fixed facet popover — the same split the standard draws for authors/projects. */
           Object.keys(counts.teams).length > 0 ? (
             <MultiCombobox
-              placeholder="All teams"
+              placeholder={t("allTeams")}
               icon={Users}
               className="w-[180px]"
               options={Object.keys(counts.teams)
                 .sort()
-                .map((t) => ({
-                  value: t,
-                  label: t,
-                  hint: String(counts.teams[t] ?? 0),
+                .map((team) => ({
+                  value: team,
+                  label: team,
+                  hint: String(counts.teams[team] ?? 0),
                 }))}
               value={filters.teams}
               onChange={(next) => set("teams", next)}
@@ -1195,17 +1211,17 @@ export function MembersTable() {
 
       {linked && (
         <section
-          aria-label={linked.rows[0]?.kind === "invite" ? "Linked invitation" : "Linked member"}
+          aria-label={linked.rows[0]?.kind === "invite" ? t("linkedInvitation") : t("linkedMember")}
           data-slot="members-linked"
           className="mb-4 rounded-md border border-foreground"
         >
           <SectionHeading
             className="px-3 pt-2"
             level={2}
-            title={linked.rows[0]?.kind === "invite" ? "Linked invitation" : "Linked member"}
+            title={linked.rows[0]?.kind === "invite" ? t("linkedInvitation") : t("linkedMember")}
             actions={
               <Button variant="ghost" size="sm" onClick={clearSelection}>
-                Clear
+                {t("clear")}
               </Button>
             }
           />
@@ -1220,14 +1236,17 @@ export function MembersTable() {
         <div className="mb-3 flex items-center justify-between gap-4 rounded-md border border-foreground bg-muted py-[9px] pl-4 pr-[14px]">
           <div className="flex items-center gap-3 text-ui-sm text-foreground">
             <span>
-              <b className="font-semibold">{visibleSelected.size}</b> selected
+              {t.rich("selected", {
+                count: visibleSelected.size,
+                b: (chunks) => <b className="font-semibold">{chunks}</b>,
+              })}
             </span>
             <button
               type="button"
               className="font-mono text-ui-xs text-muted-foreground hover:text-foreground"
               onClick={() => setSelected(new Set())}
             >
-              Clear
+              {t("clear")}
             </button>
           </div>
           <div className="flex gap-2">
@@ -1239,7 +1258,7 @@ export function MembersTable() {
                 askFor({ kind: "bulk-suspend", count: visibleSelected.size })
               }
             >
-              Suspend
+              {t("suspend")}
             </Button>
             <Button
               variant="ghost"
@@ -1249,20 +1268,20 @@ export function MembersTable() {
                 askFor({ kind: "bulk-remove", count: visibleSelected.size })
               }
             >
-              Remove
+              {t("remove")}
             </Button>
           </div>
         </div>
       )}
 
       {filtered.length === 0 && list.universeEmpty === false ? (
-        <FilterEmpty noun="members" onClear={reset} />
+        <FilterEmpty noun={t("noun")} onClear={reset} />
       ) : filtered.length === 0 ? (
         <EmptyState
           className="border border-border bg-surface-sunken"
           icon={<Users />}
-          title="No members yet"
-          description="Invite a teammate to collaborate in this organization."
+          title={t("emptyTitle")}
+          description={t("emptyDescription")}
         />
       ) : (
         <div

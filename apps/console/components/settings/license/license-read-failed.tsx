@@ -8,10 +8,11 @@
 
 import { useRouter } from "next/navigation";
 import { RegionError } from "@repo/ui/region-error";
-import { LICENSE } from "./license-copy";
+import { useLicenseCopy } from "./license-copy";
 
 /** The failed read, with a retry that re-renders the page on the server. */
 export function LicenseReadFailed() {
+	const LICENSE = useLicenseCopy();
 	const router = useRouter();
 	return <RegionError title={LICENSE.readFailedTitle} description={LICENSE.readFailedBody} onRetry={() => router.refresh()} />;
 }

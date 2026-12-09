@@ -11,6 +11,8 @@
 // The first charge may land a few hours after the gift's last moment, on that day or the next — never
 // before it, so the gift and the subscription never overlap. The copy names the gift's end day.
 
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { formatMoney, scaleMoney } from "@repo/format";
 import { consumerPriceLabel } from "@repo/legal/commerce";
 import { planMeta } from "@repo/plan-catalog";
@@ -20,23 +22,6 @@ import { noticeDay } from "@/components/gifts/banners/gift-notice-copy";
 import { taxExcludedNote } from "@/lib/billing/subscription-price";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 
-/** The words of the Keep Pro dialog (SPEC §4). */
-export const KEEP_PRO = {
-	title: "Keep Pro",
-	body: (source: "gift" | "guest_pass") =>
-		`Add a payment method now. You won't be charged until the ${source === "gift" ? "gift" : "guest pass"} ends.`,
-	plan: "Plan",
-	seats: "Seats",
-	firstCharge: "First charge",
-	vat: "VAT",
-	then: "Then",
-	everyMonth: "every month",
-	firstChargeOn: (amount: string, date: string) => `${amount} on ${date}`,
-	firstChargeDate: (date: string) => `On ${date}`,
-	add: "Add payment and keep Pro",
-	cancel: "Not now",
-	fine: (date: string) => `Cancel any time before ${date} and nothing is charged.`,
-} as const;
 
 /** The dialog's props. */
 interface KeepProDialogProps {
@@ -54,24 +39,29 @@ interface KeepProDialogProps {
 
 /** "Keep Pro": the first charge and its date, then on to the purchase. */
 export function KeepProDialog({ open, onOpenChange, until, source, seats, onContinue }: KeepProDialogProps) {
+	const t = useTranslations("gifts.keepPro");
+	const locale = dateLocaleFor(useLocale());
 	const price = useLivePlanPrice("pro");
 	const perSeat = planMeta("pro").perSeat;
 	const total = price.unitAmount ? (perSeat ? scaleMoney(price.unitAmount, seats) : price.unitAmount) : null;
-	const day = noticeDay(until);
+	const day = noticeDay(until, locale);
 	const rows: [string, string][] = [
-		[KEEP_PRO.plan, "Pro"],
-		[KEEP_PRO.seats, String(seats)],
-		[KEEP_PRO.firstCharge, total ? KEEP_PRO.firstChargeOn(formatMoney(total), day) : KEEP_PRO.firstChargeDate(day)],
+		[t("plan"), "Pro"],
+		[t("seats"), String(seats)],
+		[
+			t("firstCharge"),
+			total ? t("firstChargeOn", { amount: formatMoney(total, locale), date: day }) : t("firstChargeDate", { date: day }),
+		],
 		// The first charge is net; beside it, the VAT-inclusive price an EU consumer pays (explainer #15).
-		...(total ? [[KEEP_PRO.vat, `${taxExcludedNote(total.currency)} · ${consumerPriceLabel(total)}`] satisfies [string, string]] : []),
-		[KEEP_PRO.then, KEEP_PRO.everyMonth],
+		...(total ? [[t("vat"), `${taxExcludedNote(total.currency)} · ${consumerPriceLabel(total)}`] satisfies [string, string]] : []),
+		[t("then"), t("everyMonth")],
 	];
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>{KEEP_PRO.title}</DialogTitle>
-					<DialogDescription>{KEEP_PRO.body(source)}</DialogDescription>
+					<DialogTitle>{t("title")}</DialogTitle>
+					<DialogDescription>{source === "gift" ? t("bodyGift") : t("bodyPass")}</DialogDescription>
 				</DialogHeader>
 				<dl className="overflow-hidden rounded-lg border border-border">
 					{rows.map(([term, value]) => (
@@ -81,10 +71,10 @@ export function KeepProDialog({ open, onOpenChange, until, source, seats, onCont
 						</div>
 					))}
 				</dl>
-				<p className="text-ui-sm text-text-tertiary">{KEEP_PRO.fine(day)}</p>
+				<p className="text-ui-sm text-text-tertiary">{t("fine", { date: day })}</p>
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						{KEEP_PRO.cancel}
+						{t("cancel")}
 					</Button>
 					<Button
 						onClick={() => {
@@ -92,7 +82,7 @@ export function KeepProDialog({ open, onOpenChange, until, source, seats, onCont
 							onContinue();
 						}}
 					>
-						{KEEP_PRO.add}
+						{t("add")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

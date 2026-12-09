@@ -13,6 +13,7 @@
 // sent, the server re-validates with the SAME limits and its field errors land on the same inputs,
 // the button is disabled while the save is in flight, and a save says so.
 
+import { useTranslations } from "next-intl";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type UseFormRegisterReturn, useForm } from "react-hook-form";
 import { saveAiSpendLimits } from "@/app/server/actions/billing";
@@ -44,6 +45,7 @@ export function AiSpendLimits({
 	orgWeeklyCapCredits: number | null;
 	perUserWeeklyCapCredits: number | null;
 }) {
+	const t = useTranslations("settings.usage.ai");
 	const form = useForm<SpendLimitsFormValues>({
 		resolver: zodResolver(spendLimitsForm),
 		mode: "onChange",
@@ -58,7 +60,7 @@ export function AiSpendLimits({
 		// The AI card shows the limits AND the budgets they tighten; the overview's usage card shows
 		// the same budgets (#6118) — `usage.ai` is the read both render from.
 		invalidates: [orpc.usage.ai.key()],
-		successMessage: "Spend limits saved.",
+		successMessage: t("saved"),
 		form: { instance: form, fields: FORM_FIELDS, keys: SERVER_TO_FORM_FIELD },
 	});
 
@@ -73,23 +75,22 @@ export function AiSpendLimits({
 		<form className="border-t border-border px-6 py-4" onSubmit={onSubmit} noValidate>
 			<div className="mb-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
 				<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
-					Spend limits
+					{t("spendLimits")}
 				</span>
 				<span className="text-ui-xs text-text-tertiary">
-					Weekly ceilings on top of your plan — AI pauses here. Leave blank for none; $0
-					pauses the plan&apos;s included AI.
+					{t("spendLimitsHint")}
 				</span>
 			</div>
 			<div className="flex flex-wrap items-start gap-3">
 				<CapField
 					id="ai-cap-org"
-					label="Whole org / week"
+					label={t("wholeOrg")}
 					error={errors.orgWeeklyCap?.message}
 					{...form.register("orgWeeklyCap")}
 				/>
 				<CapField
 					id="ai-cap-member"
-					label="Per member / week"
+					label={t("perMember")}
 					error={errors.perUserWeeklyCap?.message}
 					{...form.register("perUserWeeklyCap")}
 				/>
@@ -100,7 +101,7 @@ export function AiSpendLimits({
 					className="mt-[18px] rounded-none"
 					disabled={!isDirty || save.isPending}
 				>
-					{save.isPending ? "Saving…" : "Save limits"}
+					{save.isPending ? t("saving") : t("saveLimits")}
 				</Button>
 			</div>
 			{errors.root?.server?.message ? (
@@ -123,6 +124,7 @@ function CapField({
 	label: string;
 	error: string | undefined;
 } & UseFormRegisterReturn<keyof SpendLimitsFormValues>) {
+	const t = useTranslations("settings.usage.ai");
 	const errorId = `${id}-error`;
 	return (
 		<div className="flex flex-col gap-1">
@@ -136,10 +138,10 @@ function CapField({
 					type="text"
 					inputMode="decimal"
 					autoComplete="off"
-					placeholder="No limit"
+					placeholder={t("noLimit")}
 					aria-invalid={error ? true : undefined}
 					aria-describedby={error ? errorId : undefined}
-					title={`Up to ${MAX_LABEL} a week`}
+					title={t("upTo", { max: MAX_LABEL })}
 					className="h-8 w-28 rounded-none border-0 bg-transparent px-0 text-ui-md shadow-none focus-visible:ring-0"
 					{...input}
 				/>

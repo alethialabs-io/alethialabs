@@ -7,7 +7,7 @@
 // The console never writes the environment.
 
 import { Button } from "@repo/ui/button";
-import { LICENSE, LICENSE_DOCS, LICENSE_ENV } from "./license-copy";
+import { LICENSE_DOCS, LICENSE_ENV, useLicenseCopy } from "./license-copy";
 
 /** The grace period a license gets when it states none, as the "When a license ends" text names it. */
 export const DEFAULT_GRACE_DAYS_SHOWN = 30;
@@ -26,6 +26,7 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
 
 /** The install steps. `onCheck` opens the Check a license sheet. */
 export function InstallSteps({ onCheck }: { onCheck: () => void }) {
+	const LICENSE = useLicenseCopy();
 	return (
 		<div className="space-y-4 rounded-sm border border-border bg-surface p-4" data-slot="license-install">
 			<ol className="space-y-3">

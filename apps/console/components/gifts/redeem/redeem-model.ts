@@ -9,7 +9,7 @@ import type { ChoiceOutcome, ChoicePlan } from "@/lib/gifts/choices";
 import type { RedeemResult } from "@/lib/gifts/redeem";
 import { globalHref, orgHref } from "@/lib/routing";
 import {
-	CONTACT,
+	CONTACT_EMAIL,
 	type DoneInput,
 	firstName,
 	type LinkKind,
@@ -64,7 +64,7 @@ export function actionHref(action: RefusalAction, kind: LinkKind, code: string):
 		case "redeem":
 			return "/redeem";
 		case "support":
-			return `mailto:${CONTACT.email}`;
+			return `mailto:${CONTACT_EMAIL}`;
 		case "sign_in":
 			return authHref("login", kind, code);
 		case "pricing":

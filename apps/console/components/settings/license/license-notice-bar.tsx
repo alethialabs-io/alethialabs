@@ -12,7 +12,7 @@ import { Bar, BarLink, recordDismissal, subscribeNever, wasDismissed } from "@/c
 import type { LicenseNotice } from "@/lib/license/notice";
 import { globalHref } from "@/lib/routing";
 import { Button } from "@repo/ui/button";
-import { LICENSE, licenseDay } from "./license-copy";
+import { useLicenseCopy } from "./license-copy";
 
 /** The storage key a dismissal is kept under: one per end date, so a renewal's notice shows again. */
 function dismissKey(notice: LicenseNotice): string | null {
@@ -21,6 +21,7 @@ function dismissKey(notice: LicenseNotice): string | null {
 
 /** The license notice for this instance, or nothing. */
 export function LicenseNoticeBar({ notice, orgSlug }: { notice: LicenseNotice; orgSlug: string }) {
+	const LICENSE = useLicenseCopy();
 	const [dismissedNow, setDismissedNow] = useState(false);
 	const key = dismissKey(notice);
 	// Read after hydration: the server cannot see this browser's storage, so both render the bar.
@@ -38,7 +39,7 @@ export function LicenseNoticeBar({ notice, orgSlug }: { notice: LicenseNotice; o
 			? LICENSE.noticeExpiring(notice.daysLeft)
 			: notice.kind === "grace"
 				? LICENSE.noticeGrace(notice.daysLeft)
-				: LICENSE.noticeExpired(licenseDay(notice.graceEndedAt));
+				: LICENSE.noticeExpired(LICENSE.day(notice.graceEndedAt));
 	return (
 		<Bar
 			ink={strong}

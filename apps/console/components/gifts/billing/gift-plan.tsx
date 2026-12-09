@@ -13,11 +13,13 @@
 // read as superseded and this card shows the subscription instead. After the end the organization is
 // on Hobby and "Restore Pro" is the ordinary upgrade.
 
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import type { OrgCreditView } from "@/lib/gifts/read";
-import { NOTICE, noticeDay } from "@/components/gifts/banners/gift-notice-copy";
+import { noticeDay, useNoticeCopy } from "@/components/gifts/banners/gift-notice-copy";
 import { orpc } from "@/lib/rpc/client";
 
 /** What the plan card shows about gifted time. */
@@ -56,25 +58,27 @@ export function useGiftPlan(enabled: boolean): GiftPlanState | null {
 	return giftPlanState(credits.data.credits);
 }
 
-/** The words of the gift plan card. */
+/**
+ * The gift-credit note the billing panel (components/settings/billing/) prints. That surface is
+ * translated by its own lane; until it does, the note stays an English constant here.
+ */
 export const GIFT_CARD = {
-	badge: (source: OrgCreditView["source"]) => (source === "gift" ? "Gift" : "Guest pass"),
-	until: (date: string) => `Until ${date}`,
-	from: (source: OrgCreditView["source"]) => (source === "gift" ? "Gift from Alethia Labs" : "Guest pass"),
-	ends: (date: string) => `ends ${date}`,
-	nextGift: "Next gift",
-	nextUntil: (date: string) => `Pro until ${date}`,
-	noCharge: "No charge",
 	creditNote: (months: number) => `includes ${months === 1 ? "1 month" : `${months} months`} of gift credit`,
 } as const;
 
 /** The badge and the mono end date beside the plan name. */
 export function GiftPlanBadges({ holding }: { holding: NonNullable<GiftPlanState["holding"]> }) {
+	const t = useTranslations("gifts.card");
+	const locale = dateLocaleFor(useLocale());
 	return (
 		<>
-			<StatusBadge status={holding.source} tier="active" label={GIFT_CARD.badge(holding.source)} />
+			<StatusBadge
+				status={holding.source}
+				tier="active"
+				label={holding.source === "gift" ? t("badgeGift") : t("badgePass")}
+			/>
 			<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
-				{GIFT_CARD.until(noticeDay(holding.until))}
+				{t("until", { date: noticeDay(holding.until, locale) })}
 			</span>
 		</>
 	);
@@ -82,6 +86,8 @@ export function GiftPlanBadges({ holding }: { holding: NonNullable<GiftPlanState
 
 /** The meta line under the plan name: where it came from and when it ends, and what is queued. */
 export function GiftPlanMeta({ state, tagline }: { state: GiftPlanState; tagline: string }) {
+	const t = useTranslations("gifts.card");
+	const locale = dateLocaleFor(useLocale());
 	const holding = state.holding;
 	if (!holding) return null;
 	return (
@@ -89,15 +95,15 @@ export function GiftPlanMeta({ state, tagline }: { state: GiftPlanState; tagline
 			<div className="flex flex-wrap items-center gap-2 text-ui-sm text-text-tertiary">
 				<span>{tagline}</span>
 				<span className="size-[3px] rounded-full bg-text-disabled" />
-				<span>{GIFT_CARD.from(holding.source)}</span>
+				<span>{holding.source === "gift" ? t("fromGift") : t("fromPass")}</span>
 				<span className="size-[3px] rounded-full bg-text-disabled" />
-				<span>{GIFT_CARD.ends(noticeDay(holding.endsAt))}</span>
+				<span>{t("ends", { date: noticeDay(holding.endsAt, locale) })}</span>
 			</div>
 			{state.queuedUntil ? (
 				<div className="flex flex-wrap items-center gap-2 text-ui-sm text-text-tertiary">
-					<span>{GIFT_CARD.nextGift}</span>
+					<span>{t("nextGift")}</span>
 					<span className="size-[3px] rounded-full bg-text-disabled" />
-					<span>{GIFT_CARD.nextUntil(noticeDay(state.queuedUntil))}</span>
+					<span>{t("nextUntil", { date: noticeDay(state.queuedUntil, locale) })}</span>
 				</div>
 			) : null}
 		</>
@@ -106,19 +112,22 @@ export function GiftPlanMeta({ state, tagline }: { state: GiftPlanState; tagline
 
 /** The right-hand price block: no charge, until when. */
 export function GiftPlanPrice({ holding }: { holding: NonNullable<GiftPlanState["holding"]> }) {
+	const t = useTranslations("gifts.card");
+	const locale = dateLocaleFor(useLocale());
 	return (
 		<div className="flex flex-col items-end gap-[3px] text-right">
-			<div className="font-display text-ui-xl font-semibold tracking-[-0.02em] text-text-primary">{GIFT_CARD.noCharge}</div>
-			<div className="font-mono text-ui-2xs text-text-tertiary">{GIFT_CARD.until(noticeDay(holding.until)).toLowerCase()}</div>
+			<div className="font-display text-ui-xl font-semibold tracking-[-0.02em] text-text-primary">{t("noCharge")}</div>
+			<div className="font-mono text-ui-2xs text-text-tertiary">{t("until", { date: noticeDay(holding.until, locale) }).toLowerCase()}</div>
 		</div>
 	);
 }
 
 /** "Keep Pro": opens the Keep Pro dialog (see the header). */
 export function KeepProButton({ onKeep }: { onKeep: () => void }) {
+	const words = useNoticeCopy();
 	return (
 		<Button size="sm" onClick={onKeep}>
-			{NOTICE.keepPro}
+			{words.keepPro}
 		</Button>
 	);
 }

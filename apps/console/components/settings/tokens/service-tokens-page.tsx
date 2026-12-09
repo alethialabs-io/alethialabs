@@ -16,6 +16,7 @@
 // TokensNoAccess), populated.
 
 import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { CreatedServiceToken } from "@/app/server/actions/agents/service-tokens";
 import { DataTable } from "@/components/data-table";
 import { RegionError } from "@repo/ui/region-error";
@@ -43,6 +44,7 @@ import { TokensNoAccess } from "./tokens-no-access";
 
 /** The service tokens page. `canManageAgents` is the PDP's answer, asked by the route. */
 export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolean }) {
+	const t = useTranslations("settings.tokens");
 	const filters = useServiceTokenFilters((s) => s.filters);
 	const set = useServiceTokenFilters((s) => s.set);
 	const reset = useServiceTokenFilters((s) => s.reset);
@@ -61,7 +63,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 		null,
 	);
 
-	const columns = useMemo(() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }), []);
+	const columns = useMemo(() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }, t), [t]);
 
 	const firstRun = !list.isPending && list.universeEmpty === true;
 	const noMatch = !list.isPending && list.universeEmpty === false && list.rows.length === 0;
@@ -72,7 +74,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 	const createButton = (
 		<Button size="sm" onClick={() => setCreating(true)}>
 			<Plus className="mr-1.5 size-3.5" aria-hidden />
-			Create token
+			{t("createButton")}
 		</Button>
 	);
 
@@ -83,8 +85,8 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 			) : firstPageFailed ? (
 				<RegionError
 					className="min-h-[40vh]"
-					title="Couldn't load service tokens"
-					description="Something went wrong fetching this organization's tokens. Your tokens keep working; try again."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 			) : firstRun ? (
@@ -93,13 +95,10 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 					data-state="first-run"
 					icon={<KeyRound />}
 					level={2}
-					title="No service tokens"
-					description={
-						<>
-							Create one for your CI pipeline. Use it as <span className="font-mono">ALETHIA_TOKEN</span> with the
-							Alethia CLI.
-						</>
-					}
+					title={t("emptyTitle")}
+					description={t.rich("emptyDescription", {
+						code: (chunks) => <span className="font-mono">{chunks}</span>,
+					})}
 					action={createButton}
 				/>
 			) : (
@@ -112,7 +111,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 						actions={createButton}
 					/>
 					{noMatch ? (
-						<FilterEmpty noun="tokens" level={2} className="min-h-[30vh]" onClear={reset} />
+						<FilterEmpty noun={t("noun")} level={2} className="min-h-[30vh]" onClear={reset} />
 					) : (
 						<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
 							<div className="hidden md:block">

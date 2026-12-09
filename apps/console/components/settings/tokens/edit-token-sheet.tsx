@@ -9,6 +9,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { updateServiceTokenAutoApprove } from "@/app/server/actions/agents/service-tokens";
@@ -70,6 +71,7 @@ function EditTokenSheetBody({
 	onOpenChange: (open: boolean) => void;
 	canManageAgents: boolean;
 }) {
+	const t = useTranslations("settings.tokens");
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const form = useForm<EditTokenForm>({
 		resolver: zodResolver(editTokenFormSchema),
@@ -81,7 +83,7 @@ function EditTokenSheetBody({
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: [] },
 		onRefusal: (error) => setRefusal(error.message),
-		successMessage: "Saved. Recorded in Activity.",
+		successMessage: t("editSheet.savedToast"),
 		closes: (next) => onOpenChange(next),
 	});
 
@@ -107,14 +109,18 @@ function EditTokenSheetBody({
 			open={open}
 			onOpenChange={handleOpenChange}
 			className="w-full sm:max-w-[640px]"
-			title={token ? `Edit ${token.name}` : "Edit token"}
-			description="The token itself doesn't change. Pipelines using it keep working."
-			badge={token && status ? <StatusBadge status={token.status} tier={status.tier} label={status.label} /> : undefined}
+			title={token ? t("editSheet.title", { name: token.name }) : t("editSheet.titleFallback")}
+			description={t("editSheet.description")}
+			badge={
+				token && status ? (
+					<StatusBadge status={token.status} tier={status.tier} label={t(`status.${token.status}`)} />
+				) : undefined
+			}
 			footer={
 				<div className="flex w-full flex-col gap-3">
 					{refusal ? (
 						<div role="alert">
-							<TokenNotice icon={<CircleAlert />} title="Nothing was changed">
+							<TokenNotice icon={<CircleAlert />} title={t("editSheet.nothingChanged")}>
 								{refusal}
 							</TokenNotice>
 						</div>
@@ -124,15 +130,15 @@ function EditTokenSheetBody({
 						{canSave ? (
 							<>
 								<Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => handleOpenChange(false)}>
-									Cancel
+									{t("editSheet.cancel")}
 								</Button>
 								<Button type="submit" form="edit-service-token" size="sm" disabled={save.isPending} aria-busy={save.isPending}>
-									{save.isPending ? "Saving…" : "Save changes"}
+									{save.isPending ? t("editSheet.saving") : t("editSheet.save")}
 								</Button>
 							</>
 						) : (
 							<Button type="button" variant="outline" size="sm" onClick={() => handleOpenChange(false)}>
-								Done
+								{t("editSheet.done")}
 							</Button>
 						)}
 					</div>
@@ -142,16 +148,16 @@ function EditTokenSheetBody({
 			{token ? (
 				<form id="edit-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
 					<dl className="grid gap-3 text-ui-md sm:grid-cols-[140px_1fr]">
-						<dt className="text-text-tertiary">Token</dt>
+						<dt className="text-text-tertiary">{t("editSheet.token")}</dt>
 						<dd className="font-mono text-text-primary">{token.tokenPrefix}…</dd>
-						<dt className="text-text-tertiary">What it can do</dt>
-						<dd className="text-text-primary">{scopeWords(token.scopes)}</dd>
-						<dt className="text-text-tertiary">Projects</dt>
+						<dt className="text-text-tertiary">{t("editSheet.whatItCanDo")}</dt>
+						<dd className="text-text-primary">{scopeWords(token.scopes, (scope) => t(`scopes.${scope}.label`))}</dd>
+						<dt className="text-text-tertiary">{t("editSheet.projects")}</dt>
 						<dd className="text-text-primary">
-							{token.projects === null ? "All projects" : token.projects.map((p) => p.name).join(", ") || "—"}
+							{token.projects === null ? t("allProjects") : token.projects.map((p) => p.name).join(", ") || "—"}
 						</dd>
 					</dl>
-					<p className="-mt-3 text-ui-sm text-text-tertiary">To change what it can do, create a new token.</p>
+					<p className="-mt-3 text-ui-sm text-text-tertiary">{t("editSheet.changeHint")}</p>
 					<Controller
 						control={form.control}
 						name="autoApprove"

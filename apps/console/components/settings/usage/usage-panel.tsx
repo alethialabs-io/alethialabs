@@ -43,6 +43,8 @@
 // failing read takes down one section, never the page. Nothing here polls: usage moves through the
 // `jobs` and `usage` topics of the org's change stream (lib/query/topics.ts).
 
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { formatMonthlyRate } from "@repo/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Building2, Info } from "lucide-react";
@@ -87,6 +89,7 @@ import { UsageSkeleton } from "./usage-skeleton";
 
 /** Renders the organization's Usage view. See the taxonomy note at the top of this file. */
 export function UsagePanel() {
+	const t = useTranslations("settings.usage");
 	const summary = useQuery(orpc.billing.summary.queryOptions({ retry: retryUnlessRefused }));
 
 	if (summary.data === undefined) {
@@ -96,8 +99,8 @@ export function UsagePanel() {
 				<RegionRefusal refusal={refusal} />
 			) : (
 				<RegionError
-					title="Couldn't load usage"
-					description="Something went wrong loading this organization's plan and usage."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void summary.refetch()}
 				/>
 			);
@@ -109,6 +112,7 @@ export function UsagePanel() {
 
 /** The page once the plan is known: the two non-metered states, or the report itself. */
 function UsageForSummary({ summary }: { summary: BillingSummary }) {
+	const t = useTranslations("settings.usage");
 	const [createOpen, setCreateOpen] = useState(false);
 
 	// Self-managed / community: no Stripe metering — usage is a hosted-billing concept. This is the
@@ -128,10 +132,10 @@ function UsageForSummary({ summary }: { summary: BillingSummary }) {
 				<EmptyState
 					className="border border-dashed border-border"
 					icon={<Building2 size={20} />}
-					title="No organization yet"
-					description="Usage is metered per organization. Create one to track seats, runner minutes, and AI against a plan."
+					title={t("noOrgTitle")}
+					description={t("noOrgDescription")}
 					action={
-						<Button onClick={() => setCreateOpen(true)}>Create organization</Button>
+						<Button onClick={() => setCreateOpen(true)}>{t("createOrg")}</Button>
 					}
 				/>
 				<CreateOrgSheet open={createOpen} onOpenChange={setCreateOpen} />
@@ -144,6 +148,8 @@ function UsageForSummary({ summary }: { summary: BillingSummary }) {
 
 /** The org's usage report: plan & limits, usage over time, resources, AI. */
 function UsageReportView({ summary }: { summary: BillingSummary }) {
+	const t = useTranslations("settings.usage");
+	const dateLocale = dateLocaleFor(useLocale());
 	const orgSlug = useActiveOrgSlug();
 	const queryClient = useQueryClient();
 	const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -162,19 +168,23 @@ function UsageReportView({ summary }: { summary: BillingSummary }) {
 				<p className="min-w-0 text-ui-md text-text-secondary">
 					{/* The plan name is its own element and the period is a quieter one beside it: they
 					    are a fact and a qualifier ON that fact, not one sentence. */}
-					<span>{planMeta(summary.plan).name} plan</span>
+					<span>{t("planName", { plan: planMeta(summary.plan).name })}</span>
 					{periodEnd ? (
 						<span className="text-text-tertiary">
-							{" · "}period to{" "}
+							{" · "}
+							{t("periodTo")}{" "}
 							{/* The period end is a date in the VIEWER's zone: after hydration only. */}
-							<ClockText sizer="30 Sept 2026" text={() => formatDate(periodEnd)} />
+							<ClockText
+								sizer="30 Sept 2026"
+								text={() => formatDate(periodEnd, undefined, undefined, dateLocale)}
+							/>
 						</span>
 					) : null}
 				</p>
 				<div className="flex shrink-0 items-center gap-2">
 					{isCommunity ? (
 						<Button size="sm" onClick={() => setUpgradeOpen(true)}>
-							Upgrade to Pro
+							{t("upgradePro")}
 							<ArrowUpRight size={14} />
 						</Button>
 					) : (
@@ -188,7 +198,7 @@ function UsageReportView({ summary }: { summary: BillingSummary }) {
 							href={globalHref(orgSlug, "settings/billing")}
 							className="inline-flex items-center gap-1 text-ui-sm text-text-secondary transition-colors hover:text-text-primary"
 						>
-							Manage billing
+							{t("manageBilling")}
 							<ArrowUpRight size={13} />
 						</Link>
 					)}
@@ -235,6 +245,8 @@ interface UsageRead {
  * the only section an operator can act on right now.
  */
 function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: UsageRead }) {
+	const t = useTranslations("settings.usage");
+	const dateLocale = dateLocaleFor(useLocale());
 	// "Pause at my included minutes": an optimistic flip of the cached report, rolled back if the
 	// server refuses. The checkbox IS the confirmation, so there is no success toast.
 	const pause = useActionMutation(setUsageHardCap, {
@@ -253,13 +265,13 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 	if (usage.isError && usage.data === undefined) {
 		const refusal = refusalOf(usage.error);
 		return (
-			<SettingsSection title="Plan & limits">
+			<SettingsSection title={t("planLimits")}>
 				{refusal ? (
 					<RegionRefusal refusal={refusal} />
 				) : (
 					<RegionError
-						title="Couldn't load this period's usage"
-						description="Something went wrong reading runner minutes and concurrency."
+						title={t("periodFailedTitle")}
+						description={t("periodFailedDescription")}
 						onRetry={() => void usage.refetch()}
 					/>
 				)}
@@ -284,11 +296,11 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 	const pctUsed = report ? Math.round(report.pct * 100) : 0;
 
 	return (
-		<SettingsSection title="Plan & limits">
+		<SettingsSection title={t("planLimits")}>
 			<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 				<div className="grid grid-cols-1 sm:grid-cols-3">
 					<Meter
-						label="Seats"
+						label={t("seats")}
 						// `countQuota`, not a locally assembled pair: this cell printed a bare
 						// `3` when the plan set no seat cap while the concurrency cell two
 						// columns right printed `2 / ∞` for the same "no limit". An absent
@@ -297,12 +309,12 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 						fill={seatFill}
 						sub={
 							summary.seats != null
-								? `${count(Math.max(0, summary.seats - summary.memberCount))} seats available`
-								: "members in this organization"
+								? t("seatsAvailable", { count: count(Math.max(0, summary.seats - summary.memberCount)) })
+								: t("seatsMembers")
 						}
 					/>
 					<Meter
-						label="Runner minutes"
+						label={t("runnerMinutes")}
 						value={
 							// `formatQuota`, not a locally assembled pair. `usedMinutes` is a FLOAT
 							// — rendered raw it read `0.943` here and `0` after a local Math.round
@@ -316,27 +328,30 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 						fill={report ? report.pct * 100 : 0}
 						sub={
 							!report
-								? "managed runner usage this period"
+								? t("runnerUsage")
 								: report.overLimit
 									// `overageCost` is a `Money` in MINOR units and carries its own currency
 									// (#4176 part b), so neither the `* 100` this line used to apply nor the
 									// `"USD"` literal it used to name is written here any more. The currency
 									// is decided once, where the rate is (`OVERAGE_RATE_PER_MIN`).
-									? `${formatMinutes(report.overageMinutes)} over · ~${formatMoney(report.overageCost)} overage`
+									? t("overage", {
+											minutes: formatMinutes(report.overageMinutes),
+											cost: formatMoney(report.overageCost, dateLocale),
+										})
 									: report.approaching
-										? `${pctUsed}% used — approaching included`
-										: `${pctUsed}% of included · self-hosted is free`
+										? t("approaching", { pct: pctUsed })
+										: t("ofIncluded", { pct: pctUsed })
 						}
 					/>
 					<Meter
-						label="Concurrency"
+						label={t("concurrency")}
 						value={countQuota(report?.runningJobs ?? 0, concurrencyMax)}
 						fill={
 							concurrencyMax && concurrencyMax > 0
 								? ((report?.runningJobs ?? 0) / concurrencyMax) * 100
 								: 0
 						}
-						sub="jobs running right now"
+						sub={t("jobsRunning")}
 					/>
 				</div>
 
@@ -353,7 +368,7 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 							disabled={pause.isPending}
 							onChange={(e) => pause.mutate({ enabled: e.target.checked })}
 						/>
-						Pause new jobs at my included minutes instead of billing overage
+						{t("hardCap")}
 					</label>
 				)}
 			</div>
@@ -366,6 +381,7 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
  * picker is this section's action, so the control and everything it changes are on screen together.
  */
 function UsageOverTimeSection() {
+	const t = useTranslations("settings.usage");
 	const picker = useUsageRange();
 	const [metric, setMetric] = useUsageMetric();
 	// No `keepPreviousData`: `label` changes with the picker synchronously, so keeping the previous
@@ -380,7 +396,7 @@ function UsageOverTimeSection() {
 
 	return (
 		<SettingsSection
-			title="Usage over time"
+			title={t("overTime")}
 			action={
 				<div className="flex flex-wrap items-center gap-2">
 					<QuickRangeFilter label={picker.label} value={picker.range} onChange={picker.pickPreset} />
@@ -414,18 +430,19 @@ function UsageOverTimeSection() {
  * sits below it rather than above.
  */
 function ResourcesSection() {
+	const t = useTranslations("settings.usage");
 	const counts = useQuery(orpc.usage.resources.queryOptions({ retry: retryUnlessRefused }));
 
 	if (counts.isError && counts.data === undefined) {
 		const refusal = refusalOf(counts.error);
 		return (
-			<SettingsSection title="Resources">
+			<SettingsSection title={t("resources")}>
 				{refusal ? (
 					<RegionRefusal refusal={refusal} />
 				) : (
 					<RegionError
-						title="Couldn't load resources"
-						description="Something went wrong counting this organization's projects and clusters."
+						title={t("resourcesFailedTitle")}
+						description={t("resourcesFailedDescription")}
 						onRetry={() => void counts.refetch()}
 					/>
 				)}
@@ -435,14 +452,14 @@ function ResourcesSection() {
 
 	const data = counts.data;
 	return (
-		<SettingsSection title="Resources">
+		<SettingsSection title={t("resources")}>
 			<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 				<FactList>
-					<Fact label="Projects" value={data ? count(data.projects) : "—"} />
+					<Fact label={t("projects")} value={data ? count(data.projects) : "—"} />
 					<Fact
-						label="Clusters"
+						label={t("clusters")}
 						value={data ? count(data.clusters) : "—"}
-						sub="under management"
+						sub={t("underManagement")}
 					/>
 					{/* Spend is a fact about what this org runs, so it is a row of the same list —
 					    not a paragraph under it. It used to sit outside as a hand-rolled
@@ -453,7 +470,7 @@ function ResourcesSection() {
 					<Fact
 						className="border-t bg-surface-sunken"
 						icon={<Info size={13} />}
-						label="Estimated cloud spend under management"
+						label={t("spendUnderManagement")}
 						value={data ? formatMonthlyRate(data.spendUnderManagement) : "—"}
 					/>
 				</FactList>
@@ -462,7 +479,7 @@ function ResourcesSection() {
 				    bills for — a whole section away from the only cloud-spend number here. */}
 				<div className="flex items-center gap-2 border-t border-border bg-surface-sunken px-6 py-[14px] text-ui-sm text-text-tertiary">
 					<Info size={13} />
-					Your cloud-resource spend is billed separately by your provider.
+					{t("billedSeparately")}
 				</div>
 			</div>
 		</SettingsSection>
