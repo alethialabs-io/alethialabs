@@ -77,6 +77,7 @@ export function ReleaseNotesPopover({
   const router = useRouter();
   const orgSlug = useActiveOrgSlug();
   const updateRunner = useUpdateRunner();
+  const t = useTranslations("runners.releaseNotes");
   const [open, setOpen] = useState(false);
   // Read when the popover opens (the reader's own action), through the read router; cached per
   // version, so reopening it is instant. Release notes never change after publication.
@@ -93,9 +94,9 @@ export function ReleaseNotesPopover({
     if (!runnerId) return;
     updateRunner.mutate(runnerId, {
       onSuccess: ({ jobId }) => {
-        toast.success("Update job queued", {
+        toast.success(t("queued"), {
           action: {
-            label: "View job",
+            label: t("viewJob"),
             onClick: () => router.push(globalHref(orgSlug, `jobs/${jobId}`)),
           },
         });
@@ -117,17 +118,14 @@ export function ReleaseNotesPopover({
             <span className="font-mono text-sm font-medium">v{version}</span>
             {release?.is_breaking && (
               <Badge variant="destructive" className="py-0 text-ui-2xs">
-                Breaking
+                {t("breaking")}
               </Badge>
             )}
-            {isOutdated && <StatusBadge status="pending" label="Outdated" />}
+            {isOutdated && <StatusBadge status="pending" label={t("outdated")} />}
           </div>
           {release?.released_at && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>
-                Released{" "}
-                {formatRelative(release.released_at)}
-              </span>
+              <span>{t("released", { when: formatRelative(release.released_at) })}</span>
               {release.commit_sha && (
                 <span className="font-mono text-ui-2xs text-text-tertiary">
                   {release.commit_sha.slice(0, 7)}
@@ -141,8 +139,8 @@ export function ReleaseNotesPopover({
           <div className="p-3">
             {notes.isError ? (
               <RegionError
-                title="Couldn't load the release notes"
-                description="Something went wrong fetching this release. Try again."
+                title={t("failedTitle")}
+                description={t("failedDescription")}
                 onRetry={() => void notes.refetch()}
               />
             ) : notes.isPending && version ? (
@@ -151,7 +149,7 @@ export function ReleaseNotesPopover({
               <ReleaseNotesMarkdown markdown={release.release_notes} />
             ) : (
               <p className="text-sm text-muted-foreground">
-                No release notes available for this version.
+                {t("none")}
               </p>
             )}
           </div>
@@ -173,13 +171,13 @@ export function ReleaseNotesPopover({
                 }
               >
                 <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                GitHub Release
+                {t("github")}
               </Button>
             )}
             {isOutdated && runnerId && (
               <Button size="sm" pending={updateRunner.isPending} onClick={handleUpdate}>
                 <ArrowUpCircle className="mr-1.5 h-3.5 w-3.5" />
-                {updateRunner.isPending ? "Updating runner…" : "Update runner"}
+                {updateRunner.isPending ? t("updating") : t("update")}
               </Button>
             )}
           </div>
