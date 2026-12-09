@@ -1,5 +1,13 @@
 # @repo/brand
 
+## 0.5.1
+
+### Patch Changes
+
+- 2222e69: Bulgarian translations of the Privacy Policy, the Cookie Notice and the Acceptable Use Policy (`pages/privacy.bg`, `pages/cookies.bg`, `pages/acceptable-use.bg`, indexed by English title in `pages/bulgarian-translations`), each rendered as the page's `#bg` section beside the unchanged sealed English; the Privacy Policy and Cookie Notice records now list `bg-BG`. The Bulgarian site chrome keeps the English tagline and names the console link „Конзола“.
+- Updated dependencies [2222e69]
+  - @repo/legal@0.11.0
+
 ## 0.5.0
 
 ### Minor Changes
