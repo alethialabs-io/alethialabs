@@ -52,6 +52,9 @@ export default defineConfig({
 				"src/countries.ts",
 				"src/quick-range-filter.tsx",
 				"src/date-range-filter.tsx",
+				// Authored behaviour: the language the date controls render in. The date-range suite
+				// mounts the filter under DateLocaleProvider in Bulgarian and in en-GB.
+				"src/date-locale.tsx",
 				"src/facet-filter.tsx",
 				"src/grouped-filter-sheet.tsx",
 				"src/country-select.tsx",

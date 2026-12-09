@@ -16,7 +16,8 @@ import {
 } from "@/lib/actions/result";
 import { log } from "@/lib/observability/log";
 import { sentence } from "@/i18n/sentences";
-import { localizeForRequest } from "@/lib/i18n/request-sentences";
+import zodBulgarian from "zod/v4/locales/bg.js";
+import { localizeForRequest, requestLocale } from "@/lib/i18n/request-sentences";
 
 /** What an action's body receives: the parsed, typed input. */
 export interface ActionContext<I> {
@@ -53,9 +54,13 @@ export function defineAction<S extends z.ZodType, T>(
 	def: ActionDefinition<S, T>,
 ): (raw: z.input<S>) => Promise<ActionResult<T>> {
 	return async (raw) => {
-		const parsed = def.input.safeParse(raw);
+		// Zod's own messages in the request's language, for this parse only: `z.config` is global to
+		// the process, which serves every visitor at once. A schema's own message still wins, and is
+		// translated with the rest of the refusal below.
+		const locale = await requestLocale();
+		const parsed = def.input.safeParse(raw, locale === "bg" ? { error: zodBulgarian().localeError } : undefined);
 		if (!parsed.success) {
-			return { ok: false, error: validationError(parsed.error) };
+			return { ok: false, error: await localizeRefusal(validationError(parsed.error)) };
 		}
 		try {
 			const data = await def.run({ input: parsed.data });
@@ -81,9 +86,9 @@ function validationError(error: z.ZodError): ActionError {
 }
 
 /**
- * A refusal's message (and, for a field refusal, each field's) in the request's interface language.
- * Only a domain refusal is read: a schema's validation messages are the form's own, and the other
- * kinds carry no sentence.
+ * A refusal's message (and, for a field refusal, each field's) in the request's interface language:
+ * known server sentences, and the shared schemas' own validation messages
+ * (`i18n/validation-messages.ts`). The other kinds carry no sentence.
  */
 async function localizeRefusal(error: ActionError): Promise<ActionError> {
 	switch (error.kind) {

@@ -16,6 +16,7 @@ import {
 } from "react-day-picker"
 
 import { Button, buttonVariants } from "./button"
+import { useDateLocale } from "./date-locale"
 import { cn } from "./utils"
 
 function Calendar({
@@ -31,6 +32,9 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"]
 }) {
   const defaultClassNames = getDefaultClassNames()
+  // An explicit `locale` prop wins; otherwise the app's DateLocaleProvider (default English).
+  const contextLocale = useDateLocale()
+  const locale = props.locale ?? contextLocale
 
   return (
     <DayPicker
@@ -42,7 +46,7 @@ function Calendar({
       captionLayout={captionLayout}
       formatters={{
         formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
+          date.toLocaleString(locale?.code ?? "default", { month: "short" }),
         ...formatters,
       }}
       classNames={{
@@ -157,6 +161,7 @@ function Calendar({
         ...components,
       }}
       {...props}
+      locale={locale}
     />
   )
 }
