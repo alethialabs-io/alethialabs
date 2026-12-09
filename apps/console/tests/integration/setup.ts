@@ -7,6 +7,11 @@
 // dev DB is already migrated; `tests/integration/db.ts` skips everything if it's unreachable.
 
 import { vi } from "vitest";
+import type { NamespaceKeys, NestedKeyOf } from "next-intl";
+import type { Messages } from "@/i18n/messages";
+
+/** A namespace of the console catalogue, as `useTranslations` / `getTranslations` take it. */
+type CatalogueNamespace = NamespaceKeys<Messages, NestedKeyOf<Messages>>;
 
 // The documented dev-stack URLs (CLAUDE.md / .env.example). Real env wins if set.
 process.env.ALETHIA_DATABASE_URL ||=
@@ -37,7 +42,7 @@ vi.mock("next-intl", async () => {
 	return {
 		...actual,
 		useLocale: () => "en",
-		useTranslations: (namespace?: Parameters<typeof actual.createTranslator>[0]["namespace"]) => {
+		useTranslations: (namespace?: CatalogueNamespace) => {
 			if (!translators.has(namespace)) {
 				translators.set(namespace, actual.createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }));
 			}
@@ -51,7 +56,7 @@ vi.mock("next-intl/server", async () => {
 	return {
 		getLocale: async () => "en",
 		getMessages: async () => EN_MESSAGES,
-		getTranslations: async (namespace?: Parameters<typeof createTranslator>[0]["namespace"]) =>
+		getTranslations: async (namespace?: CatalogueNamespace) =>
 			createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }),
 		getRequestConfig: <T,>(factory: T) => factory,
 	};

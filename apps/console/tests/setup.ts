@@ -4,6 +4,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import type { NamespaceKeys, NestedKeyOf } from "next-intl";
+import type { Messages } from "@/i18n/messages";
+
+/** A namespace of the console catalogue, as `useTranslations` / `getTranslations` take it. */
+type CatalogueNamespace = NamespaceKeys<Messages, NestedKeyOf<Messages>>;
 
 // Unmount + reset the DOM between tests (Vitest globals are off, so RTL's automatic
 // afterEach cleanup isn't registered for us).
@@ -72,7 +77,7 @@ vi.mock("next-intl", async () => {
   return {
     ...actual,
     useLocale: () => "en",
-    useTranslations: (namespace?: Parameters<typeof actual.createTranslator>[0]["namespace"]) => {
+    useTranslations: (namespace?: CatalogueNamespace) => {
       if (!translators.has(namespace)) {
         translators.set(namespace, actual.createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }));
       }
@@ -86,7 +91,7 @@ vi.mock("next-intl/server", async () => {
   return {
     getLocale: async () => "en",
     getMessages: async () => EN_MESSAGES,
-    getTranslations: async (namespace?: Parameters<typeof createTranslator>[0]["namespace"]) =>
+    getTranslations: async (namespace?: CatalogueNamespace) =>
       createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }),
     getRequestConfig: <T,>(factory: T) => factory,
   };
