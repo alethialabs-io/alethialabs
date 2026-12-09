@@ -1,5 +1,19 @@
 # console
 
+## 0.2.27
+
+### Patch Changes
+
+- Updated dependencies [966267a]
+  - @repo/email@0.3.2
+  - @repo/platform@1.0.2
+  - @repo/privacy@0.1.3
+  - @repo/ui@0.6.1
+  - @repo/support@0.3.2
+  - @repo/brand@0.5.6
+  - @repo/legal@0.12.1
+  - @repo/nra@0.1.2
+
 ## 0.2.26
 
 ### Patch Changes
