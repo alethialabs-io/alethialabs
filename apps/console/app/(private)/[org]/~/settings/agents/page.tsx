@@ -8,6 +8,7 @@ import { getQueryClient } from "@/lib/query/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
 /** The tab title and description, in the interface language. */
 export async function generateMetadata() {

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locale } from "../locales";
+import bgAccess from "./bg/access.json";
+import bgAccount from "./bg/account.json";
 import bgAgent from "./bg/agent.json";
 import bgAlerts from "./bg/alerts.json";
 import bgApprovals from "./bg/approvals.json";
@@ -21,6 +23,8 @@ import bgProjects from "./bg/projects.json";
 import bgRouteError from "./bg/route-error.json";
 import bgSupport from "./bg/support.json";
 import bgShell from "./bg/shell.json";
+import enAccess from "./en/access.json";
+import enAccount from "./en/account.json";
 import enAgent from "./en/agent.json";
 import enAlerts from "./en/alerts.json";
 import enApprovals from "./en/approvals.json";
@@ -58,6 +62,8 @@ export const EN_MESSAGES = {
 	approvals: enApprovals,
 	evidence: enEvidence,
 	overview: enOverview,
+	access: enAccess,
+	account: enAccount,
 	auth: enAuth,
 	onboarding: enOnboarding,
 	checkout: enCheckout,
@@ -85,6 +91,8 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		approvals: bgApprovals,
 		evidence: bgEvidence,
 		overview: bgOverview,
+		access: bgAccess,
+		account: bgAccount,
 		auth: bgAuth,
 		onboarding: bgOnboarding,
 		checkout: bgCheckout,

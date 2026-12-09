@@ -14,11 +14,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Roles · Settings",
-	description: "Built-in and custom roles for fine-grained access control.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("rolesTitle"), description: t("rolesDescription") });
+}
 
 /**
  * Roles route (#6129, the jobs slice's shape). Prefetches the role catalog (built-ins with their

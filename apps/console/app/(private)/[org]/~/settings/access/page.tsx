@@ -16,11 +16,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Access · Settings",
-	description: "Access grants and resource-level permissions for your organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("accessTitle"), description: t("accessDescription") });
+}
 
 /**
  * `/{org}/~/settings/access` — the org's access grants (#6129, the jobs slice's shape).
