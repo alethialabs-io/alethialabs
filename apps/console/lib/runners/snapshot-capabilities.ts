@@ -71,7 +71,7 @@ const BYO_ADMISSION_KEY = "byo_admission";
 export const RUNNER_CAPABILITY_IAC_ENGINE_SELECT = "iac-engine-select";
 
 /** The top-level snapshot key {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT} gates. */
-export const IAC_ENGINE_KEY = "iac_engine";
+const IAC_ENGINE_KEY = "iac_engine";
 
 /**
  * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. FALSE until the runner that
@@ -83,7 +83,7 @@ export const IAC_ENGINE_KEY = "iac_engine";
 export const IAC_ENGINE_SNAPSHOT_LIVE = false;
 
 /** The environment's engine selection input, the snapshot's `iac_engine`. Mirrors Go `types.EngineSelection`. */
-export interface IacEngineSelection {
+interface IacEngineSelection {
 	/** `project_environments.engine_pin`: the owner's exact OpenTofu version, or null. */
 	pin: string | null;
 	/** `project_environments.engine_last_applied`: the ratchet, or null when never applied. */
