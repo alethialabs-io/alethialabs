@@ -74,14 +74,14 @@ and rate-limit sweeps belong in the register.
 | Data | Where | Period | Enforced by | Register |
 | --- | --- | --- | --- | --- |
 | Which Terms version an account accepted, and when | `legal_acceptance` | As long as the contract it proves can be disputed. **No number is set** | Nothing deletes it. On erasure it is kept, not erased (`apps/console/lib/privacy/erasure-plan.ts`, disposition `retain`, GDPR art. 17(3)(b)) | `legal-acceptance` |
-| Orders, what was charged, consumer withdrawal outcomes | `commerce_order` | The statutory accounting period. **Not established** in the register | Nothing deletes it. Kept on erasure (`retain`). The `ON DELETE RESTRICT` reference to `user` makes that true in the database | `commerce-order` |
-| Invoices | `invoice` | The statutory accounting period | Nothing deletes it. Kept on erasure (`retain`, for the subject's personal organization) | Not registered |
+| Orders, what was charged, consumer withdrawal outcomes | `commerce_order` | The statutory accounting period. **Not established** in the register | Nothing deletes it. Kept on erasure (`retain`). The `ON DELETE RESTRICT` reference to `user` makes that true in the database. It has no foreign key to `organization`, so deleting the organization keeps it, and a trigger in `programmables.sql` refuses DELETE and TRUNCATE and any change to the terms the order was placed on (#9138) | `commerce-order` |
+| Invoices, and every status each one held | `invoice`, `invoice_status_event` | The statutory accounting period | Nothing deletes it. Kept on erasure (`retain`, for the subject's personal organization). It has no foreign key to `organization`, so deleting the organization keeps it. A trigger in `programmables.sql` refuses DELETE and TRUNCATE, any change to what was paid, and a status moving backwards; each status change is written to the append-only `invoice_status_event` (#9138) | Not registered |
 | Bulgarian фактура and credit notes, with the recipient's details in a snapshot | `factura`, `factura_series` | The schema comment says **ten years** (Accountancy Act art. 12; ЗДДС art. 121(1)) | Nothing deletes it. A trigger in `programmables.sql` refuses UPDATE, DELETE and TRUNCATE on an issued row (`apps/console/lib/db/schema/factura.ts`) | Not registered |
 
 Two sources disagree here. The `commerce-order` entry says the statutory period is **not
 established**. The `factura` schema comment states ten years and names the articles. **Open:
 maintainer to confirm** the period, then record it in the register (`commerce-order`, and new entries
-for `invoice` and `factura`). Nothing in the repository deletes any of these four tables, at ten years
+for `invoice` and `factura`). Nothing in the repository deletes any of these five tables, at ten years
 or at any other time.
 
 ## 3. Held by an outside party

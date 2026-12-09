@@ -115,9 +115,13 @@ export const commerceOrder = pgTable(
 	"commerce_order",
 	{
 		id: uuid().primaryKey().defaultRandom(),
-		organizationId: uuid()
-			.notNull()
-			.references(() => organization.id, { onDelete: "cascade" }),
+		/**
+		 * The organization the order was placed for. Deliberately not a foreign key (#9138), as
+		 * `invoice` and `factura`: the order is a statutory record kept for the accounting period, so a
+		 * cascade must not delete it with the organization and a restrict must not block that deletion.
+		 * An INSERT is still checked against `organization` by a trigger (programmables.sql).
+		 */
+		organizationId: uuid().notNull(),
 		/** The user who placed it. Retained even if they later leave the org. */
 		placedByUserId: uuid()
 			.notNull()
