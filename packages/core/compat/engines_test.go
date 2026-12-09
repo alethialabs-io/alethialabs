@@ -144,6 +144,8 @@ func TestConstraintMatches(t *testing.T) {
 		{"~> 1.2.3", "1.3.0", false},
 		{"~> 1.2", "1.9.0", true},
 		{"~> 1.2", "2.0.0", false},
+		{"~> 1", "1.9.0", true},
+		{"~> 1", "2.0.0", false},
 		{">= 1.2.0, < 1.2.4", "1.2.4", false},
 		{"garbage", "1.2.3", false},
 		{"= 1.2.3", "not-a-version", false},
@@ -207,6 +209,15 @@ func TestEngineCatalogLoaderRules(t *testing.T) {
 				}
 			}
 		}, "static_couplings[tofu]"},
+		{"no minors", func(t *testing.T, doc map[string]any) { engine0(t, doc)["minors"] = []any{} }, "no minors"},
+		{"minor not MAJOR.MINOR", func(t *testing.T, doc map[string]any) { minor0(t, engine0(t, doc))["minor"] = "1" }, "not MAJOR.MINOR"},
+		{"no supported minor", func(t *testing.T, doc map[string]any) {
+			m := minor0(t, engine0(t, doc))
+			m["supported"], m["baked"] = false, false
+		}, "no minor is supported"},
+		{"verify identity missing", func(t *testing.T, doc map[string]any) {
+			engine0(t, doc)["verify"].(map[string]any)["certificate_oidc_issuer"] = ""
+		}, "missing its identity prefix"},
 		{"no release base url", func(t *testing.T, doc map[string]any) { engine0(t, doc)["release_base_url"] = "" }, "release_base_url"},
 	}
 	for _, tc := range cases {
@@ -218,5 +229,14 @@ func TestEngineCatalogLoaderRules(t *testing.T) {
 				t.Errorf("loader error = %v, want one containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestEngineCatalogMissingAndMalformed(t *testing.T) {
+	if _, err := (&Matrix{}).OpenTofu(); err == nil {
+		t.Error("OpenTofu() on a matrix with no engines returned no error")
+	}
+	if _, err := parseMatrix([]byte("{not json")); err == nil || !strings.Contains(err.Error(), "parse") {
+		t.Errorf("parseMatrix(malformed) = %v, want a parse error", err)
 	}
 }
