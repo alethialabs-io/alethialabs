@@ -11,6 +11,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, UserPlus } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   type ReactElement,
   type ReactNode,
@@ -49,7 +50,7 @@ import { INVITE_ROLES } from "@/lib/members/roles";
 import { useInviteContextQuery } from "@/lib/query/use-members-query";
 import { orpc } from "@/lib/rpc/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
-import { joinPhrase } from "@/components/settings/sso-policy/sso-policy-copy";
+import { dateLocaleFor } from "@/i18n/locales";
 import { viaAuth } from "./auth-action";
 
 interface InviteFormData {
@@ -100,15 +101,18 @@ async function sendInvites(rows: InviteFormData["invites"]): Promise<ActionResul
   return { ok: true, data: outcome };
 }
 
+/** The `settings.members.invite` translator the schema builder is handed. */
+type InviteT = ReturnType<typeof useTranslations<"settings.members.invite">>;
+
 /** Builds the form schema, flagging emails already taken (member/pending) or duplicated. */
-function buildSchema(existing: Set<string>, pending: Set<string>) {
+function buildSchema(existing: Set<string>, pending: Set<string>, t: InviteT) {
   return z
     .object({
       invites: z
         .array(
           z.object({
-            email: z.string().min(1, "Required").email("Enter a valid email"),
-            role: z.string().min(1, "Pick a role"),
+            email: z.string().min(1, t("required")).email(t("invalidEmail")),
+            role: z.string().min(1, t("pickRole")),
           }),
         )
         .min(1),
@@ -122,19 +126,19 @@ function buildSchema(existing: Set<string>, pending: Set<string>) {
         if (existing.has(e))
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "Already a member",
+            message: t("alreadyMember"),
             path: [...path],
           });
         else if (pending.has(e))
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "Already invited",
+            message: t("alreadyInvited"),
             path: [...path],
           });
         if (seen.has(e))
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "Duplicate email",
+            message: t("duplicate"),
             path: [...path],
           });
         seen.add(e);
@@ -154,6 +158,9 @@ export function InviteMemberDialog({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const t = useTranslations("settings.members.invite");
+  const format = useFormatter();
+  const locale = useLocale();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = openProp ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
@@ -179,8 +186,8 @@ export function InviteMemberDialog({
     [ctx?.pendingEmails],
   );
   const schema = useMemo(
-    () => buildSchema(existing, pending),
-    [existing, pending],
+    () => buildSchema(existing, pending, t),
+    [existing, pending, t],
   );
   const roles = ctx?.roles ?? INVITE_ROLES;
 
@@ -211,8 +218,8 @@ export function InviteMemberDialog({
       d.sent.length === 0
         ? ""
         : d.sent.length === 1
-          ? `Invitation sent to ${d.sent[0]}`
-          : `${d.sent.length} invitations sent`,
+          ? t("sentOne", { email: d.sent[0] ?? "" })
+          : t("sentMany", { count: d.sent.length }),
     onSuccess: (d) => {
       if (d.failed.length === 0) {
         setOpen(false);
@@ -244,10 +251,9 @@ export function InviteMemberDialog({
     ctx?.hosted && ctx.unitAmount != null ? (
       <p className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">
-          {ctx.memberCount} {ctx.memberCount === 1 ? "seat" : "seats"} in use
+          {t("seatsInUse", { count: ctx.memberCount })}
         </span>{" "}
-        · {formatMoney(ctx.unitAmount)}/seat — each new member adds a seat to your
-        subscription.
+        {t("seatPrice", { price: formatMoney(ctx.unitAmount, dateLocaleFor(locale)) })}
       </p>
     ) : null;
 
@@ -267,10 +273,9 @@ export function InviteMemberDialog({
         {trigger && <DialogTrigger render={trigger} />}
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Invite members</DialogTitle>
+            <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>
-              Add one or more teammates — each gets an email to join this
-              organization with the role you choose.
+              {t("description")}
             </DialogDescription>
           </DialogHeader>
 
@@ -288,9 +293,9 @@ export function InviteMemberDialog({
                         <FormItem className="flex-1">
                           <FormControl>
                             <Input
-                              aria-label={`Email address ${i + 1}`}
+                              aria-label={t("emailLabel", { n: i + 1 })}
                               type="email"
-                              placeholder="teammate@company.com"
+                              placeholder={t("emailPlaceholder")}
                               autoFocus={i === 0}
                               {...f}
                             />
@@ -312,7 +317,7 @@ export function InviteMemberDialog({
                                   happens to be first — a test that keeps passing when the row it
                                   meant to read has moved. */}
                               <SelectTrigger
-                                aria-label={`Role for invite ${i + 1}`}
+                                aria-label={t("roleLabel", { n: i + 1 })}
                                 className="h-9 w-full"
                               >
                                 <SelectValue />
@@ -335,7 +340,7 @@ export function InviteMemberDialog({
                       size="icon"
                       // Each row's remove names the row it removes (R6 E-24): N buttons all
                       // called "Remove" cannot be told apart by a screen reader.
-                      aria-label={`Remove invite ${i + 1}`}
+                      aria-label={t("removeLabel", { n: i + 1 })}
                       disabled={fields.length === 1}
                       onClick={() => remove(i)}
                       className="h-9 w-9 shrink-0"
@@ -351,8 +356,7 @@ export function InviteMemberDialog({
                   className="text-ui-xs text-text-secondary"
                   data-slot="invite-sso-domains"
                 >
-                  While single sign-on is enforced, only addresses at{" "}
-                  {joinPhrase(ssoDomains, "or")} can be invited.
+                  {t("ssoDomains", { domains: format.list(ssoDomains, { type: "disjunction" }) })}
                 </p>
               ) : null}
 
@@ -364,7 +368,7 @@ export function InviteMemberDialog({
                 className="gap-1.5 text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Add another
+                {t("addAnother")}
               </Button>
 
               {/* Role legend — what each role grants (descriptions, no overflow). */}
@@ -380,9 +384,7 @@ export function InviteMemberDialog({
               <DialogFooter>
                 <Button type="submit" disabled={invite.isPending}>
                   <UserPlus className="h-4 w-4" />
-                  {invite.isPending
-                    ? "Sending…"
-                    : `Send ${fields.length > 1 ? `${fields.length} invites` : "invite"}`}
+                  {invite.isPending ? t("sending") : t("send", { count: fields.length })}
                 </Button>
               </DialogFooter>
             </form>
@@ -391,9 +393,9 @@ export function InviteMemberDialog({
       </Dialog>
       <DiscardPrompt
         {...prompt}
-        title="Discard these invitations?"
-        description="The addresses you typed have not been sent. Closing drops them."
-        confirmLabel="Discard"
+        title={t("discardTitle")}
+        description={t("discardDescription")}
+        confirmLabel={t("discard")}
       />
     </>
   );
