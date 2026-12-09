@@ -129,7 +129,7 @@
     "@changesets/cli": "3.1.0",
     "istanbul-lib-coverage": "3.2.2",
     "prettier": "^3.10.2",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "5.9.3"
   },
   "packageManager": "pnpm@9.15.0",
