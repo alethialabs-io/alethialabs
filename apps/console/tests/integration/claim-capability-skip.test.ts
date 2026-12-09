@@ -16,7 +16,8 @@
 //   · a git-only BYO snapshot is claimable by a runner without the capability, served stripped;
 //   · jobs.required_capabilities is derived by the trigger, whatever an INSERT writes;
 //   · the SQL reading (job_required_capabilities) agrees with the TS one (refusalForRunner) over the
-//     shared fixtures in packages/core/types/testdata/snapshot-capabilities and the edge shapes.
+//     shared fixtures in packages/core/types/testdata/snapshot-capabilities and the edge shapes,
+//     including `iac_engine` (IAC-P2, #9062), required of every job type that carries it.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -50,6 +51,7 @@ import {
 import { hashRunnerToken } from "@/lib/runners/auth";
 import {
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
+	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 	refusalForRunner,
 } from "@/lib/runners/snapshot-capabilities";
 
@@ -554,15 +556,37 @@ describeIfDb("claim_next_job skips a job the runner lacks the capability for, wh
 			["non-object entries", "DEPLOY", { addons: [null, 3, "s", { id: "x", source: "helm", byo: true }] }],
 			["addons not an array", "DEPLOY", { addons: { id: "x", byo: true } }],
 			["no addons", "DEPLOY", {}],
+			// IAC-P2 (#9062): `iac_engine` is required, never stripped, for EVERY job type.
+			["iac_engine, PLAN", "PLAN", { iac_engine: { pin: null, last_applied: "1.13.11" } }],
+			["iac_engine, DEPLOY", "DEPLOY", { iac_engine: { pin: "1.13.11", last_applied: null } }],
+			["iac_engine, DESTROY", "DESTROY", { iac_engine: { pin: null, last_applied: "1.9.0" } }],
+			["iac_engine null", "DEPLOY", { iac_engine: null }],
+			["iac_engine with an OCI BYO chart", "DEPLOY", { ...OCI_BYO_SNAPSHOT, iac_engine: { pin: null, last_applied: "1.13.11" } }],
 		];
+		const ALL = [RUNNER_CAPABILITY_ADDON_BYO_MARKER, RUNNER_CAPABILITY_IAC_ENGINE_SELECT];
 		for (const [name, jobType, snapshot] of cases) {
 			const [row] = await getServiceDb().execute<{ caps: string }>(
 				sql`select array_to_string(public.job_required_capabilities(${jobType}::provision_job_type, ${JSON.stringify(snapshot)}::jsonb), ',') as caps`,
 			);
-			const sqlNeedsMarker = row.caps === RUNNER_CAPABILITY_ADDON_BYO_MARKER;
-			const tsRefuses = refusalForRunner(jobType, snapshot, new Set()) !== null;
-			expect({ name, sqlNeedsMarker }).toEqual({ name, sqlNeedsMarker: tsRefuses });
-			expect(refusalForRunner(jobType, snapshot, new Set([RUNNER_CAPABILITY_ADDON_BYO_MARKER]))).toBeNull();
+			const required = row.caps === "" ? [] : row.caps.split(",");
+			// Agreement, capability by capability: the TS reading refuses a runner that lacks exactly the
+			// capabilities SQL requires, and serves one that has them.
+			for (const cap of ALL) {
+				const sqlNeeds = required.includes(cap);
+				const tsRefuses = refusalForRunner(jobType, snapshot, new Set(ALL.filter((c) => c !== cap))) !== null;
+				expect({ name, cap, sqlNeeds }).toEqual({ name, cap, sqlNeeds: tsRefuses });
+			}
+			expect(refusalForRunner(jobType, snapshot, new Set(required))).toBeNull();
 		}
+		// The array a job needs, not just its members: both capabilities at once.
+		const [both] = await getServiceDb().execute<{ caps: string }>(
+			sql`select array_to_string(public.job_required_capabilities('DEPLOY'::provision_job_type, ${JSON.stringify({ ...OCI_BYO_SNAPSHOT, iac_engine: { pin: null, last_applied: "1.13.11" } })}::jsonb), ',') as caps`,
+		);
+		expect(both.caps).toBe(`${RUNNER_CAPABILITY_ADDON_BYO_MARKER},${RUNNER_CAPABILITY_IAC_ENGINE_SELECT}`);
+		// A non-object snapshot never matches `?` against an array element.
+		const [arr] = await getServiceDb().execute<{ caps: string }>(
+			sql`select array_to_string(public.job_required_capabilities('DEPLOY'::provision_job_type, '["iac_engine"]'::jsonb), ',') as caps`,
+		);
+		expect(arr.caps).toBe("");
 	});
 });
