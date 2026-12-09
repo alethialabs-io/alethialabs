@@ -47,6 +47,14 @@
 # and the chart dry run, which only resolves and renders digests, reads it at the newest published
 # release. Every already-released version is still pulled from GHCR at `:<version>`.
 #
+# THE RACE WITH deploy-console (#9187). The release PR's CI runs on refs/pull/<n>/merge, whose first
+# parent is main's tip, and release-please refreshes the PR on the same push to main that starts
+# deploy-console.yml — so the walk routinely asks for main's tip images before they are pushed. The
+# files release-please writes are not image inputs (release-platform.sh's self-test derives them from
+# release-please-config.json and proves it), so the walk is right to want main's tip; it was only
+# early. candidate_tag therefore waits, up to CANDIDATE_WAIT_MINUTES, while a deploy-console run for an
+# ancestor of HEAD is unfinished, and refuses at once when none is: a real unbuilt change still fails.
+#
 # Versions are ordered as releases, not as strings: a pre-release sorts BELOW its release
 # (v1.0.0-rc.1 < v1.0.0). Plain `sort -V` puts it above, which would make v1.0.0-alpha.4 "newer"
 # than v1.0.0 — so the `-` of a pre-release is sorted as `~`, which version sort ranks lowest.
@@ -64,6 +72,10 @@ RELEASE_PR_BRANCH="release-please--branches--main--components--platform"
 RELEASE_PLATFORM="${RELEASE_PLATFORM:-$ROOT/scripts/ci/release-platform.sh}"
 MANIFEST="${MANIFEST:-$ROOT/.release-please-manifest.json}"
 RELEASES="${RELEASES:-$ROOT/deploy/releases.json}"
+# How long the candidate walk waits for a deploy-console.yml run on an ancestor to push its images
+# (candidate_tag), polling once a minute. A run takes ~15 min; the calling jobs' timeouts allow this.
+CANDIDATE_WAIT_MINUTES="${CANDIDATE_WAIT_MINUTES:-40}"
+CANDIDATE_POLL_SECONDS="${CANDIDATE_POLL_SECONDS:-60}"
 
 # image_published IMAGE TAG — succeeds when ghcr.io/alethialabs-io/IMAGE:TAG resolves anonymously.
 image_published() {
@@ -118,6 +130,27 @@ is_candidate() {
 	exit 1
 }
 
+# deploy_console_pending HEAD — the head commit of a deploy-console.yml run on main that has not
+# finished and whose commit is HEAD or one of its ancestors (the merge ref's base included): an image
+# the candidate walk may still find. Nothing when there is none, or when the API cannot say (then the
+# walk's own refusal stands). Needs GH_TOKEN with actions: read in the calling job.
+deploy_console_pending() {
+	local shas sha
+	if [ -n "${PENDING_STUB:-}" ]; then
+		shas="$(cat "$PENDING_STUB")"
+	else
+		[ -n "${GH_TOKEN:-}" ] || return 0
+		shas="$(gh api "repos/${GITHUB_REPOSITORY:-alethialabs-io/alethialabs}/actions/workflows/deploy-console.yml/runs?branch=main&per_page=20" \
+			--jq '.workflow_runs[] | select(.status != "completed") | .head_sha' 2>/dev/null)" || return 0
+	fi
+	for sha in $shas; do
+		if git -C "$ROOT" merge-base --is-ancestor "$sha" "$1" 2>/dev/null; then
+			printf '%s\n' "$sha"
+			return 0
+		fi
+	done
+}
+
 # candidate_tag — the one commit whose `:<commit>` images release-platform.sh would promote to the
 # version (release-platform.sh sources, from this checkout's HEAD). Fails, naming each image's commit,
 # when the images would come from different commits, and when any image has no honest source.
@@ -129,10 +162,26 @@ candidate_tag() {
 		echo "::error::the release candidate is found by walking history, and this checkout is shallow. Check out with fetch-depth: 0 (actions/checkout) in the job that runs this." >&2
 		exit 1
 	fi
-	out="$(SHA="$(git -C "$ROOT" rev-parse HEAD)" IMAGE_PREFIX="ghcr.io/$REGISTRY_REPO" bash "$RELEASE_PLATFORM" sources)" || {
-		echo "::error::the release candidate's images cannot be resolved: release-platform.yml would refuse this release too (reason above)." >&2
-		exit 1
-	}
+	local head waited=0 errf pending
+	head="$(git -C "$ROOT" rev-parse HEAD)"
+	errf="$(mktemp)"
+	# release-please refreshes its PR on the same push to main that starts deploy-console.yml, so the PR's
+	# legs routinely ask for main's tip images ~15 minutes before they exist (#9187). Wait while a
+	# deploy-console run for one of HEAD's ancestors is still going; refuse at once when none is.
+	until out="$(SHA="$head" IMAGE_PREFIX="ghcr.io/$REGISTRY_REPO" bash "$RELEASE_PLATFORM" sources 2>"$errf")"; do
+		pending="$(deploy_console_pending "$head")"
+		if [ -z "$pending" ] || [ "$waited" -ge "$CANDIDATE_WAIT_MINUTES" ]; then
+			cat "$errf" >&2
+			rm -f "$errf"
+			[ -z "$pending" ] || echo "::error::deploy-console.yml is still running for ${pending:0:12} after ${waited} min (CANDIDATE_WAIT_MINUTES=$CANDIDATE_WAIT_MINUTES); re-run this check once it finishes." >&2
+			echo "::error::the release candidate's images cannot be resolved: release-platform.yml would refuse this release too (reason above)." >&2
+			exit 1
+		fi
+		echo "::notice::the release candidate's images are not all pushed yet; deploy-console.yml is still running for ${pending:0:12}. Waiting (${waited}/${CANDIDATE_WAIT_MINUTES} min)." >&2
+		sleep "$CANDIDATE_POLL_SECONDS"
+		waited=$((waited + 1))
+	done
+	rm -f "$errf"
 	commits="$(printf '%s\n' "$out" | cut -f2 | sort -u)"
 	if [ "$(printf '%s\n' "$commits" | grep -c .)" -ne 1 ]; then
 		echo "::error::the release candidate's images come from different commits, so no one tag names them all. Re-run deploy-console.yml on main's newest commit (it tags every image of a run), then re-run this check:" >&2
@@ -170,10 +219,12 @@ self_test() {
 	printf 'console\tc1\tdC\nconsole-migrate\tc1\tdM\nrunner\tc1\tdR\ndocs\tc1\tdD\n' >"$tmp/same"
 	printf 'console\tc1\tdC\nconsole-migrate\tc1\tdM\nrunner\tc0\tdR\ndocs\tc1\tdD\n' >"$tmp/mixed"
 	ok() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1 (got '$2', want '$3')"; sed 's/^/       | /' "$tmp/out"; failed=$((failed + 1)); fi; }
+	: >"$tmp/no-pending"
 	run() {
 		rc=0
 		env RELEASE_PLATFORM="$tmp/rp.sh" MANIFEST="$tmp/manifest.json" PUBLISHED_STUB="$tmp/published" \
-			STUB_SOURCES="$tmp/same" GITHUB_HEAD_REF="$RELEASE_PR_BRANCH" "$@" >"$tmp/out" 2>&1 || rc=$?
+			STUB_SOURCES="$tmp/same" GITHUB_HEAD_REF="$RELEASE_PR_BRANCH" PENDING_STUB="$tmp/no-pending" \
+			CANDIDATE_POLL_SECONDS=0 "$@" >"$tmp/out" 2>&1 || rc=$?
 	}
 	run bash "$self" candidate 1.0.0-alpha.4
 	ok "a published version is not a candidate" "$(grep -x 'candidate=false' "$tmp/out")" "candidate=false"
@@ -193,6 +244,21 @@ self_test() {
 	printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/rp-fail.sh"
 	run env RELEASE_PLATFORM="$tmp/rp-fail.sh" bash "$self" candidate 1.0.0-alpha.5
 	ok "a candidate release-platform would refuse is refused" "$rc" 1
+	# A deploy-console run still building main's tip (#9187): the walk refuses until it pushes, then
+	# resolves. rp-late.sh refuses the first STUB_LATE calls, counting every call in $tmp/calls.
+	# shellcheck disable=SC2016 # the stub's own text, expanded when it runs
+	printf '#!/usr/bin/env bash\n[ "$1" = sources ] || exit 2\nn=$(($(cat "$STUB_CALLS") + 1)); echo "$n" >"$STUB_CALLS"\n[ "$n" -gt "$STUB_LATE" ] || { echo "::error::console: no image" >&2; exit 1; }\ncat "$STUB_SOURCES"\n' >"$tmp/rp-late.sh"
+	git -C "$ROOT" rev-parse HEAD >"$tmp/pending-head"
+	echo 0000000000000000000000000000000000000001 >"$tmp/pending-other"
+	late() { echo 0 >"$tmp/calls"; run env RELEASE_PLATFORM="$tmp/rp-late.sh" STUB_CALLS="$tmp/calls" "$@"; }
+	late STUB_LATE=2 PENDING_STUB="$tmp/pending-head" bash "$self" candidate 1.0.0-alpha.5
+	ok "an ancestor's deploy-console run still going: waits, then resolves" "$rc:$(cat "$tmp/calls"):$(grep -x 'image_tag=c1' "$tmp/out")" "0:3:image_tag=c1"
+	late STUB_LATE=2 bash "$self" candidate 1.0.0-alpha.5
+	ok "no deploy-console run going: refused at once" "$rc:$(cat "$tmp/calls")" "1:1"
+	late STUB_LATE=2 PENDING_STUB="$tmp/pending-other" bash "$self" candidate 1.0.0-alpha.5
+	ok "a run for a commit that is not an ancestor: not waited for" "$rc:$(cat "$tmp/calls")" "1:1"
+	late STUB_LATE=99 PENDING_STUB="$tmp/pending-head" CANDIDATE_WAIT_MINUTES=2 bash "$self" candidate 1.0.0-alpha.5
+	ok "the wait is bounded" "$rc:$(cat "$tmp/calls"):$(grep -c '^::error::deploy-console.yml is still running' "$tmp/out")" "1:3:1"
 	if [ "$failed" -ne 0 ]; then
 		echo "selfhost-release-versions self-test: $failed check(s) failed" >&2
 		return 1

@@ -70,7 +70,12 @@ jobs:
   compose:
     name: Self-host compose install, re-run, backup and restore
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # 75 for the legs, plus up to 40 the release PR may wait for deploy-console.yml (CANDIDATE_WAIT_MINUTES).
+    timeout-minutes: 115
+    permissions:
+      contents: read
+      # selfhost-release-versions.sh reads whether a deploy-console.yml run is still pushing images.
+      actions: read
     env:
       ALETHIA_DIR: /opt/alethia
       RESTORE_DIR: /opt/alethia-restored
@@ -100,6 +105,7 @@ jobs:
         id: v
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ -n "${INPUT_VERSION:-}" ]; then
