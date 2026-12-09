@@ -9,6 +9,7 @@
 
 import { StatusBadge } from "@repo/ui/status-badge";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { GROUP_MAPPING_ANCHOR, MANAGED_BY_IDP } from "@/components/settings/sso-group-mapping/group-mapping-copy";
 import type { TeamManagedBy } from "@/lib/queries/idp-managed";
 
@@ -19,10 +20,11 @@ export function IdpManagedBadge({ title }: { title?: string }) {
 
 /** The line under a linked team's name: which group it follows, linking to where the link is managed. */
 export function IdpManagedLine({ managedBy, orgSlug }: { managedBy: TeamManagedBy; orgSlug: string | null }) {
-	const group = managedBy.group ?? "a deleted SCIM group";
+	const t = useTranslations("settings.teams");
+	const group = managedBy.group ?? t("deletedScimGroup");
 	return (
 		<span className="block truncate text-ui-xs text-text-secondary">
-			Follows {group}
+			{t("follows", { group })}
 			{managedBy.providerId ? ` (${managedBy.providerId})` : null}
 			{orgSlug ? (
 				<>
@@ -31,7 +33,7 @@ export function IdpManagedLine({ managedBy, orgSlug }: { managedBy: TeamManagedB
 						href={`/${orgSlug}/~/settings/sso#${GROUP_MAPPING_ANCHOR}`}
 						className="underline underline-offset-2 hover:text-text-primary"
 					>
-						Group mapping
+						{t("groupMapping")}
 					</Link>
 				</>
 			) : null}

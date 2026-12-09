@@ -18,6 +18,7 @@
 // and the picker offers only owners.
 
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { addTeamMember, removeTeamMember, type TeamRow } from "@/app/server/actions/teams";
 import { Combobox } from "@/components/settings/access/combobox";
@@ -58,6 +59,7 @@ export function ManageTeamDialog({
 	/** Why the viewer may not change this roster, or null when they may. */
 	rosterReason?: string | null;
 }) {
+	const t = useTranslations("settings.teams");
 	const { data: members = [] } = useMembersQuery();
 	const [selected, setSelected] = useState<string>("");
 	// The user whose removal from this team has been asked for but not yet confirmed. Removing a
@@ -75,7 +77,7 @@ export function ManageTeamDialog({
 	);
 	const remove = useActionMutation(
 		({ userId }: { userId: string }) => removeTeamMember({ teamId: team.id, userId }),
-		{ invalidates: ROSTER_READS, successMessage: "Removed from the team" },
+		{ invalidates: ROSTER_READS, successMessage: t("removedToast") },
 	);
 	const removingUserId = remove.isPending ? remove.variables?.userId : undefined;
 
@@ -121,22 +123,23 @@ export function ManageTeamDialog({
 		<Dialog open={open && pendingRemoval === null} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>{teamName} · members</DialogTitle>
+					<DialogTitle>{t("rosterTitle", { team: teamName })}</DialogTitle>
 					{managed ? (
 						<DialogDescription>
 							<span className="flex flex-wrap items-center gap-2">
 								<IdpManagedBadge />
 								<span>
-									Follows the group {managed.group ?? "a deleted SCIM group"}
-									{managed.providerId ? ` (${managed.providerId})` : null}.
+									{t("followsGroup", {
+										group: managed.group ?? t("deletedScimGroup"),
+										provider: managed.providerId ? ` (${managed.providerId})` : "",
+									})}
 								</span>
 							</span>
 							<span className="mt-1 block">{managedReason}</span>
 						</DialogDescription>
 					) : (
 						<DialogDescription>
-							Add or remove organization members. Team-scoped grants reach everyone on
-							the team.
+							{t("rosterDescription")}
 						</DialogDescription>
 					)}
 				</DialogHeader>
@@ -147,7 +150,7 @@ export function ManageTeamDialog({
 								options={addable}
 								value={selected}
 								onChange={setSelected}
-								placeholder={managed ? "Add an owner…" : "Add a member…"}
+								placeholder={managed ? t("addOwner") : t("addMember")}
 							/>
 						</div>
 						<DisabledReason reason={addReason}>
@@ -156,14 +159,14 @@ export function ManageTeamDialog({
 								onClick={() => add.submit({ userId: selected })}
 								disabled={!selected || add.isPending}
 							>
-								{add.isPending ? "Adding…" : "Add"}
+								{add.isPending ? t("adding") : t("add")}
 							</Button>
 						</DisabledReason>
 					</div>
 					<div className="space-y-1">
 						{teamUserIds.length === 0 ? (
 							<p className="px-1 py-4 text-center text-sm text-muted-foreground">
-								No members yet.
+								{t("noMembers")}
 							</p>
 						) : (
 							teamUserIds.map((uid) => (
@@ -187,7 +190,7 @@ export function ManageTeamDialog({
 											onClick={() => askToRemove(uid)}
 										>
 											<X className="h-4 w-4" />
-											<span className="sr-only">Remove {nameFor(uid)}</span>
+											<span className="sr-only">{t("removeName", { name: nameFor(uid) })}</span>
 										</Button>
 									</DisabledReason>
 								</div>
@@ -210,10 +213,10 @@ export function ManageTeamDialog({
 			onOpenChange={(next) => {
 				if (!next) setPendingRemoval(null);
 			}}
-			title="Remove this team member?"
-			description={`${pendingName} leaves ${teamName}. Every grant that reached them through this team stops applying; their organization membership and role are untouched.`}
-			confirmLabel="Remove from team"
-			pendingLabel="Removing…"
+			title={t("removeTitle")}
+			description={t("removeDescription", { name: pendingName, team: teamName })}
+			confirmLabel={t("removeConfirm")}
+			pendingLabel={t("removing")}
 			severity={{ level: "confirm" }}
 			mutation={remove}
 			variables={pendingRemoval ? { userId: pendingRemoval } : null}

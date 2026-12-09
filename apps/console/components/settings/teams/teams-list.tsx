@@ -20,6 +20,7 @@
 import { planMeta } from "@repo/plan-catalog";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
@@ -75,20 +76,24 @@ function monogram(name: string): string {
 	).toUpperCase();
 }
 
+/** The `settings.teams` translator the module-level helpers are handed. */
+type TeamsListT = ReturnType<typeof useTranslations<"settings.teams">>;
+
 /** Why Create team is disabled without the entitlement — the plan the upsell below names. */
-const TEAMS_GATE_REASON = `Teams are available on the ${planMeta(FEATURE_UPSELLS.teams.requiredPlan).name} plan.`;
+function teamsGateReason(t: TeamsListT): string {
+	return t("gateReason", { plan: planMeta(FEATURE_UPSELLS.teams.requiredPlan).name });
+}
 
 /**
  * Why a team write is disabled for a viewer whose role does not hold it. Deliberately not the shared
  * "ask an owner or admin" sentence: which roles may manage teams is an open decision (#7050), and
  * today no role holds the team statements, so that sentence would send an owner to ask themselves.
  */
-export const TEAM_WRITE_DENIED = "Your role in this organization doesn't include managing teams.";
 
 /** The reason a team write is unavailable, or null when the viewer may make it. */
-function writeReason(entitled: boolean, allowed: boolean): string | null {
-	if (!entitled) return TEAMS_GATE_REASON;
-	return allowed ? null : TEAM_WRITE_DENIED;
+function writeReason(entitled: boolean, allowed: boolean, t: TeamsListT): string | null {
+	if (!entitled) return teamsGateReason(t);
+	return allowed ? null : t("writeDenied");
 }
 
 /** Every read that shows a team: the teams page, and the member lists' team chips. */
@@ -126,7 +131,7 @@ function useTeamsCells(): TeamsCells {
 
 /** Monogram and name; a team linked to an identity-provider group carries the mark and its group (#8651). */
 function TeamCell({ row }: CellContext<TeamRow, unknown>) {
-	const t = row.original;
+	const team = row.original;
 	const params = useParams<{ org?: string }>();
 	return (
 		<div className="flex min-w-0 items-center gap-3">
@@ -134,14 +139,14 @@ function TeamCell({ row }: CellContext<TeamRow, unknown>) {
 				aria-hidden
 				className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-ink font-display text-ui-sm font-semibold text-ink-foreground"
 			>
-				{monogram(t.name)}
+				{monogram(team.name)}
 			</span>
 			<span className="min-w-0">
 				<span className="flex min-w-0 items-center gap-2">
-					<span className="truncate text-ui-md font-medium text-text-primary">{t.name}</span>
-					{t.managedBy ? <IdpManagedBadge /> : null}
+					<span className="truncate text-ui-md font-medium text-text-primary">{team.name}</span>
+					{team.managedBy ? <IdpManagedBadge /> : null}
 				</span>
-				{t.managedBy ? <IdpManagedLine managedBy={t.managedBy} orgSlug={params.org ?? null} /> : null}
+				{team.managedBy ? <IdpManagedLine managedBy={team.managedBy} orgSlug={params.org ?? null} /> : null}
 			</span>
 		</div>
 	);
@@ -149,12 +154,13 @@ function TeamCell({ row }: CellContext<TeamRow, unknown>) {
 
 /** The avatar stack and the member count. */
 function MembersCell({ row }: CellContext<TeamRow, unknown>) {
-	const t = row.original;
+	const t = useTranslations("settings.teams");
+	const team = row.original;
 	return (
 		<div className="flex items-center gap-3">
-			{t.members.length > 0 && (
+			{team.members.length > 0 && (
 				<div aria-hidden className="flex -space-x-2">
-					{t.members.slice(0, 4).map((m) => (
+					{team.members.slice(0, 4).map((m) => (
 						<span
 							key={m.userId}
 							className="flex size-6 items-center justify-center rounded-full border-2 border-surface bg-surface-muted font-mono text-ui-3xs text-text-secondary"
@@ -162,15 +168,15 @@ function MembersCell({ row }: CellContext<TeamRow, unknown>) {
 							{m.initials}
 						</span>
 					))}
-					{t.members.length > 4 && (
+					{team.members.length > 4 && (
 						<span className="flex size-6 items-center justify-center rounded-full border-2 border-surface bg-surface-sunken font-mono text-ui-3xs text-text-tertiary">
-							+{t.members.length - 4}
+							+{team.members.length - 4}
 						</span>
 					)}
 				</div>
 			)}
 			<span className="whitespace-nowrap font-mono text-ui-xs text-text-tertiary">
-				{t.memberCount} member{t.memberCount === 1 ? "" : "s"}
+				{t("memberCount", { count: team.memberCount })}
 			</span>
 		</div>
 	);
@@ -182,8 +188,9 @@ function MembersCell({ row }: CellContext<TeamRow, unknown>) {
  */
 function ActionsCell({ row }: CellContext<TeamRow, unknown>) {
 	const { entitled, gate, removingId, openRoster, openRename, askDelete } = useTeamsCells();
-	const t = row.original;
-	const removing = removingId === t.id;
+	const t = useTranslations("settings.teams");
+	const team = row.original;
+	const removing = removingId === team.id;
 	return (
 		<div className="text-right">
 			<DropdownMenu>
@@ -194,7 +201,7 @@ function ActionsCell({ row }: CellContext<TeamRow, unknown>) {
 							variant="ghost"
 							size="icon"
 							className="size-7"
-							aria-label={`Manage team ${t.name}`}
+							aria-label={t("manageLabel", { name: team.name })}
 							aria-busy={removing || undefined}
 							disabled={removing}
 						>
@@ -203,12 +210,12 @@ function ActionsCell({ row }: CellContext<TeamRow, unknown>) {
 					}
 				/>
 				<DropdownMenuContent align="end" className="w-56">
-					<DropdownMenuItem onClick={() => openRoster(t)}>Manage members</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => openRoster(team)}>{t("manageMembers")}</DropdownMenuItem>
 					<DropdownMenuItem
-						disabledReason={writeReason(entitled, gate.canRename)}
-						onClick={() => openRename(t)}
+						disabledReason={writeReason(entitled, gate.canRename, t)}
+						onClick={() => openRename(team)}
 					>
-						Rename team
+						{t("rename")}
 					</DropdownMenuItem>
 					{/* DELETE IS GATED ON THE PLAN ONLY, FOR NOW — the one team write that is not on the
 					    role gate, and deliberately. Today no role holds `team:delete` (#7050 is undecided),
@@ -220,10 +227,10 @@ function ActionsCell({ row }: CellContext<TeamRow, unknown>) {
 					    move this onto `gate.canDelete` in the same PR that updates the registry entry. */}
 					<DropdownMenuItem
 						className="text-destructive focus:text-destructive"
-						disabledReason={entitled ? null : TEAMS_GATE_REASON}
-						onClick={() => askDelete(t)}
+						disabledReason={entitled ? null : teamsGateReason(t)}
+						onClick={() => askDelete(team)}
 					>
-						Delete team
+						{t("delete")}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -231,10 +238,20 @@ function ActionsCell({ row }: CellContext<TeamRow, unknown>) {
 	);
 }
 
+/** The Team column's header, in the interface language. */
+function TeamHeader() {
+	return useTranslations("settings.teams")("columns.team");
+}
+
+/** The Members column's header, in the interface language. */
+function MembersHeader() {
+	return useTranslations("settings.teams")("columns.members");
+}
+
 /** The table's columns: module-level, so no render can hand `DataTable` a new cell type. */
 const TEAM_COLUMNS: ColumnDef<TeamRow>[] = [
-	{ accessorKey: "name", header: "Team", cell: TeamCell },
-	{ accessorKey: "memberCount", header: "Members", cell: MembersCell },
+	{ accessorKey: "name", header: TeamHeader, cell: TeamCell },
+	{ accessorKey: "memberCount", header: MembersHeader, cell: MembersCell },
 	{ id: "actions", header: "", enableSorting: false, cell: ActionsCell },
 ];
 
@@ -251,6 +268,7 @@ export function TeamsList({
 	/** What the viewer may write, as the route decided it on the server (teams-gate.ts). */
 	gate?: TeamsGate;
 } = {}) {
+	const t = useTranslations("settings.teams");
 	// Teams are an Enterprise capability. Without it the page stays visible — existing teams render
 	// read-only, Create team is disabled with its reason, and the upsell is the body when there is
 	// nothing else to show — matching the server-side `beforeCreateTeam` gate (no hard wall).
@@ -280,7 +298,7 @@ export function TeamsList({
 	// The name the delete confirmation is RENDERING, which outlives `deleting` by one close (the
 	// dialog stays mounted and fades out; a description built from the cleared row would blank).
 	const [deletingName, setDeletingName] = useState("");
-	const createReason = writeReason(entitled, gate.canCreate);
+	const createReason = writeReason(entitled, gate.canCreate, t);
 
 	// Filtered AND paged SERVER-SIDE: `members.teams` narrows in SQL a page at a time,
 	// alphabetically, and its first page carries the size facet counted over the org's UNFILTERED teams, so
@@ -332,7 +350,7 @@ export function TeamsList({
 			viaAuth(() => authClient.organization.removeTeam({ teamId })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: "Team deleted",
+			successMessage: t("deletedToast"),
 		},
 	);
 	/** The team a delete is in flight for: its row menu is closed until it settles. */
@@ -369,8 +387,8 @@ export function TeamsList({
 	if (list.query.isError && list.query.data === undefined) {
 		return (
 			<RegionError
-				title="Couldn't load teams"
-				description="The team list didn't load. Nothing about your teams changed."
+				title={t("loadFailedTitle")}
+				description={t("loadFailedDescription")}
 				onRetry={() => void list.query.refetch()}
 			/>
 		);
@@ -385,7 +403,7 @@ export function TeamsList({
 		<DisabledReason reason={createReason}>
 			<Button size="sm" onClick={() => setCreating(true)}>
 				<Plus size={13} />
-				Create team
+				{t("create")}
 			</Button>
 		</DisabledReason>
 	);
@@ -404,7 +422,7 @@ export function TeamsList({
 						: {
 								value: filters.search,
 								onChange: (v) => set("search", v),
-								placeholder: "Search teams…",
+								placeholder: t("searchPlaceholder"),
 								inputRef,
 								shortcut,
 							}
@@ -414,17 +432,17 @@ export function TeamsList({
 						? undefined
 						: [
 								{
-									label: "Size",
+									label: t("sizeFacet"),
 									icon: Users,
 									options: TEAM_SIZE_OPTIONS.map((o) => ({
 										value: o.value,
-										label: o.label,
+										label: t(`size.${o.value}`),
 										hint: String(counts[o.value] ?? 0),
 									})),
 									value: filters.sizes,
 									onChange: (next: string[]) => set("sizes", next),
-									searchPlaceholder: "Filter size…",
-									emptyText: "No sizes.",
+									searchPlaceholder: t("filterSize"),
+									emptyText: t("noSizes"),
 								},
 							]
 				}
@@ -437,18 +455,18 @@ export function TeamsList({
 				upsellIsBody ? (
 					<FeatureUpsell feature="teams" />
 				) : list.universeEmpty === false ? (
-					<FilterEmpty noun="teams" onClear={reset} />
+					<FilterEmpty noun={t("noun")} onClear={reset} />
 				) : (
 					<EmptyState
 						className="border border-border bg-surface-sunken"
 						icon={<Users />}
-						title="No teams yet"
-						description="Create one to grant access to a group of members at once."
+						title={t("emptyTitle")}
+						description={t("emptyDescription")}
 						action={
 							createReason === null ? (
 								<Button variant="outline" size="sm" onClick={() => setCreating(true)}>
 									<Plus size={13} />
-									Create team
+									{t("create")}
 								</Button>
 							) : undefined
 						}
@@ -471,7 +489,7 @@ export function TeamsList({
 					team={manageRow}
 					open
 					onOpenChange={(o) => !o && openRoster(null)}
-					rosterReason={writeReason(entitled, gate.canEditRoster)}
+					rosterReason={writeReason(entitled, gate.canEditRoster, t)}
 				/>
 			)}
 
@@ -486,10 +504,10 @@ export function TeamsList({
 				onOpenChange={(o) => {
 					if (!o) setDeleting(null);
 				}}
-				title={`Delete team \u201C${deletingName}\u201D?`}
-				description={`The team and its membership are removed. Grants made to the team are revoked; its members keep their own roles. This cannot be undone.`}
-				confirmLabel="Delete team"
-				pendingLabel="Deleting…"
+				title={t("deleteTitle", { name: deletingName })}
+				description={t("deleteDescription")}
+				confirmLabel={t("delete")}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
 				mutation={removeTeam}
 				variables={deleting ? { teamId: deleting.id } : null}

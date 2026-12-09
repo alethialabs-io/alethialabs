@@ -48,7 +48,10 @@ vi.mock("@/components/settings/upgrade/feature-upsell", () => ({ FeatureUpsell: 
 vi.mock("@/components/settings/teams/manage-team-dialog", () => ({ ManageTeamDialog: () => null }));
 
 import type { TeamsGate } from "@/components/settings/teams/teams-gate";
-import { TEAM_WRITE_DENIED, TeamsList } from "@/components/settings/teams/teams-list";
+import { TeamsList } from "@/components/settings/teams/teams-list";
+
+/** The disabled reason a role without the team statements reads (the `settings.teams.writeDenied` message). */
+const TEAM_WRITE_DENIED = "Your role in this organization doesn't include managing teams.";
 import { useTeamsFilters } from "@/lib/stores/use-settings-filters";
 
 const PAGE: TeamsPage = {
