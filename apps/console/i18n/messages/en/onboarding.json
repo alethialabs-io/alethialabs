@@ -77,5 +77,26 @@
 			"retry": "Check again"
 		},
 		"stillStuck": "Still stuck?"
+	},
+	"setupGuide": {
+		"cloudTitle": "Connect a cloud account",
+		"cloudDesc": "Link the cloud account your projects deploy to.",
+		"projectTitle": "Create your first project",
+		"projectDesc": "Lay out its infrastructure on the Architecture page.",
+		"provisionTitle": "Deploy your first environment",
+		"provisionDescOpen": "Open the project, then plan and deploy it.",
+		"provisionDescCreate": "Create a project first, then plan and deploy it.",
+		"inviteTitle": "Invite your team",
+		"inviteDesc": "Add teammates with roles and shared access.",
+		"progress": "{done} of {total} done",
+		"button": "Setup guide",
+		"eyebrow": "Get started",
+		"title": "Set up your organization",
+		"description": "{done} of {total} done — pick up where you left off.",
+		"minimize": "Minimize the setup guide",
+		"done": " (done)",
+		"installCli": "Install the alethia CLI",
+		"docs": "Read the docs →",
+		"ring": "{done} of {total} steps done"
 	}
 }

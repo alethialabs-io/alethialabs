@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { StepUpSecondFactor } from "@/components/account/security/step-up/step-up-screens";
 import { ViewerProvider } from "@/components/providers/viewer-provider";
@@ -9,10 +11,11 @@ import { orgHref, PERSONAL_ORG_SLUG } from "@/lib/routing";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { resolveStepUp } from "./step-up-read";
 
-export const metadata = pageMetadata({
-	title: "Confirm it is you",
-	description: "This organization requires a second factor.",
-});
+/** The tab title and link preview, in the visitor's language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("auth.meta.secondFactor");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 interface StepUpSecondFactorPageProps {
 	searchParams: Promise<{ org?: string; next?: string }>;
@@ -33,7 +36,7 @@ export default async function StepUpSecondFactorPage({ searchParams }: StepUpSec
 	const status = await readSecondFactorStatus();
 	const ssoWithoutMfa =
 		context.policy.requireIdpMfaClaim && context.signedInVia.method === "sso"
-			? (context.signedInVia.ssoProviderId ?? "your identity provider")
+			? (context.signedInVia.ssoProviderId ?? (await getTranslations("auth.meta"))("yourIdentityProvider"))
 			: null;
 	return (
 		<ViewerProvider viewer={context.viewer}>

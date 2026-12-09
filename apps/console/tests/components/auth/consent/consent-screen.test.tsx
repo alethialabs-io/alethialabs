@@ -20,7 +20,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@/app/server/actions/agents/consent", () => ({ answerAgentConsent: h.answer }));
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.navigate }));
 vi.mock("@/components/shell/sign-out", () => ({ signOutOfConsole: h.signOut }));
-vi.mock("@/components/auth/auth-shell", () => ({ AUTH_SHELL_SIGN_OUT_FAILED: "Couldn't sign you out." }));
 vi.mock("@/lib/auth/client", () => ({ authClient: { signOut: vi.fn() } }));
 vi.mock("@/lib/stores/use-auth-prefs-store", () => ({ useAuthPrefsStore: { getState: () => ({ forget: vi.fn() }) } }));
 vi.mock("@/lib/wizard/draft", () => ({ clearAllWizardDrafts: vi.fn() }));
