@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
-    "react-hook-form": "^7.92.0",
+    "react-hook-form": "^7.93.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
