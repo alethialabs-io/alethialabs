@@ -7,6 +7,7 @@ import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
 import bgCheckout from "./bg/checkout.json";
 import bgCommon from "./bg/common.json";
+import bgGifts from "./bg/gifts.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
 import bgSettings from "./bg/settings.json";
@@ -15,6 +16,7 @@ import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
 import enCheckout from "./en/checkout.json";
 import enCommon from "./en/common.json";
+import enGifts from "./en/gifts.json";
 import enOnboarding from "./en/onboarding.json";
 import enPlans from "./en/plans.json";
 import enSettings from "./en/settings.json";
@@ -37,6 +39,7 @@ export const EN_MESSAGES = {
 	billing: enBilling,
 	billingSettings: enBillingSettings,
 	settings: enSettings,
+	gifts: enGifts,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -53,5 +56,6 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		billing: bgBilling,
 		billingSettings: bgBillingSettings,
 		settings: bgSettings,
+		gifts: bgGifts,
 	},
 };

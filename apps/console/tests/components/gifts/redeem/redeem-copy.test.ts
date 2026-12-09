@@ -7,19 +7,24 @@
 // the server's own union at compile time (redeem-copy.ts); this walks every entry, for a gift link and
 // a guest pass, and asserts each one reads as a screen: a heading, a sentence, and somewhere to go.
 
+import { getTranslations } from "next-intl/server";
 import { describe, expect, it } from "vitest";
 import {
-	CHOOSE,
-	doneCopy,
-	outcomeSentence,
 	REDEEM_SCREEN_REASONS,
+	type RedeemT,
 	type RefusalContext,
-	refusalScreen,
+	redeemCopy,
 } from "@/components/gifts/redeem/redeem-copy";
 import { actionHref, createOrgFailure, newOrgChoice, refusalContextFor } from "@/components/gifts/redeem/redeem-model";
 import { readTypedCode } from "@/components/gifts/redeem/typed-code-form";
 
 const CODE = "GIFT-7K3QD-M9XDA-P2RWT-8HTNB";
+
+/** The redeem copy in English, built from the catalogue the console ships. */
+const { CHOOSE, doneCopy, outcomeSentence, refusalScreen } = redeemCopy(
+	(await getTranslations("gifts.redeem")) as unknown as RedeemT,
+	"en-GB",
+);
 
 /** A context with everything a screen may name. */
 function ctx(kind: "gift" | "pass", over: Partial<RefusalContext> = {}): RefusalContext {
