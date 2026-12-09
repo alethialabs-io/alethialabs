@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The EN / BG switch stores the choice in the cookie the server reads (i18n/request.ts) and
+// re-renders the route in place. tests/setup.ts renders it as nothing everywhere else, and runs the
+// interface in English, so here "English" is the current language.
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.unmock("@/components/i18n/language-switch");
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+
+beforeEach(() => {
+	refresh.mockReset();
+	document.cookie = "NEXT_LOCALE=; path=/; max-age=0";
+});
+
+describe("LanguageSwitch", () => {
+	it("offers English and Bulgarian, with English pressed", () => {
+		render(<LanguageSwitch />);
+		expect(screen.getByRole("group", { name: "Language" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "EN" })).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByRole("button", { name: "BG" })).toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("stores Bulgarian and re-renders the route", async () => {
+		render(<LanguageSwitch />);
+		await userEvent.click(screen.getByRole("button", { name: "BG" }));
+		expect(document.cookie).toContain("NEXT_LOCALE=bg");
+		expect(refresh).toHaveBeenCalledTimes(1);
+	});
+
+	it("does nothing when the current language is picked again", async () => {
+		render(<LanguageSwitch />);
+		await userEvent.click(screen.getByRole("button", { name: "EN" }));
+		expect(document.cookie).not.toContain("NEXT_LOCALE=");
+		expect(refresh).not.toHaveBeenCalled();
+	});
+});

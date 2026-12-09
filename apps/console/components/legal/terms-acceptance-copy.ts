@@ -13,12 +13,23 @@
 //
 // Pure on purpose: no React and no environment read unless the caller asks for the default link
 // resolver, so every string is unit tested (`tests/components/legal/terms-acceptance-copy.test.ts`).
+//
+// Two languages. The English below is the wording `docs/legal/TERMS_ACCEPTANCE.md` records. The box
+// is shown in Bulgarian only when the interface is Bulgarian AND every document it covers is
+// published in Bulgarian (`locales` includes "bg-BG" in `LEGAL_DOCUMENTS`) AND this module has the
+// document's Bulgarian title; otherwise the whole box stays English. Its links then open the
+// document's Bulgarian section (`#bg`), and the record names "bg-BG" — the locale the text was shown
+// in. The Privacy Policy notice stays English in both: the Privacy Policy has no Bulgarian text.
+// The Bulgarian wording lives here rather than in the message catalogue on purpose: the sentence a
+// person ticks and the locale the record names must be decided in one place.
 
 import {
 	ACCEPTANCE_LABELS,
 	LEGAL_DOCUMENTS,
+	type LegalDocumentLocale,
 	type LegalDocumentVersion,
 } from "@repo/legal/documents";
+import type { Locale } from "@/i18n/locales";
 import { legalUrl } from "@/lib/legal";
 
 /**
@@ -53,10 +64,15 @@ export type CopySegment =
 export type LegalHrefResolver = (path: `/${string}`) => string;
 
 /**
- * The locale an acceptance is recorded in. Every document the box covers is published in it; the
- * unit test fails if one is not, because a record must not claim a locale the text was never shown in.
+ * The locale an acceptance is recorded in when the box is shown in English — the default, and the
+ * fallback whenever it cannot be shown in Bulgarian (see {@link acceptanceLocale}). Every document
+ * the box covers is published in it; the unit test fails if one is not, because a record must not
+ * claim a locale the text was never shown in.
  */
 export const ACCEPTANCE_LOCALE = "en";
+
+/** The locale the record names when the box was shown in Bulgarian. */
+const BULGARIAN_ACCEPTANCE_LOCALE: LegalDocumentLocale = "bg-BG";
 
 /**
  * The documents a person accepts by ticking the box: every sealed document with
@@ -87,6 +103,66 @@ export const TERMS_ACCEPTANCE_TEXT = {
 	noticeAfter: ".",
 } as const;
 
+/**
+ * The Bulgarian fixed strings, used only when {@link acceptanceLanguage} says the box is Bulgarian.
+ * The e2e fixture locates the box by the ENGLISH prefix; it runs with an English interface.
+ */
+const TERMS_ACCEPTANCE_TEXT_BG = {
+	checkboxPrefix: "Прочетох и приемам",
+	submit: "Приемам и продължавам",
+	submitting: "Записване…",
+	recordFailed: "Приемането Ви не можа да бъде записано.",
+} as const;
+
+/**
+ * The Bulgarian title of each document the box can show in Bulgarian, as the label uses it (with the
+ * definite article). A document belongs here only when `LEGAL_DOCUMENTS` publishes it in "bg-BG" —
+ * both are checked before the box turns Bulgarian. The Terms' Bulgarian section is headed
+ * „Общи условия“ (`packages/legal/src/pages/terms.tsx`, `#bg`).
+ */
+const BULGARIAN_TITLES: ReadonlyMap<string, string> = new Map([["terms", "Общите условия"]]);
+
+/** Whether a document can be shown in Bulgarian: published in bg-BG, with a Bulgarian title here. */
+function hasBulgarianText(documentId: string): boolean {
+	const doc = LEGAL_DOCUMENTS.find((d) => d.id === documentId);
+	return Boolean(doc?.locales.includes(BULGARIAN_ACCEPTANCE_LOCALE)) && BULGARIAN_TITLES.has(documentId);
+}
+
+/**
+ * The language the box is shown in: Bulgarian only when the interface is Bulgarian and EVERY
+ * document it covers has Bulgarian text; English otherwise. One language for the whole box, so the
+ * record can name one locale truthfully.
+ */
+export function acceptanceLanguage(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale,
+): Locale {
+	if (locale !== "bg" || documents.length === 0) return "en";
+	return documents.every((d) => hasBulgarianText(d.id)) ? "bg" : "en";
+}
+
+/**
+ * The locale the acceptance record names: the locale the box was shown in — "bg-BG" when
+ * {@link acceptanceLanguage} chose Bulgarian, {@link ACCEPTANCE_LOCALE} otherwise. Pass this, never
+ * the interface language, to `acceptLegalDocuments`.
+ */
+export function acceptanceLocale(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale,
+): LegalDocumentLocale {
+	return acceptanceLanguage(documents, locale) === "bg" ? BULGARIAN_ACCEPTANCE_LOCALE : ACCEPTANCE_LOCALE;
+}
+
+/** The gate's button and failure strings in the box's language. */
+export function gateText(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale,
+): { submit: string; submitting: string; recordFailed: string } {
+	const text =
+		acceptanceLanguage(documents, locale) === "bg" ? TERMS_ACCEPTANCE_TEXT_BG : TERMS_ACCEPTANCE_TEXT;
+	return { submit: text.submit, submitting: text.submitting, recordFailed: text.recordFailed };
+}
+
 /** The default resolver: the instance's configured legal base (`NEXT_PUBLIC_LEGAL_URL`). */
 const defaultHref: LegalHrefResolver = (path) => legalUrl(path);
 
@@ -99,6 +175,17 @@ function asLegalPath(path: string): `/${string}` | null {
 function joinTitles(titles: readonly string[]): string {
 	if (titles.length <= 1) return titles.join("");
 	return `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+}
+
+/** Joins titles as Bulgarian prose: `A`, `A и B`, `A, B и C`. */
+function joinTitlesBulgarian(titles: readonly string[]): string {
+	if (titles.length <= 1) return titles.join("");
+	return `${titles.slice(0, -1).join(", ")} и ${titles[titles.length - 1]}`;
+}
+
+/** A document's Bulgarian title, or its registry title when it has none (never reached in Bulgarian). */
+function bulgarianTitle(doc: AcceptanceDocument): string {
+	return BULGARIAN_TITLES.get(doc.id) ?? doc.title;
 }
 
 /** The link to one legal page, or plain text when its path cannot be resolved. */
@@ -114,15 +201,42 @@ function linkTo(
 }
 
 /**
+ * The Bulgarian checkbox label: `Прочетох и приемам Общите условия (версия 2026-08-24).` Each title
+ * links the document's Bulgarian section (`#bg`). Called only when every document has Bulgarian text.
+ */
+function bulgarianCheckboxLabel(
+	documents: readonly AcceptanceDocument[],
+	resolve: LegalHrefResolver,
+): CopySegment[] {
+	const segments: CopySegment[] = [
+		{ kind: "text", text: `${TERMS_ACCEPTANCE_TEXT_BG.checkboxPrefix} ` },
+	];
+	documents.forEach((doc, i) => {
+		if (i > 0) {
+			segments.push({ kind: "text", text: i === documents.length - 1 ? " и " : ", " });
+		}
+		segments.push(linkTo(doc.id, bulgarianTitle(doc), `${doc.path}#bg`, resolve));
+		segments.push({ kind: "text", text: ` (версия ${doc.version})` });
+	});
+	segments.push({ kind: "text", text: "." });
+	return segments;
+}
+
+/**
  * The checkbox label: `I have read and accept the Terms of Service (version 2026-08-24).`
  *
  * Each document title is a link to the page, and its version is printed beside it, because the
  * record names that version and an acceptance of "the Terms" without one is evidence of nothing.
+ * With a Bulgarian `locale` and Bulgarian text for every document, the Bulgarian label instead.
  */
 export function checkboxLabel(
 	documents: readonly AcceptanceDocument[],
 	resolve: LegalHrefResolver = defaultHref,
+	locale: Locale = "en",
 ): CopySegment[] {
+	if (acceptanceLanguage(documents, locale) === "bg") {
+		return bulgarianCheckboxLabel(documents, resolve);
+	}
 	const segments: CopySegment[] = [
 		{ kind: "text", text: `${TERMS_ACCEPTANCE_TEXT.checkboxPrefix} the ` },
 	];
@@ -141,15 +255,20 @@ export function checkboxLabel(
 }
 
 /** The checkbox label as one plain string, for an accessible name or a test. */
-export function checkboxLabelText(documents: readonly AcceptanceDocument[]): string {
-	return checkboxLabel(documents, (path) => path)
+export function checkboxLabelText(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale = "en",
+): string {
+	return checkboxLabel(documents, (path) => path, locale)
 		.map((s) => s.text)
 		.join("");
 }
 
 /**
  * The line under the box that links the Privacy Policy as a notice. Empty when no Privacy Policy
- * is published, so a link never points at a page that does not exist.
+ * is published, so a link never points at a page that does not exist. English in every interface
+ * language: the Privacy Policy is published in English only, so a Bulgarian line would announce a
+ * Bulgarian text that does not exist.
  */
 export function noticeLine(resolve: LegalHrefResolver = defaultHref): CopySegment[] {
 	const notice = LEGAL_DOCUMENTS.find((d) => d.id === NOTICE_DOCUMENT_ID);
@@ -161,8 +280,14 @@ export function noticeLine(resolve: LegalHrefResolver = defaultHref): CopySegmen
 	];
 }
 
-/** The validation message when the form is submitted with the box unticked. */
-export function requiredMessage(documents: readonly AcceptanceDocument[]): string {
+/** The validation message when the form is submitted with the box unticked, in the box's language. */
+export function requiredMessage(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale = "en",
+): string {
+	if (acceptanceLanguage(documents, locale) === "bg") {
+		return `Отбележете полето, за да приемете ${joinTitlesBulgarian(documents.map(bulgarianTitle))}.`;
+	}
 	return `Tick the box to accept the ${joinTitles(documents.map((d) => d.title))}.`;
 }
 
@@ -174,10 +299,25 @@ export function requiredMessage(documents: readonly AcceptanceDocument[]): strin
  * document is a first acceptance is this a first agreement; one the person has accepted before
  * makes it an update. Inline on onboarding there is no heading: the box is one field of that form.
  */
-export function gateHeading(documents: readonly AcceptanceDocument[]): {
+export function gateHeading(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale = "en",
+): {
 	heading: string;
 	body: string;
 } {
+	if (acceptanceLanguage(documents, locale) === "bg") {
+		if (documents.every((d) => d.firstAcceptance)) {
+			return {
+				heading: "Приемете нашите Общи условия",
+				body: "Прегледайте ги и ги приемете, за да продължите.",
+			};
+		}
+		return {
+			heading: documents.length > 1 ? "Обновени споразумения" : "Нашите Общи условия са променени",
+			body: "Прочетете ги и ги приемете, за да продължите. Вашата работа е непокътната — нищо не е премахнато и нищо не изтича, докато решавате.",
+		};
+	}
 	if (documents.every((d) => d.firstAcceptance)) {
 		return {
 			heading: "Accept our Terms",
@@ -199,12 +339,13 @@ export interface AcceptanceRecordRow {
 	/** The sealed SHA-256 of that version's source file, copied in at write time. */
 	readonly documentHash: string;
 	/** The locale the document was shown in. */
-	readonly locale: typeof ACCEPTANCE_LOCALE;
+	readonly locale: LegalDocumentLocale;
 }
 
 /**
  * The sealed versions an acceptance of these documents records: one row per document, each naming
- * the version and content hash from `LEGAL_DOCUMENTS`. Ids that are not acceptance-required sealed
+ * the version and content hash from `LEGAL_DOCUMENTS`, and the locale it was shown in (from
+ * {@link acceptanceLocale}). Ids that are not acceptance-required sealed
  * documents are dropped, exactly as the server action drops them.
  *
  * The server action (`acceptLegalDocuments` in `app/server/actions/legal.ts`) writes these same
@@ -212,7 +353,10 @@ export interface AcceptanceRecordRow {
  * organization if one exists, WHY the acceptance happened (`signup` for a first acceptance,
  * `reacceptance` otherwise, decided from the stored history), the time, and the request evidence.
  */
-export function acceptanceRecord(documentIds: readonly string[]): AcceptanceRecordRow[] {
+export function acceptanceRecord(
+	documentIds: readonly string[],
+	locale: LegalDocumentLocale = ACCEPTANCE_LOCALE,
+): AcceptanceRecordRow[] {
 	return documentIds.flatMap((id): AcceptanceRecordRow[] => {
 		const doc = ACCEPTED_DOCUMENTS.find((d) => d.id === id);
 		if (!doc) return [];
@@ -221,7 +365,8 @@ export function acceptanceRecord(documentIds: readonly string[]): AcceptanceReco
 				documentId: doc.id,
 				documentVersion: doc.version,
 				documentHash: doc.contentHash,
-				locale: ACCEPTANCE_LOCALE,
+				// A row never names a locale the document is not published in.
+				locale: doc.locales.includes(locale) ? locale : ACCEPTANCE_LOCALE,
 			},
 		];
 	});

@@ -9,6 +9,7 @@ import type { CSSProperties } from "react";
 
 import { AlethiaLockup } from "../lockup";
 import { eyebrow, mono, Wrap } from "./primitives";
+import { SITE_TEXT, type SiteLinkKey, type SiteLocale, type SiteText } from "./site-text";
 
 /**
  * The site footer: the lockup and four short link columns, the social icons, then a legal row.
@@ -31,53 +32,53 @@ const YOUTUBE_URL = "https://www.youtube.com/@thealethialabs";
 const LINKEDIN_URL = "https://www.linkedin.com/company/alethialabs/";
 
 interface FooterLink {
-	label: string;
+	key: SiteLinkKey;
 	href: string;
 	external?: boolean;
 }
 
 interface FooterColumn {
-	title: string;
+	title: "footerProduct" | "footerUpdates" | "company" | "footerLegal";
 	links: FooterLink[];
 }
 
 const COLUMNS: FooterColumn[] = [
 	{
-		title: "Product",
+		title: "footerProduct",
 		links: [
 			// Docs is its own surface, so it opens in a new tab as the header's link does.
-			{ label: "Docs", href: "/docs", external: true },
-			{ label: "Pricing", href: "/pricing" },
-			{ label: "Enterprise", href: "/enterprise" },
-			{ label: "Open source", href: "/open-source" },
+			{ key: "docs", href: "/docs", external: true },
+			{ key: "pricing", href: "/pricing" },
+			{ key: "enterprise", href: "/enterprise" },
+			{ key: "openSource", href: "/open-source" },
 		],
 	},
 	{
 		// Every link here is on this site. Releases and the changelog used to send readers to GitHub's
 		// raw release list, which is written for engineers; the social accounts are icons below.
-		title: "Updates",
+		title: "footerUpdates",
 		links: [
-			{ label: "Releases", href: "/releases" },
-			{ label: "News", href: "/news" },
-			{ label: "Changelog", href: "/news/changelog" },
+			{ key: "releases", href: "/releases" },
+			{ key: "news", href: "/news" },
+			{ key: "changelog", href: "/news/changelog" },
 		],
 	},
 	{
-		title: "Company",
+		title: "company",
 		links: [
-			{ label: "About", href: "/about" },
-			{ label: "Contact", href: "/contact" },
-			{ label: "Security", href: "/security" },
+			{ key: "about", href: "/about" },
+			{ key: "contact", href: "/contact" },
+			{ key: "security", href: "/security" },
 		],
 	},
 	{
-		title: "Legal",
+		title: "footerLegal",
 		links: [
-			{ label: "Privacy", href: "/privacy" },
-			{ label: "Terms", href: "/terms" },
-			{ label: "Refunds", href: "/refunds" },
-			{ label: "Imprint", href: "/imprint" },
-			{ label: "All legal documents", href: "/legal" },
+			{ key: "privacy", href: "/privacy" },
+			{ key: "terms", href: "/terms" },
+			{ key: "refunds", href: "/refunds" },
+			{ key: "imprint", href: "/imprint" },
+			{ key: "allLegal", href: "/legal" },
 		],
 	},
 ];
@@ -127,14 +128,15 @@ const LINK: CSSProperties = {
 
 const LINK_CLASS = "text-text-secondary hover:text-text-primary focus-visible:text-text-primary";
 
-/** One footer link; an off-site one opens in a new tab and says so. */
-function FooterAnchor({ label, href, external }: FooterLink) {
+/** One footer link, named in `text`'s language; an off-site one opens in a new tab and says so. */
+function FooterAnchor({ link: { key, href, external }, text }: { link: FooterLink; text: SiteText }) {
+	const label = text.links[key];
 	if (external) {
 		return (
 			<a href={href} target="_blank" rel="noreferrer" className={LINK_CLASS} style={LINK}>
 				{label}
 				<ArrowUpRight aria-hidden size={12} strokeWidth={1.8} style={{ opacity: 0.7 }} />
-				<span className="sr-only"> (opens in a new tab)</span>
+				<span className="sr-only"> {text.opensInNewTab}</span>
 			</a>
 		);
 	}
@@ -146,16 +148,16 @@ function FooterAnchor({ label, href, external }: FooterLink) {
 }
 
 /** The social icon row: one square, bordered link per account, each opening in a new tab. */
-function SocialIcons() {
+function SocialIcons({ text }: { text: SiteText }) {
 	return (
-		<ul aria-label={`${LEGAL_ENTITY.tradingName} elsewhere`} style={{ listStyle: "none", margin: "40px 0 0", padding: 0, display: "flex", gap: 8 }}>
+		<ul aria-label={text.elsewhere(LEGAL_ENTITY.tradingName)} style={{ listStyle: "none", margin: "40px 0 0", padding: 0, display: "flex", gap: 8 }}>
 			{SOCIAL.map((s) => (
 				<li key={s.label}>
 					<a
 						href={s.href}
 						target="_blank"
 						rel="noreferrer"
-						aria-label={`${s.label} (opens in a new tab)`}
+						aria-label={`${s.label} ${text.opensInNewTab}`}
 						title={s.label}
 						className="inline-flex size-9 items-center justify-center border border-border bg-surface text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:text-text-primary"
 					>
@@ -169,8 +171,9 @@ function SocialIcons() {
 	);
 }
 
-/** Public site footer. Rendered by every route through `SiteShell`. */
-export function SiteFooter() {
+/** Public site footer, in `locale`'s words. Rendered by every route through `SiteShell`. */
+export function SiteFooter({ locale = "en" }: { locale?: SiteLocale }) {
+	const text = SITE_TEXT[locale];
 	return (
 		<footer
 			style={{
@@ -185,23 +188,23 @@ export function SiteFooter() {
 					<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 						<SiteLink
 							href="/"
-							aria-label={`${LEGAL_ENTITY.tradingName} home`}
+							aria-label={text.home}
 							style={{ textDecoration: "none", color: "inherit", alignSelf: "flex-start" }}
 						>
 							<AlethiaLockup size={24} />
 						</SiteLink>
 						<p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>
-							Infrastructure, cross-examined.
+							{text.tagline}
 						</p>
 					</div>
 
 					<nav
-						aria-label="Footer"
+						aria-label={text.navFooter}
 						className="grid grid-cols-2 gap-x-12 gap-y-8 sm:grid-cols-4"
 					>
 						{COLUMNS.map((col) => (
 							<div key={col.title} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-								<p style={{ ...eyebrow, fontSize: 10 }}>{col.title}</p>
+								<p style={{ ...eyebrow, fontSize: 10 }}>{text[col.title]}</p>
 								<ul
 									style={{
 										listStyle: "none",
@@ -213,8 +216,8 @@ export function SiteFooter() {
 									}}
 								>
 									{col.links.map((it) => (
-										<li key={it.label}>
-											<FooterAnchor {...it} />
+										<li key={it.key}>
+											<FooterAnchor link={it} text={text} />
 										</li>
 									))}
 								</ul>
@@ -223,7 +226,7 @@ export function SiteFooter() {
 					</nav>
 				</div>
 
-				<SocialIcons />
+				<SocialIcons text={text} />
 
 				<div style={{ height: 1, background: "var(--border)", margin: "20px 0" }} />
 

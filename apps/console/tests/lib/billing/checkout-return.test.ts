@@ -9,11 +9,11 @@ import { describe, expect, it } from "vitest";
 import {
 	CHECKOUT_RETURN_PATH,
 	checkoutReturnUrl,
-	PAYMENT_RETURN_COPY,
 	paymentOutcomeOf,
 	readPaymentReturn,
 	safeNextPath,
 } from "@/lib/billing/checkout-return";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { RESERVED_SLUGS } from "@/lib/routing";
 
 describe("safeNextPath — the return page is not an open redirect", () => {
@@ -74,6 +74,7 @@ describe("paymentOutcomeOf — the PaymentIntent's status, never redirect_status
 	});
 
 	it("tells a failed payment that nothing was charged", () => {
-		expect(PAYMENT_RETURN_COPY.failed.message).toMatch(/not been charged/);
+		// The page's words are the catalogue's (`checkout.return`); the Bulgarian says the same (parity test).
+		expect(EN_MESSAGES.checkout.return.failed.message).toMatch(/not been charged/);
 	});
 });

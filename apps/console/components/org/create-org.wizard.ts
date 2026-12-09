@@ -44,12 +44,25 @@ export interface CreateOrgValues {
 }
 
 /**
+ * The schema's own sentences, exported so the sheet can say each one in the interface language
+ * (`plans.createOrgForm`); the schema itself stays English, because the gift chooser shows them as
+ * they are.
+ */
+export const ORG_NAME_REQUIRED_MESSAGE = "Give your organization a name.";
+/** The slug is empty. */
+export const ORG_SLUG_REQUIRED_MESSAGE = "Pick a slug.";
+/** The slug has a character the pattern refuses. */
+export const ORG_SLUG_FORMAT_MESSAGE = "Lowercase letters, numbers and hyphens.";
+/** The slug is longer than the server records. */
+export const ORG_SLUG_TOO_LONG_MESSAGE = tooLongMessage(ORG_SLUG_MAX);
+
+/**
  * The submit contract: the team's name and the slug its draft will be submitted as. Exported for the
  * gift and guest-pass chooser's "Create a new organization" row (#8020), which creates an org the
  * same way and must refuse exactly what this sheet refuses.
  */
 export const createOrgSchema = z.object({
-	name: z.string().trim().min(2, "Give your organization a name."),
+	name: z.string().trim().min(2, ORG_NAME_REQUIRED_MESSAGE),
 	slug: z
 		.string()
 		.trim()
@@ -61,10 +74,10 @@ export const createOrgSchema = z.object({
 		.pipe(
 			z
 				.string()
-				.min(1, "Pick a slug.")
+				.min(1, ORG_SLUG_REQUIRED_MESSAGE)
 				// The server's cap for the slug it records with a paid setup (billing-field-caps.ts).
-				.max(ORG_SLUG_MAX, tooLongMessage(ORG_SLUG_MAX))
-				.regex(ORG_SLUG_PATTERN, "Lowercase letters, numbers and hyphens.")
+				.max(ORG_SLUG_MAX, ORG_SLUG_TOO_LONG_MESSAGE)
+				.regex(ORG_SLUG_PATTERN, ORG_SLUG_FORMAT_MESSAGE)
 				// Checked HERE, not left to `isOrgSlugAvailable`: that action answers one boolean for both
 				// "reserved" and "taken", so a reserved slug ("docs") used to be refused as TAKEN (#5442).
 				// RESERVED_SLUGS is the same set the action and `configureOnboardingOrg` consult.

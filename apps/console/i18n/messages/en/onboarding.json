@@ -1,0 +1,81 @@
+{
+	"form": {
+		"eyebrow": "Get started",
+		"title": "Create your organization",
+		"lede": "An organization holds your projects and team. You can change the plan at any time.",
+		"orgName": "Organization name",
+		"orgNamePlaceholder": "Acme Cloud",
+		"done": "Done",
+		"customize": "Customize",
+		"urlSlug": "URL slug",
+		"logo": "Logo",
+		"creating": "Creating…",
+		"create": "Create organization",
+		"trialFootnote": "{days}-day Pro trial · no card required · cancel anytime",
+		"freeFootnote": "Free forever · upgrade whenever you’re ready",
+		"plan": "Plan",
+		"hobbyUseCase": "Personal projects",
+		"hobbyPrice": "Free",
+		"hobbyBlurb": "Your own projects — just you.",
+		"proUseCase": "Commercial projects",
+		"proTrialPrice": "{days}-day trial",
+		"proUnavailable": "Unavailable",
+		"proBlurb": "Organizations and teams. No card to start.",
+		"countryHint": {
+			"declared": "The country you gave before.",
+			"location": "Based on where you're signing in from.",
+			"email": "Based on your email address.",
+			"language": "Based on your browser's language.",
+			"default": "The country this organization is billed in."
+		},
+		"billingCountry": "Billing country",
+		"buyingForCompany": "Buying for a company",
+		"businessTerms": "Business terms apply, not consumer law.",
+		"consumerTerms": "You're buying for yourself, and consumer law applies.",
+		"suggestedByEmail": " Suggested by your work email.",
+		"role": "Your role",
+		"rolePlaceholder": "Founder",
+		"state": "State",
+		"statePlaceholder": "Select a state",
+		"vatNumber": "VAT number",
+		"vatQuestion": "Does the organization have a VAT number?",
+		"yes": "Yes",
+		"no": "No",
+		"theVatNumber": "The VAT number",
+		"errors": {
+			"nameRequired": "Give your organization a name.",
+			"roleTooLong": "Keep your role under 200 characters.",
+			"vatIdTooLong": "Keep the VAT number under 32 characters.",
+			"countryRequired": "Select the country this organization is billed in.",
+			"roleRequired": "Say what your role is — a purchase for a company needs someone who can act for it.",
+			"vatStatusRequired": "Say whether the organization has a VAT number.",
+			"vatIdRequired": "Enter the VAT number.",
+			"stateRequired": "Select the US state this organization is billed in."
+		}
+	},
+	"trial": {
+		"billingNotConfigured": "Hosted billing isn’t configured on this deployment.",
+		"noTrial": "No trial is available for this account. Start on Hobby and upgrade from Billing at any time."
+	},
+	"status": {
+		"noOrg": {
+			"eyebrow": "Setup incomplete",
+			"heading": "We couldn't finish setting up your account",
+			"body": "Your sign-in worked, but we couldn't create your organization. This is on us, not you. Try again — if it keeps happening, write to support and we'll fix it from our side.",
+			"retry": "Try again"
+		},
+		"unknown": {
+			"eyebrow": "Setup paused",
+			"heading": "We couldn't check your account",
+			"body": "Something on our side didn't answer, so we can't tell yet whether your organization is ready. Try again in a moment.",
+			"retry": "Try again"
+		},
+		"inFlight": {
+			"eyebrow": "Finishing your subscription",
+			"heading": "Your payment is still being confirmed",
+			"body": "Stripe hasn't confirmed this organization's payment yet, so this page won't start anything else. Check again in a minute — you'll go straight into the console once it's confirmed.",
+			"retry": "Check again"
+		},
+		"stillStuck": "Still stuck?"
+	}
+}

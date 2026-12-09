@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { auth } from "@/lib/auth";
@@ -34,12 +35,13 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 	if (next) qs.set("next", next);
 	if (email) qs.set("email", email);
 	const switchHref = qs.toString() ? `/signup?${qs.toString()}` : "/signup";
+	const t = await getTranslations("auth.pages");
 
 	return (
 		<AuthShell
-			switchPrompt="New to Alethia?"
+			switchPrompt={t("loginSwitchPrompt")}
 			switchHref={switchHref}
-			switchLabel="Create an account"
+			switchLabel={t("loginSwitchLabel")}
 		>
 			<AuthForm mode="login" passkeys={passkeysOffered()} />
 		</AuthShell>

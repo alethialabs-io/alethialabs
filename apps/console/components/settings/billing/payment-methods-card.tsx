@@ -16,6 +16,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
 	makeDefaultCard,
@@ -54,9 +55,12 @@ import { cn } from "@repo/ui/utils";
 // card expiry is the `MM/YYYY` convention printed on the card itself — not one of the
 // package's date styles, which would turn "07/2027" into "July 2027".
 
-/** Title-case a Stripe card brand (e.g. "visa" → "Visa", "amex" → "Amex"). */
-function formatBrand(brand: string): string {
-	if (!brand) return "Card";
+/**
+ * Title-case a Stripe card brand (e.g. "visa" → "Visa", "amex" → "Amex"); `fallback` (the
+ * interface language's word for "Card") when the brand is unknown.
+ */
+function formatBrand(brand: string, fallback: string): string {
+	if (!brand) return fallback;
 	return brand.charAt(0).toUpperCase() + brand.slice(1);
 }
 
@@ -87,14 +91,6 @@ export function readSetupReturn(search: string): SetupReturn {
 	if (status === "processing") return { kind: "processing" };
 	return { kind: "failed", clientSecret: params.get("setup_intent_client_secret") };
 }
-
-/** The toast a failed 3-D Secure return shows; the add-card dialog reopens under it. */
-export const SETUP_FAILED_MESSAGE =
-	"Your bank didn't confirm the card, so it wasn't saved. Try again or use another card.";
-
-/** The toast a 3-D Secure return still being confirmed shows. */
-export const SETUP_PROCESSING_MESSAGE =
-	"Your bank is still confirming the card. It appears here once that finishes.";
 
 /** The ordered list of backup payment-method ids (ranked backups, in rank order). */
 function backupIds(cards: PaymentMethodInfo[]): string[] {
@@ -132,6 +128,7 @@ function RowAction({
 
 /** The Payment methods section: the saved cards, their row actions, and the add-card dialog. */
 export function PaymentMethodsCard() {
+	const t = useTranslations("billingSettings.paymentMethods");
 	const queryClient = useQueryClient();
 	const read = useQuery(orpc.billing.paymentMethods.queryOptions({ retry: retryUnlessRefused }));
 	// A streamed read is shown only past hydration, and a streamed server error is asked once more
@@ -155,15 +152,15 @@ export function PaymentMethodsCard() {
 	});
 	const setDefault = useActionMutation(makeDefaultCard, {
 		invalidates,
-		successMessage: "Default card updated.",
+		successMessage: t("defaultUpdated"),
 	});
 	const setBackups = useActionMutation(saveBackupCards, {
 		invalidates,
-		successMessage: "Backup cards updated.",
+		successMessage: t("backupsUpdated"),
 	});
 	const remove = useActionMutation(removeCardAction, {
 		invalidates,
-		successMessage: "Card removed.",
+		successMessage: t("removed"),
 	});
 	// While ANY card action is in flight, every row's actions are disabled: the backup order is one
 	// list, so two reorders racing from two rows would each persist an order built from a stale one.
@@ -192,7 +189,8 @@ export function PaymentMethodsCard() {
 	//
 	// A return that did NOT succeed used to strip the params and say nothing, so a person whose bank
 	// declined the challenge saw the page they left and no card (CON-L3, R6 F-09). It now says so and
-	// reopens the add-card dialog. The failed SetupIntent goes back to `requires_payment_method`, so
+	// reopens the add-card dialog. The toasts are `billingSettings.paymentMethods.setupFailed` /
+	// `setupProcessing` / `saved`, in the interface language. The failed SetupIntent goes back to `requires_payment_method`, so
 	// the same client secret takes another card: reusing it is what `openAddCard` does anyway (#6733).
 	useEffect(() => {
 		const outcome = readSetupReturn(window.location.search);
@@ -204,7 +202,7 @@ export function PaymentMethodsCard() {
 		const query = params.toString();
 		window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
 		if (outcome.kind === "failed") {
-			toast.error(SETUP_FAILED_MESSAGE);
+			toast.error(t("setupFailed"));
 			const retrySecret = outcome.clientSecret;
 			// Deferred one microtask rather than set in the effect body (react-hooks/set-state-in-effect).
 			// Not a timer: the params are already stripped, so StrictMode's second run of this effect
@@ -218,20 +216,20 @@ export function PaymentMethodsCard() {
 			return;
 		}
 		if (outcome.kind === "processing") {
-			toast.message(SETUP_PROCESSING_MESSAGE);
+			toast.message(t("setupProcessing"));
 			void queryClient.invalidateQueries({ queryKey: orpc.billing.paymentMethods.key() });
 			return;
 		}
-		toast.success("Card saved.");
+		toast.success(t("saved"));
 		void recordCardSaved({ setupIntentId: outcome.setupIntentId }).catch(() => undefined);
 		void queryClient.invalidateQueries({ queryKey: orpc.billing.paymentMethods.key() });
-	}, [queryClient]);
+	}, [queryClient, t]);
 
 	/** Card saved in Stripe — record it, close the dialog and re-read the list. */
 	function handleCardAdded(setupIntentId: string | null) {
 		setAddOpen(false);
 		setClientSecret(null);
-		toast.success("Card saved.");
+		toast.success(t("saved"));
 		// The Activity record of the save. The card is saved whatever this answers, so a failure is
 		// not shown as one: telling the user "something went wrong" would read as the card failing.
 		if (setupIntentId) void recordCardSaved({ setupIntentId }).catch(() => undefined);
@@ -276,11 +274,11 @@ export function PaymentMethodsCard() {
 	return (
 		<>
 			<SettingsSection
-				title="Payment methods"
+				title={t("title")}
 				action={
 					<Button size="sm" onClick={openAddCard} disabled={addIntent.isPending || cards === null}>
 						<Plus size={14} />
-						{addIntent.isPending ? "Loading…" : "Add payment method"}
+						{addIntent.isPending ? t("loading") : t("add")}
 					</Button>
 				}
 			>
@@ -293,8 +291,8 @@ export function PaymentMethodsCard() {
 							/>
 						) : (
 							<RegionError
-								title="Couldn't load saved cards"
-								description="Something went wrong reading this organization's payment methods."
+								title={t("loadFailedTitle")}
+								description={t("loadFailedDescription")}
 								onRetry={() => void read.refetch()}
 							/>
 						)
@@ -305,7 +303,7 @@ export function PaymentMethodsCard() {
 						</div>
 					) : cards.length === 0 ? (
 						<p className="px-[22px] py-6 text-ui-sm text-text-tertiary">
-							No saved cards — add one to keep your subscription active.
+							{t("empty")}
 						</p>
 					) : (
 						cards.map((card) => {
@@ -322,17 +320,17 @@ export function PaymentMethodsCard() {
 								>
 									<div className="flex min-w-0 items-center gap-3">
 										<span className="text-ui-md font-medium text-text-primary">
-											{formatBrand(card.brand)}
+											{formatBrand(card.brand, t("card"))}
 										</span>
 										<span className="font-mono text-ui-sm text-text-secondary">
 											•••• {card.last4}
 										</span>
 										<span className="font-mono text-ui-xs text-text-tertiary">
-											exp {formatExpiry(card.expMonth, card.expYear)}
+											{t("expires", { date: formatExpiry(card.expMonth, card.expYear) })}
 										</span>
 										{card.isDefault && (
 											<Badge className="px-2 py-[2px] font-mono text-ui-3xs uppercase tracking-[0.1em]">
-												Default
+												{t("default")}
 											</Badge>
 										)}
 										{isBackup && (
@@ -340,7 +338,7 @@ export function PaymentMethodsCard() {
 												variant="outline"
 												className="border-border-strong px-2 py-[2px] font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary"
 											>
-												Backup {rank + 1}
+												{t("backup", { rank: rank + 1 })}
 											</Badge>
 										)}
 									</div>
@@ -351,7 +349,7 @@ export function PaymentMethodsCard() {
 													variant="ghost"
 													size="icon"
 													className="size-7"
-													aria-label="Move backup up"
+													aria-label={t("moveUp")}
 													disabled={rank === 0 || busy}
 													onClick={() => moveBackup(card, -1)}
 												>
@@ -361,7 +359,7 @@ export function PaymentMethodsCard() {
 													variant="ghost"
 													size="icon"
 													className="size-7"
-													aria-label="Move backup down"
+													aria-label={t("moveDown")}
 													disabled={rank === backupCount - 1 || busy}
 													onClick={() => moveBackup(card, 1)}
 												>
@@ -371,17 +369,17 @@ export function PaymentMethodsCard() {
 										)}
 										{!card.isDefault && (
 											<RowAction disabled={busy} onClick={() => makeDefault(card)}>
-												Set default
+												{t("setDefault")}
 											</RowAction>
 										)}
 										{!card.isDefault &&
 											(isBackup ? (
 												<RowAction disabled={busy} onClick={() => removeBackup(card)}>
-													Remove backup
+													{t("removeBackup")}
 												</RowAction>
 											) : (
 												<RowAction disabled={busy} onClick={() => makeBackup(card)}>
-													Make backup
+													{t("makeBackup")}
 												</RowAction>
 											))}
 										<RowAction
@@ -389,7 +387,7 @@ export function PaymentMethodsCard() {
 											disabled={busy}
 											onClick={() => setConfirmRemove(card)}
 										>
-											Remove
+											{t("remove")}
 										</RowAction>
 									</div>
 								</div>
@@ -407,16 +405,14 @@ export function PaymentMethodsCard() {
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Add payment method</DialogTitle>
-						<DialogDescription>
-							Your card is stored securely by Stripe — we never see the number.
-						</DialogDescription>
+						<DialogTitle>{t("dialogTitle")}</DialogTitle>
+						<DialogDescription>{t("dialogDescription")}</DialogDescription>
 					</DialogHeader>
 					{clientSecret && (
 						<StripeElementsProvider clientSecret={clientSecret}>
 							<PaymentForm
 								mode="setup"
-								submitLabel="Save card"
+								submitLabel={t("saveCard")}
 								onSuccess={handleCardAdded}
 								onError={(m) => toast.error(m)}
 							/>
@@ -433,14 +429,17 @@ export function PaymentMethodsCard() {
 				onOpenChange={(o) => {
 					if (!o) setConfirmRemove(null);
 				}}
-				title="Remove this card?"
+				title={t("removeTitle")}
 				description={
 					confirmRemove
-						? `${formatBrand(confirmRemove.brand)} •••• ${confirmRemove.last4} will be detached from your billing account. This can't be undone.`
+						? t("removeDescription", {
+								brand: formatBrand(confirmRemove.brand, t("card")),
+								last4: confirmRemove.last4,
+							})
 						: ""
 				}
-				confirmLabel="Remove card"
-				pendingLabel="Removing…"
+				confirmLabel={t("removeConfirm")}
+				pendingLabel={t("removePending")}
 				severity={{ level: "confirm" }}
 				mutation={remove}
 				variables={confirmRemove ? { pmId: confirmRemove.id } : null}

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Chrome } from "./site-chrome";
 import { SiteFooter } from "./site-footer";
 import { Header } from "./site-header";
+import type { SiteLocale } from "./site-text";
 
 /**
  * The chrome every public page wears: frame and rails, one header, one footer.
@@ -21,20 +22,27 @@ import { Header } from "./site-header";
  * It no longer fetches the GitHub star count: the header stopped showing one when
  * the GitHub link moved to the footer and the Open source page, which fetches
  * its own.
+ *
+ * `locale` picks the chrome's words (./site-text.ts); an app that offers more than one language
+ * passes its `languageSwitch`, which the header shows beside the call to action.
  */
 export function SiteShell({
 	children,
 	homeHref = "/",
+	locale = "en",
+	languageSwitch,
 }: {
 	children: ReactNode;
 	homeHref?: "/" | "/home";
+	locale?: SiteLocale;
+	languageSwitch?: ReactNode;
 }) {
 	return (
 		<div className="min-h-screen bg-background text-foreground selection:bg-primary selection:text-primary-foreground">
 			<Chrome />
-			<Header homeHref={homeHref} />
+			<Header homeHref={homeHref} locale={locale} languageSwitch={languageSwitch} />
 			<main>{children}</main>
-			<SiteFooter />
+			<SiteFooter locale={locale} />
 		</div>
 	);
 }

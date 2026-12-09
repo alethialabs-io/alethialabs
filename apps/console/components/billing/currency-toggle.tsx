@@ -8,6 +8,7 @@
 
 import type { SupportedCurrency } from "@repo/plan-catalog";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 
 const OPTIONS: ReadonlyArray<{ value: SupportedCurrency; label: string }> = [
 	{ value: "usd", label: "USD" },
@@ -24,10 +25,11 @@ interface CurrencyToggleProps {
 
 /** USD/EUR segmented toggle for the billing currency. */
 export function CurrencyToggle({ value, onChange, disabled, className }: CurrencyToggleProps) {
+	const t = useTranslations("checkout.currency");
 	return (
 		<div
 			role="group"
-			aria-label="Billing currency"
+			aria-label={t("label")}
 			className={cn(
 				"inline-flex items-center rounded-md border border-border bg-surface-sunken p-0.5",
 				className,

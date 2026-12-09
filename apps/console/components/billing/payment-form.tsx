@@ -17,8 +17,9 @@
 
 import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { Button } from "@repo/ui/button";
+import { useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { CARD_PAYMENT_ELEMENT_OPTIONS, confirmCardPayment } from "@/lib/billing/card-checkout";
+import { CARD_NOT_CHARGED_MESSAGE, CARD_PAYMENT_ELEMENT_OPTIONS, confirmCardPayment } from "@/lib/billing/card-checkout";
 import { currentCheckoutReturnUrl } from "@/lib/billing/checkout-return";
 
 interface PaymentFormProps {
@@ -39,10 +40,12 @@ export function PaymentForm({
 	mode,
 	onSuccess,
 	onError,
-	submitLabel = "Pay",
-	pendingLabel = "Processing…",
+	submitLabel,
+	pendingLabel,
 	children,
 }: PaymentFormProps) {
+	const t = useTranslations("checkout.payment");
+	const tCard = useTranslations("checkout.card.errors");
 	const stripe = useStripe();
 	const elements = useElements();
 	const [ready, setReady] = useState(false);
@@ -71,7 +74,10 @@ export function PaymentForm({
 	async function confirmAsPayment(): Promise<{ error: string | null; intentId: string | null }> {
 		if (!stripe || !elements) return { error: null, intentId: null };
 		const result = await confirmCardPayment(stripe, elements, { returnUrl: currentCheckoutReturnUrl() });
-		return result.ok ? { error: null, intentId: result.paymentIntentId } : { error: result.message, intentId: null };
+		if (result.ok) return { error: null, intentId: result.paymentIntentId };
+		// Stripe's own sentence is already in the Payment Element's language; ours is translated here.
+		const error = result.message === CARD_NOT_CHARGED_MESSAGE ? tCard("cardNotCharged") : result.message;
+		return { error, intentId: null };
 	}
 
 	/** Confirms the SetupIntent; the confirmed intent's id, or the sentence to show. */
@@ -82,7 +88,7 @@ export function PaymentForm({
 			confirmParams: { return_url: window.location.href },
 			redirect: "if_required",
 		});
-		if (result.error) return { error: result.error.message ?? "Your card couldn't be saved.", intentId: null };
+		if (result.error) return { error: result.error.message ?? t("cardNotSaved"), intentId: null };
 		return { error: null, intentId: result.setupIntent?.id ?? null };
 	}
 
@@ -96,7 +102,7 @@ export function PaymentForm({
 				</p>
 			)}
 			<Button type="submit" pending={submitting} disabled={!stripe || !ready} className="w-full">
-				{submitting ? pendingLabel : submitLabel}
+				{submitting ? (pendingLabel ?? t("processing")) : (submitLabel ?? t("pay"))}
 			</Button>
 		</form>
 	);

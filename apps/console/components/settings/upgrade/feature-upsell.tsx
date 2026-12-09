@@ -6,6 +6,8 @@
 // it sits where a gated feature's empty state / primary action would, while the rest of
 // the surface stays visible (read-only). Shown when an Enterprise/Pro feature is locked.
 
+import { useLocale, useTranslations } from "next-intl";
+import { localizePlan, planMeta } from "@repo/plan-catalog";
 import { EmptyState } from "@repo/ui/empty";
 import { cn } from "@repo/ui/utils";
 import { useShellEdition } from "@/components/shell/shell-edition-provider";
@@ -34,9 +36,15 @@ export function FeatureUpsell({
 }) {
 	const meta = FEATURE_UPSELLS[feature];
 	const Icon = meta.icon;
+	const t = useTranslations("plans.upsell");
+	const locale = useLocale();
 	// "Available on the {plan} plan." on the hosted service; "Requires an Enterprise license." on a
 	// self-managed instance (#6939, Q6). One answer, shared with UpsellActions and UpgradeDialog.
-	const requirement = upsellModeOf(meta, useShellEdition()).requirement;
+	const mode = upsellModeOf(meta, useShellEdition());
+	const requirement =
+		mode.kind === "hosted"
+			? t("availableOn", { plan: localizePlan(planMeta(meta.requiredPlan), locale).name })
+			: mode.requirement;
 
 	return (
 		<EmptyState
@@ -46,10 +54,10 @@ export function FeatureUpsell({
 			className={cn("border border-border bg-surface-sunken", className)}
 			level={3}
 			icon={<Icon />}
-			title={meta.title}
+			title={t(`features.${feature}.title`)}
 			description={
 				<>
-					{meta.blurb}
+					{t(`features.${feature}.blurb`)}
 					<span className="mt-2 block text-ui-sm font-medium text-text-secondary">
 						{requirement}
 					</span>

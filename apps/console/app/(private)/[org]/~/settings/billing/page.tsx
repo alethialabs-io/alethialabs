@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getTranslations } from "next-intl/server";
 import { WithdrawalSection } from "@/components/billing/withdrawal-section";
 import { BillingPanel } from "@/components/settings/billing/billing-panel";
 import { RECENT_INVOICES_INPUT } from "@/components/settings/billing/invoices-filters";
@@ -10,10 +11,11 @@ import { dehydrateStreamed } from "@/lib/query/streamed-reads";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Billing · Settings",
-	description: "Plan, payment methods, transactions, and invoices.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("billingSettings.metadata");
+	return pageMetadata({ title: t("billingTitle"), description: t("billingDescription") });
+}
 
 /**
  * Billing & subscription: current plan (with the AI tier as one row — the AI card, its meters and

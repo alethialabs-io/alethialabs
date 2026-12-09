@@ -37,8 +37,11 @@ vi.mock("@/components/billing/payment-form", () => ({ PaymentForm: () => null })
 import {
 	PaymentMethodsCard,
 	readSetupReturn,
-	SETUP_FAILED_MESSAGE,
 } from "@/components/settings/billing/payment-methods-card";
+
+/** The toast a failed 3-D Secure return shows (`billingSettings.paymentMethods.setupFailed`, English). */
+const SETUP_FAILED_MESSAGE =
+	"Your bank didn't confirm the card, so it wasn't saved. Try again or use another card.";
 import { reads, renderWithReads, resetReads } from "./billing-rpc-fake";
 
 const card = (over: Partial<PaymentMethodInfo> = {}): PaymentMethodInfo => ({

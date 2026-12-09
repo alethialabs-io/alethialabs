@@ -144,22 +144,6 @@ entries:
     phrase: "identity"
     count: 1
     reason: "an OAuth app's identity, not a cloud account"
-  - file: apps/console/components/auth/onboarding-form.tsx
-    phrase: "team"
-    count: 2
-    reason: "the people an organization holds, and the Teams feature an organization offers"
-  - file: apps/console/components/billing/billing-checkout-form.tsx
-    phrase: "Processing"
-    count: 1
-    reason: "a payment being processed, not a job's in-flight state"
-  - file: apps/console/components/billing/early-access-request-panel.tsx
-    phrase: "team"
-    count: 1
-    reason: "the Teams feature an organization offers"
-  - file: apps/console/components/billing/payment-form.tsx
-    phrase: "Processing"
-    count: 1
-    reason: "a payment being processed, not a job's in-flight state"
   - file: apps/console/components/classification/classification-templates.ts
     phrase: "infrastructure"
     count: 1
@@ -324,18 +308,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/org/create-org-sheet.tsx
-    phrase: "team"
-    count: 1
-    reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/org/org-purchase-ui.tsx
-    phrase: "team"
-    count: 1
-    reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/org/upgrade-org-sheet.tsx
-    phrase: "team"
-    count: 2
-    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/runners/add-runner-dialog.tsx
     phrase: "infrastructure"
     count: 1
@@ -448,14 +420,6 @@ entries:
     phrase: "team"
     count: 16
     reason: "the Teams object"
-  - file: apps/console/components/settings/upgrade/feature-catalog.ts
-    phrase: "identity"
-    count: 2
-    reason: "an identity provider (SSO) and its sign-in events, not a cloud account"
-  - file: apps/console/components/settings/upgrade/feature-catalog.ts
-    phrase: "team"
-    count: 4
-    reason: "the Teams feature, and team members as people to invite"
   - file: apps/console/components/shell/breadcrumb-trail.ts
     phrase: "team"
     count: 1
@@ -560,3 +524,27 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/i18n/messages/en/billing.json
+    phrase: "team"
+    count: 1
+    reason: "the Teams feature an organization offers"
+  - file: apps/console/i18n/messages/en/checkout.json
+    phrase: "Processing"
+    count: 3
+    reason: "a payment being processed, not a job's in-flight state"
+  - file: apps/console/i18n/messages/en/checkout.json
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/i18n/messages/en/onboarding.json
+    phrase: "team"
+    count: 2
+    reason: "the people an organization holds, and the Teams feature an organization offers"
+  - file: apps/console/i18n/messages/en/plans.json
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SSO) and its sign-in events, not a cloud account"
+  - file: apps/console/i18n/messages/en/plans.json
+    phrase: "team"
+    count: 6
+    reason: "the Teams feature, and team members as people to invite"

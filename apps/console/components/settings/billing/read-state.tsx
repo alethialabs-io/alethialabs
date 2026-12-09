@@ -12,6 +12,7 @@
 // No "use client": the component is presentational and renders from either side.
 
 import { ORPCError } from "@orpc/client";
+import { useTranslations } from "next-intl";
 import { RegionRefusal as SharedRegionRefusal } from "@/components/errors/region-refusal";
 
 /** The expected refusals a billing/usage read can answer with. */
@@ -34,20 +35,12 @@ export function retryUnlessRefused(failureCount: number, error: unknown): boolea
 	return refusalOf(error) === null && failureCount < 1;
 }
 
-const COPY: Record<Refusal, { title: string; description: string }> = {
-	forbidden: {
-		title: "Billing admins only",
-		description: "You need the billing permission in this organization to see this.",
-	},
-	plan: {
-		title: "Not available here",
-		description: "This needs hosted billing and an organization.",
-	},
-	"not-found": {
-		title: "Not found",
-		description: "This no longer exists, or it isn't in this organization.",
-	},
-};
+/** Each refusal's title and line, as keys under `billingSettings.refusal`. */
+const COPY = {
+	forbidden: { title: "forbiddenTitle", description: "forbiddenDescription" },
+	plan: { title: "planTitle", description: "planDescription" },
+	"not-found": { title: "notFoundTitle", description: "notFoundDescription" },
+} as const satisfies Record<Refusal, { title: string; description: string }>;
 
 /**
  * The refused render of ONE billing or usage section: the console's one refused render
@@ -68,12 +61,13 @@ export function RegionRefusal({
 	description?: string;
 	className?: string;
 }) {
+	const t = useTranslations("billingSettings.refusal");
 	const copy = COPY[refusal];
 	return (
 		<SharedRegionRefusal
 			refusal={refusal}
-			title={title ?? copy.title}
-			description={description ?? copy.description}
+			title={title ?? t(copy.title)}
+			description={description ?? t(copy.description)}
 			className={className}
 		/>
 	);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@repo/ui/skeleton";
 import { AuthCard, AuthShell } from "@/components/auth/auth-shell";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
@@ -13,8 +14,9 @@ import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
  * every `loading.tsx` must be.
  */
 export default function SignUpLoading() {
+	const t = useTranslations("auth.pages");
 	return (
-		<AuthShell switchPrompt="Already have an account?" switchHref="/login" switchLabel="Sign in">
+		<AuthShell switchPrompt={t("signupSwitchPrompt")} switchHref="/login" switchLabel={t("signupSwitchLabel")}>
 			<AuthCard>
 				<SkeletonRoot>
 					<div className="mb-6 flex flex-col gap-2.5">

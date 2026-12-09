@@ -1,0 +1,195 @@
+{
+	"summary": {
+		"product": "Product",
+		"cost": "Cost",
+		"subtotal": "Subtotal (excl. VAT)",
+		"vat": "VAT",
+		"vatPercent": "VAT ({percent}%)",
+		"vatAtPayment": "Calculated at payment",
+		"dueToday": "Due today",
+		"netPlusVat": "{amount} + VAT",
+		"renewsMonthly": "Then {total} per month, VAT included, until you cancel."
+	},
+	"card": {
+		"includedCredit": "Included credit",
+		"includedCreditHelp": "What is included credit?",
+		"includedCreditTooltip": "A monthly usage credit applied toward metered resources (runner-minutes & AI) before any overage.",
+		"cardInformation": "Card information",
+		"authorize": "You authorize Alethia to charge your card for this and future payments per the terms below.",
+		"fullName": "Full name",
+		"country": "Country or region",
+		"line1": "Address line 1",
+		"line2": "Address line 2",
+		"city": "City",
+		"postalCode": "Postal code",
+		"state": "State / province",
+		"statePlaceholder": "Optional",
+		"optional": "optional",
+		"useAsPrimary": "Use the billing address as my organization's primary address",
+		"addTaxId": "Add a tax ID",
+		"taxId": "Tax ID",
+		"removeTaxId": "Remove tax ID",
+		"remove": "Remove",
+		"legal": "By clicking {button}, you authorize a charge of {amount} now and the same amount each month until you cancel. Prices exclude VAT; the VAT shown below is added to them.",
+		"netPlusVat": "{amount} plus VAT",
+		"seatsPerMonth": "{seats, plural, one {# seat} other {# seats}} × {price} per month",
+		"perMonth": "per month",
+		"seatNote": "Each member is a seat, from the day they join. Viewers are free.",
+		"processing": "Processing…",
+		"create": "Create",
+		"taxIdTypes": {
+			"eu_vat": "EU VAT number",
+			"gb_vat": "UK VAT number",
+			"ch_vat": "Switzerland VAT",
+			"no_vat": "Norway VAT",
+			"us_ein": "US EIN",
+			"ca_gst_hst": "Canada GST/HST",
+			"au_abn": "Australia ABN",
+			"nz_gst": "New Zealand GST",
+			"sg_gst": "Singapore GST",
+			"in_gst": "India GST",
+			"ae_trn": "UAE TRN"
+		},
+		"errors": {
+			"name": "Enter the cardholder name.",
+			"country": "Select a country or region.",
+			"line1": "Enter your address.",
+			"city": "Enter your city.",
+			"postalCode": "Enter your postal code.",
+			"tooLong": "Use at most {max} characters.",
+			"cardDetails": "Check your card details.",
+			"saveFailed": "Couldn't save your billing details. You have not been charged — try again.",
+			"cardNotCharged": "Your card couldn't be charged. You have not been charged — try again."
+		}
+	},
+	"addressPlaceholders": {
+		"name": "Your name, or your company's",
+		"line1": "Street and number",
+		"line2": "Apartment, suite, floor"
+	},
+	"payer": {
+		"back": "← Back",
+		"whoFor": "Who is this purchase for?",
+		"required": "required",
+		"whoForHint": "The two carry different rights, so we cannot guess.",
+		"consumer": "An individual",
+		"consumerDescription": "You are buying for yourself, outside any trade or business. Consumer law applies, including the 14-day right to withdraw.",
+		"organization": "An organization",
+		"organizationDescription": "You are buying on behalf of a company or other legal person. Consumer protections do not apply.",
+		"billingCountry": "Billing country",
+		"state": "State",
+		"selectState": "Select a state",
+		"vatQuestion": "Does the organization have a VAT number?",
+		"yes": "Yes",
+		"no": "No",
+		"vatNumber": "VAT number",
+		"authority": "Your authority to bind it",
+		"authorityPlaceholder": "Director",
+		"authorityHint": "A purchase that binds a legal person needs someone to say they can bind it.",
+		"checking": "Checking…",
+		"requestEarlyAccess": "Request complimentary Early Access",
+		"errors": {
+			"capacity": "Choose whether you are buying as an individual or for an organization.",
+			"billingCountry": "Select the country this purchase is billed in.",
+			"authorityTooLong": "Keep the role under 200 characters.",
+			"vatIdStatus": "Say whether the organization has a VAT number.",
+			"vatId": "Enter the VAT number.",
+			"billingState": "Select the US state this purchase is billed in.",
+			"authorityRequired": "State the role under which you can bind this organization — director, authorised signatory, procurement.",
+			"authorityConsumer": "An individual purchase binds nobody but you — clear this field, or choose the organization option.",
+			"tooLong": "Use at most {max} characters."
+		}
+	},
+	"address": {
+		"intro": "The invoice is addressed to this name and address.",
+		"billingName": "Billing name",
+		"line1": "Address line 1",
+		"line2": "Address line 2",
+		"city": "City",
+		"postalCode": "Postal code",
+		"errors": {
+			"name": "Enter the name to bill — the organization's, or yours.",
+			"line1": "Enter the address.",
+			"city": "Enter the city.",
+			"postalCode": "Enter the postal code."
+		}
+	},
+	"payment": {
+		"pay": "Pay",
+		"processing": "Processing…",
+		"cardNotSaved": "Your card couldn't be saved."
+	},
+	"currency": {
+		"label": "Billing currency"
+	},
+	"purchase": {
+		"close": "Close",
+		"defaultSubheading": "Unlock collaboration and improved performance.",
+		"required": "required",
+		"inviteHeading": "Invite your team",
+		"inviteIntroTrial": "Teammates are free during your trial — add them now or later from settings.",
+		"inviteIntroPaid": "Add teammates now, or skip and invite them later from settings.",
+		"you": "You",
+		"ownerMeta": "Organization owner",
+		"owner": "Owner",
+		"inviteByEmail": "Invite by email",
+		"role": "Role",
+		"invite": "Invite",
+		"seatNoteTrial": "Teammates are free while you're on trial — each becomes a $20/seat/mo charge once it converts (viewers are free).",
+		"seatNotePaid": "Each teammate becomes a billable seat once they accept (viewers are free).",
+		"invitedPending": "Invited · pending",
+		"addPayment": "Add a payment method to keep your organization after the trial",
+		"goToOrganization": "Go to organization",
+		"finish": "Finish",
+		"nextStepPayment": "Complete the payment on Stripe's secure payment page — you can confirm it or use another card there.",
+		"nextStepSupport": "Contact support with the time of the payment to complete it.",
+		"planState": {
+			"active": {
+				"label": "Active",
+				"sentence": "Your Pro plan is active."
+			},
+			"processing": {
+				"label": "Processing",
+				"sentence": "Your payment went through. The Pro plan switches on in a moment, once Stripe finishes recording it — there is nothing more for you to do."
+			},
+			"confirming": {
+				"label": "Confirming",
+				"sentence": "Your payment is being confirmed. Your organization is on the Hobby plan until it is; the Pro plan switches on if it completes."
+			},
+			"unconfirmed": {
+				"label": "Unconfirmed",
+				"sentence": "We couldn't confirm the payment yet. Your organization is on the Hobby plan until we can; the Pro plan switches on once the payment is confirmed, and Billing will show it."
+			},
+			"action_needed": {
+				"label": "Action needed",
+				"sentence": "The payment did not complete — the card may have been declined, or your bank may need you to confirm it. Your organization is on the Hobby plan until it is paid."
+			},
+			"not_charged": {
+				"label": "Not charged",
+				"sentence": "The payment did not complete, so you were not charged. Your organization is on the Hobby plan; you can upgrade it from Billing."
+			},
+			"not_active": {
+				"label": "Not active",
+				"sentence": "The Pro plan is not active. If your card was charged, contact support with the time of the payment."
+			}
+		}
+	},
+	"return": {
+		"title": "Payment",
+		"description": "Where your bank sends you back after confirming a card payment.",
+		"eyebrow": "Payment",
+		"checking": "Checking your payment",
+		"succeeded": {
+			"message": "Payment confirmed. Your purchase is being applied to your account — it can take a few seconds.",
+			"action": "Continue"
+		},
+		"processing": {
+			"message": "Your bank is still confirming the payment. Your purchase is applied as soon as it does; you can leave this page.",
+			"action": "Continue"
+		},
+		"failed": {
+			"message": "Your bank didn't confirm the payment, so you have not been charged. Go back and try again, or use another card.",
+			"action": "Go back"
+		}
+	}
+}
