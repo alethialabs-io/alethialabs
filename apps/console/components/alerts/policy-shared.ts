@@ -56,10 +56,13 @@ export const THROTTLE_OPTIONS: { value: string; label: string }[] = [
 	{ value: "86400", label: "At most once a day" },
 ];
 
-/** Minimum-severity filter presets ("any" maps to no filter). */
-export const MIN_SEV_OPTIONS: { value: MinSeverity; label: string }[] = [
-	{ value: "any", label: "Any severity" },
-	{ value: "info", label: "Info and above" },
-	{ value: "warning", label: "Warning and above" },
-	{ value: "critical", label: "Critical only" },
-];
+/**
+ * Minimum-severity filter presets ("any" maps to no filter). `label` is the option's message in
+ * `alerts.conditions`.
+ */
+export const MIN_SEV_OPTIONS = [
+	{ value: "any", label: "sevAny" },
+	{ value: "info", label: "sevInfo" },
+	{ value: "warning", label: "sevWarning" },
+	{ value: "critical", label: "sevCritical" },
+] as const satisfies readonly { value: MinSeverity; label: string }[];

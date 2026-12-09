@@ -18,6 +18,20 @@ import type {
 	useAlertPolicyFilters,
 } from "@/lib/stores/use-alerts-filters";
 
+/** The `alerts.facets` messages the toolbar facets are worded with. */
+type AlertsFacetKey =
+	| "transport"
+	| "searchTransports"
+	| "noTransports"
+	| "status"
+	| "kind"
+	| "channel"
+	| "searchChannels"
+	| "noChannels";
+
+/** The `alerts.facets` translator, narrowed to the facet messages. */
+export type AlertsFacetTranslator = (key: AlertsFacetKey) => string;
+
 /** A facet's options, each count as the option's trailing figure. */
 function facetOptions(options: FacetCount[]) {
 	return options.map((o) => ({ value: o.value, label: o.label, count: o.count }));
@@ -28,19 +42,20 @@ export function channelToolbarFacets(
 	filters: ChannelFilters,
 	set: ReturnType<typeof useAlertChannelFilters.getState>["set"],
 	facets: ChannelsView["facets"],
+	t: AlertsFacetTranslator,
 ): ListToolbarFacet[] {
 	return [
 		{
-			label: "Transport",
+			label: t("transport"),
 			icon: Webhook,
 			options: facetOptions(facets.types),
 			value: filters.types,
 			onChange: (next) => set("types", next),
-			searchPlaceholder: "Search transports…",
-			emptyText: "No transports configured.",
+			searchPlaceholder: t("searchTransports"),
+			emptyText: t("noTransports"),
 		},
 		{
-			label: "Status",
+			label: t("status"),
 			icon: Activity,
 			options: facetOptions(facets.status),
 			value: filters.status,
@@ -54,30 +69,31 @@ export function policyToolbarFacets(
 	filters: PolicyFilters,
 	set: ReturnType<typeof useAlertPolicyFilters.getState>["set"],
 	facets: PoliciesView["facets"],
+	t: AlertsFacetTranslator,
 ): ListToolbarFacet[] {
 	return [
 		{
-			label: "Status",
+			label: t("status"),
 			icon: Activity,
 			options: facetOptions(facets.status),
 			value: filters.status,
 			onChange: (next) => set("status", next),
 		},
 		{
-			label: "Kind",
+			label: t("kind"),
 			icon: Tag,
 			options: facetOptions(facets.kinds),
 			value: filters.kinds,
 			onChange: (next) => set("kinds", next),
 		},
 		{
-			label: "Channel",
+			label: t("channel"),
 			icon: Send,
 			options: facetOptions(facets.channels),
 			value: filters.channels,
 			onChange: (next) => set("channels", next),
-			searchPlaceholder: "Search channels…",
-			emptyText: "No channels configured.",
+			searchPlaceholder: t("searchChannels"),
+			emptyText: t("noChannels"),
 		},
 	];
 }
@@ -87,10 +103,11 @@ export function activityToolbarFacets(
 	filters: ActivityFilters,
 	set: ReturnType<typeof useAlertActivityFilters.getState>["set"],
 	facets: ActivityView["facets"],
+	t: AlertsFacetTranslator,
 ): ListToolbarFacet[] {
 	return [
 		{
-			label: "Status",
+			label: t("status"),
 			icon: Activity,
 			options: facetOptions(facets.status),
 			value: filters.status,

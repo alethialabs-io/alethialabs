@@ -25,6 +25,7 @@ import {
 	Webhook,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useTranslations } from "next-intl";
 import { ActivityPanel } from "@/components/alerts/activity-panel";
 import { useActivityView } from "@/components/alerts/activity-view";
 import {
@@ -56,6 +57,7 @@ const SECTIONS: AlertsSection[] = ["policies", "channels", "activity"];
 
 /** The Alerts hub: Policies, Channels and Activity, stacked, each with its own read state. */
 export function AlertsPage() {
+	const t = useTranslations("alerts.page");
 	const settings = useAlertsSettingsQuery();
 	// The pristine pages: the universes the panels select and cross-reference against. They are the
 	// same keys as each panel's unfiltered view, so these are not extra reads.
@@ -112,9 +114,9 @@ export function AlertsPage() {
 		// The same refusal the route's server gate renders, so a permission revoked while the tab
 		// was open reads exactly as arriving without it does.
 		if (isForbidden(settings.error)) {
-			return <RegionRefusal refusal="forbidden" subject="alerts" />;
+			return <RegionRefusal refusal="forbidden" subject={t("noun")} />;
 		}
-		return <RegionError title="Couldn't load alerts" onRetry={() => void settings.refetch()} />;
+		return <RegionError title={t("loadFailed")} onRetry={() => void settings.refetch()} />;
 	}
 	if (!alerting) {
 		return <FeatureUpsell feature="alerting" />;
@@ -151,7 +153,7 @@ export function AlertsPage() {
 			 * three orphans. So the landmark exists for a screen reader and is never painted, which
 			 * is why it stays a recorded decision in the shared-surface allowlist.
 			 */}
-			<h1 className="sr-only">Alerts</h1>
+			<h1 className="sr-only">{t("title")}</h1>
 
 			{/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
 			{lapse !== null && !lapse.viewerReadOnly ? (
@@ -161,9 +163,9 @@ export function AlertsPage() {
 			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
 				<SectionHeading
 					className="mb-4"
-					title={sectionTitle(ShieldAlert, "Policies")}
-					description="A policy watches a set of events and routes them to channels."
-					actions={<DocsLink href="/docs/guides/alerts#policies" />}
+					title={sectionTitle(ShieldAlert, t("policies"))}
+					description={t("policiesDescription")}
+					actions={<DocsLink href="/docs/guides/alerts#policies" label={t("docs")} />}
 				/>
 				<PoliciesPanel hub={hub} view={policiesView} onOpenChannel={openChannel} />
 			</section>
@@ -171,9 +173,9 @@ export function AlertsPage() {
 			<section id="channels" className="scroll-mt-4" aria-busy={channelsView.busy}>
 				<SectionHeading
 					className="mb-4"
-					title={sectionTitle(Webhook, "Channels")}
-					description="Channels are where alerts go — webhooks, Slack, Rocket.Chat or email."
-					actions={<DocsLink href="/docs/guides/alerts#channels" />}
+					title={sectionTitle(Webhook, t("channels"))}
+					description={t("channelsDescription")}
+					actions={<DocsLink href="/docs/guides/alerts#channels" label={t("docs")} />}
 				/>
 				<ChannelsPanel hub={hub} view={channelsView} onOpenPolicy={openPolicy} />
 			</section>
@@ -181,9 +183,9 @@ export function AlertsPage() {
 			<section id="activity" className="scroll-mt-4" aria-busy={activityView.busy}>
 				<SectionHeading
 					className="mb-4"
-					title={sectionTitle(Activity, "Activity")}
-					description="The delivery ledger — every notification routed, with retry status."
-					actions={<DocsLink href="/docs/guides/alerts#activity" />}
+					title={sectionTitle(Activity, t("activity"))}
+					description={t("activityDescription")}
+					actions={<DocsLink href="/docs/guides/alerts#activity" label={t("docs")} />}
 				/>
 				<ActivityPanel view={activityView} />
 			</section>
@@ -208,7 +210,7 @@ function sectionTitle(Icon: LucideIcon, text: string) {
 }
 
 /** The per-section "Docs" link, rendered in the SectionHeading's actions slot. */
-function DocsLink({ href }: { href: string }) {
+function DocsLink({ href, label }: { href: string; label: string }) {
 	return (
 		<a
 			href={href}
@@ -217,7 +219,7 @@ function DocsLink({ href }: { href: string }) {
 			className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5 text-muted-foreground text-xs transition-colors hover:text-foreground"
 		>
 			<BookOpen className="size-3.5" />
-			Docs
+			{label}
 		</a>
 	);
 }
