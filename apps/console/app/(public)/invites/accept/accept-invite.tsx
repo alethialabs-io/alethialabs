@@ -8,6 +8,7 @@ import { MailQuestion } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { z } from "zod";
 import { AuthCard, AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@repo/ui/button";
@@ -17,10 +18,10 @@ import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
-import { AUTH } from "@/lib/copy/vocabulary";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
 import {
+	type InvitationFailure,
 	type InvitationRead,
 	invitationActionFailure,
 	readInvitation,
@@ -46,6 +47,7 @@ function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> })
 	const token = params.get("token");
 	const invitedEmail = invitedAddressFrom(params.get("email"));
 	const { viewer, isPending } = useViewer();
+	const t = useTranslations("invites");
 
 	// Not signed in → the sign-in page, returning here afterwards (?next=), with the invited
 	// address filled in. An address with no account yet is offered "Create an account" there,
@@ -70,8 +72,8 @@ function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> })
 	if (!token) {
 		return (
 			<Message
-				title="Invalid invitation"
-				body="This invitation link is incomplete. Open the link in your invitation email again, or ask the person who invited you to send a new one."
+				title={t("invalid.title")}
+				body={t("invalid.body")}
 				action={<GoToConsole />}
 			/>
 		);
@@ -95,27 +97,27 @@ function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> })
 		case "unavailable":
 			return (
 				<Message
-					title="This invitation is no longer valid"
-					body="It has expired, been used, or been withdrawn. Ask the person who invited you to send a new one."
+					title={t("unavailable.title")}
+					body={t("unavailable.body")}
 					action={<GoToConsole />}
 				/>
 			);
 		case "verify-email":
 			return (
 				<Message
-					title="Verify your email first"
-					body={`This organization only admits verified addresses. Verify ${viewer.email}, then open the invitation link again.`}
+					title={t("verify.title")}
+					body={t("verify.body", { email: viewer.email })}
 					action={<GoToConsole />}
 				/>
 			);
 		case "failed":
 			return (
 				<Message
-					title="We couldn’t load this invitation"
-					body="Something went wrong on our side or with the connection. Your invitation is unchanged."
+					title={t("failed.title")}
+					body={t("failed.body")}
 					action={
 						<Button onClick={() => void invitation.refetch()} pending={invitation.isFetching}>
-							Try again
+							{t("tryAgain")}
 						</Button>
 					}
 				/>
@@ -149,7 +151,8 @@ function InvitationCard({
 	completeSetup: () => Promise<void>;
 }) {
 	const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const t = useTranslations("invites");
+	const [error, setError] = useState<InvitationFailure | null>(null);
 	const [declined, setDeclined] = useState(false);
 
 	/** Accepts, completes setup and lands in the inviting organization. */
@@ -192,8 +195,8 @@ function InvitationCard({
 	if (declined) {
 		return (
 			<Message
-				title="Invitation declined"
-				body={`You won’t join ${invitation.organizationName}. ${invitation.inviterEmail} can invite you again if this was a mistake.`}
+				title={t("declined.title")}
+				body={t("declined.body", { org: invitation.organizationName, inviter: invitation.inviterEmail })}
 				action={<GoToConsole />}
 			/>
 		);
@@ -206,12 +209,15 @@ function InvitationCard({
 					<MailQuestion className="h-5 w-5" aria-hidden="true" />
 				</div>
 				<h1 className={`mt-4 ${HEADING}`}>
-					You&apos;ve been invited to join {invitation.organizationName}
+					{t("title", { org: invitation.organizationName })}
 				</h1>
 				<p className="mt-1.5 text-sm text-text-secondary">
-					<span className="font-medium text-text-primary">{invitation.inviterEmail}</span>{" "}
-					invited you as {invitation.role}. You&apos;ll join signed in as{" "}
-					<span className="font-medium text-text-primary">{viewerEmail}</span>.
+					{t.rich("sub", {
+						inviter: invitation.inviterEmail,
+						role: invitation.role,
+						email: viewerEmail,
+						b: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
+					})}
 				</p>
 				{/* `role="alert"`: the refusal appears in place, with no navigation and no focus move —
 				    a sighted user sees a red box arrive under the heading, and without a live region a
@@ -222,7 +228,7 @@ function InvitationCard({
 						role="alert"
 						className="mt-4 border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive"
 					>
-						{error}
+						{t(`errors.${error}`)}
 					</p>
 				)}
 				{/* `pending` keeps the label beside the loader, so a pending button keeps its name and
@@ -235,10 +241,10 @@ function InvitationCard({
 						disabled={busy !== null}
 						pending={busy === "decline"}
 					>
-						Decline
+						{t("decline")}
 					</Button>
 					<Button className="flex-1" onClick={accept} disabled={busy !== null} pending={busy === "accept"}>
-						Accept invitation
+						{t("accept")}
 					</Button>
 				</div>
 			</AuthCard>
@@ -259,6 +265,8 @@ function WrongAccount({
 	invitedEmail: string | null;
 	token: string;
 }) {
+	const t = useTranslations("invites");
+	const tShell = useTranslations("auth.shell");
 	const [signingOut, setSigningOut] = useState(false);
 	const [failed, setFailed] = useState(false);
 
@@ -285,16 +293,16 @@ function WrongAccount({
 
 	return (
 		<Message
-			title="This invitation is for another account"
+			title={t("wrong.title")}
 			body={
 				invitedEmail
-					? `It was sent to ${invitedEmail}, and you’re signed in as ${viewerEmail}. Sign out and sign in as ${invitedEmail} to accept it.`
-					: `You’re signed in as ${viewerEmail}, which is not the address it was sent to. Sign out and sign in with the invited address to accept it.`
+					? t("wrong.bodyKnown", { invited: invitedEmail, email: viewerEmail })
+					: t("wrong.bodyUnknown", { email: viewerEmail })
 			}
-			alert={failed ? "Couldn't sign you out. You are still signed in. Try again." : null}
+			alert={failed ? tShell("signOutFailed") : null}
 			action={
 				<Button onClick={switchAccount} pending={signingOut}>
-					{AUTH.signOut} and switch account
+					{t("wrong.action")}
 				</Button>
 			}
 		/>
@@ -303,9 +311,10 @@ function WrongAccount({
 
 /** The way back into the console from a card that has nothing left to do here. */
 function GoToConsole() {
+	const t = useTranslations("invites");
 	return (
 		<Button variant="outline" nativeButton={false} render={<Link href="/dashboard" />}>
-			Go to Alethia
+			{t("goToAlethia")}
 		</Button>
 	);
 }

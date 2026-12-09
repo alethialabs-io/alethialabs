@@ -21,16 +21,16 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@repo/ui/input-otp";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { env } from "next-runtime-env";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { SignupChallenge } from "@/components/auth/auth-form";
 import { AuthCard } from "@/components/auth/auth-shell";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { authClient } from "@/lib/auth/client";
-import { CHALLENGE_REFUSAL_CODES, CHALLENGE_REFUSED_MESSAGE } from "@/lib/auth/signup-guard/codes";
-import { SSO_REQUIRED_MESSAGE } from "@/lib/validations/sso-enforcement";
+import { CHALLENGE_REFUSAL_CODES } from "@/lib/auth/signup-guard/codes";
 
 /** One verified provider the person can continue with. */
 interface StepUpProvider {
@@ -59,17 +59,13 @@ export interface StepUpSsoProps {
 	personalHref: string;
 }
 
-/** What the owner's code step says for a wrong or spent code. */
-export const STEP_UP_CODE_REFUSED = "That code is wrong or has expired. Send a new one.";
+/** The code field: six digits, with the field's error in the reader's language. */
+function codeSchemaFor(invalid: string) {
+	return z.object({ code: z.string().regex(/^\d{6}$/, invalid) });
+}
 
-/** What it says when the code could not be sent. */
-export const STEP_UP_CODE_SEND_FAILED = "We couldn't send the code. Try again.";
-
-/** What it says while the auth server is rate-limiting this browser (the sign-in form's sentence). */
-const STEP_UP_RATE_LIMITED = "Too many attempts — wait a minute, then try again.";
-
-/** The code field: six digits. */
-const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code.") });
+/** The code field's values. */
+type CodeValues = z.infer<ReturnType<typeof codeSchemaFor>>;
 
 /** The start route for `providerId`, carrying the organization and where to return. */
 function stepUpStartHref(orgId: string, providerId: string, next: string | null): string {
@@ -80,6 +76,8 @@ function stepUpStartHref(orgId: string, providerId: string, next: string | null)
 
 /** The step-up screen: continue through the identity provider, or (an owner) enter by email code. */
 export function StepUpSso(props: StepUpSsoProps) {
+	const t = useTranslations("auth.stepUpSso");
+	const te = useTranslations("auth.form.errors");
 	const [step, setStep] = useState<"sso" | "code">("sso");
 	const [sendError, setSendError] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
@@ -110,14 +108,14 @@ export function StepUpSso(props: StepUpSsoProps) {
 			if (!error) return true;
 			setSendError(
 				error.code && CHALLENGE_REFUSAL_CODES.includes(error.code)
-					? CHALLENGE_REFUSED_MESSAGE
+					? te("challengeRefused")
 					: error.status === 429
-						? STEP_UP_RATE_LIMITED
-						: STEP_UP_CODE_SEND_FAILED,
+						? te("rateLimited")
+						: t("codeSendFailed"),
 			);
 			return false;
 		} catch {
-			setSendError(STEP_UP_CODE_SEND_FAILED);
+			setSendError(t("codeSendFailed"));
 			return false;
 		} finally {
 			setSending(false);
@@ -130,7 +128,7 @@ export function StepUpSso(props: StepUpSsoProps) {
 				key={challengeRound}
 				siteKey={challengeSiteKey}
 				onToken={setChallengeToken}
-				onUnavailable={() => setSendError(CHALLENGE_REFUSED_MESSAGE)}
+				onUnavailable={() => setSendError(te("challengeRefused"))}
 			/>
 		) : null;
 
@@ -187,6 +185,7 @@ function SsoStep({
 	challengePending,
 	onEmailCode,
 }: StepProps & { onEmailCode: () => void }) {
+	const t = useTranslations("auth.stepUpSso");
 	const [opening, setOpening] = useState<string | null>(null);
 	const failedProvider = failed?.providerId ? providers.find((p) => p.providerId === failed.providerId) : undefined;
 	const failedName = failedProvider?.providerId ?? (providers.length === 1 ? providers[0]?.providerId : undefined);
@@ -203,19 +202,19 @@ function SsoStep({
 			<div className="mb-6 flex flex-col gap-2.5">
 				<p className="vx-eyebrow">{org.name}</p>
 				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
-					Sign in through {org.name}&apos;s identity provider
+					{t("title", { org: org.name })}
 				</h1>
 				<p className="text-ui-lg leading-[1.55] text-text-secondary" role={failed ? "alert" : undefined}>
 					{failed
-						? `Couldn't sign you in through ${failedName ?? "the identity provider"}. It may be unavailable, or it refused the sign-in. Try again, or ask your identity provider's admin.`
-						: SSO_REQUIRED_MESSAGE}
+						? t("failed", { provider: failedName ?? t("theIdentityProvider") })
+						: t("ssoRequired")}
 				</p>
 			</div>
 
 			<div className="space-y-3">
 				{providers.length === 0 ? (
 					<p className="text-ui-md text-text-secondary" data-slot="step-up-no-provider">
-						{org.name} has no verified identity provider right now. Ask an owner of {org.name}.
+						{t("noProvider", { org: org.name })}
 					</p>
 				) : (
 					providers.map((p, i) => (
@@ -229,10 +228,10 @@ function SsoStep({
 						>
 							<span>
 								{opening === p.providerId
-									? `Opening ${p.providerId}…`
+									? t("opening", { provider: p.providerId })
 									: failed && p.providerId === failedName
-										? `Try ${p.providerId} again`
-										: `Continue with ${p.providerId}`}
+										? t("tryAgain", { provider: p.providerId })
+										: t("continueWith", { provider: p.providerId })}
 							</span>
 							{providers.length > 1 ? (
 								<span className="font-mono text-ui-xs opacity-70">{p.domains.join(", ")}</span>
@@ -243,19 +242,19 @@ function SsoStep({
 
 				{next ? (
 					<p className="text-ui-sm text-text-tertiary">
-						You&apos;ll come back to <span className="font-mono">{next}</span> afterwards.
+						{t.rich("comeBack", { next, path: (chunks) => <span className="font-mono">{chunks}</span> })}
 					</p>
 				) : null}
 				{providers.length > 1 && !failed ? (
 					<p className="text-ui-sm text-text-tertiary">
-						The provider whose domain matches your address ({email}) comes first.
+						{t("matchFirst", { email })}
 					</p>
 				) : null}
 			</div>
 
 			{owner ? (
 				<div className="mt-6 space-y-3 border-t border-border pt-5" data-slot="step-up-owner-route">
-					<p className="vx-eyebrow">or, as an owner</p>
+					<p className="vx-eyebrow">{t("ownerEyebrow")}</p>
 					<Button
 						variant="outline"
 						className="h-11 w-full"
@@ -263,7 +262,7 @@ function SsoStep({
 						disabled={challengePending}
 						onClick={onEmailCode}
 					>
-						{sending ? "Sending a code…" : "Enter with an email code"}
+						{sending ? t("sendingCode") : t("emailCode")}
 					</Button>
 					{challenge}
 					{sendError ? (
@@ -272,20 +271,24 @@ function SsoStep({
 						</p>
 					) : null}
 					<p className="text-ui-sm text-text-secondary">
-						Owners keep this route so a broken identity provider cannot lock {org.name} out. We&apos;ll send a code to{" "}
-						<span className="text-text-primary" data-ph-mask>
-							{email}
-						</span>
-						. Your entry is recorded in Activity and every owner of {org.name} is emailed.
+						{t.rich("ownerExplain", {
+							org: org.name,
+							email,
+							mask: (chunks) => (
+								<span className="text-text-primary" data-ph-mask>
+									{chunks}
+								</span>
+							),
+						})}
 					</p>
 				</div>
 			) : (
 				<div className="mt-6 space-y-2 border-t border-border pt-5 text-ui-sm text-text-secondary">
 					<p>
-						Not working for you? Ask an owner of {org.name}. You can still use your other organizations.
+						{t("memberStuck", { org: org.name })}
 					</p>
 					<Link href={personalHref} className="text-text-primary underline underline-offset-2">
-						Go to your personal organization
+						{t("personal")}
 					</Link>
 				</div>
 			)}
@@ -306,14 +309,17 @@ function OwnerCodeStep({
 	onResend,
 	onBack,
 }: StepProps & { onResend: () => void; onBack: () => void }) {
-	const form = useForm<z.infer<typeof codeSchema>>({
+	const t = useTranslations("auth.stepUpSso");
+	const te = useTranslations("auth.form.errors");
+	const codeSchema = useMemo(() => codeSchemaFor(t("codeInvalid")), [t]);
+	const form = useForm<CodeValues>({
 		resolver: zodResolver(codeSchema),
 		defaultValues: { code: "" },
 	});
 	const [verifying, setVerifying] = useState(false);
 
 	/** Signs in again by email code as the same person; a refusal is the field's error. */
-	const verify = async ({ code }: z.infer<typeof codeSchema>) => {
+	const verify = async ({ code }: CodeValues) => {
 		if (verifying) return;
 		setVerifying(true);
 		let refused = true;
@@ -321,10 +327,10 @@ function OwnerCodeStep({
 			const { error } = await authClient.signIn.emailOtp({ email, otp: code });
 			refused = Boolean(error);
 			if (error) {
-				form.setError("code", { type: "server", message: error.status === 429 ? STEP_UP_RATE_LIMITED : STEP_UP_CODE_REFUSED });
+				form.setError("code", { type: "server", message: error.status === 429 ? te("rateLimited") : t("codeRefused") });
 			}
 		} catch {
-			form.setError("code", { type: "server", message: STEP_UP_CODE_REFUSED });
+			form.setError("code", { type: "server", message: t("codeRefused") });
 		}
 		if (refused) {
 			setVerifying(false);
@@ -338,16 +344,19 @@ function OwnerCodeStep({
 	return (
 		<AuthCard>
 			<div className="mb-6 flex flex-col gap-2.5">
-				<p className="vx-eyebrow">{org.name} · owner entry</p>
+				<p className="vx-eyebrow">{t("codeEyebrow", { org: org.name })}</p>
 				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
-					Enter the code we emailed you
+					{t("codeTitle")}
 				</h1>
 				<p className="text-ui-lg leading-[1.55] text-text-secondary">
-					We sent a 6-digit code to{" "}
-					<span className="font-medium text-text-primary" data-ph-mask>
-						{email}
-					</span>
-					.
+					{t.rich("codeSent", {
+						email,
+						mask: (chunks) => (
+							<span className="font-medium text-text-primary" data-ph-mask>
+								{chunks}
+							</span>
+						),
+					})}
 				</p>
 			</div>
 			<Form {...form}>
@@ -357,7 +366,7 @@ function OwnerCodeStep({
 						name="code"
 						render={({ field }) => (
 							<FormItem>
-								<FormLabel>Code</FormLabel>
+								<FormLabel>{t("codeLabel")}</FormLabel>
 								<FormControl>
 									<InputOTP
 										maxLength={6}
@@ -387,7 +396,7 @@ function OwnerCodeStep({
 						)}
 					/>
 					<Button type="submit" className="h-11 w-full" pending={verifying}>
-						{verifying ? `Entering ${org.name}…` : `Enter ${org.name}`}
+						{verifying ? t("entering", { org: org.name }) : t("enter", { org: org.name })}
 					</Button>
 					{challenge}
 					{sendError ? (
@@ -401,7 +410,7 @@ function OwnerCodeStep({
 							onClick={onBack}
 							className="text-text-tertiary transition-colors hover:text-text-primary"
 						>
-							Back to single sign-on
+							{t("backToSso")}
 						</button>
 						<button
 							type="button"
@@ -409,11 +418,11 @@ function OwnerCodeStep({
 							disabled={sending || challengePending}
 							className="text-text-tertiary transition-colors hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
 						>
-							{sending ? "Sending…" : "Send a new code"}
+							{sending ? t("sending") : t("resend")}
 						</button>
 					</div>
 					<p className="text-ui-sm text-text-secondary">
-						This entry will be recorded in Activity and emailed to every owner of {org.name}.
+						{t("recorded", { org: org.name })}
 					</p>
 				</form>
 			</Form>

@@ -23,7 +23,12 @@ vi.mock("@/lib/auth/client", () => ({
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.navigate }));
 vi.mock("@/components/auth/auth-form", () => ({ SignupChallenge: () => null }));
 
-import { STEP_UP_CODE_REFUSED, STEP_UP_CODE_SEND_FAILED, StepUpSso, type StepUpSsoProps } from "@/components/auth/step-up-sso";
+import { StepUpSso, type StepUpSsoProps } from "@/components/auth/step-up-sso";
+import { EN_MESSAGES } from "@/i18n/messages";
+
+/** The screen's sentences, from the English catalogue the test translator renders. */
+const STEP_UP_CODE_REFUSED = EN_MESSAGES.auth.stepUpSso.codeRefused;
+const STEP_UP_CODE_SEND_FAILED = EN_MESSAGES.auth.stepUpSso.codeSendFailed;
 import { SSO_REQUIRED_MESSAGE } from "@/lib/validations/sso-enforcement";
 
 const ORG = "a1e5c7d9-2b4f-4e6a-8c0d-3f5b7d9e1a2c";

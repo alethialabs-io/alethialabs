@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createCheckoutSession } from "@/app/server/actions/billing";
@@ -86,15 +87,16 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	}
 
 	if (refusal) {
+		const t = await getTranslations("auth.start");
 		return (
 			<AuthShell>
 				<EmptyState
 					level={1}
-					title="We can't start your trial checkout"
+					title={t("title")}
 					description={refusal}
 					action={
 						<Button nativeButton={false} role="link" render={<Link href={billingHref} />}>
-							Go to billing
+							{t("goToBilling")}
 						</Button>
 					}
 				/>

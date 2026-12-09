@@ -14,10 +14,10 @@
 import { LogIn, TriangleAlert } from "lucide-react";
 import type React from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
-import { AUTH_SHELL_SIGN_OUT_FAILED } from "@/components/auth/auth-shell";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import { answerAgentConsent, type ConsentAnswer } from "@/app/server/actions/agents/consent";
@@ -25,7 +25,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
-import { COPY, EYEBROW, EYEBROW_CONNECTED, MESSAGES } from "./consent-copy";
+import { useConsentCopy } from "./consent-copy";
 import { type ConsentAccount, type ConsentChoice, ConsentForm } from "./consent-form";
 import { ConsentHeading } from "./consent-heading";
 import { type ConsentView, connectedAppsHref, type ReadyConsent } from "./consent-model";
@@ -68,6 +68,7 @@ interface ConsentScreenProps {
 
 /** The consent screen. */
 export function ConsentScreen({ view, account, oauthQuery }: ConsentScreenProps) {
+	const { MESSAGES } = useConsentCopy();
 	if (view.state !== "ready") {
 		if (view.state === "missing") return <Message title={MESSAGES.none.title} body={MESSAGES.none.body} />;
 		return <Ended why={view.state === "malformed" ? "invalid" : view.state} />;
@@ -85,6 +86,8 @@ function ReadyScreen({
 	account: ConsentAccount;
 	oauthQuery: string;
 }) {
+	const { COPY, EYEBROW_CONNECTED, MESSAGES } = useConsentCopy();
+	const tShell = useTranslations("auth.shell");
 	const appName = consent.identity.name;
 	const [phase, setPhase] = useState<ConsentPhase>({ kind: "form" });
 	const [submitting, setSubmitting] = useState<"allow" | "deny" | null>(null);
@@ -144,7 +147,7 @@ function ReadyScreen({
 		});
 		if (outcome === "failed") {
 			setSwitching(false);
-			toast.error(AUTH_SHELL_SIGN_OUT_FAILED);
+			toast.error(tShell("signOutFailed"));
 		}
 	};
 
@@ -224,6 +227,7 @@ function ReadyScreen({
 
 /** "Couldn't reach Alethia": the answer never arrived, so nothing was granted (SPEC §5b, case 16). */
 function NetworkAlert() {
+	const { COPY } = useConsentCopy();
 	return (
 		<Alert role="alert" className="border-foreground">
 			<TriangleAlert aria-hidden />
@@ -235,13 +239,14 @@ function NetworkAlert() {
 
 /** A request that can no longer be answered. */
 function Ended({ why }: { why: "expired" | "answered" | "invalid" }) {
+	const { MESSAGES } = useConsentCopy();
 	const m = MESSAGES[why];
 	return <Message title={m.title} body={m.body} closable />;
 }
 
 /** A page with nothing to decide: heading, sentence, and its actions. */
 function Message({
-	eyebrow = EYEBROW,
+	eyebrow,
 	title,
 	body,
 	closable = false,
@@ -253,9 +258,10 @@ function Message({
 	closable?: boolean;
 	children?: React.ReactNode;
 }) {
+	const { EYEBROW } = useConsentCopy();
 	return (
 		<div className="space-y-6">
-			<ConsentHeading eyebrow={eyebrow} title={title}>
+			<ConsentHeading eyebrow={eyebrow ?? EYEBROW} title={title}>
 				{body}
 			</ConsentHeading>
 			{children}
@@ -280,6 +286,7 @@ const notOpenedOnServer = () => false;
  */
 function ClosePage() {
 	const closable = useSyncExternalStore(subscribeNever, openedByScript, notOpenedOnServer);
+	const { COPY } = useConsentCopy();
 	if (!closable) return <p className="text-ui-md text-text-tertiary">{COPY.closeTab}</p>;
 	return (
 		<Button variant="outline" onClick={() => window.close()}>

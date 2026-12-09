@@ -20,8 +20,8 @@ import {
 	Users,
 } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { GettingStartedState } from "@/app/server/actions/onboarding";
-import { CLOUD_ACCOUNT, JOB_ACTION, PROJECT } from "@/lib/copy/vocabulary";
 import { useProjectsQuery } from "@/lib/query/use-projects-query";
 import { globalHref, projectHref } from "@/lib/routing";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
@@ -32,6 +32,9 @@ import {
 import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { cn } from "@repo/ui/utils";
+
+/** The setup guide's translator (`onboarding.setupGuide`), which words every step. */
+type SetupGuideTranslator = ReturnType<typeof useTranslations<"onboarding.setupGuide">>;
 
 interface Step {
 	key: string;
@@ -60,33 +63,30 @@ export function getSetupSteps(
 	orgSlug: string,
 	state: GettingStartedState | null,
 	firstProjectSlug: string | null,
+	t: SetupGuideTranslator,
 ): Step[] {
 	if (!state) return [];
-	const plan = JOB_ACTION.plan.toLowerCase();
-	const deploy = JOB_ACTION.deploy.toLowerCase();
 	return [
 		{
 			key: "cloud",
-			title: `Connect a ${CLOUD_ACCOUNT.one}`,
-			desc: `Link the ${CLOUD_ACCOUNT.one} your ${PROJECT.many} deploy to.`,
+			title: t("cloudTitle"),
+			desc: t("cloudDesc"),
 			href: `${globalHref(orgSlug, "connectors")}?type=cloud`,
 			done: state.hasCloud,
 			icon: <Cloud className="size-4" />,
 		},
 		{
 			key: "project",
-			title: `Create your first ${PROJECT.one}`,
-			desc: "Lay out its infrastructure on the Architecture page.",
+			title: t("projectTitle"),
+			desc: t("projectDesc"),
 			href: globalHref(orgSlug, "new"),
 			done: state.hasProject,
 			icon: <FileCode2 className="size-4" />,
 		},
 		{
 			key: "provision",
-			title: `${JOB_ACTION.deploy} your first environment`,
-			desc: firstProjectSlug
-				? `Open the ${PROJECT.one}, then ${plan} and ${deploy} it.`
-				: `Create a ${PROJECT.one} first, then ${plan} and ${deploy} it.`,
+			title: t("provisionTitle"),
+			desc: firstProjectSlug ? t("provisionDescOpen") : t("provisionDescCreate"),
 			href: firstProjectSlug ? projectHref(orgSlug, firstProjectSlug) : globalHref(orgSlug, "new"),
 			done: state.hasProvisioned,
 			icon: <Server className="size-4" />,
@@ -95,8 +95,8 @@ export function getSetupSteps(
 			? [
 					{
 						key: "invite",
-						title: "Invite your team",
-						desc: "Add teammates with roles and shared access.",
+						title: t("inviteTitle"),
+						desc: t("inviteDesc"),
 						href: globalHref(orgSlug, "settings/members"),
 						done: state.memberCount > 1,
 						icon: <Users className="size-4" />,
@@ -128,8 +128,9 @@ export function SetupGuideButton() {
 	const { data: state = null } = useSetupGuideQuery();
 	const toggle = useSetupGuideStore((s) => s.toggle);
 	const firstProjectSlug = useFirstProjectSlug();
+	const t = useTranslations("onboarding.setupGuide");
 
-	const steps = getSetupSteps(orgSlug, state, firstProjectSlug);
+	const steps = getSetupSteps(orgSlug, state, firstProjectSlug, t);
 	const total = steps.length;
 	const doneCount = steps.filter((s) => s.done).length;
 	if (!state || total === 0 || doneCount === total) return null;
@@ -139,11 +140,11 @@ export function SetupGuideButton() {
 			variant="ghost"
 			size="sm"
 			onClick={toggle}
-			title={`${doneCount} of ${total} done`}
+			title={t("progress", { done: doneCount, total })}
 			className="h-9 gap-2 text-muted-foreground hover:text-foreground"
 		>
 			<ProgressRing done={doneCount} total={total} size={16} />
-			<span className="hidden sm:inline">Setup guide</span>
+			<span className="hidden sm:inline">{t("button")}</span>
 		</Button>
 	);
 }
@@ -159,8 +160,9 @@ export function SetupGuideCard() {
 	const open = useSetupGuideStore((s) => s.open);
 	const setOpen = useSetupGuideStore((s) => s.setOpen);
 	const firstProjectSlug = useFirstProjectSlug();
+	const t = useTranslations("onboarding.setupGuide");
 
-	const steps = getSetupSteps(orgSlug, state, firstProjectSlug);
+	const steps = getSetupSteps(orgSlug, state, firstProjectSlug, t);
 	const total = steps.length;
 	const doneCount = steps.filter((s) => s.done).length;
 	if (!open || total === 0 || doneCount === total) return null;
@@ -170,19 +172,19 @@ export function SetupGuideCard() {
 		// is exactly where the bare `z-40` sat: above any in-page sticky action bar this card can
 		// float over, and below the header, every overlay and the toasts that report on it.
 		<div className="fixed right-4 bottom-4 z-[var(--z-sticky-bar)] max-w-[calc(100vw-2rem)]">
-			<section aria-label="Setup guide" className="w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
+			<section aria-label={t("button")} className="w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
 				<div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
 					<div>
-						<p className="vx-eyebrow">Get started</p>
+						<p className="vx-eyebrow">{t("eyebrow")}</p>
 						<SectionHeading
 							className="mt-1.5"
-							title="Set up your organization"
-							description={`${doneCount} of ${total} done — pick up where you left off.`}
+							title={t("title")}
+							description={t("description", { done: doneCount, total })}
 						/>
 					</div>
 					<button
 						type="button"
-						aria-label="Minimize the setup guide"
+						aria-label={t("minimize")}
 						onClick={() => setOpen(false)}
 						className="rounded-sm p-1.5 text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
 					>
@@ -222,7 +224,7 @@ export function SetupGuideCard() {
 										)}
 									>
 										{s.title}
-										{s.done ? <span className="sr-only"> (done)</span> : null}
+										{s.done ? <span className="sr-only">{t("done")}</span> : null}
 									</div>
 									<div className="truncate text-ui-sm text-text-tertiary">
 										{s.desc}
@@ -242,13 +244,13 @@ export function SetupGuideCard() {
 						className="inline-flex items-center gap-1.5 font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 					>
 						<Terminal aria-hidden className="size-3.5" />
-						Install the alethia CLI
+						{t("installCli")}
 					</Link>
 					<Link
 						href="/docs"
 						className="font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 					>
-						Read the docs →
+						{t("docs")}
 					</Link>
 				</div>
 			</section>
@@ -266,6 +268,7 @@ function ProgressRing({
 	total: number;
 	size?: number;
 }) {
+	const t = useTranslations("onboarding.setupGuide");
 	const stroke = size <= 18 ? 2 : 2.5;
 	const r = (size - stroke) / 2;
 	const circumference = 2 * Math.PI * r;
@@ -278,7 +281,7 @@ function ProgressRing({
 				    markers; a `<title>` cannot hold those, so the browser keeps them as text and the
 				    hydrating render no longer matches — React #418 on every org page once this ring
 				    was server-rendered from the layout's seed (#6114). */}
-				<title>{`${done} of ${total} steps done`}</title>
+				<title>{t("ring", { done, total })}</title>
 				<circle
 					cx={size / 2}
 					cy={size / 2}

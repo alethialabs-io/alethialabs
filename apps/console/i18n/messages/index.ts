@@ -6,14 +6,18 @@ import bgAuth from "./bg/auth.json";
 import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
 import bgCheckout from "./bg/checkout.json";
+import bgCli from "./bg/cli.json";
 import bgCommon from "./bg/common.json";
+import bgInvites from "./bg/invites.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
 import enCheckout from "./en/checkout.json";
+import enCli from "./en/cli.json";
 import enCommon from "./en/common.json";
+import enInvites from "./en/invites.json";
 import enOnboarding from "./en/onboarding.json";
 import enPlans from "./en/plans.json";
 
@@ -34,6 +38,8 @@ export const EN_MESSAGES = {
 	plans: enPlans,
 	billing: enBilling,
 	billingSettings: enBillingSettings,
+	cli: enCli,
+	invites: enInvites,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -49,5 +55,7 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		plans: bgPlans,
 		billing: bgBilling,
 		billingSettings: bgBillingSettings,
+		cli: bgCli,
+		invites: bgInvites,
 	},
 };
