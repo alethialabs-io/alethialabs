@@ -640,7 +640,7 @@ export const EXTERNAL_TOOLS = {
 	get_plan_result: {
 		title: "Get a plan result",
 		description:
-			"Read what a plan job would do: resources added, changed and destroyed, the monthly cost change, the verify verdict, and the plan digest. Call it after plan and before request_apply.",
+			"Read what a plan job would do: resources added, changed and destroyed, the monthly cost change, the verify verdict, the plan digest, and the OpenTofu engine it asked for, ran and why, with any engine warning. Call it after plan and before request_apply.",
 		kind: "read",
 		scope: "read",
 		group: "operations",
@@ -658,6 +658,20 @@ export const EXTERNAL_TOOLS = {
 			verify_result: jsonObject.nullable().describe("The per-control verify report."),
 			plan_sha256: nullableString.describe("Null until the plan has a verify receipt."),
 			output_keys: z.array(z.string()),
+			iac_engine: z
+				.object({
+					requested: z.string(),
+					resolved: z.string(),
+					ran: nullableString,
+					step: z.enum(["pin", "version_file", "required_version", "default", "held", "plan"]).nullable(),
+					reason: z.string(),
+					raised: z.boolean(),
+					warnings: z.array(
+						z.object({ code: z.string(), level: z.enum(["warning", "notice"]), message: z.string() }),
+					),
+				})
+				.nullable()
+				.describe("The OpenTofu engine this plan asked for, the one it ran, and why."),
 		}),
 		replaces: ["get_plan_result"],
 	},

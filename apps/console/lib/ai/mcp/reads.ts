@@ -23,6 +23,7 @@ import { ActionRefusal } from "@/lib/actions/result";
 import { ForbiddenError } from "@/lib/authz/types";
 import { deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { blockerWire } from "@/lib/deletion/describe";
+import type { PlanIacEngine } from "@/lib/iac-engine/metadata";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type HandledTool, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
@@ -48,6 +49,8 @@ export interface PlanFacts {
 	destroys: number | null;
 	plan_sha256: string | null;
 	monthly_cost_delta: Money | null;
+	/** The OpenTofu engine the plan asked for, ran and why (IAC-P2f); null when it recorded none. */
+	iac_engine: PlanIacEngine | null;
 }
 
 /** One job, as `list_resources` lists it. */
