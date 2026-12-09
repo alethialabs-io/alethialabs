@@ -203,6 +203,25 @@ boolean, or an object/array of those (a float can be re-printed differently by `
 released CLIs older than it re-canonicalize from the typed struct and report such a receipt as
 tampered.
 
+**The engine fields (#9070).** `tofu_version` is the engine that **ran** — the plan JSON's own
+`terraform_version`, unchanged in meaning since receipt-1. Beside it the runner signs
+`tofu_version_requested`, the engine the run was **asked** for (a project's `iac_version`, or the
+runner default), and `tofu_version_note`, written only when a request was recorded and the engine
+that ran is a different release or its version is unknown — the runner's reason, or
+`requested X, ran Y`. A run that got what it asked for carries no note; a receipt from before
+#9070 carries neither field and keeps its bytes. Both are covered by the signature: changing,
+removing or adding either breaks it. They were added after cli-v0.16.1 shipped the rule above, so
+every released CLI from that one on verifies them (as "other signed fields" until it models them).
+
+**Receipt versions: additive fields stay on `elench-receipt-1`.** Decided with #9070. The
+`version` string is not what makes a new field safe — the canonical rule is — and every verifier
+that contains the rule places an added field correctly whatever `version` says. A bump would tell
+an auditor only "this receipt may carry fields receipt-1 did not", which `UnknownFields()` and the
+CLI card already say per receipt and per field, while costing a second frozen key order and a
+version check in every verifier. So `version` changes only for a **breaking** change: a field
+removed, renamed, or given a new meaning, or a change to the canonical rule itself. A new field
+goes in the struct, omitted when empty, with no edit to `receipt1Order` or `RECEIPT_1`.
+
 The runner forwards the receipt on `execution_metadata["verify_receipt"]`; the console renders
 it (signed/unsigned, plan hash, exception) with a download in the Plan tab.
 
