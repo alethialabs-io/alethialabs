@@ -167,7 +167,7 @@
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-table": "^8.21.3",
     "@xyflow/react": "^12.12.1",
-    "ai": "6.0.342",
+    "ai": "6.0.343",
     "@better-auth/cimd": "^1.7.29",
     "@better-auth/mcp": "^1.7.29",
     "@better-auth/oauth-provider": "^1.7.29",
