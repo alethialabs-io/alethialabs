@@ -230,5 +230,147 @@
 		"registerFootnote": "Runner-ът върви в твоята собствена инфраструктура с твоите cloud права. Ще получиш еднократен токен, за да го стартираш.",
 		"registering": "Регистрираме runner-а…",
 		"register": "Регистрирай runner"
+	},
+	"poolWizard": {
+		"fields": {
+			"minPerLocation": {
+				"label": "Минимум на локация",
+				"hint": "0 = без минимум на локация.",
+				"helpTitle": "Минимум на локация",
+				"help": "Дръж поне толкова здрави runners във всяка локация, за да може един регион винаги да поема работа. Остави 0, освен ако не ти трябва гарантиран капацитет на регион."
+			},
+			"warmMin": {
+				"label": "Топъл минимум",
+				"hint": "Винаги включен минимум",
+				"helpTitle": "Топъл минимум",
+				"help": "Runners, които винаги са пуснати и готови, дори без jobs в опашката — поемат първия наплив без чакане за студен старт."
+			},
+			"max": {
+				"label": "Максимум",
+				"hint": "Твърд таван",
+				"helpTitle": "Максимум",
+				"help": "Най-много runners, които този pool някога ще пусне, колкото и дълга да е опашката. Ограничава разхода."
+			},
+			"buffer": {
+				"label": "Свободен буфер",
+				"hint": "Резерв над нуждата",
+				"helpTitle": "Свободен буфер",
+				"help": "Допълнителни свободни runners над текущата нужда (N+1 запас), за да чака нов job рядко за старт. 0 = точно колкото е нуждата."
+			},
+			"slotsPerRunner": {
+				"label": "Слотове / runner",
+				"hint": "Едновременни jobs на всеки",
+				"helpTitle": "Слотове на runner",
+				"help": "Колко jobs изпълнява един runner едновременно. Повече слага повече работа на VM (по-евтино), но jobs-ите делят CPU/памет."
+			},
+			"surge": {
+				"label": "Rollout surge",
+				"hint": "Допълнителни при смяна на версия",
+				"helpTitle": "Rollout surge",
+				"help": "При rollout на версия контролерът може да пусне толкова runners над тавана, за да смени старите, без да губи капацитет."
+			},
+			"scaleDownGraceTicks": {
+				"label": "Изчакване преди намаляне",
+				"hint": "Свободни тикове преди махане",
+				"helpTitle": "Изчакване преди намаляне",
+				"help": "Поредни 60-секундни тикове, през които runner трябва да е свободен, преди да бъде махнат. По-високо избягва люшкането при рязка нужда."
+			}
+		},
+		"stepper": "Warm pool",
+		"steps": {
+			"cloud": {
+				"title": "Cloud",
+				"description": "Cloud-ът, чиито runners управлява този pool."
+			},
+			"placement": {
+				"title": "Разположение",
+				"description": "Къде контролерът разпределя runners."
+			},
+			"capacity": {
+				"title": "Капацитет",
+				"description": "Колко runners остават топли и докъде може да расте pool-ът."
+			},
+			"version": {
+				"title": "Версия",
+				"description": "Към коя версия на runner се стреми pool-ът."
+			},
+			"review": {
+				"title": "Преглед",
+				"description": "Провери pool-а, преди да се запази."
+			}
+		},
+		"poolGone": "Този pool вече не съществува.",
+		"poolUnreadable": "Pool-ът не можа да се зареди. Отвори го пак от картата му.",
+		"editTitle": "Редактирай pool",
+		"addTitle": "Добави warm pool",
+		"created": "Pool-ът е създаден",
+		"updated": "Pool-ът е обновен",
+		"thisCloud": "този cloud",
+		"reasonLoading": "Зареждаме cloud-овете, които предлага тази инсталация.",
+		"reasonFailed": "Cloud-овете, които предлага тази инсталация, не се заредиха.",
+		"reasonAllPooled": "Всеки предлаган тук cloud вече има pool. Редактирай него.",
+		"reasonChoose": "Избери cloud, за да продължиш.",
+		"description": "Декларативен pool от managed runners, който контролерът поддържа според нуждата.",
+		"retry": "Опитай пак",
+		"allPooledNotice": "Всеки предлаган тук cloud вече има pool. Затвори това и редактирай него.",
+		"provider": "Cloud доставчик",
+		"providerHelp": "Cloud-ът, чиито runners управлява този pool. Един pool на cloud; доставчикът не може да се смени след създаване.",
+		"chooseCloud": "Избери cloud",
+		"pooled": "има pool",
+		"displayName": "Показвано име (по избор)",
+		"displayNamePlaceholder": "напр. AWS основен",
+		"displayNameHint": "Показва се на картата на pool-а. По подразбиране е името на доставчика.",
+		"locations": "Локации",
+		"locationsHelp": "Кодове на региони или центрове за данни, между които контролерът разпределя runners. Повече локации = по-добра устойчивост, ако някой регион се влоши.",
+		"regionCodes": "кодове на региони",
+		"locationsHint": "Кодове на региони за {provider}, разделени със запетая.",
+		"overcommit": "{perLocation} на локация × {locations} локации изискват {needed} runners — над максимума ти от {max}. Вдигни максимума или свали минимума на локация.",
+		"advanced": "Разширено мащабиране",
+		"versionSource": "Източник на версията",
+		"versionSourceHelp": "Каналът следва поток от версии и се обновява сам, когато излизат нови версии на runner. Фиксираната държи една точна версия, докато не я смениш.",
+		"channel": "Канал",
+		"channelDesc": "Автоматично обновяване до най-новата версия в канала.",
+		"pinned": "Фиксирана",
+		"pinnedDesc": "Държи точна версия, докато не я смениш.",
+		"pinnedVersion": "Фиксирана версия",
+		"pinnedPlaceholder": "напр. v1.4.2",
+		"usually": "Обикновено <code>stable</code>.",
+		"review": {
+			"provider": "Доставчик",
+			"name": "Име",
+			"locations": "Локации",
+			"capacity": "Капацитет",
+			"capacityValue": "топли {warm} · макс. {max} · +{buffer} резерв",
+			"slots": "Слотове / runner",
+			"minPerLocation": "Мин. / локация",
+			"surge": "Surge",
+			"grace": "Изчакване преди намаляне",
+			"ticks": "{count} тика",
+			"version": "Версия",
+			"channelValue": "{channel} (канал)"
+		},
+		"save": "Запази промените",
+		"create": "Създай pool",
+		"next": "Напред",
+		"errors": {
+			"required": "Задължително",
+			"wholeNumber": "Въведи цяло число.",
+			"negative": "Не може да е отрицателно",
+			"atLeast": "Поне {min}",
+			"chooseCloud": "Избери cloud.",
+			"nameTooLong": "Името трябва да е до 60 знака.",
+			"locationRequired": "Добави поне един код на локация.",
+			"maxBelowWarm": "Максимумът трябва да е поне колкото топлия минимум.",
+			"bufferAboveMax": "Буферът не може да надхвърля максимума.",
+			"versionRequired": "Въведи версия за фиксиране.",
+			"channelRequired": "Въведи име на канал."
+		},
+		"preview": {
+			"title": "Какво означава това",
+			"withSpare": "Държи {warm, plural, one {<strong>#</strong> runner} other {<strong>#</strong> runners}} топли, мащабира според нуждата плюс <strong>{spare}</strong> свободен резерв, никога над <strong>{max}</strong>.",
+			"noSpare": "Държи {warm, plural, one {<strong>#</strong> runner} other {<strong>#</strong> runners}} топли, мащабира според нуждата без резерв, никога над <strong>{max}</strong>.",
+			"slotsOne": "Всеки runner поема <strong>{slots}</strong> job наведнъж.",
+			"slotsMany": "Всеки runner поема <strong>{slots}</strong> jobs наведнъж (до {concurrent} едновременни jobs)."
+		}
 	}
 }
