@@ -222,13 +222,11 @@ type PlanResult struct {
 	// plan hash + tool versions. Signed when a signing key is configured
 	// (Algorithm "ed25519"); otherwise attached unsigned (Algorithm "none").
 	VerifyReceipt *verify.SignedReceipt
-	// Engine is the OpenTofu engine this run resolved: the version it was asked for (the
-	// project's `iac_version`), the version that actually ran, and why they differ (#9053).
-	// Until per-version selection exists the runner runs its baked engine whatever was
-	// requested, so this is how the mismatch is recorded rather than dropped. The runner
-	// persists it UNSIGNED as execution_metadata.iac_engine. It is not in VerifyReceipt on
-	// purpose: older receipt verifiers would reject a receipt with fields they do not know.
-	// The receipt's own TofuVersion still records the engine that ran.
+	// Engine is the OpenTofu engine this run resolved (IAC-P2d): the version the deciding step
+	// asked for, the version it ran after the ratchet, what the binary reports, where it came
+	// from, why, and the resolver's warnings. The runner persists it UNSIGNED as
+	// execution_metadata.iac_engine; the signed receipt carries requested, resolved and the
+	// reason (attachReceipt).
 	Engine *tofu.Engine
 	// CompatReport is the version-compatibility gate's result for this config
 	// (the cluster K8s minor × enabled add-ons/components against the matrix).
@@ -697,7 +695,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		return nil, fmt.Errorf("no IaC source: set ProjectConfig.IacSource (BYO) or DeployParams.TemplatesDir")
 	}
 
-	tf, err := tofu.NewTofuCLI(ctx, vc.IacVersion, tfDir, stdout, stderr)
+	tf, err := newEnvironmentTofuCLI(ctx, vc, tfDir, params.PlanFile, stdout, stderr)
 	if err != nil {
 		return nil, fmt.Errorf("tofu init failed: %w", err)
 	}
@@ -823,8 +821,8 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	}
 
 	var result PlanResult
-	// Record which engine ran against which was requested (#9053) — unsigned, for the job's
-	// metadata; NewTofuCLI already wrote the same fact to the job log.
+	// Record the engine this run resolved and ran — unsigned, for the job's metadata;
+	// NewTofuCLIResolved already wrote the same facts to the job log.
 	engine := tf.Engine()
 	result.Engine = &engine
 
@@ -1574,6 +1572,56 @@ func runnerIdentity() string {
 	return "unknown-runner"
 }
 
+// newEnvironmentTofuCLI resolves the OpenTofu engine for an environment's job over the root module
+// in tfDir (tofu.Resolve: pin, .opentofu-version, required_version, default or held, then the
+// ratchet; docs/design/iac-engine-selection.md §2) and builds the CLI on it. vc.IacVersion is not
+// an input (§10 O1).
+//
+// planFile, when set, is the saved plan this job applies. It is not resolved again: OpenTofu
+// refuses to apply a plan written by another release, and the approval was given for that plan,
+// so the job runs the plan's engine exactly (§2.5). When the plan's engine cannot be read (an
+// encrypted plan), the job resolves as usual and OpenTofu's own check still refuses a mismatch.
+func newEnvironmentTofuCLI(ctx context.Context, vc *types.ProjectConfig, tfDir, planFile string, stdout, stderr io.Writer) (*tofu.TofuCLI, error) {
+	m, err := compat.Load()
+	if err != nil {
+		return nil, fmt.Errorf("loading the OpenTofu engine catalog: %w", err)
+	}
+	catalog, err := m.OpenTofu()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if planFile != "" {
+		if v, perr := tofu.PlanFileEngine(planFile); perr == nil {
+			res, rerr := tofu.FromPlan(v, "", catalog, now)
+			if rerr != nil {
+				return nil, rerr
+			}
+			return tofu.NewTofuCLIResolved(ctx, res, tfDir, stdout, stderr)
+		} else if stdout != nil {
+			fmt.Fprintf(stdout, "Notice: the saved plan's OpenTofu version could not be read (%v); resolving the engine as for a plan\n", perr)
+		}
+	}
+	display := "the template"
+	if vc.IacSource != nil {
+		display = strings.TrimSpace(vc.IacSource.Path)
+		if display == "" || display == "." || display == "/" {
+			display = "the repository root"
+		}
+	}
+	res, err := tofu.Resolve(tofu.ResolveInput{
+		ModuleDir:  tfDir,
+		DisplayDir: display,
+		Selection:  vc.IacEngine,
+		Catalog:    catalog,
+		Now:        now,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return tofu.NewTofuCLIResolved(ctx, res, tfDir, stdout, stderr)
+}
+
 // attachReceipt builds, signs (if a key is configured), and attaches the per-apply
 // evidence receipt to the result. It is a no-op when there is no verification
 // report (e.g. the plan JSON could not be produced). `override` is the waiver that
@@ -1595,6 +1643,7 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, e
 		PlanBytes:            planBytes,
 		TofuVersion:          tofuVer,
 		TofuVersionRequested: engine.Requested,
+		TofuVersionResolved:  engine.Resolved,
 		TofuVersionReason:    engine.Reason,
 		Override:             override,
 		Runner:               runnerIdentity(),

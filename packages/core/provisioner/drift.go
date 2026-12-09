@@ -112,7 +112,7 @@ func RunDriftDetection(ctx context.Context, params DriftParams) (*drift.Posture,
 		}
 	}
 
-	tf, err := tofu.NewTofuCLI(ctx, vc.IacVersion, tfDir, stdout, stderr)
+	tf, err := newEnvironmentTofuCLI(ctx, vc, tfDir, "", stdout, stderr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("tofu init failed: %w", err)
 	}

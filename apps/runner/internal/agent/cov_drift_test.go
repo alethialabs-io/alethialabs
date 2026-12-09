@@ -35,6 +35,7 @@ import (
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -528,7 +529,9 @@ func covDriftTofuStub(t *testing.T, files map[string]string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	files["version.json"] = `{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}`
+	// The resolver picks the default for these modules, and ensureBinary takes a PATH tofu only at
+	// exactly that version.
+	files["version.json"] = `{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}`
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatalf("write stub data %s: %v", name, err)

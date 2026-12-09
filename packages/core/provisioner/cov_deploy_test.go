@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -160,9 +159,7 @@ func depIsolateHome(t *testing.T) string {
 // package's existing wiring keystone.
 func depRequireTofu(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping the real-apply spine coverage")
-	}
+	requireDefaultTofu(t)
 }
 
 // depClusterModuleTF is a provider-less module (built-in `terraform_data`, so `tofu init`

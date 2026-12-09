@@ -15,10 +15,19 @@ import (
 
 // requireTofuOrSkip skips when no `tofu` binary is available so the test stays
 // hermetic in CI images that don't ship OpenTofu (mirrors provisioner/probe_test.go).
+//
+// Since IAC-P2d ensureBinary uses a PATH `tofu` only when it is exactly the version asked for,
+// and these tests ask for the default, so a PATH engine of another version (a developer's
+// machine) is skipped too. CI installs exactly the default (ci.yml TOFU_VERSION, held equal to
+// DefaultIaCVersion by the compat couplings drift test), so CI always runs them.
 func requireTofuOrSkip(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("tofu"); err != nil {
+	path, err := exec.LookPath("tofu")
+	if err != nil {
 		t.Skip("tofu not on PATH — skipping the output-leak test")
+	}
+	if ran, err := defaultProbeVersion(context.Background(), path); err != nil || !SameVersion(ran, DefaultIaCVersion) {
+		t.Skipf("the tofu on PATH is %q, not the default %s — skipping", ran, DefaultIaCVersion)
 	}
 }
 

@@ -24,7 +24,9 @@ func resetTofuSeams(t *testing.T) {
 	origHTTPGet := httpGet
 	origStartedHook := startedHook
 	origProbeVersion := probeVersion
+	origLoadCatalog := loadCatalog
 	t.Cleanup(func() {
+		loadCatalog = origLoadCatalog
 		probeVersion = origProbeVersion
 		lookPath = origLookPath
 		httpGet = origHTTPGet
@@ -186,81 +188,6 @@ func TestDownloadTofuFailureModes(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestEnsureBinaryUsesPathCacheThenDownload(t *testing.T) {
-	resetTofuSeams(t)
-
-	t.Run("PATH tofu wins", func(t *testing.T) {
-		lookPath = func(name string) (string, error) {
-			if name != "tofu" {
-				t.Fatalf("lookPath name = %q", name)
-			}
-			return "/usr/local/bin/tofu", nil
-		}
-		got, err := ensureBinary(context.Background(), "1.2.3")
-		if err != nil {
-			t.Fatalf("ensureBinary: %v", err)
-		}
-		if got.Path != "/usr/local/bin/tofu" {
-			t.Fatalf("ensureBinary = %q, want PATH tofu", got.Path)
-		}
-	})
-
-	t.Run("cached version wins before download", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("USERPROFILE", home)
-		lookPath = func(string) (string, error) { return "", errors.New("missing") }
-		cached := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3")
-		if err := os.MkdirAll(filepath.Dir(cached), 0755); err != nil {
-			t.Fatalf("mkdir cache: %v", err)
-		}
-		// The cache probe runs the binary (a truncated image must not be blessed
-		// forever — #2047), so the fixture has to be genuinely runnable.
-		if runtime.GOOS == "windows" {
-			t.Skip("the cache probe runs the binary; the shell stub is POSIX-only")
-		}
-		if err := os.WriteFile(cached, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
-			t.Fatalf("write cache: %v", err)
-		}
-		httpGet = func(context.Context, string) ([]byte, error) {
-			t.Fatal("ensureBinary downloaded despite cached tofu")
-			return nil, nil
-		}
-		got, err := ensureBinary(context.Background(), "1.2.3")
-		if err != nil {
-			t.Fatalf("ensureBinary: %v", err)
-		}
-		if got.Path != cached {
-			t.Fatalf("ensureBinary = %q, want %q", got.Path, cached)
-		}
-	})
-
-	t.Run("downloads into cache when missing", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("USERPROFILE", home)
-		lookPath = func(string) (string, error) { return "", errors.New("missing") }
-		zipBytes := tofuZip(t, "tofu", "downloaded")
-		sum := fmt.Sprintf("%x", sha256.Sum256(zipBytes))
-		httpGet = func(_ context.Context, url string) ([]byte, error) {
-			if strings.HasSuffix(url, ".zip") {
-				return zipBytes, nil
-			}
-			return []byte(sum + "  " + assetNameForURL(url) + "\n"), nil
-		}
-		got, err := ensureBinary(context.Background(), "1.2.3")
-		if err != nil {
-			t.Fatalf("ensureBinary: %v", err)
-		}
-		if want := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3"); got.Path != want {
-			t.Fatalf("ensureBinary = %q, want %q", got.Path, want)
-		}
-		if data, err := os.ReadFile(got.Path); err != nil || string(data) != "downloaded" {
-			t.Fatalf("cached download data = %q err=%v", data, err)
-		}
-	})
 }
 
 func tofuZip(t *testing.T, name, body string) []byte {

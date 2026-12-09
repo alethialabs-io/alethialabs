@@ -56,9 +56,7 @@ func seedTestState(t *testing.T, srv *httptest.Server, outputs map[string]any) {
 
 func requireTofuOrSkip(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping the state-proxy read test")
-	}
+	requireDefaultTofu(t)
 }
 
 func requireKubectlOrSkip(t *testing.T) {
