@@ -28,6 +28,15 @@
 # installs that published chart. A pull request, and a dispatch with no version, install `helm package`
 # of the tree, whose images run at its appVersion (the release it was cut with).
 #
+# THE PLATFORM RELEASE PR (#9089). There the tree's appVersion is the version being released, and no
+# image carries it until release-platform.yml tags them after the merge. The `versions` job then names
+# the RELEASE CANDIDATE (scripts/ci/selfhost-release-versions.sh candidate): the commit whose `:<commit>`
+# images release-platform.yml will promote, by digest, to `:<version>`. Every job installs the packaged
+# chart with image.tag at that commit (CHART_IMAGE_TAG, scripts/ci/selfhost-helm-lib.sh), and
+# console-community, which release-platform.yml BUILDS at the tag and so exists nowhere before it, is
+# built here from the PR's tree the same way (the `candidate-image` job) and loaded into kind. A tree
+# naming an unpublished version anywhere else fails in `versions`.
+#
 # Every job runs on every trigger, the lifecycle jobs included: the spec asks for them on release tags
 # and dispatch, and they also run on a pull request that changes the chart or these scripts, because
 # a chart change is exactly what breaks a restore. They are free (GitHub-hosted runners, kind).
@@ -49,6 +58,8 @@ on:
       - "deploy/selfhost/restore.sh"
       - "scripts/ci/selfhost-helm*.sh"
       - "scripts/ci/selfhost-assert.sh"
+      - "scripts/ci/selfhost-release-versions.sh"
+      - "scripts/ci/release-platform.sh"
       - ".github/workflows/selfhost-helm.yml"
   workflow_dispatch:
     inputs:
@@ -81,8 +92,13 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       previous: ${{ steps.v.outputs.previous }}
       compose_mode: ${{ steps.v.outputs.compose_mode }}
+      compose_version: ${{ steps.v.outputs.compose_version }}
+      image_tag: ${{ steps.v.outputs.image_tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The release candidate is found by release-platform.sh's first-parent walk, which reads history.
+          fetch-depth: 0
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -117,21 +133,73 @@ jobs:
           previous="$(previous_oci_chart "$version")"
           compose_mode=local
           [ "$source" = package ] || compose_mode=tag
+          # The packaged chart's appVersion is published, or this is its release PR and the candidate's
+          # commit tag stands in for it; anything else fails here (selfhost-release-versions.sh).
+          image_tag=""
+          if [ "$source" = package ]; then
+            cand="$(bash scripts/ci/selfhost-release-versions.sh candidate "$version")"
+            printf '%s\n' "$cand"
+            if printf '%s\n' "$cand" | grep -qx 'candidate=true'; then
+              image_tag="$(printf '%s\n' "$cand" | sed -n 's/^image_tag=//p')"
+              [ -n "$image_tag" ] || { echo "::error::the release candidate has no image tag"; exit 1; }
+              echo "::notice::platform release PR: every job installs release candidate $version at image tag $image_tag, with console-community built from this tree."
+            fi
+          fi
           {
             echo "source=$source"
             echo "version=$version"
             echo "previous=$previous"
             echo "compose_mode=$compose_mode"
+            echo "compose_version=${image_tag:-$version}"
+            echo "image_tag=$image_tag"
           } | tee -a "$GITHUB_OUTPUT"
+
+  # Only on the platform release PR: console-community as release-platform.yml's `community` job builds
+  # it at the tag (apps/console/Dockerfile.community, target runner), from this PR's tree, named at the
+  # candidate's image tag so the chart's image.tag resolves to it. kind never pulls it (IfNotPresent).
+  candidate-image:
+    name: Release candidate console-community (built from this tree)
+    needs: versions
+    if: needs.versions.outputs.image_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IMAGE_TAG: ${{ needs.versions.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Build console-community
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker build -f apps/console/Dockerfile.community --target runner \
+            --build-arg VERSION="$SHA" \
+            -t "ghcr.io/alethialabs-io/console-community:${IMAGE_TAG}" .
+          docker save "ghcr.io/alethialabs-io/console-community:${IMAGE_TAG}" | gzip -1 > console-community.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-console-community-${{ github.run_id }}
+          path: console-community.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
   install:
     name: Packaged chart, restricted namespace, L3 assertions (${{ needs.versions.outputs.version }})
-    needs: versions
+    needs: [versions, candidate-image]
+    if: ${{ !cancelled() && needs.versions.result == 'success' && (needs.candidate-image.result == 'success' || needs.candidate-image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       CHART_SOURCE: ${{ needs.versions.outputs.source }}
       CHART_VERSION: ${{ needs.versions.outputs.version }}
+      CHART_IMAGE_TAG: ${{ needs.versions.outputs.image_tag }}
     steps:
       - uses: actions/checkout@v7
       - name: Free disk space
@@ -155,6 +223,18 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Create the kind cluster
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Download the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate-console-community-${{ github.run_id }}
+      - name: kind load the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        run: |
+          set -euo pipefail
+          gunzip -c console-community.tar.gz | docker load
+          kind load docker-image "ghcr.io/alethialabs-io/console-community:${CHART_IMAGE_TAG}" --name selfhost
+          rm -f console-community.tar.gz
       - name: Install the packaged chart and assert
         run: bash scripts/ci/selfhost-helm.sh
       - name: Delete the kind cluster
@@ -163,12 +243,14 @@ jobs:
 
   backup-restore:
     name: Backup, uninstall, namespace deleted, reinstall, restore
-    needs: versions
+    needs: [versions, candidate-image]
+    if: ${{ !cancelled() && needs.versions.result == 'success' && (needs.candidate-image.result == 'success' || needs.candidate-image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       CHART_SOURCE: ${{ needs.versions.outputs.source }}
       CHART_VERSION: ${{ needs.versions.outputs.version }}
+      CHART_IMAGE_TAG: ${{ needs.versions.outputs.image_tag }}
     steps:
       - uses: actions/checkout@v7
       - name: Free disk space
@@ -192,6 +274,18 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Create the kind cluster
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Download the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate-console-community-${{ github.run_id }}
+      - name: kind load the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        run: |
+          set -euo pipefail
+          gunzip -c console-community.tar.gz | docker load
+          kind load docker-image "ghcr.io/alethialabs-io/console-community:${CHART_IMAGE_TAG}" --name selfhost
+          rm -f console-community.tar.gz
       - name: Backup and restore round trip
         run: bash scripts/ci/selfhost-helm-lifecycle.sh backup-restore
       - name: Delete the kind cluster
@@ -200,12 +294,14 @@ jobs:
 
   upgrade:
     name: Upgrade from ${{ needs.versions.outputs.previous || 'the previous OCI chart' }}
-    needs: versions
+    needs: [versions, candidate-image]
+    if: ${{ !cancelled() && needs.versions.result == 'success' && (needs.candidate-image.result == 'success' || needs.candidate-image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       CHART_SOURCE: ${{ needs.versions.outputs.source }}
       CHART_VERSION: ${{ needs.versions.outputs.version }}
+      CHART_IMAGE_TAG: ${{ needs.versions.outputs.image_tag }}
       PREVIOUS: ${{ needs.versions.outputs.previous }}
     steps:
       - name: No previous OCI chart
@@ -240,6 +336,18 @@ jobs:
       - name: Create the kind cluster
         if: needs.versions.outputs.previous != ''
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Download the release candidate's console-community
+        if: needs.versions.outputs.image_tag != '' && needs.versions.outputs.previous != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate-console-community-${{ github.run_id }}
+      - name: kind load the release candidate's console-community
+        if: needs.versions.outputs.image_tag != '' && needs.versions.outputs.previous != ''
+        run: |
+          set -euo pipefail
+          gunzip -c console-community.tar.gz | docker load
+          kind load docker-image "ghcr.io/alethialabs-io/console-community:${CHART_IMAGE_TAG}" --name selfhost
+          rm -f console-community.tar.gz
       - name: Install the previous OCI chart, write data, helm upgrade
         if: needs.versions.outputs.previous != ''
         run: bash scripts/ci/selfhost-helm-lifecycle.sh upgrade "$PREVIOUS"
@@ -249,12 +357,14 @@ jobs:
 
   compose-to-cluster:
     name: A compose backup restores into the chart
-    needs: versions
+    needs: [versions, candidate-image]
+    if: ${{ !cancelled() && needs.versions.result == 'success' && (needs.candidate-image.result == 'success' || needs.candidate-image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
       CHART_SOURCE: ${{ needs.versions.outputs.source }}
       CHART_VERSION: ${{ needs.versions.outputs.version }}
+      CHART_IMAGE_TAG: ${{ needs.versions.outputs.image_tag }}
       ALETHIA_DIR: /opt/alethia
     steps:
       - uses: actions/checkout@v7
@@ -268,7 +378,10 @@ jobs:
       - name: Compose install at the chart's version, back up, remove
         env:
           COMPOSE_MODE: ${{ needs.versions.outputs.compose_mode }}
-        run: bash scripts/ci/selfhost-helm-lifecycle.sh compose-backup "$COMPOSE_MODE" "$CHART_VERSION"
+          # The chart's version, or on the platform release PR the candidate's image tag: the archive
+          # records it, and deploy/helm/restore.sh restores only into a release at the same version.
+          COMPOSE_VERSION: ${{ needs.versions.outputs.compose_version }}
+        run: bash scripts/ci/selfhost-helm-lifecycle.sh compose-backup "$COMPOSE_MODE" "$COMPOSE_VERSION"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
@@ -283,6 +396,18 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Create the kind cluster
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Download the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate-console-community-${{ github.run_id }}
+      - name: kind load the release candidate's console-community
+        if: needs.versions.outputs.image_tag != ''
+        run: |
+          set -euo pipefail
+          gunzip -c console-community.tar.gz | docker load
+          kind load docker-image "ghcr.io/alethialabs-io/console-community:${CHART_IMAGE_TAG}" --name selfhost
+          rm -f console-community.tar.gz
       - name: Install the packaged chart, restore the compose archive into it
         run: bash scripts/ci/selfhost-helm-lifecycle.sh compose-restore
       - name: Delete the kind cluster
