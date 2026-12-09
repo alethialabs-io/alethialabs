@@ -63,6 +63,17 @@ APP_URL="$(val PUBLIC_APP_URL)"; APP_URL="${APP_URL:-https://alethialabs.io}"
 SERVER_TYPE="$(val HCLOUD_SERVER_TYPE)"; SERVER_TYPE="${SERVER_TYPE:-cax21}"
 PUBLIC_PHONE="$(val ALETHIA_PUBLIC_PHONE)"
 [ -n "$PUBLIC_PHONE" ] || { echo "::error::ALETHIA_PUBLIC_PHONE is required for the production company-information surface."; exit 1; }
+# Present is not enough: /imprint published "+359 2 000 0000" because the vault held that
+# placeholder and the gate above only asks whether the key is set. Refuse anything that is not an
+# international number (+, then 8-15 digits, spaces allowed) and any number ending in six zeros,
+# the placeholder's shape and never a real subscriber line. The value is public (it is printed on
+# /imprint), but it is still not echoed: the run log is not where it belongs.
+PUBLIC_PHONE_DIGITS="$(printf '%s' "$PUBLIC_PHONE" | tr -d ' ')"
+if ! [[ "$PUBLIC_PHONE_DIGITS" =~ ^\+[1-9][0-9]{7,14}$ ]] || [[ "$PUBLIC_PHONE_DIGITS" =~ 000000$ ]]; then
+  echo "::error::ALETHIA_PUBLIC_PHONE in $ASM_SECRET_ID is not a real international number (or is the +359 2 000 0000 placeholder); /imprint would publish it."
+  exit 1
+fi
+unset PUBLIC_PHONE_DIGITS
 # Instance secrets docker-compose.yml references as `${NAME:?…}` (#6803). `emit` writes an absent
 # vault key as an empty value, which compose would refuse on the box after the images are built;
 # refusing here, and in the preflight through deploy/prod/required-vault-keys.txt, says so first.
