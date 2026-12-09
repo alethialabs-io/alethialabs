@@ -18,6 +18,7 @@ import { useId, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { formatDate } from "@repo/format";
+import { useLocale } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/avatar";
 import { Button } from "@repo/ui/button";
@@ -25,8 +26,9 @@ import { Checkbox } from "@repo/ui/checkbox";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { AgentIcon } from "@/components/agents/agent-icon";
+import { dateLocaleFor } from "@/i18n/locales";
 import { AGENT_SCOPES, type AgentScope } from "@/lib/approvals/scopes";
-import { COPY, EYEBROW, SCOPE_VERB_WORD, SCOPE_WORDS } from "./consent-copy";
+import { useConsentCopy } from "./consent-copy";
 import { ConsentHeading } from "./consent-heading";
 import {
 	allowBlockers,
@@ -106,6 +108,7 @@ function valuesFor(org: ConsentOrgView | undefined, orgQuery = ""): ConsentFormV
 
 /** The consent form. */
 export function ConsentForm({ consent, account, submitting, allowing, networkError, refusal, onAllow, onDeny, onSwitchAccount }: ConsentFormProps) {
+	const { COPY, EYEBROW, SCOPE_VERB_WORD, SCOPE_WORDS } = useConsentCopy();
 	const ids = { scopes: useId(), projects: useId(), orgHint: useId() };
 	const appName = consent.identity.name;
 	const initial = useMemo(() => valuesFor(consent.orgs.find((o) => o.id === defaultOrgId(consent.orgs))), [consent.orgs]);
@@ -267,16 +270,20 @@ export function ConsentForm({ consent, account, submitting, allowing, networkErr
 						{changes.adds.length > 0 ? (
 							<li>
 								<b className="font-medium text-text-primary">{COPY.adds}</b>{" "}
-								{joinWithAnd(changes.adds.map((s) => SCOPE_WORDS[s].label))}
+								{joinWithAnd(changes.adds.map((s) => SCOPE_WORDS[s].label), COPY.and)}
 							</li>
 						) : null}
 						{changes.removes.length > 0 ? (
 							<li>
 								<b className="font-medium text-text-primary">{COPY.removes}</b>{" "}
-								{joinWithAnd(changes.removes.map((s) => SCOPE_WORDS[s].label))}
+								{joinWithAnd(changes.removes.map((s) => SCOPE_WORDS[s].label), COPY.and)}
 							</li>
 						) : null}
-						<li>{changes.projects.same ? COPY.projectsStay(changes.projects.label) : COPY.projectsChange(changes.projects.label)}</li>
+						<li>
+							{changes.projects.same
+								? COPY.projectsStay(changes.projects.label ?? COPY.allProjectsPhrase)
+								: COPY.projectsChange(changes.projects.label ?? COPY.allProjectsPhrase)}
+						</li>
 					</ul>
 				</div>
 			) : null}
@@ -309,7 +316,7 @@ export function ConsentForm({ consent, account, submitting, allowing, networkErr
 					disabled={isAllowBlocked(blockers) || submitting}
 					pending={allowing}
 				>
-					{allowLabel({ verified: consent.verified, reconsent, submitting: allowing })}
+					{COPY.allow[allowLabel({ verified: consent.verified, reconsent, submitting: allowing })]}
 				</Button>
 			</div>
 		</form>
@@ -318,6 +325,7 @@ export function ConsentForm({ consent, account, submitting, allowing, networkErr
 
 /** The signed-in account, first: "wrong account" must be seen before deciding (SPEC §5b, case 14). */
 function AccountCard({ account, onSwitch, disabled }: { account: ConsentAccount; onSwitch: () => void; disabled: boolean }) {
+	const { COPY } = useConsentCopy();
 	const initials = account.name
 		.split(/\s+/)
 		.filter(Boolean)
@@ -343,6 +351,7 @@ function AccountCard({ account, onSwitch, disabled }: { account: ConsentAccount;
 
 /** Who is asking: a verified app's mark and publisher, or an unverified app's self-given name. */
 function AppIdentity({ consent }: { consent: ReadyConsent }) {
+	const { COPY } = useConsentCopy();
 	const { identity, verified, redirectHost } = consent;
 	// A brand mark or an icon is shown only for an app whose identity Alethia fetched from its own
 	// metadata document. An unverified app's name and icon are whatever it says, so it gets the
@@ -396,6 +405,7 @@ interface OrgFieldProps {
 
 /** Where the app works: the person's workspace, a radio list, or a searchable one past five orgs. */
 function OrgField({ consent, orgId, orgQuery, onQuery, onChoose, disabled, hintId }: OrgFieldProps) {
+	const { COPY } = useConsentCopy();
 	const appName = consent.identity.name;
 	const only = consent.orgs.length === 1 ? consent.orgs[0] : undefined;
 	if (only?.personal) {
@@ -467,6 +477,8 @@ function OrgField({ consent, orgId, orgQuery, onQuery, onChoose, disabled, hintI
 
 /** The chosen org's alerts: refusals that block Allow, and the notices that do not. */
 function OrgAlerts({ org, consent }: { org: ConsentOrgView; consent: ReadyConsent }) {
+	const { COPY } = useConsentCopy();
+	const dateLocale = dateLocaleFor(useLocale());
 	const appName = consent.identity.name;
 	return (
 		<>
@@ -494,7 +506,7 @@ function OrgAlerts({ org, consent }: { org: ConsentOrgView; consent: ReadyConsen
 			{org.existing ? (
 				<Alert role="status">
 					<RefreshCw aria-hidden />
-					<AlertTitle>{COPY.reconsentTitle(appName, org.name, formatDate(org.existing.createdAt))}</AlertTitle>
+					<AlertTitle>{COPY.reconsentTitle(appName, org.name, formatDate(org.existing.createdAt, "date", undefined, dateLocale))}</AlertTitle>
 					<AlertDescription>{COPY.reconsentBody}</AlertDescription>
 				</Alert>
 			) : null}
@@ -516,6 +528,7 @@ interface ProjectsFieldProps {
 
 /** Which projects: all (present and future), or only the chosen ones; searchable past six. */
 function ProjectsField({ org, appName, projects, projectQuery, disabled, fieldId, onMode, onToggle, onQuery }: ProjectsFieldProps) {
+	const { COPY } = useConsentCopy();
 	if (org.projects.length === 0) {
 		return (
 			<div className="space-y-1.5">
@@ -610,7 +623,7 @@ function ProjectsField({ org, appName, projects, projectQuery, disabled, fieldId
 			</div>
 			{org.existing ? (
 				<p className="text-ui-sm text-text-tertiary">
-					{COPY.currently(existingProjectsPhrase(org))}
+					{COPY.currently(existingProjectsPhrase(org) ?? COPY.allProjectsPhrase)}
 					{consentChanges(org, [], projects)?.projects.same ? ` ${COPY.noChange}` : null}
 				</p>
 			) : null}

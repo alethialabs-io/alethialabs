@@ -1,0 +1,87 @@
+{
+	"meta": {
+		"title": "Approve CLI sign-in",
+		"description": "Confirm the device code your terminal printed to sign the Alethia CLI in."
+	},
+	"eyebrow": "Alethia CLI",
+	"heading": "Approve CLI sign-in",
+	"badLink": "This link is not a valid CLI login request. Run `alethia login` and open the link it prints.",
+	"approveFailed": "Failed to approve device.",
+	"unreachable": "Could not reach the control plane. Please try again.",
+	"refusalNotRecorded": "Could not record the refusal. Close your terminal to be sure nothing is shared.",
+	"refusalUnreachable": "Could not reach the control plane to record the refusal. Close your terminal to be sure nothing is shared.",
+	"confirmTitle": "Confirm the code from your terminal",
+	"confirmBody": "A device is asking to sign in to your account. Approve it only if this code matches the one <code>alethia login</code> printed.",
+	"codeLabel": "Device confirmation code",
+	"refusedHeading": "Alethia will not approve this request",
+	"approving": "Approving…",
+	"approve": "Approve",
+	"recording": "Recording…",
+	"notMe": "This isn't me",
+	"notStarted": "If you did not start this sign-in, do not approve it.",
+	"approvedTitle": "Authentication successful",
+	"approvedBody": "You can close this window and return to your terminal.",
+	"declinedTitle": "Sign-in not approved",
+	"declinedBody": "Nothing was shared, and the refusal has been recorded — the device has been told, and this link cannot be approved later. You can close this window.",
+	"signIn": "Sign in",
+	"tryAgain": "Try again",
+	"failure": {
+		"link": "This sign-in link can’t be used",
+		"approve": "Approval failed",
+		"signInToApprove": "Sign in to approve",
+		"decline": "Refusal not recorded",
+		"signInToRefuse": "Sign in to refuse"
+	},
+	"announce": {
+		"approving": "Approving…",
+		"declining": "Recording the refusal…",
+		"approved": "Approved. You can return to your terminal.",
+		"declined": "Sign-in refused and recorded."
+	},
+	"request": {
+		"client": "Client",
+		"version": "Version",
+		"userAgent": "User agent",
+		"nothingSaid": "The device did not say anything about itself, and Alethia did not record where the request came from.",
+		"deviceGroup": "Details the device reported about itself",
+		"deviceSays": "The device says it is <aside>(it could say anything)</aside>:",
+		"notWhat": "The device did not say what it is.",
+		"sawIp": "Alethia saw the request come from <mono>{ip}</mono>.",
+		"noIp": "Alethia did not record where the request came from.",
+		"noDeadline": "This request carries no deadline, because the client that started it did not register one.",
+		"expires": "This request expires in <mono>{duration}</mono>.",
+		"gives": "Approving gives that terminal",
+		"signedInAs": "Signed in as <b>{account}</b>. Approval binds the terminal to this account.",
+		"whoAsks": "Who is asking",
+		"cannotDescribe": "Alethia cannot describe this request",
+		"onlyIfYou": "Approve it only if you ran <code>alethia login</code> yourself, just now, in a terminal you are looking at.",
+		"stillGives": "Approving still gives that terminal",
+		"gitMaybe": "…and, if you have a git provider linked, its access token. Alethia could not check which, so this list may be incomplete.",
+		"loading": "Loading the details of this login request",
+		"unreadable": "Alethia could not read the details of this login request. Nothing below has been checked against the server.",
+		"unregistered": "This login was started by a client that did not register its details, so Alethia cannot say who is asking or when the request expires.",
+		"loadFailed": "Alethia could not load the details of this login request. Nothing below has been checked against the server."
+	},
+	"closed": {
+		"approved": {
+			"heading": "This request has already been approved",
+			"body": "The terminal that started it has not collected its tokens yet. If that approval was not yours, refuse it below — the refusal clears the binding, so there is nothing left for the device to collect."
+		},
+		"denied": {
+			"heading": "This request was already refused",
+			"body": "Nothing was shared, and it cannot be approved later. You can close this window."
+		},
+		"expired": {
+			"heading": "This request has expired",
+			"body": "Its decision window has closed, so approving it would do nothing. Run <code>alethia login</code> again to start a new one."
+		}
+	},
+	"scopes": {
+		"accessLabel": "An access token for your account",
+		"accessDetail": "Lets the device act as you in the Alethia API. Expires after 1 hour.",
+		"refreshLabel": "A refresh token",
+		"refreshDetail": "Lets the device mint new access tokens without asking you again, for 90 days.",
+		"gitLabel": "Your {provider} access token",
+		"gitDetail": "The OAuth token you granted Alethia for {provider}, passed to the device as-is."
+	}
+}

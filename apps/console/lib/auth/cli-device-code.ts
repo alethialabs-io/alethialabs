@@ -366,7 +366,7 @@ export function isCliGitProvider(providerId: string): providerId is CliGitProvid
 }
 
 /** Display names for the providers, so the consent screen says "GitHub", not "github". */
-const GIT_PROVIDER_LABELS: Record<CliGitProvider, string> = {
+export const GIT_PROVIDER_LABELS: Record<CliGitProvider, string> = {
 	github: "GitHub",
 	gitlab: "GitLab",
 	bitbucket: "Bitbucket",
@@ -673,7 +673,7 @@ export type DeviceRequestRead =
  * `/api/auth/cli/start`, will never have. Its own words, because the CLI prints the matching
  * half at the terminal ("The browser will show fewer details about this request.").
  */
-const UNREGISTERED_REQUEST_REASON =
+export const UNREGISTERED_REQUEST_REASON =
 	"This login was started by a client that did not register its details, so Alethia cannot say who is asking or when the request expires.";
 
 /**

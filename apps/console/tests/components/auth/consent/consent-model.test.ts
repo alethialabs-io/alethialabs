@@ -97,10 +97,10 @@ describe("what blocks Allow", () => {
 
 describe("the Allow button", () => {
 	it("says what the person is about to do", () => {
-		expect(allowLabel({ verified: true, reconsent: false, submitting: false })).toBe("Allow");
-		expect(allowLabel({ verified: true, reconsent: true, submitting: false })).toBe("Update connection");
-		expect(allowLabel({ verified: false, reconsent: true, submitting: false })).toBe("Allow unverified app");
-		expect(allowLabel({ verified: true, reconsent: false, submitting: true })).toBe("Allowing…");
+		expect(allowLabel({ verified: true, reconsent: false, submitting: false })).toBe("allow");
+		expect(allowLabel({ verified: true, reconsent: true, submitting: false })).toBe("update");
+		expect(allowLabel({ verified: false, reconsent: true, submitting: false })).toBe("unverified");
+		expect(allowLabel({ verified: true, reconsent: false, submitting: true })).toBe("allowing");
 	});
 });
 
@@ -116,7 +116,7 @@ describe("re-consent", () => {
 
 	it("sums up what changes against the existing connection", () => {
 		const changes = consentChanges(org({ existing }), ["read", "plan", "apply", "destroy"], { mode: "all", ids: [] });
-		expect(changes).toEqual({ adds: ["destroy"], removes: ["design"], projects: { same: true, label: "all projects" } });
+		expect(changes).toEqual({ adds: ["destroy"], removes: ["design"], projects: { same: true, label: null } });
 		const narrowed = consentChanges(org({ existing }), ["read"], { mode: "some", ids: ["p2"] });
 		expect(narrowed?.projects).toEqual({ same: false, label: "web" });
 	});
@@ -128,9 +128,9 @@ describe("re-consent", () => {
 
 describe("joinWithAnd", () => {
 	it("joins a list as a sentence does", () => {
-		expect(joinWithAnd(["a"])).toBe("a");
-		expect(joinWithAnd(["a", "b"])).toBe("a and b");
-		expect(joinWithAnd(["a", "b", "c"])).toBe("a, b and c");
+		expect(joinWithAnd(["a"], "and")).toBe("a");
+		expect(joinWithAnd(["a", "b"], "and")).toBe("a and b");
+		expect(joinWithAnd(["a", "b", "c"], "and")).toBe("a, b and c");
 	});
 });
 

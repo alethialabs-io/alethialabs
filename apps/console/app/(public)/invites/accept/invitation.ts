@@ -73,14 +73,17 @@ export async function readInvitation(id: string): Promise<InvitationRead> {
 	}
 }
 
+/** Why an accept or decline failed: a key of the `invites.errors` catalogue, which words it. */
+export type InvitationFailure = "notRecipient" | "gone" | "verify" | "noSeats" | "acceptFailed" | "declineFailed";
+
 /**
- * Runs an accept or decline and answers the sentence to show when it failed, or null when it
- * worked. A call that throws (the connection dropped) is the generic failure.
+ * Runs an accept or decline and answers why it failed, or null when it worked. A call that throws
+ * (the connection dropped) is the generic failure.
  */
 export async function invitationActionFailure(
 	action: "accept" | "decline",
 	run: () => Promise<{ error: AuthClientError | null }>,
-): Promise<string | null> {
+): Promise<InvitationFailure | null> {
 	let error: AuthClientError | null;
 	try {
 		({ error } = await run());
@@ -88,19 +91,9 @@ export async function invitationActionFailure(
 		error = { status: 0 };
 	}
 	if (!error) return null;
-	if (error.code === NOT_RECIPIENT) {
-		return "This invitation was sent to a different address than the one you’re signed in with.";
-	}
-	if (error.code && GONE.includes(error.code)) {
-		return "This invitation is no longer valid — it has expired, been used, or been withdrawn.";
-	}
-	if (error.code === VERIFY_TO_ANSWER) {
-		return "Verify your email address before answering this invitation.";
-	}
-	if (error.code === MEMBER_LIMIT) {
-		return "This organization has no free seats. Ask the person who invited you to make room.";
-	}
-	return action === "accept"
-		? "We couldn’t accept the invitation. Try again."
-		: "We couldn’t decline the invitation. Try again.";
+	if (error.code === NOT_RECIPIENT) return "notRecipient";
+	if (error.code && GONE.includes(error.code)) return "gone";
+	if (error.code === VERIFY_TO_ANSWER) return "verify";
+	if (error.code === MEMBER_LIMIT) return "noSeats";
+	return action === "accept" ? "acceptFailed" : "declineFailed";
 }

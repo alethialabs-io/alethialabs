@@ -7,12 +7,15 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatDuration } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
 import {
 	deviceRequestReadOutcome,
 	parseDeviceRequestView,
+	GIT_PROVIDER_LABELS,
 	serverErrorMessage,
+	UNREGISTERED_REQUEST_REASON,
 	type CliDeviceRequestLifecycle,
 	type DeviceRequestRead,
 	type CliDeviceRequestView,
@@ -37,11 +40,18 @@ import {
  *                 between them is argued. `refused` withdraws the button, `unverified` keeps
  *                 it and makes the gap visible.
  */
+/**
+ * Why the request's detail could not be shown: never registered (a client older than #4035), a
+ * body that did not parse, or a read that failed. A key of `cli.request`, which words it — the
+ * read's own English sentence is not shown, so the panel speaks the reader's language.
+ */
+type UnverifiedCause = "unregistered" | "unreadable" | "loadFailed";
+
 export type CliDeviceRequestState =
 	| { phase: "idle" }
 	| { phase: "loading" }
 	| { phase: "verified"; view: CliDeviceRequestView }
-	| { phase: "unverified"; reason: string }
+	| { phase: "unverified"; reason: UnverifiedCause }
 	| { phase: "refused"; reason: string };
 
 /**
@@ -56,7 +66,9 @@ export type CliDeviceRequestState =
  */
 function stateFor(outcome: DeviceRequestRead): CliDeviceRequestState | null {
 	if (outcome.kind === "refused") return { phase: "refused", reason: outcome.reason };
-	if (outcome.kind === "unverified") return { phase: "unverified", reason: outcome.reason };
+	if (outcome.kind === "unverified") {
+		return { phase: "unverified", reason: outcome.reason === UNREGISTERED_REQUEST_REASON ? "unregistered" : "loadFailed" };
+	}
 	return null;
 }
 
@@ -149,8 +161,7 @@ export function useCliDeviceRequest(
 					// and the blank reads as an answer.
 					setState({
 						phase: "unverified",
-						reason:
-							"Alethia could not read the details of this login request. Nothing below has been checked against the server.",
+						reason: "unreadable",
 					});
 					return;
 				}
@@ -251,15 +262,16 @@ function RequesterFact({ label, value }: { label: string; value: string }) {
  * that renders as itself.
  */
 function RequesterBlock({ requester }: { requester: CliDeviceRequester }) {
+	const t = useTranslations("cli.request");
 	const claimed: Array<{ label: string; value: string }> = [];
 	if (requester.client_name) {
-		claimed.push({ label: "Client", value: requester.client_name });
+		claimed.push({ label: t("client"), value: requester.client_name });
 	}
 	if (requester.client_version) {
-		claimed.push({ label: "Version", value: requester.client_version });
+		claimed.push({ label: t("version"), value: requester.client_version });
 	}
 	if (requester.user_agent) {
-		claimed.push({ label: "User agent", value: requester.user_agent });
+		claimed.push({ label: t("userAgent"), value: requester.user_agent });
 	}
 
 	// Nothing at all is a real answer here and gets its own sentence. A block that simply
@@ -267,10 +279,7 @@ function RequesterBlock({ requester }: { requester: CliDeviceRequester }) {
 	// look", and the second is the thing this whole screen is about.
 	if (claimed.length === 0 && !requester.request_ip) {
 		return (
-			<p className="text-xs text-text-secondary">
-				The device did not say anything about itself, and Alethia did not record where
-				the request came from.
-			</p>
+			<p className="text-xs text-text-secondary">{t("nothingSaid")}</p>
 		);
 	}
 
@@ -279,12 +288,11 @@ function RequesterBlock({ requester }: { requester: CliDeviceRequester }) {
 			{claimed.length > 0 ? (
 				<div
 					role="group"
-					aria-label="Details the device reported about itself"
+					aria-label={t("deviceGroup")}
 					className="space-y-1"
 				>
 					<p className="text-xs text-text-secondary">
-						The device says it is{" "}
-						<span className="text-text-tertiary">(it could say anything)</span>:
+						{t.rich("deviceSays", { aside: (chunks) => <span className="text-text-tertiary">{chunks}</span> })}
 					</p>
 					<dl className="space-y-0.5">
 						{claimed.map((fact) => (
@@ -293,20 +301,18 @@ function RequesterBlock({ requester }: { requester: CliDeviceRequester }) {
 					</dl>
 				</div>
 			) : (
-				<p className="text-xs text-text-secondary">
-					The device did not say what it is.
-				</p>
+				<p className="text-xs text-text-secondary">{t("notWhat")}</p>
 			)}
 
 			{requester.request_ip ? (
 				<p className="text-xs text-text-secondary">
-					Alethia saw the request come from{" "}
-					<span className="font-mono text-text-primary">{requester.request_ip}</span>.
+					{t.rich("sawIp", {
+						ip: requester.request_ip,
+						mono: (chunks) => <span className="font-mono text-text-primary">{chunks}</span>,
+					})}
 				</p>
 			) : (
-				<p className="text-xs text-text-secondary">
-					Alethia did not record where the request came from.
-				</p>
+				<p className="text-xs text-text-secondary">{t("noIp")}</p>
 			)}
 		</div>
 	);
@@ -320,18 +326,16 @@ function RequesterBlock({ requester }: { requester: CliDeviceRequester }) {
  * what the shared formatter exists to stop.
  */
 function DeadlineLine({ remainingMs }: { remainingMs: number | null }) {
+	const t = useTranslations("cli.request");
 	if (remainingMs === null) {
-		return (
-			<p className="text-xs text-text-secondary">
-				This request carries no deadline, because the client that started it did not
-				register one.
-			</p>
-		);
+		return <p className="text-xs text-text-secondary">{t("noDeadline")}</p>;
 	}
 	return (
 		<p className="text-xs text-text-secondary">
-			This request expires in{" "}
-			<span className="font-mono text-text-primary">{formatDuration(remainingMs)}</span>.
+			{t.rich("expires", {
+				duration: formatDuration(remainingMs),
+				mono: (chunks) => <span className="font-mono text-text-primary">{chunks}</span>,
+			})}
 		</p>
 	);
 }
@@ -346,17 +350,44 @@ function DeadlineLine({ remainingMs }: { remainingMs: number | null }) {
  * so a provider added to the stash cannot become a token the screen never named.
  */
 function ScopeList({ scopes }: { scopes: DeviceApprovalScope[] }) {
+	const t = useTranslations("cli.scopes");
 	return (
 		<ul className="space-y-1.5">
-			{scopes.map((scope) => (
-				<li key={scope.id} className="text-xs text-text-secondary">
-					<span className="font-medium text-text-primary">{scope.label}</span>
-					{" — "}
-					{scope.detail}
-				</li>
-			))}
+			{scopes.map((scope) => {
+				const words = scopeWords(scope, t);
+				return (
+					<li key={scope.id} className="text-xs text-text-secondary">
+						<span className="font-medium text-text-primary">{words.label}</span>
+						{" — "}
+						{words.detail}
+					</li>
+				);
+			})}
 		</ul>
 	);
+}
+
+/**
+ * A scope line in the reader's language, keyed by its stable id. The git provider's line names the
+ * provider the server's English label names; a label naming none of them is shown as the server
+ * wrote it, rather than as a line about a provider nobody named.
+ */
+function scopeWords(
+	scope: DeviceApprovalScope,
+	t: ReturnType<typeof useTranslations<"cli.scopes">>,
+): { label: string; detail: string } {
+	switch (scope.id) {
+		case "cli_access_token":
+			return { label: t("accessLabel"), detail: t("accessDetail") };
+		case "cli_refresh_token":
+			return { label: t("refreshLabel"), detail: t("refreshDetail") };
+		case "git_provider_token": {
+			const provider = Object.values(GIT_PROVIDER_LABELS).find((name) => scope.label.includes(name));
+			return provider
+				? { label: t("gitLabel", { provider }), detail: t("gitDetail", { provider }) }
+				: { label: scope.label, detail: scope.detail };
+		}
+	}
 }
 
 /**
@@ -377,25 +408,25 @@ export function CliRequestDetails({
 	account: string | null;
 	remainingMs: number | null;
 }) {
+	const t = useTranslations("cli.request");
 	return (
 		<div className="space-y-3 border border-border/60 bg-surface-sunken/40 px-4 py-3">
 			<div className="space-y-1.5">
-				<p className="text-xs font-medium text-text-primary">
-					Approving gives that terminal
-				</p>
+				<p className="text-xs font-medium text-text-primary">{t("gives")}</p>
 				<ScopeList scopes={view.scopes} />
 			</div>
 
 			{account ? (
 				<p className="text-xs text-text-secondary">
-					Signed in as{" "}
-					<span className="font-medium text-text-primary">{account}</span>. Approval
-					binds the terminal to this account.
+					{t.rich("signedInAs", {
+						account,
+						b: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
+					})}
 				</p>
 			) : null}
 
 			<div className="space-y-1.5 border-t border-border/60 pt-3">
-				<p className="text-xs font-medium text-text-primary">Who is asking</p>
+				<p className="text-xs font-medium text-text-primary">{t("whoAsks")}</p>
 				<RequesterBlock requester={view.requester} />
 				<DeadlineLine remainingMs={remainingMs} />
 			</div>
@@ -422,10 +453,11 @@ export function CliRequestUnverified({
 	scopes,
 	account,
 }: {
-	reason: string;
+	reason: UnverifiedCause;
 	scopes: DeviceApprovalScope[];
 	account: string | null;
 }) {
+	const t = useTranslations("cli.request");
 	// DASHED, and that is the whole visual difference from the block next door. The design
 	// system is grayscale — `packages/brand/src/tokens.css` has no warning hue, and
 	// `--signal-critical` is the same gray as everything else — so a caveat cannot be
@@ -448,9 +480,9 @@ export function CliRequestUnverified({
 			<div className="space-y-1.5">
 				<p className="flex items-center gap-1.5 text-xs font-medium text-text-primary">
 					<AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-					Alethia cannot describe this request
+					{t("cannotDescribe")}
 				</p>
-				<p className="text-xs text-text-secondary">{reason}</p>
+				<p className="text-xs text-text-secondary">{t(reason)}</p>
 				{/* THE PHISHING SHAPE, NAMED. This is the state a link from an attacker reaches
 				    most easily — an unregistered device_code leaves no row, so the read 404s —
 				    and the button is still on offer for the compatibility reason argued in
@@ -459,27 +491,22 @@ export function CliRequestUnverified({
 				    closing line says something similar for every state; this says it where the
 				    screen has nothing else to offer. */}
 				<p className="text-xs text-text-secondary">
-					Approve it only if you ran <code>alethia login</code> yourself, just now, in a
-					terminal you are looking at.
+					{t.rich("onlyIfYou", { code: (chunks) => <code>{chunks}</code> })}
 				</p>
 			</div>
 
 			<div className="space-y-1.5 border-t border-border/60 pt-3">
-				<p className="text-xs font-medium text-text-primary">
-					Approving still gives that terminal
-				</p>
+				<p className="text-xs font-medium text-text-primary">{t("stillGives")}</p>
 				<ScopeList scopes={scopes} />
-				<p className="text-xs text-text-secondary">
-					…and, if you have a git provider linked, its access token. Alethia could not
-					check which, so this list may be incomplete.
-				</p>
+				<p className="text-xs text-text-secondary">{t("gitMaybe")}</p>
 			</div>
 
 			{account ? (
 				<p className="text-xs text-text-secondary">
-					Signed in as{" "}
-					<span className="font-medium text-text-primary">{account}</span>. Approval
-					binds the terminal to this account.
+					{t.rich("signedInAs", {
+						account,
+						b: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
+					})}
 				</p>
 			) : null}
 		</div>
@@ -495,11 +522,12 @@ export function CliRequestUnverified({
  * skeleton is consent given to a screen that has not finished saying what it is for.
  */
 export function CliRequestDetailsSkeleton() {
+	const t = useTranslations("cli.request");
 	return (
 		<div
 			className="space-y-2 border border-border/60 px-4 py-3"
 			aria-busy="true"
-			aria-label="Loading the details of this login request"
+			aria-label={t("loading")}
 		>
 			<Skeleton className="h-3 w-40" />
 			<Skeleton className="h-2.5 w-52" />
@@ -508,61 +536,6 @@ export function CliRequestDetailsSkeleton() {
 		</div>
 	);
 }
-
-/**
- * What each terminal life of a request says to somebody who just opened its link.
- *
- * Keyed off the lifecycle union with `pending` excluded, so adding a fifth life to
- * `CLI_DEVICE_REQUEST_LIFECYCLES` fails to type-check here rather than falling through to a
- * blank panel. Every one of these withdraws the Approve button, and each says why in its own
- * words — "already approved" and "expired" are not the same news, and only one of them is
- * worth acting on.
- */
-const CLOSED_REQUEST_COPY: Record<
-	Exclude<CliDeviceRequestLifecycle, "pending">,
-	{ heading: string; body: ReactNode }
-> = {
-	approved: {
-		heading: "This request has already been approved",
-		// THE TOKENS HAVE NOT BEEN HANDED OVER YET, and that is what makes this panel worth
-		// reading rather than worth apologising for. `/api/auth/cli/exchange` claims a row by
-		// DELETING it (`isNotNull(profile_id)` in its predicate), so a request the read can still
-		// describe as `approved` is one the terminal has not collected — and `/api/auth/cli/deny`
-		// clears `profile_id`, after which the claiming DELETE matches nothing. Refusing here
-		// genuinely stops the handover.
-		//
-		// It used to end "and change your password", which named an action the product does not
-		// have: `lib/auth/index.ts` sets `emailAndPassword: { enabled: false }` and sign-in is
-		// OTP/OAuth only. A remediation nobody can perform is worse than none — it sends somebody
-		// hunting for a setting that does not exist while the one thing that would help is a
-		// button already on screen.
-		body: (
-			<>
-				The terminal that started it has not collected its tokens yet. If that approval was
-				not yours, refuse it below — the refusal clears the binding, so there is nothing left
-				for the device to collect.
-			</>
-		),
-	},
-	denied: {
-		heading: "This request was already refused",
-		body: (
-			<>Nothing was shared, and it cannot be approved later. You can close this window.</>
-		),
-	},
-	expired: {
-		heading: "This request has expired",
-		// `<code>`, not backticks. This panel renders its body as text, so the grave accents were
-		// on screen — on the one line that tells somebody exactly what to type, and in the one
-		// place on this page where the same command is not already marked up the same way.
-		body: (
-			<>
-				Its decision window has closed, so approving it would do nothing. Run{" "}
-				<code>alethia login</code> again to start a new one.
-			</>
-		),
-	},
-};
 
 /**
  * Said in place of the consent block when there is nothing left to consent to — either the
@@ -589,9 +562,35 @@ export function CliRequestClosed({
 	);
 }
 
-/** The copy for a request that has reached one of its terminal lives. */
-export function closedRequestCopy(
-	lifecycle: Exclude<CliDeviceRequestLifecycle, "pending">,
-) {
-	return CLOSED_REQUEST_COPY[lifecycle];
+/**
+ * What each terminal life of a request says to somebody who just opened its link (`cli.closed`).
+ *
+ * Keyed off the lifecycle union with `pending` excluded, so adding a fifth life to
+ * `CLI_DEVICE_REQUEST_LIFECYCLES` fails to type-check here rather than falling through to a
+ * blank panel. Every one of these withdraws the Approve button, and each says why in its own
+ * words — "already approved" and "expired" are not the same news, and only one of them is
+ * worth acting on.
+ *
+ * `approved` — THE TOKENS HAVE NOT BEEN HANDED OVER YET, and that is what makes the panel worth
+ * reading. `/api/auth/cli/exchange` claims a row by DELETING it (`isNotNull(profile_id)` in its
+ * predicate), so a request the read can still describe as `approved` is one the terminal has not
+ * collected — and `/api/auth/cli/deny` clears `profile_id`, after which the claiming DELETE matches
+ * nothing. Refusing here genuinely stops the handover. (It used to end "and change your password",
+ * an action the product does not have: sign-in is OTP/OAuth only.)
+ *
+ * `expired` — `<code>`, not backticks: the panel renders its body as text, so grave accents would
+ * be on screen on the one line that tells somebody exactly what to type.
+ */
+export function CliRequestClosedLifecycle({
+	lifecycle,
+}: {
+	lifecycle: Exclude<CliDeviceRequestLifecycle, "pending">;
+}) {
+	const t = useTranslations("cli.closed");
+	return (
+		<CliRequestClosed
+			heading={t(`${lifecycle}.heading`)}
+			body={t.rich(`${lifecycle}.body`, { code: (chunks) => <code>{chunks}</code> })}
+		/>
+	);
 }
