@@ -1281,6 +1281,10 @@
 			"deny": "<b>{p}</b> will deny <b>{w}</b> on <b>{s}</b> — {reach}."
 		},
 		"cancel": "Cancel",
-		"adding": "Adding…"
+		"adding": "Adding…",
+		"combo": {
+			"select": "Select…",
+			"empty": "No results."
+		}
 	}
 }
