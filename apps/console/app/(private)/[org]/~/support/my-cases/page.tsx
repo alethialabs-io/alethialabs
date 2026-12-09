@@ -14,12 +14,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { filterStateFromUrl, paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	// "Cases", not "My cases": a support admin sees the whole organization's (G-22).
-	title: "Cases",
-	description: "Support cases and their conversation threads.",
-});
+/** The page's tab title and description, in the viewer's language. */
+export async function generateMetadata() {
+	const t = await getTranslations("support.metadata");
+	return pageMetadata({ title: t("casesTitle"), description: t("casesDescription") });
+}
 
 /**
  * "My cases" route (#6130, the jobs slice's shape). Prefetches EXACTLY the key the list asks for on

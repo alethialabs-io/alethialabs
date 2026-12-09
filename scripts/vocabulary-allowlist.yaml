@@ -68,10 +68,6 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object (its settings page)"
-  - file: apps/console/app/(private)/[org]/~/support/abuse/page.tsx
-    phrase: "team"
-    count: 1
-    reason: "Alethia's trust & safety team: people, not tenancy"
   - file: apps/console/app/layout.tsx
     phrase: "infrastructure"
     count: 1
@@ -424,18 +420,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "the Teams object (its breadcrumb)"
-  - file: apps/console/components/support/submit/submit-case-form.tsx
-    phrase: "team"
-    count: 1
-    reason: "the right team at Alethia: people, not tenancy"
-  - file: apps/console/components/support/support-topics.tsx
-    phrase: "configuration"
-    count: 1
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/components/support/support-topics.tsx
-    phrase: "identity"
-    count: 1
-    reason: "the title of a CLI docs page (CLI identity & global options)"
   - file: apps/console/components/test-org/test-org-toolbar.tsx
     phrase: "Apply"
     count: 1
@@ -544,6 +528,18 @@ entries:
     phrase: "team"
     count: 2
     reason: "the people an organization holds, and the Teams feature an organization offers"
+  - file: apps/console/i18n/messages/en/support.json
+    phrase: "team"
+    count: 2
+    reason: "Alethia's trust & safety team, and the right team at Alethia to route a case to: people, not tenancy"
+  - file: apps/console/i18n/messages/en/support.json
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/support.json
+    phrase: "identity"
+    count: 1
+    reason: "the title of a CLI docs page (CLI identity & global options)"
   - file: apps/console/i18n/messages/en/plans.json
     phrase: "identity"
     count: 2

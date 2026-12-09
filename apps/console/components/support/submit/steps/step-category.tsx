@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Controller, useFormContext } from "react-hook-form";
 import type { SubmitCaseWizardValues } from "@/components/support/submit/submit-case.wizard";
 import { FieldMessage } from "@/components/support/field-message";
 import { supportCaseCategory } from "@/lib/db/schema/enums";
-import { SUPPORT_CATEGORY_LABELS } from "@/lib/validations/support";
 import { Label } from "@repo/ui/label";
 import {
 	Select,
@@ -25,10 +25,11 @@ export function StepCategory() {
 		control,
 		formState: { errors },
 	} = useFormContext<SubmitCaseWizardValues>();
+	const t = useTranslations("support");
 
 	return (
 		<div className="space-y-2">
-			<Label htmlFor="support-category">Service / area</Label>
+			<Label htmlFor="support-category">{t("submit.area.label")}</Label>
 			<Controller
 				control={control}
 				name="category"
@@ -41,12 +42,12 @@ export function StepCategory() {
 							aria-invalid={errors.category ? true : undefined}
 							aria-describedby="support-category-message"
 						>
-							<SelectValue placeholder="Select an area" />
+							<SelectValue placeholder={t("submit.area.placeholder")} />
 						</SelectTrigger>
 						<SelectContent>
 							{supportCaseCategory.enumValues.map((value) => (
 								<SelectItem key={value} value={value}>
-									{SUPPORT_CATEGORY_LABELS[value]}
+									{t(`labels.category.${value}`)}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -55,7 +56,7 @@ export function StepCategory() {
 			/>
 			<FieldMessage
 				id="support-category-message"
-				message={errors.category ? "Select an area to continue." : undefined}
+				message={errors.category ? t("submit.area.required") : undefined}
 			/>
 		</div>
 	);

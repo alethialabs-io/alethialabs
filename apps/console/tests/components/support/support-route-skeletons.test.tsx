@@ -63,7 +63,7 @@ import CaseDetailLoading from "@/app/(private)/[org]/~/support/cases/[id]/loadin
 import SubmitCaseLoading from "@/app/(private)/[org]/~/support/submit/loading";
 import { AbuseForm, AbuseFormSkeleton } from "@/components/support/abuse/abuse-form";
 import { ATTACHMENT_HINT } from "@/components/support/attachment-policy";
-import { ATTACHMENTS_NOT_KEPT } from "@/components/support/submit/steps/step-details";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { CaseComposer } from "@/components/support/cases/case-composer";
 import { CaseDetail } from "@/components/support/cases/case-detail";
 import { CASE_THREAD_CONTENT, CASE_THREAD_VIEWPORT } from "@/components/support/cases/case-detail-parts";
@@ -166,7 +166,7 @@ describe("~/support/abuse: the skeleton is the form's layout (#6354, B2)", () =>
 		const field = kids(kids(skeleton())[1]).at(-1);
 		expect(field?.querySelector('[data-slot="skeleton"].h-8')).not.toBeNull();
 		const realField = kids(kids(form)[1]).at(-1);
-		for (const line of [ATTACHMENT_HINT, ATTACHMENTS_NOT_KEPT]) {
+		for (const line of [ATTACHMENT_HINT, EN_MESSAGES.support.attachments.notKept]) {
 			expect(realField?.textContent).toContain(line);
 			expect(field?.textContent).toContain(line);
 		}

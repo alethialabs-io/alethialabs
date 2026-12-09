@@ -16,26 +16,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ErrorState } from "@repo/ui/error-state";
-import { CASE_NOT_FOUND_COPY, casesListHref } from "@/components/support/cases/case-not-found";
+import { useTranslations } from "next-intl";
+import { casesListHref } from "@/components/support/cases/case-not-found";
 import { Button } from "@repo/ui/button";
 
 /** The case segment's 404: the shared case reason line, with the way back to the cases list. */
 export default function SupportCaseNotFound() {
 	// `/{org}/~/support/cases/{id}` — the org segment resolved, so the way back is its case list.
 	const org = usePathname().split("/").filter(Boolean)[0];
+	const t = useTranslations("support.detail");
 	return (
 		<ErrorState
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
-			description={CASE_NOT_FOUND_COPY.description}
+			title={t("notFoundRouteTitle")}
+			description={t("notFoundDescription")}
 			actions={
 				<Button
 					size="sm"
 					nativeButton={false}
 					render={<Link href={org ? casesListHref(org) : "/"} />}
 				>
-					{CASE_NOT_FOUND_COPY.back}
+					{t("back")}
 				</Button>
 			}
 		/>
