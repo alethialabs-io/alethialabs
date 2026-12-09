@@ -84,6 +84,7 @@ export function NavRow({
 	/** Intercepts a navigable row's click (e.g. to anchor-scroll on the same page). */
 	onClick?: (e: React.MouseEvent) => void;
 }) {
+	const navLabel = useNavLabel();
 	const Icon = item.icon;
 	// The active row says so in the accessibility tree, not only in a class. `bg-muted` is how the
 	// row LOOKS; `aria-current="page"` is what it IS, and it is the only half a screen reader — or
