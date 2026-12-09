@@ -8,6 +8,7 @@ import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ShieldCheck, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -23,9 +24,9 @@ type RequestedApproval = Extract<InAppApprovalOutput, { status: "requested" }>;
 /** The destroy confirmation: the environment's name, typed by the person. */
 const confirmSchema = z.object({ environmentName: z.string().max(200) });
 
-/** The sentence an action refusal is shown as. */
-function refusalText(error: { kind: string; message?: string }): string {
-	return error.message ?? "That did not go through. Try again.";
+/** The sentence an action refusal is shown as; `fallback` when the refusal carries none. */
+function refusalText(error: { kind: string; message?: string }, fallback: string): string {
+	return error.message ?? fallback;
 }
 
 /**
@@ -54,6 +55,8 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 			return res.ok ? res.data : null;
 		},
 	});
+	const t = useTranslations("agent.inApp");
+	const ta = useTranslations("agent.approval");
 	const [message, setMessage] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const now = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
@@ -86,7 +89,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 	const startJob = async () => {
 		const started = await startInAppApproval({ approvalId: request.approval_id });
 		if (!started.ok) {
-			setMessage(refusalText(started.error));
+			setMessage(refusalText(started.error, t("refusalFallback")));
 			return;
 		}
 		open({ projectId: request.project_id, jobId: started.data.jobId }, "logs");
@@ -102,7 +105,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 				confirmEnvironmentName: isDestroy ? environmentName : null,
 			});
 			if (!decided.ok) {
-				setMessage(refusalText(decided.error));
+				setMessage(refusalText(decided.error, t("refusalFallback")));
 				return;
 			}
 			if (detail?.requestedByReader) await startJob();
@@ -117,7 +120,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 		setMessage(null);
 		try {
 			const decided = await decideApplyApproval({ approvalId: request.approval_id, decision: "reject" });
-			if (!decided.ok) setMessage(refusalText(decided.error));
+			if (!decided.ok) setMessage(refusalText(decided.error, t("refusalFallback")));
 		} finally {
 			setBusy(false);
 			await refresh();
@@ -148,14 +151,12 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 				</span>
 				<div className="min-w-0">
 					<div className="truncate text-ui-md font-medium">
-						Approve {verb}
+						{t("title", { verb })}
 						{where ? ` — ${where}` : ""}
 					</div>
 					<div className="vx-eyebrow text-ui-3xs">
-						Requested by the assistant · digest {digest}
-						{now && live
-							? ` · expires ${formatRelative(request.expires_at, now)}`
-							: ""}
+						{t("requestedBy", { digest })}
+						{now && live ? t("expires", { when: formatRelative(request.expires_at, now) }) : ""}
 					</div>
 				</div>
 			</div>
@@ -164,33 +165,33 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 				{plan && (
 					/* One mono line, as on the plan proposal card: the plan job's own counts and cost. */
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-ui-xs text-muted-foreground">
-						<span className="text-foreground">{plan.add ?? 0} to add</span>
+						<span className="text-foreground">{ta("toAdd", { count: plan.add ?? 0 })}</span>
 						<span aria-hidden>·</span>
-						<span className="text-foreground">{plan.change ?? 0} to change</span>
+						<span className="text-foreground">{ta("toChange", { count: plan.change ?? 0 })}</span>
 						<span aria-hidden>·</span>
-						<span className="text-foreground">{plan.destroy ?? 0} to destroy</span>
+						<span className="text-foreground">{ta("toDestroy", { count: plan.destroy ?? 0 })}</span>
 						{plan.monthly != null && (
 							<>
 								<span aria-hidden>·</span>
-								<span className="text-foreground">{formatMonthlyRate(plan.monthly, "exact")} est.</span>
+								<span className="text-foreground">{ta("estimate", { amount: formatMonthlyRate(plan.monthly, "exact") })}</span>
 							</>
 						)}
 						<span aria-hidden>·</span>
-						<span className="text-foreground">verify {plan.verifyVerdict ?? "not run"}</span>
+						<span className="text-foreground">{t("verify", { verdict: plan.verifyVerdict ?? t("notRun") })}</span>
 						<Button
 							variant="link"
 							size="sm"
 							className="h-auto p-0 font-mono text-ui-xs"
 							onClick={() => open({ projectId: request.project_id, jobId: request.plan_job_id }, "plan")}
 						>
-							View plan
+							{t("viewPlan")}
 						</Button>
 					</div>
 				)}
 
 				{detail?.reason && (
 					<div className="text-ui-xs text-muted-foreground">
-						<span className="font-medium">Assistant&apos;s note (untrusted):</span>{" "}
+						<span className="font-medium">{t("note")}</span>{" "}
 						<span className="whitespace-pre-wrap break-words">{detail.reason}</span>
 					</div>
 				)}
@@ -208,8 +209,12 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 					<form onSubmit={approve} className="space-y-2">
 						{isDestroy && (
 							<Input
-								aria-label="Environment name"
-								placeholder={plan?.environmentName ? `Type ${plan.environmentName} to confirm` : "Type the environment's name to confirm"}
+								aria-label={t("environmentName")}
+								placeholder={
+									plan?.environmentName
+										? t("typeToConfirm", { name: plan.environmentName })
+										: t("typeEnvToConfirm")
+								}
 								className="h-8 rounded-none"
 								autoComplete="off"
 								{...form.register("environmentName")}
@@ -218,8 +223,8 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 						<div className="flex items-center justify-between gap-3">
 							<span className="text-ui-xs text-muted-foreground">
 								{isDestroy
-									? "Approving tears down this environment's cloud resources."
-									: "The deploy applies exactly this plan, and only this plan."}
+									? t("destroyWarning")
+									: t("deployExact")}
 							</span>
 							<div className="flex flex-none gap-2">
 								<Button
@@ -230,11 +235,11 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 									disabled={busy}
 									onClick={reject}
 								>
-									Reject
+									{t("reject")}
 								</Button>
 								<Button type="submit" size="sm" className="h-8 gap-1.5 rounded-none" disabled={busy || !detail}>
 									<Check className="h-3.5 w-3.5" />
-									Approve and {verb}
+									{t("approveAnd", { verb })}
 								</Button>
 							</div>
 						</div>
@@ -242,19 +247,19 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 				) : status === "approved" ? (
 					detail?.requestedByReader ? (
 						<div className="flex items-center justify-between gap-3">
-							<span className="text-ui-xs text-muted-foreground">Approved by a person. Nothing runs until you start it.</span>
+							<span className="text-ui-xs text-muted-foreground">{t("approvedByPerson")}</span>
 							<Button size="sm" className="h-8 rounded-none" disabled={busy} onClick={start}>
-								Start {verb}
+								{t("start", { verb })}
 							</Button>
 						</div>
 					) : (
 						<div className="font-mono text-ui-xs text-muted-foreground">
-							Approved — the person who asked the assistant starts it.
+							{t("approvedRequesterStarts")}
 						</div>
 					)
 				) : status === "consumed" ? (
 					<div className="flex items-center justify-between gap-3">
-						<span className="font-mono text-ui-xs text-muted-foreground">Approved — the {verb} has started.</span>
+						<span className="font-mono text-ui-xs text-muted-foreground">{t("started", { verb })}</span>
 						{consumedJob && (
 							<Button
 								variant="outline"
@@ -262,17 +267,17 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 								className="h-8 rounded-none"
 								onClick={() => open({ projectId: request.project_id, jobId: consumedJob }, "logs")}
 							>
-								View logs
+								{t("viewLogs")}
 							</Button>
 						)}
 					</div>
 				) : (
 					<div className="font-mono text-ui-xs text-muted-foreground">
 						{status === "rejected"
-							? "Rejected. Nothing was changed."
+							? t("rejected")
 							: status === "expired"
-								? "The request expired before it was decided. Nothing was changed; ask the assistant to request it again."
-								: "A newer plan or a change to the environment replaced this request. Nothing was changed."}
+								? t("expired")
+								: t("superseded")}
 					</div>
 				)}
 			</div>

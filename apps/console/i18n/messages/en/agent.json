@@ -1,0 +1,990 @@
+{
+	"promptInput": {
+		"addFiles": "Add photos or files",
+		"screenshot": "Take screenshot",
+		"errorAccept": "No files match the accepted types.",
+		"errorMaxSize": "All files exceed the maximum size.",
+		"errorMaxFiles": "Too many files. Some were not added.",
+		"uploadFiles": "Upload files",
+		"placeholder": "What would you like to know?",
+		"message": "Message",
+		"stop": "Stop",
+		"submit": "Submit"
+	},
+	"codeBlock": {
+		"copyFailed": "The text could not be copied. Select it and copy it manually.",
+		"copy": "Copy",
+		"copied": "Copied"
+	},
+	"scroller": {
+		"toLatest": "Scroll to latest",
+		"toStart": "Scroll to start"
+	},
+	"message": {
+		"previousBranch": "Previous branch",
+		"nextBranch": "Next branch"
+	},
+	"reasoning": {
+		"thinking": "Thinking...",
+		"thoughtBriefly": "Thought for a few seconds",
+		"thoughtFor": "Thought for {duration} seconds"
+	},
+	"toolStatus": {
+		"approvalRequested": "Awaiting Approval",
+		"approvalResponded": "Responded",
+		"inputAvailable": "Running",
+		"inputStreaming": "Pending",
+		"outputAvailable": "Completed",
+		"outputDenied": "Denied",
+		"outputError": "Error"
+	},
+	"tool": {
+		"parameters": "Parameters",
+		"result": "Result",
+		"error": "Error"
+	},
+	"toolFrame": {
+		"seconds": "{duration}s",
+		"hideDetails": "Hide details",
+		"showDetails": "Show details"
+	},
+	"drafts": {
+		"copy": {
+			"sending": "Sending…",
+			"checking": "Not sent yet. Checking…",
+			"claimed": "Being sent from another tab or device.",
+			"edited": "Changed in another tab or device.",
+			"sentElsewhere": "This message was sent from another tab or device.",
+			"discarded": "Discarded in another tab or device.",
+			"uncertain": "This message may already have been sent: the tab that sent it stopped confirming. Check the conversation before you send it again.",
+			"copyCameBack": "This message was sent, and a copy came back to the draft because the send took too long to confirm.",
+			"credential": "Not saved to your account: this looks like a credential.",
+			"notSent": "Not sent. Your message is back in the box.",
+			"unreachable": "Not sent — Alethia couldn't be reached. Your words are kept; press Enter to try again.",
+			"emptyBox": "The box is empty, so nothing was sent.",
+			"waitForSend": "Wait for the message that is being sent.",
+			"transcriptStale": "This conversation has newer messages. They are shown now. Press Enter to send.",
+			"transcriptElsewhere": "This conversation has messages from another tab or device. They are shown now. Press Enter to send.",
+			"firstSent": "Your first message was sent.",
+			"firstSentMoreInBox": "Your first message was sent. The text you typed after it is still in the box.",
+			"keptInNewDeleted": "That conversation was deleted. Your message is kept in a new one.",
+			"keptInNewStarted": "This conversation was started from another tab or device. Your message is kept in a new one.",
+			"earlierVersionSent": "An earlier version of this message was already sent. It is shown above. Your edit is still in the box.",
+			"beingAnswered": "Being answered in another tab or device",
+			"threadBusy": "Another message in this conversation is being answered",
+			"reloadToContinue": "This tab runs an older version of Elench. Reload the page to continue.",
+			"discardConflict": "Not discarded: this message changed in another tab or device.",
+			"discardFailed": "Not discarded: something went wrong. Your message is still here.",
+			"deletedUnsentRemoved": "Removed the unsent message of a conversation you deleted.",
+			"saved": "Saved",
+			"saving": "Saving…",
+			"retrying": "Not saved to your account yet. Kept in this tab. Retrying.",
+			"retryingUncached": "Not saved. This tab can't keep it either. Copy it before you close the tab.",
+			"unauthorized": "Not saved: you are signed out. Sign in again in this tab to save it.",
+			"membership": "Not saved: you are no longer an active member of this organization. Copy your message; it is kept in this tab only.",
+			"forbidden": "Not saved: you can no longer write here.",
+			"limit": "Not saved: you have 200 unsent messages here. Send or discard some to save this one.",
+			"error": "Not saved: something went wrong saving this message. It is kept in this tab only.",
+			"address": "This organization's address changed. Open it at its new address in this tab to save.",
+			"addressReopen": "This organization's address changed. Open Elench again to save.",
+			"keptInTab": "Kept in this tab only. Not saved to your account."
+		},
+		"reasons": {
+			"unauthorized": "You are signed out. Sign in again in this tab to send it.",
+			"forbidden": "You can no longer write here.",
+			"scope-changed": "This tab now shows another organization.",
+			"rate-limited": "Too many requests. Wait a moment, then press Enter to send.",
+			"unavailable": "The service did not answer.",
+			"invalid": "This message could not be read.",
+			"limit": "You have 200 unsent messages here.",
+			"draft-conflict": "This message changed in another tab or device.",
+			"timeout": "Starting the conversation took longer than 30 seconds.",
+			"reload": "The page was reloaded before the message was sent.",
+			"thread-not-found": "This conversation no longer exists.",
+			"project-not-found": "This project no longer exists.",
+			"org-forbidden": "You are not an active member of this organization.",
+			"status-400": "Elench could not read this message.",
+			"status-401": "You are signed out. Sign in again in this tab to send it."
+		},
+		"heldOtherOrg": "Not saved yet: this tab shows another organization. It saves when you go back to {org} in this tab.",
+		"heldOtherOrgUnnamed": "Not saved yet: this tab shows another organization. It saves when you go back to that organization in this tab.",
+		"sentElsewhereQuoted": "This message was sent from another tab or device: “{excerpt}”",
+		"signOutWarning": "{count, plural, one {# message is not saved to your account yet and will be lost.} other {# messages are not saved to your account yet and will be lost.}}",
+		"newConversation": "New conversation",
+		"loadErrorList": "Your conversations could not be loaded.",
+		"loadErrorConversation": "The conversation could not be loaded.",
+		"actions": {
+			"keepMine": "Keep mine",
+			"useTheirs": "Use theirs",
+			"restore": "Restore",
+			"letGo": "Let it go",
+			"showConversation": "Show conversation",
+			"dismiss": "Dismiss",
+			"discardCopy": "Discard the copy",
+			"keepIt": "Keep it",
+			"saveToAccount": "Save to my account",
+			"keepInTab": "Keep in this tab only",
+			"retry": "Retry"
+		},
+		"yours": "Yours:",
+		"theirs": "Theirs:",
+		"empty": "(empty)",
+		"openNewAddress": "Open the new address"
+	},
+	"policy": {
+		"metaTitle": "Agents · Settings",
+		"metaDescription": "What agents may do in this organization, and how approvals work.",
+		"thisOrganization": "this organization",
+		"ttl": {
+			"15": "15 min",
+			"30": "30 min",
+			"60": "1 hour · default",
+			"240": "4 hours",
+			"1440": "24 hours"
+		},
+		"accessHeading": "Agent access",
+		"accessTitle": "Let agents work in {org}",
+		"accessBody": "When this is on, agents act for the person who connected them, within that person's access and the permissions they granted.",
+		"on": "On.",
+		"off": "Off.",
+		"accessOn": "Agents can read and plan. Every deploy and destroy still waits for a person's approval.",
+		"accessOff": "Every agent request is refused, including reads. Requests already waiting can't be used. The Alethia CLI and service tokens keep working.",
+		"noProdTitle": "Keep agents off production",
+		"noProdBody": "Agents can still plan production environments, but only a person in the console can deploy or destroy them.",
+		"noProdOn": "An agent asking to deploy or destroy production is refused straight away, before anyone is asked. The Alethia CLI and service tokens still request approval as usual.",
+		"noProdOff": "Agents may ask to deploy or destroy production. A person approves each request.",
+		"noProdDisabledWhileOff": "Turn agent access on to change this.",
+		"approvalsHeading": "Approvals",
+		"ttlTitle": "How long a request stays open",
+		"ttlBody": "A request has to be approved <strong>and used</strong> within this time. Shorter is safer; longer suits teams across time zones.",
+		"ttlGroupLabel": "Request lifetime",
+		"ttlHint": "Applies to new requests. Requests already waiting keep their time.",
+		"differentApproverTitle": "Require a different person to approve",
+		"differentApproverBody": "The person a request was made for can't approve it. Someone else with deploy access has to.",
+		"availableOnEnterpriseLead": "Available on Enterprise.",
+		"differentApproverNotEntitled": "On Community and Pro, the person a request was made for can approve it themselves.",
+		"differentApproverOn": "Make sure at least two people have deploy access to each project, or requests there can only be denied.",
+		"differentApproverOff": "You can approve requests made by your own agents and CLI.",
+		"allowedAppsTitle": "Allowed agent apps",
+		"allowedAppsAny": "Any app",
+		"allowedAppsAnyBody": "People can connect any MCP app. Each still asks them for permission.",
+		"allowedAppsLimit": "Limit to chosen apps",
+		"accessDescription": "Connected agents (Claude Code, Cursor and other MCP apps) and the Alethia assistant.",
+		"approvalsDescription": "Applies to every request from the Alethia CLI, connected agents, the Alethia assistant and service tokens.",
+		"allowedAppsDescription": "Which MCP apps people in {org} may connect.",
+		"enterpriseLabel": "Enterprise",
+		"availableOnEnterprise": "Available on Enterprise",
+		"enterpriseNotEditableYet": "This setting can't be changed from the console yet.",
+		"offBannerTitle": "Agent access is off.",
+		"offBannerBody": "Connected agents and the Alethia assistant can't read, plan, deploy or destroy anything in {org}.",
+		"turnBackOn": "Turn back on",
+		"turnOffTitle": "Turn off agent access for {org}?",
+		"turnOffDescription": "Takes effect immediately for everyone in the organization. Connected agents and the Alethia assistant are refused every request. Requests already waiting for approval can't be approved or used. Connections are kept. Turning access back on restores them.",
+		"turnOffConfirm": "Turn off agent access",
+		"turnOffPending": "Turning off…",
+		"readOnlyTitle": "You can't change agent settings",
+		"readOnlyBody": "Changing them needs the Manage agents permission, which your role in {org} doesn't include. You can see how {org} is set up; ask someone who manages roles if you need it.",
+		"errorTitle": "Couldn't load agent settings",
+		"errorBody": "Your current settings still apply. Try again in a moment.",
+		"refusedTitle": "Agent settings aren't available",
+		"refusedBody": "You're not a member of this organization any more, or your access changed. Reload the page, or choose another organization.",
+		"savedAccessOn": "Agent access is on.",
+		"savedAccessOff": "Agent access is off.",
+		"savedTtl": "Saved. New requests stay open for the new time.",
+		"saved": "Saved.",
+		"lastChangedBy": "Last changed by {name} · {when}.",
+		"lastChanged": "Last changed {when}.",
+		"activityNote": "Every change is recorded in Activity.",
+		"loading": "Loading agent settings"
+	},
+	"suggestions": {
+		"org": {
+			"connectors": {
+				"title": "Are my connectors healthy?",
+				"sub": "Check cloud connections",
+				"prompt": "Are my connectors healthy?"
+			},
+			"clusters": {
+				"title": "What clusters are running?",
+				"sub": "List active clusters",
+				"prompt": "What clusters are running?"
+			},
+			"jobs": {
+				"title": "Show recent jobs",
+				"sub": "Latest provisioning jobs",
+				"prompt": "Show my recent provisioning jobs"
+			},
+			"spend": {
+				"title": "What is my spend?",
+				"sub": "Cost under management",
+				"prompt": "What is my current cloud spend under management?"
+			},
+			"drift": {
+				"title": "Any drift?",
+				"sub": "Live vs. provisioned",
+				"prompt": "Is any of my infrastructure drifting from what was provisioned?"
+			},
+			"runners": {
+				"title": "How are my runners?",
+				"sub": "Runner fleet status",
+				"prompt": "How are my runners doing?"
+			},
+			"usage": {
+				"title": "Show my usage",
+				"sub": "Runner minutes & AI credits",
+				"prompt": "Show my usage this period — runner minutes and AI credits."
+			},
+			"deploys": {
+				"title": "Recent deploys",
+				"sub": "Latest deploy outcomes",
+				"prompt": "Show my recent deploys and their outcomes."
+			},
+			"alerts": {
+				"title": "Any alerts?",
+				"sub": "Open alerts & issues",
+				"prompt": "Are there any open alerts or issues I should know about?"
+			}
+		},
+		"project": {
+			"scanRepo": {
+				"title": "Scan a repo",
+				"sub": "Infer infrastructure from code",
+				"prompt": "Scan my repo: https://github.com/"
+			},
+			"addDatabase": {
+				"title": "Add a database",
+				"sub": "Add a Postgres database",
+				"prompt": "Add a Postgres database"
+			},
+			"planVerify": {
+				"title": "Plan & verify",
+				"sub": "Plan this project and show the verification",
+				"prompt": "Plan this project and show me the verification"
+			},
+			"clusters": {
+				"title": "What clusters are running?",
+				"sub": "List active clusters",
+				"prompt": "What clusters are running?"
+			},
+			"deploy": {
+				"title": "Deploy this project",
+				"sub": "Deploy the current design",
+				"prompt": "Deploy this project"
+			},
+			"addCache": {
+				"title": "Add a cache",
+				"sub": "Add a Redis cache",
+				"prompt": "Add a Redis cache to this project"
+			},
+			"estimate": {
+				"title": "Estimate the cost",
+				"sub": "Monthly cost of this design",
+				"prompt": "Estimate the monthly cost of this project."
+			},
+			"environments": {
+				"title": "Environments",
+				"sub": "Compare staging vs. prod",
+				"prompt": "Show this project's environments and how they differ."
+			},
+			"connections": {
+				"title": "Check connections",
+				"sub": "Cloud & provider connectors",
+				"prompt": "Which connectors does this project rely on, and are they healthy?"
+			}
+		}
+	},
+	"chatError": {
+		"missingKeySelfManaged": {
+			"title": "AI is not configured",
+			"description": "Set ANTHROPIC_API_KEY in the console's environment to enable the assistant, then retry. This is a setting of the deployment, made by whoever runs it."
+		},
+		"missing-key": {
+			"title": "The assistant is not available",
+			"description": "The assistant is not set up on this service right now. This is not something you can fix from here. Try again later, or contact support if it continues."
+		},
+		"budget": {
+			"title": "AI limit reached",
+			"description": "You've reached your AI usage limit. It frees up as the window rolls, or upgrade your AI plan to keep going."
+		},
+		"too-long": {
+			"title": "Message too long",
+			"description": "This message is too long. A message can be at most {max, number} characters."
+		},
+		"unanswered": {
+			"title": "No reply arrived",
+			"description": "This message was sent, but the reply never arrived. Retry to send it again."
+		},
+		"thread-start": {
+			"title": "Could not start the conversation",
+			"description": "Your message was not sent. It is still in the box below — retry to start the conversation and send it. Closing this chat or reloading discards it."
+		},
+		"provider-billing": {
+			"title": "The AI provider account is out of credit",
+			"description": "The model provider account behind this deployment has no credit left. An administrator of this deployment needs to top it up. Retrying does not help until then."
+		},
+		"provider-auth": {
+			"title": "The AI provider rejected the API key",
+			"description": "The model provider refused this deployment's API key. An administrator of this deployment needs to check the key. Retrying does not help until then."
+		},
+		"provider-overloaded": {
+			"title": "The AI provider is busy",
+			"description": "The model provider is busy or is limiting requests. Wait a moment, then retry."
+		},
+		"network": {
+			"title": "The assistant hit an error",
+			"description": "The request didn't complete — this is usually a transient network or model error. Retry to run it again."
+		},
+		"resets": "{message} Resets {when}.",
+		"resetsSoon": "soon",
+		"resetsIn": "in {countdown}",
+		"countdown": {
+			"underMinute": "under a minute",
+			"days": "{days, plural, one {# day} other {# days}}",
+			"daysHours": "{days, plural, one {# day} other {# days}} {hours} hr",
+			"hours": "{hours} hr",
+			"hoursMinutes": "{hours} hr {minutes} min",
+			"minutes": "{minutes} min"
+		},
+		"buyCredits": "Buy credits",
+		"upgradeAiPlan": "Upgrade AI plan",
+		"retry": "Retry",
+		"server": {
+			"personalWeekly": "You've reached your personal AI usage limit for this week. It resets soon — an admin can raise the per-seat limit.",
+			"personalSession": "You've reached your personal AI usage limit for this session. It frees up as usage rolls out of the 5-hour window — an admin can raise the per-seat limit.",
+			"orgWeekly": "You're out of included AI usage for this week. Upgrade your AI plan or wait for the weekly reset.",
+			"orgSession": "You're out of included AI usage for this session. It frees up as usage rolls out of the 5-hour window.",
+			"notEnabled": "AI features are not enabled for this workspace.",
+			"pausedCeiling": "Free AI is paused for today: free workspaces together have used the platform's daily free AI allowance. It reopens at 00:00 UTC. Paid AI plans and purchased credits are not affected.",
+			"pausedOperator": "Free AI is paused by the platform operator. Paid AI plans and purchased credits are not affected.",
+			"fallback": "AI limit reached."
+		}
+	},
+	"notices": {
+		"awaitApproval": {
+			"title": "The answer stopped at a proposal",
+			"description": "Approve or reject the proposal above to continue."
+		},
+		"orgNotReady": {
+			"title": "Your organization is still loading",
+			"description": "Your organization is still loading. Try again in a moment."
+		},
+		"staleResume": {
+			"title": "The answer was interrupted",
+			"description": "This conversation changed while the answer was being continued. Retry to continue it."
+		}
+	},
+	"conversation": {
+		"placeholder": "Ask Elench, or type @ to tag a resource",
+		"refusals": {
+			"turn-in-progress": "Being answered in another tab or device",
+			"turn-committed-different-text": "An earlier version of this message was already sent. It is shown above. Your edit is still in the box.",
+			"thread-busy": "Another message in this conversation is being answered",
+			"transcript-stale": "This conversation has newer messages. They are shown now. Press Enter to send.",
+			"thread-deleted": "That conversation was deleted. Your message is in a new conversation.",
+			"thread-not-found": "That conversation is not available. Your message is still in the box.",
+			"org-forbidden": "This conversation belongs to an organization you are no longer a member of",
+			"project-not-found": "That project is not available. Your message is still in the box.",
+			"client-outdated": "Reload to continue",
+			"turn-has-accepted-approval": "This answer started an approved operation, so it cannot be regenerated."
+		},
+		"artifactNotPlaced": "An artifact could not be placed in the new conversation.",
+		"reloadFailed": "The conversation could not be reloaded. Reopen it to see its latest messages.",
+		"loading": "Loading…",
+		"newChat": "New chat",
+		"assistant": "Assistant"
+	},
+	"build": {
+		"phase": {
+			"queued": "Queued",
+			"building": "Building",
+			"pushed": "Pushed",
+			"failed": "Failed",
+			"not-built": "Not built"
+		},
+		"allPrebuilt": "Every service here deploys a prebuilt image — nothing to build.",
+		"noRepoServices": "No repo-sourced services. Add a service built from a Git repo to see its image build here.",
+		"services": "{count, plural, one {# service} other {# services}}",
+		"inProgress": "{count} in progress",
+		"pushed": "{count} pushed",
+		"failed": "{count} failed",
+		"workloads": "Workloads",
+		"explainer": "Repo-sourced services build in an in-cluster job after the cluster is up, pushing a signed image to the registry — no keys held. Build logs stream in the Logs tab.",
+		"prebuiltHidden": "{count, plural, one {# prebuilt-image service not shown.} other {# prebuilt-image services not shown.}}"
+	},
+	"deploy": {
+		"fix": {
+			"argocd_install": "Check the cluster's capacity and network egress, then re-run the deploy.",
+			"git_token": "Reconnect the git provider for this project, then re-run the deploy.",
+			"repo_credentials": "Verify the apps repo exists and the git connection can read it, then re-run the deploy.",
+			"templates_missing": "The runner image is missing its baked templates — update the runner, then re-run the deploy.",
+			"render": "The ArgoCD application templates failed to render — report this and re-run the deploy.",
+			"apply": "ArgoCD applications could not be applied — check cluster reachability, then re-run the deploy.",
+			"default": "Re-run the deploy."
+		},
+		"rollup": {
+			"unavailableFailed": "status unavailable · deploy failed before the health read",
+			"unavailablePredates": "status unavailable · last deploy predates the health read",
+			"components": "{count, plural, one {# component} other {# components}}",
+			"degraded": "{count} degraded",
+			"outOfSync": "{count} out of sync",
+			"warnings": "{count, plural, one {# warning} other {# warnings}}",
+			"allHealthy": "all healthy"
+		},
+		"drift": {
+			"installs": "<file>{fileName}</file> in your apps repo installs chart <chart>{chartName}</chart> {seeded}. Set <field>spec.source.targetRevision</field> in that file to <version>{desired}</version> to move it.",
+			"pullRequest": "Pull request #{number}",
+			"pullOpen": "is open in your apps repo.",
+			"pullMerged": "was merged. The next deploy reads the new version.",
+			"pullDeclined": "was closed without merging.",
+			"canOpenPull": "On GitHub, the add-on's card can open a pull request that makes this change."
+		},
+		"admission": {
+			"kept": "kept the mode it had",
+			"environment-setting": "this environment's setting refuses",
+			"environment-setting-off": "the setting is off again",
+			"chart-history": "a chart here has run before",
+			"environment-namespace": "already this environment's namespace",
+			"new-namespace": "new namespace, nothing ran here",
+			"existing-namespace": "the namespace already existed",
+			"namespaces-unread": "the namespaces could not be read",
+			"not-this-environments-namespace": "not this environment's namespace",
+			"findings": "{count, plural, one {# finding} other {# findings}}"
+		},
+		"loading": "Loading…",
+		"failed": "Failed",
+		"failedHeading": "GitOps deploy failed · {step}",
+		"fixLabel": "Fix",
+		"addonUpdates": "GitOps add-on updates · {count}",
+		"addonUpdatesHint": "Alethia seeds a GitOps add-on's file once and never rewrites it, so these stay on the older chart until the file changes. The add-on's card says whether the newer version is a security release.",
+		"warnings": "Warnings · {count}",
+		"warningsHint": "Non-fatal — the deploy proceeded, but these workloads may boot misconfigured (a binding that couldn't resolve, a service skipped) until you fix them and re-deploy.",
+		"wiring": "GitOps wiring",
+		"directHint": "No GitOps repo connected — this environment applies directly. Add-on and data-service health is still read from ArgoCD.",
+		"row": {
+			"mode": "mode",
+			"appsRepo": "apps repo",
+			"argocdApp": "argocd app",
+			"revision": "revision",
+			"lastDeploy": "last deploy"
+		},
+		"gitopsManaged": "GitOps-managed",
+		"directApply": "Direct apply",
+		"none": "— none —",
+		"lastDeployFailed": "failed",
+		"lastDeployFailedAt": "failed · {when}",
+		"never": "never",
+		"services": "Services",
+		"noServicesYet": "No services detected in the apps repo yet.",
+		"servicesFailedHint": "The wiring failed before ArgoCD health could be read — services read Unknown, not a stale pass.",
+		"servicesPredatesHint": "This environment was deployed before per-service health reads existed — re-deploy (or wait for the next drift scan) to populate.",
+		"noAppsRepo": "No apps repo — services are not GitOps-managed in this environment.",
+		"byoAdmission": "BYO admission",
+		"byoAdmissionHint": "Each bring-your-own namespace's admission mode as the last deploy left it: enforce refuses, warn only reports. The environment's BYO admission setting moves every one to enforce.",
+		"addons": "Add-ons",
+		"dataServices": "Data services"
+	},
+	"widgets": {
+		"rows": "{count, plural, one {# row} other {# rows}}",
+		"title": {
+			"list_projects": "Projects",
+			"list_jobs": "Jobs",
+			"list_clusters": "Clusters",
+			"list_connectors": "Connectors",
+			"list_runners": "Runners",
+			"get_org_usage": "Runner usage",
+			"get_ai_usage": "AI usage",
+			"get_billing_summary": "Billing",
+			"get_drift_posture": "Drift posture"
+		},
+		"kv": {
+			"plan": "Plan",
+			"runnerMinutes": "Runner minutes",
+			"overage": "Overage",
+			"jobs": "Jobs",
+			"jobsValue": "{running} running · max {max}",
+			"tier": "Tier",
+			"session": "Session",
+			"week": "Week",
+			"credits": "Credits",
+			"status": "Status",
+			"seats": "Seats",
+			"perSeat": "Per seat",
+			"posture": "Posture",
+			"inSync": "in sync",
+			"drifted": "drifted",
+			"driftedResources": "Drifted resources",
+			"scanned": "Scanned"
+		}
+	},
+	"toolViews": {
+		"alreadyConnected": "{provider} is already connected.",
+		"manage": "Manage",
+		"connect": "Connect {provider} →",
+		"ips": "{cidr} · {count} IPs",
+		"catalogLoaded": "catalog loaded",
+		"optionsLoaded": "options loaded"
+	},
+	"widgetCard": {
+		"position": "{title}: row {row}, column {column}, {colspan} by {rowspan}",
+		"occupied": "{title}: target occupied — reverted",
+		"placed": "{title}: placed",
+		"cancelled": "{title}: move cancelled",
+		"move": "Move {title} — drag, or press Enter for keyboard mode",
+		"freeze": "Freeze {title}",
+		"makeLive": "Make {title} live",
+		"live": "Live",
+		"frozen": "Frozen",
+		"liveHint": "Live: refreshes on its own. Click to freeze as a fixed snapshot.",
+		"frozenHint": "Frozen: a fixed snapshot that won't update. Click to make it live.",
+		"updated": " · updated {when}",
+		"refresh": "Refresh {title}",
+		"remove": "Remove {title}",
+		"resize": "Resize {title}",
+		"removeTitle": "Remove {title}?",
+		"removeDescription": "This takes the widget off this conversation's grid and deletes it. Artifacts you already saved keep their own copy. This cannot be undone.",
+		"removeConfirm": "Remove widget",
+		"noRenderer": "No renderer for this widget."
+	},
+	"grid": {
+		"label": "Grid",
+		"emptyTitle": "The grid is empty.",
+		"emptyDescription": "Ask Elench for your clusters, jobs, usage, or a full dashboard — structured results pin here as widgets.",
+		"addAt": "Add a widget at row {row}, column {column}"
+	},
+	"artifacts": {
+		"saveWidget": "Save widget as artifact",
+		"saveDashboard": "Save dashboard as artifact",
+		"saveAs": "Save as artifact",
+		"name": "Artifact name",
+		"saveFailed": "Save failed (name taken?)",
+		"saved": "Saved.",
+		"widgetCount": "{count, plural, one {# widget} other {# widgets}}",
+		"save": "Save",
+		"browse": "Browse artifacts",
+		"artifacts": "Artifacts",
+		"savedHeading": "Saved artifacts",
+		"loading": "Loading…",
+		"nothingSaved": "Nothing saved yet — pin widgets, then “Save as artifact”.",
+		"kind": {
+			"widget": "widget",
+			"dashboard": "dashboard"
+		}
+	},
+	"tables": {
+		"project": "Project",
+		"env": "Env",
+		"region": "Region",
+		"status": "Status",
+		"type": "Type",
+		"cluster": "Cluster",
+		"cloud": "Cloud",
+		"connector": "Connector",
+		"category": "Category",
+		"connected": "Connected",
+		"runner": "Runner",
+		"operator": "Operator"
+	},
+	"blocks": {
+		"notEnoughData": "Not enough data",
+		"notEnoughDataFor": "{label}: not enough data"
+	},
+	"cellPrompt": {
+		"placeholder": "Describe what goes here…",
+		"label": "Describe the widget for row {row}, column {column}"
+	},
+	"approval": {
+		"provisions": "Provisions live infrastructure",
+		"queuesPlan": "Queues a plan",
+		"toAdd": "{count} to add",
+		"toChange": "{count} to change",
+		"toDestroy": "{count} to destroy",
+		"estimate": "{amount} est.",
+		"alreadyApproved": "Already approved — this proposal queued its job.",
+		"viewLogs": "View logs",
+		"deploying": "Approved · deploying… — logs in the panel.",
+		"planning": "Planning… — logs in the panel.",
+		"rejected": "Rejected.",
+		"heldBack": "Operation held back.",
+		"deployRetired": "A deploy needs an approval request now. Dismiss this and ask the assistant to request approval for the plan.",
+		"reviewAfter": "Review the plan in the panel after it runs.",
+		"reject": "Reject",
+		"dismiss": "Dismiss",
+		"approvePlan": "Approve & plan"
+	},
+	"inApp": {
+		"refusalFallback": "That did not go through. Try again.",
+		"title": "Approve {verb, select, destroy {destroy} other {deploy}}",
+		"requestedBy": "Requested by the assistant · digest {digest}",
+		"expires": " · expires {when}",
+		"verify": "verify {verdict}",
+		"notRun": "not run",
+		"viewPlan": "View plan",
+		"note": "Assistant's note (untrusted):",
+		"environmentName": "Environment name",
+		"typeToConfirm": "Type {name} to confirm",
+		"typeEnvToConfirm": "Type the environment's name to confirm",
+		"destroyWarning": "Approving tears down this environment's cloud resources.",
+		"deployExact": "The deploy applies exactly this plan, and only this plan.",
+		"reject": "Reject",
+		"approveAnd": "Approve and {verb, select, destroy {destroy} other {deploy}}",
+		"approvedByPerson": "Approved by a person. Nothing runs until you start it.",
+		"start": "Start {verb, select, destroy {destroy} other {deploy}}",
+		"approvedRequesterStarts": "Approved — the person who asked the assistant starts it.",
+		"started": "Approved — the {verb, select, destroy {destroy} other {deploy}} has started.",
+		"viewLogs": "View logs",
+		"rejected": "Rejected. Nothing was changed.",
+		"expired": "The request expired before it was decided. Nothing was changed; ask the assistant to request it again.",
+		"superseded": "A newer plan or a change to the environment replaced this request. Nothing was changed.",
+		"frameTitle": "Approval request",
+		"notRequested": "Not requested: {reason}"
+	},
+	"toolParts": {
+		"proposal": "Proposal",
+		"changes": "Changes",
+		"openInArchitecture": "Open in Architecture",
+		"openInPanel": "Open in panel",
+		"reviewProposed": "Review proposed project",
+		"applied": "Applied",
+		"dismissed": "Dismissed",
+		"dismiss": "Dismiss",
+		"accept": "Accept",
+		"openGrid": "Open grid",
+		"pinned": "{count, plural, one {# widget pinned to grid} other {# widgets pinned to grid}}"
+	},
+	"unsent": {
+		"sending": "Sending…",
+		"not-sent": "Not sent",
+		"not-saved": "Not saved",
+		"unavailable": "No longer available",
+		"deleted": "Conversation deleted",
+		"draft": "Draft",
+		"newChatOneArtifact": "New chat with an artifact",
+		"newChatArtifacts": "New chat with {count} artifacts",
+		"newChat": "New chat"
+	},
+	"rail": {
+		"deleteBase": "This permanently deletes the conversation and everything in it — the transcript, its widgets and its approvals. This cannot be undone.",
+		"counting": "Counting its unsent messages…",
+		"countFailed": "Its unsent messages could not be counted; any it has are deleted with it.",
+		"alsoDrafts": "{count, plural, one {It also deletes your unsent draft of this conversation in # organization.} other {It also deletes your unsent draft of this conversation in # organizations.}}",
+		"sendingNow": "A message in this conversation is being sent right now.",
+		"bucket": {
+			"Today": "Today",
+			"Yesterday": "Yesterday",
+			"Earlier": "Earlier"
+		},
+		"now": "now",
+		"minutesAgo": "{count}m ago",
+		"hoursAgo": "{count}h ago",
+		"daysAgo": "{count}d ago",
+		"newChat": "New chat",
+		"artifacts": "Artifacts",
+		"knowledge": "Knowledge",
+		"searchChats": "Search chats",
+		"unsent": "Unsent",
+		"noChats": "No chats yet.",
+		"deleteChat": "Delete chat {title}",
+		"deleteTitle": "Delete {title}?",
+		"thisChat": "this chat",
+		"deleteConfirm": "Delete chat"
+	},
+	"switcher": {
+		"now": "now",
+		"minutes": "{count}m",
+		"hours": "{count}h",
+		"days": "{count}d",
+		"newConversation": "New conversation",
+		"search": "Search conversations",
+		"searchPlaceholder": "Search…",
+		"unsentGroup": "Unsent conversations",
+		"unsent": "Unsent",
+		"recent": "Recent"
+	},
+	"panel": {
+		"job": "Job {id}",
+		"artifact": "Artifact",
+		"close": "Close panel",
+		"tab": {
+			"config": "Config",
+			"plan": "Plan",
+			"build": "Build",
+			"deploy": "Deploy",
+			"cost": "Cost",
+			"logs": "Logs"
+		},
+		"openProjectGitops": "Open a project to see its GitOps status.",
+		"openJobLogs": "Open a job to stream its logs.",
+		"waitingLogs": "Waiting for logs…",
+		"loading": "Loading…",
+		"cluster": "Cluster",
+		"network": "Network",
+		"dns": "DNS",
+		"row": {
+			"version": "version",
+			"nodes": "nodes",
+			"nodesValue": "{min}–{max} (desired {desired})",
+			"instances": "instances",
+			"provision": "provision",
+			"new": "new",
+			"existing": "existing",
+			"cidr": "cidr",
+			"nat": "nat",
+			"single": "single",
+			"perAz": "per-AZ",
+			"domain": "domain",
+			"cert": "cert",
+			"managed": "managed",
+			"none": "none",
+			"waf": "waf",
+			"on": "on",
+			"off": "off"
+		},
+		"databases": "Databases",
+		"caches": "Caches",
+		"queues": "Queues",
+		"topics": "Topics",
+		"nosql": "NoSQL",
+		"secrets": "Secrets",
+		"openProjectCost": "Open a project to estimate its cost.",
+		"total": "Total",
+		"verdict": {
+			"pass": "passed",
+			"fail": "blocked",
+			"warn": "warnings",
+			"not_evaluable": "not evaluable"
+		},
+		"verification": "Verification",
+		"compatibility": "Compatibility",
+		"coverage": "coverage: {coverage}",
+		"receipt": "Evidence receipt",
+		"receiptRow": {
+			"status": "status",
+			"signed": "signed · {key}",
+			"unsigned": "unsigned",
+			"planSha": "plan sha256",
+			"catalog": "catalog",
+			"opentofu": "opentofu",
+			"evaluated": "evaluated",
+			"exception": "exception",
+			"exceptionBy": "{controls} by {by}"
+		},
+		"downloadReceipt": "Download receipt",
+		"openJobPlan": "Open a job to see its plan.",
+		"count": {
+			"add": "add",
+			"change": "change",
+			"destroy": "destroy",
+			"replace": "replace"
+		},
+		"planFailed": "Plan failed",
+		"noPlanYet": "No plan output yet",
+		"runPlan": "Run a plan (deploy flow coming soon).",
+		"control": {
+			"pass": "pass",
+			"fail": "fail",
+			"warn": "warn",
+			"not_evaluable": "not evaluable"
+		}
+	},
+	"gallery": {
+		"deleteTitle": "Delete {name}?",
+		"artifactFallback": "artifact",
+		"deleteDescription": "This permanently deletes the saved artifact and every widget in it. Conversations that used it are unaffected. This cannot be undone.",
+		"deleteConfirm": "Delete artifact",
+		"title": "Artifacts",
+		"yours": "Yours",
+		"shared": "Shared with you",
+		"newArtifact": "New artifact",
+		"close": "Close artifacts",
+		"loading": "Loading artifacts…",
+		"noSharedTitle": "Nothing shared with you yet",
+		"noSharedDescription": "When a teammate shares an artifact with your org, a team you belong to, or a role you hold, it shows up here.",
+		"emptyTitle": "No artifacts yet",
+		"emptyDescription": "Start a chat, ask Elench to build a dashboard, then save it — it lands here for any conversation to reopen.",
+		"open": "Open artifact {name}",
+		"delete": "Delete artifact {name}",
+		"widgets": "{count, plural, one {# widget} other {# widgets}}"
+	},
+	"viewer": {
+		"addTitle": "Add these widgets to the open conversation's grid",
+		"openConversationFirst": "Open a conversation first",
+		"adding": "Adding to chat…",
+		"add": "Add to this chat",
+		"opening": "Opening new chat…",
+		"openNew": "Open in new chat",
+		"noWidgets": "This artifact has no widgets."
+	},
+	"share": {
+		"share": "Share",
+		"title": "Share artifact",
+		"description": "Choose who in your org can open this. Private to you otherwise.",
+		"loading": "Loading who has access",
+		"loadingEllipsis": "Loading who has access…",
+		"everyone": "Everyone in org",
+		"allMembers": "All members",
+		"everyoneTarget": "everyone in your org",
+		"teams": "Teams",
+		"roles": "Roles",
+		"stopTitle": "Stop sharing with {label}?",
+		"thisTarget": "this target",
+		"stopDescription": "They lose access to this artifact immediately. Anything they already copied into their own conversations stays with them.",
+		"stopConfirm": "Stop sharing",
+		"stopWith": "Stop sharing with {label}",
+		"shareWith": "Share with {label}",
+		"sharing": "Sharing…",
+		"revoking": "Revoking access…",
+		"sharingWith": "Sharing with {label}",
+		"revokingFor": "Revoking access for {label}"
+	},
+	"chat": {
+		"placeholder": "Ask the agent, or describe what to build…",
+		"planning": "Elench · Planning",
+		"working": "Elench · Working",
+		"goodResponse": "Good response",
+		"badResponse": "Bad response",
+		"copied": "Copied",
+		"copy": "Copy",
+		"copyMessage": "Copy message",
+		"retry": "Retry",
+		"regenerate": "Regenerate response",
+		"support": "Support",
+		"getSupport": "Get support",
+		"copyFailed": "Couldn't copy — select and copy manually"
+	},
+	"topBar": {
+		"mode": {
+			"ask": "ask",
+			"act": "act"
+		}
+	},
+	"knowledge": {
+		"justNow": "just now",
+		"saveFailed": "Save failed.",
+		"title": "{scope, select, project {Project knowledge} other {Organization knowledge}}",
+		"readOnly": "Read-only",
+		"saving": "Saving…",
+		"saved": "Saved.",
+		"close": "Close knowledge",
+		"loading": "{scope, select, project {Loading project knowledge} other {Loading organization knowledge}}",
+		"loadingStatusProject": "Project · instructions · documents · project facts",
+		"loadingStatusOrg": "Organization · instructions · documents",
+		"readOnlyNotice": "{scope, select, project {Only members with edit access can change the project knowledge.} other {Only members with edit access can change the organization knowledge.}}",
+		"instructions": "Instructions",
+		"instructionsHelp": "{scope, select, project {How Elench should behave in this project. Rides every turn.} other {How Elench should behave in org chats. Rides every turn.}}",
+		"instructionsPlaceholder": "e.g. This is production — always require approval before an apply, and never propose destroy.",
+		"noInstructions": "No instructions set.",
+		"knowledge": "Knowledge",
+		"knowledgeHelp": "What Elench can’t work out on its own — conventions, owners, runbooks, gotchas. Each document is named, so it can tell you which one it drew on.",
+		"emptyEditable": "No knowledge yet.",
+		"emptyReadOnly": "{scope, select, project {No knowledge set for this project.} other {No knowledge set for this organization.}}",
+		"emptyDescription": "Add what Elench should always know. It can already read your live infrastructure on its own.",
+		"edit": "Edit {title}",
+		"deleteDocument": "Delete document {title}",
+		"docTitle": "Document title",
+		"docTitlePlaceholder": "Title — e.g. Runbook: production deploys",
+		"docContent": "Document content",
+		"docContentPlaceholder": "What should Elench know?",
+		"cancel": "Cancel",
+		"savingDocument": "Saving document…",
+		"saveDocument": "Save document",
+		"add": "Add knowledge",
+		"alreadyKnown": "Already known · auto-derived",
+		"alreadyKnownHelp": "Elench reads this from live state on every turn. You don’t need to write any of it down.",
+		"deleteTitle": "Delete {title}?",
+		"thisDocument": "this document",
+		"deleteDescription": "Elench stops reading it on the next turn, and its text is not kept anywhere else. This cannot be undone.",
+		"deleteConfirm": "Delete document"
+	},
+	"modal": {
+		"openSidebar": "Open sidebar",
+		"openSidebarUnsent": "Open sidebar, {count} unsent",
+		"collapseSidebar": "Collapse sidebar",
+		"chats": "Chats",
+		"closeSidebar": "Close sidebar",
+		"closeSplit": "Close split view",
+		"minimize": "Minimize to panel",
+		"openGrid": "Open widget grid",
+		"resize": "Resize or collapse panel",
+		"expand": "Expand panel"
+	},
+	"controls": {
+		"ask": "Ask",
+		"auto": "Auto",
+		"editingMode": "Editing mode",
+		"askTitle": "Ask before editing",
+		"askBody": "Review and approve each change",
+		"autoTitle": "Automatically edit",
+		"autoBody": "Always allow edits for this conversation",
+		"deepReasoning": "Deep reasoning",
+		"deepReasoningTip": "Think harder on this message — slower, deeper planning. A Max feature; off by default.",
+		"responseStyle": "Response style",
+		"model": {
+			"Fast": {
+				"label": "Fast",
+				"blurb": "Quick answers for everyday questions"
+			},
+			"Thinking": {
+				"label": "Thinking",
+				"blurb": "Deeper reasoning for complex work"
+			}
+		}
+	},
+	"landing": {
+		"tryNowOrg": "Build a dashboard of my infrastructure — clusters, jobs, cost, and drift — as stat cards and charts.",
+		"tryNowProject": "Build a dashboard for this project — cost breakdown, plan/verify status, and cluster topology — as stat cards and charts.",
+		"morning": "Good morning.",
+		"afternoon": "Good afternoon.",
+		"evening": "Good evening.",
+		"hero": "What should we do today?",
+		"keepGoing": "Ready to keep going?",
+		"continue": "Continue your recent exploration.",
+		"drawTitle": "Draw, describe, go.",
+		"drawBody": "Build a live dashboard of your infrastructure — Elench gathers the data and composes it into stat cards and charts in the side panel.",
+		"tryNow": "Try now",
+		"needHelp": "Need more help?",
+		"support": "Support",
+		"panelPrompt": "What are we doing today?"
+	},
+	"mention": {
+		"tag": "Tag a resource",
+		"searching": "Searching resources",
+		"none": "No matching resources."
+	},
+	"panelShell": {
+		"label": "Elench assistant",
+		"newConversation": "New conversation",
+		"expand": "Expand to full screen",
+		"close": "Close assistant"
+	},
+	"surface": {
+		"label": "{name} assistant",
+		"loading": "Loading {name}",
+		"failedTitle": "{name} could not be loaded",
+		"failedBody": "The rest of the console is not affected. Check your connection, then try again.",
+		"retry": "Try again",
+		"close": "Close"
+	},
+	"composer": {
+		"placeholder": "Ask Elench, or type @ to tag a resource",
+		"label": "Message Elench",
+		"shorten": "Shorten it to send.",
+		"stop": "Stop",
+		"send": "Send"
+	},
+	"carousel": {
+		"next": "Next suggestions",
+		"page": "Suggestions page {page}"
+	},
+	"chips": {
+		"label": "Attached artifacts",
+		"unnamed": "Artifact"
+	},
+	"errorBoundary": {
+		"title": "The assistant hit an error",
+		"body": "Something went wrong rendering the conversation. Close and reopen it to continue.",
+		"close": "Close"
+	},
+	"scopeChip": {
+		"project": "Project"
+	}
+}

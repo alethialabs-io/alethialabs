@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Building2, Check, Share2, Shield, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { MarkLoader } from "@repo/brand/loader";
@@ -29,6 +30,7 @@ function keyOf(scopeType: ShareScopeType, scopeId: string | null): string {
  * org can collaborate (paid, more than one member). Only the artifact's creator sees it.
  */
 export function ArtifactSharePopover({ artifactId }: { artifactId: string }) {
+  const t = useTranslations("agent.share");
   const [access, setAccess] = useState<ArtifactShareAccess | null>(null);
   const [open, setOpen] = useState(false);
   const [shared, setShared] = useState<Set<string>>(new Set());
@@ -141,46 +143,46 @@ export function ArtifactSharePopover({ artifactId }: { artifactId: string }) {
           render={
             <Button size="sm" variant="outline" className="gap-1.5 rounded-none">
               <Share2 className="h-3.5 w-3.5" />
-              Share
+              {t("share")}
             </Button>
           }
         />
         <PopoverContent align="end" className="w-72 rounded-none p-0">
           <div className="border-b border-border px-3 py-2.5">
             <div className="text-ui-md font-medium text-foreground">
-              Share artifact
+              {t("title")}
             </div>
             <div className="text-ui-xs text-muted-foreground">
-              Choose who in your org can open this. Private to you otherwise.
+              {t("description")}
             </div>
           </div>
           {loading ? (
             <div className="flex items-center gap-2 px-3 py-4 text-ui-sm text-muted-foreground">
-              <MarkLoader size="inline" label="Loading who has access" />
-              <span aria-hidden="true">Loading who has access…</span>
+              <MarkLoader size="inline" label={t("loading")} />
+              <span aria-hidden="true">{t("loadingEllipsis")}</span>
             </div>
           ) : (
             <div className="max-h-[320px] overflow-y-auto py-1">
               <ShareRow
                 icon={<Building2 className="h-3.5 w-3.5" />}
-                label="Everyone in org"
-                sub="All members"
+                label={t("everyone")}
+                sub={t("allMembers")}
                 checked={shared.has(keyOf("org", null))}
                 busy={busy === keyOf("org", null)}
-                onClick={() => toggle("org", null, "everyone in your org")}
+                onClick={() => toggle("org", null, t("everyoneTarget"))}
               />
-              {access.teams.length > 0 && <SectionLabel>Teams</SectionLabel>}
-              {access.teams.map((t) => (
+              {access.teams.length > 0 && <SectionLabel>{t("teams")}</SectionLabel>}
+              {access.teams.map((team) => (
                 <ShareRow
-                  key={t.id}
+                  key={team.id}
                   icon={<Users className="h-3.5 w-3.5" />}
-                  label={t.name}
-                  checked={shared.has(keyOf("team", t.id))}
-                  busy={busy === keyOf("team", t.id)}
-                  onClick={() => toggle("team", t.id, t.name)}
+                  label={team.name}
+                  checked={shared.has(keyOf("team", team.id))}
+                  busy={busy === keyOf("team", team.id)}
+                  onClick={() => toggle("team", team.id, team.name)}
                 />
               ))}
-              {access.roles.length > 0 && <SectionLabel>Roles</SectionLabel>}
+              {access.roles.length > 0 && <SectionLabel>{t("roles")}</SectionLabel>}
               {access.roles.map((r) => (
                 <ShareRow
                   key={r.id}
@@ -203,9 +205,9 @@ export function ArtifactSharePopover({ artifactId }: { artifactId: string }) {
         onOpenChange={(o) => {
           if (!o) setPendingUnshare(null);
         }}
-        title={`Stop sharing with ${pendingUnshare?.label ?? "this target"}?`}
-        description="They lose access to this artifact immediately. Anything they already copied into their own conversations stays with them."
-        confirmLabel="Stop sharing"
+        title={t("stopTitle", { label: pendingUnshare?.label ?? t("thisTarget") })}
+        description={t("stopDescription")}
+        confirmLabel={t("stopConfirm")}
         severity={{ level: "confirm" }}
         run={() => {
           if (pendingUnshare)
@@ -241,6 +243,7 @@ function ShareRow({
   busy: boolean;
   onClick: () => void;
 }) {
+  const t = useTranslations("agent.share");
   return (
     <button
       type="button"
@@ -253,7 +256,7 @@ function ShareRow({
       // direction answers to "Stop sharing with …"; an unshared row cannot be resolved by that
       // entry at all, and the audit withholds instead of mutating. Both forms contain the visible
       // label, so WCAG 2.5.3 holds.
-      aria-label={checked ? `Stop sharing with ${label}` : `Share with ${label}`}
+      aria-label={checked ? t("stopWith", { label }) : t("shareWith", { label })}
       disabled={busy}
       aria-busy={busy || undefined}
       onClick={onClick}
@@ -269,7 +272,7 @@ function ShareRow({
         {busy ? (
           // `checked` has already flipped optimistically, so it names the direction in flight.
           <span className="block text-ui-2xs text-muted-foreground">
-            {checked ? "Sharing…" : "Revoking access…"}
+            {checked ? t("sharing") : t("revoking")}
           </span>
         ) : (
           sub && (
@@ -283,7 +286,7 @@ function ShareRow({
         // The inline [·] mark takes the check box's 16px slot while the change is in flight.
         <MarkLoader
           size="inline"
-          label={checked ? `Sharing with ${label}` : `Revoking access for ${label}`}
+          label={checked ? t("sharingWith", { label }) : t("revokingFor", { label })}
           className="flex-none text-muted-foreground"
         />
       ) : (

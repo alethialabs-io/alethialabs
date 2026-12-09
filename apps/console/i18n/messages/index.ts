@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locale } from "../locales";
+import bgAgent from "./bg/agent.json";
 import bgAuth from "./bg/auth.json";
 import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
@@ -9,6 +10,7 @@ import bgCheckout from "./bg/checkout.json";
 import bgCommon from "./bg/common.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
+import enAgent from "./en/agent.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
@@ -27,6 +29,7 @@ import enPlans from "./en/plans.json";
  * never edit the same JSON object.
  */
 export const EN_MESSAGES = {
+	agent: enAgent,
 	common: enCommon,
 	auth: enAuth,
 	onboarding: enOnboarding,
@@ -42,6 +45,7 @@ export type Messages = typeof EN_MESSAGES;
 export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 	en: EN_MESSAGES,
 	bg: {
+		agent: bgAgent,
 		common: bgCommon,
 		auth: bgAuth,
 		onboarding: bgOnboarding,

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { LayoutDashboard, Plus, Square, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { listSharedArtifacts } from "@/app/server/actions/artifact-shares";
@@ -42,6 +43,7 @@ export function AgentArtifactGallery({
 	onClose: () => void;
 }) {
 	const [items, setItems] = useState<AgentArtifact[] | null>(null);
+	const t = useTranslations("agent.gallery");
 	const [selected, setSelected] = useState<AgentArtifact | null>(null);
 	// "yours" = artifacts you created; "shared" = ones teammates shared into your org.
 	const [tab, setTab] = useState<GalleryTab>("yours");
@@ -105,9 +107,9 @@ export function AgentArtifactGallery({
 			onOpenChange={(o) => {
 				if (!o) setPendingDelete(null);
 			}}
-			title={`Delete ${pendingDelete?.name ?? "artifact"}?`}
-			description="This permanently deletes the saved artifact and every widget in it. Conversations that used it are unaffected. This cannot be undone."
-			confirmLabel="Delete artifact"
+			title={t("deleteTitle", { name: pendingDelete?.name ?? t("artifactFallback") })}
+			description={t("deleteDescription")}
+			confirmLabel={t("deleteConfirm")}
 			severity={{ level: "confirm" }}
 			run={() => {
 				if (pendingDelete) void remove(pendingDelete.id);
@@ -140,24 +142,24 @@ export function AgentArtifactGallery({
 		<div className="flex h-full min-h-0 flex-col">
 			{/* Gallery top bar — mirrors the conversation top bar's height/rhythm. */}
 			<div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2.5">
-				<div className="text-sm font-medium text-foreground">Artifacts</div>
+				<div className="text-sm font-medium text-foreground">{t("title")}</div>
 				<span className="font-mono text-ui-xs text-muted-foreground">
 					{items ? items.length : ""}
 				</span>
 				<div className="ml-3 flex items-center border border-border">
-					{(["yours", "shared"] as const).map((t) => (
+					{(["yours", "shared"] as const).map((option) => (
 						<button
-							key={t}
+							key={option}
 							type="button"
-							onClick={() => selectTab(t)}
+							onClick={() => selectTab(option)}
 							className={cn(
 								"px-2.5 py-1 text-ui-sm transition-colors",
-								tab === t
+								tab === option
 									? "bg-muted text-foreground"
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{t === "yours" ? "Yours" : "Shared with you"}
+							{option === "yours" ? t("yours") : t("shared")}
 						</button>
 					))}
 				</div>
@@ -169,11 +171,11 @@ export function AgentArtifactGallery({
 						onClick={onNewArtifact}
 					>
 						<Plus className="h-3.5 w-3.5" />
-						New artifact
+						{t("newArtifact")}
 					</Button>
 					<button
 						type="button"
-						aria-label="Close artifacts"
+						aria-label={t("close")}
 						onClick={onClose}
 						className="flex size-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					>
@@ -185,21 +187,21 @@ export function AgentArtifactGallery({
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="p-5">
 				{items === null ? (
-					<EmptyState className={GALLERY_EMPTY} title="Loading artifacts…" />
+					<EmptyState className={GALLERY_EMPTY} title={t("loading")} />
 				) : items.length === 0 ? (
 					tab === "shared" ? (
 						<EmptyState
 							className={GALLERY_EMPTY}
 							icon={<LayoutDashboard />}
-							title="Nothing shared with you yet"
-							description="When a teammate shares an artifact with your org, a team you belong to, or a role you hold, it shows up here."
+							title={t("noSharedTitle")}
+							description={t("noSharedDescription")}
 						/>
 					) : (
 						<EmptyState
 							className={GALLERY_EMPTY}
 							icon={<LayoutDashboard />}
-							title="No artifacts yet"
-							description="Start a chat, ask Elench to build a dashboard, then save it — it lands here for any conversation to reopen."
+							title={t("emptyTitle")}
+							description={t("emptyDescription")}
 							action={
 								<Button
 									size="sm"
@@ -207,7 +209,7 @@ export function AgentArtifactGallery({
 									onClick={onNewArtifact}
 								>
 									<Plus className="h-3.5 w-3.5" />
-									New artifact
+									{t("newArtifact")}
 								</Button>
 							}
 						/>
@@ -231,7 +233,7 @@ export function AgentArtifactGallery({
 									// can only name a control it can predict — an artifact's own
 									// name is not knowable to the registry. It still contains the
 									// visible label, so WCAG 2.5.3 holds.
-									aria-label={`Open artifact ${a.name}`}
+									aria-label={t("open", { name: a.name })}
 									onClick={() => setSelected(a)}
 									className="flex flex-1 flex-col items-start gap-3 text-left"
 								>
@@ -251,13 +253,12 @@ export function AgentArtifactGallery({
 								</button>
 								<div className="mt-4 flex items-center justify-between">
 									<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
-										{a.kind} · {a.spec.widgets.length}{" "}
-										{a.spec.widgets.length === 1 ? "widget" : "widgets"}
+										{a.kind} · {t("widgets", { count: a.spec.widgets.length })}
 									</span>
 									{tab === "yours" && (
 										<button
 											type="button"
-											aria-label={`Delete artifact ${a.name}`}
+											aria-label={t("delete", { name: a.name })}
 											onClick={() => setPendingDelete(a)}
 											className="text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
 										>

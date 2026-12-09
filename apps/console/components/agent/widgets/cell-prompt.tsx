@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { CornerDownLeft } from "lucide-react";
 import { useState } from "react";
 import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
@@ -19,6 +20,7 @@ export function CellPrompt({
 }) {
 	const submit = useWidgetGridStore((s) => s.submitCellPrompt);
 	const cancel = useWidgetGridStore((s) => s.setCellPrompt);
+	const t = useTranslations("agent.cellPrompt");
 	const [text, setText] = useState("");
 
 	return (
@@ -50,8 +52,8 @@ export function CellPrompt({
 				onBlur={() => {
 					if (!text.trim()) cancel(null);
 				}}
-				placeholder="Describe what goes here…"
-				aria-label={`Describe the widget for row ${cell.y + 1}, column ${cell.x + 1}`}
+				placeholder={t("placeholder")}
+				aria-label={t("label", { row: cell.y + 1, column: cell.x + 1 })}
 				className="min-w-0 flex-1 bg-transparent text-ui-sm text-foreground outline-none placeholder:text-muted-foreground"
 			/>
 			<CornerDownLeft className="h-3 w-3 flex-none text-muted-foreground" />

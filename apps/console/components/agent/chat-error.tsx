@@ -16,15 +16,18 @@ import {
 	WifiOff,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { getAiUsageSummary } from "@/app/server/actions/billing";
 import { CreditPackDialog } from "@/components/billing/credit-pack-dialog";
 import { UpgradeAiSheet } from "@/components/billing/upgrade-ai-sheet";
 import { isSelfManaged } from "@/components/shell/shell-edition";
 import { useShellEdition } from "@/components/shell/shell-edition-provider";
-import { MESSAGE_TOO_LONG } from "@/lib/ai/message-limits";
+import { MAX_USER_MESSAGE_CHARS, MESSAGE_TOO_LONG } from "@/lib/ai/message-limits";
 import { providerErrorCodeOf } from "@/lib/ai/provider-error";
-import { formatCountdown } from "@/lib/billing/ai-usage-format";
+import type { Locale } from "@/i18n/locales";
+import BG_AGENT from "@/i18n/messages/bg/agent.json";
+import EN_AGENT from "@/i18n/messages/en/agent.json";
 import { track } from "@/lib/analytics/track";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -87,14 +90,17 @@ export class ThreadStartError extends Error {
  * (ADR 0003 §9.1). Recognised by type; never counted as an `elench_error`.
  */
 export class ChatNoticeError extends Error {
-	constructor(
-		readonly title: string,
-		description: string,
-	) {
-		super(description);
+	/** The English title; the card says it in the interface language by `notice`. */
+	readonly title: string;
+	constructor(readonly notice: ChatNoticeKind) {
+		super(EN_AGENT.notices[notice].description);
+		this.title = EN_AGENT.notices[notice].title;
 		this.name = "ChatNoticeError";
 	}
 }
+
+/** The cards whose words the conversation chooses, each under `agent.notices.<kind>`. */
+export type ChatNoticeKind = keyof typeof EN_AGENT.notices;
 
 /** The AI budget reasons the 402 body carries (mirrors AiBudgetError.reason; "daily" is
  *  the pre-session-window legacy alias, accepted from in-flight old responses; "paused" is free AI
@@ -133,7 +139,7 @@ function parseBudget(error: Error): ParsedBudget | null {
 		if (typeof b.reason !== "string") return null;
 		if (!isEnumMember(b.reason, BUDGET_REASONS)) return null;
 		return {
-			message: typeof b.error === "string" ? b.error : "AI limit reached.",
+			message: typeof b.error === "string" ? b.error : EN_AGENT.chatError.server.fallback,
 			reason: b.reason,
 			resetAt: typeof b.resetAt === "string" ? b.resetAt : null,
 			upgradable: b.upgradable === true,
@@ -169,97 +175,80 @@ function classify(error: Error): ChatErrorKind {
 	return "network";
 }
 
-/** Humanize the time until an ISO reset ("Resets in 4 hr 48 min."), or null when unknown. */
-function resetsIn(iso: string | null): string | null {
+/** The card's translator. */
+type ChatErrorT = ReturnType<typeof useTranslations<"agent.chatError">>;
+
+/** A positive ms delta as a person reads it ("4 hr 48 min", "48 min", "2 days 3 hr", "under a minute"). */
+function countdown(ms: number, t: ChatErrorT): string {
+	if (!Number.isFinite(ms) || ms < 60_000) return t("countdown.underMinute");
+	const totalMinutes = Math.floor(ms / 60_000);
+	const days = Math.floor(totalMinutes / 1_440);
+	const hours = Math.floor((totalMinutes % 1_440) / 60);
+	const minutes = totalMinutes % 60;
+	if (days >= 1) return hours > 0 ? t("countdown.daysHours", { days, hours }) : t("countdown.days", { days });
+	if (hours >= 1) return minutes > 0 ? t("countdown.hoursMinutes", { hours, minutes }) : t("countdown.hours", { hours });
+	return t("countdown.minutes", { minutes });
+}
+
+/** Humanize the time until an ISO reset ("in 4 hr 48 min"), or null when unknown. */
+function resetsIn(iso: string | null, t: ChatErrorT): string | null {
 	if (!iso) return null;
 	const ms = new Date(iso).getTime() - Date.now();
 	if (Number.isNaN(ms)) return null;
-	if (ms <= 0) return "soon";
-	return `in ${formatCountdown(ms)}`;
+	if (ms <= 0) return t("resetsSoon");
+	return t("resetsIn", { countdown: countdown(ms, t) });
 }
+
+/** The budget sentences the AI guard writes (lib/billing/ai-guard.ts), by key, in each language. */
+const SERVER_BUDGET: Readonly<Record<Locale, ReadonlyMap<string, string>>> = {
+	en: new Map(Object.entries(EN_AGENT.chatError.server)),
+	bg: new Map(Object.entries(BG_AGENT.chatError.server)),
+};
+
+/** Each English guard sentence's key. */
+const SERVER_BUDGET_KEY: ReadonlyMap<string, string> = new Map(
+	Object.entries(EN_AGENT.chatError.server).map(([key, text]): [string, string] => [text, key]),
+);
+
+/** The 402 body's sentence in `locale`: a known guard sentence translated, anything else as it came. */
+function budgetSentence(message: string, locale: Locale): string {
+	const key = SERVER_BUDGET_KEY.get(message);
+	return (key === undefined ? undefined : SERVER_BUDGET[locale].get(key)) ?? message;
+}
+
+/** The icon each kind of card carries; its words are `agent.chatError.<kind>`. */
+const ICONS: Record<ChatErrorKind, LucideIcon> = {
+	"missing-key": KeyRound,
+	budget: AlertTriangle,
+	"too-long": TextCursorInput,
+	unanswered: MessageSquareWarning,
+	"thread-start": MessageSquareWarning,
+	notice: MessageSquareWarning,
+	"provider-billing": CreditCard,
+	"provider-auth": ShieldAlert,
+	"provider-overloaded": Hourglass,
+	network: WifiOff,
+};
 
 /** What one card says. */
 interface ChatErrorCopy {
-	icon: LucideIcon;
 	title: string;
 	description: string;
 }
 
 /**
- * The missing-key card on an instance its operator runs. It names the variable, because the
- * person reading it may be the one who sets it. It is shown ONLY where the instance edition says
- * the deployment is self-managed: a customer of the hosted service has no environment to set a
- * variable in, and being told to is an instruction they cannot follow.
+ * What the card of `kind` says. The missing-key card on an instance its operator runs names the
+ * variable, because the person reading it may be the one who sets it. It is shown ONLY where the
+ * instance edition says the deployment is self-managed: a customer of the hosted service has no
+ * environment to set a variable in, and being told to is an instruction they cannot follow.
  */
-const MISSING_KEY_SELF_MANAGED: ChatErrorCopy = {
-	icon: KeyRound,
-	title: "AI is not configured",
-	description:
-		"Set ANTHROPIC_API_KEY in the console's environment to enable the assistant, then retry. This is a setting of the deployment, made by whoever runs it.",
-};
-
-const COPY: Record<ChatErrorKind, ChatErrorCopy> = {
-	// Everywhere the deployment is not known to be self-managed: the hosted service, and any
-	// surface that renders this card outside the shell. Nothing here is the reader's to fix.
-	"missing-key": {
-		icon: KeyRound,
-		title: "The assistant is not available",
-		description:
-			"The assistant is not set up on this service right now. This is not something you can fix from here. Try again later, or contact support if it continues.",
-	},
-	budget: {
-		icon: AlertTriangle,
-		title: "AI limit reached",
-		description:
-			"You've reached your AI usage limit. It frees up as the window rolls, or upgrade your AI plan to keep going.",
-	},
-	"too-long": {
-		icon: TextCursorInput,
-		title: "Message too long",
-		description: MESSAGE_TOO_LONG,
-	},
-	unanswered: {
-		icon: MessageSquareWarning,
-		title: "No reply arrived",
-		description:
-			"This message was sent, but the reply never arrived. Retry to send it again.",
-	},
-	"thread-start": {
-		icon: MessageSquareWarning,
-		title: "Could not start the conversation",
-		description:
-			"Your message was not sent. It is still in the box below — retry to start the conversation and send it. Closing this chat or reloading discards it.",
-	},
-	notice: {
-		icon: MessageSquareWarning,
-		title: "",
-		description: "",
-	},
-	"provider-billing": {
-		icon: CreditCard,
-		title: "The AI provider account is out of credit",
-		description:
-			"The model provider account behind this deployment has no credit left. An administrator of this deployment needs to top it up. Retrying does not help until then.",
-	},
-	"provider-auth": {
-		icon: ShieldAlert,
-		title: "The AI provider rejected the API key",
-		description:
-			"The model provider refused this deployment's API key. An administrator of this deployment needs to check the key. Retrying does not help until then.",
-	},
-	"provider-overloaded": {
-		icon: Hourglass,
-		title: "The AI provider is busy",
-		description:
-			"The model provider is busy or is limiting requests. Wait a moment, then retry.",
-	},
-	network: {
-		icon: WifiOff,
-		title: "The assistant hit an error",
-		description:
-			"The request didn't complete — this is usually a transient network or model error. Retry to run it again.",
-	},
-};
+function copyOf(kind: Exclude<ChatErrorKind, "notice">, selfManaged: boolean, t: ChatErrorT): ChatErrorCopy {
+	if (kind === "missing-key" && selfManaged)
+		return { title: t("missingKeySelfManaged.title"), description: t("missingKeySelfManaged.description") };
+	if (kind === "too-long")
+		return { title: t("too-long.title"), description: t("too-long.description", { max: MAX_USER_MESSAGE_CHARS }) };
+	return { title: t(`${kind}.title`), description: t(`${kind}.description`) };
+}
 
 /**
  * The transcript's error affordance. Kind-aware (missing-key / budget / too-long / unanswered /
@@ -282,6 +271,9 @@ export function ChatError({
 	error: Error;
 	onRetry?: () => void;
 }) {
+	const t = useTranslations("agent.chatError");
+	const tn = useTranslations("agent.notices");
+	const locale = useLocale();
 	const kind = classify(error);
 	const selfManaged = isSelfManaged(useShellEdition());
 	const budget = kind === "budget" ? parseBudget(error) : null;
@@ -311,18 +303,16 @@ export function ChatError({
 		};
 	}, [kind]);
 
-	const base =
+	const base: ChatErrorCopy =
 		error instanceof ChatNoticeError
-			? { ...COPY.notice, title: error.title, description: error.message }
-			: kind === "missing-key" && selfManaged
-				? MISSING_KEY_SELF_MANAGED
-				: COPY[kind];
-	const Icon = base.icon;
-	// When we parsed a real budget body, use the server's human message + reset time.
-	const reset = budget ? resetsIn(budget.resetAt) : null;
-	const description = budget
-		? `${budget.message}${reset ? ` Resets ${reset}.` : ""}`
-		: base.description;
+			? { title: tn(`${error.notice}.title`), description: tn(`${error.notice}.description`) }
+			: copyOf(kind === "notice" ? "network" : kind, selfManaged, t);
+	const Icon = ICONS[kind];
+	// When we parsed a real budget body, use the server's human message (translated when it is one
+	// the guard writes) + reset time.
+	const reset = budget ? resetsIn(budget.resetAt, t) : null;
+	const said = budget ? budgetSentence(budget.message, locale) : null;
+	const description = said === null ? base.description : reset ? t("resets", { message: said, when: reset }) : said;
 	// `not_enabled` always means "subscribe to an AI plan"; a hit limit offers packs only
 	// on a paid tier (free orgs can't top up — the upgrade IS their next step).
 	const buyCredits = budget !== null && budget.reason !== "not_enabled" && paidTier;
@@ -344,7 +334,7 @@ export function ChatError({
 								buyCredits ? setCreditsOpen(true) : setUpgradeOpen(true)
 							}
 						>
-							{buyCredits ? "Buy credits" : "Upgrade AI plan"}
+							{buyCredits ? t("buyCredits") : t("upgradeAiPlan")}
 						</Button>
 					)}
 					{onRetry && !NO_RETRY.has(kind) && (
@@ -356,7 +346,7 @@ export function ChatError({
 							onClick={onRetry}
 						>
 							<RefreshCcw className="h-3 w-3" />
-							Retry
+							{t("retry")}
 						</Button>
 					)}
 				</div>

@@ -6,6 +6,7 @@
 // future surface share ONE implementation. Hand-rolled SVG/flex only — no chart lib
 // (the design system is strictly grayscale).
 
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { DashboardBlock } from "@/types/jsonb.types";
 
@@ -72,10 +73,9 @@ export function BarChart({ data }: { data: Array<{ label: string; value: number 
  * normalized).
  */
 export function Sparkline({ points, label }: { points: number[]; label?: string }) {
+	const t = useTranslations("agent.blocks");
 	if (points.length < 2) {
-		return (
-			<BlockEmpty text={label ? `${label}: not enough data` : "Not enough data"} />
-		);
+		return <BlockEmpty text={label ? t("notEnoughDataFor", { label }) : t("notEnoughData")} />;
 	}
 	const W = 300;
 	const H = 80;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   Collapsible,
   CollapsibleContent,
@@ -182,21 +183,23 @@ export type ReasoningTriggerProps = ComponentProps<
   getThinkingMessage?: (isStreaming: boolean, duration?: number) => ReactNode;
 };
 
-const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
+/** The trigger's default caption: thinking while it streams, then how long it thought. */
+function DefaultThinkingMessage({ isStreaming, duration }: { isStreaming: boolean; duration?: number }) {
+  const t = useTranslations("agent.reasoning");
   if (isStreaming || duration === 0) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
+    return <Shimmer duration={1}>{t("thinking")}</Shimmer>;
   }
   if (duration === undefined) {
-    return <p>Thought for a few seconds</p>;
+    return <p>{t("thoughtBriefly")}</p>;
   }
-  return <p>Thought for {duration} seconds</p>;
-};
+  return <p>{t("thoughtFor", { duration })}</p>;
+}
 
 export const ReasoningTrigger = memo(
   ({
     className,
     children,
-    getThinkingMessage = defaultGetThinkingMessage,
+    getThinkingMessage,
     ...props
   }: ReasoningTriggerProps) => {
     const { isStreaming, isOpen, duration } = useReasoning();
@@ -212,7 +215,11 @@ export const ReasoningTrigger = memo(
         {children ?? (
           <>
             <BrainIcon className="size-4" />
-            {getThinkingMessage(isStreaming, duration)}
+            {getThinkingMessage ? (
+              getThinkingMessage(isStreaming, duration)
+            ) : (
+              <DefaultThinkingMessage isStreaming={isStreaming} duration={duration} />
+            )}
             <ChevronDownIcon
               className={cn(
                 "size-4 transition-transform",

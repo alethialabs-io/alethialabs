@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	Component,
 	type ComponentType,
@@ -60,7 +61,8 @@ function PlaceholderFrame({
 	view: ElenchView;
 	children: ReactNode;
 }) {
-	const label = `${ASSISTANT} assistant`;
+	const t = useTranslations("agent.surface");
+	const label = t("label", { name: ASSISTANT });
 	if (view === "modal") {
 		return (
 			<div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-background/80 p-4">
@@ -101,6 +103,7 @@ function PlaceholderFrame({
  * and nothing jumps when the surface replaces it.
  */
 function SurfacePending({ view }: { view: ElenchView }) {
+	const t = useTranslations("agent.surface");
 	return (
 		<PlaceholderFrame view={view}>
 			<SkeletonRoot className="flex min-h-0 flex-1 flex-col">
@@ -115,7 +118,7 @@ function SurfacePending({ view }: { view: ElenchView }) {
 				<div className="flex-none border-t border-border p-3">
 					<Skeleton className="h-16 w-full" />
 				</div>
-				<span className="sr-only">Loading {ASSISTANT}</span>
+				<span className="sr-only">{t("loading", { name: ASSISTANT })}</span>
 			</SkeletonRoot>
 		</PlaceholderFrame>
 	);
@@ -135,6 +138,7 @@ function SurfaceUnavailable({
 	onRetry: () => void;
 	onClose: () => void;
 }) {
+	const t = useTranslations("agent.surface");
 	return (
 		<PlaceholderFrame view={view}>
 			<div
@@ -143,17 +147,17 @@ function SurfaceUnavailable({
 				className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3 p-6"
 			>
 				<p className="text-ui-lg font-medium text-foreground">
-					{ASSISTANT} could not be loaded
+					{t("failedTitle", { name: ASSISTANT })}
 				</p>
 				<p className="text-ui-md leading-relaxed text-muted-foreground">
-					The rest of the console is not affected. Check your connection, then try again.
+					{t("failedBody")}
 				</p>
 				<div className="flex flex-wrap gap-2">
 					<Button size="sm" onClick={onRetry}>
-						Try again
+						{t("retry")}
 					</Button>
 					<Button size="sm" variant="outline" onClick={onClose}>
-						Close
+						{t("close")}
 					</Button>
 				</div>
 			</div>

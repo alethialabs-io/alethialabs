@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { BookmarkPlus, FolderOpen } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import {
   listArtifacts,
@@ -62,6 +63,7 @@ export function SaveArtifactButton({
   iconOnly?: boolean;
   defaultName?: string;
 }) {
+  const t = useTranslations("agent.artifacts");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(defaultName);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">(
@@ -93,14 +95,14 @@ export function SaveArtifactButton({
             size={iconOnly ? "icon-sm" : "sm"}
             aria-label={
               kind === "widget"
-                ? "Save widget as artifact"
-                : "Save dashboard as artifact"
+                ? t("saveWidget")
+                : t("saveDashboard")
             }
             className="h-5 gap-1 rounded-none px-1 text-ui-2xs text-muted-foreground hover:text-foreground"
             disabled={widgets.length === 0}
           >
             <BookmarkPlus className="h-3 w-3" />
-            {!iconOnly && "Save as artifact"}
+            {!iconOnly && t("saveAs")}
           </Button>
         }
       />
@@ -116,15 +118,13 @@ export function SaveArtifactButton({
         className="w-[240px] rounded-none p-2"
       >
         <div className="vx-eyebrow pb-1.5 text-ui-3xs">
-          {kind === "widget"
-            ? "Save widget as artifact"
-            : "Save dashboard as artifact"}
+          {kind === "widget" ? t("saveWidget") : t("saveDashboard")}
         </div>
         <Input
-          aria-label="Artifact name"
+          aria-label={t("name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Artifact name"
+          placeholder={t("name")}
           className="h-7 rounded-none text-xs"
           onKeyDown={(e) => {
             if (e.key === "Enter") void save();
@@ -133,10 +133,10 @@ export function SaveArtifactButton({
         <div className="mt-2 flex items-center justify-between">
           <span className="text-ui-2xs text-muted-foreground">
             {state === "error"
-              ? "Save failed (name taken?)"
+              ? t("saveFailed")
               : state === "saved"
-                ? "Saved."
-                : `${widgets.length} ${widgets.length === 1 ? "widget" : "widgets"}`}
+                ? t("saved")
+                : t("widgetCount", { count: widgets.length })}
           </span>
           <Button
             size="sm"
@@ -144,7 +144,7 @@ export function SaveArtifactButton({
             onClick={() => void save()}
             disabled={!name.trim() || state === "saving"}
           >
-            Save
+            {t("save")}
           </Button>
         </div>
       </PopoverContent>
@@ -157,6 +157,7 @@ export function SaveArtifactButton({
  * onto the active thread's grid (fresh linked rows, shifted below existing widgets).
  */
 export function ArtifactBrowser({ threadId }: { threadId: string | null }) {
+  const t = useTranslations("agent.artifacts");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AgentArtifact[] | null>(null);
   const hydrate = useWidgetGridStore((s) => s.hydrate);
@@ -195,11 +196,11 @@ export function ArtifactBrowser({ threadId }: { threadId: string | null }) {
           <Button
             variant="ghost"
             size="sm"
-            aria-label="Browse artifacts"
+            aria-label={t("browse")}
             className="h-5 gap-1 rounded-none px-1 text-ui-2xs text-muted-foreground hover:text-foreground"
           >
             <FolderOpen className="h-3 w-3" />
-            Artifacts
+            {t("artifacts")}
           </Button>
         }
       />
@@ -211,14 +212,14 @@ export function ArtifactBrowser({ threadId }: { threadId: string | null }) {
         nested
         className="w-[260px] rounded-none p-2"
       >
-        <div className="vx-eyebrow pb-1.5 text-ui-3xs">Saved artifacts</div>
+        <div className="vx-eyebrow pb-1.5 text-ui-3xs">{t("savedHeading")}</div>
         {items === null ? (
           <div className="py-3 text-center text-ui-xs text-muted-foreground">
-            Loading…
+            {t("loading")}
           </div>
         ) : items.length === 0 ? (
           <div className="py-3 text-center text-ui-xs text-muted-foreground">
-            Nothing saved yet — pin widgets, then “Save as artifact”.
+            {t("nothingSaved")}
           </div>
         ) : (
           <div className="max-h-[240px] overflow-y-auto">
@@ -237,7 +238,7 @@ export function ArtifactBrowser({ threadId }: { threadId: string | null }) {
                   {a.name}
                 </span>
                 <span className="flex-none font-mono text-ui-3xs uppercase text-muted-foreground">
-                  {a.kind} · {a.spec.widgets.length}
+                  {t(`kind.${a.kind}`)} · {a.spec.widgets.length}
                 </span>
               </button>
             ))}
