@@ -1,5 +1,12 @@
 # @repo/nra
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [9a33a51]
+  - @repo/legal@0.12.0
+
 ## 0.1.0
 
 ### Minor Changes
