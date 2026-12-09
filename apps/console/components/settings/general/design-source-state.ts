@@ -4,15 +4,28 @@
 // What "Where the design lives" says about a ui → git switch that waits (GIT-G7b, #6937; canvas
 // section 7, artboard "waiting for first sync (cancellable)"), as a pure function of the management
 // state's `switch` (lib/management-mode/switch.ts `SwitchStatus`). The client branches on the status,
-// never on a sentence.
+// never on a sentence; the sentence itself is a message the component fills in.
 
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ManagementState } from "@/lib/management-mode/switch";
 
-/** A waiting switch, as the section draws it. */
+/** The `settings.designSource.switch` message a waiting switch's sentence is. */
+export type SwitchSentenceKey =
+	| "opening"
+	| "awaitingMerge"
+	| "syncing"
+	| "notOpened"
+	| "closed"
+	| "syncNotStarted"
+	| "refused";
+
+/**
+ * A waiting switch, as the section draws it. The words are message keys under
+ * `settings.designSource.switch`, filled with the file and the pull request by the component.
+ */
 export interface SwitchView {
-	title: string;
-	sentence: string;
+	titleKey: "switching" | "notSwitched";
+	sentenceKey: SwitchSentenceKey;
 	/** The status word the dot is drawn for. */
 	tone: string;
 	tier: StatusTier;
@@ -26,26 +39,24 @@ export interface SwitchView {
 export function switchView(management: ManagementState): SwitchView | null {
 	const waiting = management.switch;
 	if (management.mode !== "ui" || !waiting) return null;
-	const file = management.path ?? "the design file";
 	const n = waiting.pull_request_number;
-	const pr = n === null ? "the pull request" : `#${n}`;
 	const pullRequestUrl = n !== null && management.repository ? `https://github.com/${management.repository}/pull/${n}` : null;
-	const going: Omit<SwitchView, "sentence"> = { title: "Switching to git", tone: "pending", tier: "pending", refused: false, pullRequestUrl };
-	const stopped: Omit<SwitchView, "sentence"> = { title: "Not switched", tone: "failed", tier: "failed", refused: true, pullRequestUrl };
+	const going: Omit<SwitchView, "sentenceKey"> = { titleKey: "switching", tone: "pending", tier: "pending", refused: false, pullRequestUrl };
+	const stopped: Omit<SwitchView, "sentenceKey"> = { titleKey: "notSwitched", tone: "failed", tier: "failed", refused: true, pullRequestUrl };
 	switch (waiting.status) {
 		case "opening_pull_request":
-			return { ...going, sentence: `Opening the pull request that adds ${file}.` };
+			return { ...going, sentenceKey: "opening" };
 		case "awaiting_merge":
-			return { ...going, sentence: `Pull request ${pr} opened, adding ${file}. Waiting for ${pr} to merge; then the first sync must plan no change.` };
+			return { ...going, sentenceKey: "awaitingMerge" };
 		case "syncing":
-			return { ...going, sentence: `${pr} merged. The first sync is planning ${file}; it must plan no change.` };
+			return { ...going, sentenceKey: "syncing" };
 		case "pull_request_not_opened":
-			return { ...stopped, sentence: `The pull request adding ${file} was not opened. Cancel the switch and start it again.` };
+			return { ...stopped, sentenceKey: "notOpened" };
 		case "pull_request_closed":
-			return { ...stopped, sentence: `${pr} was closed without merging. Cancel the switch, then start it again if you still want it.` };
+			return { ...stopped, sentenceKey: "closed" };
 		case "sync_not_started":
-			return { ...stopped, sentence: `${pr} merged, but its first sync could not be started.` };
+			return { ...stopped, sentenceKey: "syncNotStarted" };
 		case "refused":
-			return { ...stopped, sentence: `${pr} merged, but ${file} doesn't match the design here, so the project was not switched.` };
+			return { ...stopped, sentenceKey: "refused" };
 	}
 }

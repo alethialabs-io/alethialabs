@@ -104,13 +104,17 @@ describe("switchView", () => {
 				switch: { status: "awaiting_merge", pull_request_number: 12, reason: null },
 			}),
 		);
-		expect(view).toMatchObject({ title: "Switching to git", refused: false, pullRequestUrl: "https://github.com/acme/shop-infra/pull/12" });
-		expect(view?.sentence).toContain("Waiting for #12 to merge");
+		expect(view).toMatchObject({
+			titleKey: "switching",
+			sentenceKey: "awaitingMerge",
+			refused: false,
+			pullRequestUrl: "https://github.com/acme/shop-infra/pull/12",
+		});
 	});
 
 	it("a first sync that planned a change stops the switch", () => {
 		const view = switchView(management({ path: "alethia.yaml", switch: { status: "refused", pull_request_number: 12, reason: "plans_change" } }));
-		expect(view).toMatchObject({ title: "Not switched", refused: true });
+		expect(view).toMatchObject({ titleKey: "notSwitched", sentenceKey: "refused", refused: true });
 	});
 });
 

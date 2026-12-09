@@ -17,6 +17,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -53,6 +54,7 @@ function designSourceKeys() {
 
 /** The ui → git set-up: where the file goes, what must hold first, and the switch itself. */
 function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; orgSlug: string; settings: DesignSourceSettings }) {
+	const t = useTranslations("settings.designSource");
 	const first = settings.repositories[0];
 	const form = useForm<TargetForm>({
 		resolver: zodResolver(designTargetSchema),
@@ -76,27 +78,27 @@ function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; 
 	if (settings.repositories.length === 0) {
 		return (
 			<div className="space-y-2 px-[22px] py-4 text-ui-sm">
-				<p>The GitHub app has no repository it can write for this organization.</p>
+				<p>{t("noRepository")}</p>
 				<Button variant="outline" size="sm" render={<Link href={`${orgHref(orgSlug)}/~/connectors?connect=github`} />}>
-					Open GitHub in Connectors
+					{t("openConnectors")}
 				</Button>
 			</div>
 		);
 	}
 
 	const preconditions = [
-		{ ok: chosen !== null, text: chosen ? `The GitHub app can write to ${chosen.fullName}` : "Pick a repository the GitHub app can write" },
-		{ ok: settings.stagedChanges === 0, text: settings.stagedChanges === 0 ? "Nothing is staged on the board" : "Changes are staged on the board: deploy or discard them first" },
-		{ ok: settings.runningJobs === 0, text: settings.runningJobs === 0 ? "No job is running" : "A job is running: wait for it to finish" },
+		{ ok: chosen !== null, text: chosen ? t("canWrite", { repository: chosen.fullName }) : t("pickRepository") },
+		{ ok: settings.stagedChanges === 0, text: settings.stagedChanges === 0 ? t("nothingStaged") : t("staged") },
+		{ ok: settings.runningJobs === 0, text: settings.runningJobs === 0 ? t("noJob") : t("jobRunning") },
 	];
 	const blocked = !settings.canEdit
-		? "You may not edit this project."
+		? t("mayNotEdit")
 		: preconditions.find((p) => !p.ok)?.text ?? null;
 
 	return (
-		<form noValidate aria-label="Switch to git" onSubmit={form.handleSubmit((values) => start.submit(values))}>
+		<form noValidate aria-label={t("switchFormLabel")} onSubmit={form.handleSubmit((values) => start.submit(values))}>
 			<fieldset disabled={!settings.canEdit} className="m-0 min-w-0 border-0 p-0 py-1">
-				<SettingsField label="Repository" hint="A repository the GitHub app installation can write.">
+				<SettingsField label={t("repositoryLabel")} hint={t("repositoryHint")}>
 					<Controller
 						control={form.control}
 						name="repoRowId"
@@ -110,23 +112,23 @@ function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; 
 						)}
 					/>
 				</SettingsField>
-				<SettingsField label="Branch" hint="Pull requests from the board merge into it.">
+				<SettingsField label={t("branchLabel")} hint={t("branchHint")}>
 					<SettingsInput className={cn(settingsControl, settingsControlSize)} autoComplete="off" {...form.register("branch")} />
 					{form.formState.errors.branch && (
 						<span role="alert" className="text-ui-xs text-destructive">
-							Use a plain branch name.
+							{t("branchError")}
 						</span>
 					)}
 				</SettingsField>
-				<SettingsField label="File" hint="A YAML file at this path holds the design.">
+				<SettingsField label={t("fileLabel")} hint={t("fileHint")}>
 					<SettingsInput className={cn(settingsControl, settingsControlSize)} autoComplete="off" {...form.register("path")} />
 					{form.formState.errors.path && (
 						<span role="alert" className="text-ui-xs text-destructive">
-							Use a plain path ending in .yaml or .yml.
+							{t("fileError")}
 						</span>
 					)}
 				</SettingsField>
-				<ul className="space-y-1 px-[22px] pb-3 text-ui-sm" aria-label="Before the switch">
+				<ul className="space-y-1 px-[22px] pb-3 text-ui-sm" aria-label={t("beforeSwitch")}>
 					{preconditions.map((p) => (
 						<li key={p.text} className="flex items-center gap-2">
 							<StatusBadge status={p.ok ? "ready" : "blocked"} tier={p.ok ? "active" : "failed"} showLabel={false} aria-hidden />
@@ -135,16 +137,14 @@ function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; 
 					))}
 				</ul>
 				<p className="px-[22px] pb-3 text-ui-sm text-text-secondary">
-					This opens a pull request that adds {form.getValues("path") || "the file"}, exported from the current design. The
-					project switches when that pull request merges and the first sync plans no change. Secrets and cloud account
-					references stay in Alethia.
+					{t("switchExplainer", { file: form.getValues("path") || t("theFile") })}
 				</p>
 			</fieldset>
 			<FormRootError form={form} className="mx-[22px] mb-3" />
 			<SettingsCardFoot>
 				<DisabledReason reason={blocked}>
 					<Button type="submit" size="sm" pending={start.isPending}>
-						{start.isPending ? "Opening pull request…" : "Open pull request to switch"}
+						{start.isPending ? t("opening") : t("openSwitch")}
 					</Button>
 				</DisabledReason>
 			</SettingsCardFoot>
@@ -154,45 +154,50 @@ function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; 
 
 /** A ui → git switch that waits on its pull request or its first sync, and how to cancel it. */
 function SwitchWaiting({ projectId, settings, view }: { projectId: string; settings: DesignSourceSettings; view: SwitchView }) {
+	const t = useTranslations("settings.designSource");
 	const cancel = useActionMutation(
 		async (input: { projectId: string }) => {
 			const { cancelProjectModeSwitch } = await import("@/app/server/actions/git/management-mode");
 			return cancelProjectModeSwitch(input);
 		},
-		{ invalidates: designSourceKeys(), successMessage: "Switch cancelled" },
+		{ invalidates: designSourceKeys(), successMessage: t("cancelledToast") },
 	);
 	const { management } = settings;
+	const n = management.switch?.pull_request_number ?? null;
+	const sentenceValues = {
+		file: management.path ?? t("theDesignFile"),
+		pr: n === null ? t("thePullRequest") : `#${n}`,
+	};
 	return (
 		<div className="space-y-3 px-[22px] py-4 text-ui-sm" data-testid="design-source-switching" data-status={management.switch?.status}>
 			<p className="flex items-center gap-2 font-medium">
 				<StatusBadge status={view.tone} tier={view.tier} showLabel={false} aria-hidden />
-				{view.title}
+				{t(`switch.${view.titleKey}`)}
 			</p>
 			<p className="font-mono text-ui-xs text-text-secondary">
 				{management.repository}@{management.branch} · {management.path}
 			</p>
-			<p>{view.sentence}</p>
+			<p>{t(`switch.${view.sentenceKey}`, sentenceValues)}</p>
 			{settings.switchRefusalText && <p className="text-text-secondary">{settings.switchRefusalText}</p>}
 			<p className="text-text-secondary">
 				{view.refused
-					? "The project stays in the console so nothing is deployed by surprise."
-					: "Keep editing here if you need to. Anything you deploy before the pull request merges makes the file out of date, and the switch will stop at the first sync."}
+					? t("refusedStays")
+					: t("keepEditing")}
 			</p>
 			<div className="flex flex-wrap gap-2">
 				{view.pullRequestUrl && (
 					<Button variant="outline" size="sm" render={<a href={view.pullRequestUrl} target="_blank" rel="noreferrer" />}>
-						View #{management.switch?.pull_request_number} on GitHub
+						{t("viewOnGitHub", { number: String(management.switch?.pull_request_number ?? "") })}
 					</Button>
 				)}
-				<DisabledReason reason={settings.canEdit ? null : "You may not edit this project."}>
+				<DisabledReason reason={settings.canEdit ? null : t("mayNotEdit")}>
 					<Button variant="outline" size="sm" pending={cancel.isPending} onClick={() => cancel.submit({ projectId })}>
-						{cancel.isPending ? "Cancelling…" : "Cancel the switch"}
+						{cancel.isPending ? t("cancelling") : t("cancelSwitch")}
 					</Button>
 				</DisabledReason>
 			</div>
 			<p className="text-ui-xs text-text-tertiary">
-				Cancelling closes the pull request if it is open and keeps the design in the console. Nothing in{" "}
-				{management.repository ?? "the repository"} changes.
+				{t("cancelNote", { repository: management.repository ?? t("theRepository") })}
 			</p>
 		</div>
 	);
@@ -200,6 +205,7 @@ function SwitchWaiting({ projectId, settings, view }: { projectId: string; setti
 
 /** A git-managed project: where its file is, and the owner's way back to the console. */
 function ManagedInGit({ projectId, settings }: { projectId: string; settings: DesignSourceSettings }) {
+	const t = useTranslations("settings.designSource");
 	const [confirming, setConfirming] = useState(false);
 	const leave = useActionMutation(
 		async (input: { projectId: string; confirm: boolean }) => {
@@ -209,30 +215,38 @@ function ManagedInGit({ projectId, settings }: { projectId: string; settings: De
 		{ invalidates: designSourceKeys() },
 	);
 	const { management } = settings;
-	const synced = management.last_synced_sha ? ` · synced ${management.last_synced_sha.slice(0, 7)}` : " · not synced yet";
+	const synced = management.last_synced_sha
+		? t("syncedAt", { sha: management.last_synced_sha.slice(0, 7) })
+		: t("notSynced");
 	return (
 		<>
 			<div className="flex flex-wrap items-center justify-between gap-3 px-[22px] py-4 text-ui-sm">
 				<p>
-					In git ·{" "}
-					<span className="font-mono">
-						{management.repository}@{management.branch} · {management.path}
-					</span>
-					{synced}
+					{t.rich("inGit", {
+						synced,
+						where: () => (
+							<span className="font-mono">
+								{management.repository}@{management.branch} · {management.path}
+							</span>
+						),
+					})}
 				</p>
-				<DisabledReason reason={settings.canLeaveGit ? null : "Only an owner can do this."}>
+				<DisabledReason reason={settings.canLeaveGit ? null : t("ownerOnly")}>
 					<Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-						Manage in the console
+						{t("manageInConsole")}
 					</Button>
 				</DisabledReason>
 			</div>
 			<ConfirmAction
 				open={confirming}
 				onOpenChange={setConfirming}
-				title="Manage this project in the console?"
-				description={`Alethia stops reading ${management.path ?? "the design file"}. The board becomes the design's only writer. Alethia checks on open pull requests finish as neutral, with this switch as the reason. Your staged changes are kept. The file stays in ${management.repository ?? "the repository"}; delete it yourself if you no longer want it.`}
-				confirmLabel="Manage in the console"
-				pendingLabel="Switching…"
+				title={t("leaveTitle")}
+				description={t("leaveDescription", {
+					file: management.path ?? t("theDesignFile"),
+					repository: management.repository ?? t("theRepository"),
+				})}
+				confirmLabel={t("manageInConsole")}
+				pendingLabel={t("switching")}
 				severity={{ level: "confirm" }}
 				mutation={leave}
 				variables={confirming ? { projectId, confirm: true } : null}
@@ -243,6 +257,7 @@ function ManagedInGit({ projectId, settings }: { projectId: string; settings: De
 
 /** The re-scan opt-in (GIT-G12): a push to a source repository proposes the file's change. */
 function RescanSwitch({ projectId, settings }: { projectId: string; settings: DesignSourceSettings }) {
+	const t = useTranslations("settings.designSource");
 	const toggle = useActionMutation(
 		async (input: { projectId: string; enabled: boolean }) => {
 			const { setRescanOnPush } = await import("@/app/server/actions/git/management-mode");
@@ -252,12 +267,12 @@ function RescanSwitch({ projectId, settings }: { projectId: string; settings: De
 	);
 	return (
 		<SettingsField
-			label="Re-scan source repositories on push"
-			hint="When a source repository changes what it needs, Alethia opens a pull request proposing the change to the design file. Off by default. On Hobby, re-scan by hand only."
+			label={t("rescanLabel")}
+			hint={t("rescanHint")}
 		>
-			<DisabledReason reason={settings.canEdit ? null : "You may not edit this project."}>
+			<DisabledReason reason={settings.canEdit ? null : t("mayNotEdit")}>
 				<Switch
-					aria-label="Re-scan source repositories on push"
+					aria-label={t("rescanLabel")}
 					checked={settings.rescanOnPush}
 					disabled={toggle.isPending}
 					onCheckedChange={(enabled) => toggle.submit({ projectId, enabled })}
@@ -269,6 +284,7 @@ function RescanSwitch({ projectId, settings }: { projectId: string; settings: De
 
 /** Settings › General › "Where the design lives", for project `projectId`. */
 export function DesignSourceSection({ projectId, orgSlug }: { projectId: string; orgSlug: string }) {
+	const t = useTranslations("settings.designSource");
 	const query = useQuery(orpc.settings.designSource.queryOptions({ input: { projectId } }));
 	const [choice, setChoice] = useState<"console" | "git">("console");
 	const settings = query.data;
@@ -277,10 +293,10 @@ export function DesignSourceSection({ projectId, orgSlug }: { projectId: string;
 	const view = switchView(management);
 
 	return (
-		<SettingsSection title="Where the design lives">
+		<SettingsSection title={t("title")}>
 			<SettingsPanel>
 				<p className="px-[22px] pt-4 text-ui-sm text-text-secondary">
-					Pick one writer. The console, or a file in a repository that changes through pull requests.
+					{t("intro")}
 				</p>
 				{management.mode === "git" ? (
 					<ManagedInGit projectId={projectId} settings={settings} />
@@ -288,11 +304,11 @@ export function DesignSourceSection({ projectId, orgSlug }: { projectId: string;
 					<SwitchWaiting projectId={projectId} settings={settings} view={view} />
 				) : (
 					<>
-						<div role="radiogroup" aria-label="Where the design lives" className="grid gap-2 px-[22px] py-3 sm:grid-cols-2">
+						<div role="radiogroup" aria-label={t("title")} className="grid gap-2 px-[22px] py-3 sm:grid-cols-2">
 							{(
 								[
-									{ value: "console", title: "In the console", body: "Edit on the Architecture board, then deploy." },
-									{ value: "git", title: "In git", body: "A design file in one repository. Board edits open pull requests." },
+									{ value: "console", title: t("consoleTitle"), body: t("consoleBody") },
+									{ value: "git", title: t("gitTitle"), body: t("gitBody") },
 								] satisfies { value: "console" | "git"; title: string; body: string }[]
 							).map((option) => (
 								<button
