@@ -66,6 +66,11 @@ What the child is allowed to see (`container.go`):
   backend RO-mounts the *directory* (not the file) at its identical absolute path, so the parent's 5-minute
   atomic-rename token refresh stays visible to a long `tofu apply` (a per-file mount would pin the stale
   inode).
+- **RO engine-version mount** (`Container.Engines`) — a stage never downloads an OpenTofu engine and never
+  sees the runner's engine cache as a whole. When it resolves a version that is not baked into the image, it
+  stops before any `tofu` command and writes `engine_needed` to `result.json`; the runner verifies that
+  version into its own cache (`tofu.EnsureCachedEngine`) and starts the stage once more with exactly
+  `<cache>/<version>` mounted read-only at its own path. Design: `docs/design/iac-engine-selection.md` §5.5.
 - **Hardening** — `--rm --init --cap-drop ALL --security-opt no-new-privileges`, pids/memory limits, RW only
   the workdir, and the network policy below.
 

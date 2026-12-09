@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,7 +51,33 @@ type Container struct {
 	Network   string
 	PidsLimit int
 	MemLimit  string // e.g. "2g"
+	// Engines is the runner host's verified OpenTofu engine cache. Nil leaves engine resolution
+	// entirely to the stage (it downloads into its own per-job HOME). When set, the stage reads the
+	// cache and never downloads; a version it lacks is verified into the cache by the runner and
+	// mounted read-only for a second start (Run, provideEngine).
+	Engines *EngineCache
 }
+
+// EngineCache is the runner host's engine cache as the container backend uses it
+// (docs/design/iac-engine-selection.md §5.5). Only the runner writes it; a stage sees at most one
+// version's directory, read-only.
+type EngineCache struct {
+	// Dir is the cache root, an absolute host path holding <version>/tofu.
+	Dir string
+	// Ensure verifies version into Dir/<version> (a cache hit, or one verified download) and returns
+	// that directory. It runs in the runner, outside the sandbox (tofu.EnsureCachedEngine).
+	Ensure func(ctx context.Context, version string) (string, error)
+}
+
+// EnvEngineCacheDir is the stage key naming the host engine cache root to a sandboxed stage
+// (tofu.StageEngineCacheDirEnv; a runner test holds the two equal). Its presence also tells the stage
+// never to download an engine.
+const EnvEngineCacheDir = "ALETHIA_STAGE_ENGINE_CACHE_DIR"
+
+// engineVersionRe is the one shape of engine request the runner acts on: an exact version, an
+// optional prerelease included. It has no path separator, so the mounted directory is always a
+// direct child of the cache root.
+var engineVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
 
 var _ Sandbox = Container{}
 
@@ -121,6 +148,13 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 	}
 
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
+	if c.Engines != nil {
+		if err := c.Engines.validate(spec.WorkDir); err != nil {
+			return fmt.Errorf("container sandbox: %w", err)
+		}
+		childEnv = append(childEnv, EnvEngineCacheDir+"="+filepath.Clean(c.Engines.Dir))
+		sort.Strings(childEnv)
+	}
 	if err := assertNoSecrets(childEnv); err != nil {
 		return fmt.Errorf("container sandbox: %w", err)
 	}
@@ -129,9 +163,57 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		spec.Warn(fmt.Sprintf("dropped per-job secret key(s) outside the stage allowlist: %s", strings.Join(dropped, ", ")))
 	}
 
-	args := c.buildArgs(spec, childEnv)
+	runErr := c.runtimeRun(ctx, spec, childEnv, "")
 
-	cmd := exec.CommandContext(ctx, c.Runtime, args...)
+	// A stage that resolved an engine it does not have stops before running any `tofu` and names
+	// the version. The runner verifies it into its own cache and starts the stage once more with
+	// that version's directory mounted read-only. A second request is a refusal, not a loop.
+	if v, ok := c.engineRequest(spec.WorkDir); ok {
+		engineDir, err := c.provideEngine(ctx, spec, v)
+		if err != nil {
+			return fmt.Errorf("container sandbox: %w", err)
+		}
+		runErr = c.runtimeRun(ctx, spec, childEnv, engineDir)
+		if again, ok := c.engineRequest(spec.WorkDir); ok {
+			return fmt.Errorf("container sandbox: stage %q asked for OpenTofu %s again with %s mounted; refusing to restart it twice", spec.Kind, again, engineDir)
+		}
+	}
+
+	// The child writes result.json (with an Error field on stage failure). Surface its
+	// error if present; otherwise fall back to the process exit error.
+	if res, rerr := readStageError(spec.WorkDir); rerr == nil && res != "" {
+		return fmt.Errorf("stage %q failed: %s", spec.Kind, res)
+	}
+	if runErr != nil {
+		return fmt.Errorf("container sandbox: %s run failed: %w", c.Runtime, runErr)
+	}
+	// Exit 0 alone is not proof the stage ran. Every container run carries a
+	// serialized stage (spec.Stage is required above) and the child's dispatch
+	// ALWAYS writes result.json — so its absence after a clean exit means the
+	// stage never dispatched at all: a mis-set ALETHIA_SANDBOX_IMAGE whose
+	// entrypoint exits 0, an older runner image that does not understand
+	// ALETHIA_RUNNER_EXEC_STAGE, an entrypoint that prints usage and leaves.
+	// Returning nil here posted the job COMPLETED with no tofu run, no state
+	// and no resources — fleet-wide from a single wrong image ref (#2033).
+	//
+	// The proof counts only as a regular file at that name (readStageResultFile): a
+	// result.json that is a link or a directory is no proof the stage ran.
+	if _, err := readStageResultFile(spec.WorkDir); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("container sandbox: %s exited 0 but stage %q left no readable result.json: %w", c.Runtime, spec.Kind, err)
+		}
+		return fmt.Errorf(
+			"container sandbox: %s exited 0 but stage %q wrote no result.json — the stage never ran (wrong ALETHIA_SANDBOX_IMAGE, or an image that does not dispatch ALETHIA_RUNNER_EXEC_STAGE?)",
+			c.Runtime, spec.Kind,
+		)
+	}
+	return nil
+}
+
+// runtimeRun runs one `<runtime> run` of the stage and returns the runtime CLI's exit error.
+// engineDir, when set, is the one engine-cache directory mounted read-only (buildArgsWithEngine).
+func (c Container) runtimeRun(ctx context.Context, spec Spec, childEnv []string, engineDir string) error {
+	cmd := exec.CommandContext(ctx, c.Runtime, c.buildArgsWithEngine(spec, childEnv, engineDir)...)
 	cmd.Stdout = spec.Stdout
 	cmd.Stderr = spec.Stderr
 	// The secret-valued keys cross by name on the argv (`--env KEY`); their values ride
@@ -185,36 +267,74 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		killTimer.Stop()
 	}
 	killTimerMu.Unlock()
+	return runErr
+}
 
-	// The child writes result.json (with an Error field on stage failure). Surface its
-	// error if present; otherwise fall back to the process exit error.
-	if res, rerr := readStageError(spec.WorkDir); rerr == nil && res != "" {
-		return fmt.Errorf("stage %q failed: %s", spec.Kind, res)
+// validate refuses an engine cache the container cannot mount safely: the root must be an absolute
+// path that is not / and not inside the job's read-write workdir, and Ensure must be set.
+func (e EngineCache) validate(workDir string) error {
+	dir := filepath.Clean(e.Dir)
+	if !filepath.IsAbs(dir) || dir == "/" {
+		return fmt.Errorf("engine cache %q must be an absolute directory other than /", e.Dir)
 	}
-	if runErr != nil {
-		return fmt.Errorf("container sandbox: %s run failed: %w", c.Runtime, runErr)
+	wd := filepath.Clean(workDir)
+	if dir == wd || strings.HasPrefix(dir+string(filepath.Separator), wd+string(filepath.Separator)) ||
+		strings.HasPrefix(wd+string(filepath.Separator), dir+string(filepath.Separator)) {
+		return fmt.Errorf("engine cache %q must not overlap the job's workdir %q", e.Dir, workDir)
 	}
-	// Exit 0 alone is not proof the stage ran. Every container run carries a
-	// serialized stage (spec.Stage is required above) and the child's dispatch
-	// ALWAYS writes result.json — so its absence after a clean exit means the
-	// stage never dispatched at all: a mis-set ALETHIA_SANDBOX_IMAGE whose
-	// entrypoint exits 0, an older runner image that does not understand
-	// ALETHIA_RUNNER_EXEC_STAGE, an entrypoint that prints usage and leaves.
-	// Returning nil here posted the job COMPLETED with no tofu run, no state
-	// and no resources — fleet-wide from a single wrong image ref (#2033).
-	//
-	// The proof counts only as a regular file at that name (readStageResultFile): a
-	// result.json that is a link or a directory is no proof the stage ran.
-	if _, err := readStageResultFile(spec.WorkDir); err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("container sandbox: %s exited 0 but stage %q left no readable result.json: %w", c.Runtime, spec.Kind, err)
-		}
-		return fmt.Errorf(
-			"container sandbox: %s exited 0 but stage %q wrote no result.json — the stage never ran (wrong ALETHIA_SANDBOX_IMAGE, or an image that does not dispatch ALETHIA_RUNNER_EXEC_STAGE?)",
-			c.Runtime, spec.Kind,
-		)
+	if e.Ensure == nil {
+		return fmt.Errorf("engine cache %q has no Ensure", e.Dir)
 	}
 	return nil
+}
+
+// engineRequest returns the engine version the stage asked for in result.json's engine_needed,
+// and false when there is no engine cache or no request.
+func (c Container) engineRequest(workDir string) (string, bool) {
+	if c.Engines == nil {
+		return "", false
+	}
+	b, err := readStageResultFile(workDir)
+	if err != nil {
+		return "", false
+	}
+	var r struct {
+		EngineNeeded string `json:"engine_needed"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return "", false
+	}
+	v := strings.TrimSpace(r.EngineNeeded)
+	return v, v != ""
+}
+
+// provideEngine answers a stage's engine request: it checks the version is one exact version,
+// has the runner verify it into its cache (Engines.Ensure), checks the answer is exactly
+// <cache root>/<version> and a real directory, and clears the request's result.json for the second
+// start. It returns the directory to mount read-only. The request is the stage's word, so nothing
+// in it reaches a path before the shape check.
+func (c Container) provideEngine(ctx context.Context, spec Spec, version string) (string, error) {
+	if !engineVersionRe.MatchString(version) {
+		return "", fmt.Errorf("stage %q asked for an engine %q that is not one exact OpenTofu version", spec.Kind, version)
+	}
+	got, err := c.Engines.Ensure(ctx, version)
+	if err != nil {
+		return "", err
+	}
+	want := filepath.Join(filepath.Clean(c.Engines.Dir), version)
+	if filepath.Clean(got) != want {
+		return "", fmt.Errorf("engine cache returned %q for OpenTofu %s, want %q", got, version, want)
+	}
+	if info, err := os.Lstat(want); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("engine cache entry %q is not a directory", want)
+	}
+	if err := os.Remove(filepath.Join(spec.WorkDir, "result.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("clear the engine request before restarting the stage: %w", err)
+	}
+	if spec.Warn != nil {
+		spec.Warn(fmt.Sprintf("OpenTofu %s is not baked into the sandbox image: verified it into the runner's engine cache and restarting the stage with %s mounted read-only", version, want))
+	}
+	return want, nil
 }
 
 // DefaultCancelGracePeriod is the SIGINT→SIGKILL grace window for a mid-flight cancel of
@@ -262,11 +382,18 @@ func containerName(jobID string) string {
 	return "alethia-stage-" + id
 }
 
-// buildArgs assembles the `<runtime> run …` argv: hardening flags, the RW workdir
-// mount, RO cred-dir mounts (derived from the child env's file-path values, mounted at
-// identical absolute paths so embedded paths resolve), one --env per allowlisted key,
-// and the image. No positional command: the child detects its mode via the env.
+// buildArgs assembles the `<runtime> run …` argv with no engine-cache mount
+// (buildArgsWithEngine).
 func (c Container) buildArgs(spec Spec, childEnv []string) []string {
+	return c.buildArgsWithEngine(spec, childEnv, "")
+}
+
+// buildArgsWithEngine assembles the `<runtime> run …` argv: hardening flags, the RW workdir
+// mount, RO cred-dir mounts (derived from the child env's file-path values, mounted at
+// identical absolute paths so embedded paths resolve), the RO engine directory when engineDir is
+// set, one --env per allowlisted key, and the image. No positional command: the child detects its
+// mode via the env.
+func (c Container) buildArgsWithEngine(spec Spec, childEnv []string, engineDir string) []string {
 	args := []string{
 		"run", "--rm", "--init",
 		"--name", containerName(spec.JobID),
@@ -303,6 +430,13 @@ func (c Container) buildArgs(spec Spec, childEnv []string) []string {
 	// may hold other host configuration), at its identical absolute path.
 	if f := cliConfigFileMount(childEnv, spec.WorkDir); f != "" {
 		args = append(args, "-v", fmt.Sprintf("%s:%s:ro", f, f))
+	}
+
+	// RO: one verified engine version's directory from the runner's engine cache, at its identical
+	// absolute path, never the cache root (provideEngine). Read-only, so a job cannot replace the
+	// binary a later job on this host runs.
+	if engineDir != "" {
+		args = append(args, "-v", fmt.Sprintf("%s:%s:ro", engineDir, engineDir))
 	}
 
 	// A process command line is world-readable (/proc/<pid>/cmdline, `ps auxww`) and, with
