@@ -1,6 +1,6 @@
 {
   "name": "@repo/email",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Transactional email for the Alethia web apps: templates and the send helper.",
   "private": true,
   "exports": {

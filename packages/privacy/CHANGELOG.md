@@ -1,5 +1,11 @@
 # @repo/privacy
 
+## 0.1.3
+
+### Patch Changes
+
+- 966267a: Dependency update from Dependabot (#9194).
+
 ## 0.1.2
 
 ### Patch Changes
