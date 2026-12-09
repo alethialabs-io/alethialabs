@@ -17,11 +17,14 @@ import { Button } from "@repo/ui/button";
 import { DetailSheet } from "@repo/ui/detail-sheet";
 import { cn } from "@repo/ui/utils";
 import { CircleAlert, Info } from "lucide-react";
-import { useId, useState } from "react";
+import { createTranslator, useLocale, useTranslations } from "next-intl";
+import { useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { createScimConnection, type IssuedScimCredential } from "@/app/server/actions/scim";
 import { FormRootError } from "@/components/forms/form-root-error";
+import type { Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import { settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { SCIM_AUTH_MODES, SCIM_CONNECTION_NAME_MAX } from "@/lib/db/schema/enterprise-identity";
@@ -29,18 +32,21 @@ import { orpc } from "@/lib/rpc/client";
 import { CREDENTIAL_DEFAULTS, credentialFormFields, DaysInput, FormField, ModeCards, ScopesField } from "./scim-form-parts";
 
 /** The setup form: what a person can submit, with the sentence each refusal reads as. */
-const setupFormSchema = z.object({
-	name: z
-		.string()
-		.trim()
-		.min(1, "Give the connection a name, such as Okta")
-		.max(SCIM_CONNECTION_NAME_MAX, `Keep the name to ${SCIM_CONNECTION_NAME_MAX} characters`),
-	authMode: z.enum(SCIM_AUTH_MODES),
-	...credentialFormFields,
-});
+function setupFormSchema(locale: Locale) {
+	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.form" });
+	return z.object({
+		name: z
+			.string()
+			.trim()
+			.min(1, t("nameRequired"))
+			.max(SCIM_CONNECTION_NAME_MAX, t("nameMax", { max: String(SCIM_CONNECTION_NAME_MAX) })),
+		authMode: z.enum(SCIM_AUTH_MODES),
+		...credentialFormFields(locale),
+	});
+}
 
 /** The setup form's values. */
-type SetupForm = z.infer<typeof setupFormSchema>;
+type SetupForm = z.infer<ReturnType<typeof setupFormSchema>>;
 
 /** A fresh form: no name, a bearer token, a year, all four scopes. */
 const BLANK: SetupForm = { name: "", authMode: "bearer", ...CREDENTIAL_DEFAULTS };
@@ -68,9 +74,12 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 		daysError: useId(),
 	};
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const form = useForm<SetupForm>({ resolver: zodResolver(setupFormSchema), defaultValues: BLANK });
+	const t = useTranslations("access.scim.create");
+	const locale = useLocale();
+	const schema = useMemo(() => setupFormSchema(locale), [locale]);
+	const form = useForm<SetupForm>({ resolver: zodResolver(schema), defaultValues: BLANK });
 	const [typedName, days] = useWatch({ control: form.control, name: ["name", "expiresInDays"] });
-	const provider = typedName.trim() || "your identity provider";
+	const provider = typedName.trim() || t("yourIdp");
 
 	const create = useActionMutation(createScimConnection, {
 		invalidates: [orpc.scim.key()],
@@ -108,24 +117,24 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 			open={open}
 			onOpenChange={handleOpenChange}
 			className="w-full sm:max-w-[600px]"
-			title="Set up SCIM"
-			description="You'll see the secret once, right after you create the connection."
+			title={t("title")}
+			description={t("description")}
 			footer={
 				<div className="flex w-full flex-col gap-3">
 					{refusal ? (
 						<Alert variant="destructive">
 							<CircleAlert aria-hidden />
-							<AlertTitle>The connection wasn&apos;t created</AlertTitle>
+							<AlertTitle>{t("notCreated")}</AlertTitle>
 							<AlertDescription>{refusal}</AlertDescription>
 						</Alert>
 					) : null}
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => handleOpenChange(false)}>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button type="submit" form="create-scim-connection" size="sm" pending={create.isPending}>
-							{create.isPending ? "Creating…" : "Create connection"}
+							{create.isPending ? t("creating") : t("create")}
 						</Button>
 					</div>
 				</div>
@@ -133,18 +142,18 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 		>
 			<form id="create-scim-connection" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
 				<FormField
-					label="Name"
+					label={t("name")}
 					htmlFor={ids.name}
-					hint="What you call this identity provider. Shown in the list and in Activity."
+					hint={t("nameHint")}
 					hintId={ids.nameHint}
 					error={nameError}
 					errorId={ids.nameError}
 				>
 					<input
 						id={ids.name}
-						aria-label="Name"
+						aria-label={t("name")}
 						className={cn(settingsControl, settingsControlSize)}
-						placeholder="e.g. Okta"
+						placeholder={t("namePlaceholder")}
 						autoComplete="off"
 						aria-invalid={nameError ? true : undefined}
 						aria-describedby={nameError ? `${ids.nameHint} ${ids.nameError}` : ids.nameHint}
@@ -160,9 +169,9 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 				/>
 
 				<FormField
-					label="Secret expires after"
+					label={t("secretExpires")}
 					htmlFor={ids.days}
-					hint="1 to 365 days. Owners get an email 30 days and 7 days before it expires, so you can rotate it in time."
+					hint={t("daysHint")}
 					hintId={ids.daysHint}
 					error={daysError}
 					errorId={ids.daysError}
@@ -192,13 +201,10 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 
 				<Alert role="note" data-slot="scim-jit-note">
 					<Info aria-hidden />
-					<AlertTitle>What changes when you create it</AlertTitle>
+					<AlertTitle>{t("whatChanges")}</AlertTitle>
 					<AlertDescription>
-						<p>
-							Signing in with SSO stops adding new members to {orgName}. From then on, people join only when {provider}{" "}
-							provisions them. Everyone already in {orgName} stays.
-						</p>
-						<p>{verifiedDomainLine(provider, verifiedDomains)}</p>
+						<p>{t("jit", { org: orgName, provider })}</p>
+						<p>{verifiedDomainLine(provider, verifiedDomains, locale)}</p>
 					</AlertDescription>
 				</Alert>
 			</form>
@@ -207,9 +213,8 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 }
 
 /** Which addresses the identity provider can add (Q16): those on a verified SSO domain. */
-export function verifiedDomainLine(provider: string, verifiedDomains: readonly string[]): string {
-	if (verifiedDomains.length === 0) {
-		return `${provider} can only add people whose address is on a verified domain. Verify a domain on an SSO provider first.`;
-	}
-	return `${provider} can add people only on a verified domain: ${verifiedDomains.join(", ")}.`;
+export function verifiedDomainLine(provider: string, verifiedDomains: readonly string[], locale: Locale = "en"): string {
+	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.create" });
+	if (verifiedDomains.length === 0) return t("noDomain", { provider });
+	return t("domains", { provider, domains: verifiedDomains.join(", ") });
 }

@@ -11,8 +11,11 @@
 // Works without the entitlement (Q20): a lapsed organization can still shut off what it set up.
 
 import { formatRelative } from "@repo/format";
+import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { revokeScimCredential } from "@/app/server/actions/scim";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import type { Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimCredentialRow } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
@@ -28,44 +31,42 @@ export interface RevokeTarget {
 }
 
 /** What revoking does, as the question lists it. */
-export function revokeConsequences(target: RevokeTarget): string[] {
+export function revokeConsequences(target: RevokeTarget, locale: Locale = "en"): string[] {
+	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.revoke" });
+	const name = target.label;
 	if (target.onlyLive) {
-		return [
-			`This is ${target.label}'s only live credential. ${target.label} stops provisioning and deprovisioning until you issue a new one. Signing in with SSO still won't add members while the connection exists.`,
-			"If you meant to replace it, issue a new credential first.",
-			"This can't be undone.",
-		];
+		return [t("onlyLive", { name }), t("replaceFirst"), t("final")];
 	}
-	return [
-		`${target.label} can no longer use it, as a bearer token or through OAuth. Access tokens issued from it stop at once.`,
-		`${target.label} keeps provisioning with the other live credential.`,
-		"This can't be undone.",
-	];
+	return [t("noLongerUse", { name }), t("keeps", { name }), t("final")];
 }
 
 /** The revoke confirmation; closed while `target` is null. */
 export function RevokeCredentialDialog({ target, onClose }: { target: RevokeTarget | null; onClose: () => void }) {
+	const t = useTranslations("access.scim.revoke");
+	const locale = useLocale();
 	const revoke = useActionMutation(revokeScimCredential, {
 		invalidates: [orpc.scim.key()],
-		successMessage: "Credential revoked. Recorded in Activity.",
+		successMessage: t("success"),
 	});
-	const used = target?.credential.lastUsedAt ? `last used ${formatRelative(target.credential.lastUsedAt)}` : "never used";
+	const used = target?.credential.lastUsedAt
+		? t("lastUsed", { when: formatRelative(target.credential.lastUsedAt) })
+		: t("neverUsed");
 	return (
 		<ConfirmAction<{ connectionId: string; credentialId: string }>
 			open={target !== null}
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title="Revoke this credential?"
+			title={t("title")}
 			description={target ? `${target.credential.credentialId} · ${used}` : ""}
-			confirmLabel="Revoke credential"
-			pendingLabel="Revoking…"
+			confirmLabel={t("confirm")}
+			pendingLabel={t("pending")}
 			severity={{ level: "confirm" }}
-			gateLabel="What revoking does"
+			gateLabel={t("gate")}
 			gate={
 				target ? (
 					<ul className="list-disc space-y-1 pl-5 text-ui-sm text-text-secondary">
-						{revokeConsequences(target).map((line) => (
+						{revokeConsequences(target, locale).map((line) => (
 							<li key={line}>{line}</li>
 						))}
 					</ul>
