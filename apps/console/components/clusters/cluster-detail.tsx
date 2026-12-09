@@ -150,7 +150,11 @@ function ObservationLine({ observed, envStatus }: { observed: Observed; envStatu
 	const { observation } = observed;
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.clusters.detail");
-	const stamp = (at: string) => () => <RelativeStamp at={at} />;
+	/** A rich-text slot that renders `at` as a relative time. */
+	const stamp = (at: string) =>
+		function When() {
+			return <RelativeStamp at={at} />;
+		};
 	return (
 		<div data-slot="cluster-observed" className="flex flex-col gap-1 text-ui-xs text-text-tertiary">
 			{runInFlight(envStatus) && (
