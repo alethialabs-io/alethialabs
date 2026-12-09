@@ -19,6 +19,9 @@
 //  - `facturi-M.json` (written by the script, scripts/factura-export.ts): the same documents as
 //    @repo/nra reads them (lib/billing/nra/sales-documents.ts), so `nra:build` can rebuild the VAT
 //    package from the export alone;
+//  - `audit-orders-M.json` (written by the script): the console's half of the Наредба Н-18 Прил. 38
+//    monthly audit file (lib/billing/nra/sales-documents.ts), which `nra:audit -- --orders=… --feed=…`
+//    joins with the books' Stripe feed;
 //  - `nra/…`: with an operator input file, the NRA files, the чл. 117 protocols and a summary
 //    (@repo/nra through lib/billing/nra/package.ts);
 //  - `MANIFEST.sha256`: the SHA-256 of each file above and of each PDF, in `sha256sum` format, so
