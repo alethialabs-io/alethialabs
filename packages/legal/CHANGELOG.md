@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.11.1
+
+### Patch Changes
+
+- Updated dependencies [3a445b5]
+  - @repo/format@0.3.0
+
 ## 0.11.0
 
 ### Minor Changes
