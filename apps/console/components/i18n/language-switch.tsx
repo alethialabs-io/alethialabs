@@ -15,14 +15,13 @@ const CODES: Readonly<Record<Locale, string>> = { en: "EN", bg: "BG" };
 /**
  * The interface-language switch (English / Bulgarian).
  *
- * It writes the visitor's choice to the `NEXT_LOCALE` cookie and re-renders the current route on the
- * server, so the page swaps language in place: no navigation, no `/bg/` URL, and whatever was typed
- * into a client form stays where it is. The marketing site reads and writes the same cookie, so the
- * choice follows the buyer between the site and the console. Signed in, the choice is also stored
- * on the user's profile, so it follows them to another browser (`AdoptProfileLocale`).
+ * It saves the choice on the user's profile (`profiles.locale`) and mirrors it in `LOCALE_COOKIE` on
+ * this browser, then re-renders the current route on the server, so the page swaps language in
+ * place: no navigation and no `/bg/` URL. The saved profile value follows the user to another
+ * browser (`AdoptProfileLocale`).
  *
- * It sits on every screen of the purchase path: the sign-in and sign-up shell, the checkout, and the
- * account menu inside the console.
+ * It appears in ONE place: account settings. The console shows no language switch anywhere else —
+ * not in the header, the sidebar, the account menu or the sign-in screens (ruling 2026-12-09).
  */
 export function LanguageSwitch({ className }: { className?: string }) {
 	const locale = useLocale();

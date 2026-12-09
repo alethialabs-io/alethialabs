@@ -2,10 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The language switch's write to the profile. The switch sets the NEXT_LOCALE cookie itself (it is
-// a browser preference first, and works signed out — on the sign-in page, at checkout); this stores
-// the same choice on the signed-in user's profile so it follows them to another browser
-// (lib/i18n/profile-locale.ts). It acts on the session's own user and takes no user id from the browser.
+// The account-settings language choice's write to the profile. The choice mirrors itself in
+// LOCALE_COOKIE on this browser; this stores it on the signed-in user's profile, which is the saved
+// setting, so it follows them to another browser (lib/i18n/profile-locale.ts). It acts on the session's own user and takes no user id from the browser.
 
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -20,7 +19,7 @@ const setInterfaceLanguageSchema = z.object({ locale: z.enum(LOCALES) });
 
 /**
  * Stores the interface language on the signed-in user's profile. Signed out there is no profile to
- * store it on, and that is not an error: the cookie the switch wrote already carries the choice.
+ * store it on; the choice is only offered in account settings, where there always is one.
  */
 export async function setInterfaceLanguage(
 	input: z.input<typeof setInterfaceLanguageSchema>,
