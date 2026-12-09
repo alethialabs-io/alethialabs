@@ -102,11 +102,19 @@ RUN apk upgrade --no-cache && apk add --no-cache \
 # 2026-12-01 until a manual re-run (#8357, #8393). `--retry-all-errors` needs curl >= 7.71; alpine:3.25
 # ships curl 8.x. Retrying is safe because each asset is still sha256-verified before use.
 
-# OpenTofu (MPL-2.0) — the IaC engine. Baked in so the runner never downloads it at provision time.
-# SSOT: packages/core/compat/matrix.json static_couplings[tofu].value must equal this ARG and the
-# tofu.DefaultIaCVersion Go const (asserted by the compat couplings drift test, #1214).
+# OpenTofu (MPL-2.0) — the IaC engine. The image BAKES every catalog minor with `baked: true`
+# (docs/design/iac-engine-selection.md §5.3) at /opt/alethia/engines/tofu/<v>/tofu, which is where the
+# runner's ensureBinary looks first (packages/core/tofu, §5.1 step 2). Any other version is downloaded
+# at run time and verified the same way (packages/core/tofu/download.go). The image scan covers
+# exactly what is baked, which is why only supported minors are baked.
 #
-# Two independent checks, both of which must pass or the build fails:
+# SSOT: packages/core/compat/matrix.json. TOFU_VERSION is the catalog default (static_couplings[tofu]
+# and tofu.DefaultIaCVersion equal it), and /usr/local/bin/tofu links to it for the downstream images'
+# build-time `tofu init` and a debug shell. TOFU_BAKED_VERSIONS is exactly the catalog's Baked()
+# (space-separated), and each baked version carries both sha256 ARGs, its dots written as
+# underscores. The compat couplings drift test asserts all of it (#1214, #9061).
+#
+# Two independent checks per baked version, both of which must pass or the build fails:
 #   1. Authenticity (#9057): scripts/verify-opentofu-release.sh fetches tofu_<v>_SHA256SUMS with its
 #      keyless cosign signature and certificate, and verifies them against the identity OpenTofu
 #      documents for its release workflow (release.yml@refs/heads/v<MAJOR.MINOR>, issuer
@@ -114,38 +122,54 @@ RUN apk upgrade --no-cache && apk add --no-cache \
 #      Only then is the archive checked against its line in that SUMS file. `--self-test` also makes
 #      cosign reject a one-byte-tampered copy of the SUMS file on every build, so a verifier that
 #      silently accepts anything cannot stay green.
-#   2. Review pin (#9056): the archive's sha256 is PINNED here, per arch, copied from the official
-#      SUMS when the version was bumped. Bumping TOFU_VERSION without the two pins fails the build.
+#   2. Review pin (#9056): the archive's sha256 is PINNED here, per version and arch, copied from the
+#      official SUMS when the version was added. Adding a version without its two pins fails the build.
 #
 # cosign itself is pinned by sha256 per arch (from sigstore/cosign's cosign_checksums.txt for that
-# release) and lives only inside this RUN — it is not shipped in the image. cosign 3.x warns that
+# release) and SHIPPED at /usr/local/lib/alethia/cosign: the runtime download verifies with it, with
+# the same identity, and there is no SHA256-only fallback (§5.2). cosign 3.x warns that
 # --signature/--certificate are deprecated in favour of --bundle; OpenTofu publishes .sig/.pem, not
 # a bundle, and 3.1.6 verifies them (the transparency-log entry is looked up online).
 ARG TOFU_VERSION=1.13.11
-ARG TOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
-ARG TOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
+ARG TOFU_BAKED_VERSIONS="1.13.11"
+ARG TOFU_SHA256_1_13_11_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
+ARG TOFU_SHA256_1_13_11_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
 ARG COSIGN_VERSION=3.1.6
 ARG COSIGN_SHA256_AMD64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
 ARG COSIGN_SHA256_ARM64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+ENV ALETHIA_ENGINE_DIR=/opt/alethia/engines/tofu
 COPY scripts/verify-opentofu-release.sh /usr/local/lib/alethia/verify-opentofu-release.sh
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     case "${ARCH}" in \
-      amd64) WANT="${TOFU_SHA256_AMD64}"; COSIGN_WANT="${COSIGN_SHA256_AMD64}" ;; \
-      arm64) WANT="${TOFU_SHA256_ARM64}"; COSIGN_WANT="${COSIGN_SHA256_ARM64}" ;; \
+      amd64) ARCH_KEY=AMD64; COSIGN_WANT="${COSIGN_SHA256_AMD64}" ;; \
+      arm64) ARCH_KEY=ARM64; COSIGN_WANT="${COSIGN_SHA256_ARM64}" ;; \
       *) echo "no pinned OpenTofu/cosign sha256 for ${ARCH}" >&2; exit 1 ;; \
     esac && \
-    WORK=$(mktemp -d) && cd "${WORK}" && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${ARCH}" -o cosign && \
-    echo "${COSIGN_WANT}  cosign" | sha256sum -c - && \
-    chmod +x cosign && \
-    ASSET="tofu_${TOFU_VERSION}_linux_${ARCH}.zip" && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/${ASSET}" -o "${ASSET}" && \
-    COSIGN="${WORK}/cosign" bash /usr/local/lib/alethia/verify-opentofu-release.sh \
-      --version "${TOFU_VERSION}" --dir "${WORK}/sums" --asset "${WORK}/${ASSET}" --self-test && \
-    echo "${WANT}  ${ASSET}" | sha256sum -c - && \
-    unzip "${ASSET}" -d /usr/local/bin tofu && \
-    cd / && rm -rf "${WORK}" && \
-    chmod +x /usr/local/bin/tofu
+    case " ${TOFU_BAKED_VERSIONS} " in \
+      *" ${TOFU_VERSION} "*) ;; \
+      *) echo "TOFU_VERSION ${TOFU_VERSION} (the default) is not in TOFU_BAKED_VERSIONS (${TOFU_BAKED_VERSIONS})" >&2; exit 1 ;; \
+    esac && \
+    COSIGN=/usr/local/lib/alethia/cosign && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${ARCH}" -o "${COSIGN}" && \
+    echo "${COSIGN_WANT}  ${COSIGN}" | sha256sum -c - && \
+    chmod 0755 "${COSIGN}" && \
+    for V in ${TOFU_BAKED_VERSIONS}; do \
+      PIN_VAR="TOFU_SHA256_$(echo "${V}" | tr . _)_${ARCH_KEY}" && \
+      eval "WANT=\${${PIN_VAR}:-}" && \
+      { [ -n "${WANT}" ] || { echo "no pinned sha256 ARG ${PIN_VAR} for baked OpenTofu ${V}" >&2; exit 1; }; } && \
+      WORK=$(mktemp -d) && cd "${WORK}" && \
+      ASSET="tofu_${V}_linux_${ARCH}.zip" && \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${V}/${ASSET}" -o "${ASSET}" && \
+      COSIGN="${COSIGN}" bash /usr/local/lib/alethia/verify-opentofu-release.sh \
+        --version "${V}" --dir "${WORK}/sums" --asset "${WORK}/${ASSET}" --self-test && \
+      echo "${WANT}  ${ASSET}" | sha256sum -c - && \
+      mkdir -p "${ALETHIA_ENGINE_DIR}/${V}" && \
+      unzip "${ASSET}" -d "${ALETHIA_ENGINE_DIR}/${V}" tofu && \
+      chmod 0755 "${ALETHIA_ENGINE_DIR}/${V}/tofu" && \
+      cd / && rm -rf "${WORK}" || exit 1; \
+    done && \
+    ln -sf "${ALETHIA_ENGINE_DIR}/${TOFU_VERSION}/tofu" /usr/local/bin/tofu && \
+    tofu version
 
 # Infracost (Apache-2.0) — cost estimation. Baked in so the runner never downloads it at provision
 # time. SHA256-verified against the release's published per-asset .sha256 (was previously an
