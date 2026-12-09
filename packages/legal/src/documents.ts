@@ -132,7 +132,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		title: "Company information",
 		// 2026-12-03 (first sealed as 2026-12-31): adds the NRA e-shop registration number (Наредба Н-18), rendered from
 		// LEGAL_ENTITY.eShopRegistrationNumber. While that is null the line is not rendered at all
-		// (explainer item 22); it appears when the launch change sets the number.
+		// (explainer item 22); the NRA issued the number on 2026-12-09, so the line now renders.
 		version: "2026-12-03",
 		effectiveDate: "2026-12-03",
 		path: "/imprint",
