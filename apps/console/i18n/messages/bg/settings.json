@@ -1,0 +1,190 @@
+{
+	"metadata": {
+		"generalTitle": "Общи · Настройки",
+		"generalDescription": "Име на организацията, slug и основен адрес за фактуриране.",
+		"membersTitle": "Членове · Настройки",
+		"membersDescription": "Членовете на организацията и чакащите покани.",
+		"teamsTitle": "Екипи · Настройки",
+		"teamsDescription": "Екипите в организацията ти и техните членове.",
+		"tokensTitle": "Service tokens · Настройки",
+		"tokensDescription": "Tokens, с които pipelines и скриптове ползват Alethia без влязъл човек.",
+		"licenseTitle": "Лиценз · Настройки",
+		"licenseDescription": "Enterprise лицензът, под който работи тази инстанция.",
+		"activityTitle": "Активност · Настройки",
+		"activityDescription": "Записаните решения за достъп и одитната история на организацията ти.",
+		"usageTitle": "Употреба",
+		"usageDescription": "Места, runner-минути и проекти, които организацията ти е използвала този период."
+	},
+	"nav": {
+		"label": "Настройки",
+		"general": "Общи",
+		"preview": "Preview среди",
+		"billing": "Плащания",
+		"license": "Лиценз",
+		"members": "Членове",
+		"teams": "Екипи",
+		"roles": "Роли",
+		"access": "Достъп",
+		"agents": "Агенти",
+		"tokens": "Service tokens",
+		"connected": "Свързани агенти",
+		"sso": "Single Sign-On",
+		"classification": "Класификация",
+		"activity": "Активност"
+	},
+	"page": {
+		"events": "Събития",
+		"licenseSubject": "лиценза"
+	},
+	"tokens": {
+		"noAccessTitle": "Нямаш право да управляваш service tokens",
+		"noAccessDescription": "За да ги виждаш и създаваш, ти трябва правото „Управление на tokens“, а ролята ти го няма. Ако ти трябва, питай някой, който управлява ролите.",
+		"revokedToast": "Token-ът е отменен. Записано е в „Активност“.",
+		"revokeTitle": "Да отменим ли {name}?",
+		"revokeTitleFallback": "Да отменим ли този token?",
+		"revokeDescription": "Всичко, което ползва този token, спира да работи веднага. Това не може да се върне; създай нов token, който да го замени.",
+		"revokeConfirm": "Отмени token-а",
+		"revoking": "Отменяме…",
+		"scopes": {
+			"read": {
+				"label": "Четене",
+				"description": "Вижда проекти, среди, задачи и логове."
+			},
+			"design": {
+				"label": "Дизайн",
+				"description": "Променя проекти. Нищо не се създава в облака ти."
+			},
+			"plan": {
+				"label": "Plan",
+				"description": "Пуска plans и сканирания на хранилища."
+			},
+			"apply": {
+				"label": "Deploy",
+				"description": "Иска deploy. Човек одобрява, освен ако не избереш среди по-долу."
+			},
+			"destroy": {
+				"label": "Destroy",
+				"description": "Иска destroy. Винаги одобрява човек."
+			}
+		},
+		"status": {
+			"active": "Активен",
+			"expired": "Изтекъл",
+			"revoked": "Отменен"
+		},
+		"expiry": {
+			"d30": "След 30 дни",
+			"d90": "След 90 дни",
+			"d365": "След 1 година",
+			"never": "Никога"
+		},
+		"rules": {
+			"production": "Production средите винаги искат човек.",
+			"destroy": "Destroy винаги иска човек, навсякъде.",
+			"recorded": "Всеки автоматичен deploy се записва в „Активност“ с името на този token."
+		},
+		"stage": {
+			"development": "Development",
+			"staging": "Staging",
+			"production": "Production"
+		},
+		"searchPlaceholder": "Филтрирай по име или префикс…",
+		"searchLabel": "Търси service tokens",
+		"statusFacet": "Статус",
+		"allProjects": "Всички проекти",
+		"never": "Никога",
+		"edit": "Редактирай",
+		"revoke": "Отмени",
+		"editLabel": "Редактирай {name}",
+		"revokeLabel": "Отмени {name}",
+		"none": "Няма",
+		"noneLower": "няма",
+		"columns": {
+			"name": "Име",
+			"token": "Token",
+			"scopes": "Може",
+			"projects": "Проекти",
+			"autoApprove": "Deploy без одобрение",
+			"lastUsed": "Последно ползван",
+			"status": "Статус",
+			"actions": "Действия"
+		},
+		"listLabel": "Service tokens",
+		"stackedAutoApprove": "Deploy без одобрение: {environments}",
+		"stackedLastUsed": "Последно ползван: {when}",
+		"createButton": "Създай token",
+		"loadFailedTitle": "Не успяхме да заредим service tokens",
+		"loadFailedDescription": "Нещо се обърка при зареждането на token-ите на организацията. Token-ите ти продължават да работят; опитай пак.",
+		"emptyTitle": "Няма service tokens",
+		"emptyDescription": "Създай един за CI pipeline-а си. Ползвай го като <code>ALETHIA_TOKEN</code> с Alethia CLI.",
+		"noun": "tokens",
+		"create": {
+			"title": "Създай service token",
+			"description": "Ще видиш token-а само веднъж — веднага след като го създадеш.",
+			"notCreated": "Token-ът не беше създаден",
+			"cancel": "Отказ",
+			"creating": "Създаваме…",
+			"name": "Име",
+			"namePlaceholder": "напр. ci-deploy",
+			"nameHint": "Напиши какво го ползва, за да се чете списъкът с tokens като списък с предназначения.",
+			"expires": "Изтича",
+			"whatItCanDo": "Какво може",
+			"projects": "Проекти",
+			"allProjectsHint": "Включително проекти, създадени по-късно.",
+			"onlyThese": "Само тези проекти",
+			"loadingProjects": "Зареждаме проектите",
+			"noProjects": "Организацията още няма проекти.",
+			"projectsLabel": "Проекти, които този token може да ползва",
+			"nameRequired": "Token-ът трябва да има име.",
+			"nameTooLong": "Името може да е до 120 знака.",
+			"scopesRequired": "Избери поне едно нещо, което да може.",
+			"projectsRequired": "Избери поне един проект."
+		},
+		"editSheet": {
+			"savedToast": "Запазено. Записано е в „Активност“.",
+			"title": "Редактирай {name}",
+			"titleFallback": "Редактирай token",
+			"description": "Самият token не се променя. Pipelines, които го ползват, продължават да работят.",
+			"nothingChanged": "Нищо не беше променено",
+			"cancel": "Отказ",
+			"saving": "Запазваме…",
+			"save": "Запази промените",
+			"done": "Готово",
+			"token": "Token",
+			"whatItCanDo": "Какво може",
+			"projects": "Проекти",
+			"changeHint": "За да промениш какво може, създай нов token."
+		},
+		"picker": {
+			"productionHint": "Production винаги иска човек.",
+			"goesAhead": "Deploy-ите минават, без да питат никого.",
+			"waits": "Всеки deploy чака човек.",
+			"legend": "Deploy без одобрение",
+			"hint": "Избери среди, в които deploy-ите на този token минават, без човек да одобрява всеки един. За CI pipelines, които правят deploy на staging при всеки merge.",
+			"noManageTitle": "Нямаш право да избираш тези среди",
+			"noManageBody": "За да ги избираш, ти трябва правото „Управление на агенти“, а ролята ти го няма. Можеш да създадеш token-а сега; някой с това право може да добави среди по-късно.",
+			"needsDeployTitle": "Трябва правото Deploy",
+			"needsDeployEditing": "Този token не може да иска deploy, затова няма среди за избиране. За да промениш какво може, създай нов token.",
+			"needsDeployCreating": "Включи Deploy по-горе, за да избереш среди.",
+			"chooseProject": "Първо избери поне един проект.",
+			"loading": "Зареждаме средите",
+			"loadFailed": "Не успяхме да заредим средите.",
+			"retry": "Опитай пак",
+			"noEnvironments": "Тези проекти още нямат среди.",
+			"environmentsLabel": "Среди на {project}"
+		},
+		"created": {
+			"title": "Копирай новия си token",
+			"description": "Показваме го само сега. Alethia пази отпечатък, никога самия token.",
+			"tokenLabel": "Service token {name}",
+			"usePipeline": "Ползвай го в pipeline-а си",
+			"deploysTo": "Deploy-ите към <envs></envs> минават без одобрение.",
+			"elseWaits": "Всичко друго, за което този token поиска deploy, чака човек в „Одобрения“.",
+			"allWait": "Всеки deploy, който този token поиска, чака човек в „Одобрения“.",
+			"copied": "Копирах го"
+		}
+	},
+	"ui": {
+		"search": "Търсене"
+	}
+}

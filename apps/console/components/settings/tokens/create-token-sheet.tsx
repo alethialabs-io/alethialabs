@@ -8,7 +8,8 @@
 // the created dialog; nothing here keeps it.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { type CreatedServiceToken, createConsoleServiceToken } from "@/app/server/actions/agents/service-tokens";
@@ -24,28 +25,34 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { CircleAlert } from "lucide-react";
 import { AutoApprovePicker, type PickerChoices } from "./auto-approve-picker";
+import type { TokensT } from "./token-columns";
 import { TokenNotice } from "./token-parts";
 import { autoApprovableIds, SERVICE_TOKEN_READS, useTokenEnvironments } from "./token-reads";
-import { DEFAULT_SCOPES, EXPIRY_CHOICES, expiryDays, SCOPE_TEXT } from "./token-vocab";
+import { DEFAULT_SCOPES, EXPIRY_CHOICES, expiryDays } from "./token-vocab";
 
-/** The create form's schema: what a person can submit, with the sentence each refusal reads as. */
-const createTokenFormSchema = z
-	.object({
-		name: z.string().trim().min(1, "A token needs a name.").max(120, "Keep the name to 120 characters."),
-		expires: z.enum(["30", "90", "365", "never"]),
-		scopes: z.array(z.enum(AGENT_SCOPES)).min(1, "Choose at least one thing it can do."),
-		projectMode: z.enum(["all", "some"]),
-		projectIds: z.array(z.string()),
-		autoApprove: z.array(z.string()),
-	})
-	.superRefine((value, ctx) => {
-		if (value.projectMode === "some" && value.projectIds.length === 0) {
-			ctx.addIssue({ code: "custom", path: ["projectIds"], message: "Choose at least one project." });
-		}
-	});
+/**
+ * The create form's schema: what a person can submit, with the sentence each refusal reads as, in
+ * the interface language.
+ */
+function createTokenFormSchema(t: TokensT) {
+	return z
+		.object({
+			name: z.string().trim().min(1, t("create.nameRequired")).max(120, t("create.nameTooLong")),
+			expires: z.enum(["30", "90", "365", "never"]),
+			scopes: z.array(z.enum(AGENT_SCOPES)).min(1, t("create.scopesRequired")),
+			projectMode: z.enum(["all", "some"]),
+			projectIds: z.array(z.string()),
+			autoApprove: z.array(z.string()),
+		})
+		.superRefine((value, ctx) => {
+			if (value.projectMode === "some" && value.projectIds.length === 0) {
+				ctx.addIssue({ code: "custom", path: ["projectIds"], message: t("create.projectsRequired") });
+			}
+		});
+}
 
 /** The create form's values. */
-type CreateTokenForm = z.infer<typeof createTokenFormSchema>;
+type CreateTokenForm = z.infer<ReturnType<typeof createTokenFormSchema>>;
 
 /** A fresh form: a token that can read, plan and ask to deploy, every project, 90 days. */
 const BLANK: CreateTokenForm = {
@@ -80,9 +87,11 @@ export interface CreateTokenSheetProps {
 
 /** The "Create a service token" sheet. */
 export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreated }: CreateTokenSheetProps) {
+	const t = useTranslations("settings.tokens");
 	const ids = { name: useId(), nameHint: useId(), nameError: useId(), scope: useId(), scopesError: useId(), projectsError: useId() };
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const form = useForm<CreateTokenForm>({ resolver: zodResolver(createTokenFormSchema), defaultValues: BLANK });
+	const schema = useMemo(() => createTokenFormSchema(t), [t]);
+	const form = useForm<CreateTokenForm>({ resolver: zodResolver(schema), defaultValues: BLANK });
 	const [scopes, projectMode, projectIds] = useWatch({ control: form.control, name: ["scopes", "projectMode", "projectIds"] });
 	const canDeploy = scopes.includes("apply");
 	const limitedTo = projectMode === "all" ? null : projectIds;
@@ -134,13 +143,13 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 			open={open}
 			onOpenChange={handleOpenChange}
 			className="w-full sm:max-w-[640px]"
-			title="Create a service token"
-			description="You'll see the token once, right after you create it."
+			title={t("create.title")}
+			description={t("create.description")}
 			footer={
 				<div className="flex w-full flex-col gap-3">
 					{refusal ? (
 						<div role="alert">
-							<TokenNotice icon={<CircleAlert />} title="The token wasn't created">
+							<TokenNotice icon={<CircleAlert />} title={t("create.notCreated")}>
 								{refusal}
 							</TokenNotice>
 						</div>
@@ -148,10 +157,10 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => handleOpenChange(false)}>
-							Cancel
+							{t("create.cancel")}
 						</Button>
 						<Button type="submit" form="create-service-token" size="sm" disabled={create.isPending} aria-busy={create.isPending}>
-							{create.isPending ? "Creating…" : "Create token"}
+							{create.isPending ? t("create.creating") : t("createButton")}
 						</Button>
 					</div>
 				</div>
@@ -160,12 +169,12 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 			<form id="create-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
 				<div className="grid gap-1.5">
 					<label htmlFor={ids.name} className="text-ui-sm font-medium text-text-primary">
-						Name
+						{t("create.name")}
 					</label>
 					<input
 						id={ids.name}
 						className={cn(settingsControl, settingsControlSize)}
-						placeholder="e.g. ci-deploy"
+						placeholder={t("create.namePlaceholder")}
 						autoComplete="off"
 						aria-invalid={nameError ? true : undefined}
 						aria-describedby={nameError ? `${ids.nameHint} ${ids.nameError}` : ids.nameHint}
@@ -173,7 +182,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 						{...form.register("name")}
 					/>
 					<p id={ids.nameHint} className="text-ui-sm text-text-tertiary">
-						Say what uses it, so a list of tokens reads as a list of purposes.
+						{t("create.nameHint")}
 					</p>
 					{nameError ? (
 						<p id={ids.nameError} role="alert" className="text-ui-sm text-destructive">
@@ -184,20 +193,20 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 
 				<div className="grid gap-1.5">
 					<span className="text-ui-sm font-medium text-text-primary" aria-hidden>
-						Expires
+						{t("create.expires")}
 					</span>
 					<Controller
 						control={form.control}
 						name="expires"
 						render={({ field }) => (
 							<SettingsSelect
-								aria-label="Expires"
+								aria-label={t("create.expires")}
 								value={field.value}
 								onChange={(v) => {
 									const choice = EXPIRY_CHOICES.find((c) => c.value === v);
 									if (choice) field.onChange(choice.value);
 								}}
-								options={EXPIRY_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+								options={EXPIRY_CHOICES.map((c) => ({ value: c.value, label: t(`expiry.${c.labelKey}`) }))}
 							/>
 						)}
 					/>
@@ -208,7 +217,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 					name="scopes"
 					render={({ field }) => (
 						<fieldset className="grid gap-2" aria-describedby={errors.scopes ? ids.scopesError : undefined}>
-							<legend className="mb-1 text-ui-sm font-medium text-text-primary">What it can do</legend>
+							<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.whatItCanDo")}</legend>
 							<ul className="overflow-hidden rounded-sm border border-border">
 								{AGENT_SCOPES.map((scope) => {
 									const labelId = `${ids.scope}-${scope}`;
@@ -229,10 +238,10 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 												/>
 												<span className="min-w-0">
 													<span id={labelId} className="block text-ui-md font-medium text-text-primary">
-														{SCOPE_TEXT[scope].label}
+														{t(`scopes.${scope}.label`)}
 													</span>
 													<span id={`${labelId}-why`} className="block text-ui-sm text-text-tertiary">
-														{SCOPE_TEXT[scope].description}
+														{t(`scopes.${scope}.description`)}
 													</span>
 												</span>
 											</label>
@@ -250,7 +259,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 				/>
 
 				<fieldset className="grid gap-2" aria-describedby={errors.projectIds ? ids.projectsError : undefined}>
-					<legend className="mb-1 text-ui-sm font-medium text-text-primary">Projects</legend>
+					<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.projects")}</legend>
 					<div className="overflow-hidden rounded-sm border border-border">
 						<label className="flex cursor-pointer items-start gap-2.5 border-b border-border px-3 py-2.5">
 							<input
@@ -260,8 +269,8 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 								{...form.register("projectMode")}
 							/>
 							<span>
-								<span className="block text-ui-md font-medium text-text-primary">All projects</span>
-								<span className="block text-ui-sm text-text-tertiary">Including projects created later.</span>
+								<span className="block text-ui-md font-medium text-text-primary">{t("allProjects")}</span>
+								<span className="block text-ui-sm text-text-tertiary">{t("create.allProjectsHint")}</span>
 							</span>
 						</label>
 						<div className="px-3 py-2.5">
@@ -272,7 +281,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 									className="mt-1 size-3.5 accent-[var(--ink)]"
 									{...form.register("projectMode")}
 								/>
-								<span className="block text-ui-md font-medium text-text-primary">Only these projects</span>
+								<span className="block text-ui-md font-medium text-text-primary">{t("create.onlyThese")}</span>
 							</label>
 							{projectMode === "some" ? (
 								<Controller
@@ -280,14 +289,14 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 									name="projectIds"
 									render={({ field }) =>
 										projects === null ? (
-											<div className="mt-2 flex gap-2 pl-6" aria-busy="true" aria-label="Loading projects">
+											<div className="mt-2 flex gap-2 pl-6" aria-busy="true" aria-label={t("create.loadingProjects")}>
 												<Skeleton className="h-6 w-20" />
 												<Skeleton className="h-6 w-24" />
 											</div>
 										) : projects.length === 0 ? (
-											<p className="mt-2 pl-6 text-ui-sm text-text-tertiary">This organization has no projects yet.</p>
+											<p className="mt-2 pl-6 text-ui-sm text-text-tertiary">{t("create.noProjects")}</p>
 										) : (
-											<ul className="mt-2 flex flex-wrap gap-2 pl-6" aria-label="Projects this token can use">
+											<ul className="mt-2 flex flex-wrap gap-2 pl-6" aria-label={t("create.projectsLabel")}>
 												{projects.map((project) => {
 													const checked = field.value.includes(project.id);
 													return (

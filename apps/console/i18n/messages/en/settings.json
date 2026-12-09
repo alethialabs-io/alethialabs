@@ -1,0 +1,190 @@
+{
+	"metadata": {
+		"generalTitle": "General · Settings",
+		"generalDescription": "Organization name, slug, and primary billing address.",
+		"membersTitle": "Members · Settings",
+		"membersDescription": "Organization members and pending invitations.",
+		"teamsTitle": "Teams · Settings",
+		"teamsDescription": "Teams and their members within your organization.",
+		"tokensTitle": "Service tokens · Settings",
+		"tokensDescription": "Tokens that let pipelines and scripts use Alethia without a person signed in.",
+		"licenseTitle": "License · Settings",
+		"licenseDescription": "The Enterprise license this instance runs under.",
+		"activityTitle": "Activity · Settings",
+		"activityDescription": "Recorded access decisions and audit history for your organization.",
+		"usageTitle": "Usage",
+		"usageDescription": "Seats, runner-minutes and projects consumed by your organization this period."
+	},
+	"nav": {
+		"label": "Settings",
+		"general": "General",
+		"preview": "Preview environments",
+		"billing": "Billing",
+		"license": "License",
+		"members": "Members",
+		"teams": "Teams",
+		"roles": "Roles",
+		"access": "Access",
+		"agents": "Agents",
+		"tokens": "Service tokens",
+		"connected": "Connected agents",
+		"sso": "Single Sign-On",
+		"classification": "Classification",
+		"activity": "Activity"
+	},
+	"page": {
+		"events": "Events",
+		"licenseSubject": "the license"
+	},
+	"tokens": {
+		"noAccessTitle": "You can't manage service tokens",
+		"noAccessDescription": "Listing and creating them needs the Manage tokens permission, which your role doesn't include. Ask someone who manages roles if you need it.",
+		"revokedToast": "Token revoked. Recorded in Activity.",
+		"revokeTitle": "Revoke {name}?",
+		"revokeTitleFallback": "Revoke this token?",
+		"revokeDescription": "Anything using this token stops working at once. This can't be undone; create a new token to replace it.",
+		"revokeConfirm": "Revoke token",
+		"revoking": "Revoking…",
+		"scopes": {
+			"read": {
+				"label": "Read",
+				"description": "See projects, environments, jobs and logs."
+			},
+			"design": {
+				"label": "Design",
+				"description": "Change projects. Nothing is created in your cloud."
+			},
+			"plan": {
+				"label": "Plan",
+				"description": "Run plans and repository scans."
+			},
+			"apply": {
+				"label": "Deploy",
+				"description": "Ask to deploy. A person approves, unless you choose environments below."
+			},
+			"destroy": {
+				"label": "Destroy",
+				"description": "Ask to destroy. A person always approves."
+			}
+		},
+		"status": {
+			"active": "Active",
+			"expired": "Expired",
+			"revoked": "Revoked"
+		},
+		"expiry": {
+			"d30": "In 30 days",
+			"d90": "In 90 days",
+			"d365": "In 1 year",
+			"never": "Never"
+		},
+		"rules": {
+			"production": "Production environments always need a person.",
+			"destroy": "Destroys always need a person, everywhere.",
+			"recorded": "Every automatic deploy is recorded in Activity with this token's name."
+		},
+		"stage": {
+			"development": "Development",
+			"staging": "Staging",
+			"production": "Production"
+		},
+		"searchPlaceholder": "Filter by name or prefix…",
+		"searchLabel": "Search service tokens",
+		"statusFacet": "Status",
+		"allProjects": "All projects",
+		"never": "Never",
+		"edit": "Edit",
+		"revoke": "Revoke",
+		"editLabel": "Edit {name}",
+		"revokeLabel": "Revoke {name}",
+		"none": "None",
+		"noneLower": "none",
+		"columns": {
+			"name": "Name",
+			"token": "Token",
+			"scopes": "Can",
+			"projects": "Projects",
+			"autoApprove": "Deploys without approval",
+			"lastUsed": "Last used",
+			"status": "Status",
+			"actions": "Actions"
+		},
+		"listLabel": "Service tokens",
+		"stackedAutoApprove": "Deploys without approval: {environments}",
+		"stackedLastUsed": "Last used: {when}",
+		"createButton": "Create token",
+		"loadFailedTitle": "Couldn't load service tokens",
+		"loadFailedDescription": "Something went wrong fetching this organization's tokens. Your tokens keep working; try again.",
+		"emptyTitle": "No service tokens",
+		"emptyDescription": "Create one for your CI pipeline. Use it as <code>ALETHIA_TOKEN</code> with the Alethia CLI.",
+		"noun": "tokens",
+		"create": {
+			"title": "Create a service token",
+			"description": "You'll see the token once, right after you create it.",
+			"notCreated": "The token wasn't created",
+			"cancel": "Cancel",
+			"creating": "Creating…",
+			"name": "Name",
+			"namePlaceholder": "e.g. ci-deploy",
+			"nameHint": "Say what uses it, so a list of tokens reads as a list of purposes.",
+			"expires": "Expires",
+			"whatItCanDo": "What it can do",
+			"projects": "Projects",
+			"allProjectsHint": "Including projects created later.",
+			"onlyThese": "Only these projects",
+			"loadingProjects": "Loading projects",
+			"noProjects": "This organization has no projects yet.",
+			"projectsLabel": "Projects this token can use",
+			"nameRequired": "A token needs a name.",
+			"nameTooLong": "Keep the name to 120 characters.",
+			"scopesRequired": "Choose at least one thing it can do.",
+			"projectsRequired": "Choose at least one project."
+		},
+		"editSheet": {
+			"savedToast": "Saved. Recorded in Activity.",
+			"title": "Edit {name}",
+			"titleFallback": "Edit token",
+			"description": "The token itself doesn't change. Pipelines using it keep working.",
+			"nothingChanged": "Nothing was changed",
+			"cancel": "Cancel",
+			"saving": "Saving…",
+			"save": "Save changes",
+			"done": "Done",
+			"token": "Token",
+			"whatItCanDo": "What it can do",
+			"projects": "Projects",
+			"changeHint": "To change what it can do, create a new token."
+		},
+		"picker": {
+			"productionHint": "Production always needs a person.",
+			"goesAhead": "Deploys go ahead without asking anyone.",
+			"waits": "Each deploy waits for a person.",
+			"legend": "Deploy without approval",
+			"hint": "Choose environments where this token's deploys go ahead without a person approving each one. For CI pipelines that deploy to staging on every merge.",
+			"noManageTitle": "You can't choose these environments",
+			"noManageBody": "Choosing them needs the Manage agents permission, which your role doesn't include. You can create the token now; someone with that permission can add environments later.",
+			"needsDeployTitle": "Needs the Deploy permission",
+			"needsDeployEditing": "This token can't ask to deploy, so there are no environments to choose. To change what it can do, create a new token.",
+			"needsDeployCreating": "Turn on Deploy above to choose environments.",
+			"chooseProject": "Choose at least one project first.",
+			"loading": "Loading environments",
+			"loadFailed": "Couldn't load the environments.",
+			"retry": "Try again",
+			"noEnvironments": "These projects have no environments yet.",
+			"environmentsLabel": "{project} environments"
+		},
+		"created": {
+			"title": "Copy your new token",
+			"description": "This is the only time it's shown. Alethia stores a fingerprint, never the token.",
+			"tokenLabel": "Service token {name}",
+			"usePipeline": "Use it in your pipeline",
+			"deploysTo": "Deploys to <envs></envs> go ahead without approval.",
+			"elseWaits": "Everything else this token asks to deploy waits for a person in Approvals.",
+			"allWait": "Every deploy this token asks for waits for a person in Approvals.",
+			"copied": "I've copied it"
+		}
+	},
+	"ui": {
+		"search": "Search"
+	}
+}

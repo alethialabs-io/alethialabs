@@ -16,6 +16,7 @@
 
 import { createContext, useContext, useId } from "react";
 import { Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 import {
 	Select,
@@ -426,6 +427,7 @@ export function SettingsSearch({
 	placeholder?: string;
 	className?: string;
 }) {
+	const t = useTranslations("settings.ui");
 	return (
 		<div
 			className={cn(
@@ -435,7 +437,7 @@ export function SettingsSearch({
 		>
 			<Search className="size-[15px] shrink-0 text-text-tertiary" />
 			<input
-				aria-label={placeholder ? placeholder.replace(/…$/, "") : "Search"}
+				aria-label={placeholder ? placeholder.replace(/…$/, "") : t("search")}
 				className="w-full border-0 bg-transparent text-ui-md text-text-primary outline-none placeholder:text-text-disabled"
 				placeholder={placeholder}
 				autoComplete="off"
