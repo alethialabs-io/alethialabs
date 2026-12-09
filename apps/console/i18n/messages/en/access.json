@@ -279,5 +279,110 @@
 			"loadFailedTitle": "Couldn't load who would be locked out",
 			"loadFailedDescription": "Something went wrong reading this organization's members. Nothing was decided."
 		}
+	},
+	"signIn": {
+		"copy": {
+			"days": "{count, plural, one {# day} other {# days}}",
+			"hours": "{count, plural, one {# hour} other {# hours}}",
+			"minutes": "{count, plural, one {# minute} other {# minutes}}",
+			"hoursMinutes": "{hours}h {minutes}m",
+			"instanceDefaultWith": "Instance default ({value})",
+			"instanceDefault": "Instance default",
+			"instanceDefaultLower": "instance default",
+			"none": "None",
+			"noneLower": "none",
+			"maxAgeHint": "Members sign in again after this long, however active. {min} to {max}.",
+			"idleHint": "Members sign in again after this long without activity. {min} to {max}.",
+			"lifetimeShorter": "Session lifetime: {from} → {to}. Sessions older than that end at their next request in {org}, including yours.",
+			"lifetime": "Session lifetime: {from} → {to}.",
+			"idleShorter": "Idle timeout: {from} → {to}. Sessions idle longer than that end at their next request in {org}, including yours.",
+			"idle": "Idle timeout: {from} → {to}.",
+			"members": "{count, plural, one {# member} other {# members}}",
+			"reason": {
+				"no_second_factor": "No second factor",
+				"not_phishing_resistant": "App only, needs a passkey"
+			},
+			"switch": {
+				"requireSecondFactor": {
+					"title": "Require a second factor",
+					"description": "Members must use a passkey, a security key or an authenticator app. Signing in with your SSO counts unless you turn on the IdP MFA option below."
+				},
+				"secondFactorPhishingResistantOnly": {
+					"title": "Accept only passkeys and security keys",
+					"description": "Codes from an authenticator app and recovery codes stop counting. They can be typed into a fake site; a passkey cannot."
+				},
+				"requireIdpMfaClaim": {
+					"title": "Require MFA from your identity provider",
+					"description": "An SSO sign-in counts only when the provider says MFA was used (OIDC amr). SAML providers do not say, so their members confirm a factor in Alethia."
+				}
+			}
+		},
+		"stepUp": {
+			"unknown": "Members without a second factor will be asked at their next request.",
+			"none": "Every member of {org} already holds a factor this accepts. Nobody is asked anything new.",
+			"lead": "<strong>{count, plural, one {# member} other {# members}}</strong> will be asked to set up or confirm a second factor at their next request in {org}. Nobody is signed out now.",
+			"member": "Member",
+			"why": "Why",
+			"noName": "(no name)",
+			"more": "And {count} more."
+		},
+		"section": {
+			"ownerNeedsPasskey": "Add a passkey",
+			"ownerNeedsSecondFactor": "Set up a second factor",
+			"loadFailedTitle": "Couldn't load the sign-in policy",
+			"loadFailedDescription": "Something went wrong reading what {org} requires to sign in.",
+			"on": "On",
+			"off": "Off",
+			"ownersOnly": "Only an owner of this organization can change its sign-in policy.",
+			"sessionLifetime": "Session lifetime",
+			"idleTimeout": "Idle timeout",
+			"customInvalid": "{what} is a whole number of minutes from {min} to {max}.",
+			"whatLifetime": "The session lifetime",
+			"whatIdle": "The idle timeout",
+			"saved": "Sign-in policy saved",
+			"secondFactorFirst": "Turn on Require a second factor first.",
+			"partOfPro": "{description} Part of the Pro plan. <link>Upgrade</link>",
+			"lapsedSwitch": "Your plan no longer includes this. It stays on until you switch it off; you cannot switch it back on without {plan}.",
+			"turnOffAria": "Turn off {title}…",
+			"turnOnAria": "Turn on {title}…",
+			"turnOff": "Turn off…",
+			"turnOn": "Turn on…",
+			"tightenTitle": "Tighten {org}'s sign-in policy?",
+			"offTitle": {
+				"requireSecondFactor": "Stop requiring a second factor for {org}?",
+				"secondFactorPhishingResistantOnly": "Accept authenticator apps again for {org}?",
+				"requireIdpMfaClaim": "Stop requiring MFA from your identity provider for {org}?"
+			},
+			"intent": {
+				"requireSecondFactor": {
+					"on": "Members of {org} must use a passkey, a security key or an authenticator app. Those without one are asked to set it up at their next request.",
+					"off": "Members of {org} no longer need a second factor to enter it. Nobody loses access."
+				},
+				"secondFactorPhishingResistantOnly": {
+					"on": "Only a passkey or security key counts in {org}. Members who hold only an authenticator app are asked to add a passkey at their next request.",
+					"off": "An authenticator app and its recovery codes count again in {org}. Nobody loses access."
+				},
+				"requireIdpMfaClaim": {
+					"on": "A single sign-on counts as a second factor in {org} only when the identity provider says MFA was used. Members whose provider does not are asked to confirm a factor at their next request.",
+					"off": "A single sign-on through {org}'s identity provider counts as a second factor again. Nobody loses access."
+				}
+			},
+			"upgrade": "Upgrade",
+			"now": "{hint} Now: {value}.",
+			"notInPlanLifetime": "Not in your plan. You can set it back to the instance default. Now: {value}.",
+			"notInPlanIdle": "Not in your plan. You can remove it. Now: {value}.",
+			"limitsEnterprise": "Session limits are part of Enterprise. <sales>Talk to sales</sales>",
+			"setBack": "Set back to the defaults",
+			"discard": "Discard",
+			"saving": "Saving…",
+			"saveChanges": "Save changes",
+			"saveAndApply": "Save and apply",
+			"turnOffConfirm": "Turn off",
+			"whoSteppedUp": "Who is stepped up",
+			"lifetimeDescription": "Nobody is signed out now. A session past the new limit is asked to sign in again at its next request.",
+			"alsoChanging": "Also changing",
+			"custom": "Custom…",
+			"minutes": "Minutes"
+		}
 	}
 }
