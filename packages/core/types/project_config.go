@@ -3,15 +3,34 @@
 
 package types
 
+// EngineSelection is what the console knows about one environment's OpenTofu engine
+// (project_environments.engine_pin and engine_last_applied, docs/design/iac-engine-selection.md §2.1).
+type EngineSelection struct {
+	// Pin is the owner's explicit OpenTofu version for this environment, or nil for no pin.
+	Pin *string `json:"pin"`
+	// LastApplied is the newest OpenTofu version that has written this environment's state, or
+	// nil when it was never applied.
+	LastApplied *string `json:"last_applied"`
+}
+
 type ProjectConfig struct {
 	ID               string           `json:"id"`
 	UserID           string           `json:"user_id"`
 	ProjectName      string           `json:"project_name"`
 	EnvironmentStage EnvironmentStage `json:"environment_stage"`
 	Region           string           `json:"region"`
-	IacVersion       string           `json:"iac_version"`
-	CloudIdentityID  string           `json:"cloud_identity_id"`
-	Provider         CloudProvider    `json:"provider"`
+	// IacVersion is the project's stored `iac_version`. The runner does NOT run it: since IAC-P2d
+	// the engine is resolved per environment from IacEngine and the module itself
+	// (tofu.Resolve, docs/design/iac-engine-selection.md §2.1 and §10 O1). It stays on the wire
+	// for compatibility only.
+	IacVersion      string        `json:"iac_version"`
+	CloudIdentityID string        `json:"cloud_identity_id"`
+	Provider        CloudProvider `json:"provider"`
+
+	// IacEngine is the environment's engine selection input (IAC-P2). Nil on a snapshot written
+	// before P2, which the resolver treats as "no pin, never applied". The console writes it only
+	// for a runner that advertises RunnerCapabilityIacEngineSelect.
+	IacEngine *EngineSelection `json:"iac_engine,omitempty"`
 
 	// EnvironmentID is the target environment's stable UUID (distinct from the human
 	// EnvironmentStage name). Emitted as the `alethia:environment-id` tag/label so a

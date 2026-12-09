@@ -600,7 +600,7 @@ func prepareDestroyWorkdir(ctx context.Context, params DestroyParams) (*destroyW
 		}
 	}
 
-	tf, err := tofu.NewTofuCLI(ctx, vc.IacVersion, tfDir, out, stderr)
+	tf, err := newEnvironmentTofuCLI(ctx, vc, tfDir, params.PlanFile, out, stderr)
 	if err != nil {
 		unwind()
 		return nil, fmt.Errorf("failed to initialize OpenTofu CLI: %w", err)

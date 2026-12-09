@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -245,9 +244,7 @@ data "terraform_remote_state" "unreachable" {
 // recorder, and asserts exactly one backoff, the retry log line and the wrapped error.
 // Reverting deploy.go to a bare tf.Plan leaves the recorder empty and fails this test.
 func TestRunDeployV2_PlanGoesThroughTheRetry(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping (bare CI without OpenTofu)")
-	}
+	requireDefaultTofu(t)
 
 	// A localhost port that was just free and is now closed: dialing it is refused.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

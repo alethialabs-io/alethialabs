@@ -357,6 +357,14 @@ func receiptRows(sr *verify.SignedReceipt, v signatureVerdict, outFmt string) []
 	if sr.Receipt.TofuVersionRequested != "" {
 		rows = append(rows, []string{"OpenTofu requested", sr.Receipt.TofuVersionRequested})
 	}
+	// What Alethia chose to run after the engine ratchet, and why (IAC-P2d). Receipts signed
+	// before the resolver carry neither.
+	if sr.Receipt.TofuVersionResolved != "" {
+		rows = append(rows, []string{"OpenTofu resolved", sr.Receipt.TofuVersionResolved})
+	}
+	if sr.Receipt.TofuVersionReason != "" {
+		rows = append(rows, []string{"OpenTofu reason", sr.Receipt.TofuVersionReason})
+	}
 	if sr.Receipt.TofuVersionNote != "" {
 		rows = append(rows, []string{"OpenTofu note", sr.Receipt.TofuVersionNote})
 	}

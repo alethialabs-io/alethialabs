@@ -307,3 +307,129 @@ func TestEngineFieldsCanonicalizeAsAnOlderVerifierPlacesThem(t *testing.T) {
 		t.Fatal("this build models the engine fields; none should be reported as unknown")
 	}
 }
+
+// resolverGolden is the canonical form of resolverReceipt(), written out by hand from the #9069
+// rule rather than produced by canonical.go: the receipt-1 keys in receipt-1 order, then every
+// later field sorted bytewise ("..._note" < "..._reason" < "..._requested" < "..._resolved"). It
+// is exactly the message a verifier that predates the resolver fields (IAC-P2d) — or all four
+// engine fields (cli-v0.16.1) — reconstructs from fields it does not model, so a receipt signed by
+// this build verifies there.
+const resolverGolden = `{"version":"elench-receipt-1","plan_sha256":"abc123","tofu_version":"1.13.11",` +
+	`"provider_versions":{"a":"1","b":"2"},"catalog_version":"c","provider":"aws","verdict":"pass",` +
+	`"report":{"verdict":"pass","catalog_version":"c","provider":"aws","controls":[],` +
+	`"summary":{"pass":1,"fail":0,"warn":0,"not_evaluable":0}},"evaluated_at":"2026-12-09T00:00:00Z",` +
+	`"tofu_version_note":"pinned on this environment — raised from 1.12.13",` +
+	`"tofu_version_reason":"pinned on this environment — raised from 1.12.13",` +
+	`"tofu_version_requested":"1.12.13","tofu_version_resolved":"1.13.11"}`
+
+// resolverReceipt is a minimal receipt whose engine the ratchet raised: requested 1.12.13 by a
+// pin, resolved and ran 1.13.11.
+func resolverReceipt() Receipt {
+	r := engineReceipt()
+	r.TofuVersion = "1.13.11"
+	r.TofuVersionRequested = "1.12.13"
+	r.TofuVersionResolved = "1.13.11"
+	r.TofuVersionReason = "pinned on this environment — raised from 1.12.13"
+	r.TofuVersionNote = "pinned on this environment — raised from 1.12.13"
+	r.EvaluatedAt = "2026-12-09T00:00:00Z"
+	return r
+}
+
+// TestResolverFieldsCanonicalizeAsAnOlderVerifierPlacesThem locks the forward-compatibility
+// claim for tofu_version_resolved and tofu_version_reason (#9074's rule): they are signed where
+// the canonical rule puts a field a verifier does not model, and a receipt that records no
+// resolution keeps the bytes it had before them.
+func TestResolverFieldsCanonicalizeAsAnOlderVerifierPlacesThem(t *testing.T) {
+	got, err := canonicalBytes(resolverReceipt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != resolverGolden {
+		t.Fatalf("canonical bytes:\n got %s\nwant %s", got, resolverGolden)
+	}
+	r := resolverReceipt()
+	r.TofuVersionResolved, r.TofuVersionReason = "", ""
+	plain, err := canonicalBytes(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), "tofu_version_resolved") || strings.Contains(string(plain), "tofu_version_reason") {
+		t.Fatalf("a receipt with no resolution must omit the new fields: %s", plain)
+	}
+	if len(resolverReceipt().UnknownFields()) != 0 {
+		t.Fatal("this build models the resolver fields; none should be reported as unknown")
+	}
+}
+
+// TestResolverFieldsVerifyAndTamper: BuildReceipt records the resolution, it survives the JSON
+// round trip a receipt travels, and changing, removing or adding either field breaks the
+// signature.
+func TestResolverFieldsVerifyAndTamper(t *testing.T) {
+	pub, priv := genKey(t)
+	r := BuildReceipt(BuildReceiptParams{
+		Report:               evalFixture(t, "pass_keyless_least_priv.json"),
+		PlanBytes:            []byte("plan"),
+		TofuVersion:          "1.13.11",
+		TofuVersionRequested: "1.12.13",
+		TofuVersionResolved:  "1.13.11",
+		TofuVersionReason:    "pinned on this environment — raised from 1.12.13",
+		EvaluatedAt:          "2026-12-09T00:00:00Z",
+	})
+	if r.TofuVersionResolved != "1.13.11" || r.TofuVersionReason != "pinned on this environment — raised from 1.12.13" {
+		t.Fatalf("receipt resolved/reason = %q/%q", r.TofuVersionResolved, r.TofuVersionReason)
+	}
+	// After a raise the note carries the raise reason (requested is not what ran).
+	if r.TofuVersionNote != r.TofuVersionReason {
+		t.Fatalf("TofuVersionNote = %q, want the raise reason", r.TofuVersionNote)
+	}
+	signed, err := Sign(r, priv, KeyID(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode := func(b []byte) *SignedReceipt {
+		t.Helper()
+		var sr SignedReceipt
+		if err := json.Unmarshal(b, &sr); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return &sr
+	}
+	if err := decode(raw).Verify(pub); err != nil {
+		t.Fatalf("verify after round trip: %v", err)
+	}
+	for name, mutated := range map[string]string{
+		"resolved rewritten": strings.Replace(string(raw), `"tofu_version_resolved":"1.13.11"`, `"tofu_version_resolved":"1.12.13"`, 1),
+		"resolved removed":   strings.Replace(string(raw), `,"tofu_version_resolved":"1.13.11"`, ``, 1),
+		"reason rewritten":   strings.Replace(string(raw), `"tofu_version_reason":"pinned`, `"tofu_version_reason":"defaulted`, 1),
+		"reason removed":     strings.Replace(string(raw), `"tofu_version_reason":"pinned on this environment — raised from 1.12.13",`, ``, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if mutated == string(raw) {
+				t.Fatal("mutation did not apply")
+			}
+			if err := decode([]byte(mutated)).Verify(pub); err == nil {
+				t.Fatal("a tampered resolver field still verified")
+			}
+		})
+	}
+	t.Run("added to a receipt signed without it", func(t *testing.T) {
+		r2 := r
+		r2.TofuVersionResolved, r2.TofuVersionReason = "", ""
+		s2, err := Sign(r2, priv, KeyID(pub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(s2)
+		added := strings.Replace(string(b), `"tofu_version_requested":"1.12.13"`, `"tofu_version_requested":"1.12.13","tofu_version_resolved":"1.12.13"`, 1)
+		if added == string(b) {
+			t.Fatal("mutation did not apply")
+		}
+		if err := decode([]byte(added)).Verify(pub); err == nil {
+			t.Fatal("a resolver field added after signing still verified")
+		}
+	})
+}

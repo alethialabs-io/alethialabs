@@ -37,5 +37,13 @@ const RunnerCapabilityPlacementHostNamespaces = "placement-host-namespaces"
 // Deploy tab shows the mode each namespace actually got, so the difference is visible.
 const RunnerCapabilityByoAdmission = "byo-admission"
 
+// RunnerCapabilityIacEngineSelect: the runner reads ProjectConfig.IacEngine (the top-level
+// `iac_engine`, IAC-P2d) and resolves the OpenTofu engine per environment. Unlike the keys above it is
+// NOT safe to strip: a runner without it runs its own baked engine, which can be older than the one
+// that last applied the environment, and that is the downgrade the engine ratchet forbids. So a job
+// whose snapshot carries `iac_engine` requires this capability, and fails with "update the runner"
+// when no runner that has it is live (docs/design/iac-engine-selection.md §2.1).
+const RunnerCapabilityIacEngineSelect = "iac-engine-select"
+
 // RunnerSnapshotCapabilities is every capability this build advertises.
-var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission}
+var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect}

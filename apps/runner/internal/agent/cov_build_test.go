@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -105,7 +106,9 @@ func (s *covBuildStubs) sawCall(parts ...string) bool {
 // subcommand, prints `out.<sub>` when present and exits with `code.<sub>` when present.
 func covBuildTofuStub(t *testing.T, s *covBuildStubs) {
 	t.Helper()
-	s.write(t, "version.json", `{"terraform_version":"1.9.0","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}`)
+	// The shim reports the default engine: with no pin, version file or required_version the
+	// resolver picks the default, and ensureBinary takes a PATH tofu only at exactly that version.
+	s.write(t, "version.json", `{"terraform_version":"`+tofu.DefaultIaCVersion+`","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}`)
 	s.install(t, "tofu", `case "$1" in
   version)
     if [ "$2" = "-json" ]; then cat "$D/version.json"; else echo "OpenTofu v1.9.0"; fi

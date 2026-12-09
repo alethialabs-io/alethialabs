@@ -272,9 +272,7 @@ output "byo_kubeconfig" {
 // TestE2EByoIacLifecycleKind is the flagship: the whole BYO IaC lifecycle against a real
 // kind cluster driven through the real provisioner spine.
 func TestE2EByoIacLifecycleKind(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping the BYO IaC kind E2E")
-	}
+	requireDefaultTofu(t)
 	requireDockerOrSkip(t)
 
 	// Operator allowlists the kind provider for BYO on this instance. Read by BOTH the
@@ -495,9 +493,7 @@ func TestE2EByoIacLifecycleKind(t *testing.T) {
 // a commit pushed to the branch AFTER the scan pinned an earlier SHA never applies.
 // Docker-free (terraform_data) so it runs anywhere `tofu` is present.
 func TestE2EByoIacTOCTOUPinnedCommit(t *testing.T) {
-	if _, err := exec.LookPath("tofu"); err != nil {
-		t.Skip("tofu not on PATH — skipping the BYO IaC TOCTOU E2E")
-	}
+	requireDefaultTofu(t)
 	allowInsecureRepoURLForTest = true
 	defer func() { allowInsecureRepoURLForTest = false }()
 
