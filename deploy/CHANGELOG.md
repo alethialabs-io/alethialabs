@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-alpha.6](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.5...v1.0.0-alpha.6) (2026-12-09)
+
+
+### Features
+
+* **billing:** paid go-live switch — lands now, opens on the first sale day (2027-01-02, Sofia) via a date gate ([#8552](https://github.com/alethialabs-io/alethialabs/issues/8552)) ([2fe8418](https://github.com/alethialabs-io/alethialabs/commit/2fe84186b3ee21e3e7bab7518e6248ed5e0ce290))
+
+
+### Bug Fixes
+
+* **release:** clear the chart vulnerability gate — docs drops npm, kubectl to v1.36.8, reviewed upstream-binary entries ([#9140](https://github.com/alethialabs-io/alethialabs/issues/9140)) ([694239e](https://github.com/alethialabs-io/alethialabs/commit/694239e3033ab10838c7e8d4ac500151f56a54b9))
+
 ## [1.0.0-alpha.5](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.4...v1.0.0-alpha.5) (2026-12-09)
 
 
