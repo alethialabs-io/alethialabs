@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.16.1...cli-v0.17.0) (2026-12-09)
+
+
+### Features
+
+* **verify:** the signed receipt records the requested and the running OpenTofu engine (IAC-P0e) ([#9093](https://github.com/alethialabs-io/alethialabs/issues/9093)) ([b93877e](https://github.com/alethialabs-io/alethialabs/commit/b93877e08d0b35703aae4ee02e59fb606d99fde6)), closes [#9070](https://github.com/alethialabs-io/alethialabs/issues/9070)
+
 ## [0.16.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.16.0...cli-v0.16.1) (2026-12-08)
 
 
