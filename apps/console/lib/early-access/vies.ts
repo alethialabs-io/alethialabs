@@ -12,9 +12,9 @@
 //
 // THE CONSULTATION NUMBER. VIES returns `requestIdentifier` only when the request names a requester
 // (`requesterMemberStateCode` + `requesterNumber`), and a requester must itself hold a VAT number.
-// The seller is not VAT-registered (`LEGAL_ENTITY.vatRegistered` is false), so today no requester is
-// sent and `requestId` is null. `VIES_REQUESTER_VAT` (for example `BG123456789`) turns it on the day
-// the seller is registered, without a code change.
+// No requester is sent unless `VIES_REQUESTER_VAT` (for example `BG208913663`) is set, and then
+// `requestId` is null. The seller holds a VAT number from 01.12.2026 (`LEGAL_ENTITY.vatRegisteredFrom`),
+// so setting it is a configuration change, not a code change.
 //
 // FAILURE IS NOT REFUSAL. Anything other than a well-formed 200 answer — a timeout, a 5xx, a member
 // state that is down, a body that does not parse — is reported as `unchecked`. The caller stores the

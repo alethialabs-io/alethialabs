@@ -35,9 +35,9 @@ import {
 	type VatIdStatus,
 } from "@repo/legal/commerce";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
 import { type OrderPerformance, orderPerformanceFor } from "@/lib/billing/immediate-start";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import { isVatTaxIdType, normaliseEuVatNumber, type TaxIdType } from "@/lib/billing/tax-ids";
 import { getServiceDb } from "@/lib/db";
 import { commerceOrder, organization, organizationBilling } from "@/lib/db/schema";
@@ -303,7 +303,7 @@ export async function preparePaidOrder(input: {
 	});
 
 	const vatId = vatIdStatus === "given" ? present(facts.vatId) : null;
-	if (vatId && euVatNumberMayBeRecorded(billingCountry, LEGAL_ENTITY.vatRegistered)) {
+	if (vatId && euVatNumberMayBeRecorded(billingCountry, sellerVatRegistered())) {
 		await ensureEuVatTaxId(input.stripe, input.customerId, vatId);
 	}
 

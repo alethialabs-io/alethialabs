@@ -68,8 +68,8 @@ export function parseVatNumber(input: string): VatNumberParse {
  * is EA-1's `complimentaryGrantEligible`, asked as an `organization` that GAVE a VAT number: a VAT
  * number is a business's, and the request form is filed by the organization's billing admin.
  *
- * @param vatRegistered in production, `LEGAL_ENTITY.vatRegistered`. Once the seller is registered the
- *   grant closes and the organization buys like any other.
+ * @param vatRegistered in production, `sellerVatRegistered()` (lib/billing/seller-vat.ts). Once sales
+ *   are made as a registered supplier the grant closes and the organization buys like any other.
  */
 export function grantEligibleFor(vat: ParsedVatNumber, vatRegistered: boolean): boolean {
 	return complimentaryGrantEligible(vat.country, "organization", true, vatRegistered);

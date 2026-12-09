@@ -109,6 +109,7 @@ done when instructed):
 | `STRIPE_WEBHOOK_SECRET` | from the 0600 file (§1) |
 | `STRIPE_PRICE_PRO`, `STRIPE_PRICE_METER_PRO`, `STRIPE_PRICE_AI_PLUS`, `STRIPE_PRICE_AI_MAX` | from the apply's printed block |
 | `STRIPE_TAX_ENABLED` | unset until the Stripe-direct go-live; then `true` (§3) |
+| `NRA_ESHOP_NUMBER`, `STRIPE_CARD_CHECKOUT`, `DIRECT_SALE_OPENS_ON` | the direct card checkout switch and its first sale day: the order and the command are in `docs/releases/paid-golive-2027.md` |
 
 Hosted production sends email through AWS SES from the `alethia-email` account
 (`EMAIL_PROVIDER=ses`, the `ALETHIA_SES_*` keys; `infra/email-ses-account/README.md`).
