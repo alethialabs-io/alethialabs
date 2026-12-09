@@ -4,5 +4,180 @@
 		"description": "Точно сега не успяхме да прочетем connectors-ите ти. Останалата част от конзолата работи, а връзките ти не са засегнати.",
 		"retry": "Опитай пак",
 		"ref": "ref {digest}"
+	},
+	"metadata": {
+		"title": "Connectors",
+		"description": "Свържи {clouds} акаунти с Alethia."
+	},
+	"facets": {
+		"status": "Статус",
+		"group": "Група",
+		"searchGroups": "Търси група…",
+		"noGroups": "Няма групи.",
+		"vendor": "Доставчик",
+		"searchVendors": "Търси доставчик…",
+		"noVendors": "Няма доставчици."
+	},
+	"health": {
+		"connected": "Свързан",
+		"attention": "Иска внимание",
+		"disconnected": "Не е свързан",
+		"unavailable": "Не е наличен тук",
+		"coming_soon": "Очаквай скоро"
+	},
+	"groups": {
+		"clouds": {
+			"label": "Cloud-ове",
+			"description": "Акаунти при доставчици, в които Alethia създава ресурси чрез краткотрайни federated credentials.",
+			"learn": "Научи повече за cloud connectors"
+		},
+		"source": {
+			"label": "Код",
+			"description": "Git доставчици, от които Alethia чете хранилища и през които свързва GitOps деплойменти.",
+			"learn": "Научи повече за connectors за код"
+		},
+		"registries": {
+			"label": "Регистри",
+			"description": "Container регистри, от които cluster-ите теглят. Данните за достъп се подават и ротират автоматично.",
+			"learn": "Научи повече за connectors за регистри"
+		},
+		"chart_repos": {
+			"label": "Chart хранилища",
+			"description": "Частни Helm chart хранилища (OCI или HTTPS), от които ArgoCD тегли add-on и BYO charts. Данните за достъп се задават автоматично при deploy.",
+			"learn": "Научи повече за connectors за chart хранилища"
+		},
+		"secrets": {
+			"label": "Тайни",
+			"description": "Външни хранилища за тайни, от които проектите четат при deploy — взимат се точно навреме и никога не се записват в state.",
+			"learn": "Научи повече за connectors за тайни"
+		},
+		"observability": {
+			"label": "Наблюдаемост",
+			"description": "Външни дестинации, към които Alethia праща метрики, логове и traces от cluster-ите.",
+			"learn": "Научи повече за connectors за наблюдаемост"
+		},
+		"dns": {
+			"label": "DNS",
+			"description": "DNS доставчици, през които Alethia управлява записи и сертификати.",
+			"learn": "Научи повече за DNS connectors"
+		}
+	},
+	"link": {
+		"unknown": "Този линк сочи към connector, който не е наличен тук.",
+		"notOffered": "{name} не е наличен за нови проекти в тази версия.",
+		"comingSoon": "{name} още не е наличен.",
+		"unavailable": "{name} не е включен на тази инсталация."
+	},
+	"page": {
+		"verified": "Cloud акаунтът е проверен.",
+		"verifyFailed": "Проверката се провали. Отвори „Управление“, за да видиш причината при акаунта.",
+		"disconnected": "{name} е изключен.",
+		"retry": "Опитай пак",
+		"noun": "connectors",
+		"failedTitle": "Connectors не се заредиха",
+		"failedDescription": "Списъкът с connectors не се зареди. Връзките ти не са променени.",
+		"readOnly": "Виждаш connectors, но не можеш да свързваш или променяш.",
+		"searchPlaceholder": "Филтрирай connectors…",
+		"searchLabel": "Търси в connectors",
+		"whatAre": "Какво са connectors?",
+		"searchTruncated": "Търсенето ползва първите {max} знака.",
+		"staleSession": "Сесията ти изтече — показваме по-стари данни",
+		"staleAccess": "Достъпът ти до connectors се промени — показваме по-стари данни",
+		"staleFailed": "Не успяхме да опресним — показваме по-стари данни",
+		"connectedCount": "{count} свързани",
+		"columns": {
+			"connector": "Connector",
+			"status": "Статус",
+			"details": "Детайли",
+			"action": "Действие"
+		},
+		"emptyTitle": "Няма налични connectors",
+		"emptyDescription": "Connector е достъп, през който действа Alethia: cloud акаунт, git доставчик, регистър. Каталогът на тази инсталация няма такива, така че още няма какво да свържеш.",
+		"reload": "Презареди",
+		"connectorFallback": "connector",
+		"connectTitle": "Свържи {name}",
+		"apiKeyDescription": "Въведи API ключ. Пази се криптиран и е споделен с организацията ти.",
+		"noFormTitle": "{name} не може да се свърже оттук",
+		"noFormDescription": "Този connector няма форма за свързване в тази версия. Нищо не е променено."
+	},
+	"state": {
+		"connected": "Свързан",
+		"attention": "Иска внимание",
+		"disconnected": "Не е свързан",
+		"unavailable": "Не е наличен тук",
+		"comingSoon": "Очаквай скоро",
+		"notEnabled": "Не е включен на тази инсталация",
+		"needsReconnection": "Трябва да се свърже наново",
+		"limited": "Ограничени права",
+		"verifyFailed": "Проверката се провали",
+		"verifying": "Проверяваме…",
+		"linkedNotInstalled": "Акаунтът е свързан · App-ът не е инсталиран",
+		"pendingOwner": "Чака GitHub собственик",
+		"suspended": "Спрян в GitHub"
+	},
+	"card": {
+		"select": "Избери {name}",
+		"notOffered": "Не е наличен за нови проекти в тази версия.",
+		"accounts": "{count, plural, one {# акаунт} other {# акаунта}}",
+		"org": "Орг."
+	},
+	"action": {
+		"manageLabel": "Управлявай {name}",
+		"manage": "Управление",
+		"unavailableGithub": "Тази инсталация още няма GitHub app. Админ на инсталацията създава такъв от тази карта.",
+		"unavailableGit": "Този git доставчик няма настроен OAuth app на тази инсталация. Виж документацията, за да го включиш.",
+		"unavailableCloud": "Този cloud изисква платформени данни за достъп на Alethia, които не са настроени на тази инсталация. Виж документацията, за да включиш managed cloud връзки.",
+		"unavailable": "Не е наличен",
+		"installingLabel": "Инсталираме app в {name}…",
+		"installLabel": "Инсталирай app в {name}",
+		"installing": "Инсталираме…",
+		"install": "Инсталирай app",
+		"reconnectingLabel": "Свързваме наново {name}…",
+		"reconnectLabel": "Свържи наново {name}",
+		"reconnecting": "Свързваме наново…",
+		"reconnect": "Свържи наново",
+		"reverifyingLabel": "Проверяваме пак {name}…",
+		"reverifyLabel": "Провери пак {name}",
+		"reverifying": "Проверяваме пак…",
+		"reverify": "Провери пак",
+		"connectingLabel": "Свързваме {name}…",
+		"connectLabel": "Свържи {name}",
+		"connecting": "Свързваме…",
+		"connect": "Свържи"
+	},
+	"disconnect": {
+		"opening": "Това изключва cloud акаунта {account} и маха запазената му конфигурация.",
+		"until": "Alethia вече няма да може да прави plan, deploy или destroy с него, докато не го свържеш отново.",
+		"resources": "Ресурсите, които вече вървят в cloud-а ти, не се променят и не се трият.",
+		"noProject": "Нито един проект не го ползва.",
+		"unknown": "Alethia не успя да провери кои проекти ползват този cloud акаунт. Всеки проект, който го ползва, остава без акаунт и не може да се прави plan, deploy или destroy, докато не избереш друг.",
+		"some": "{count, plural, one {# проект го ползва и остава без cloud акаунт:} other {# проекта го ползват и остават без cloud акаунт:}}",
+		"projectLine": "{index}. {name} не може да мине през plan, deploy или destroy, докато не му избереш друг cloud акаунт.",
+		"more": "{count, plural, one {И още # проект.} other {И още # проекта.}}",
+		"git": "Това разкача твоя {name} акаунт. Alethia вече не може да чете хранилищата му, докато не го свържеш отново.",
+		"credential": "Това маха запазения достъп за цялата организация. {name} не може да се ползва, докато не го свържеш отново.",
+		"title": "Да изключим ли {name}?",
+		"confirm": "Изключи",
+		"pending": "Изключваме…"
+	},
+	"detail": {
+		"nameEmpty": "Името не може да е празно.",
+		"nameTooLong": "Името трябва да е под 120 знака.",
+		"renamed": "Cloud акаунтът е преименуван.",
+		"accountName": "Име на акаунта",
+		"saveName": "Запази името",
+		"renaming": "Преименуваме…",
+		"cancelRename": "Откажи преименуването",
+		"addAccount": "Добави още един акаунт",
+		"disconnect": "Изключи {name}",
+		"notOffered": "{name} не е наличен за нови проекти в тази версия. Вече свързаните акаунти още могат да се проверяват пак, преименуват и изключват.",
+		"readOnly": "Виждаш тази връзка, но не можеш да я променяш.",
+		"orgWide": "За цялата организация",
+		"accounts": "Cloud акаунти",
+		"missing": "Липсват:",
+		"reverifyTitle": "Провери пак {name} със запазената конфигурация",
+		"rename": "Преименувай {name}",
+		"docs": "Документация",
+		"classification": "Класификация"
 	}
 }

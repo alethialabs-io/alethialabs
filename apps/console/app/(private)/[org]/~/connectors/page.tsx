@@ -12,12 +12,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { filterStateFromUrl, paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Connectors",
-	// Static metadata, so the clouds named are the ones offered at build time.
-	description: `Connect ${cloudListLabel()} accounts to Alethia.`,
-});
+/** The tab title and description, in the interface language; the clouds named are the ones offered. */
+export async function generateMetadata() {
+	const t = await getTranslations("connectors.metadata");
+	return pageMetadata({ title: t("title"), description: t("description", { clouds: cloudListLabel() }) });
+}
 
 /**
  * Whether a cached query is this page's own settled read. The server QueryClient is one per request
