@@ -74,10 +74,13 @@ images:
     tag: "4.57"
     digest: ""
   # Waits for a Job to complete (kubectl wait) in the console's and the migrate Job's init containers.
+  # v1.36, not the oldest supported minor: v1.34.13 and v1.35.12, the newest of their lines, still link
+  # x/net and x/text releases the release gate counts as fixable. `kubectl wait` on a Job's condition
+  # is long-stable API, so the client's minor does not have to match the cluster's.
   kubectl:
     registry: registry.k8s.io
     repository: kubectl
-    tag: v1.34.13
+    tag: v1.36.8
     digest: ""
   # The optional OpenFGA engine (openfga.enabled). The compose bundle's `enterprise` profile runs the
   # same image; its datastore runs images.postgres.
