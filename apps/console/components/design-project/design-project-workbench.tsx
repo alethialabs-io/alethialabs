@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -44,11 +45,12 @@ const DesignProjectCanvas = dynamic(
  */
 function DesignLoadError() {
 	const router = useRouter();
+	const t = useTranslations("design.workbench");
 	return (
 		<RegionError
 			className="h-full"
-			title="Couldn't load this environment's design"
-			description="The board was not drawn rather than shown blank. Nothing was changed."
+			title={t("loadFailedTitle")}
+			description={t("loadFailedDescription")}
 			onRetry={() => router.refresh()}
 		/>
 	);

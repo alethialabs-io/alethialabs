@@ -17,6 +17,7 @@
 // one was open. The proposal is read again and the decisions that still apply (the same key, still
 // where it was) are taken again at the new revision; if none does, the person is told why.
 
+import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { decideProposalChangesAction } from "@/app/server/actions/proposals";
@@ -43,25 +44,13 @@ export interface BoardDecisionEntry {
 	decision: BoardDecision;
 }
 
-/** The sentence for each refusal, said where the decision was taken. */
-const REFUSAL_SENTENCE: Record<ProposalRefusalReason, string> = {
-	not_found: "This proposal was closed or set aside, so nothing was decided.",
-	not_ready: "The proposal is being read again, so nothing was decided. Try again in a moment.",
-	stale_revision: "This change was decided elsewhere while you were looking at it. The proposal now shows where it stands.",
-	unknown_change: "This change is no longer part of the proposal.",
-	invalid_payload: "These settings are not valid for this component, so nothing was decided.",
-	base_moved: "The design this proposal was made against has changed since, so nothing was decided. Scan again, or set the proposal aside.",
-	unusable_identity: "That cloud account cannot be used for this project, so nothing was decided.",
-};
+/** The proposal-decision catalogue: one sentence per refusal, and the nothing-to-apply note. */
+export type ProposalDecisionT = ReturnType<typeof useTranslations<"design.proposalDecision">>;
 
 /** The sentence for a refusal of the proposal contract, said where the action was taken. */
-export function refusalSentence(reason: ProposalRefusalReason): string {
-	return REFUSAL_SENTENCE[reason];
+export function refusalSentence(t: ProposalDecisionT, reason: ProposalRefusalReason): string {
+	return t(`refusal.${reason}`);
 }
-
-/** The sentence for an accepted change the draft had nothing to apply to. */
-const NOTHING_TO_APPLY =
-	"The decision was recorded, but the design no longer has the component this change is about, so the draft is unchanged.";
 
 /** What a decision came to, for the panel to say. */
 export type DecisionOutcome = { ok: true } | { ok: false; sentence: string };
@@ -88,6 +77,8 @@ function batchInput(proposalId: string, revision: number, entries: readonly Boar
  * in the same undo step.
  */
 export function useProposalDecisions(projectId: string) {
+	const t = useTranslations("design.proposalDecision");
+	const NOTHING_TO_APPLY = t("nothingToApply");
 	const board = useBoard();
 	const client = useQueryClient();
 	const [message, setMessage] = useState<string | null>(null);
@@ -174,7 +165,7 @@ export function useProposalDecisions(projectId: string) {
 				return { ok: false, sentence: "" };
 			}
 			if (!result.ok) {
-				const sentence = REFUSAL_SENTENCE[result.reason];
+				const sentence = refusalSentence(t, result.reason);
 				setMessage(sentence);
 				return { ok: false, sentence };
 			}
@@ -187,7 +178,7 @@ export function useProposalDecisions(projectId: string) {
 			}
 			return { ok: true };
 		},
-		[call, fresh, applyAll],
+		[call, fresh, applyAll, t, NOTHING_TO_APPLY],
 	);
 
 	const decide = useCallback(
@@ -208,7 +199,7 @@ export function useProposalDecisions(projectId: string) {
 			setMessage(NOTHING_TO_APPLY);
 			return { ok: false, sentence: NOTHING_TO_APPLY };
 		},
-		[applyAll],
+		[applyAll, NOTHING_TO_APPLY],
 	);
 
 	return { decide, decideMany, adopt, pending: mutation.isPending, message };
