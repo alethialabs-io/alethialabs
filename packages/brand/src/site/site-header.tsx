@@ -47,6 +47,7 @@ const LEFT_LINKS: MenuLink[] = [
 const COMPANY_MENU: MenuLink[] = [
   { key: "about", href: "/about" },
   { key: "openSource", href: "/open-source" },
+  { key: "brand", href: "/brand" },
   { key: "security", href: "/security" },
   { key: "legal", href: "/legal" },
 ];
