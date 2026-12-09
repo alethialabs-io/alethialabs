@@ -659,5 +659,237 @@
 				"none": "Claim groups and SCIM groups. Nothing applies until you choose a source."
 			}
 		}
+	},
+	"scim": {
+		"copy": {
+			"sectionDescription": "Your identity provider adds, updates and removes {org}'s members for you.",
+			"days": "{count, plural, one {# day} other {# days}}",
+			"mode": {
+				"bearer": {
+					"label": "Bearer token",
+					"short": "Bearer token",
+					"description": "Okta, OneLogin, JumpCloud, Google and most SCIM 2.0 providers. You paste one URL and one token."
+				},
+				"oauth": {
+					"label": "OAuth client credentials",
+					"short": "OAuth client",
+					"description": "The Alethia app in the Microsoft Entra ID gallery. You paste a tenant URL, a token endpoint, a client ID and a client secret."
+				}
+			},
+			"formerMember": "A former member",
+			"cred": {
+				"revoked": "Revoked",
+				"disconnected": "Disconnected",
+				"expired": "Expired",
+				"expiresIn": "Expires in {days}",
+				"live": "Live"
+			},
+			"badge": {
+				"notProvisioning": "Not provisioning",
+				"offboardingOnly": "Offboarding only",
+				"provisioning": "Provisioning"
+			},
+			"neverUsed": "Never used",
+			"credentialExpires": "Credential expires {date}",
+			"banner": {
+				"soonTitle": "{name}'s credential expires on {date}.",
+				"soonBody": "Issue a new credential, give it to {name}, then revoke the old one.",
+				"imminentTitle": "{name} stops provisioning in {days}, on {date}.",
+				"imminentOne": "Its only live credential expires then. Issue a new one now.",
+				"imminentMany": "Its live credentials expire by then. Issue a new one now.",
+				"stoppedOn": "{name} can't provision members: its credential expired on {date}.",
+				"stoppedNone": "{name} can't provision members: it has no live credential.",
+				"stoppedBody": "Signing in with SSO still won't add members while this connection exists. Issue a new credential to resume, or disconnect {name} to bring back just-in-time provisioning."
+			},
+			"rotation": {
+				"unusedTitle": "{name} hasn't used the new credential yet.",
+				"unusedBody": "Paste it into {name}, then come back.",
+				"usingTitle": "{name} is using the new credential.",
+				"oldUsed": "The old one was last used {when}. Revoke it once its Last used stops moving.",
+				"oldNever": "The old one was never used. You can revoke it now."
+			},
+			"event": {
+				"created": "Connected, with its first credential",
+				"issued": "Credential issued",
+				"revoked": "Credential revoked",
+				"decommissioning": "Disconnecting",
+				"decommissioned": "Disconnected"
+			},
+			"members": "{count, plural, one {# member} other {# members}}",
+			"disconnect": {
+				"stops": "The connection and all its credentials stop working. {name} can no longer add, change or remove members.",
+				"stayCount": "The {members} {name} added stay in {org}. You manage them by hand from now on.",
+				"stay": "Members {name} added stay in {org}. You manage them by hand from now on.",
+				"jit": "Signing in with SSO adds members again, if just-in-time provisioning is on for {org}.",
+				"final": "This can't be undone. To reconnect, set up SCIM again."
+			}
+		},
+		"events": {
+			"when": "When",
+			"what": "What happened",
+			"by": "By",
+			"credential": "Credential",
+			"lead": "Changes to this connection and its credentials, newest first. What the identity provider did to members is in Settings › Activity.",
+			"empty": "No events yet.",
+			"capped": "Shows the newest {cap}. Older events stay in Activity."
+		},
+		"revoke": {
+			"onlyLive": "This is {name}'s only live credential. {name} stops provisioning and deprovisioning until you issue a new one. Signing in with SSO still won't add members while the connection exists.",
+			"replaceFirst": "If you meant to replace it, issue a new credential first.",
+			"final": "This can't be undone.",
+			"noLongerUse": "{name} can no longer use it, as a bearer token or through OAuth. Access tokens issued from it stop at once.",
+			"keeps": "{name} keeps provisioning with the other live credential.",
+			"success": "Credential revoked. Recorded in Activity.",
+			"lastUsed": "last used {when}",
+			"neverUsed": "never used",
+			"title": "Revoke this credential?",
+			"confirm": "Revoke credential",
+			"pending": "Revoking…",
+			"gate": "What revoking does"
+		},
+		"form": {
+			"enterDays": "Enter a number of days",
+			"wholeDays": "Whole days only",
+			"minDay": "A credential must live at least a day",
+			"maxYear": "A credential can live at most a year",
+			"oneScope": "Choose at least one scope",
+			"daysLabel": "Expires after, in days",
+			"days": "days",
+			"on": "On {date}",
+			"advancedScopes": "Advanced: scopes",
+			"scopesLegend": "Identity providers need all four to add, update and remove people and groups.",
+			"modeLegend": "How your identity provider signs in",
+			"oneWay": "A connection uses one way. To use both providers, set up two connections.",
+			"nameRequired": "Give the connection a name, such as Okta",
+			"nameMax": "Keep the name to {max} characters"
+		},
+		"issue": {
+			"title": "Issue a new credential for {name}",
+			"thisConnection": "this connection",
+			"yourIdp": "your identity provider",
+			"description": "The current one keeps working. Give {name} the new one, then revoke the old one.",
+			"nothingIssued": "Nothing was issued",
+			"expiresAfter": "Expires after",
+			"hint": "1 to 365 days. Owners get an email 30 and 7 days before it expires.",
+			"close": "Close",
+			"cancel": "Cancel",
+			"issuing": "Issuing…",
+			"issue": "Issue credential"
+		},
+		"secret": {
+			"yourIdp": "your identity provider",
+			"aside": {
+				"entraTenant": "Entra ID calls it Tenant URL",
+				"shownOnce": "shown once",
+				"asks": "{name} asks for it",
+				"scimBase": "the SCIM base URL",
+				"connectionId": "this connection's ID",
+				"bothBase": "Okta's connector base URL, Entra ID's Tenant URL",
+				"forOauth": "for OAuth client credentials",
+				"tokenBoth": "the bearer token and the client secret; shown once"
+			},
+			"bearerTitle": "Copy your bearer token",
+			"bearerDescription": "This is the only time it's shown. Alethia stores a digest, never the token. In {name}, open the Alethia app's Provisioning tab and choose HTTP Header authentication.",
+			"oauthTitle": "Copy your client secret",
+			"oauthDescription": "This is the only time it's shown. Alethia stores a digest, never the secret. Paste all four values into the Alethia app's Provisioning page in {name}.",
+			"tokenTitle": "Copy your token",
+			"tokenDescription": "This is the only time it's shown. Alethia stores a digest, never the token.",
+			"copied": "{label} copied",
+			"copyLabel": "Copy {label}",
+			"copiedShort": "Copied",
+			"copy": "Copy",
+			"secretExpires": "The secret expires on {date}.",
+			"tokenExpires": "The token expires on {date}.",
+			"ownersEmail": "Owners get an email 30 and 7 days before.",
+			"otherThree": " The other three values never change, and stay on the connection.",
+			"baseStays": " The base URL stays on the connection.",
+			"done": "I've copied it"
+		},
+		"create": {
+			"yourIdp": "your identity provider",
+			"title": "Set up SCIM",
+			"description": "You'll see the secret once, right after you create the connection.",
+			"notCreated": "The connection wasn't created",
+			"cancel": "Cancel",
+			"creating": "Creating…",
+			"create": "Create connection",
+			"name": "Name",
+			"nameHint": "What you call this identity provider. Shown in the list and in Activity.",
+			"namePlaceholder": "e.g. Okta",
+			"secretExpires": "Secret expires after",
+			"daysHint": "1 to 365 days. Owners get an email 30 days and 7 days before it expires, so you can rotate it in time.",
+			"whatChanges": "What changes when you create it",
+			"jit": "Signing in with SSO stops adding new members to {org}. From then on, people join only when {provider} provisions them. Everyone already in {org} stays.",
+			"noDomain": "{provider} can only add people whose address is on a verified domain. Verify a domain on an SSO provider first.",
+			"domains": "{provider} can add people only on a verified domain: {domains}."
+		},
+		"section": {
+			"title": "SCIM provisioning",
+			"loadFailedTitle": "Couldn't load your SCIM connections",
+			"loadFailedDescription": "Nothing changed. Your identity provider keeps provisioning while this page can't read it.",
+			"setUp": "Set up SCIM",
+			"theIdp": "The identity provider",
+			"yourIdp": "your identity provider",
+			"connected": "{name} is connected",
+			"connectedDescription": "It starts provisioning when you turn it on in {where}.",
+			"upsellTitle": "SCIM provisioning comes with the Enterprise plan",
+			"upsellDescription": "Okta or Microsoft Entra ID adds people when they join and removes them the day they leave, with nobody in Alethia lifting a finger.",
+			"talkToSales": "Talk to sales",
+			"readGuide": "Read the guide",
+			"notServedTitle": "SCIM is not set up on this Alethia instance",
+			"notServedDescription": "Whoever runs this instance turns it on by setting <code>SCIM_CREDENTIAL_HASH_SECRET</code> (32 characters or more) and restarting the console. Until then, signing in with SSO adds members just in time, as it does today.",
+			"instanceSecrets": "Self-hosting: instance secrets",
+			"emptyTitle": "No identity provider is connected",
+			"emptyDescription": "Set up SCIM, then paste the URL and secret into Okta, Entra ID or any SCIM 2.0 identity provider. {domains}",
+			"it": "It",
+			"lapsedTitle": "Your plan no longer includes SCIM provisioning.",
+			"lapsedBody": "Your identity provider can still deactivate and remove members, so offboarding keeps working. It can't add new ones. You can still revoke credentials and disconnect.",
+			"jitTitle": "Signing in with SSO no longer adds members.",
+			"jitBody": "While a SCIM connection is active, people join {org} only when your identity provider provisions them. Just-in-time provisioning comes back if you disconnect.",
+			"issueNew": "Issue a new credential",
+			"manage": "Manage",
+			"view": "View",
+			"connections": "SCIM connections",
+			"manageName": "Manage {name}",
+			"viewName": "View {name}"
+		},
+		"sheet": {
+			"aside": {
+				"entraTenant": "Entra ID: Tenant URL"
+			},
+			"disconnected": "{name} disconnected",
+			"theConnection": "The connection",
+			"title": "SCIM connection",
+			"connected": "Connected {date} by {by} · ",
+			"overview": "Overview",
+			"events": "Events",
+			"disconnectTitle": "Disconnect {name}?",
+			"thisConnection": "this connection",
+			"theIdp": "The identity provider",
+			"disconnectDescription": "{name} stops managing {org}'s members.",
+			"disconnect": "Disconnect",
+			"disconnecting": "Disconnecting…",
+			"issueNew": "Issue a new credential",
+			"settingsFor": "Settings for {name}",
+			"shownOnce": "Shown once, when a credential is issued. Lost it? Issue a new credential, then revoke the old one.",
+			"credentials": "Credentials",
+			"credentialsDescription": "Up to two are live at once, so you can rotate without a gap.",
+			"noCredentials": "No credentials.",
+			"disconnectName": "Disconnect {name}",
+			"disconnectLead": "Every credential stops working. Members {name} added stay. Signing in with SSO adds members again.",
+			"col": {
+				"credential": "Credential",
+				"status": "Status",
+				"expires": "Expires",
+				"lastUsed": "Last used",
+				"actions": "Actions"
+			},
+			"issued": "Issued {date} · {scopes}",
+			"revokedOn": "Revoked {date}",
+			"never": "Never",
+			"revokeId": "Revoke {id}",
+			"revoke": "Revoke",
+			"allFour": "all four scopes"
+		}
 	}
 }
