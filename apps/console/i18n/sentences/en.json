@@ -94,5 +94,7 @@
 	"giftChangeAfter": "You can change this after your gift ends.",
 	"keepProUnavailable": "Keeping Pro before your gift ends isn't available with this deployment's payment provider yet. Your organization stays on Pro until {date}. After that, choose Restore Pro on Billing.",
 	"noPermission": "You don't have permission to do that.",
+	"supportCaseNotFound": "This case doesn't exist, or you don't have access to it.",
+	"supportCaseChanged": "This case changed while you were looking at it. Refresh and try again.",
 	"createOrgBeforeSubscribing": "Create an organization before subscribing to a plan."
 }

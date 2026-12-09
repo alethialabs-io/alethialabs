@@ -3,8 +3,8 @@
 
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 import type { SupportCaseSeverity } from "@/lib/db/schema/enums";
-import { SUPPORT_SEVERITY_LABELS } from "@/lib/validations/support";
 
 /**
  * Severity is NOT a lifecycle state — it is a four-step ordered ramp of how much this
@@ -22,7 +22,7 @@ import { SUPPORT_SEVERITY_LABELS } from "@/lib/validations/support";
  *                       the design system has a distinct glyph for
  *
  * `status` carries the raw enum value (so it lands in the DOM for e2e/debugging) while
- * `label` renders the human copy from the shared label map.
+ * `label` renders the human copy from `support.labels.severity`, in the viewer's language.
  */
 const SEVERITY_TIER: Record<SupportCaseSeverity, StatusTier> = {
 	low: "disabled",
@@ -39,11 +39,12 @@ export function CaseSeverityBadge({
 	severity: SupportCaseSeverity;
 	className?: string;
 }) {
+	const t = useTranslations("support.labels");
 	return (
 		<StatusBadge
 			status={severity}
 			tier={SEVERITY_TIER[severity]}
-			label={SUPPORT_SEVERITY_LABELS[severity]}
+			label={t(`severity.${severity}`)}
 			className={cn("whitespace-nowrap", className)}
 		/>
 	);

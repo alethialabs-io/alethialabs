@@ -14,11 +14,11 @@
 // chips filter, and the standard's grammar is chips.
 
 import { AlertTriangle, Tag } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { FilterChipGroup } from "@repo/ui/filter-chip";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import {
-	CASE_BUCKET_LABELS,
 	CASE_BUCKETS,
 	type CaseFacetOption,
 	DEFAULT_SUPPORT_CASE_FILTERS,
@@ -27,12 +27,6 @@ import {
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useSupportFilters } from "@/lib/stores/use-support-filters";
-
-/** The bucket chips, in lifecycle order. Static — the buckets are a closed set. */
-const BUCKET_OPTIONS = CASE_BUCKETS.map((value) => ({
-	value,
-	label: CASE_BUCKET_LABELS[value],
-}));
 
 /** A facet's options carrying their row counts in the muted right-hand `hint` slot. */
 function withCounts(options: CaseFacetOption[]) {
@@ -63,39 +57,42 @@ export function CaseFilterBar({
 	const set = useSupportFilters((s) => s.set);
 	const reset = useSupportFilters((s) => s.reset);
 	const { inputRef, shortcut } = useListSearchShortcut();
+	const t = useTranslations("support.filter");
+	// The bucket chips, in lifecycle order — a closed set, labelled in the viewer's language.
+	const bucketOptions = CASE_BUCKETS.map((value) => ({ value, label: t(`buckets.${value}`) }));
 
 	return (
 		<ListToolbar
 			search={{
 				value: filters.search,
 				onChange: (v) => set("search", v),
-				placeholder: "Filter by case number or subject…",
-				ariaLabel: "Search cases",
+				placeholder: t("searchPlaceholder"),
+				ariaLabel: t("searchLabel"),
 				inputRef,
 				shortcut,
 			}}
 			facets={[
 				{
-					label: "Severity",
+					label: t("severity"),
 					icon: AlertTriangle,
 					options: withCounts(severityOptions),
 					value: filters.severity,
 					onChange: (next: string[]) => set("severity", next),
-					searchPlaceholder: "Search severity…",
+					searchPlaceholder: t("severitySearch"),
 				},
 				{
-					label: "Type",
+					label: t("type"),
 					icon: Tag,
 					options: withCounts(typeOptions),
 					value: filters.type,
 					onChange: (next: string[]) => set("type", next),
-					searchPlaceholder: "Search type…",
+					searchPlaceholder: t("typeSearch"),
 				},
 			]}
 			extra={
 				<FilterChipGroup
 					inline
-					options={BUCKET_OPTIONS}
+					options={bucketOptions}
 					selected={[filters.bucket]}
 					onToggle={(value) => set("bucket", value)}
 				/>

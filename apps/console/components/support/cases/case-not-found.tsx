@@ -8,17 +8,12 @@ import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { SearchX } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { globalHref } from "@/lib/routing";
 
-/**
- * The one wording of "this case is not there" (G-25). Non-leaky: a case that never existed and a
- * case in another organization read the same.
- */
-export const CASE_NOT_FOUND_COPY = {
-	title: "Case not found",
-	description: "This support case doesn't exist, or you don't have access to it.",
-	back: "Back to cases",
-} as const;
+// The one wording of "this case is not there" (G-25) is `support.detail.notFound*` and
+// `support.detail.back`. Non-leaky: a case that never existed and a case in another organization
+// read the same.
 
 /** The support cases list of `orgSlug`: where every way back from a case leads. */
 export function casesListHref(orgSlug: string): string {
@@ -30,16 +25,17 @@ export function casesListHref(orgSlug: string): string {
  * with `globalHref` rather than a hand-assembled path.
  */
 export function CaseNotFound({ orgSlug }: { orgSlug: string }) {
+	const t = useTranslations("support.detail");
 	return (
 		<EmptyState
 			className="rounded-md border"
 			level={2}
 			icon={<SearchX />}
-			title={CASE_NOT_FOUND_COPY.title}
-			description={CASE_NOT_FOUND_COPY.description}
+			title={t("notFoundTitle")}
+			description={t("notFoundDescription")}
 			action={
 				<Button size="sm" nativeButton={false} render={<Link href={casesListHref(orgSlug)} />}>
-					{CASE_NOT_FOUND_COPY.back}
+					{t("back")}
 				</Button>
 			}
 		/>

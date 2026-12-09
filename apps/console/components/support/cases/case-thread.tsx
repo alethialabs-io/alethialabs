@@ -5,6 +5,7 @@
 import { Avatar, AvatarFallback } from "@repo/ui/avatar";
 import { EmptyState } from "@repo/ui/empty";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import {
 	Message,
@@ -26,14 +27,6 @@ import { OPTIMISTIC_ID_PREFIX } from "./case-composer";
 import { CASE_THREAD_CONTENT, CASE_THREAD_VIEWPORT } from "./case-detail-parts";
 import { CaseTime } from "./case-time";
 
-/** The display name shown above each message, keyed by who authored it. */
-const ROLE_LABEL: Record<SupportAuthorType, string> = {
-	customer: "You",
-	staff: "Alethia Support",
-	ai: "Assistant",
-	system: "System",
-};
-
 /** Two-letter avatar initials per author role (customer authors don't render an avatar). */
 const ROLE_INITIALS: Record<SupportAuthorType, string> = {
 	customer: "ME",
@@ -49,8 +42,10 @@ const ROLE_INITIALS: Record<SupportAuthorType, string> = {
  * timestamp.
  */
 function ThreadMessage({ message }: { message: PublicMessage }) {
+	const t = useTranslations("support.thread.roles");
 	const isCustomer = message.author_type === "customer";
-	const label = message.author_name || ROLE_LABEL[message.author_type];
+	// The display name above the message: the author's own, else who authored it, by role.
+	const label = message.author_name || t(message.author_type);
 
 	return (
 		<Message from={isCustomer ? "user" : "assistant"}>
@@ -98,6 +93,7 @@ function FollowOwnSend({ lastMessageId }: { lastMessageId: string | undefined })
  * the first message lands.
  */
 export function CaseThread({ messages }: { messages: PublicMessage[] }) {
+	const t = useTranslations("support.thread");
 	return (
 		<MessageScrollerProvider autoScroll defaultScrollPosition="end">
 			<FollowOwnSend lastMessageId={messages.at(-1)?.id} />
@@ -110,15 +106,15 @@ export function CaseThread({ messages }: { messages: PublicMessage[] }) {
 					role="log"
 					aria-live="polite"
 					aria-relevant="additions"
-					aria-label="Case conversation"
+					aria-label={t("label")}
 					className={CASE_THREAD_VIEWPORT}
 				>
 					<MessageScrollerContent className={CASE_THREAD_CONTENT}>
 						{messages.length === 0 ? (
 							<EmptyState
 								level={3}
-								title="No messages yet"
-								description="Replies on this case will appear here."
+								title={t("emptyTitle")}
+								description={t("emptyDescription")}
 							/>
 						) : (
 							messages.map((message) => (

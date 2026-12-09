@@ -6,12 +6,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@repo/ui/button";
 import { Textarea } from "@repo/ui/textarea";
 import { SendHorizontal } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { postCaseMessage } from "@/app/server/actions/support";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { FieldMessage } from "@/components/support/field-message";
+import { useFieldErrorText } from "@/components/support/use-field-error-text";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { CaseWithThread, PublicMessage } from "@/lib/queries/support";
 import { randomUuid } from "@/lib/random-id";
@@ -49,6 +51,8 @@ function isCaseRead(value: unknown): value is CaseWithThread {
  * the text with it: reopening the case brings the composer back with the reply in it (G-26).
  */
 export function CaseComposer({ caseId }: { caseId: string }) {
+	const t = useTranslations("support.composer");
+	const fieldError = useFieldErrorText();
 	const form = useForm<ReplyForm>({
 		resolver: zodResolver(replyForm),
 		defaultValues: { body: "" },
@@ -106,10 +110,10 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 	return (
 		<form className="space-y-1" onSubmit={onSubmit} noValidate>
 			<Textarea
-				aria-label="Reply"
+				aria-label={t("label")}
 				aria-invalid={errors.body ? true : undefined}
 				aria-describedby={messageId}
-				placeholder="Write a reply… (⌘/Ctrl + Enter to send)"
+				placeholder={t("placeholder")}
 				className="min-h-24 resize-y"
 				onKeyDown={(e) => {
 					if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -121,7 +125,7 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 			/>
 			<FormRootError form={form} />
 			<div className="flex items-start justify-between gap-4">
-				<FieldMessage id={messageId} message={errors.body?.message} />
+				<FieldMessage id={messageId} message={fieldError(errors.body?.message)} />
 				<Button
 					type="submit"
 					size="sm"
@@ -130,7 +134,7 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 					pending={send.isPending}
 				>
 					<SendHorizontal className="size-4" />
-					{send.isPending ? "Sending…" : "Send"}
+					{send.isPending ? t("sending") : t("send")}
 				</Button>
 			</div>
 		</form>

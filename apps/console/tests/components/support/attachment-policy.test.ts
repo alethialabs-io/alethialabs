@@ -53,11 +53,11 @@ describe("isAllowedContentType", () => {
 describe("attachmentRejection", () => {
 	it("says why a file cannot be attached, and nothing for one that can", () => {
 		expect(attachmentRejection({ name: "a.log", type: "", size: 10 })).toBeNull();
-		expect(attachmentRejection({ name: "a.exe", type: "", size: 10 })).toContain("can't be attached");
-		expect(attachmentRejection({ name: "a.txt", type: "text/plain", size: 0 })).toContain("empty");
+		expect(attachmentRejection({ name: "a.exe", type: "", size: 10 })).toBe("type");
+		expect(attachmentRejection({ name: "a.txt", type: "text/plain", size: 0 })).toBe("empty");
 		expect(
 			attachmentRejection({ name: "a.txt", type: "text/plain", size: MAX_ATTACHMENT_BYTES + 1 }),
-		).toContain("10 MB");
+		).toBe("size");
 	});
 });
 
