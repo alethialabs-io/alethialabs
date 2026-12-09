@@ -113,7 +113,7 @@ async function provision(local: string): Promise<Provisioned> {
 	const userName = `${local}@${fx.domain}`;
 	const response = await call("POST", "/Users", { schemas: [SCIM_USER_SCHEMA], userName, active: true });
 	const created = await json(response);
-	expect(response.status).toBe(201);
+	if (response.status !== 201) throw new Error(`POST /Users answered ${response.status}: ${JSON.stringify(created)}`);
 	const scimId = field(created, "id");
 	const [row] = await db().select({ userId: scimUser.userId }).from(scimUser).where(eq(scimUser.id, scimId));
 	if (!row) throw new Error("the plugin answered 201 and stored no scim_user row");
@@ -190,7 +190,7 @@ describeIfDb("SCIM group changes drive the group-mapping reconcile (enterprise e
 		alice = await provision("alice");
 		bob = await provision("bob");
 		const created = await call("POST", "/Groups", { schemas: [SCIM_GROUP_SCHEMA], displayName: `Engineering ${fx.run}` });
-		expect(created.status).toBe(201);
+		if (created.status !== 201) throw new Error(`POST /Groups answered ${created.status}: ${JSON.stringify(await json(created))}`);
 		groupId = field(await json(created), "id");
 
 		// The group is empty, so linking the empty team removes nobody and adds nobody.
