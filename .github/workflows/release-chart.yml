@@ -74,10 +74,13 @@ jobs:
     name: Chart publish dry run (local registry, nothing pushed to GHCR)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 30 for the dry run, plus up to 40 the release PR may wait for deploy-console.yml (CANDIDATE_WAIT_MINUTES).
+    timeout-minutes: 70
     permissions:
       contents: read
       packages: read
+      # selfhost-release-versions.sh reads whether a deploy-console.yml run is still pushing images.
+      actions: read
     services:
       registry:
         image: registry:2
@@ -112,6 +115,8 @@ jobs:
       # The tree's appVersion: the last platform release, whose images exist on GHCR, or on the
       # platform release PR the version being released, read at its release candidate's tags.
       - name: Version under test
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(yq -r .appVersion deploy/helm/alethia/Chart.yaml)"
