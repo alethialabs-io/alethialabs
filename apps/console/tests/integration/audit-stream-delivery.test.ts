@@ -19,7 +19,15 @@
 // `ee/dist/index.js` — `pnpm -F @alethia/ee build`), over the real service connection and the real
 // sealed secrets. Two things are replaced: the HTTP transport (`safeDeliver`, a recorder answering a
 // chosen status) and the change notification (a no-op tap), so the worker is driven by its backoff
-// timer: a test makes its destination due and waits for the next tick.
+// timer alone.
+//
+// TIME IS THE TEST'S, NOT THE CLOCK'S (#9099). The worker's `setInterval` is a fake timer: a test makes
+// its destination due, fires one tick by hand (`tick()`), and waits until that tick's pass has FINISHED
+// — the supervised loop's heartbeat says so (`getLoopHeartbeats()`, the registry /api/health reads).
+// Waiting on a row instead (the cursor reaching the last id) raced the worker: the cursor is written as each batch
+// is delivered, but the claim ends only afterwards, and until it ends `next_attempt_at` still holds
+// the claim's two-minute lease. One run read the row in that window and saw a timestamp where the
+// finished claim writes null.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -64,6 +72,7 @@ import { encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
 import { auditStreamDestination, authzActivityLog, organization } from "@/lib/db/schema";
 import { editionState, type EnterpriseWorkersStop, startEnterpriseWorkers } from "@/lib/enterprise";
+import { getLoopHeartbeats, type LoopHeartbeat } from "@/lib/observability/heartbeats";
 import { describeIfDb, purgeAuthzActivityLog } from "./db";
 
 // At FILE level, so the edition is restored even when the suite below is skipped.
@@ -77,22 +86,80 @@ const ACTOR = randomUUID();
 const SECRET = `whsec_${randomBytes(16).toString("hex")}`;
 const URL_IN = "https://receiver.example.com/audit";
 
-/** How long to wait for the worker: two ticks of its five-second backoff timer, and some. */
-const WAIT_MS = 15_000;
+/** The worker's backoff timer (`TICK_MS` in ee/src/audit-stream/worker.ts); advancing by it fires one tick. */
+const TICK_MS = 5_000;
 
-/** Polls `check` until it answers true or {@link WAIT_MS} passes. */
-async function waitFor(what: string, check: () => Promise<boolean>): Promise<void> {
-	const deadline = Date.now() + WAIT_MS;
-	while (Date.now() < deadline) {
-		if (await check()) return;
-		await new Promise((resolve) => setTimeout(resolve, 250));
-	}
-	throw new Error(`timed out waiting for ${what}`);
+/** How many ticks {@link deliverUntil} fires before giving up. */
+const MAX_TICKS = 5;
+
+/**
+ * The longest one pass may take: a bound on a hang, never a schedule anything waits out. Generous,
+ * because the first pass lazily imports the modules it delivers through, and CI imports are slow.
+ */
+const PASS_TIMEOUT_MS = 45_000;
+
+/** The worker's supervised loop (`LOOP_ID` in ee/src/audit-stream/worker.ts). */
+const DELIVERY_LOOP_ID = "audit-stream-delivery";
+
+/** The delivery loop's heartbeat, or null before the worker's first pass has registered it. */
+function deliveryHeartbeat(): LoopHeartbeat | null {
+	return getLoopHeartbeats().find((hb) => hb.id === DELIVERY_LOOP_ID) ?? null;
 }
 
-/** Lets at least one more tick of the worker's timer pass. */
-function aTickLater(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, 7_000));
+/** How many passes the delivery loop has started so far. */
+function passesStarted(): number {
+	return deliveryHeartbeat()?.runs ?? 0;
+}
+
+/**
+ * Whether the last pass the loop started has ended: `superviseLoop` stamps `lastRunAt` as a pass
+ * starts and `lastSuccessAt` or `lastErrorAt` (never earlier) as it ends. Under controlled time a
+ * tick starts exactly one pass — nothing else asks for one, the change notification being a no-op —
+ * so no second pass can start in the same millisecond the first one ended.
+ */
+function lastPassEnded(hb: LoopHeartbeat): boolean {
+	const started = hb.lastRunAt;
+	if (started === null) return false;
+	return [hb.lastSuccessAt, hb.lastErrorAt].some((at) => at !== null && at >= started);
+}
+
+/** Waits until the loop has started a pass after `since` passes, and that pass has ended. */
+async function passesSettled(since: number): Promise<void> {
+	const deadline = Date.now() + PASS_TIMEOUT_MS;
+	for (;;) {
+		const hb = deliveryHeartbeat();
+		if (hb !== null && hb.runs > since && lastPassEnded(hb)) {
+			if (hb.lastErrorAt !== null && hb.lastErrorAt >= (hb.lastRunAt ?? "")) {
+				throw new Error(`the delivery pass threw: ${hb.lastError ?? "unknown error"}`);
+			}
+			return;
+		}
+		if (Date.now() > deadline) {
+			throw new Error(`timed out waiting for the delivery pass (since ${since}, heartbeat ${JSON.stringify(hb)})`);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+}
+
+/** Fires one tick of the worker's backoff timer and waits until the pass it started has ended. */
+async function tick(): Promise<void> {
+	const since = passesStarted();
+	vi.advanceTimersByTime(TICK_MS);
+	await passesSettled(since);
+}
+
+/**
+ * Makes the destination due and ticks until `check` holds, at most {@link MAX_TICKS} times. One tick
+ * is enough unless a transaction elsewhere in the database holds the commit horizon, in which case the
+ * worker waits for it (`HELD_ROWS_RETRY_MS`) and the next tick catches up.
+ */
+async function deliverUntil(id: string, what: string, check: () => Promise<boolean>): Promise<void> {
+	for (let i = 0; i < MAX_TICKS; i++) {
+		await makeDue(id);
+		await tick();
+		if (await check()) return;
+	}
+	throw new Error(`${what} did not happen in ${MAX_TICKS} ticks`);
 }
 
 /** The event ids delivered to this file's receiver so far, in order. */
@@ -185,11 +252,14 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		// A missing or broken ee/dist fails the load rather than skipping into the community edition.
 		if (editionState().kind !== "enterprise") throw new Error("the enterprise edition did not load");
 		await getServiceDb().insert(organization).values({ id: ORG, name: `it-audit-stream-${ORG.slice(0, 8)}` });
+		// Only the interval is faked: the database driver's own timers, and `Date`, stay real.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const since = passesStarted();
 		stop = startEnterpriseWorkers();
 		// The worker's boot pass claims every idle destination. Let it finish over an empty table
 		// first, so it cannot claim a destination a test creates and race the test's own trigger.
-		await aTickLater();
-	}, 30_000);
+		await passesSettled(since);
+	}, 60_000);
 
 	beforeEach(async () => {
 		h.sent.length = 0;
@@ -199,6 +269,7 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 
 	afterAll(async () => {
 		await stop?.();
+		vi.useRealTimers();
 		await getServiceDb().delete(organization).where(eq(organization.id, ORG));
 		await purgeAuthzActivityLog(eq(authzActivityLog.org_id, ORG));
 	});
@@ -208,11 +279,12 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		const id = await createDestination();
 		const a = await writeActivity("it.a");
 		const b = await writeActivity("it.b");
-		await makeDue(id);
-		await waitFor("the delivery", async () => (await destination(id)).cursorId === b);
+		await deliverUntil(id, "the delivery", async () => (await destination(id)).cursorId === b);
 		expect(deliveredIds()).toEqual([`${ORG}:${a}`, `${ORG}:${b}`]);
 		const call = h.sent.find((c) => c.url === URL_IN);
 		expect(await verifies(call?.signature ?? "", call?.body ?? "")).toBe(true);
+		// The pass has finished, so the claim has ended: caught up with nothing held, the destination
+		// is idle until its log grows — no lease left on it and no retry armed.
 		expect(await destination(id)).toMatchObject({ state: "active", failures: 0, nextAttemptAt: null });
 	}, 60_000);
 
@@ -239,14 +311,13 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		await isOpen;
 		const early = await writeActivity("it.early");
 		await makeDue(id);
-		await aTickLater();
+		await tick();
 		expect(deliveredIds()).toEqual([]);
 		expect((await destination(id)).cursorId).toBeNull();
 
 		release();
 		await late;
-		await makeDue(id);
-		await waitFor("the held rows", async () => (await destination(id)).cursorId === early);
+		await deliverUntil(id, "the held rows", async () => (await destination(id)).cursorId === early);
 		expect(lateId).toBeLessThan(early);
 		expect(deliveredIds()).toEqual([`${ORG}:${lateId}`, `${ORG}:${early}`]);
 	}, 60_000);
@@ -264,8 +335,7 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 			const id = await createDestination();
 			await writeActivity(`it.status-${status}`);
 			h.answer = status;
-			await makeDue(id);
-			await waitFor("the failed attempt", async () => (await destination(id)).failures === 1);
+			await deliverUntil(id, "the failed attempt", async () => (await destination(id)).failures === 1);
 			const row = await destination(id);
 			expect(row.state).toBe(state);
 			expect(row.cursorId).toBeNull();
@@ -279,14 +349,13 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		const id = await createDestination();
 		await writeActivity("it.refused");
 		h.answer = 401;
-		await makeDue(id);
-		await waitFor("the refusal", async () => (await destination(id)).state === "invalid");
+		await deliverUntil(id, "the refusal", async () => (await destination(id)).state === "invalid");
 
 		h.answer = 200;
 		h.sent.length = 0;
 		await writeActivity("it.after-refusal");
 		await makeDue(id);
-		await aTickLater();
+		await tick();
 		expect(deliveredIds()).toEqual([]);
 		expect((await destination(id)).state).toBe("invalid");
 		const changes = await getServiceDb()
@@ -321,9 +390,9 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 				.select({ reason: authzActivityLog.reason })
 				.from(authzActivityLog)
 				.where(and(eq(authzActivityLog.action, "audit_stream.gap"), eq(authzActivityLog.resource_id, id)));
-		await waitFor("the gap event", async () => (await gaps()).length > 0);
+		await deliverUntil(id, "the gap event", async () => (await gaps()).length > 0);
 		await makeDue(id);
-		await aTickLater();
+		await tick();
 		const recorded = await gaps();
 		expect(recorded).toHaveLength(1);
 		expect(recorded[0]?.reason).toMatch(/^retention: /);

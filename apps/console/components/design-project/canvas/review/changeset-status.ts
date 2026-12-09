@@ -270,6 +270,7 @@ export type BlockFix =
 export interface DeployBlock {
 	code:
 		| "cloud-not-offered"
+		| "released"
 		| "issues"
 		| "job-running"
 		| "staged-operations"
@@ -320,6 +321,10 @@ export interface DeployFacts {
  * order a person has to resolve them in.
  */
 export function deployBlock(facts: DeployFacts): DeployBlock | null {
+	if (facts.refusal?.reason === "released") {
+		// Terminal (#6927): nothing removes it, so the sentence names no way out.
+		return { code: "released", reason: facts.refusal.message, fix: null, jobId: null };
+	}
 	if (facts.refusal) {
 		return {
 			code: "cloud-not-offered",

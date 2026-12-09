@@ -80,6 +80,45 @@
 			"owner": "LEG-L1"
 		},
 		{
+			"id": "privacy.bg",
+			"title": "Privacy Policy — Bulgarian translation",
+			"kind": "source-module",
+			"route": null,
+			"source": "packages/legal/src/pages/privacy.bg.tsx",
+			"status": "current",
+			"sealed": false,
+			"version": null,
+			"displayedDate": null,
+			"contentHash": null,
+			"owner": "LEG-L1"
+		},
+		{
+			"id": "cookies.bg",
+			"title": "Cookie Notice — Bulgarian translation",
+			"kind": "source-module",
+			"route": null,
+			"source": "packages/legal/src/pages/cookies.bg.tsx",
+			"status": "current",
+			"sealed": false,
+			"version": null,
+			"displayedDate": null,
+			"contentHash": null,
+			"owner": "LEG-L1"
+		},
+		{
+			"id": "acceptable-use.bg",
+			"title": "Acceptable Use Policy — Bulgarian translation",
+			"kind": "source-module",
+			"route": null,
+			"source": "packages/legal/src/pages/acceptable-use.bg.tsx",
+			"status": "current",
+			"sealed": false,
+			"version": null,
+			"displayedDate": null,
+			"contentHash": null,
+			"owner": "LEG-L1"
+		},
+		{
 			"id": "dpa",
 			"title": "Data Processing Addendum",
 			"kind": "public-page",

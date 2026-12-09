@@ -19,7 +19,8 @@
 // published in Bulgarian (`locales` includes "bg-BG" in `LEGAL_DOCUMENTS`) AND this module has the
 // document's Bulgarian title; otherwise the whole box stays English. Its links then open the
 // document's Bulgarian section (`#bg`), and the record names "bg-BG" — the locale the text was shown
-// in. The Privacy Policy notice stays English in both: the Privacy Policy has no Bulgarian text.
+// in. The Privacy Policy notice line follows the interface language once the Privacy Policy is
+// published in "bg-BG" (its Bulgarian translation); it is a notice, so it is never part of the record.
 // The Bulgarian wording lives here rather than in the message catalogue on purpose: the sentence a
 // person ticks and the locale the record names must be decided in one place.
 
@@ -112,6 +113,13 @@ const TERMS_ACCEPTANCE_TEXT_BG = {
 	submit: "Приемам и продължавам",
 	submitting: "Записване…",
 	recordFailed: "Приемането Ви не можа да бъде записано.",
+} as const;
+
+/** The Bulgarian notice line, around the link to the Privacy Policy's Bulgarian translation. */
+const NOTICE_TEXT_BG = {
+	before: "Как използваме личните Ви данни, е обяснено в нашата ",
+	title: "Политика за поверителност",
+	after: ".",
 } as const;
 
 /**
@@ -266,13 +274,27 @@ export function checkboxLabelText(
 
 /**
  * The line under the box that links the Privacy Policy as a notice. Empty when no Privacy Policy
- * is published, so a link never points at a page that does not exist. English in every interface
- * language: the Privacy Policy is published in English only, so a Bulgarian line would announce a
- * Bulgarian text that does not exist.
+ * is published, so a link never points at a page that does not exist.
+ *
+ * Bulgarian only when the interface is Bulgarian AND `LEGAL_DOCUMENTS` publishes the Privacy Policy
+ * in "bg-BG" (its Bulgarian translation, `packages/legal/src/pages/privacy.bg.tsx`, rendered as the
+ * page's `#bg` section); the link then opens that section. Otherwise English, so a Bulgarian line
+ * never announces a Bulgarian text that does not exist. It is a notice, not an acceptance, so its
+ * language is independent of the box's.
  */
-export function noticeLine(resolve: LegalHrefResolver = defaultHref): CopySegment[] {
+export function noticeLine(
+	resolve: LegalHrefResolver = defaultHref,
+	locale: Locale = "en",
+): CopySegment[] {
 	const notice = LEGAL_DOCUMENTS.find((d) => d.id === NOTICE_DOCUMENT_ID);
 	if (!notice) return [];
+	if (locale === "bg" && notice.locales.includes(BULGARIAN_ACCEPTANCE_LOCALE)) {
+		return [
+			{ kind: "text", text: NOTICE_TEXT_BG.before },
+			linkTo(notice.id, NOTICE_TEXT_BG.title, `${notice.path}#bg`, resolve),
+			{ kind: "text", text: NOTICE_TEXT_BG.after },
+		];
+	}
 	return [
 		{ kind: "text", text: TERMS_ACCEPTANCE_TEXT.noticeBefore },
 		linkTo(notice.id, notice.title, notice.path, resolve),

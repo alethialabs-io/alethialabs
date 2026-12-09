@@ -22,6 +22,7 @@ import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-reg
 import type { CanvasNode } from "@/components/design-project/canvas/graph/types";
 import {
 	EMPTY_ENVIRONMENT_STATUS,
+	RELEASED_REFUSAL,
 	type IacEnvironment,
 } from "@/lib/canvas/component-status";
 import { EnvironmentStatusProvider } from "@/lib/canvas/environment-status-context";
@@ -115,6 +116,31 @@ describe("destroying the environment from its settings card", () => {
 	it("is not gated on a BYO-IaC source — a governed environment can still be torn down", () => {
 		renderCard(GOVERNED, { projectName: "shop", loadTree: async () => [], destroy: vi.fn(async () => {}) });
 		expect(screen.getByRole("button", { name: "Destroy" })).toBeInTheDocument();
+	});
+
+	it("stays on a released environment, disabled, and says why (#6927)", () => {
+		const onDestroy = vi.fn(async () => {});
+		setBoardNodes([node("project"), node("cluster"), node("network")]);
+		board.view.getState().openCard({ kind: "env-settings" });
+		render(
+			<EnvironmentStatusProvider
+				value={{
+					...EMPTY_ENVIRONMENT_STATUS,
+					deployRefusal: RELEASED_REFUSAL,
+					environment: { id: "e-1", name: "prod", stage: "production", status: "RELEASED" },
+				}}
+			>
+				<EnvSettingsCard destroyEnvironment={{ projectName: "shop", loadTree: async () => [], destroy: onDestroy }} />
+			</EnvironmentStatusProvider>,
+			{ wrapper: queryWrapper() },
+		);
+		const button = screen.getByRole("button", { name: "Destroy" });
+		expect(button).toBeDisabled();
+		fireEvent.click(button);
+		expect(screen.queryByText("Destroy this environment?")).not.toBeInTheDocument();
+		expect(onDestroy).not.toHaveBeenCalled();
+		// The reason is the danger zone's line and the card's status line: the same sentence.
+		expect(screen.getAllByText(RELEASED_REFUSAL.message).length).toBeGreaterThan(0);
 	});
 
 	it("is absent in the create flow, where there is no environment to destroy", () => {

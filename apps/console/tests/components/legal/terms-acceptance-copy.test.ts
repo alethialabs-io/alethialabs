@@ -211,8 +211,6 @@ describe("in a Bulgarian interface", () => {
 	});
 
 	it("never names a locale a document is not published in", () => {
-		const privacy = LEGAL_DOCUMENTS.find((d) => d.id === "privacy");
-		expect(privacy?.locales).not.toContain("bg-BG");
 		const rows = acceptanceRecord(ACCEPTED_DOCUMENTS.map((d) => d.id), "bg-BG");
 		const wrong = rows.filter((row) => {
 			const doc = LEGAL_DOCUMENTS.find((d) => d.id === row.documentId);
@@ -233,9 +231,18 @@ describe("in a Bulgarian interface", () => {
 		expect(gateText([TERMS], "en").submit).toBe(ACCEPTANCE_LABELS.submit);
 	});
 
-	it("keeps the Privacy Policy notice in English: it has no Bulgarian text", () => {
+	it("keeps the Privacy Policy notice in English in an English interface", () => {
 		expect(noticeLine(resolve).map((s) => s.text).join("")).toBe(
 			"How we use your personal data is explained in our Privacy Policy.",
 		);
+	});
+
+	it("shows the Privacy Policy notice in Bulgarian, linking its Bulgarian translation", () => {
+		const line = noticeLine(resolve, "bg");
+		expect(line.map((s) => s.text).join("")).toBe(
+			"Как използваме личните Ви данни, е обяснено в нашата Политика за поверителност.",
+		);
+		const link = line.find((s) => s.kind === "link");
+		expect(link?.kind === "link" ? link.href : null).toBe(resolve("/privacy#bg"));
 	});
 });

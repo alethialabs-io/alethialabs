@@ -17,12 +17,14 @@ const h = vi.hoisted<{
 	deployedHash: string | null;
 	designHash: string | Error;
 	accountCloud: string | null;
+	envStatus: string;
 	tables: { projects: unknown; cloudIdentities: unknown };
 }>(() => ({
 	selects: 0,
 	deployedHash: null,
 	designHash: "design-1",
 	accountCloud: "aws",
+	envStatus: "ACTIVE",
 	tables: { projects: null, cloudIdentities: null },
 }));
 
@@ -77,7 +79,7 @@ vi.mock("@/lib/db", () => {
 									id: "env-1",
 									name: "production",
 									stage: "production",
-									status: "ACTIVE",
+									status: h.envStatus,
 									deployed_config_hash: h.deployedHash,
 								},
 							]
@@ -100,6 +102,7 @@ vi.mock("@/lib/db", () => {
 	};
 });
 
+import { RELEASED_REFUSAL } from "@/lib/canvas/component-status";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
 import { cloudIdentities, projects } from "@/lib/db/schema";
 import { readEnvironmentStatus } from "@/lib/rpc/procedures/canvas";
@@ -109,6 +112,7 @@ beforeEach(() => {
 	h.deployedHash = null;
 	h.designHash = "design-1";
 	h.accountCloud = "aws";
+	h.envStatus = "ACTIVE";
 	h.tables = { projects, cloudIdentities };
 });
 
@@ -169,5 +173,13 @@ describe("readEnvironmentStatus — deployRefusal", () => {
 	it("a project with no cloud account is not refused: there is no cloud to refuse", async () => {
 		h.accountCloud = null;
 		expect((await readEnvironmentStatus("p1", null)).deployRefusal).toBeNull();
+	});
+
+	it("a released environment is refused whatever its cloud, and its cloud is not read (#6927)", async () => {
+		h.envStatus = "RELEASED";
+		h.accountCloud = "alibaba";
+		const status = await readEnvironmentStatus("p1", null);
+		expect(status.deployRefusal).toEqual(RELEASED_REFUSAL);
+		expect(status.deployRefusal?.reason).toBe("released");
 	});
 });
