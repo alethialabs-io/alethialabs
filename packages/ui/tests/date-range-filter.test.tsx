@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DateLocaleProvider } from "../src/date-locale";
 import { DateRangeFilter } from "../src/date-range-filter";
 import {
 	formatInZone,
@@ -332,5 +333,32 @@ describe("DateRangeFilter custom range across DST", () => {
 		const [range] = onChange.mock.calls[0];
 		expect(iso(range.from)).toBe("2026-03-08T05:00:00.000Z"); // 00:00 EST
 		expect(iso(range.to)).toBe("2026-03-09T03:59:00.000Z"); // 23:59 EDT
+	});
+});
+
+describe("DateRangeFilter in another language", () => {
+	it("labels the range in the DateLocaleProvider's language and grammar", () => {
+		const range = {
+			from: zonedWallClockToInstant("2026-05-27", "23:00", TZ),
+			to: zonedWallClockToInstant("2026-06-26", "09:30", TZ),
+		};
+		render(
+			<DateLocaleProvider locale="bg-BG">
+				<DateRangeFilter value={range} onChange={() => {}} />
+			</DateLocaleProvider>,
+		);
+		const trigger = screen.getByRole("button", { name: /–/ });
+		expect(trigger).toHaveTextContent(/27 май/);
+		expect(trigger).toHaveTextContent(/23:00/);
+		expect(trigger.textContent ?? "").not.toMatch(/\d(am|pm)/i);
+	});
+
+	it("keeps today's English rendering for en-GB", () => {
+		render(
+			<DateLocaleProvider locale="en-GB">
+				<DateRangeFilter value={presetRange("7d")} onChange={() => {}} />
+			</DateLocaleProvider>,
+		);
+		expect(screen.getByRole("button", { name: /\d(am|pm)/i })).toBeInTheDocument();
 	});
 });
