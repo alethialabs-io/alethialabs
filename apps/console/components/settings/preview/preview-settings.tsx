@@ -359,7 +359,7 @@ export function PreviewSettings({
 
 							<SettingsField
 								label={t("rows.placement.label")}
-								hint={t("rows.placement.hint", { fabric })}
+								hint={t("rows.placement.hint", { fabricLabel: fabric })}
 							>
 								<Controller
 									control={form.control}
@@ -388,7 +388,7 @@ export function PreviewSettings({
 														<div className="flex flex-col gap-0.5">
 															<span>{t(`modes.${mode}.label`)}</span>
 															<span className="text-ui-xs text-text-tertiary">
-																{t(`modes.${mode}.hint`, { fabric })}
+																{t(`modes.${mode}.hint`, { fabricLabel: fabric })}
 															</span>
 														</div>
 													</SelectItem>
@@ -418,7 +418,7 @@ export function PreviewSettings({
 												disabled={readOnly}
 											>
 												<SelectTrigger
-													aria-label={t("placementFabric", { fabric })}
+													aria-label={t("placementFabric", { fabricLabel: fabric })}
 													className="w-full"
 													{...describedBy(ids.placement, errors.fabric_id?.message)}
 												>
@@ -451,8 +451,8 @@ export function PreviewSettings({
 								    reserve it exactly (RUBRIC B2, #6335). */}
 								<div className="rounded-sm border border-dashed border-border-strong bg-surface-sunken px-3 py-2 text-ui-sm text-text-tertiary">
 									{fabrics.length === 0
-										? t("noFabric", { fabric })
-										: t("pickFabric", { fabric, projectDefault: t("projectDefault") })}
+										? t("noFabric", { fabricLabel: fabric })
+										: t("pickFabric", { fabricLabel: fabric, projectDefault: t("projectDefault") })}
 								</div>
 								<FieldError id={ids.placement} message={placementMessage} />
 							</SettingsField>

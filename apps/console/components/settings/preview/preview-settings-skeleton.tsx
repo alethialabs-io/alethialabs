@@ -93,7 +93,7 @@ export function PreviewSettingsSkeleton({ linked }: { linked: boolean | undefine
 
 							<SettingsField
 								label={t("rows.placement.label")}
-								hint={t("rows.placement.hint", { fabric: FABRIC.label })}
+								hint={t("rows.placement.hint", { fabricLabel: FABRIC.label })}
 							>
 								<Skeleton className="h-9 w-full" />
 								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

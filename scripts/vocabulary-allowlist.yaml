@@ -48,6 +48,18 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object (its settings page)"
+  - file: apps/console/app/(private)/[org]/~/new/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/layout.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/alerts/channel-form.ts
+    phrase: "integration"
+    count: 1
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "integration"
     count: 3
@@ -192,7 +204,15 @@ entries:
     phrase: "Apply"
     count: 1
     reason: "a promotion option (carry the source's deletions over), not a queued deploy"
-  - file: apps/console/components/gifts/redeem/redeem-copy.ts
+  - file: apps/console/components/evidence/evidence-empty.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/onboarding/setup-guide.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/onboarding/setup-guide.tsx
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
@@ -212,6 +232,10 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object, an activity category"
+  - file: apps/console/components/settings/agents/agent-policy-page.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams across time zones: people, not tenancy"
   - file: apps/console/components/settings/connected/connected-agents-board.ts
     phrase: "identity"
     count: 1
@@ -232,6 +256,42 @@ entries:
     phrase: "team"
     count: 3
     reason: "the Teams object, a member's teams"
+  - file: apps/console/components/settings/roles/role-sheet.tsx
+    phrase: "identity"
+    count: 1
+    reason: "the role's own name and description (a form section), not a cloud account"
+  - file: apps/console/components/settings/scim/connection-sheet.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/create-scim-sheet.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/issue-credential-dialog.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-copy.ts
+    phrase: "Provisioning"
+    count: 1
+    reason: "SCIM provisioning — an identity provider adding members — as the connection's status, not a job's in-flight state"
+  - file: apps/console/components/settings/scim/scim-events.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-form-parts.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-secret-dialog.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-section.tsx
+    phrase: "identity"
+    count: 5
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
   - file: apps/console/components/settings/settings-nav-items.ts
     phrase: "team"
     count: 1
@@ -252,9 +312,10 @@ entries:
     phrase: "team"
     count: 5
     reason: "the Teams object"
+    reason: "your team signs in with SSO: people, not tenancy"
   - file: apps/console/components/settings/teams/teams-list.tsx
     phrase: "team"
-    count: 16
+    count: 1
     reason: "the Teams object"
   - file: apps/console/components/shell/breadcrumb-trail.ts
     phrase: "team"
@@ -304,6 +365,14 @@ entries:
     phrase: "team"
     count: 5
     reason: "the privacy team (people who handle an erasure request), and the Teams object (its breadcrumb)"
+  - file: apps/console/i18n/messages/en/gifts.json
+    phrase: "Apply"
+    count: 1
+    reason: "putting a gifted Pro plan on an organization (Apply Pro to <org>), not an infrastructure apply"
+  - file: apps/console/i18n/messages/en/gifts.json
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "team"
     count: 3
@@ -384,3 +453,13 @@ entries:
     phrase: "team"
     count: 74
     reason: "the Teams object inside an organization (a member or team a grant binds, a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/i18n/messages/en/settings.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
+  - file: apps/console/i18n/messages/en/settings.json
+    phrase: "team"
+    count: 43
+    reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
+  - file: apps/console/components/gifts/redeem/redeem-copy.ts
+  - file: apps/console/components/gifts/redeem/redeem-copy.ts

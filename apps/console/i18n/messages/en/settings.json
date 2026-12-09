@@ -482,7 +482,7 @@
 			},
 			"placement": {
 				"label": "Placement",
-				"hint": "How each pull request is isolated, and on which {fabric}: the cluster, network and shared add-ons that one or more environments run on."
+				"hint": "How each pull request is isolated, and on which {fabricLabel}: the cluster, network and shared add-ons that one or more environments run on."
 			},
 			"credentials": {
 				"label": "Credentials",
@@ -492,11 +492,11 @@
 		"modes": {
 			"namespace": {
 				"label": "Namespace",
-				"hint": "One namespace per pull request, on the chosen {fabric}."
+				"hint": "One namespace per pull request, on the chosen {fabricLabel}."
 			},
 			"vcluster": {
 				"label": "vCluster",
-				"hint": "A virtual control plane per pull request, on the chosen {fabric}."
+				"hint": "A virtual control plane per pull request, on the chosen {fabricLabel}."
 			}
 		},
 		"projectDefault": "Project default",
@@ -513,9 +513,9 @@
 		"appsPath": "Apps path",
 		"placementMode": "Placement mode",
 		"namespacePrefix": "Namespace prefix",
-		"placementFabric": "Placement {fabric}",
-		"noFabric": "This project has no {fabric} yet. Previews use its default once it has one.",
-		"pickFabric": "Pick a {fabric}, or keep {projectDefault} to use the project's default.",
+		"placementFabric": "Placement {fabricLabel}",
+		"noFabric": "This project has no {fabricLabel} yet. Previews use its default once it has one.",
+		"pickFabric": "Pick a {fabricLabel}, or keep {projectDefault} to use the project's default.",
 		"credentials": "Credentials",
 		"noCredential": "None · public repos only",
 		"argocdOnly": "Only ArgoCD-purpose credentials are listed here.",
