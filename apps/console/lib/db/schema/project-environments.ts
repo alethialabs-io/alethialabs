@@ -18,7 +18,9 @@
 
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	boolean,
+	check,
 	index,
 	integer,
 	numeric,
@@ -36,6 +38,7 @@ import {
 	placementMode,
 	projectStatus,
 } from "./enums";
+import { jobs } from "./jobs";
 import { projectFabrics } from "./project-fabrics";
 import { projects } from "./projects";
 
@@ -118,6 +121,22 @@ export const projectEnvironments = pgTable(
 		// The person who released it, or who approved an agent's release. SET NULL on erasure: the
 		// Activity entry keeps the actor, and an erased account must not be pinned here.
 		released_by: uuid().references(() => profiles.id, { onDelete: "set null" }),
+		// --- The OpenTofu engine (IAC-P2c, #9062; docs/design/iac-engine-selection.md §3) -------
+		// The owner's explicit OpenTofu version for this environment. NULL means no pin, and the
+		// runner's resolver decides from the module's code, then the catalog default. Never
+		// back-filled: `projects.iac_version` was requested and never honoured, so it is not a pin.
+		engine_pin: text(),
+		// The ratchet: the newest OpenTofu version that has written this environment's state. It only
+		// ever rises (lib/iac-engine/ratchet.ts, IAC-P2f), and the resolver never runs an older engine
+		// against this environment, because OpenTofu does not promise that a downgrade can read the
+		// state a newer release wrote. NULL means never applied, or applied before any engine was
+		// recorded (that state was written by 1.9.0, so any engine the resolver picks is newer).
+		engine_last_applied: text(),
+		// The state-writing job whose recorded engine set `engine_last_applied`: the evidence behind
+		// the hold. SET NULL when the job is deleted; the version stays.
+		engine_last_applied_job_id: uuid().references((): AnyPgColumn => jobs.id, {
+			onDelete: "set null",
+		}),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
@@ -128,6 +147,16 @@ export const projectEnvironments = pgTable(
 			.on(t.project_id)
 			.where(sql`${t.is_default} = true`),
 		index("idx_project_environments_project").on(t.project_id),
+		// One exact OpenTofu version (`1.13.11`, `1.14.0-beta1`). No bounded repeat in the pattern,
+		// so it does not reach Postgres's lazily validated repeat cap.
+		check(
+			"project_environments_engine_pin_version",
+			sql`engine_pin IS NULL OR engine_pin ~ '^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$'`,
+		),
+		check(
+			"project_environments_engine_last_applied_version",
+			sql`engine_last_applied IS NULL OR engine_last_applied ~ '^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$'`,
+		),
 	],
 );
 
