@@ -11,10 +11,13 @@ on:
       # This file itself: a change to which engine runs a template's `tofu test` is only measured
       # if the workflow runs on the PR that makes it (#5709 had no other path to a run).
       - '.github/workflows/infra-templates.yml'
+      # The engine catalog decides which OpenTofu releases the gate runs (IAC-P2b).
+      - 'packages/core/compat/matrix.json'
   push:
     branches: [main]
     paths:
       - 'infra/templates/**'
+      - 'packages/core/compat/matrix.json'
       - 'scripts/check-templates-refresh-safe.mjs'
 
 # The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba}) are
@@ -94,17 +97,49 @@ jobs:
       - name: Refresh-safety guard self-test
         run: node scripts/check-templates-refresh-safe.mjs --self-test
 
+  # The engines the gate runs: the `latest` of every supported minor in the engine catalog
+  # (packages/core/compat/matrix.json `engines[opentofu]`, docs/design/iac-engine-selection.md §7.2).
+  # Today that is one engine, the coupled TOFU_VERSION above, so the gate does the same work it did
+  # before; a second supported minor becomes a second column here as a data change.
+  # `couplings_drift_test.go` asserts this job reads the catalog and that `check` installs its output.
+  engines:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.catalog.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packages/core/compat/matrix.json
+          sparse-checkout-cone-mode: false
+      - name: Supported engines from the catalog
+        id: catalog
+        run: |
+          versions="$(jq -c '[.engines[] | select(.id == "opentofu") | .minors[] | select(.supported) | .latest]' packages/core/compat/matrix.json)"
+          if [ "$versions" = "[]" ] || [ -z "$versions" ]; then
+            echo "::error::packages/core/compat/matrix.json lists no supported OpenTofu minor — the gate would run nothing."
+            exit 1
+          fi
+          default="$(jq -r '.engines[] | select(.id == "opentofu") | .default' packages/core/compat/matrix.json)"
+          if [ "$default" != "$TOFU_VERSION" ]; then
+            echo "::error::catalog default $default differs from TOFU_VERSION $TOFU_VERSION — bump them together (matrix.json is the source of truth)."
+            exit 1
+          fi
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+          echo "supported engines: $versions"
+
   check:
+    needs: engines
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         cloud: [aws, gcp, azure, hetzner, alibaba, local]
+        tofu: ${{ fromJSON(needs.engines.outputs.versions) }}
     steps:
       - uses: actions/checkout@v7
       - uses: opentofu/setup-opentofu@v2
         with:
-          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_version: ${{ matrix.tofu }}
 
       - name: OpenTofu Validate (no backend, no creds)
         working-directory: infra/templates/project/${{ matrix.cloud }}
