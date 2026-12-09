@@ -158,10 +158,28 @@ export function resolveDeployState(deployedHash: string | null, designHash: stri
  * Why the environment may not be planned or deployed, whatever its {@link DeployState}. `message`
  * is the sentence to show.
  * - `cloud-not-offered`: the project's cloud account is on a cloud this deployment does not offer.
+ * - `released`: the environment was released (#6927). Alethia no longer manages it, so nothing is
+ *   planned, deployed, destroyed or run on it from here; the server refuses every enqueue on a
+ *   RELEASED status (lib/db/env-status.ts), and this is the board saying so before it is asked.
  */
 export interface DeployRefusal {
-	reason: "cloud-not-offered";
+	reason: "cloud-not-offered" | "released";
 	message: string;
+}
+
+/** The refusal a RELEASED environment's board shows on Plan, Deploy, Destroy and the Run menu. */
+export const RELEASED_REFUSAL: DeployRefusal = {
+	reason: "released",
+	message:
+		"This environment was released: Alethia no longer manages it, and its resources run in your cloud account. Nothing can be planned, deployed, destroyed or run on it from here.",
+};
+
+/**
+ * The refusal for an environment in `status`, before any other is read: a RELEASED environment is
+ * refused whatever its cloud. Null for every other status.
+ */
+export function lifecycleRefusal(status: string): DeployRefusal | null {
+	return status === "RELEASED" ? RELEASED_REFUSAL : null;
 }
 
 /**

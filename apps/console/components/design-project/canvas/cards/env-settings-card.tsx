@@ -338,7 +338,13 @@ export function EnvSettingsCard({
 				</section>
 				{/* Not gated on `iacGoverned`: an environment whose substrate comes from a BYO-IaC
 				    module is still one that can be torn down. */}
-				{destroyEnvironment && <DestroyEnvironmentZone control={destroyEnvironment} />}
+				{destroyEnvironment && (
+					<DestroyEnvironmentZone
+						control={destroyEnvironment}
+						// Released (#6927): Alethia no longer manages it, so it does not tear it down.
+						refusal={envStatus.deployRefusal?.reason === "released" ? envStatus.deployRefusal.message : null}
+					/>
+				)}
 			</div>
 			)}
 		</InspectorFrame>
@@ -405,7 +411,14 @@ function EnvironmentStatusView() {
  * server action's error text, so the server's refusal naming the tenants would reach the browser as
  * an unreadable digest.
  */
-function DestroyEnvironmentZone({ control }: { control: DestroyEnvironmentControl }) {
+function DestroyEnvironmentZone({
+	control,
+	refusal,
+}: {
+	control: DestroyEnvironmentControl;
+	/** Why Destroy may not be pressed; null when it may. The button stays, disabled, and says why. */
+	refusal: string | null;
+}) {
 	const [open, setOpen] = useState(false);
 	const [tree, setTree] = useState<DestroyTreeState>({ phase: "loading" });
 	const [childrenFirst, setChildrenFirst] = useState<DestroyTreeNode[] | null>(null);
@@ -434,10 +447,16 @@ function DestroyEnvironmentZone({ control }: { control: DestroyEnvironmentContro
 					<div className="min-w-0">
 						<p className="text-sm font-medium">Destroy environment</p>
 						<p className="text-xs text-muted-foreground">
-							Queue a teardown of the provisioned infrastructure for this environment.
+							{refusal ?? "Queue a teardown of the provisioned infrastructure for this environment."}
 						</p>
 					</div>
-					<Button type="button" variant="destructive" size="sm" onClick={openConfirm}>
+					<Button
+						type="button"
+						variant="destructive"
+						size="sm"
+						disabled={refusal !== null}
+						onClick={openConfirm}
+					>
 						Destroy
 					</Button>
 				</div>
