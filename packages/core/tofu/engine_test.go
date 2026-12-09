@@ -115,6 +115,10 @@ func TestEnsureBinary_BakedThenCache(t *testing.T) {
 		stubPathEngine(t, "1.13.11", nil)
 		probeVersion = defaultProbeVersion
 		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
+		// Downloads off WITHOUT baked-only, which also stops the cache being read (§6.1): upstream
+		// with no release base cannot download, and the stub's httpGet still fails on any fetch.
+		t.Setenv(engineSourceEnv, "")
+		loadCatalog = func() (compat.EngineCatalog, error) { return compat.EngineCatalog{Default: "1.13.11"}, nil }
 		cached := filepath.Join(os.Getenv(EngineCacheDirEnv), "1.12.13", "tofu")
 		writeStub(t, cached, "1.12.13")
 		eng, err := ensureBinary(context.Background(), "1.12.13")
@@ -130,6 +134,10 @@ func TestEnsureBinary_BakedThenCache(t *testing.T) {
 		stubPathEngine(t, "1.13.11", nil)
 		probeVersion = defaultProbeVersion
 		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
+		// Downloads off WITHOUT baked-only, which also stops the cache being read (§6.1): upstream
+		// with no release base cannot download, and the stub's httpGet still fails on any fetch.
+		t.Setenv(engineSourceEnv, "")
+		loadCatalog = func() (compat.EngineCatalog, error) { return compat.EngineCatalog{Default: "1.13.11"}, nil }
 		writeStub(t, filepath.Join(os.Getenv(EngineCacheDirEnv), "1.12.13", "tofu"), "1.12.1")
 		if _, err := ensureBinary(context.Background(), "1.12.13"); err == nil {
 			t.Fatal("ensureBinary used a cache entry that reports a different version")

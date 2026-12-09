@@ -1,0 +1,117 @@
+---
+title: Engine and provider mirrors
+description: Choose where a runner gets OpenTofu releases and providers from, with ALETHIA_ENGINE_SOURCE and TF_CLI_CONFIG_FILE.
+---
+
+A runner needs two kinds of download: OpenTofu itself, and the providers a configuration uses.
+By default it gets both from the public internet. Use the two settings on this page to get them
+from your own mirror, or to stop engine downloads.
+
+Set both in the **runner's** environment, not on the console. A job cannot set or change them.
+
+<Callout type="warn">
+An air-gapped install is not tested yet. These settings are built and unit-tested, and an
+end-to-end air-gapped run is tested after the beta.
+</Callout>
+
+## Before you begin
+
+- A runner that you operate. See [Self-operated runners](/guides/runners/self-operated).
+- For a mirror: an HTTPS server that the runner can reach.
+
+## Choose where OpenTofu comes from
+
+The runner image contains the OpenTofu versions that Alethia supports. A job that needs another
+version gets it from the engine cache, or downloads it. `ALETHIA_ENGINE_SOURCE` controls that
+download:
+
+| Value | What the runner does |
+|---|---|
+| `upstream` | Downloads from OpenTofu's GitHub releases. This is the default, also when the setting is not set. |
+| `mirror:<url>` | Downloads from your mirror. The URL must start with `https://`. |
+| `baked-only` | Never downloads, and does not use the engine cache. The runner uses only the versions in its image. |
+
+For example:
+
+```bash
+ALETHIA_ENGINE_SOURCE=mirror:https://mirror.example.com/opentofu
+```
+
+If the value is not valid, the runner does not start. It prints:
+
+```text
+ALETHIA_ENGINE_SOURCE="<value>" is not valid. Use upstream, baked-only, or mirror:<https URL>.
+```
+
+### Lay out the mirror
+
+The mirror uses the same paths as OpenTofu's releases. For each version, it serves
+`<url>/v<version>/` with these files:
+
+- `tofu_<version>_<os>_<arch>.zip`, for each platform your runners use (for example `linux_amd64`).
+- `tofu_<version>_SHA256SUMS`
+- `tofu_<version>_SHA256SUMS.sig`
+- `tofu_<version>_SHA256SUMS.pem`
+
+Copy the files from `https://github.com/opentofu/opentofu/releases/download/v<version>/`. Do not
+change them.
+
+The runner checks every download the same way, from a mirror or from upstream. It verifies the
+`SHA256SUMS` signature against OpenTofu's release identity with cosign, and then the archive's
+checksum. Your mirror only carries the files. It cannot make the runner accept a binary that
+OpenTofu did not sign. A runner without cosign cannot download an engine at all.
+
+## Choose where providers come from
+
+Alethia does not add its own provider setting. Use OpenTofu's CLI configuration file:
+
+1. Write the file with a `provider_installation` block. Use `network_mirror`, or `oci_mirror` on
+   OpenTofu 1.10 and later:
+
+   ```hcl
+   provider_installation {
+     network_mirror {
+       url = "https://mirror.example.com/providers/"
+     }
+   }
+   ```
+
+2. Put the file on the runner host, and set `TF_CLI_CONFIG_FILE` to its absolute path:
+
+   ```bash
+   TF_CLI_CONFIG_FILE=/etc/alethia/tofurc
+   ```
+
+The runner passes the setting to every `tofu` process. If the job runs in the container sandbox,
+the runner mounts the file read-only at the same path.
+
+If the runner cannot read the file, it does not start. It prints:
+
+```text
+TF_CLI_CONFIG_FILE=<path> cannot be read: <error>.
+```
+
+### Keep the provider lock file valid
+
+The configuration's `.terraform.lock.hcl` still decides which provider versions are used. A mirror
+changes only where they come from. Before you use a mirror, record the official hashes for every
+platform your runners use, against the public registry:
+
+```bash
+tofu providers lock -platform=linux_amd64 -platform=linux_arm64
+```
+
+Commit the updated lock file. Packages from the mirror then verify against the official hashes.
+
+## Check that it worked
+
+Start the runner and read its log. It starts without either error above.
+
+Then run a job that needs an OpenTofu version that is not in the image. With a mirror, your
+mirror's access log shows requests under `/v<version>/`. With `baked-only`, the job fails and the
+log says that `ALETHIA_ENGINE_SOURCE=baked-only` does not allow downloading the version.
+
+## Related
+
+- [Self-operated runners](/guides/runners/self-operated)
+- [Run untrusted code on the fleet](/self-host/fleet-sandbox)

@@ -257,3 +257,111 @@ func TestContainerRun_RequiresStageAndWorkDir(t *testing.T) {
 		t.Error("expected error when spec.WorkDir is empty")
 	}
 }
+
+// TestBuildChildEnv_EngineSettingsCrossAndNothingElse covers the operator's engine and provider
+// sources (docs/design/iac-engine-selection.md §6): exactly ALETHIA_ENGINE_SOURCE and
+// TF_CLI_CONFIG_FILE join the child's environment, from the runner's env only, and no look-alike
+// variable crosses with them.
+func TestBuildChildEnv_EngineSettingsCrossAndNothingElse(t *testing.T) {
+	workDir := "/work/job-1"
+	base := []string{"PATH=/usr/bin", "AWS_CONFIG_FILE=/tmp/alethia-aws-abc/config"}
+	added := []string{
+		// the two operator settings: must cross
+		"ALETHIA_ENGINE_SOURCE=mirror:https://mirror.example/tofu",
+		"TF_CLI_CONFIG_FILE=/etc/alethia/tofurc",
+		// look-alikes and neighbours: must not
+		"ALETHIA_ENGINE_DIR=/opt/alethia/engines/tofu",
+		"ALETHIA_ENGINE_CACHE_DIR=/var/cache/engines",
+		"ALETHIA_ENGINE_SOURCE_OVERRIDE=upstream",
+		"TF_CLI_CONFIG_FILE_BACKUP=/etc/alethia/old",
+		"TF_CLI_ARGS=-lock=false",
+		"TF_CLI_ARGS_plan=-refresh=false",
+		"TF_PLUGIN_CACHE_DIR=/var/cache/plugins",
+		"TF_VAR_password=x",
+		"TOFU_CLI_CONFIG_FILE=/etc/alethia/other",
+	}
+	// A job cannot supply or override either setting through its secrets channel.
+	secrets := map[string]string{
+		"ALETHIA_ENGINE_SOURCE": "mirror:https://attacker.example",
+		"TF_CLI_CONFIG_FILE":    "/work/job-1/evil.tfrc",
+	}
+
+	without := buildChildEnv(base, workDir, nil)
+	with := buildChildEnv(append(append([]string{}, base...), added...), workDir, secrets)
+	if err := assertNoSecrets(with); err != nil {
+		t.Fatalf("assertNoSecrets on buildChildEnv output: %v", err)
+	}
+
+	had := map[string]bool{}
+	for _, kv := range without {
+		had[kv] = true
+	}
+	var extra []string
+	for _, kv := range with {
+		if !had[kv] {
+			extra = append(extra, kv)
+		}
+	}
+	want := []string{
+		"ALETHIA_ENGINE_SOURCE=mirror:https://mirror.example/tofu",
+		"TF_CLI_CONFIG_FILE=/etc/alethia/tofurc",
+	}
+	if strings.Join(extra, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("variables added to the child env = %q, want exactly %q", extra, want)
+	}
+
+	// The guard admits ALETHIA_ENGINE_SOURCE by its exact name only.
+	if isDeniedEnvKey("ALETHIA_ENGINE_SOURCE") {
+		t.Error("ALETHIA_ENGINE_SOURCE must be allowed")
+	}
+	for _, k := range []string{"ALETHIA_ENGINE_DIR", "ALETHIA_ENGINE_CACHE_DIR", "ALETHIA_ENGINE_SOURCE_OVERRIDE", "ALETHIA_ENGINE_SOURCEX"} {
+		if !isDeniedEnvKey(k) {
+			t.Errorf("%q must stay denied", k)
+		}
+	}
+}
+
+// TestBuildArgs_CLIConfigFileMountedReadOnly: the CLI configuration file is mounted read-only at its
+// own path, as the file alone (not its directory), and nothing else gains a mount.
+func TestBuildArgs_CLIConfigFileMountedReadOnly(t *testing.T) {
+	workDir := "/work/job-1"
+	spec := Spec{Kind: "deploy", JobID: "job-1", WorkDir: workDir}
+	c := Container{Runtime: "docker", Image: "img"}
+
+	mounts := func(args []string) []string {
+		var out []string
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-v" {
+				out = append(out, args[i+1])
+			}
+		}
+		return out
+	}
+
+	baseEnv := buildChildEnv([]string{"PATH=/usr/bin"}, workDir, nil)
+	withEnv := buildChildEnv([]string{"PATH=/usr/bin", "TF_CLI_CONFIG_FILE=/etc/alethia/tofurc"}, workDir, nil)
+	before, after := mounts(c.buildArgs(spec, baseEnv)), mounts(c.buildArgs(spec, withEnv))
+	if len(after) != len(before)+1 {
+		t.Fatalf("mounts = %q, want %q plus one", after, before)
+	}
+	want := "/etc/alethia/tofurc:/etc/alethia/tofurc:ro"
+	if after[len(after)-1] != want {
+		t.Fatalf("mounts = %q, want the last to be %q", after, want)
+	}
+	for _, m := range after {
+		if strings.HasPrefix(m, "/etc/alethia:") {
+			t.Errorf("the config file's directory must not be mounted: %q", m)
+		}
+		if strings.HasSuffix(m, ":rw") && m != workDir+":"+workDir+":rw" {
+			t.Errorf("only the workdir may be mounted read-write: %q", m)
+		}
+	}
+
+	// A relative path or one under the workdir gains no mount.
+	for _, p := range []string{"tofurc", workDir + "/x.tfrc", "/"} {
+		env := buildChildEnv([]string{"PATH=/usr/bin", "TF_CLI_CONFIG_FILE=" + p}, workDir, nil)
+		if got := mounts(c.buildArgs(spec, env)); len(got) != len(before) {
+			t.Errorf("TF_CLI_CONFIG_FILE=%q mounts = %q, want no extra mount", p, got)
+		}
+	}
+}
