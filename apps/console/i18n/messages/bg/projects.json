@@ -1,0 +1,322 @@
+{
+	"metadata": {
+		"architectureTitle": "Архитектура",
+		"architectureDescription": "Проектирай multi-cloud инфраструктурата на проекта.",
+		"clustersTitle": "Клъстери",
+		"clustersDescription": "Създадената инфраструктура на проекта и данните за достъп до нея.",
+		"jobsTitle": "Задачи",
+		"jobsDescription": "История на задачите на проекта и техните логове.",
+		"environmentsTitle": "Среди",
+		"environmentsDescription": "Изолирани инстанции на услугите в проекта.",
+		"usageTitle": "Потребление",
+		"usageDescription": "Колко ресурси ползва проектът.",
+		"generalTitle": "Общи · Настройки",
+		"generalDescription": "Преименувай или изтрий проекта.",
+		"accessTitle": "Достъп · Настройки",
+		"accessDescription": "Права за достъп, валидни само за този проект.",
+		"activityTitle": "Активност · Настройки на проекта",
+		"activityDescription": "Всяка промяна по проекта — кой я е направил и кога.",
+		"previewTitle": "Preview среди · Настройки",
+		"previewDescription": "Настрой preview среди за pull request-ите на проекта.",
+		"newProjectTitle": "Нов проект",
+		"newProjectDescription": "Създай проект и вдигни multi-cloud инфраструктура."
+	},
+	"errors": {
+		"tryAgain": "Опитай пак",
+		"contactSupport": "Пиши на поддръжката",
+		"projectTitle": "Нещо се счупи при нас.",
+		"projectDescription": "В облака ти нищо не е променено.",
+		"clustersTitle": "Клъстерите не се заредиха",
+		"clustersDescription": "Точно сега не успяхме да прочетем клъстерите на проекта. Останалото в проекта работи, а клъстерите ти не са засегнати.",
+		"jobsTitle": "Задачите не се заредиха",
+		"jobsDescription": "Точно сега не успяхме да прочетем задачите на проекта. Останалото в проекта работи и никоя задача не е пусната или спряна.",
+		"environmentsTitle": "Средите не се заредиха",
+		"environmentsDescription": "Точно сега не успяхме да прочетем средите на проекта. Останалото в проекта работи и нищо не е deploy-нато или променено."
+	},
+	"notFound": {
+		"title": "Тук няма нищо.",
+		"descriptionInOrg": "Този проект не съществува в {org} или нямаш достъп до него.",
+		"description": "Този проект не съществува или нямаш достъп до него.",
+		"allProjects": "Всички проекти"
+	},
+	"create": {
+		"agent": {
+			"emptyPrompt": "Първо опиши какво искаш да пуснеш.",
+			"heading": "Deploy-ни бъдещето.",
+			"collaborate": "Работи с екипа",
+			"promptLabel": "Опиши инфраструктурата си",
+			"promptPlaceholder": "Помоли агента да проектира инфраструктурата ти — напр. EKS клъстер за AI inference API с Postgres + pgvector…",
+			"opening": "Отваряме агента…",
+			"submit": "Проектирай с агента",
+			"examples": {
+				"inference": "EKS клъстер за AI inference API — GPU node pool с autoscaling, Postgres + pgvector, Redis.",
+				"training": "GPU клъстер за трениране в AWS — spot node pool, споделен storage, Postgres база за метаданни.",
+				"rag": "RAG бекенд — Postgres + pgvector, Redis и object store, вързани към малък клъстер."
+			}
+		},
+		"sources": {
+			"import": {
+				"title": "Импортирай хранилище",
+				"description": "Сканирай git хранилище — Alethia сама разпознава стека."
+			},
+			"standard": {
+				"title": "Стандартен",
+				"description": "Клъстер и apps хранилище за ArgoCD."
+			},
+			"ai": {
+				"title": "AI натоварвания",
+				"description": "Същият клъстер с RAG стек само на CPU."
+			},
+			"blank": {
+				"title": "Празен",
+				"description": "Празна „Архитектура“ — добавяш компонентите сам."
+			},
+			"custom": {
+				"title": "Само клъстер",
+				"description": "Само клъстерът, без стартово хранилище."
+			},
+			"byo-helm": {
+				"title": "Твой Helm chart",
+				"description": "Deploy-ни chart от git през ArgoCD."
+			},
+			"byo-iac": {
+				"title": "Твой IaC модул",
+				"description": "Plan, проверка и apply на OpenTofu модул."
+			}
+		},
+		"fields": {
+			"startFrom": "Започни от",
+			"cloud": "Облак",
+			"region": "Регион",
+			"projectName": "Име на проекта",
+			"estimate": "Прогноза",
+			"selectRegion": "Избери регион"
+		},
+		"cloud": {
+			"pricing": "Изчисляваме цената",
+			"legend": "Облак",
+			"connected": "Свързан",
+			"notConnected": "Не е свързан",
+			"account": "Акаунт",
+			"pickAccount": "Избери акаунт",
+			"using": "Ползваш <strong>{account}</strong>.",
+			"unverified": "{account} не можа да бъде потвърден.",
+			"noAccount": "Няма свързан {cloud} акаунт.",
+			"connectLater": "Можеш да създадеш проекта сега и да свържеш акаунт после от „Архитектура“.",
+			"reconnect": "Свържи {cloud} отново",
+			"connect": "Свържи {cloud}",
+			"unusable": "Този акаунт вече не може да се ползва за нови проекти (премахнат е или е загубил потвърждението си). Избери друг или го провери в Connectors.",
+			"notOffered": "Не е наличен за нови проекти в тази версия."
+		},
+		"nameTaken": "В тази организация вече има проект с име „{name}“.",
+		"chooseAnotherName": "Избери друго име за проекта.",
+		"enterName": "Въведи име",
+		"nameCheckFailed": "не успяхме да проверим дали името е свободно",
+		"draftNote": "Създава чернова. Нищо не се вдига, докато не deploy-неш от „Архитектура“.",
+		"submit": "Създай проект",
+		"regionReason": {
+			"scan": "От сканирането",
+			"projects": "Там, където вървят другите ти {cloud} проекти",
+			"location": "Най-близо до теб",
+			"default": "По подразбиране за {cloud}"
+		},
+		"import": {
+			"needsRepository": "Добави хранилище или избери друга отправна точка.",
+			"scanAgainOrRemove": "Сканирай {repo} отново или го махни.",
+			"didNotScan": "{repo} не се сканира, така че дизайнът още не може да го включи.",
+			"oneRunning": "Сканирането още върви. Можеш да създадеш проекта сега — предложението ще се появи в „Архитектура“, когато приключи.",
+			"oneOfManyRunning": "Едно сканиране още върви. Можеш да създадеш проекта сега — предложението ще се появи в „Архитектура“, когато приключи.",
+			"manyRunning": "{count} сканирания още вървят. Можеш да създадеш проекта сега — предложението ще се появи в „Архитектура“, когато приключат.",
+			"scanned": "Сканирано. Прегледай всеки предложен компонент в „Архитектура“, преди да deploy-неш.",
+			"allScanned": "Всички {count} сканирания приключиха. Прегледай всеки предложен компонент в „Архитектура“, преди да deploy-неш."
+		},
+		"estimate": {
+			"needsAccount": "Без цена: за цени трябва облачен акаунт. Предложението пак е начертано, а всеки компонент е отбелязан без цена.",
+			"afterScans": "Цената излиза, когато сканиранията приключат.",
+			"pricingOn": "Изчисляваме цената за {placement}",
+			"whileLoading": "Можеш да създадеш проекта, докато цената се зарежда — ползват се показаните акаунт и регион.",
+			"notPriced": "Няма цена за този акаунт. Предложението пак е начертано, а всеки компонент е отбелязан без цена.",
+			"pricedBuiltIn": "<strong>{amount}</strong> в {placement}, по вградените цени",
+			"pricedLive": "<strong>{amount}</strong> в {placement}, по актуалните цени",
+			"fallbackNote": "Засега актуални цени четем само за AWS; за другите облаци ползваме ценовата таблица на Alethia, която може да изостава от тази на доставчика."
+		},
+		"accountName": "{cloud} акаунт",
+		"repos": {
+			"cannotScan": "Това хранилище не може да бъде сканирано.",
+			"alreadyAdded": "Вече е добавено. {repo} е в този проект.",
+			"alreadyAddedOnRef": "Вече е добавено. {repo} на {ref} е в този проект.",
+			"heading": "Хранилища",
+			"subheading": "Един проект, проектиран от всички тях.",
+			"unnamed": "Сканирано хранилище",
+			"defaultBranch": "основния branch",
+			"scanAgain": "Сканирай пак",
+			"tryAgain": "Опитай пак",
+			"removeLabel": "Махни {repo}",
+			"remove": "Махни",
+			"oneDesign": "Един дизайн от {count, plural, one {това хранилище} other {тези хранилища}}. Отваря се в „Архитектура“ като предложени промени за преглед — нищо не се вдига.",
+			"proposedComponents": "Предложени компоненти",
+			"selectToImport": "Избери хранилище за импорт…",
+			"addAnother": "Добави хранилище…",
+			"adding": "Добавяме {repo} и пускаме сканирането.",
+			"addingUnnamed": "Добавяме хранилището и пускаме сканирането.",
+			"pickHint": "Като избереш хранилище, то се добавя тук и се сканира. Добави всички, от които е съставен проектът: услуги, уеб фронтенд, worker-и.",
+			"scanCost": "Всяко добавено хранилище се сканира. Всяко сканиране харчи AI кредити.",
+			"createWithoutScans": "Създай без сканиранията",
+			"badge": {
+				"scanning": "Сканира се",
+				"scanned": "Сканирано",
+				"failed": "Неуспешно",
+				"unknown": "Неизвестно"
+			},
+			"detail": {
+				"scanning": "Обикновено под минута.",
+				"scanned": "Сканирано.",
+				"failed": "Сканирането не приключи ({status}).",
+				"notFound": "Това сканиране не е намерено. Махни го и добави хранилището отново.",
+				"error": "Не успяхме да проверим това сканиране."
+			}
+		}
+	},
+	"addons": {
+		"status": {
+			"healthy": "Здрав",
+			"pendingDeploy": "Чака deploy",
+			"failed": "Неуспешен",
+			"unverified": "Непроверен"
+		},
+		"deprecation": {
+			"titleInstalled": "{name} е остарял (deprecated)",
+			"titleClosed": "{name} вече не може да се инсталира наново",
+			"titleOpen": "{name} е остарял (deprecated). Ползвай {replacement} вместо него",
+			"installedClosed": "Тази среда си го запазва: пак се deploy-ва и пак можеш да му сменяш настройките. Новите инсталации спряха на {date}. Мини на {replacement}, когато си готов.",
+			"installedOpen": "Тази среда си го запазва: пак се deploy-ва и пак можеш да му сменяш настройките. От {date} никоя нова среда не може да го инсталира. Мини на {replacement}, когато си готов.",
+			"closed": "Новите инсталации спряха на {date}. Инсталирай {replacement} вместо него.",
+			"open": "Новите инсталации спират на {date}. Средите, които вече го имат, си го запазват.",
+			"migrationGuide": "Прочети ръководството за миграция",
+			"openReplacement": "Отвори {replacement}"
+		},
+		"update": {
+			"pull": {
+				"open": "Pull request <link>#{number}</link> мести файла на {version}. Прегледай го и го merge-ни в хранилището си.",
+				"merged": "Pull request <link>#{number}</link> е merge-нат. Следващият deploy ще прочете {version} от файла.",
+				"declined": "Затвори pull request <link>#{number}</link> за {version}, без да го merge-неш, така че Alethia няма да го отваря отново, освен ако не поискаш."
+			},
+			"openPull": "Отвори pull request към {version}",
+			"openedIn": "Отваря се в <code>{repo}</code>, с твоя GitHub акаунт.",
+			"openAgain": "Отвори го отново",
+			"securityTitle": "Обновление по сигурността: {name} {version}",
+			"catalogTitle": "Каталогът вече предлага {name} {version}",
+			"pinBehind": "Тази среда е закована на <code>{version}</code>. Това е твое решение, затова Alethia не го пипа. Обнови го оттук или изчисти полето „Версия на chart-а“ по-долу, за да следваш каталога.",
+			"gitops": "Този add-on се управлява от apps хранилището ти. Версията на chart-а се определя от <code>addons/{addonId}.yaml</code> и Alethia никога не презаписва този файл. За да минеш на нова версия, сложи там <code>spec.source.targetRevision</code> на <code>{version}</code>. Всеки deploy чете файла и показва по-стара версия в таба Deploy. В GitHub Alethia може да отвори pull request, който сменя само това поле, за да го прегледаш.",
+			"gitopsPinned": "Този add-on се управлява от apps хранилището ти. Версията на chart-а се определя от <code>addons/{addonId}.yaml</code> и Alethia никога не презаписва този файл. За да минеш на нова версия, сложи там <code>spec.source.targetRevision</code> на <code>{version}</code> — версията, на която е закована тази среда. Всеки deploy чете файла и показва по-стара версия в таба Deploy. В GitHub Alethia може да отвори pull request, който сменя само това поле, за да го прегледаш.",
+			"pinNotSecurity": "Обновлението по сигурността е <code>{catalogVersion}</code>. Тази среда е закована на <code>{version}</code>, така че минаване на <code>{version}</code> не е това обновление и Alethia не може да гарантира, че съдържа поправката. Изчисти полето „Версия на chart-а“ по-долу, за да минеш на <code>{catalogVersion}</code>.",
+			"advisory": "Прочети бюлетина",
+			"updatePin": "Закови на {version}"
+		},
+		"card": {
+			"notInstalled": "Не е инсталиран",
+			"healthy": "Здрав",
+			"pendingDeploy": "Чака deploy",
+			"failed": "Неуспешен",
+			"eyebrow": "Add-on",
+			"loading": "Зареждаме add-on-а",
+			"notInCatalogTitle": "Този add-on не е в каталога",
+			"notInCatalogDescription": "Може да е махнат от marketplace-а. Избери друг от менюто „Добави“.",
+			"removed": "{name} е премахнат",
+			"summaryInstall": "Инсталиране на add-on {name}{pinned, select, yes { на {version}} other {}}",
+			"summaryReconfigure": "Пренастройване на add-on {name}{pinned, select, yes { на {version}} other {}}",
+			"secretStaged": "В промените",
+			"secretSet": "Зададена",
+			"secretUnset": "Незададена",
+			"secretReplace": "Въведи нова стойност, за да я смениш",
+			"secretEnter": "Задай стойност",
+			"chartIn": "Chart-ът {chart} в namespace {namespace}.",
+			"remove": "Премахни",
+			"beingRemoved": "Този add-on се премахва.",
+			"addToChanges": "Добави към промените",
+			"stagedSettings": "Новите настройки са в промените. Изпълняват се, когато направиш apply, и стигат до клъстера при следващия deploy.",
+			"stagedInstall": "Инсталацията е в промените. Изпълнява се, когато направиш apply, и стига до клъстера при следващия deploy.",
+			"discard": "Откажи",
+			"freeOss": "Безплатен · OSS",
+			"requirements": "Изисквания",
+			"incompatible": "Несъвместим",
+			"unverified": "Непроверен",
+			"delivery": "Доставка",
+			"managedOption": "Managed — Alethia го прилага",
+			"gitopsOption": "GitOps — записва се в apps хранилището ти",
+			"gitopsHelp": "Манифестът се слага в apps хранилището ти (оттам нататък е твой и ти го редактираш); ArgoCD го синхронизира.",
+			"gitopsNeedsRepo": "GitOps режимът иска apps хранилище за тази среда (задай го в проекта).",
+			"managedHelp": "Alethia генерира и прилага ArgoCD Application директно.",
+			"chartVersion": "Версия на chart-а",
+			"chartVersionHelp": "Остави празно, за да ползваш версията по подразбиране от каталога ({version}). Закована версия не се сверява с настройките на каталога, така че скок с major версия може да счупи опциите по-горе.",
+			"advanced": "Разширени — сурови Helm values (YAML)",
+			"rawValues": "Сурови Helm values (YAML)",
+			"rawValuesHelp": "Презаписва опциите по-горе; слива се със стойностите на chart-а.",
+			"removeTitle": "Да премахнем ли този add-on?",
+			"removeClosed": "{name} ще бъде деинсталиран от тази среда при следващия deploy, заедно с всичко, което chart-ът му притежава в клъстера. Това не може да се върне: {name} вече не приема нови инсталации, така че тук не може да се включи отново. Първо премести трафика си към {replacement}.",
+			"removeOpen": "{name} ще бъде деинсталиран от тази среда при следващия deploy, заедно с всичко, което chart-ът му притежава в клъстера. Настройките му не се пазят — ако го включиш пак, започваш от стойностите по подразбиране.",
+			"removeConfirm": "Премахни add-on-а",
+			"removing": "Премахваме…",
+			"notInstalledTitle": "Не е инсталиран в тази среда",
+			"notInstalledDescription": "Добави го към промените от „Настройки“. Състоянието му ще се вижда тук, след като бъде deploy-нат.",
+			"managed": "Managed",
+			"chart": "Chart",
+			"version": "Версия",
+			"catalogDefault": "{version} (по подразбиране от каталога)",
+			"namespace": "Namespace",
+			"health": "Състояние",
+			"notReadYet": "Още не е прочетено",
+			"sync": "Sync",
+			"installedHere": "Инсталиран тук"
+		}
+	},
+	"duplicate": {
+		"doneTitle": "Проектът е копиран",
+		"targetCloud": "целевия облак",
+		"doneDescription": "<strong>{name}</strong> е копиран в {cloud} като чернова. Прегледай го в „Архитектура“, преди да deploy-неш.",
+		"noNotes": "Няма бележки по конвертирането — всяка услуга се съпостави чисто.",
+		"close": "Затвори",
+		"openArchitecture": "Отвори „Архитектура“",
+		"title": "Копирай в друг облак",
+		"description": "Копирай <strong>{name}</strong> в друг облак. Всяка услуга се превежда към нейния местен еквивалент там.",
+		"descriptionFrom": "Копирай <strong>{name}</strong> от {cloud} в друг облак. Всяка услуга се превежда към нейния местен еквивалент там.",
+		"targetAccount": "Целеви облачен акаунт",
+		"thisProject": "този проект",
+		"loadFailed": "Не успяхме да заредим данните на проекта.",
+		"tryAgain": "Опитай пак",
+		"noTargets": "Нямаш свързан облачен акаунт в друг облак. <link>Свържи такъв в Connectors</link>, за да копираш между облаци.",
+		"selectAccount": "Избери облачен акаунт",
+		"targetRegion": "Целеви регион",
+		"selectRegion": "Избери регион",
+		"accountFirst": "Първо избери акаунт",
+		"newName": "Име на новия проект",
+		"namePlaceholder": "Кръсти копието",
+		"serviceMapping": "Съпоставяне на услугите",
+		"cancel": "Отказ",
+		"duplicating": "Копираме…",
+		"duplicate": "Копирай",
+		"severity": {
+			"error": "ГРЕШКА",
+			"warning": "ПРЕГЛЕД",
+			"info": "БЕЛЕЖКА"
+		},
+		"category": {
+			"network": "Мрежа",
+			"cluster": "Kubernetes",
+			"dns": "DNS",
+			"databases": "База данни",
+			"caches": "Кеш",
+			"nosql": "NoSQL",
+			"queues": "Опашка",
+			"topics": "Topic",
+			"secrets": "Тайни"
+		},
+		"errors": {
+			"nameRequired": "Името на проекта е задължително",
+			"nameTooLong": "Името на проекта трябва да е до {max} знака",
+			"nameNeedsAlnum": "Въведи поне една буква или цифра",
+			"selectAccount": "Избери облачен акаунт",
+			"selectRegion": "Избери регион"
+		}
+	}
+}

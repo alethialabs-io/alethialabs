@@ -12,6 +12,7 @@
 // SYNCHRONOUS ON PURPOSE (B-29): nothing here waits on a read. The screen it stands for opens on
 // "Standard", whose rows do not depend on the viewer's git accounts or clouds.
 
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
@@ -55,6 +56,7 @@ export function FieldRow({
 
 /** The agent prompt above the form, at rest. */
 export function AgentPromptSkeleton() {
+	const tAgent = useTranslations("projects.create.agent");
 	return (
 		<section className="space-y-5">
 			<div className="flex items-center justify-between gap-4">
@@ -80,7 +82,7 @@ export function AgentPromptSkeleton() {
 			<div className="flex flex-wrap gap-2" aria-hidden="true">
 				{EXAMPLE_PROMPTS.map((ex) => (
 					<Skeleton key={ex} className="rounded-full border border-transparent px-3 py-1.5 text-left text-xs">
-						<span className="invisible">{examplePromptLabel(ex)}</span>
+						<span className="invisible">{examplePromptLabel(tAgent(`examples.${ex}`))}</span>
 					</Skeleton>
 				))}
 			</div>
@@ -100,26 +102,27 @@ export function CreateProjectFormSkeleton({
 	byoHelmEnabled: boolean;
 	byoIacEnabled: boolean;
 }) {
+	const t = useTranslations("projects.create");
 	return (
 		<SkeletonRoot className="space-y-6" data-testid="create-project-form-skeleton">
-			<FieldRow label="Start from">
+			<FieldRow label={t("fields.startFrom")}>
 				<div className={SOURCE_GRID_CLASS} aria-hidden="true">
 					{sourceOptions({ byoHelmEnabled, byoIacEnabled }).map((option) => (
 						<div key={option.value} data-slot="source-option-skeleton" className={SOURCE_OPTION_CLASS}>
 							<Skeleton className="mt-0.5 size-4 shrink-0" />
 							<div className="min-w-0">
 								<Skeleton className="block text-ui-sm">
-									<span className="invisible">{option.title}</span>
+									<span className="invisible">{t(`sources.${option.value}.title`)}</span>
 								</Skeleton>
 								<Skeleton className="mt-0.5 block text-ui-xs">
-									<span className="invisible">{option.description}</span>
+									<span className="invisible">{t(`sources.${option.value}.description`)}</span>
 								</Skeleton>
 							</div>
 						</div>
 					))}
 				</div>
 			</FieldRow>
-			<FieldRow label="Cloud">
+			<FieldRow label={t("fields.cloud")}>
 				<div className="space-y-3">
 					<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
 						{Array.from({ length: CLOUD_TILES }, (_, i) => (
@@ -135,10 +138,10 @@ export function CreateProjectFormSkeleton({
 					<Skeleton className="h-5 w-64 max-w-full" />
 				</div>
 			</FieldRow>
-			<FieldRow label="Region">
+			<FieldRow label={t("fields.region")}>
 				<Skeleton className="h-9 w-full max-w-[280px]" />
 			</FieldRow>
-			<FieldRow label="Project name">
+			<FieldRow label={t("fields.projectName")}>
 				<Skeleton className="h-9 w-full max-w-md" />
 				<Skeleton className="mt-2 h-4 w-48" />
 			</FieldRow>

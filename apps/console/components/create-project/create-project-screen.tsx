@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -35,7 +36,6 @@ import {
 	type CreateProjectOutput,
 	type CreateProjectValues,
 	type CreateSource,
-	IMPORT_NEEDS_REPOSITORY,
 	type ImportedRepo,
 	SCAN_PARAM,
 	createProjectWizard,
@@ -92,12 +92,12 @@ function projectsChangedKeys() {
 }
 
 /** What the region hint says about where a region came from. */
-const REGION_REASON_TEXT: Record<RegionReason, (cloud: string) => string> = {
-	scan: () => "From the scan",
-	projects: (cloud) => `Where your other ${cloud} projects run`,
-	location: () => "Nearest to you",
-	default: (cloud) => `${cloud} default`,
-};
+type CreateT = ReturnType<typeof useTranslations<"projects.create">>;
+
+/** Why a region was preselected, as the line beside the select says it. */
+function regionReasonText(t: CreateT, reason: RegionReason, cloud: string): string {
+	return t(`regionReason.${reason}`, { cloud });
+}
 
 /** The browser's IANA time zone, or `""` when it does not say. */
 function browserTimeZone(): string {
@@ -126,6 +126,7 @@ function useBrowserTimeZone(): string {
 function withConnected(
 	accounts: readonly AccountOption[],
 	connected: ConnectedAccount | null,
+	accountName: (cloud: string) => string,
 ): AccountOption[] {
 	if (connected === null || accounts.some((a) => a.identityId === connected.identityId)) return [...accounts];
 	if (!isCloudProviderSlug(connected.provider)) return [...accounts];
@@ -134,7 +135,7 @@ function withConnected(
 		{
 			identityId: connected.identityId,
 			provider: connected.provider,
-			name: `${PROVIDERS[connected.provider].shortName} account`,
+			name: accountName(PROVIDERS[connected.provider].shortName),
 			label: null,
 			usable: true,
 		},
@@ -147,36 +148,38 @@ function withConnected(
  * scan does, until it is scanned again or removed — a proposal is ready or failed as a whole, so a set
  * with one failed scan has no honest state to hand on.
  */
-export function importBlocker(repos: readonly ImportedRepo[], scans: ReadonlyMap<string, RepoScan>): string | null {
-	if (repos.length === 0) return IMPORT_NEEDS_REPOSITORY;
+export function importBlocker(
+	t: CreateT,
+	repos: readonly ImportedRepo[],
+	scans: ReadonlyMap<string, RepoScan>,
+): string | null {
+	if (repos.length === 0) return t("import.needsRepository");
 	const broken = repos.find((r) => {
 		const status = scans.get(r.scanJobId)?.status;
 		return status === "FAILED" || status === "NOT_FOUND";
 	});
-	if (broken) return `Scan ${rowLabel(broken)} again or remove it.`;
+	if (broken) return t("import.scanAgainOrRemove", { repo: rowLabel(broken, t("repos.unnamed")) });
 	return null;
 }
 
 /** The footer's sentence about the scans: how many still run, or that all are done. */
-export function scansSentence(repos: readonly ImportedRepo[], scans: ReadonlyMap<string, RepoScan>): string | null {
+export function scansSentence(
+	t: CreateT,
+	repos: readonly ImportedRepo[],
+	scans: ReadonlyMap<string, RepoScan>,
+): string | null {
 	if (repos.length === 0) return null;
 	const broken = repos.find((r) => {
 		const status = scans.get(r.scanJobId)?.status;
 		return status === "FAILED" || status === "NOT_FOUND";
 	});
-	if (broken) return `${rowLabel(broken)} did not scan, so the design cannot include it yet.`;
+	if (broken) return t("import.didNotScan", { repo: rowLabel(broken, t("repos.unnamed")) });
 	const running = repos.filter((r) => scans.get(r.scanJobId)?.status !== "SCANNED").length;
 	if (running === 1) {
-		return repos.length === 1
-			? "The scan is still running. You can create now: the proposal appears on Architecture when it finishes."
-			: "1 scan is still running. You can create now: the proposal appears on Architecture when it finishes.";
+		return repos.length === 1 ? t("import.oneRunning") : t("import.oneOfManyRunning");
 	}
-	if (running > 1) {
-		return `${running} scans are still running. You can create now: the proposal appears on Architecture when they finish.`;
-	}
-	return repos.length === 1
-		? "Scanned. Review each proposed component on Architecture before you deploy."
-		: `All ${repos.length} scans finished. Review each proposed component on Architecture before you deploy.`;
+	if (running > 1) return t("import.manyRunning", { count: running });
+	return repos.length === 1 ? t("import.scanned") : t("import.allScanned", { count: repos.length });
 }
 
 /** The scans a `?scan=` link hands the screen, as rows whose repository is not known yet. */
@@ -229,6 +232,7 @@ export function CreateProjectScreen({
 	providerAvailability,
 	initialSource,
 }: CreateProjectScreenProps) {
+	const t = useTranslations("projects.create");
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const queryClient = useQueryClient();
@@ -242,7 +246,7 @@ export function CreateProjectScreen({
 	const existingNames = existing.map((p) => p.project_name);
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
 	const listed = cloudAccounts(integrations, offered);
-	const accounts = withConnected(listed.accounts, connected);
+	const accounts = withConnected(listed.accounts, connected, (cloud) => t("accountName", { cloud }));
 	const timeZone = useBrowserTimeZone();
 
 	// The defaults, worked out once for the form's first values; a restored draft replaces them.
@@ -416,15 +420,15 @@ export function CreateProjectScreen({
 	const slug = availability?.slug ?? slugify(values.name, "project");
 	const taken =
 		errors.name === undefined && availability?.available === false
-			? `A project named "${values.name.trim()}" already exists in this organization.`
+			? t("nameTaken", { name: values.name.trim() })
 			: null;
 	const nameError = errors.name?.message ?? taken;
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
 	const blocker =
-		(source === "import" ? importBlocker(repos, scans) : null) ??
-		(taken === null ? null : "Choose another project name.");
-	const scansLine = source === "import" ? scansSentence(repos, scans) : null;
+		(source === "import" ? importBlocker(t, repos, scans) : null) ??
+		(taken === null ? null : t("chooseAnotherName"));
+	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
 
 	/** The person picked a cloud: its first usable account, and its region. */
 	const onProvider = (next: CloudProviderSlug) => {
@@ -469,7 +473,7 @@ export function CreateProjectScreen({
 		const name = form.getValues("name");
 		const parsed = projectSchema.shape.project_name.safeParse(name.trim());
 		if (!parsed.success) {
-			form.setError("name", { type: "validate", message: parsed.error.issues[0]?.message ?? "Enter a name" }, { shouldFocus: true });
+			form.setError("name", { type: "validate", message: parsed.error.issues[0]?.message ?? t("enterName") }, { shouldFocus: true });
 			return;
 		}
 		const current = form.getValues();
@@ -496,7 +500,7 @@ export function CreateProjectScreen({
 			>
 				{wizard.restored ? <WizardRestoredNotice onStartOver={wizard.discard} /> : null}
 
-				<FieldRow label="Start from">
+				<FieldRow label={t("fields.startFrom")}>
 					<div className="space-y-3">
 						<SourceField options={sourceOptions({ byoHelmEnabled, byoIacEnabled })} />
 						{source === "import" ? (
@@ -517,7 +521,7 @@ export function CreateProjectScreen({
 				</FieldRow>
 
 				{needsCloud ? (
-					<FieldRow label="Cloud">
+					<FieldRow label={t("fields.cloud")}>
 						<CloudField
 							offered={offered}
 							accounts={accounts}
@@ -535,7 +539,7 @@ export function CreateProjectScreen({
 				) : null}
 
 				{needsCloud ? (
-					<FieldRow label="Region">
+					<FieldRow label={t("fields.region")}>
 						<div className="flex flex-wrap items-center gap-3">
 							<RegionSelect
 								provider={provider}
@@ -544,7 +548,7 @@ export function CreateProjectScreen({
 							/>
 							{values.region === regionDeduced.region ? (
 								<span className="text-ui-xs text-muted-foreground">
-									{REGION_REASON_TEXT[regionDeduced.reason](cloudName)}
+									{regionReasonText(t, regionDeduced.reason, cloudName)}
 								</span>
 							) : null}
 						</div>
@@ -557,7 +561,7 @@ export function CreateProjectScreen({
 				) : null}
 
 				{source === "import" && needsCloud ? (
-					<FieldRow label="Estimate">
+					<FieldRow label={t("fields.estimate")}>
 						<EstimateLine
 							proposalReady={proposal?.state === "ready"}
 							scansRunning={!allScanned}
@@ -567,10 +571,10 @@ export function CreateProjectScreen({
 					</FieldRow>
 				) : null}
 
-				<FieldRow label="Project name" htmlFor="project_name">
+				<FieldRow label={t("fields.projectName")} htmlFor="project_name">
 					<Input
 						id="project_name"
-						aria-label="Project name"
+						aria-label={t("fields.projectName")}
 						autoComplete="off"
 						placeholder="my-project"
 						aria-invalid={nameError !== null}
@@ -591,7 +595,7 @@ export function CreateProjectScreen({
 						{orgSlug}/<span className="text-foreground">{slug}</span>
 						{checkFailed ? (
 							<span className="ml-2 font-sans text-muted-foreground">
-								· could not check whether this name is free
+								· {t("nameCheckFailed")}
 							</span>
 						) : null}
 					</p>
@@ -607,12 +611,12 @@ export function CreateProjectScreen({
 							</p>
 						) : null}
 						<p className="text-ui-xs text-muted-foreground">
-							Creates a draft. Nothing is provisioned until you deploy from Architecture.
+							{t("draftNote")}
 						</p>
 					</div>
 					<WizardFooter
 						back={null}
-						primary={{ kind: "submit", label: "Create project", onPress: () => void wizard.submit() }}
+						primary={{ kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }}
 						pending={pending}
 						disabledReason={blocker ?? undefined}
 					/>
@@ -639,33 +643,36 @@ function EstimateLine({
 	price: AccountPrice | undefined;
 	placement: string | null;
 }) {
+	const t = useTranslations("projects.create.estimate");
 	const line = (text: string) => <p className="pt-2 text-ui-sm text-muted-foreground">{text}</p>;
 	if (placement === null) {
-		return line("Not priced: prices need a cloud account. The proposal is still drawn, each component marked unpriced.");
+		return line(t("needsAccount"));
 	}
-	if (scansRunning || !proposalReady) return line("Priced when the scans finish.");
+	if (scansRunning || !proposalReady) return line(t("afterScans"));
 	if (price === undefined || price.status === "PRICING") {
 		return (
-			<div className="space-y-1 pt-2" role="status" aria-label={`Pricing on ${placement}`}>
+			<div className="space-y-1 pt-2" role="status" aria-label={t("pricingOn", { placement })}>
 				<Skeleton className="h-5 w-24" />
-				<p className="text-ui-xs text-muted-foreground">Create is available while the price loads; it uses the account and region shown.</p>
+				<p className="text-ui-xs text-muted-foreground">{t("whileLoading")}</p>
 			</div>
 		);
 	}
 	if (price.status === "REFUSED" || price.status === "ERROR" || price.monthly === null) {
-		return line("Not priced on this account. The proposal is still drawn, each component marked unpriced.");
+		return line(t("notPriced"));
 	}
 	const fallback = price.basis === "fallback";
 	return (
 		<div className="space-y-1 pt-2">
 			<p className="text-ui-sm text-muted-foreground">
-				<span className="font-mono text-ui-md text-foreground">{formatMonthlyRate(price.monthly)}</span> on {placement},{" "}
-				{fallback ? "built-in prices" : "live prices"}
+				{t.rich(fallback ? "pricedBuiltIn" : "pricedLive", {
+					amount: formatMonthlyRate(price.monthly),
+					placement,
+					strong: (chunks) => <span className="font-mono text-ui-md text-foreground">{chunks}</span>,
+				})}
 			</p>
 			{fallback ? (
 				<p className="text-ui-xs text-muted-foreground">
-					Live prices are read for AWS only today; other clouds use Alethia&apos;s price table, which can trail the
-					provider&apos;s list.
+					{t("fallbackNote")}
 				</p>
 			) : null}
 		</div>
