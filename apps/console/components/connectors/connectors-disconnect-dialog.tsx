@@ -13,6 +13,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+import type { ConnectorsT } from "@/components/connectors/connectors-facets";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import {
 	ConfirmAction,
@@ -20,7 +22,6 @@ import {
 	type ConfirmableMutation,
 } from "@/components/confirm/confirm-action";
 import { useDeleteBlockers } from "@/components/deletion/delete-blockers";
-import { CLOUD_ACCOUNT, PROJECT } from "@/lib/copy/vocabulary";
 import { orpc } from "@/lib/rpc/client";
 
 /** What the dialog is about to remove: a whole connector, or one of a cloud's accounts. */
@@ -46,9 +47,6 @@ export interface DisconnectCopy {
 	severity: ConfirmSeverity;
 }
 
-/** What stays true whichever cloud account is disconnected. */
-const RESOURCES_UNCHANGED =
-	"Resources already running in your cloud are not changed or deleted.";
 
 /**
  * The dialog's description and severity for a cloud account.
@@ -59,12 +57,14 @@ const RESOURCES_UNCHANGED =
  * - Not known: destroy-class too, with a line saying the check could not be made. An unread list is
  *   not an empty one.
  */
-export function cloudDisconnectCopy(accountName: string, affected: AffectedProjects): DisconnectCopy {
-	const opening = `This disconnects the ${CLOUD_ACCOUNT.one} ${accountName} and removes its stored configuration.`;
-	const until = `Alethia will no longer be able to plan, deploy or destroy with it until you connect it again.`;
+export function cloudDisconnectCopy(t: ConnectorsT, accountName: string, affected: AffectedProjects): DisconnectCopy {
+	const opening = t("disconnect.opening", { account: accountName });
+	const until = t("disconnect.until");
+	/** What stays true whichever cloud account is disconnected. */
+	const unchanged = t("disconnect.resources");
 	if (affected.kind === "none") {
 		return {
-			description: `${opening} No ${PROJECT.one} uses it. ${until} ${RESOURCES_UNCHANGED}`,
+			description: `${opening} ${t("disconnect.noProject")} ${until} ${unchanged}`,
 			severity: { level: "confirm" },
 		};
 	}
@@ -75,8 +75,8 @@ export function cloudDisconnectCopy(accountName: string, affected: AffectedProje
 				level: "destroy",
 				subject: accountName,
 				consequences: [
-					`Alethia could not check which ${PROJECT.many} use this ${CLOUD_ACCOUNT.one}. Any ${PROJECT.one} that does is left without one and cannot be planned, deployed or destroyed until you choose another.`,
-					RESOURCES_UNCHANGED,
+					t("disconnect.unknown"),
+					unchanged,
 				],
 			},
 		};
@@ -85,7 +85,7 @@ export function cloudDisconnectCopy(accountName: string, affected: AffectedProje
 	const rest = affected.names.length - named.length;
 	const count = affected.names.length;
 	return {
-		description: `${opening} ${count === 1 ? `1 ${PROJECT.one} uses` : `${count} ${PROJECT.many} use`} it and ${count === 1 ? "is" : "are"} left without a ${CLOUD_ACCOUNT.one}:`,
+		description: `${opening} ${t("disconnect.some", { count })}`,
 		severity: {
 			level: "destroy",
 			subject: accountName,
@@ -93,10 +93,10 @@ export function cloudDisconnectCopy(accountName: string, affected: AffectedProje
 				...named.map(
 					(name, index) =>
 						// The index keeps two lines apart when two projects share a display name.
-						`${index + 1}. ${name} cannot be planned, deployed or destroyed until you choose another ${CLOUD_ACCOUNT.one} for it.`,
+						t("disconnect.projectLine", { index: index + 1, name }),
 				),
-				...(rest > 0 ? [`And ${rest} more ${rest === 1 ? PROJECT.one : PROJECT.many}.`] : []),
-				RESOURCES_UNCHANGED,
+				...(rest > 0 ? [t("disconnect.more", { count: rest })] : []),
+				unchanged,
 			],
 		},
 	};
@@ -104,13 +104,14 @@ export function cloudDisconnectCopy(accountName: string, affected: AffectedProje
 
 /** The dialog's description for a connector that is not a cloud account: always a plain confirmation. */
 export function connectorDisconnectCopy(
+	t: ConnectorsT,
 	integration: Pick<ConnectorWithConnection, "category" | "name">,
 ): DisconnectCopy {
 	return {
 		description:
 			integration.category === "git"
-				? `This unlinks your ${integration.name} account. Alethia can no longer read its repositories until you connect it again.`
-				: `This removes the stored credential for the whole organization. ${integration.name} cannot be used until you connect it again.`,
+				? t("disconnect.git", { name: integration.name })
+				: t("disconnect.credential", { name: integration.name }),
 		severity: { level: "confirm" },
 	};
 }
@@ -132,6 +133,7 @@ interface ConnectorsDisconnectDialogProps {
  */
 export function ConnectorsDisconnectDialog({ target, onClose, mutation }: ConnectorsDisconnectDialogProps) {
 	// The last target, kept so the words stay on screen while the dialog closes.
+	const t = useTranslations("connectors");
 	const [shown, setShown] = useState(target);
 	if (target !== null && target !== shown) setShown(target);
 
@@ -155,7 +157,7 @@ export function ConnectorsDisconnectDialog({ target, onClose, mutation }: Connec
 	const account = integration.accounts?.find((a) => a.identityId === identityId);
 	let copy: DisconnectCopy;
 	if (!isCloud) {
-		copy = connectorDisconnectCopy(integration);
+		copy = connectorDisconnectCopy(t, integration);
 	} else {
 		let affected: AffectedProjects = { kind: "unknown" };
 		if (identityId !== null && projects.data !== undefined && !projects.isError) {
@@ -164,7 +166,7 @@ export function ConnectorsDisconnectDialog({ target, onClose, mutation }: Connec
 				.map((p) => p.project_name);
 			affected = names.length > 0 ? { kind: "some", names } : { kind: "none" };
 		}
-		copy = cloudDisconnectCopy(account?.name ?? integration.name, affected);
+		copy = cloudDisconnectCopy(t, account?.name ?? integration.name, affected);
 	}
 
 	return (
@@ -173,10 +175,10 @@ export function ConnectorsDisconnectDialog({ target, onClose, mutation }: Connec
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title={`Disconnect ${integration.name}?`}
+			title={t("disconnect.title", { name: integration.name })}
 			description={copy.description}
-			confirmLabel="Disconnect"
-			pendingLabel="Disconnecting…"
+			confirmLabel={t("disconnect.confirm")}
+			pendingLabel={t("disconnect.pending")}
 			severity={copy.severity}
 			gate={identityId !== null ? blockers.gate : undefined}
 			blocked={identityId !== null && blockers.blocked}
