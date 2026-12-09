@@ -5,9 +5,7 @@ package tofu
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +44,7 @@ func TestNewTofuCLI_ErrorPaths(t *testing.T) {
 		t.Setenv("USERPROFILE", home)
 		lookPath = func(string) (string, error) { return "", errors.New("no tofu") }
 		httpGet = func(context.Context, string) ([]byte, error) { return nil, errors.New("no network") }
+		lookCosign = func() (string, error) { return "", errors.New("no cosign") }
 
 		_, err := NewTofuCLI(context.Background(), "1.2.3", t.TempDir(), io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "failed to ensure OpenTofu binary") {
@@ -78,8 +77,9 @@ func TestEnsurePluginCache_NoHomeDirIsBestEffort(t *testing.T) {
 	}
 }
 
-// TestDownloadTofu_ExtractionFailures covers the post-checksum extraction branches: a
-// payload that is not a zip at all, and a destination path that cannot be opened.
+// TestDownloadTofu_ExtractionFailures covers the extraction branches after the SUMS file verified
+// and the archive matched it: a payload that is not a zip at all, and a destination path that
+// cannot be opened.
 func TestDownloadTofu_ExtractionFailures(t *testing.T) {
 	tests := []struct {
 		name string
@@ -108,29 +108,13 @@ func TestDownloadTofu_ExtractionFailures(t *testing.T) {
 			if body == nil {
 				body = tofuZip(t, "tofu", "real")
 			}
-			httpGet = stubReleaseFetch(body)
+			newFakeRelease("1.2.3", body).install(t)
 
-			err := downloadTofu(context.Background(), "1.2.3", tt.dst(t))
+			err := downloadTofu(context.Background(), "1.2.3", testBase, tt.dst(t), testVerify)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("downloadTofu error = %v, want containing %q", err, tt.want)
 			}
 		})
-	}
-}
-
-// sha256Hex returns the lowercase hex SHA256 of b, in SHA256SUMS form.
-func sha256Hex(b []byte) string {
-	return fmt.Sprintf("%x", sha256.Sum256(b))
-}
-
-// stubReleaseFetch returns an httpGet stub that serves body for the release zip and a
-// matching SHA256SUMS line, so the checksum gate passes and extraction is reached.
-func stubReleaseFetch(body []byte) func(context.Context, string) ([]byte, error) {
-	return func(_ context.Context, url string) ([]byte, error) {
-		if strings.HasSuffix(url, ".zip") {
-			return body, nil
-		}
-		return []byte(sha256Hex(body) + "  " + assetName() + "\n"), nil
 	}
 }
 

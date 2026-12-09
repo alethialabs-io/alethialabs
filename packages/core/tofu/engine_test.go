@@ -17,13 +17,15 @@ import (
 )
 
 // stubPathEngine puts a `tofu` on the lookPath seam whose version probe answers ran (or fails
-// with probeErr), points the baked and cache directories at empty temp dirs, and forbids any
-// download.
+// with probeErr), points the baked and cache directories at empty temp dirs, and turns downloading
+// off (ALETHIA_ENGINE_SOURCE=baked-only), so a version nothing carries reaches the step-6 refusal.
+// The download step itself is tested in download_test.go.
 func stubPathEngine(t *testing.T, ran string, probeErr error) string {
 	t.Helper()
 	resetTofuSeams(t)
 	t.Setenv(EngineDirEnv, t.TempDir())
 	t.Setenv(EngineCacheDirEnv, t.TempDir())
+	t.Setenv(engineSourceEnv, "baked-only")
 	const path = "/opt/runner/bin/tofu"
 	lookPath = func(string) (string, error) { return path, nil }
 	probeVersion = func(_ context.Context, p string) (string, error) {
@@ -33,7 +35,7 @@ func stubPathEngine(t *testing.T, ran string, probeErr error) string {
 		return ran, probeErr
 	}
 	httpGet = func(context.Context, string) ([]byte, error) {
-		t.Fatal("ensureBinary must never download (that is the download unit's, IAC-P2e)")
+		t.Fatal("ensureBinary downloaded although ALETHIA_ENGINE_SOURCE=baked-only")
 		return nil, nil
 	}
 	return path
@@ -45,7 +47,8 @@ func TestEnsureBinary_PathOnlyOnExactMatch(t *testing.T) {
 	t.Run("another version on PATH is refused, not run", func(t *testing.T) {
 		stubPathEngine(t, "1.9.0", nil)
 		_, err := ensureBinary(context.Background(), "1.11.4")
-		if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.11.4 is not available on this runner") {
+		if err == nil || !strings.Contains(err.Error(), "OpenTofu 1.11.4 is not available on this runner: it is not baked into the image") ||
+			!strings.Contains(err.Error(), "ALETHIA_ENGINE_SOURCE=baked-only does not allow downloading it") {
 			t.Fatalf("ensureBinary err = %v, want the not-available refusal", err)
 		}
 	})
@@ -147,9 +150,12 @@ func TestEnsureBinary_BakedThenCache(t *testing.T) {
 	})
 }
 
-// TestEnsureBinary_RefusesADeniedRelease is §5.1 step 1, defence in depth behind the resolver.
+// TestEnsureBinary_RefusesADeniedRelease is §5.1 step 1, defence in depth behind the resolver. The
+// engine source allows downloading here, and the stub still fails on any fetch: a denied release is
+// refused before step 5 is reached.
 func TestEnsureBinary_RefusesADeniedRelease(t *testing.T) {
 	stubPathEngine(t, "1.9.0", nil)
+	t.Setenv(engineSourceEnv, "")
 	loadCatalog = func() (compat.EngineCatalog, error) {
 		return compat.EngineCatalog{Default: "1.13.11", Deny: []compat.EngineRule{{Versions: "= 1.9.0", Reason: "It corrupts state on apply."}}}, nil
 	}
