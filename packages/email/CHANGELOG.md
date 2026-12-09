@@ -1,5 +1,11 @@
 # @repo/email
 
+## 0.3.2
+
+### Patch Changes
+
+- 966267a: Dependency update from Dependabot (#9194).
+
 ## 0.3.1
 
 ### Patch Changes
