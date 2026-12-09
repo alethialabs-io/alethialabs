@@ -19,6 +19,7 @@ import { ArrowUpCircle, ExternalLink } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 /** Fetches the markdown renderer's chunk (streamdown and its unified pipeline). */
