@@ -16,9 +16,10 @@ import (
 	"testing"
 )
 
-// forwardMessage is what a NEWER signer signs (#9069): a receipt-1 receipt plus fields this build
-// does not model — two top-level engine fields shaped like IAC-P0a's (#9053), and unknown keys
-// inside the report, a control and a finding. It is written out by hand rather than produced by
+// forwardMessage is what a NEWER signer signs (#9069): a receipt-1 receipt plus fields added after
+// receipt-1 — the two top-level engine fields, which this build now models (#9070) and which
+// cli-v0.16.1 verified as unknown, and unknown keys inside the report, a control and a finding.
+// That one fixture verifies under both builds is the proof that modelling a field moves nothing. It is written out by hand rather than produced by
 // canonical.go, so the test checks the rule instead of agreeing with itself: receipt-1 keys in
 // their receipt-1 order, then every other key sorted; unknown values with sorted keys; strings
 // with encoding/json's HTML-safe escaping.
@@ -136,8 +137,6 @@ func TestForwardReceiptVerifiesWithUnknownFields(t *testing.T) {
 				"report.controls[0].control_extra",
 				"report.controls[0].findings[0].finding_note",
 				"report.engine",
-				"tofu_version_note",
-				"tofu_version_requested",
 			}
 			if u := sr.Receipt.UnknownFields(); !slices.Equal(u, wantUnknown) {
 				t.Errorf("UnknownFields = %v, want %v", u, wantUnknown)
@@ -149,12 +148,12 @@ func TestForwardReceiptVerifiesWithUnknownFields(t *testing.T) {
 func TestForwardReceiptTamperingBreaksTheSignature(t *testing.T) {
 	raw := string(forwardEnvelope(t))
 	for name, mutated := range map[string]string{
-		"unknown top-level value":   strings.Replace(raw, `"tofu_version_requested":"1.9.0"`, `"tofu_version_requested":"1.7.0"`, 1),
-		"unknown top-level removed": strings.Replace(raw, `,"tofu_version_requested":"1.9.0"`, ``, 1),
-		"unknown nested value":      strings.Replace(raw, `"control_extra":{"a":1`, `"control_extra":{"a":2`, 1),
-		"unknown nested removed":    strings.Replace(raw, `,"finding_note":"seen in module.iam"`, ``, 1),
-		"unknown field added":       strings.Replace(raw, `"engine":"tofu"`, `"engine":"tofu","injected":"x"`, 1),
-		"known field":               strings.Replace(raw, `"runner":"runner-7"`, `"runner":"runner-8"`, 1),
+		"added top-level value":   strings.Replace(raw, `"tofu_version_requested":"1.9.0"`, `"tofu_version_requested":"1.7.0"`, 1),
+		"added top-level removed": strings.Replace(raw, `,"tofu_version_requested":"1.9.0"`, ``, 1),
+		"unknown nested value":    strings.Replace(raw, `"control_extra":{"a":1`, `"control_extra":{"a":2`, 1),
+		"unknown nested removed":  strings.Replace(raw, `,"finding_note":"seen in module.iam"`, ``, 1),
+		"unknown field added":     strings.Replace(raw, `"engine":"tofu"`, `"engine":"tofu","injected":"x"`, 1),
+		"known field":             strings.Replace(raw, `"runner":"runner-7"`, `"runner":"runner-8"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if mutated == raw {
@@ -203,7 +202,7 @@ func TestForwardReceiptReMarshalsWithItsUnknownFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(out, []byte(`"tofu_version_requested":"1.9.0"`)) {
-		t.Fatalf("re-marshaled receipt dropped an unknown field: %s", out)
+		t.Fatalf("re-marshaled receipt dropped an added field: %s", out)
 	}
 	if err := decodeSigned(t, out).VerifySelf(); err != nil {
 		t.Fatalf("re-marshaled receipt no longer verifies: %v", err)

@@ -352,6 +352,14 @@ func receiptRows(sr *verify.SignedReceipt, v signatureVerdict, outFmt string) []
 	if sr.Receipt.TofuVersion != "" {
 		rows = append(rows, []string{"OpenTofu", sr.Receipt.TofuVersion})
 	}
+	// The engine the run asked for, and why it is not the one that ran (#9070). Older
+	// receipts carry neither; a run that got what it asked for carries no note.
+	if sr.Receipt.TofuVersionRequested != "" {
+		rows = append(rows, []string{"OpenTofu requested", sr.Receipt.TofuVersionRequested})
+	}
+	if sr.Receipt.TofuVersionNote != "" {
+		rows = append(rows, []string{"OpenTofu note", sr.Receipt.TofuVersionNote})
+	}
 	if sr.Receipt.Runner != "" {
 		rows = append(rows, []string{"Runner", sr.Receipt.Runner})
 	}
