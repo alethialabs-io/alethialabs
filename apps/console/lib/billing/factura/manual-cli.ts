@@ -8,8 +8,21 @@
 // the EUR rate and the key, and prints the document exactly as it would be issued — but takes no
 // number and writes nothing. `--issue` issues it (manual.ts). The input is a JSON file (`--file`)
 // or flags for the common one-line case; never both, so what was validated is what was asked.
+//
+// A NAMED OPERATOR (#9137). Every run, dry or not, first resolves the operator from a verified
+// Cloudflare Access token (lib/billing/operator-identity) and refuses without one, before it reads a
+// sales record or takes a number. The run is recorded in `platform_audit`: an attempt row before, a
+// result row after, and for an issued document a row in the transaction that took its number.
 
 import type { z } from "zod";
+import {
+	OPERATOR_ACTIONS,
+	type OperatorAuditWrite,
+	type OperatorNeed,
+	type OperatorResolution,
+	type OperatorRunEntry,
+	withOperatorRecord,
+} from "@/lib/billing/operator-identity";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { facturaLayout, layoutText } from "./layout";
 import {
@@ -18,6 +31,8 @@ import {
 	type ManualDeps,
 	type ManualIssued,
 	type ManualRefusal,
+	type ManualCreditNoteInput,
+	type ManualFacturaInput,
 	manualCreditNoteInputSchema,
 	manualFacturaInputSchema,
 	proposeManualCreditNote,
@@ -47,6 +62,10 @@ export interface IssueManualCliDeps {
 	out: (line: string) => void;
 	err: (line: string) => void;
 	manual: Partial<ManualDeps>;
+	/** Resolves the verified operator of this run (lib/billing/operator-identity `resolveOperator`). */
+	operator: (need: OperatorNeed) => Promise<OperatorResolution>;
+	/** Writes one `platform_audit` row (`writeOperatorAudit`). */
+	audit: OperatorAuditWrite;
 }
 
 /** `--name=value` and bare `--name` flags of `argv`; null when an argument is not a flag. */
@@ -177,17 +196,12 @@ export async function runIssueManualCli(argv: readonly string[], d: IssueManualC
 			for (const line of issueLines(parsed.error)) d.err(line);
 			return 1;
 		}
-		if (issue) return issuedResult(await issueManualCreditNote(parsed.data, d.manual), d, "credit note");
-		const proposal = await proposeManualCreditNote(parsed.data, d.manual);
-		if (!proposal.ok) return refused(proposal, d.err);
-		printDocument(proposal.snapshot, d.out);
-		for (const w of proposal.warnings) d.err(`warning: ${w}`);
-		d.out(
-			proposal.existing
-				? `dry run: key ${parsed.data.key} is already issued as credit note ${proposal.existing.number}; --issue returns it`
-				: "dry run: nothing was issued; re-run with --issue to issue this credit note",
-		);
-		return 0;
+		const input = parsed.data;
+		return asOperator(d, {
+			action: OPERATOR_ACTIONS.issueManualCreditNote,
+			orgId: null,
+			reason: `${issue ? "issue" : "dry run of"} manual credit note under key ${input.key} against ${input.originalNumber}`,
+		}, (run) => creditNoteRun(input, issue, run));
 	}
 
 	const parsed = manualFacturaInputSchema.safeParse(raw);
@@ -196,20 +210,84 @@ export async function runIssueManualCli(argv: readonly string[], d: IssueManualC
 		for (const line of issueLines(parsed.error)) d.err(line);
 		return 1;
 	}
-	if (issue) return issuedResult(await issueManualFactura(parsed.data, d.manual), d, "фактура");
-	const proposal = await proposeManualFactura(parsed.data, d.manual);
+	const input = parsed.data;
+	return asOperator(d, {
+		action: OPERATOR_ACTIONS.issueManualFactura,
+		orgId: input.organizationId ?? null,
+		reason: `${issue ? "issue" : "dry run of"} manual фактура under key ${input.key}`,
+	}, (run) => facturaRun(input, issue, run));
+}
+
+/**
+ * Resolves the operator (refusing, exit 1, without one) and runs `body` between the run's
+ * `platform_audit` rows, with the operator in the manual dependencies. The result row's detail is
+ * the last line the run printed.
+ */
+async function asOperator(
+	d: IssueManualCliDeps,
+	entry: OperatorRunEntry,
+	body: (run: IssueManualCliDeps) => Promise<number>,
+): Promise<number> {
+	const resolved = await d.operator("act");
+	if (!resolved.ok) {
+		d.err(`refused (no_operator): ${resolved.detail}`);
+		return 1;
+	}
+	let last = "";
+	const run: IssueManualCliDeps = {
+		...d,
+		manual: { ...d.manual, operator: resolved.operator },
+		out: (line) => {
+			last = line;
+			d.out(line);
+		},
+		err: (line) => {
+			last = line;
+			d.err(line);
+		},
+	};
+	return withOperatorRecord(
+		resolved.operator,
+		entry,
+		async () => {
+			const code = await body(run);
+			return { value: code, ok: code === 0, detail: last || `exit ${code}` };
+		},
+		d.audit,
+	);
+}
+
+/** The credit-note half of a run, with the operator resolved. */
+async function creditNoteRun(input: ManualCreditNoteInput, issue: boolean, d: IssueManualCliDeps): Promise<number> {
+	if (issue) return issuedResult(await issueManualCreditNote(input, d.manual), d, "credit note");
+	const proposal = await proposeManualCreditNote(input, d.manual);
+	if (!proposal.ok) return refused(proposal, d.err);
+	printDocument(proposal.snapshot, d.out);
+	for (const w of proposal.warnings) d.err(`warning: ${w}`);
+	d.out(
+		proposal.existing
+			? `dry run: key ${input.key} is already issued as credit note ${proposal.existing.number}; --issue returns it`
+			: "dry run: nothing was issued; re-run with --issue to issue this credit note",
+	);
+	return 0;
+}
+
+/** The фактура half of a run, with the operator resolved. */
+async function facturaRun(input: ManualFacturaInput, issue: boolean, d: IssueManualCliDeps): Promise<number> {
+	if (issue) return issuedResult(await issueManualFactura(input, d.manual), d, "фактура");
+	const proposal = await proposeManualFactura(input, d.manual);
 	if (!proposal.ok) return refused(proposal, d.err);
 	printDocument(proposal.snapshot, d.out);
 	// The organization decides who can read the document in the console (RLS), so it is shown.
 	d.out(
-		parsed.data.organizationId
-			? `Readable by the members of organization ${parsed.data.organizationId}`
+		input.organizationId
+			? `Readable by the members of organization ${input.organizationId}`
 			: "Readable by no organization (operator only)",
 	);
 	for (const w of proposal.warnings) d.err(`warning: ${w}`);
 	d.out(
 		proposal.existing
-			? `dry run: key ${parsed.data.key} is already issued as фактура ${proposal.existing.number}; --issue returns it`
+			? `dry run: key ${input.key} is already issued as фактура ${proposal.existing.number}; --issue returns it`
 			: "dry run: nothing was issued; re-run with --issue to issue this фактура",
 	);
 	return 0;

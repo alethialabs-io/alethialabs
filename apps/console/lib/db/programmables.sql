@@ -3755,6 +3755,38 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- ── The operator of a manual фактура (#9137, Наредба Н-18 Прил. 29 т. 7) ───────────────────────
+-- A manual фактура or credit note (lib/billing/factura/manual.ts) is issued by a named operator, verified
+-- from a Cloudflare Access token (lib/billing/operator-identity). The issuer writes a platform_audit
+-- `result` row naming the operator, with the document number in input.invoiceRef, in the SAME
+-- transaction that takes the number. This checks at COMMIT that the row is there, so a manual document
+-- with no operator cannot exist, whichever code path or role inserted it. platform_audit is append-only
+-- (platform_audit_immutable, further down), so the record cannot be changed afterwards either. Stripe documents
+-- are issued by the webhook, not by a person, and are not checked.
+CREATE OR REPLACE FUNCTION public.factura_manual_has_operator()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.platform_audit a
+     WHERE a.action = CASE NEW.kind WHEN 'credit_note' THEN 'issue_manual_credit_note' ELSE 'issue_manual_factura' END
+       AND a.phase = 'result' AND a.outcome = 'ok'
+       AND a.input ->> 'invoiceRef' = NEW.number
+  ) THEN
+    RAISE EXCEPTION
+      'factura %: a manual document is issued by a named operator, and no platform_audit row names one. Issue it through factura:issue-manual with a verified operator.',
+      NEW.number USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS factura_manual_operator_check ON public.factura;
+CREATE CONSTRAINT TRIGGER factura_manual_operator_check
+  AFTER INSERT ON public.factura
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.source = 'manual')
+  EXECUTE FUNCTION public.factura_manual_has_operator();
+
 -- Public catalogs: readable by anyone; writes only via service role.
 ALTER TABLE public.connectors ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS connectors_read ON public.connectors;

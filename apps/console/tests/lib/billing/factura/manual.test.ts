@@ -117,6 +117,9 @@ function memoryDb() {
 	return { db, stripe, manual };
 }
 
+/** The verified operator the manual documents here are issued by (#9137). */
+const OPERATOR = { email: "operator@alethialabs.io", userId: "00000000-0000-4000-8000-0000000000aa" };
+
 /** The registered supplier the Paddle фактура is issued by. */
 const REGISTERED = { vatRegistered: true, vatNumber: "BG208913663" };
 
@@ -125,6 +128,7 @@ function deps(store: ManualFacturaStore, over: Partial<ManualDeps> = {}): Manual
 	const objects = new Map<string, Uint8Array>();
 	return {
 		store,
+		operator: OPERATOR,
 		pdfStorage: {
 			async put(_b, key, body) {
 				objects.set(key, body);
@@ -590,5 +594,34 @@ describe("input validation", () => {
 		expect(toMinor("100", "JPY")).toBe(100);
 		expect(toMinor("100.00", "JPY")).toBe(100);
 		expect(toMinor("100.5", "JPY")).toBeNull();
+	});
+});
+
+describe("a named operator (#9137)", () => {
+	it("refuses a фактура or a credit note with no verified operator, before a number is taken", async () => {
+		const { manual, db } = memoryDb();
+		const issue = vi.spyOn(manual, "issue");
+		const lookup = vi.spyOn(manual, "findByManualKey");
+		expect(await issueManualFactura(paddleInput(), deps(manual, { operator: null }))).toMatchObject({
+			ok: false,
+			reason: "no_operator",
+		});
+		expect(
+			await issueManualCreditNote(
+				{ key: "cn:1", originalNumber: "0000000001", reason: "correction", chargeableDate: "2027-01-02" },
+				deps(manual, { operator: null }),
+			),
+		).toMatchObject({ ok: false, reason: "no_operator" });
+		expect(issue).not.toHaveBeenCalled();
+		expect(lookup).not.toHaveBeenCalled();
+		expect(db.rows).toHaveLength(0);
+	});
+
+	it("hands the operator to the store with the document, so it is recorded in the same transaction", async () => {
+		const { manual } = memoryDb();
+		const issue = vi.spyOn(manual, "issue");
+		const out = await issueManualFactura(paddleInput(), deps(manual));
+		expect(out.ok).toBe(true);
+		expect(issue).toHaveBeenCalledWith(expect.any(Function), OPERATOR);
 	});
 });

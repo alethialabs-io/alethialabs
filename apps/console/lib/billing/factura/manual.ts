@@ -20,6 +20,12 @@
 // rate looked up BEFORE a number is taken, so a document that could not be compliant never spends
 // one. Then number and snapshot in one transaction, then the PDF.
 //
+// A NAMED OPERATOR (#9137, Наредба Н-18 Прил. 29 т. 7). Issuing needs a verified operator
+// (`deps.operator`, lib/billing/operator-identity): without one it is refused before anything is read
+// or a number taken. The operator is written to `platform_audit` INSIDE the transaction that takes the
+// number (`issueInSeries`'s `inTransaction`), and programmables.sql refuses to commit a manual
+// document without that row, so every manual фактура and credit note names the person who issued it.
+//
 // IDEMPOTENT on the operator's key (`factura.manual_key`, unique). A re-run with the same key and
 // the same content finds the issued document and returns it without a new number; a re-run with the
 // same key and DIFFERENT content is refused (`idempotency_conflict`), because returning the old
@@ -33,8 +39,12 @@ import { stripeChargeDivisor } from "@repo/format";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ecbEurRate, type EurRate, type EurRateLookup, toEurMinor } from "@/lib/billing/ecb-rate";
+import {
+	issuedDocumentRecord,
+	type VerifiedOperator,
+} from "@/lib/billing/operator-identity";
 import { getServiceDb } from "@/lib/db";
-import { type Factura, type FacturaInsert, factura } from "@/lib/db/schema";
+import { type Factura, type FacturaInsert, factura, platformAudit } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { storage } from "@/lib/storage";
 import type { FacturaLine, FacturaParty, FacturaSnapshot } from "@/types/jsonb.types";
@@ -216,6 +226,7 @@ export function toMinor(decimal: string, currency: string): number | null {
 export type ManualFailure =
 	| VatTreatmentRefusal
 	| "not_supplier"
+	| "no_operator"
 	| "no_rate"
 	| "idempotency_conflict"
 	| "no_original"
@@ -257,8 +268,11 @@ export interface ManualFacturaStore {
 	findByManualKey(key: string): Promise<Factura | null>;
 	/** The document with a number, or null. */
 	findByNumber(number: string): Promise<Factura | null>;
-	/** `issueInSeries` keyed by the manual key: the new row, or null when the key won a race first. */
-	issue(build: (number: string) => FacturaInsert): Promise<Factura | null>;
+	/**
+	 * `issueInSeries` keyed by the manual key: the new row, or null when the key won a race first.
+	 * Records `operator` as the issuer in the same transaction.
+	 */
+	issue(build: (number: string) => FacturaInsert, operator: VerifiedOperator): Promise<Factura | null>;
 	/** Attaches the PDF to a row that has none yet; true when this call attached it. */
 	attachPdf(id: string, pdfKey: string, pdfSha256: string): Promise<boolean>;
 	/** The sum, as a positive amount in minor units, of the taxable amounts credited against a фактура. */
@@ -273,6 +287,8 @@ export interface ManualDeps {
 	render: typeof renderFacturaPdf;
 	supplier: SupplierVatFacts;
 	now: () => Date;
+	/** The verified operator issuing (lib/billing/operator-identity); null refuses every issue. */
+	operator: VerifiedOperator | null;
 }
 
 /** The Postgres store, through the service role. */
@@ -285,7 +301,10 @@ const dbManualFacturaStore: ManualFacturaStore = {
 		const [row] = await getServiceDb().select().from(factura).where(eq(factura.number, number)).limit(1);
 		return row ?? null;
 	},
-	issue: (build) => issueInSeries(build, "manual"),
+	issue: (build, operator) =>
+		issueInSeries(build, "manual", async (tx, row) => {
+			await tx.insert(platformAudit).values(issuedDocumentRecord(operator, row));
+		}),
 	attachPdf: dbFacturaStore.attachPdf,
 	async creditedBaseMinor(originalFacturaId) {
 		const [row] = await getServiceDb()
@@ -304,11 +323,17 @@ const defaultDeps: ManualDeps = {
 	render: renderFacturaPdf,
 	supplier: LEGAL_ENTITY,
 	now: () => new Date(),
+	operator: null,
 };
 
 /** A refusal. */
 function refuse(reason: ManualFailure, detail: string): ManualRefusal {
 	return { ok: false, reason, detail };
+}
+
+/** The refusal of an issue with no verified operator: nothing is read and no number is taken. */
+function noOperator(): ManualRefusal {
+	return refuse("no_operator", "no verified operator: a manual document is issued only by a named operator");
 }
 
 // ── The document ──────────────────────────────────────────────────────────────
@@ -506,6 +531,8 @@ export async function issueManualFactura(
 	deps: Partial<ManualDeps> = {},
 ): Promise<ManualIssued | ManualRefusal> {
 	const all: ManualDeps = { ...defaultDeps, ...deps };
+	const operator = all.operator;
+	if (!operator) return noOperator();
 	try {
 		const proposal = await proposeManualFactura(input, all);
 		if (!proposal.ok) return proposal;
@@ -522,7 +549,7 @@ export async function issueManualFactura(
 			issueDate: snapshot.issueDate,
 			chargeableDate: snapshot.chargeableDate,
 			snapshot: { ...snapshot, number },
-		}));
+		}), operator);
 		// Null: another issuer took the key first (its transaction won the race); return its row.
 		const row = issued ?? (await all.store.findByManualKey(input.key));
 		if (!row || !isLegalInvoiceNumber(row.number)) return refuse("store_failed", "the issued фактура could not be read back");
@@ -618,6 +645,8 @@ export async function issueManualCreditNote(
 	deps: Partial<ManualDeps> = {},
 ): Promise<ManualIssued | ManualRefusal> {
 	const all: ManualDeps = { ...defaultDeps, ...deps };
+	const operator = all.operator;
+	if (!operator) return noOperator();
 	try {
 		const proposal = await proposeManualCreditNote(input, all);
 		if (!proposal.ok) return proposal;
@@ -633,7 +662,7 @@ export async function issueManualCreditNote(
 			issueDate: snapshot.issueDate,
 			chargeableDate: snapshot.chargeableDate,
 			snapshot: { ...snapshot, number },
-		}));
+		}), operator);
 		const row = issued ?? (await all.store.findByManualKey(input.key));
 		if (!row || !isLegalInvoiceNumber(row.number)) {
 			return refuse("store_failed", "the issued credit note could not be read back");
