@@ -7,6 +7,7 @@
 // and its kind. The option value is `<kind>:<id>`; the mapping
 // source is looked up from it, never parsed from free text.
 
+import { useTranslations } from "next-intl";
 import { SettingsSelect } from "@/components/settings/settings-ui";
 import type { MappingSource } from "@/lib/validations/sso-group-mapping";
 
@@ -43,6 +44,7 @@ export function GroupPicker({
 	help?: string;
 	error?: string;
 }) {
+	const t = useTranslations("access.groupMapping.picker");
 	return (
 		<div className="grid gap-1.5">
 			<span className="text-ui-xs text-text-tertiary">
@@ -52,8 +54,11 @@ export function GroupPicker({
 				aria-label={label}
 				value={value}
 				onChange={onChange}
-				placeholder={groups.length === 0 ? "No groups yet" : "Pick a group"}
-				options={groups.map((g) => ({ value: g.value, label: `${g.name} · ${g.kind === "claim" ? "claim" : "SCIM"}` }))}
+				placeholder={groups.length === 0 ? t("noGroups") : t("pick")}
+				options={groups.map((g) => ({
+					value: g.value,
+					label: t(g.kind === "claim" ? "optionClaim" : "optionScim", { name: g.name }),
+				}))}
 			/>
 			{error ? (
 				<p role="alert" className="text-ui-xs text-destructive">
