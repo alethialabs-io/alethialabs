@@ -431,7 +431,7 @@ export function AccessManager({
               /* Roles are an open-ended entity list (built-ins + every custom role + direct
                  permission grants), so this is a searchable MultiCombobox, not a facet popover. */
               <MultiCombobox
-                placeholder={t("allRoles")}
+                placeholder="All roles"
                 icon={Shield}
                 className="w-[190px]"
                 options={Object.keys(counts.roles)

@@ -1245,7 +1245,6 @@
 		"effectLabel": "Effect",
 		"filterEffect": "Filter effect…",
 		"noEffects": "No effects.",
-		"allRoles": "All roles",
 		"add": "Add grant",
 		"newTitle": "New grant",
 		"newDescription": "Bind a member or team to a role or permission on a scope. Inheritance is computed from the scope you pick.",
