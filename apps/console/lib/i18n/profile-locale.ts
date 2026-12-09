@@ -10,7 +10,7 @@ import { getServiceDb } from "@/lib/db";
 import { profiles } from "@/lib/db/schema";
 
 // The interface language a signed-in user chose, kept on their profile as well as in the
-// NEXT_LOCALE cookie. The cookie is per browser; the profile follows the person, so a choice made
+// LOCALE_COOKIE cookie. The cookie is per browser; the profile follows the person, so a choice made
 // on a laptop is the language they see on a new phone, and on the laptop again after clearing
 // cookies. The cookie still wins when both exist: it is the latest choice made on THIS browser.
 //
@@ -35,7 +35,7 @@ export async function writeProfileLocale(userId: string, locale: Locale): Promis
 }
 
 /**
- * The profile's language when this browser has made no choice of its own — no valid NEXT_LOCALE
+ * The profile's language when this browser has made no choice of its own — no valid LOCALE_COOKIE
  * cookie — so the page can adopt it; null otherwise. Reads the profile only in that case, so a
  * browser that has chosen costs no query.
  */

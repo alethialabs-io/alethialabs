@@ -12,8 +12,8 @@ import { translateValidationMessage } from "@/i18n/validation-messages";
 // The request half of i18n/sentences: the language the sentence leaves the server in.
 
 /**
- * The interface language of the request being served (i18n/request.ts: the `NEXT_LOCALE` cookie,
- * else `Accept-Language`, else English). English when there is no request to ask — a server action
+ * The interface language of the request being served (i18n/request.ts: the saved setting's cookie,
+ * else `Accept-Language` on the purchase path, else English). English when there is no request to ask — a server action
  * invoked from a job or a test — because a refusal must never fail for want of a language.
  */
 export async function requestLocale(): Promise<Locale> {
