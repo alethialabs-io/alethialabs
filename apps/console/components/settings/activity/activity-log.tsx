@@ -303,7 +303,7 @@ export function ActivityLog({
 			});
 		}
 		return options;
-	}, [members, facets]);
+	}, [members, facets, t]);
 	const projectOptions = useMemo(() => {
 		const counts = facetCounts(facets?.projects);
 		return projects.map((p) => ({
