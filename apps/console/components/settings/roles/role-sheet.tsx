@@ -16,6 +16,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ShieldPlus } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import {
@@ -91,6 +92,7 @@ export function RoleSheet({
 }: RoleSheetProps) {
 	const [openSection, setOpenSection] = useState("identity");
 	const isEdit = role != null;
+	const t = useTranslations("access.roles.sheet");
 
 	const form = useForm<RoleInput>({
 		resolver: zodResolver(roleInputSchema),
@@ -118,7 +120,7 @@ export function RoleSheet({
 
 	const save = useActionMutation(saveRole, {
 		invalidates: [orpc.members.key()],
-		successMessage: () => (isEdit ? "Role updated" : "Role created"),
+		successMessage: () => (isEdit ? t("updated") : t("created")),
 		form: { instance: form, fields: ROLE_FIELDS },
 		onSuccess: () => {
 			form.reset(form.getValues());
@@ -151,14 +153,14 @@ export function RoleSheet({
 	const sections: FormSectionDef<RoleInput>[] = [
 		{
 			id: "identity",
-			title: "Identity",
-			hint: "Name the role and describe what it's for.",
+			title: t("identity"),
+			hint: t("identityHint"),
 			fields: ["name"],
 			summary: (v) => v.name,
 			body: () => (
 				<div className="space-y-3">
 					<Input
-						aria-label="Role name"
+						aria-label={t("nameLabel")}
 						placeholder="project-deployer"
 						autoComplete="off"
 						disabled={!canManage}
@@ -168,8 +170,8 @@ export function RoleSheet({
 						<p className="text-destructive text-xs">{errors.name.message}</p>
 					)}
 					<Textarea
-						aria-label="Role description"
-						placeholder="What this role is for (optional)"
+						aria-label={t("descriptionLabel")}
+						placeholder={t("descriptionPlaceholder")}
 						rows={2}
 						disabled={!canManage}
 						{...form.register("description")}
@@ -177,23 +179,23 @@ export function RoleSheet({
 					{!isEdit && templates.length > 0 && (
 						<div className="space-y-1.5">
 							<p className="font-mono text-ui-2xs uppercase tracking-wider text-text-tertiary">
-								Start from
+								{t("startFrom")}
 							</p>
 							<div className="flex flex-wrap gap-1.5">
-								{templates.map((t) => (
+								{templates.map((template) => (
 									<button
-										key={t.id}
+										key={template.id}
 										type="button"
 										disabled={!canManage}
 										onClick={() =>
-											form.setValue("permissionKeys", [...t.permissionKeys], {
+											form.setValue("permissionKeys", [...template.permissionKeys], {
 												shouldValidate: true,
 												shouldDirty: true,
 											})
 										}
 										className="rounded-md border border-border px-2 py-1 text-ui-xs text-text-secondary transition-colors hover:border-border-strong"
 									>
-										{roleDisplayName(t.name, t.builtin)}
+										{roleDisplayName(template.name, template.builtin)}
 									</button>
 								))}
 							</div>
@@ -204,10 +206,10 @@ export function RoleSheet({
 		},
 		{
 			id: "permissions",
-			title: "Permissions",
-			hint: "Grant only what this role needs.",
+			title: t("permissions"),
+			hint: t("permissionsHint"),
 			fields: ["permissionKeys"],
-			summary: (v) => `${v.permissionKeys.length} selected`,
+			summary: (v) => t("selected", { count: String(v.permissionKeys.length) }),
 			body: (v) => (
 				<>
 					<PermissionMatrix
@@ -233,8 +235,8 @@ export function RoleSheet({
 		},
 		{
 			id: "classification",
-			title: "Classification",
-			hint: "Tag this role for governance.",
+			title: t("classification"),
+			hint: t("classificationHint"),
 			fields: [],
 			complete: () => true,
 			hidden: () => !isEdit, // classification assignments need a persisted role id
@@ -246,7 +248,7 @@ export function RoleSheet({
 		},
 		{
 			id: "review",
-			title: "Review",
+			title: t("review"),
 			fields: [],
 			terminal: true,
 			complete: () => true,
@@ -254,15 +256,15 @@ export function RoleSheet({
 			body: (v) => (
 				<div className="space-y-1.5 text-ui-sm text-text-secondary">
 					<div>
-						<span className="text-text-tertiary">Name:</span> {v.name || "—"}
+						<span className="text-text-tertiary">{t("name")}</span> {v.name || "—"}
 					</div>
 					{v.description && (
 						<div>
-							<span className="text-text-tertiary">Description:</span> {v.description}
+							<span className="text-text-tertiary">{t("description")}</span> {v.description}
 						</div>
 					)}
 					<div>
-						<span className="text-text-tertiary">Permissions:</span>{" "}
+						<span className="text-text-tertiary">{t("permissionsColon")}</span>{" "}
 						{v.permissionKeys.length}
 					</div>
 				</div>
@@ -281,12 +283,12 @@ export function RoleSheet({
 						</span>
 						<div>
 							<SheetTitle className="font-display text-base">
-								{isEdit ? "Edit role" : "New role"}
+								{isEdit ? t("editTitle") : t("newTitle")}
 							</SheetTitle>
 							<SheetDescription className="text-xs">
 								{isEdit
 									? role.name
-									: "Define a custom role with a specific permission set."}
+									: t("newDescription")}
 							</SheetDescription>
 						</div>
 					</div>
@@ -307,7 +309,7 @@ export function RoleSheet({
 							size="sm"
 							onClick={() => requestOpenChange(false)}
 						>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button
 							type="button"
@@ -316,7 +318,7 @@ export function RoleSheet({
 							disabled={!canManage || save.isPending || (isEdit && !dirty)}
 							onClick={() => void form.handleSubmit(onSubmit)()}
 						>
-							{save.isPending ? "Saving…" : isEdit ? "Save changes" : "Create role"}
+							{save.isPending ? t("saving") : isEdit ? t("saveChanges") : t("create")}
 						</Button>
 					</SheetFooter>
 				</FormProvider>
@@ -324,13 +326,9 @@ export function RoleSheet({
 		</Sheet>
 		<DiscardPrompt
 			{...unsaved.prompt}
-			title="Discard your changes?"
-			description={
-				isEdit
-					? "The changes to this role are not saved. Closing the editor drops them."
-					: "This role is not created yet. Closing the editor drops what you entered."
-			}
-			confirmLabel="Discard changes"
+			title={t("discardTitle")}
+			description={isEdit ? t("discardEdit") : t("discardNew")}
+			confirmLabel={t("discardConfirm")}
 		/>
 		</>
 	);

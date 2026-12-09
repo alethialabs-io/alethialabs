@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ChevronDown } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId } from "react";
 import {
   Collapsible,
@@ -41,6 +42,7 @@ export function PermissionMatrix({
   onChange?: (keys: string[]) => void;
   readOnly?: boolean;
 }) {
+  const t = useTranslations("access.roles.resource");
   const selected = new Set(value);
   const toggle = (key: string, on: boolean) => {
     const next = new Set(selected);
@@ -70,7 +72,7 @@ export function PermissionMatrix({
             >
               <span className={GROUP_LABEL_ROW_CLASS}>
                 <span className={GROUP_LABEL_CLASS}>
-                  {g.label}
+                  {t(g.resource)}
                 </span>
                 <span
                   className={cn(

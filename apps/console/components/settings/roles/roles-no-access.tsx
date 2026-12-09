@@ -5,6 +5,7 @@
 // the manager renders it when a live refetch is.
 
 import { ShieldOff } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { EmptyState } from "@repo/ui/empty";
 
 /**
@@ -13,12 +14,13 @@ import { EmptyState } from "@repo/ui/empty";
  * is decided by the org's owners and admins.
  */
 export function RolesNoAccess() {
+	const t = useTranslations("access.roles");
 	return (
 		<EmptyState
 			className="border border-border bg-surface-sunken"
 			icon={<ShieldOff />}
-			title="No access to roles"
-			description="You don't have permission to view roles for this organization. Ask an owner or admin for access."
+			title={t("noAccessTitle")}
+			description={t("noAccessDescription")}
 		/>
 	);
 }
