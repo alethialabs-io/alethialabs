@@ -11,6 +11,7 @@
 
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { SettingsPanel } from "@/components/settings/settings-ui";
 import { SETTINGS_FIELD_ROW_CLASS } from "@/components/settings/settings-field-row";
@@ -114,10 +115,11 @@ export function GeneralRefusal({
 	/** Overrides the refusal's default line. */
 	description?: string;
 }) {
+	const t = useTranslations("settings.general");
 	return (
 		<RegionRefusal
 			refusal={refusal}
-			subject="these settings"
+			subject={t("refusalSubject")}
 			title={title}
 			description={description}
 		/>
