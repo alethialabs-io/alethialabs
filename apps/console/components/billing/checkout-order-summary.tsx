@@ -12,6 +12,7 @@
 // and the VAT is said, not guessed.
 
 import { formatMoney, type Money } from "@repo/format";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { type CheckoutQuote, vatPercent } from "@/lib/billing/checkout-quote";
 
@@ -26,30 +27,31 @@ interface CheckoutOrderSummaryProps {
 
 /** The order summary: the caller's product rows, then net, VAT, total and the renewal line. */
 export function CheckoutOrderSummary({ quote, fallbackNet, children }: CheckoutOrderSummaryProps) {
+	const t = useTranslations("checkout.summary");
 	const percent = quote ? vatPercent(quote) : null;
 	return (
 		<div className="border border-border" data-testid="checkout-order-summary">
 			<div className="flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-				<span>Product</span>
-				<span>Cost</span>
+				<span>{t("product")}</span>
+				<span>{t("cost")}</span>
 			</div>
 			{children}
 			<dl className="space-y-1.5 border-t border-border px-4 py-3 text-ui-sm">
-				<SummaryRow label="Subtotal (excl. VAT)" value={formatMoney(quote?.net ?? fallbackNet)} />
+				<SummaryRow label={t("subtotal")} value={formatMoney(quote?.net ?? fallbackNet)} />
 				<SummaryRow
-					label={percent !== null && percent > 0 ? `VAT (${percent}%)` : "VAT"}
-					value={quote ? formatMoney(quote.tax) : "Calculated at payment"}
+					label={percent !== null && percent > 0 ? t("vatPercent", { percent }) : t("vat")}
+					value={quote ? formatMoney(quote.tax) : t("vatAtPayment")}
 				/>
 			</dl>
 			<div className="flex items-baseline justify-between gap-3 border-t border-border px-4 py-3">
-				<span className="text-ui-md font-medium text-text-primary">Due today</span>
+				<span className="text-ui-md font-medium text-text-primary">{t("dueToday")}</span>
 				<span className="font-display text-ui-xl font-semibold text-text-primary" data-testid="checkout-total">
-					{quote ? formatMoney(quote.total) : `${formatMoney(fallbackNet)} + VAT`}
+					{quote ? formatMoney(quote.total) : t("netPlusVat", { amount: formatMoney(fallbackNet) })}
 				</span>
 			</div>
 			{quote?.renews ? (
 				<p className="border-t border-border px-4 py-2.5 text-ui-xs text-text-tertiary">
-					Then {formatMoney(quote.total)} per {quote.renews}, VAT included, until you cancel.
+					{t("renewsMonthly", { total: formatMoney(quote.total) })}
 				</p>
 			) : null}
 		</div>

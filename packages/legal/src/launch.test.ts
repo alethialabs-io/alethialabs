@@ -669,4 +669,21 @@ describe("the stage name and the open markets in words", () => {
 		expect(openMarketSummary([cell("GB", "organization")])).toBe("businesses in GB");
 		expect(openMarketSummary([cell("FR", "consumer", "not_given")])).toBeNull();
 	});
+
+	it("writes the same derivation in Bulgarian, for the Bulgarian interface", () => {
+		expect(openMarketSummary(earlyAccessCells(), "bg")).toBe(
+			"фирми в България и САЩ, както и фирми от ЕС без ДДС номер",
+		);
+		expect(
+			openMarketSummary(
+				[cell("FR", "organization", "not_given"), cell("DE", "organization", "not_given")],
+				"bg",
+			),
+		).toBe("фирми без ДДС номер в Германия и Франция");
+		expect(openMarketSummary(everyDecidedCell(), "bg")).toBe(
+			"фирми в ЕС, САЩ и Канада, както и физически лица в ЕС, САЩ и Канада",
+		);
+		expect(openMarketSummary([cell("GB", "organization")], "bg")).toBe("фирми в GB");
+		expect(openMarketSummary([], "bg")).toBeNull();
+	});
 });

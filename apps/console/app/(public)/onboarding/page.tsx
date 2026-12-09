@@ -3,6 +3,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { getProOffer } from "@/app/server/actions/billing";
 import { getPendingAcceptance } from "@/app/server/actions/legal";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
@@ -37,15 +38,13 @@ function requestedDestination(next: string | undefined): string | null {
 
 /** Whether the Pro trial can be started here, and the tile's reason when it cannot. */
 async function trialFor(): Promise<OnboardingTrial> {
+	const t = await getTranslations("onboarding.trial");
 	if (!isStripeConfigured()) {
-		return { kind: "unavailable", reason: "Hosted billing isn’t configured on this deployment." };
+		return { kind: "unavailable", reason: t("billingNotConfigured") };
 	}
 	const offer = await getProOffer();
 	if (offer.kind === "trial") return { kind: "available", days: offer.trialDays ?? 30 };
-	return {
-		kind: "unavailable",
-		reason: "No trial is available for this account. Start on Hobby and upgrade from Billing at any time.",
-	};
+	return { kind: "unavailable", reason: t("noTrial") };
 }
 
 /**

@@ -27,6 +27,7 @@ import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { formatDate, formatMoney, scaleMoney } from "@repo/format";
 import {
 	cancelSubscriptionPlan,
@@ -72,7 +73,8 @@ import { PageToolbar } from "@repo/ui/page-toolbar";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
-import { aiPlanMeta, planMeta } from "@repo/plan-catalog";
+import { aiPlanMeta, localizePlan, planMeta } from "@repo/plan-catalog";
+import { dateLocaleFor } from "@/i18n/locales";
 import { useActiveOrgSlug, useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { BillingSkeleton } from "./billing-skeleton";
 import { RegionRefusal, refusalOf, retryUnlessRefused } from "./read-state";
@@ -80,15 +82,6 @@ import { RecentInvoices } from "./recent-invoices";
 import { PaymentMethodsCard } from "./payment-methods-card";
 import { PlanHistoryTimeline } from "./plan-history-timeline";
 import { TransactionsTable } from "./transactions-table";
-
-const STATE_LABEL: Record<BillingSummary["state"], string> = {
-	none: "No subscription",
-	trialing: "Trialing",
-	active: "Active",
-	canceling: "Canceling",
-	past_due: "Past due",
-	canceled: "Canceled",
-};
 
 /**
  * The status tier each subscription state draws (R6 F-24). Billing's words are not in the shared
@@ -104,12 +97,12 @@ const STATE_TIER: Record<BillingSummary["state"], StatusTier> = {
 };
 
 /**
- * The plan card's lifecycle button label (R6 F-36). It is derived from `cancelAtPeriodEnd`, the
+ * The plan card's lifecycle button label key (R6 F-36). It is derived from `cancelAtPeriodEnd`, the
  * same field that decides what the click does, so a `past_due` subscription already set to cancel
  * reads "Resume plan" and resumes — the label and the action can no longer disagree.
  */
-function lifecycleLabel(cancelAtPeriodEnd: boolean): string {
-	return cancelAtPeriodEnd ? "Resume plan" : "Cancel plan";
+function lifecycleLabel(cancelAtPeriodEnd: boolean): "resumePlan" | "cancelPlan" {
+	return cancelAtPeriodEnd ? "resumePlan" : "cancelPlan";
 }
 
 /** The element id of the Payment methods section, which the past-due notice links to. */
@@ -120,6 +113,7 @@ export function BillingPanel() {
 	const summary = useQuery(orpc.billing.summary.queryOptions({ retry: retryUnlessRefused }));
 	const [createOpen, setCreateOpen] = useState(false);
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("billingSettings.panel");
 
 	if (summary.data === undefined) {
 		if (summary.isError) {
@@ -128,8 +122,8 @@ export function BillingPanel() {
 				<RegionRefusal refusal={refusal} />
 			) : (
 				<RegionError
-					title="Couldn't load billing"
-					description="Something went wrong loading this organization's plan."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void summary.refetch()}
 				/>
 			);
@@ -144,14 +138,14 @@ export function BillingPanel() {
 		return (
 			<Card className="p-6">
 				<SectionHeading
-					title="Self-managed deployment"
-					description="This instance is not connected to hosted billing. Its Enterprise features come from the instance license."
+					title={t("selfManagedTitle")}
+					description={t("selfManagedDescription")}
 				/>
 				<Link
 					href={globalHref(orgSlug, "settings/license")}
 					className="mt-3 inline-flex items-center gap-1 text-ui-sm font-medium text-text-primary underline underline-offset-4"
 				>
-					View license
+					{t("viewLicense")}
 				</Link>
 			</Card>
 		);
@@ -167,11 +161,11 @@ export function BillingPanel() {
 					    longer has page titles at all — the breadcrumb says "Billing". */}
 					<SectionHeading
 						className="max-w-prose"
-						title="Create an organization"
-						description="Your account is a personal scope — your Projects are all yours. Create an organization to collaborate with teammates on a paid plan."
+						title={t("createOrgTitle")}
+						description={t("createOrgDescription")}
 					/>
 					<Button className="mt-4" onClick={() => setCreateOpen(true)}>
-						Create organization
+						{t("createOrg")}
 					</Button>
 				</Card>
 				<CreateOrgSheet open={createOpen} onOpenChange={setCreateOpen} />
@@ -184,6 +178,10 @@ export function BillingPanel() {
 
 /** The hosted org's billing page. */
 function BillingView({ summary }: { summary: BillingSummary }) {
+	const t = useTranslations("billingSettings.panel");
+	const tState = useTranslations("billingSettings.state");
+	const locale = useLocale();
+	const dateLocale = dateLocaleFor(locale);
 	const fetchWorkspace = useWorkspaceStore((s) => s.fetchWorkspace);
 	// Cancelling asks first (#4276). Resuming does not: it RESTORES the subscription, and a
 	// confirmation in front of an undo is friction with nothing behind it. The registry
@@ -239,12 +237,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	];
 	const resume = useActionMutation(resumeSubscriptionPlan, {
 		invalidates: planChanged,
-		successMessage: "Subscription resumed.",
+		successMessage: t("resumed"),
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const cancel = useActionMutation(cancelSubscriptionPlan, {
 		invalidates: planChanged,
-		successMessage: "Subscription will cancel at the period end.",
+		successMessage: t("cancelScheduled"),
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const pending = resume.isPending || cancel.isPending;
@@ -275,7 +273,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		(layout?.planCard === "pilot_base" && enterpriseView?.standing.kind === "pilot");
 	const planCardUpgrades = !enterpriseCard && !holding && !hasSub;
 
-	const meta = planMeta(summary.plan);
+	const meta = localizePlan(planMeta(summary.plan), locale);
 	// The unit price is the provider's (summary.unitAmount = what the subscription actually bills,
 	// in the currency it bills in — lib/billing/subscription-price.ts), never the catalog. Per-seat plans bill unit × seats; a null unit
 	// (Enterprise/custom, or community) → `monthly` is null and we show meta.priceLabel.
@@ -298,7 +296,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	// shown for active/trialing ("Renews") or canceling ("Cancels") — never a contradiction.
 	// A date in the VIEWER's zone, so it is rendered after hydration (ClockText).
 	const periodEnd = summary.currentPeriodEnd;
-	const periodVerb = state === "canceling" ? "Cancels" : "Renews";
+	const periodVerb = state === "canceling" ? "cancels" : "renews";
 	// A future charge only exists while renewing — never when canceling / canceled / past_due.
 	const showNextCharge =
 		(state === "active" || state === "trialing") &&
@@ -310,16 +308,16 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		<div>
 			<PageToolbar
 				className="mb-6"
-				description="Plan, payment methods, transactions, and invoices."
+				description={t("description")}
 				actions={
 					<Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/redeem" />}>
-						Redeem a code
+						{t("redeemCode")}
 					</Button>
 				}
 			/>
 			{enterpriseView && layout?.alert ? <EnterpriseAlert standing={enterpriseView.standing} /> : null}
 			{/* current plan */}
-			<SettingsSection title="Current plan">
+			<SettingsSection title={t("currentPlan")}>
 				{enterpriseView && layout?.planCard === "enterprise" ? (
 					<EnterprisePlanCard standing={enterpriseView.standing} aiRow={<AiPlanRow />} />
 				) : enterpriseView && layout?.planCard === "pilot_base" && enterpriseView.standing.kind === "pilot" ? (
@@ -339,11 +337,11 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 										<StatusBadge
 											status={state}
 											tier={STATE_TIER[state]}
-											label={STATE_LABEL[state]}
+											label={tState(state)}
 										/>
 										{isEntitled && (
 											<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
-												Monthly
+												{t("monthly")}
 											</span>
 										)}
 									</>
@@ -358,8 +356,14 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 									<>
 										<span className="size-[3px] rounded-full bg-text-disabled" />
 										<span>
-											{periodVerb}{" "}
-											<ClockText sizer="30 Sept 2026" text={() => formatDate(periodEnd)} />
+											{t.rich(periodVerb, {
+												date: () => (
+													<ClockText
+														sizer="30 Sept 2026"
+														text={() => formatDate(periodEnd, "date", undefined, dateLocale)}
+													/>
+												),
+											})}
 										</span>
 									</>
 								)}
@@ -377,15 +381,14 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 										<>
 											{formatMoney(monthly)}
 											<span className="font-mono text-ui-sm font-normal text-text-tertiary">
-												/mo
+												{t("perMonth")}
 											</span>
 										</>
 									)}
 								</div>
 								{meta.perSeat && unit !== null && monthly !== null && monthly.minor > 0 && (
 									<div className="font-mono text-ui-2xs text-text-tertiary">
-										{formatMoney(unit)}/seat · {seatCount} seat
-										{seatCount === 1 ? "" : "s"}
+										{t("perSeat", { price: formatMoney(unit), count: seatCount })}
 									</div>
 								)}
 								{/* Every plan figure is net: VAT or sales tax is added at checkout (the pricing ruling). */}
@@ -402,8 +405,15 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 								)}
 								{showNextCharge && monthly !== null && summary.currentPeriodEnd && (
 									<div className="font-mono text-ui-2xs text-text-tertiary">
-										next charge {formatMoney(monthly)} ·{" "}
-										<ClockText sizer="30 Sept 2026" text={() => formatDate(periodEnd ?? "")} />
+										{t.rich("nextCharge", {
+											amount: formatMoney(monthly),
+											date: () => (
+												<ClockText
+													sizer="30 Sept 2026"
+													text={() => formatDate(periodEnd ?? "", "date", undefined, dateLocale)}
+												/>
+											),
+										})}
 									</div>
 								)}
 								{gift?.creditMonths ? (
@@ -434,13 +444,13 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 												: () => setCancelOpen(true)
 										}
 									>
-										{lifecycleLabel(summary.cancelAtPeriodEnd)}
+										{t(lifecycleLabel(summary.cancelAtPeriodEnd))}
 									</Button>
 								</DisabledReason>
 							) : (
 								<DisabledReason reason={planReason}>
 									<Button size="sm" onClick={openUpgrade}>
-										Upgrade to Pro
+										{t("upgradeToPro")}
 									</Button>
 								</DisabledReason>
 							)}
@@ -499,10 +509,10 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				</>
 			) : (
 				// One note for the four sections this viewer may not read, rather than four refusals.
-				<SettingsSection title="Payments and invoices">
+				<SettingsSection title={t("paymentsTitle")}>
 					<RegionRefusal
 						refusal="forbidden"
-						description="Payment methods, plan history, charges and invoices are visible to members with the billing permission."
+						description={t("paymentsRefused")}
 					/>
 				</SettingsSection>
 			)}
@@ -512,14 +522,17 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 			<ConfirmAction
 				open={cancelOpen}
 				onOpenChange={setCancelOpen}
-				title="Cancel this subscription?"
+				title={t("cancelTitle")}
 				description={
 					summary.currentPeriodEnd
-						? `${meta.name} stays active until ${formatDate(summary.currentPeriodEnd)}, then this organization moves to the Hobby plan. You can resume any time before then.`
-						: `${meta.name} stays active until the end of the current billing period, then this organization moves to the Hobby plan. You can resume any time before then.`
+						? t("cancelUntil", {
+								plan: meta.name,
+								date: formatDate(summary.currentPeriodEnd, "date", undefined, dateLocale),
+							})
+						: t("cancelAtPeriodEnd", { plan: meta.name })
 				}
-				confirmLabel="Confirm cancellation"
-				pendingLabel="Cancelling…"
+				confirmLabel={t("cancelConfirm")}
+				pendingLabel={t("cancelPending")}
 				severity={{ level: "confirm" }}
 				mutation={cancel}
 				variables={{}}
@@ -548,6 +561,8 @@ function PastDueNotice({
 	/** The payment method is managed in the provider's portal (Paddle), not in the card list below. */
 	portal: boolean;
 }) {
+	const t = useTranslations("billingSettings.pastDue");
+	const dateLocale = dateLocaleFor(useLocale());
 	const openPortal = useActionMutation(openBillingPortal, {
 		// Leaving for the provider's portal changes nothing this page has cached.
 		invalidates: [],
@@ -556,20 +571,22 @@ function PastDueNotice({
 	return (
 		<Alert variant="destructive" className="mb-[18px]" data-testid="billing-past-due">
 			<AlertTriangle />
-			<AlertTitle>Payment failed</AlertTitle>
+			<AlertTitle>{t("title")}</AlertTitle>
 			<AlertDescription>
 				{graceEndsAt ? (
 					<p>
-						The last payment for {planName} didn&apos;t go through. This organization&apos;s
-						paid features stay on until{" "}
-						<ClockText sizer="30 Sept 2026" text={() => formatDate(graceEndsAt)} />, then pause
-						until a payment succeeds.
+						{t.rich("grace", {
+							plan: planName,
+							date: () => (
+								<ClockText
+									sizer="30 Sept 2026"
+									text={() => formatDate(graceEndsAt, "date", undefined, dateLocale)}
+								/>
+							),
+						})}
 					</p>
 				) : (
-					<p>
-						The last payment for {planName} didn&apos;t go through, so this organization&apos;s
-						paid features are paused until a payment succeeds.
-					</p>
+					<p>{t("paused", { plan: planName })}</p>
 				)}
 				{canUpdate && portal ? (
 					<button
@@ -578,17 +595,17 @@ function PastDueNotice({
 						onClick={() => openPortal.mutate({})}
 						className="font-medium text-text-primary underline underline-offset-4"
 					>
-						Update the payment method
+						{t("update")}
 					</button>
 				) : canUpdate ? (
 					<a
 						href={`#${PAYMENT_METHODS_ANCHOR}`}
 						className="font-medium text-text-primary underline underline-offset-4"
 					>
-						Update the payment method
+						{t("update")}
 					</a>
 				) : (
-					<p>Ask a member with the billing permission to update the payment method.</p>
+					<p>{t("askAdmin")}</p>
 				)}
 			</AlertDescription>
 		</Alert>
@@ -604,6 +621,7 @@ function PastDueNotice({
  */
 function AiPlanRow() {
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("billingSettings.aiRow");
 	const ai = useQuery(orpc.usage.ai.queryOptions({ retry: retryUnlessRefused }));
 	// A streamed read is shown only past hydration, and a streamed server error is asked once more
 	// from the browser before it is shown (#7756).
@@ -615,7 +633,7 @@ function AiPlanRow() {
 	} else if (ai.isError && !awaiting) {
 		tier = (
 			<span className="text-text-secondary">
-				{refusalOf(ai.error) ? "Not available to you" : "Couldn't load the AI plan"}
+				{refusalOf(ai.error) ? t("notAvailable") : t("loadFailed")}
 			</span>
 		);
 	} else {
@@ -628,13 +646,13 @@ function AiPlanRow() {
 			data-testid="billing-ai-plan-row"
 			className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-6 py-3 text-ui-sm"
 		>
-			<span className="text-text-tertiary">AI plan</span>
+			<span className="text-text-tertiary">{t("label")}</span>
 			<div className="min-w-0 flex-1">{tier}</div>
 			<Link
 				href={`${globalHref(orgSlug, "usage")}#ai`}
 				className="inline-flex items-center gap-1 text-text-secondary transition-colors hover:text-text-primary"
 			>
-				Usage &amp; limits
+				{t("usageLink")}
 				<ArrowUpRight size={13} />
 			</Link>
 		</div>

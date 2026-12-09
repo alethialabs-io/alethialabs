@@ -25,6 +25,7 @@
 // Stripe customer before the first invoice exists. Nothing about the payer is saved after the charge.
 
 import { Check } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
@@ -68,6 +69,7 @@ import { rpcClient } from "@/lib/rpc/client";
 import {
 	type AiPlanCatalogEntry,
 	aiPlanMeta,
+	localizeAiPlan,
 	PAID_AI_PLANS,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
@@ -105,6 +107,9 @@ function paidTierOf(entry: AiPlanCatalogEntry): PaidAiTier | null {
  * checkout for that tier's subscription. No seat/invite step — AI is a flat product.
  */
 export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiSheetProps) {
+	const t = useTranslations("billing.upgradeAi");
+	const locale = useLocale();
+	const tPayer = useTranslations("checkout.payer");
 	const router = useRouter();
 	const params = useParams();
 	const orgSlug = typeof params?.org === "string" ? params.org : null;
@@ -144,7 +149,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	// RPC client, not a query hook: this sheet is mounted by surfaces (the chat's budget card)
 	// that sit outside any QueryClientProvider. `null` until answered, and on a failed read.
 	const [salesOpen, setSalesOpen] = useState<boolean | null>(null);
-	const notOnSale = salesOpen === false ? salesClosedCopy().notice : null;
+	const notOnSale = salesOpen === false ? salesClosedCopy(undefined, locale).notice : null;
 
 	// Load the canonical AI summary when the sheet opens — the current tier drives the
 	// "Current"/"Upgrade" affordances and `paidTiersEnabled` drives the "Coming soon" gate.
@@ -272,16 +277,14 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			const verdict = await payerConversionStatus(facts);
 			if (!verdict.allowed) {
 				setRefusal(verdict.message);
-				setRefusalAction(refusalActionFor(verdict.reason, orgSlug));
+				setRefusalAction(refusalActionFor(verdict.reason, orgSlug, tPayer("requestEarlyAccess")));
 				return;
 			}
 			// The address comes next, still before any intent (#7324).
 			setDeclared(next);
 			setView("address");
 		} catch (e) {
-			setRefusal(
-				e instanceof Error ? e.message : "Couldn't record who this purchase is for — try again.",
-			);
+			setRefusal(e instanceof Error ? e.message : t("recordFailed"));
 		} finally {
 			setDeclaring(false);
 		}
@@ -316,27 +319,27 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	async function handlePaid() {
 		onUpgraded?.();
 		router.refresh();
-		toast.success(`You're on ${aiPlanMeta(tier ?? "ai_plus").name}.`);
+		toast.success(t("toastPaid", { name: localizeAiPlan(aiPlanMeta(tier ?? "ai_plus"), locale).name }));
 		handleOpenChange(false);
 	}
 
 	const currentTier = summary?.tier ?? "ai_free";
 	const paidTiersEnabled = summary?.paidTiersEnabled ?? false;
-	const meta = tier ? aiPlanMeta(tier) : null;
+	const meta = tier ? localizeAiPlan(aiPlanMeta(tier), locale) : null;
 
 	return (
 		<Sheet open={open} onOpenChange={handleOpenChange}>
 			<SheetContent side="right" className="w-[92vw] gap-0 sm:max-w-md">
 				<SheetHeader>
 					<SheetTitle>
-						{view !== "choose" && meta ? `Upgrade to ${meta.name}` : "Upgrade your AI plan"}
+						{view !== "choose" && meta ? t("upgradeTo", { name: meta.name }) : t("title")}
 					</SheetTitle>
 					<SheetDescription>
 						{view === "declare" || view === "address"
-								? "Tell us who this purchase is for, then add a payment method."
+								? t("descriptionDeclare")
 								: view === "pay"
-									? "Add a payment method to raise your session and weekly limits."
-							: "AI is billed separately from your organization's plan. A paid plan raises your session and weekly limits and deepens what Elench can do."}
+									? t("descriptionPay")
+							: t("descriptionChoose")}
 					</SheetDescription>
 				</SheetHeader>
 
@@ -355,7 +358,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							refusal={refusal}
 							refusalAction={refusalAction}
 							onEdit={clearRefusal}
-							submitLabel="Continue to payment"
+							submitLabel={t("continueToPayment")}
 							onBack={() => {
 								setView("choose");
 								setTier(null);
@@ -369,7 +372,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							capacity={declared.capacity}
 							state={declared.billingState ?? null}
 							busy={false}
-							submitLabel="Continue to payment"
+							submitLabel={t("continueToPayment")}
 							immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 							onBack={() => {
 								setDeclared(null);
@@ -426,6 +429,8 @@ function ChooserView({
 	notOnSale: string | null;
 	onChoose: (tier: PaidAiTier) => void;
 }) {
+	const t = useTranslations("billing.upgradeAi");
+	const locale = useLocale();
 	if (!summary) {
 		return (
 			<div className="space-y-3">
@@ -454,7 +459,7 @@ function ChooserView({
 				return (
 					<TierCard
 						key={entry.id}
-						entry={entry}
+						entry={localizeAiPlan(entry, locale)}
 						isCurrent={isCurrent}
 						comingSoon={comingSoon}
 						notOnSale={notOnSale}
@@ -465,8 +470,7 @@ function ChooserView({
 				);
 			})}
 			<p className="px-1 text-ui-xs text-text-tertiary">
-				Billed monthly, cancel any time. Included usage refills on a rolling 5-hour
-				session and a weekly cycle; top-up credit packs never expire.
+				{t("billingNote")}
 			</p>
 		</div>
 	);
@@ -492,6 +496,7 @@ function TierCard({
 	primary: boolean;
 	onChoose: () => void;
 }) {
+	const t = useTranslations("billing.upgradeAi");
 	// "$20 / mo" → a prominent amount + a quiet cadence ("$20" + "/ mo").
 	const [amount, cadence] = entry.priceLabel.split(" / ");
 	return (
@@ -510,17 +515,17 @@ function TierCard({
 						</span>
 						{isCurrent && (
 							<Badge variant="secondary" className="font-mono text-ui-3xs uppercase">
-								Current
+								{t("current")}
 							</Badge>
 						)}
 						{!isCurrent && entry.recommended && !comingSoon && notOnSale === null && (
 							<Badge variant="secondary" className="font-mono text-ui-3xs uppercase">
-								Recommended
+								{t("recommended")}
 							</Badge>
 						)}
 						{comingSoon && (
 							<Badge variant="outline" className="font-mono text-ui-3xs uppercase">
-								Coming soon
+								{t("comingSoon")}
 							</Badge>
 						)}
 					</div>
@@ -556,12 +561,12 @@ function TierCard({
 				onClick={onChoose}
 			>
 				{isCurrent
-					? "Your current plan"
+					? t("yourCurrentPlan")
 					: notOnSale !== null
 						? notOnSale
 						: comingSoon
-							? "Coming soon"
-							: `Upgrade to ${entry.name}`}
+							? t("comingSoon")
+							: t("upgradeTo", { name: entry.name })}
 			</Button>
 		</div>
 	);
@@ -599,6 +604,8 @@ function PayView({
 	onClose: () => void;
 	onPaid: () => void | Promise<void>;
 }) {
+	const t = useTranslations("billing.upgradeAi");
+	const locale = useLocale();
 	if (!meta) return null;
 	if (error) {
 		return (
@@ -607,7 +614,7 @@ function PayView({
 					{error}
 				</p>
 				<Button variant="outline" className="w-full" onClick={onClose}>
-					Close
+					{t("close")}
 				</Button>
 			</div>
 		);
@@ -620,7 +627,7 @@ function PayView({
 					onClick={onBack}
 					className="text-ui-sm text-text-secondary transition-colors hover:text-text-primary"
 				>
-					← Change plan
+					{t("changePlan")}
 				</button>
 				{showCurrency && (
 					<CurrencyToggle
@@ -637,7 +644,7 @@ function PayView({
 						meta={meta}
 						currency={currency}
 						perSeat={false}
-						submitLabel={orderLabelFor(immediateStart, `Subscribe to ${meta.name}`)}
+						submitLabel={orderLabelFor(immediateStart, t("subscribeTo", { name: meta.name }), locale)}
 							scrollable
 							prefilled={prefilled}
 							collectTaxId={false}

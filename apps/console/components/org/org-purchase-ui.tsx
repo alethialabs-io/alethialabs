@@ -10,17 +10,14 @@
 
 import { coerceEnum } from "@/lib/coerce";
 import { ArrowRight, CreditCard, Plus, X } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import type React from "react";
 import { useId } from "react";
 import { z } from "zod";
 import { PlanChecklist } from "@/components/billing/plan-checklist";
 import { BUILT_IN_ROLE_LABELS } from "@/lib/authz/registry";
-import {
-	actionNeededNextStep,
-	NEW_ORG_PLAN_COPY,
-	type NewOrgPlanReport,
-} from "@/lib/billing/new-org-plan-state";
-import type { PlanCatalogEntry, SupportedCurrency } from "@repo/plan-catalog";
+import { NEW_ORG_PLAN_COPY, type NewOrgPlanReport } from "@/lib/billing/new-org-plan-state";
+import { localizePlan, type PlanCatalogEntry, type SupportedCurrency } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import {
@@ -69,20 +66,23 @@ export function PurchaseLayout({
 	onClose: () => void;
 	children: React.ReactNode;
 }) {
+	const t = useTranslations("checkout.purchase");
+	// The catalog's display text (name, tagline, checklist) in the interface language.
+	const plan = localizePlan(meta, useLocale());
 	return (
 		<div className="grid grid-cols-1 lg:min-h-full lg:grid-cols-[260px_1fr]">
 			{/* Left strip runs full height (grid rows stretch): checklist up top, a plan
 			    summary anchored at the bottom so the panel never looks cut off / empty. */}
 			<aside className="hidden border-r border-border-strong bg-surface-sunken px-7 py-8 lg:flex lg:flex-col">
 
-				<PlanChecklist meta={meta} currency={price?.currency} />
+				<PlanChecklist meta={plan} currency={price?.currency} />
 				<div className="mt-auto border-t border-border pt-5">
 					<div className="flex items-baseline justify-between gap-2">
 						<span className="font-display text-ui-lg font-semibold tracking-[-0.01em] text-text-primary">
-							{meta.name}
+							{plan.name}
 						</span>
 						<span className="font-mono text-ui-xs text-text-tertiary">
-							{price?.label ?? meta.priceLabel}
+							{price?.label ?? plan.priceLabel}
 						</span>
 					</div>
 					{price?.consumerLabel && (
@@ -91,14 +91,14 @@ export function PurchaseLayout({
 						</p>
 					)}
 					<p className="mt-1.5 text-ui-xs leading-snug text-text-tertiary">
-						{meta.tagline}
+						{plan.tagline}
 					</p>
 				</div>
 			</aside>
 			<div className="relative flex h-full min-h-0 flex-col px-7 pt-8">
 				<button
 					type="button"
-					aria-label="Close"
+					aria-label={t("close")}
 					onClick={onClose}
 					className="absolute right-5 top-5 z-10 rounded-sm p-1.5 text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
 				>
@@ -107,13 +107,13 @@ export function PurchaseLayout({
 				<div className="mx-auto w-full max-w-[420px] shrink-0">
 					<div className="mb-6 flex flex-col items-center text-center">
 						<span className="rounded-full border border-border-strong px-2.5 py-0.5 font-mono text-ui-2xs uppercase tracking-[0.12em] text-text-secondary">
-							{meta.name}
+							{plan.name}
 						</span>
 						<h1 className="mt-3 font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
 							{heading}
 						</h1>
 						<p className="mt-1.5 text-ui-sm text-text-tertiary">
-							{subheading ?? "Unlock collaboration and improved performance."}
+							{subheading ?? t("defaultSubheading")}
 						</p>
 					</div>
 				</div>
@@ -128,14 +128,18 @@ export function PurchaseLayout({
 
 /**
  * The plan state a finished PAID setup reports (#5522) — a status badge and one sentence that is true
- * for that state, from what the server read. It replaces the old blanket "Subscription active".
+ * for that state, from what the server read. It replaces the old blanket "Subscription active". The
+ * words are `checkout.purchase.planState` (the same English as `NEW_ORG_PLAN_COPY`, whose tier this
+ * still reads); the next step is `actionNeededNextStep`'s.
  */
 function PaidPlanStatus({ report }: { report: NewOrgPlanReport }) {
-	const copy = NEW_ORG_PLAN_COPY[report.planState];
+	const t = useTranslations("checkout.purchase");
+	const { tier } = NEW_ORG_PLAN_COPY[report.planState];
+	const nextStep = report.paymentUrl ? t("nextStepPayment") : t("nextStepSupport");
 	return (
 		<div role="status" className="flex flex-col gap-1.5 rounded-sm border border-border px-3 py-2.5">
-			<StatusBadge status={report.planState} tier={copy.tier} label={copy.label} />
-			<p className="text-ui-xs text-text-secondary">{copy.sentence}</p>
+			<StatusBadge status={report.planState} tier={tier} label={t(`planState.${report.planState}.label`)} />
+			<p className="text-ui-xs text-text-secondary">{t(`planState.${report.planState}.sentence`)}</p>
 			{report.planState === "action_needed" &&
 				(report.paymentUrl ? (
 					<a
@@ -144,10 +148,10 @@ function PaidPlanStatus({ report }: { report: NewOrgPlanReport }) {
 						rel="noopener noreferrer"
 						className="text-ui-xs text-text-primary underline underline-offset-2"
 					>
-						{actionNeededNextStep(report.paymentUrl)}
+						{nextStep}
 					</a>
 				) : (
-					<p className="text-ui-xs text-text-secondary">{actionNeededNextStep(null)}</p>
+					<p className="text-ui-xs text-text-secondary">{nextStep}</p>
 				))}
 		</div>
 	);
@@ -184,30 +188,29 @@ export function InviteView({
 	onFinish: () => void;
 	onAddPayment: () => void;
 }) {
+	const t = useTranslations("checkout.purchase");
 	return (
 		<div className="mx-auto flex w-full max-w-[460px] flex-col gap-4 px-7 py-8">
 			<div className="flex flex-col gap-1">
 				<h1 className="font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
-					Invite your team
+					{t("inviteHeading")}
 				</h1>
 				<p className="text-ui-sm text-text-tertiary">
-					{isTrialOrg
-						? "Teammates are free during your trial — add them now or later from settings."
-						: "Add teammates now, or skip and invite them later from settings."}
+					{isTrialOrg ? t("inviteIntroTrial") : t("inviteIntroPaid")}
 				</p>
 			</div>
 
 			{paidPlan && <PaidPlanStatus report={paidPlan} />}
 
-			<Seat avatar="YO" name={ownerEmail || "You"} meta="Organization owner">
+			<Seat avatar="YO" name={ownerEmail || t("you")} meta={t("ownerMeta")}>
 				<span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-					Owner
+					{t("owner")}
 				</span>
 			</Seat>
 
 			<div className="flex gap-2">
 				<Input
-					aria-label="Invite by email"
+					aria-label={t("inviteByEmail")}
 					placeholder="name@company.com"
 					autoComplete="off"
 					value={inviteEmail}
@@ -232,20 +235,18 @@ export function InviteView({
 					onClick={onAdd}
 				>
 					<Plus size={14} />
-					Invite
+					{t("invite")}
 				</Button>
 			</div>
 			<p className="text-ui-xs text-text-tertiary">
-				{isTrialOrg
-					? "Teammates are free while you're on trial — each becomes a $20/seat/mo charge once it converts (viewers are free)."
-					: "Each teammate becomes a billable seat once they accept (viewers are free)."}
+				{isTrialOrg ? t("seatNoteTrial") : t("seatNotePaid")}
 			</p>
 			{sent.map((inv, i) => (
 				<Seat
 					key={`${inv.email}-${i}`}
 					avatar={inv.email.slice(0, 2).toUpperCase()}
 					name={inv.email}
-					meta="Invited · pending"
+					meta={t("invitedPending")}
 				>
 					<span className="rounded-full border border-border px-2 py-0.5 font-mono text-ui-2xs text-text-tertiary">
 						{BUILT_IN_ROLE_LABELS[inv.role]}
@@ -260,12 +261,12 @@ export function InviteView({
 					className="flex items-center justify-center gap-1.5 text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 				>
 					<CreditCard size={13} />
-					Add a payment method to keep your organization after the trial
+					{t("addPayment")}
 				</button>
 			)}
 
 			<Button className="mt-2 w-full" onClick={onFinish}>
-				{sent.length === 0 ? "Go to organization" : "Finish"}
+				{sent.length === 0 ? t("goToOrganization") : t("finish")}
 				<ArrowRight size={15} />
 			</Button>
 		</div>
@@ -294,9 +295,10 @@ export function RoleField({
 	onChange: (role: Role) => void;
 	className?: string;
 }) {
+	const t = useTranslations("checkout.purchase");
 	return (
 		<Select value={value} onValueChange={(v) => onChange(coerceEnum(v, ROLES, "viewer"))}>
-			<SelectTrigger size="sm" aria-label="Role" className={className}>
+			<SelectTrigger size="sm" aria-label={t("role")} className={className}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -330,13 +332,14 @@ export function Field({
 	error?: string;
 	children: React.ReactNode | ((id: string) => React.ReactNode);
 }) {
+	const t = useTranslations("checkout.purchase");
 	const id = useId();
 	const text = (
 		<>
 			{label}
 			{required && (
 				<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-					required
+					{t("required")}
 				</span>
 			)}
 		</>

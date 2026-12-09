@@ -19,6 +19,7 @@
 
 import { CircleDot } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { DataTable } from "@/components/data-table";
 import { RegionRefusal, refusalOf } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
@@ -41,11 +42,9 @@ import {
 	rangeWindowValue,
 } from "@/lib/query/range-filter";
 import {
-	ALL_TIME_LABEL,
 	DEFAULT_INVOICE_FILTERS,
 	INVOICE_STATUS_OPTIONS,
 	invoiceStatusCounts,
-	NO_WINDOW_LABEL,
 	normalizeInvoiceQuery,
 } from "./invoices-filters";
 import { InvoicePreviewDialog } from "./invoice-preview-dialog";
@@ -53,6 +52,8 @@ import { useInvoiceColumns } from "./invoices-table";
 
 /** The Invoices page: the filter bar over the org's invoice history. */
 export function InvoicesPanel() {
+	const t = useTranslations("billingSettings.invoices");
+	const tStatus = useTranslations("billingSettings.invoiceStatus");
 	// Filter state lives in the store; the URL mirrors it so a filtered view is shareable.
 	const filters = useInvoiceFilters((s) => s.filters);
 	const set = useInvoiceFilters((s) => s.set);
@@ -100,38 +101,38 @@ export function InvoicesPanel() {
 	}, [choice, now]);
 
 	return (
-		<SettingsSection title="Invoices">
+		<SettingsSection title={t("title")}>
 			<div aria-busy={busy}>
 				{/* No search (see the header): the row is the Status facet, then the paid-date range in
 				    `extra` — its "All time" unbounded choice is this page's own variation. */}
 				<ListToolbar
 					facets={[
 						{
-							label: "Status",
+							label: t("statusFacet"),
 							icon: CircleDot,
-							options: INVOICE_STATUS_OPTIONS.map((o) => ({
-								value: o.value,
-								label: o.label,
-								hint: String(counts[o.value] ?? 0),
+							options: INVOICE_STATUS_OPTIONS.map((value) => ({
+								value,
+								label: tStatus(value),
+								hint: String(counts[value] ?? 0),
 							})),
 							value: filters.statuses,
 							onChange: (next: string[]) => set("statuses", next),
-							searchPlaceholder: "Filter status…",
-							emptyText: "No statuses.",
+							searchPlaceholder: t("statusSearch"),
+							emptyText: t("statusEmpty"),
 						},
 					]}
 					extra={
 						<>
 							<QuickRangeFilter
-								label={rangeFilterLabel(choice, ALL_TIME_LABEL)}
+								label={rangeFilterLabel(choice, t("allTime"))}
 								value={range}
 								onChange={(r, label) => set("range", rangeFromPick(r, label))}
-								unbounded={{ label: ALL_TIME_LABEL, onSelect: () => set("range", "") }}
+								unbounded={{ label: t("allTime"), onSelect: () => set("range", "") }}
 							/>
 							<DateRangeFilter
 								value={range}
 								onChange={(r) => set("range", rangeWindowValue(r))}
-								emptyLabel={choice.kind === "default" ? NO_WINDOW_LABEL : undefined}
+								emptyLabel={choice.kind === "default" ? t("pickDates") : undefined}
 							/>
 						</>
 					}
@@ -154,7 +155,7 @@ export function InvoicesPanel() {
 							columns={columns}
 							keyset={invoices}
 							onRowClick={openPreview}
-							emptyMessage="No invoices yet — invoices appear here after your first payment."
+							emptyMessage={t("empty")}
 						/>
 					</div>
 				)}

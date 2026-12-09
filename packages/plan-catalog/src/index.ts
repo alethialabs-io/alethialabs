@@ -17,6 +17,7 @@
 // drops out of the plan copy without an edit here.
 
 import { cloudListLabel } from "@repo/cloud-catalog";
+import { AI_PLAN_TEXT_BG, PLAN_TEXT_BG } from "./bg";
 
 /** The billing plan tiers, matching the `billing_plan` pgEnum in the console schema. */
 export type CatalogPlanId = "community" | "pro" | "enterprise";
@@ -435,6 +436,47 @@ export function aiPlanMeta(tier: AiPlanId): AiPlanCatalogEntry {
 	return free;
 }
 
+// ── Display language ────────────────────────────────────────────────────────────────────────
+// The catalog is written in English. The Bulgarian interface (the pricing page and the console, for
+// buyers in Bulgaria) reads the same entries through these two functions, which swap the WORDS and
+// keep every id, price and number — see ./bg.ts.
+
+/** The languages the catalog's display text is written in. */
+export type CatalogLocale = "en" | "bg";
+
+/**
+ * A plan entry with its display text in `locale`. English returns the entry itself; Bulgarian
+ * returns a copy whose tagline, price label, highlights, feature groups and checkout lines are
+ * Bulgarian, and whose name, prices and flags are the entry's own.
+ */
+export function localizePlan(entry: PlanCatalogEntry, locale: CatalogLocale): PlanCatalogEntry {
+	if (locale === "en") return entry;
+	const text = PLAN_TEXT_BG[entry.id];
+	return {
+		...entry,
+		tagline: text.tagline,
+		priceLabel: text.priceLabel,
+		highlights: [...text.highlights],
+		included: text.included.map((group) => ({ label: group.label, items: [...group.items] })),
+		...(entry.checkoutFeatures && text.checkoutFeatures
+			? { checkoutFeatures: text.checkoutFeatures.map((feature) => ({ ...feature })) }
+			: {}),
+	};
+}
+
+/** An AI tier with its display text in `locale` — the same rule as {@link localizePlan}. */
+export function localizeAiPlan(entry: AiPlanCatalogEntry, locale: CatalogLocale): AiPlanCatalogEntry {
+	if (locale === "en") return entry;
+	const text = AI_PLAN_TEXT_BG[entry.id];
+	return {
+		...entry,
+		tagline: text.tagline,
+		priceLabel: text.priceLabel,
+		advisor: text.advisor,
+		highlights: [...text.highlights],
+	};
+}
+
 /**
  * The AI tier's per-month charge in the smallest currency unit (cents) for the given
  * currency (default USD) — what Stripe's `unit_amount` expects. Sourced from the catalog
@@ -533,27 +575,42 @@ export function checkoutFeaturesIn(
 	});
 }
 
-/** Format a Stripe price (MINOR units) into a per-seat label like "$29 / seat / mo". */
+/** The short billing interval in Bulgarian: „мес.“ for a month, „год.“ for a year. */
+function shortIntervalBg(interval: string | undefined | null): string {
+	if (interval === "year") return "год.";
+	if (interval === "month" || interval == null) return "мес.";
+	return interval;
+}
+
+/**
+ * Format a Stripe price (MINOR units) into a per-seat label like "$29 / seat / mo" — or, in
+ * Bulgarian, "$29 / място / мес.".
+ */
 export function formatSeatPrice(
 	unitAmountCents: number,
 	currency: SupportedCurrency,
 	interval: string | undefined | null,
+	locale: CatalogLocale = "en",
 ): string {
-	return `${formatPriceLabel(unitAmountCents, currency)} / seat / ${shortInterval(interval)}`;
+	const price = formatPriceLabel(unitAmountCents, currency);
+	if (locale === "bg") return `${price} / място / ${shortIntervalBg(interval)}`;
+	return `${price} / seat / ${shortInterval(interval)}`;
 }
 
 /**
  * A flat monthly catalog price in one currency — `"$20 / mo"`, `"€18 / mo"` — for the AI tiers on
  * the pricing page. A free entry keeps its own label ("Free"), and an entry with no amount in that
- * currency falls back to its hand-written `priceLabel` rather than inventing a figure.
+ * currency falls back to its hand-written `priceLabel` rather than inventing a figure. In Bulgarian
+ * the unit is „/ мес.“ (pass a {@link localizeAiPlan}-ed entry so "Free" is Bulgarian too).
  */
 export function monthlyPriceLabel(
 	entry: { readonly priceLabel: string; readonly priceMonthly?: PriceByCurrency },
 	currency: SupportedCurrency,
+	locale: CatalogLocale = "en",
 ): string {
 	const amount = entry.priceMonthly?.[currency];
 	if (amount == null || amount === 0) return entry.priceLabel;
-	return `${formatPriceLabel(amount, currency)} / mo`;
+	return `${formatPriceLabel(amount, currency)} / ${locale === "bg" ? "мес." : "mo"}`;
 }
 
 // ── Paid availability copy ─────────────────────────────────────────────────────────
@@ -657,7 +714,11 @@ export interface LaunchWording {
  * Bulgaria and the US, with no uptime SLA". With no markets to name (a console whose test-mode
  * waiver opened the sale while every cell is closed) it says the stage and the SLA only.
  */
-function openStageLine(wording: LaunchWording): string {
+function openStageLine(wording: LaunchWording, locale: CatalogLocale): string {
+	if (locale === "bg") {
+		if (wording.openMarkets === null) return `${wording.stage}, без гарантирана наличност (SLA)`;
+		return `${wording.stage} е отворен за ${wording.openMarkets}, без гарантирана наличност (SLA)`;
+	}
 	if (wording.openMarkets === null) return `${wording.stage}, with no uptime SLA`;
 	return `${wording.stage} is open to ${wording.openMarkets}, with no uptime SLA`;
 }
@@ -670,10 +731,16 @@ function openStageLine(wording: LaunchWording): string {
  * US, with no uptime SLA."). With none open it says only that there is no uptime SLA during the
  * stage, and nothing about buying — whether anything is on sale is the pricing page's to say, in
  * `paidAvailabilityCopy`'s words.
+ *
+ * In Bulgarian, pass `openMarkets` in Bulgarian too (`openMarketSummary(PAID_MARKETS, "bg")`).
  */
-export function releaseStageLine(wording: LaunchWording): string {
-	if (wording.openMarkets === null) return `No uptime SLA during ${wording.stage}.`;
-	return `${openStageLine(wording)}.`;
+export function releaseStageLine(wording: LaunchWording, locale: CatalogLocale = "en"): string {
+	if (wording.openMarkets === null) {
+		return locale === "bg"
+			? `Без гарантирана наличност (SLA) по време на ${wording.stage}.`
+			: `No uptime SLA during ${wording.stage}.`;
+	}
+	return `${openStageLine(wording, locale)}.`;
 }
 
 /**
@@ -689,10 +756,16 @@ export function releaseStageLine(wording: LaunchWording): string {
  * @param state the announced or closed launch state.
  * @param formatDay renders the announced date; pass `@repo/format`'s `formatDate` pinned to UTC,
  *   since the date is a calendar day and not an instant.
+ * @param locale the language of the sentences; English by default.
  */
-export function notOnSaleCopy(state: PaidUnavailability, formatDay: FormatDay): NotOnSaleCopy {
+export function notOnSaleCopy(
+	state: PaidUnavailability,
+	formatDay: FormatDay,
+	locale: CatalogLocale = "en",
+): NotOnSaleCopy {
 	const pro = planMeta("pro").name;
 	const free = planMeta("community").name;
+	if (locale === "bg") return notOnSaleCopyBg(state, formatDay, pro, free);
 	const proBilling = `${pro} will be billed per active member of your organization, monthly.`;
 	const aiBilling = "AI plans will be billed monthly, separately from your workspace plan.";
 	if (state.status === "announced") {
@@ -725,21 +798,66 @@ export function notOnSaleCopy(state: PaidUnavailability, formatDay: FormatDay): 
  * @param state the launch state — pass `paidLaunchState().paid` (or `.trial`) as it is.
  * @param formatDay renders the announced date (see `notOnSaleCopy`).
  * @param wording the stage name and the open markets — pass `RELEASE_STAGE` and
- *   `openMarketSummary()` from `@repo/legal/launch`.
+ *   `openMarketSummary()` from `@repo/legal/launch` (`openMarketSummary(PAID_MARKETS, "bg")` in
+ *   Bulgarian).
+ * @param locale the language of the sentences; English by default.
  */
 export function paidAvailabilityCopy(
 	state: PaidAvailability,
 	formatDay: FormatDay,
 	wording: LaunchWording,
+	locale: CatalogLocale = "en",
 ): PaidAvailabilityCopy {
-	if (state.status !== "open") return notOnSaleCopy(state, formatDay);
+	if (state.status !== "open") return notOnSaleCopy(state, formatDay, locale);
 	const pro = planMeta("pro").name;
+	if (locale === "bg") {
+		const vat =
+			"Цените са без ДДС; дължимият ДДС се добавя при плащането. Потребителите в ЕС виждат цената с ДДС до всяка цена.";
+		return {
+			onSale: true,
+			notice: openStageLine(wording, locale),
+			heading: null,
+			body: null,
+			proBilling: `${pro} се таксува месечно с карта, за всеки активен член на Вашата организация. ${vat}`,
+			aiBilling: `AI плановете се таксуват месечно с карта, отделно от плана на работното Ви пространство. ${vat}`,
+		};
+	}
 	return {
 		onSale: true,
-		notice: openStageLine(wording),
+		notice: openStageLine(wording, locale),
 		heading: null,
 		body: null,
 		proBilling: `${pro} is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.`,
 		aiBilling: "AI plans are billed monthly by card, separately from your workspace plan. Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.",
+	};
+}
+
+/** {@link notOnSaleCopy}'s sentences in Bulgarian — the same three states, the same promises. */
+function notOnSaleCopyBg(
+	state: PaidUnavailability,
+	formatDay: FormatDay,
+	pro: string,
+	free: string,
+): NotOnSaleCopy {
+	const proBilling = `${pro} ще се таксува месечно, за всеки активен член на Вашата организация.`;
+	const aiBilling = "AI плановете ще се таксуват месечно, отделно от плана на работното Ви пространство.";
+	if (state.status === "announced") {
+		const day = formatDay(state.from);
+		return {
+			onSale: false,
+			notice: `Платените планове са достъпни от ${day}`,
+			heading: `${pro} е достъпен от ${day}`,
+			body: `Все още не можем да приемем плащане за ${pro}. Платените планове са достъпни от ${day}; ${free} остава безплатен, без срок.`,
+			proBilling,
+			aiBilling,
+		};
+	}
+	return {
+		onSale: false,
+		notice: "Все още не се продава",
+		heading: `${pro} все още не се продава`,
+		body: `Все още не можем да приемем плащане за ${pro} в никоя държава. ${free} остава безплатен, без срок.`,
+		proBilling,
+		aiBilling,
 	};
 }

@@ -28,11 +28,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
-import { useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useMemo } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { EU_MEMBER_STATES, type PayerCapacity, type VatIdStatus } from "@repo/legal/commerce";
-import { ADDRESS_PLACEHOLDERS } from "@/components/billing/address-placeholders";
 import { Button } from "@repo/ui/button";
 import { CountrySelect } from "@repo/ui/country-select";
 import { Input } from "@repo/ui/input";
@@ -48,7 +48,7 @@ import {
 	ImmediateStartConsentField,
 } from "@/components/billing/immediate-start-consent";
 import { Field } from "@/components/org/org-purchase-ui";
-import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
+import { BILLING_FIELD_CAPS } from "@/lib/billing/billing-field-caps";
 import type { PaidConversionRefusal } from "@/lib/billing/eligibility";
 import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import { EARLY_ACCESS_REQUEST_PATH, isUsStateCode, US_STATES } from "@/lib/billing/tax-ids";
@@ -118,15 +118,19 @@ export function declaredPayerFacts(d: PayerDeclaration): {
 /**
  * Where a gate refusal points, if anywhere: `complimentary_grant` links to the org's complimentary
  * Early Access request (EA-3, #7325). Every other refusal is the payer's to fix on this form.
+ *
+ * `label` is the link's text in the interface language — a sheet passes
+ * `useTranslations("checkout.payer")("requestEarlyAccess")`; the default is that message's English.
  */
 export function refusalActionFor(
 	reason: PaidConversionRefusal,
 	orgSlug: string | null,
+	label = "Request complimentary Early Access",
 ): { href: string; label: string } | null {
 	if (reason !== "complimentary_grant" || !orgSlug) return null;
 	return {
 		href: globalHref(orgSlug, EARLY_ACCESS_REQUEST_PATH),
-		label: "Request complimentary Early Access",
+		label,
 	};
 }
 
@@ -135,28 +139,34 @@ function asksVatNumber(capacity: PayerCapacity | undefined, country: string): bo
 	return capacity === "organization" && EU_MEMBER_STATES.includes(country.trim().toUpperCase());
 }
 
-/** A trimmed string no longer than `max`. */
-function capped(max: number) {
-	return z.string().trim().max(max, tooLongMessage(max));
+/** The declaration form's messages (`checkout.payer`). */
+type PayerT = ReturnType<typeof useTranslations<"checkout.payer">>;
+
+/** The address step's messages (`checkout.address`). */
+type AddressT = ReturnType<typeof useTranslations<"checkout.address">>;
+
+/** A trimmed string no longer than `max`; `tooLong` is the sentence for one that is longer. */
+function capped(max: number, tooLong: string) {
+	return z.string().trim().max(max, tooLong);
 }
 
-/** The declaration form's schema. */
-function declarationSchema() {
+/** The declaration form's schema, its messages in the interface language (`t` is `checkout.payer`). */
+function declarationSchema(t: PayerT) {
 	return z
 	.object({
 		capacity: z.enum(["consumer", "organization"], {
-			error: "Choose whether you are buying as an individual or for an organization.",
+			error: t("errors.capacity"),
 		}),
 		billingCountry: z
 			.string()
 			.trim()
-			.length(2, "Select the country this purchase is billed in."),
+			.length(2, t("errors.billingCountry")),
 		authorityAttestation: z
 			.string()
 			.trim()
-			.max(200, "Keep the role under 200 characters."),
+			.max(200, t("errors.authorityTooLong")),
 		vatIdStatus: z.enum(["", "given", "not_given"]),
-		vatId: capped(32),
+		vatId: capped(32, t("errors.tooLong", { max: 32 })),
 		billingState: z.string(),
 	})
 	.superRefine((values, ctx) => {
@@ -165,18 +175,18 @@ function declarationSchema() {
 				ctx.addIssue({
 					code: "custom",
 					path: ["vatIdStatus"],
-					message: "Say whether the organization has a VAT number.",
+					message: t("errors.vatIdStatus"),
 				});
 			}
 			if (values.vatIdStatus === "given" && values.vatId.length === 0) {
-				ctx.addIssue({ code: "custom", path: ["vatId"], message: "Enter the VAT number." });
+				ctx.addIssue({ code: "custom", path: ["vatId"], message: t("errors.vatId") });
 			}
 		}
 		if (values.billingCountry.trim().toUpperCase() === "US" && !isUsStateCode(values.billingState)) {
 			ctx.addIssue({
 				code: "custom",
 				path: ["billingState"],
-				message: "Select the US state this purchase is billed in.",
+				message: t("errors.billingState"),
 			});
 		}
 		
@@ -188,16 +198,14 @@ function declarationSchema() {
 			ctx.addIssue({
 				code: "custom",
 				path: ["authorityAttestation"],
-				message:
-					"State the role under which you can bind this organization — director, authorised signatory, procurement.",
+				message: t("errors.authorityRequired"),
 			});
 		}
 		if (values.capacity === "consumer" && values.authorityAttestation.length > 0) {
 			ctx.addIssue({
 				code: "custom",
 				path: ["authorityAttestation"],
-				message:
-					"An individual purchase binds nobody but you — clear this field, or choose the organization option.",
+				message: t("errors.authorityConsumer"),
 			});
 		}
 	});
@@ -205,24 +213,17 @@ function declarationSchema() {
 
 type FormData = z.infer<ReturnType<typeof declarationSchema>>;
 
-/** The two regimes, with what each one actually means for the person choosing. */
+/**
+ * The two regimes, with what each one actually means for the person choosing: the capacity and the
+ * `checkout.payer` keys of its label and description.
+ */
 const CAPACITY_OPTIONS: ReadonlyArray<{
 	value: PayerCapacity;
-	label: string;
-	description: string;
+	label: "consumer" | "organization";
+	description: "consumerDescription" | "organizationDescription";
 }> = [
-	{
-		value: "consumer",
-		label: "An individual",
-		description:
-			"You are buying for yourself, outside any trade or business. Consumer law applies, including the 14-day right to withdraw.",
-	},
-	{
-		value: "organization",
-		label: "An organization",
-		description:
-			"You are buying on behalf of a company or other legal person. Consumer protections do not apply.",
-	},
+	{ value: "consumer", label: "consumer", description: "consumerDescription" },
+	{ value: "organization", label: "organization", description: "organizationDescription" },
 ];
 
 /** The capacity and country of a declaration still being filled in; either may be unanswered. */
@@ -276,8 +277,10 @@ export function PayerDeclarationForm({
 	onBack,
 	onDeclare,
 }: PayerDeclarationFormProps) {
+	const t = useTranslations("checkout.payer");
+	const schema = useMemo(() => declarationSchema(t), [t]);
 	const form = useForm<FormData>({
-		resolver: zodResolver(declarationSchema()),
+		resolver: zodResolver(schema),
 		// No capacity, and no VAT-number answer. The point of each is that it is answered, not defaulted.
 		defaultValues: {
 			capacity: undefined,
@@ -336,19 +339,19 @@ export function PayerDeclarationForm({
 					disabled={busy}
 					className="shrink-0 self-start text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 				>
-					← Back
+					{t("back")}
 				</button>
 			)}
 
 			<fieldset className="space-y-1.5" disabled={busy}>
 				<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
-					Who is this purchase for?
+					{t("whoFor")}
 					<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-						required
+						{t("required")}
 					</span>
 				</legend>
 				<p className="text-ui-xs text-text-tertiary">
-					The two carry different rights, so we cannot guess.
+					{t("whoForHint")}
 				</p>
 				<div className="space-y-2 pt-1">
 					{CAPACITY_OPTIONS.map((option) => (
@@ -364,10 +367,10 @@ export function PayerDeclarationForm({
 							/>
 							<span className="flex min-w-0 flex-col gap-0.5">
 								<span className="text-ui-sm font-medium text-text-primary">
-									{option.label}
+									{t(option.label)}
 								</span>
 								<span className="text-ui-xs leading-snug text-text-tertiary">
-									{option.description}
+									{t(option.description)}
 								</span>
 							</span>
 						</label>
@@ -381,7 +384,7 @@ export function PayerDeclarationForm({
 			</fieldset>
 
 			<Field
-				label="Billing country"
+				label={t("billingCountry")}
 				required
 				error={form.formState.errors.billingCountry?.message}
 			>
@@ -400,18 +403,18 @@ export function PayerDeclarationForm({
 			</Field>
 
 			{iso === "US" && (
-				<Field label="State" required error={form.formState.errors.billingState?.message}>
+				<Field label={t("state")} required error={form.formState.errors.billingState?.message}>
 					<Controller
 						control={form.control}
 						name="billingState"
 						render={({ field }) => (
 							<Select value={field.value} onValueChange={field.onChange} disabled={busy}>
 								<SelectTrigger
-									aria-label="State"
+									aria-label={t("state")}
 									aria-invalid={Boolean(form.formState.errors.billingState)}
 									className="w-full"
 								>
-									<SelectValue placeholder="Select a state" />
+									<SelectValue placeholder={t("selectState")} />
 								</SelectTrigger>
 								<SelectContent>
 									{US_STATES.map((s) => (
@@ -429,16 +432,16 @@ export function PayerDeclarationForm({
 			{asksVat && (
 				<fieldset className="space-y-1.5" disabled={busy}>
 					<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
-						Does the organization have a VAT number?
+						{t("vatQuestion")}
 						<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-							required
+							{t("required")}
 						</span>
 					</legend>
 					<div className="flex gap-4 pt-1">
 						{(
 							[
-								["given", "Yes"],
-								["not_given", "No"],
+								["given", "yes"],
+								["not_given", "no"],
 							] as const
 						).map(([value, label]) => (
 							<label key={value} className="flex items-center gap-2 text-ui-sm text-text-secondary">
@@ -448,7 +451,7 @@ export function PayerDeclarationForm({
 									className="size-4 accent-[var(--text-primary)]"
 									{...form.register("vatIdStatus")}
 								/>
-								{label}
+								{t(label)}
 							</label>
 						))}
 					</div>
@@ -461,11 +464,11 @@ export function PayerDeclarationForm({
 			)}
 
 			{asksVat && vatIdStatus === "given" && (
-				<Field label="VAT number" required error={form.formState.errors.vatId?.message}>
+				<Field label={t("vatNumber")} required error={form.formState.errors.vatId?.message}>
 					{(id) => (
 						<Input
 							id={id}
-							aria-label="VAT number" placeholder="DE123456789"
+							aria-label={t("vatNumber")} placeholder="DE123456789"
 							autoComplete="off"
 							disabled={busy}
 							{...form.register("vatId")}
@@ -476,7 +479,7 @@ export function PayerDeclarationForm({
 
 			{capacity === "organization" && (
 				<Field
-					label="Your authority to bind it"
+					label={t("authority")}
 					required
 					error={form.formState.errors.authorityAttestation?.message}
 				>
@@ -484,13 +487,13 @@ export function PayerDeclarationForm({
 						<>
 							<Input
 								id={id}
-								placeholder="Director"
+								placeholder={t("authorityPlaceholder")}
 								autoComplete="organization-title"
 								disabled={busy}
 								{...form.register("authorityAttestation")}
 							/>
 							<p className="pt-1 text-ui-xs text-text-tertiary">
-								A purchase that binds a legal person needs someone to say they can bind it.
+								{t("authorityHint")}
 							</p>
 						</>
 					)}
@@ -513,25 +516,33 @@ export function PayerDeclarationForm({
 			)}
 
 			<Button type="submit" disabled={busy} className="mt-auto w-full">
-				{busy ? "Checking…" : submitLabel}
+				{busy ? t("checking") : submitLabel}
 				<ArrowRight size={15} />
 			</Button>
 		</form>
 	);
 }
 
-/** The address step's schema: the same fields and caps as the checkout form. */
-const addressSchema = z.object({
-	name: capped(BILLING_FIELD_CAPS.name).min(1, "Enter the name to bill — the organization's, or yours."),
-	line1: capped(BILLING_FIELD_CAPS.line1).min(1, "Enter the address."),
-	line2: capped(BILLING_FIELD_CAPS.line2),
-	city: capped(BILLING_FIELD_CAPS.city).min(1, "Enter the city."),
-	postalCode: capped(BILLING_FIELD_CAPS.postalCode).min(1, "Enter the postal code."),
-	/** The consumer's immediate-start box; only read when the step asks for it. */
-	startNow: z.boolean(),
-});
+/**
+ * The address step's schema: the same fields and caps as the checkout form. `t` is
+ * `checkout.address`; `tooLong` turns a cap into its sentence.
+ */
+function addressSchema(t: AddressT, tooLong: (max: number) => string) {
+	return z.object({
+		name: capped(BILLING_FIELD_CAPS.name, tooLong(BILLING_FIELD_CAPS.name)).min(1, t("errors.name")),
+		line1: capped(BILLING_FIELD_CAPS.line1, tooLong(BILLING_FIELD_CAPS.line1)).min(1, t("errors.line1")),
+		line2: capped(BILLING_FIELD_CAPS.line2, tooLong(BILLING_FIELD_CAPS.line2)),
+		city: capped(BILLING_FIELD_CAPS.city, tooLong(BILLING_FIELD_CAPS.city)).min(1, t("errors.city")),
+		postalCode: capped(BILLING_FIELD_CAPS.postalCode, tooLong(BILLING_FIELD_CAPS.postalCode)).min(
+			1,
+			t("errors.postalCode"),
+		),
+		/** The consumer's immediate-start box; only read when the step asks for it. */
+		startNow: z.boolean(),
+	});
+}
 
-type AddressFormData = z.infer<typeof addressSchema>;
+type AddressFormData = z.infer<ReturnType<typeof addressSchema>>;
 
 interface BillingAddressFormProps {
 	/** The declared billing country — the address is in it, and is not asked again. */
@@ -572,8 +583,15 @@ export function BillingAddressForm({
 	onBack,
 	onSubmit,
 }: BillingAddressFormProps) {
+	const t = useTranslations("checkout.address");
+	const tPayer = useTranslations("checkout.payer");
+	// The address hints (`checkout.addressPlaceholders`, shared with the other address form) describe
+	// what goes in a field, never a sample value: a sample names a country and a kind of payer, and
+	// both are already declared by now. City and postal code have none — the label says it all.
+	const tPlaceholder = useTranslations("checkout.addressPlaceholders");
+	const schema = useMemo(() => addressSchema(t, (max) => tPayer("errors.tooLong", { max })), [t, tPayer]);
 	const form = useForm<AddressFormData>({
-		resolver: zodResolver(addressSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: "", line1: "", line2: "", city: "", postalCode: "", startNow: false },
 		mode: "onSubmit",
 	});
@@ -608,36 +626,36 @@ export function BillingAddressForm({
 					disabled={busy}
 					className="shrink-0 self-start text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 				>
-					← Back
+					{tPayer("back")}
 				</button>
 			)}
 			<p className="text-ui-xs text-text-tertiary">
-				The invoice is addressed to this name and address.
+				{t("intro")}
 			</p>
-			<Field label="Billing name" required error={errors.name?.message}>
+			<Field label={t("billingName")} required error={errors.name?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Billing name" placeholder={ADDRESS_PLACEHOLDERS.name} autoComplete={capacity === "consumer" ? "name" : "organization"} disabled={busy} {...form.register("name")} />
+					<Input id={id} aria-label={t("billingName")} placeholder={tPlaceholder("name")} autoComplete={capacity === "consumer" ? "name" : "organization"} disabled={busy} {...form.register("name")} />
 				)}
 			</Field>
-			<Field label="Address line 1" required error={errors.line1?.message}>
+			<Field label={t("line1")} required error={errors.line1?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Address line 1" placeholder={ADDRESS_PLACEHOLDERS.line1} autoComplete="address-line1" disabled={busy} {...form.register("line1")} />
+					<Input id={id} aria-label={t("line1")} placeholder={tPlaceholder("line1")} autoComplete="address-line1" disabled={busy} {...form.register("line1")} />
 				)}
 			</Field>
-			<Field label="Address line 2" error={errors.line2?.message}>
+			<Field label={t("line2")} error={errors.line2?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Address line 2" placeholder={ADDRESS_PLACEHOLDERS.line2} autoComplete="address-line2" disabled={busy} {...form.register("line2")} />
+					<Input id={id} aria-label={t("line2")} placeholder={tPlaceholder("line2")} autoComplete="address-line2" disabled={busy} {...form.register("line2")} />
 				)}
 			</Field>
 			<div className="grid grid-cols-2 gap-3">
-				<Field label="City" required error={errors.city?.message}>
+				<Field label={t("city")} required error={errors.city?.message}>
 					{(id) => (
-						<Input id={id} aria-label="City" placeholder={ADDRESS_PLACEHOLDERS.city || undefined} autoComplete="address-level2" disabled={busy} {...form.register("city")} />
+						<Input id={id} aria-label={t("city")} autoComplete="address-level2" disabled={busy} {...form.register("city")} />
 					)}
 				</Field>
-				<Field label="Postal code" required error={errors.postalCode?.message}>
+				<Field label={t("postalCode")} required error={errors.postalCode?.message}>
 					{(id) => (
-						<Input id={id} aria-label="Postal code" placeholder={ADDRESS_PLACEHOLDERS.postalCode || undefined} autoComplete="postal-code" disabled={busy} {...form.register("postalCode")} />
+						<Input id={id} aria-label={t("postalCode")} autoComplete="postal-code" disabled={busy} {...form.register("postalCode")} />
 					)}
 				</Field>
 			</div>
