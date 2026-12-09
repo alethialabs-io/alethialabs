@@ -8,17 +8,24 @@
 // ee/src/session-policy/policy-write.ts), handed through by the action; nothing here restates it.
 
 import { formatMinutes } from "@repo/format";
+import { createTranslator } from "next-intl";
+import type { Locale } from "@/i18n/locales";
+import { MESSAGES } from "@/i18n/messages";
 import type { SignInPolicyView } from "@/lib/rpc/procedures/sign-in-policy";
 import { SESSION_IDLE_MINUTES, SESSION_MAX_AGE_MINUTES, type SignInStepUpReason } from "@/lib/validations/sign-in-policy";
 
 /** The DOM id of the section, for a link to it. */
 export const SIGN_IN_REQUIREMENTS_ANCHOR = "sign-in-requirements";
 
+/** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
+function copyIn(locale: Locale) {
+	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.signIn.copy" });
+}
+
 /** The reasons a member would be stepped up, as the confirmation's table says them. */
-export const STEP_UP_REASON_LABELS: Record<SignInStepUpReason, string> = {
-	no_second_factor: "No second factor",
-	not_phishing_resistant: "App only, needs a passkey",
-};
+export function stepUpReasonLabel(reason: SignInStepUpReason, locale: Locale = "en"): string {
+	return copyIn(locale)(`reason.${reason}`);
+}
 
 /** The three switches, in the order the section draws them. */
 export const POLICY_SWITCHES = ["requireSecondFactor", "secondFactorPhishingResistantOnly", "requireIdpMfaClaim"] as const;
@@ -27,23 +34,10 @@ export const POLICY_SWITCHES = ["requireSecondFactor", "secondFactorPhishingResi
 export type PolicySwitch = (typeof POLICY_SWITCHES)[number];
 
 /** Each switch's title and what it does. */
-export const SWITCH_COPY: Record<PolicySwitch, { title: string; description: string }> = {
-	requireSecondFactor: {
-		title: "Require a second factor",
-		description:
-			"Members must use a passkey, a security key or an authenticator app. Signing in with your SSO counts unless you turn on the IdP MFA option below.",
-	},
-	secondFactorPhishingResistantOnly: {
-		title: "Accept only passkeys and security keys",
-		description:
-			"Codes from an authenticator app and recovery codes stop counting. They can be typed into a fake site; a passkey cannot.",
-	},
-	requireIdpMfaClaim: {
-		title: "Require MFA from your identity provider",
-		description:
-			"An SSO sign-in counts only when the provider says MFA was used (OIDC amr). SAML providers do not say, so their members confirm a factor in Alethia.",
-	},
-};
+export function switchCopy(key: PolicySwitch, locale: Locale = "en"): { title: string; description: string } {
+	const t = copyIn(locale);
+	return { title: t(`switch.${key}.title`), description: t(`switch.${key}.description`) };
+}
 
 /** A lifetime choice: a preset's minutes, the default (null), or a custom number. */
 export interface LifetimePreset {
@@ -82,27 +76,33 @@ export const CUSTOM = "custom";
  * A number of minutes in words, as the presets say them: "45 minutes", "1 hour", "24 hours", "7 days";
  * anything else in the shared format ("1h 30m"). Days only past one day, so 1440 reads "24 hours".
  */
-export function minutesInWords(minutes: number): string {
-	if (minutes > 1440 && minutes % 1440 === 0) {
-		const days = minutes / 1440;
-		return `${days} day${days === 1 ? "" : "s"}`;
-	}
-	if (minutes > 0 && minutes % 60 === 0) {
-		const hours = minutes / 60;
-		return `${hours} hour${hours === 1 ? "" : "s"}`;
-	}
-	if (minutes > 0 && minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-	return formatMinutes(minutes);
+export function minutesInWords(minutes: number, locale: Locale = "en"): string {
+	const t = copyIn(locale);
+	if (minutes > 1440 && minutes % 1440 === 0) return t("days", { count: minutes / 1440 });
+	if (minutes > 0 && minutes % 60 === 0) return t("hours", { count: minutes / 60 });
+	if (minutes > 0 && minutes < 60) return t("minutes", { count: minutes });
+	// English keeps the shared format ("1h 30m"); `@repo/format` speaks no other language yet.
+	if (locale === "en") return formatMinutes(minutes);
+	const whole = Math.max(0, Math.round(minutes));
+	return t("hoursMinutes", { hours: Math.floor(whole / 60), minutes: whole % 60 });
 }
 
 /** The absolute lifetime as the section says it: a number, or the instance default with its value. */
-export function maxAgeLabel(minutes: number | null, instanceMinutes: number): string {
-	return minutes === null ? `Instance default (${minutesInWords(instanceMinutes)})` : minutesInWords(minutes);
+export function maxAgeLabel(minutes: number | null, instanceMinutes: number, locale: Locale = "en"): string {
+	return minutes === null
+		? copyIn(locale)("instanceDefaultWith", { value: minutesInWords(instanceMinutes, locale) })
+		: minutesInWords(minutes, locale);
 }
 
 /** The idle timeout as the section says it. */
-export function idleLabel(minutes: number | null): string {
-	return minutes === null ? "None" : minutesInWords(minutes);
+export function idleLabel(minutes: number | null, locale: Locale = "en"): string {
+	return minutes === null ? copyIn(locale)("none") : minutesInWords(minutes, locale);
+}
+
+/** A preset's label in `locale`: the instance default, "None", or its duration in words. */
+export function presetLabel(preset: LifetimePreset, kind: "maxAge" | "idle", locale: Locale = "en"): string {
+	if (preset.minutes !== null) return minutesInWords(preset.minutes, locale);
+	return copyIn(locale)(kind === "maxAge" ? "instanceDefault" : "none");
 }
 
 /** The select value for a stored lifetime: its preset, or "custom". */
@@ -111,10 +111,20 @@ export function presetValueOf(minutes: number | null, presets: readonly Lifetime
 }
 
 /** The bounds sentence under each lifetime. */
-export const MAX_AGE_HINT = `Members sign in again after this long, however active. ${minutesInWords(SESSION_MAX_AGE_MINUTES.min)} to ${minutesInWords(SESSION_MAX_AGE_MINUTES.max)}.`;
+export function maxAgeHint(locale: Locale = "en"): string {
+	return copyIn(locale)("maxAgeHint", {
+		min: minutesInWords(SESSION_MAX_AGE_MINUTES.min, locale),
+		max: minutesInWords(SESSION_MAX_AGE_MINUTES.max, locale),
+	});
+}
 
-/** The bounds sentence under the idle timeout. */
-export const IDLE_HINT = `Members sign in again after this long without activity. ${minutesInWords(SESSION_IDLE_MINUTES.min)} to ${minutesInWords(SESSION_IDLE_MINUTES.max)}.`;
+/** The idle timeout's hint: what it does and its bounds, in `locale`. */
+export function idleHint(locale: Locale = "en"): string {
+	return copyIn(locale)("idleHint", {
+		min: minutesInWords(SESSION_IDLE_MINUTES.min, locale),
+		max: minutesInWords(SESSION_IDLE_MINUTES.max, locale),
+	});
+}
 
 /**
  * Whether a lifetime change makes sessions end sooner: a limit where there was none, or a shorter
@@ -139,32 +149,36 @@ export function lifetimeChangeLines(
 	change: LifetimeChange,
 	instanceMinutes: number,
 	orgName: string,
+	locale: Locale = "en",
 ): string[] {
+	const t = copyIn(locale);
 	const lines: string[] = [];
 	if (change.sessionMaxAgeMinutes !== undefined) {
-		const from = policy.sessionMaxAgeMinutes === null ? "instance default" : minutesInWords(policy.sessionMaxAgeMinutes);
-		const to = change.sessionMaxAgeMinutes === null ? "instance default" : minutesInWords(change.sessionMaxAgeMinutes);
+		const from =
+			policy.sessionMaxAgeMinutes === null ? t("instanceDefaultLower") : minutesInWords(policy.sessionMaxAgeMinutes, locale);
+		const to =
+			change.sessionMaxAgeMinutes === null ? t("instanceDefaultLower") : minutesInWords(change.sessionMaxAgeMinutes, locale);
 		lines.push(
 			shortens(policy.sessionMaxAgeMinutes, change.sessionMaxAgeMinutes, instanceMinutes)
-				? `Session lifetime: ${from} → ${to}. Sessions older than that end at their next request in ${orgName}, including yours.`
-				: `Session lifetime: ${from} → ${to}.`,
+				? t("lifetimeShorter", { from, to, org: orgName })
+				: t("lifetime", { from, to }),
 		);
 	}
 	if (change.sessionIdleMinutes !== undefined) {
-		const from = idleLabel(policy.sessionIdleMinutes).toLowerCase();
-		const to = idleLabel(change.sessionIdleMinutes).toLowerCase();
+		const from = idleLabel(policy.sessionIdleMinutes, locale).toLowerCase();
+		const to = idleLabel(change.sessionIdleMinutes, locale).toLowerCase();
 		lines.push(
 			shortens(policy.sessionIdleMinutes, change.sessionIdleMinutes, null)
-				? `Idle timeout: ${from} → ${to}. Sessions idle longer than that end at their next request in ${orgName}, including yours.`
-				: `Idle timeout: ${from} → ${to}.`,
+				? t("idleShorter", { from, to, org: orgName })
+				: t("idle", { from, to }),
 		);
 	}
 	return lines;
 }
 
 /** "1 member" / "53 members". */
-export function membersCount(n: number): string {
-	return `${n} member${n === 1 ? "" : "s"}`;
+export function membersCount(n: number, locale: Locale = "en"): string {
+	return copyIn(locale)("members", { count: n });
 }
 
 /** The plan a switch or a lifetime needs, as its badge says it. */
