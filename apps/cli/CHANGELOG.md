@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.16.0...cli-v0.16.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **verify:** every receipt verifier accepts fields it does not model, so a receipt can grow (IAC-P0d) ([#9074](https://github.com/alethialabs-io/alethialabs/issues/9074)) ([37996d0](https://github.com/alethialabs-io/alethialabs/commit/37996d09bcedd2db29a6d28918823f720b0846e9))
+
 ## [0.16.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.15.0...cli-v0.16.0) (2026-12-08)
 
 
