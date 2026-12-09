@@ -300,3 +300,113 @@ func TestHetznerTemplateCouplings(t *testing.T) {
 	})
 	assertNoFail(t, rep)
 }
+
+// TestEngineCatalogCouplings holds the engine catalog (IAC-P2b, docs/design/iac-engine-selection.md
+// §7.1) to every place that carries a copy of it:
+//
+//   - the catalog's default is the `tofu` static coupling's value, so it is also the Go const, the
+//     Dockerfile ARG and the workflow envs TestStaticCouplings holds to that value;
+//   - the runner image bakes exactly the catalog's Baked() set, each with both sha256 ARGs;
+//   - the cosign identity the image verifies against is the catalog's `verify` identity;
+//   - the template gate reads its engine list from the catalog, not from a literal.
+func TestEngineCatalogCouplings(t *testing.T) {
+	m := compat.MustLoad()
+	cat, err := m.OpenTofu()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tofuCoupling *compat.StaticCoupling
+	for i := range m.StaticCouplings {
+		if m.StaticCouplings[i].ID == "tofu" {
+			tofuCoupling = &m.StaticCouplings[i]
+		}
+	}
+	if tofuCoupling == nil {
+		t.Fatal("matrix.json has no `tofu` static coupling")
+	}
+	if normVer(tofuCoupling.Value) != cat.Default {
+		t.Errorf("static_couplings[tofu].value = %q, engines[opentofu].default = %q — they are one value", tofuCoupling.Value, cat.Default)
+	}
+	if normVer(tofu.DefaultIaCVersion) != cat.Default {
+		t.Errorf("tofu.DefaultIaCVersion = %q, engines[opentofu].default = %q", tofu.DefaultIaCVersion, cat.Default)
+	}
+
+	root := repoRoot(t)
+	if root == "" {
+		t.Skip("go.work not found; not in a monorepo checkout — skipping file scrapes")
+	}
+
+	t.Run("baked set", func(t *testing.T) {
+		df := readRepoFile(t, root, tofuCoupling.Dockerfile)
+		baked := cat.Baked()
+		// TOFU_BAKED_VERSIONS arrives with the multi-engine image (#9064). Until then the image
+		// bakes the one engine named by TOFU_VERSION, and the catalog must say exactly that.
+		var inImage []string
+		if m := regexp.MustCompile(`(?m)^ARG TOFU_BAKED_VERSIONS="?([^"\n]*)"?`).FindStringSubmatch(df); m != nil {
+			inImage = strings.Fields(strings.ReplaceAll(m[1], ",", " "))
+		} else {
+			inImage = []string{normVer(firstMatch(t, df, tofuCoupling.Dockerfile, regexp.MustCompile(`(?m)^ARG TOFU_VERSION=(\S+)`)))}
+		}
+		if strings.Join(inImage, " ") != strings.Join(baked, " ") {
+			t.Errorf("%s bakes %v, catalog Baked() = %v — the image must carry exactly the baked minors", tofuCoupling.Dockerfile, inImage, baked)
+		}
+		// Each baked engine carries both pinned checksums. The single-engine image names them
+		// TOFU_SHA256_<ARCH>; a multi-engine image names them per version.
+		for _, v := range baked {
+			for _, arch := range []string{"AMD64", "ARM64"} {
+				perVersion := `TOFU_SHA256_` + strings.ReplaceAll(v, ".", "_") + `_` + arch
+				single := `TOFU_SHA256_` + arch
+				re := regexp.MustCompile(`(?m)^ARG (?:` + perVersion + `|` + single + `)=[0-9a-f]{64}\s*$`)
+				if !re.MatchString(df) {
+					t.Errorf("%s has no sha256 ARG for baked engine %s on %s (%s or %s)", tofuCoupling.Dockerfile, v, arch, perVersion, single)
+				}
+			}
+		}
+	})
+
+	t.Run("verify identity", func(t *testing.T) {
+		const script = "scripts/verify-opentofu-release.sh"
+		src := readRepoFile(t, root, script)
+		prefix := firstMatch(t, src, script, regexp.MustCompile(`(?m)^readonly IDENTITY_PREFIX="([^"]+)"`))
+		issuer := firstMatch(t, src, script, regexp.MustCompile(`(?m)^readonly OIDC_ISSUER="([^"]+)"`))
+		if prefix != cat.Verify.CertificateIdentityPrefix {
+			t.Errorf("%s IDENTITY_PREFIX = %q, catalog verify.certificate_identity_prefix = %q", script, prefix, cat.Verify.CertificateIdentityPrefix)
+		}
+		if issuer != cat.Verify.CertificateOIDCIssuer {
+			t.Errorf("%s OIDC_ISSUER = %q, catalog verify.certificate_oidc_issuer = %q", script, issuer, cat.Verify.CertificateOIDCIssuer)
+		}
+		pre := firstMatch(t, src, script, regexp.MustCompile(`\*-alpha\*\|\*-beta\*\)\s*ref="([^"]+)"`))
+		if pre != cat.Verify.PrereleaseRef {
+			t.Errorf("%s signs pre-releases from ref %q, catalog verify.prerelease_ref = %q", script, pre, cat.Verify.PrereleaseRef)
+		}
+	})
+
+	t.Run("template gate reads the catalog", func(t *testing.T) {
+		const wf = ".github/workflows/infra-templates.yml"
+		src := readRepoFile(t, root, wf)
+		// The gate's engine list is computed from matrix.json, and the per-engine jobs run it.
+		readsCatalog := false
+		for _, line := range strings.Split(src, "\n") {
+			if tl := strings.TrimSpace(line); !strings.HasPrefix(tl, "#") && strings.Contains(tl, "packages/core/compat/matrix.json") {
+				readsCatalog = true
+			}
+		}
+		if !readsCatalog {
+			t.Errorf("%s does not read packages/core/compat/matrix.json — the gate must run the catalog's supported minors", wf)
+		}
+		if !regexp.MustCompile(`tofu_version:\s*\$\{\{\s*matrix\.tofu\s*\}\}`).MatchString(src) {
+			t.Errorf("%s does not install `matrix.tofu` — the gate must run each catalog engine, not a literal", wf)
+		}
+		// No literal engine version besides the coupled TOFU_VERSION env.
+		lit := regexp.MustCompile(`\b1\.\d+\.\d+\b`)
+		for i, line := range strings.Split(src, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "TOFU_VERSION:") {
+				continue
+			}
+			if lit.MatchString(trimmed) {
+				t.Errorf("%s:%d carries a literal engine version: %s", wf, i+1, trimmed)
+			}
+		}
+	})
+}
