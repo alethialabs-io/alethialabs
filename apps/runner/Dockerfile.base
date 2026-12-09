@@ -106,26 +106,45 @@ RUN apk upgrade --no-cache && apk add --no-cache \
 # SSOT: packages/core/compat/matrix.json static_couplings[tofu].value must equal this ARG and the
 # tofu.DefaultIaCVersion Go const (asserted by the compat couplings drift test, #1214).
 #
-# The archive is checked against a sha256 PINNED here, per arch, copied from the release's official
-# tofu_<v>_SHA256SUMS when the version was bumped (#9056). A SUMS file fetched at build time from the
-# same origin as the archive proves the download is intact, not that it is the archive that was
-# reviewed; a pin does both. Bumping TOFU_VERSION without the two pins fails the build, which is the
-# point. (Verifying the SUMS signature with cosign is #9057.)
+# Two independent checks, both of which must pass or the build fails:
+#   1. Authenticity (#9057): scripts/verify-opentofu-release.sh fetches tofu_<v>_SHA256SUMS with its
+#      keyless cosign signature and certificate, and verifies them against the identity OpenTofu
+#      documents for its release workflow (release.yml@refs/heads/v<MAJOR.MINOR>, issuer
+#      token.actions.githubusercontent.com — https://opentofu.org/docs/intro/install/standalone/).
+#      Only then is the archive checked against its line in that SUMS file. `--self-test` also makes
+#      cosign reject a one-byte-tampered copy of the SUMS file on every build, so a verifier that
+#      silently accepts anything cannot stay green.
+#   2. Review pin (#9056): the archive's sha256 is PINNED here, per arch, copied from the official
+#      SUMS when the version was bumped. Bumping TOFU_VERSION without the two pins fails the build.
+#
+# cosign itself is pinned by sha256 per arch (from sigstore/cosign's cosign_checksums.txt for that
+# release) and lives only inside this RUN — it is not shipped in the image. cosign 3.x warns that
+# --signature/--certificate are deprecated in favour of --bundle; OpenTofu publishes .sig/.pem, not
+# a bundle, and 3.1.6 verifies them (the transparency-log entry is looked up online).
 ARG TOFU_VERSION=1.13.11
 ARG TOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
 ARG TOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
+ARG COSIGN_VERSION=3.1.6
+ARG COSIGN_SHA256_AMD64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+ARG COSIGN_SHA256_ARM64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+COPY scripts/verify-opentofu-release.sh /usr/local/lib/alethia/verify-opentofu-release.sh
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     case "${ARCH}" in \
-      amd64) WANT="${TOFU_SHA256_AMD64}" ;; \
-      arm64) WANT="${TOFU_SHA256_ARM64}" ;; \
-      *) echo "no pinned OpenTofu sha256 for ${ARCH}" >&2; exit 1 ;; \
+      amd64) WANT="${TOFU_SHA256_AMD64}"; COSIGN_WANT="${COSIGN_SHA256_AMD64}" ;; \
+      arm64) WANT="${TOFU_SHA256_ARM64}"; COSIGN_WANT="${COSIGN_SHA256_ARM64}" ;; \
+      *) echo "no pinned OpenTofu/cosign sha256 for ${ARCH}" >&2; exit 1 ;; \
     esac && \
+    WORK=$(mktemp -d) && cd "${WORK}" && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${ARCH}" -o cosign && \
+    echo "${COSIGN_WANT}  cosign" | sha256sum -c - && \
+    chmod +x cosign && \
     ASSET="tofu_${TOFU_VERSION}_linux_${ARCH}.zip" && \
-    cd /tmp && \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/${ASSET}" -o "${ASSET}" && \
+    COSIGN="${WORK}/cosign" bash /usr/local/lib/alethia/verify-opentofu-release.sh \
+      --version "${TOFU_VERSION}" --dir "${WORK}/sums" --asset "${WORK}/${ASSET}" --self-test && \
     echo "${WANT}  ${ASSET}" | sha256sum -c - && \
     unzip "${ASSET}" -d /usr/local/bin tofu && \
-    rm -f "${ASSET}" && \
+    cd / && rm -rf "${WORK}" && \
     chmod +x /usr/local/bin/tofu
 
 # Infracost (Apache-2.0) — cost estimation. Baked in so the runner never downloads it at provision
