@@ -52,6 +52,49 @@ vi.mock("next-runtime-env", () => ({
   env: (key: string) => process.env[key],
 }));
 
+// ── Every test runs in ENGLISH, against the real English catalogue, with no provider to mount ──
+//
+// next-intl reads its language and messages from a React provider (client components) or from the
+// request config `next.config.ts` wires in (server). A unit test has neither: component tests render
+// one screen with no root layout above it, and server actions run with no request. So the entry
+// points are replaced here, once, by translators built over `EN_MESSAGES` itself:
+//   - a component asserts the same English it always rendered, because the English catalogue IS the
+//     text that used to be inline;
+//   - a missing key, or a message called without one of its arguments, THROWS (`onError`), where
+//     the real provider would log and render the key — this is not a stub that echoes keys back.
+// Bulgarian is proven by tests/i18n/catalogue-parity.test.ts against the catalogues themselves.
+vi.mock("next-intl", async () => {
+  const actual = await vi.importActual<typeof import("next-intl")>("next-intl");
+  const { EN_MESSAGES } = await import("@/i18n/messages");
+  // One translator per namespace, kept, as the real hook keeps it: a component that lists `t` in an
+  // effect's dependencies must not see a new function on every render.
+  const translators = new Map<string | undefined, unknown>();
+  return {
+    ...actual,
+    useLocale: () => "en",
+    useTranslations: (namespace?: Parameters<typeof actual.createTranslator>[0]["namespace"]) => {
+      if (!translators.has(namespace)) {
+        translators.set(namespace, actual.createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }));
+      }
+      return translators.get(namespace);
+    },
+  };
+});
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
+  const { EN_MESSAGES } = await import("@/i18n/messages");
+  return {
+    getLocale: async () => "en",
+    getMessages: async () => EN_MESSAGES,
+    getTranslations: async (namespace?: Parameters<typeof createTranslator>[0]["namespace"]) =>
+      createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }),
+    getRequestConfig: <T,>(factory: T) => factory,
+  };
+});
+// The language switch refreshes the route through the App Router, which a component test does not
+// mount; it renders nothing here, and tests/components/i18n/language-switch.test.tsx unmocks it.
+vi.mock("@/components/i18n/language-switch", () => ({ LanguageSwitch: () => null }));
+
 // jsdom lacks a few DOM APIs that Base UI overlays and command lists touch on mount (ResizeObserver, layout
 // measurement, pointer capture). Stub them so dialog/command/select-based components render in
 // component tests. Purely additive — only fills gaps jsdom doesn't provide.

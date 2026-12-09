@@ -1887,13 +1887,13 @@
 					"shows": "The billing settings page mounts the withdrawal control."
 				},
 				{
-					"path": "apps/console/components/billing/withdrawal-section.tsx",
-					"pattern": "Refunded if you withdraw now:",
+					"path": "apps/console/i18n/messages/en/billing.json",
+					"pattern": "\"refundLabel\": \"Refunded if you withdraw now:\"",
 					"shows": "The control shows the refund the server computed before the consumer acts."
 				},
 				{
-					"path": "apps/console/components/billing/withdrawal-section.tsx",
-					"pattern": "description=\\{`You will be refunded \\$\\{refund\\} and \\$\\{retained\\} will be retained",
+					"path": "apps/console/i18n/messages/en/billing.json",
+					"pattern": "\"confirmDescription\": \"You will be refunded \\{refund\\} and \\{retained\\} will be retained",
 					"shows": "The confirm step repeats the refund and the retained amount before the withdrawal is made."
 				}
 			],
@@ -1941,8 +1941,8 @@
 				},
 				{
 					"path": "apps/console/components/billing/immediate-start-consent.tsx",
-					"pattern": "return ask \\? orderButtonLabel\\(\"consumer\", ask\\.locale\\) : organizationLabel;",
-					"shows": "The purchase surfaces label the order button through orderLabelFor, which gives a consumer orderButtonLabel in their language (Bulgarian for a buyer billed in BG, consumerLocaleFor)."
+					"pattern": "return ask \\? orderButtonLabel\\(\"consumer\", consentLocaleFor\\(ask, uiLocale\\)\\) : organizationLabel;",
+					"shows": "The purchase surfaces label the order button through orderLabelFor, which gives a consumer orderButtonLabel in their language (consentLocaleFor: Bulgarian for a buyer billed in BG, consumerLocaleFor, or one using the Bulgarian interface)."
 				}
 			],
 			"owner": "LEG-L1",

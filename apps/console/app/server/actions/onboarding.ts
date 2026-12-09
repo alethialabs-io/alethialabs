@@ -9,13 +9,14 @@
 
 import { and, count, eq, ne } from "drizzle-orm";
 import { unstable_rethrow } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { startProTrial } from "@/app/server/actions/billing";
 import { acceptLegalDocuments, declarePayer } from "@/app/server/actions/legal";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import {
-	ACCEPTANCE_LOCALE,
 	ACCEPTED_DOCUMENTS,
+	acceptanceLocale,
 	requiredMessage,
 } from "@/components/legal/terms-acceptance-copy";
 import { defineAction } from "@/lib/actions/define-action";
@@ -258,7 +259,9 @@ async function runFinishOnboarding(
 	if (termsPending) {
 		await acceptLegalDocuments({
 			documentIds: ACCEPTED_DOCUMENTS.map((d) => d.id),
-			locale: ACCEPTANCE_LOCALE,
+			// The locale the box was shown in: the request's interface language, narrowed by the copy
+			// module to one every accepted document is published in ("bg-BG" or "en").
+			locale: acceptanceLocale(ACCEPTED_DOCUMENTS.map(asAcceptanceDocument), await getLocale()),
 			clientTimestamp: input.clientTimestamp,
 		});
 	}

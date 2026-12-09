@@ -9,10 +9,18 @@
 //
 // Presentational: the caller's form owns the value (react-hook-form `Controller`), so it is validated
 // and submitted with the rest of that step.
+//
+// THE TEXT IS NOT A CATALOGUE MESSAGE. Both languages live in @repo/legal (`IMMEDIATE_START_REQUEST`,
+// beside the order button's statutory label), worded as the Consumer rights page and the order
+// confirmation quote them; only the moment of consent is recorded on the order, never the sentence.
+// A buyer billed in Bulgaria always reads it in Bulgarian (ЗЗП); anyone else reads it in the
+// interface language, so a Bulgarian interface never shows the one sentence that binds them in English.
 
 import { type ConsumerLocale, consumerLocaleFor, immediateStartRequest, orderButtonLabel } from "@repo/legal/commerce";
 import { Checkbox } from "@repo/ui/checkbox";
+import { useLocale } from "next-intl";
 import { useId } from "react";
+import type { Locale } from "@/i18n/locales";
 
 /** What a purchase surface needs to ask a consumer: the language and whether the purchase renews. */
 export interface ImmediateStartAsk {
@@ -36,11 +44,24 @@ export function immediateStartAskFor(
 }
 
 /**
- * The order button's label for this payer: the CRD art. 8(2) / ЗЗП formulation for a consumer, in
- * their language, and the surface's own verb (`organizationLabel`) for an organization.
+ * The language a consumer's statutory texts are shown in: Bulgarian when they are billed in Bulgaria
+ * (`ask.locale`) or the interface is in Bulgarian, English otherwise. Both texts are @repo/legal's.
  */
-export function orderLabelFor(ask: ImmediateStartAsk | null, organizationLabel: string): string {
-	return ask ? orderButtonLabel("consumer", ask.locale) : organizationLabel;
+export function consentLocaleFor(ask: ImmediateStartAsk, uiLocale: Locale = "en"): ConsumerLocale {
+	return ask.locale === "bg-BG" || uiLocale === "bg" ? "bg-BG" : "en";
+}
+
+/**
+ * The order button's label for this payer: the CRD art. 8(2) / ЗЗП formulation for a consumer, in
+ * their language (see {@link consentLocaleFor}; pass the interface locale as `uiLocale`), and the
+ * surface's own verb (`organizationLabel`, already in the interface language) for an organization.
+ */
+export function orderLabelFor(
+	ask: ImmediateStartAsk | null,
+	organizationLabel: string,
+	uiLocale: Locale = "en",
+): string {
+	return ask ? orderButtonLabel("consumer", consentLocaleFor(ask, uiLocale)) : organizationLabel;
 }
 
 /** The unticked checkbox and its sentence. */
@@ -57,6 +78,7 @@ export function ImmediateStartConsentField({
 }) {
 	// The sentence IS the box's accessible name: named explicitly, not left to the wrapping label.
 	const textId = useId();
+	const locale = consentLocaleFor(ask, useLocale());
 	return (
 		<label className="flex items-start gap-2.5 rounded-lg border border-border px-4 py-3 text-ui-sm leading-relaxed text-text-secondary">
 			<Checkbox
@@ -66,8 +88,8 @@ export function ImmediateStartConsentField({
 				disabled={disabled}
 				onCheckedChange={(v) => onCheckedChange(v === true)}
 			/>
-			<span id={textId} lang={ask.locale === "bg-BG" ? "bg" : "en"}>
-				{immediateStartRequest(ask.locale, ask.purchase)}
+			<span id={textId} lang={locale === "bg-BG" ? "bg" : "en"}>
+				{immediateStartRequest(locale, ask.purchase)}
 			</span>
 		</label>
 	);

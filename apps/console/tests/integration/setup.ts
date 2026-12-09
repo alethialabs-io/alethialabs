@@ -25,3 +25,34 @@ process.env.NEXT_PUBLIC_APP_URL ||= "http://localhost:3000";
 vi.mock("next-runtime-env", () => ({
 	env: (key: string) => process.env[key],
 }));
+
+// The same English-only next-intl as the unit setup (tests/setup.ts), for the same reason: server
+// actions here run with no request, and getLocale() would otherwise find no request config.
+vi.mock("next-intl", async () => {
+	const actual = await vi.importActual<typeof import("next-intl")>("next-intl");
+	const { EN_MESSAGES } = await import("@/i18n/messages");
+	// One translator per namespace, kept, as the real hook keeps it: a component that lists `t` in an
+	// effect's dependencies must not see a new function on every render.
+	const translators = new Map<string | undefined, unknown>();
+	return {
+		...actual,
+		useLocale: () => "en",
+		useTranslations: (namespace?: Parameters<typeof actual.createTranslator>[0]["namespace"]) => {
+			if (!translators.has(namespace)) {
+				translators.set(namespace, actual.createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }));
+			}
+			return translators.get(namespace);
+		},
+	};
+});
+vi.mock("next-intl/server", async () => {
+	const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
+	const { EN_MESSAGES } = await import("@/i18n/messages");
+	return {
+		getLocale: async () => "en",
+		getMessages: async () => EN_MESSAGES,
+		getTranslations: async (namespace?: Parameters<typeof createTranslator>[0]["namespace"]) =>
+			createTranslator({ locale: "en", messages: EN_MESSAGES, namespace, onError: (error) => { throw error; } }),
+		getRequestConfig: <T,>(factory: T) => factory,
+	};
+});

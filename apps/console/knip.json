@@ -5,6 +5,7 @@
     "app/**/{global-error,icon,apple-icon,opengraph-image,twitter-image,manifest,sitemap,robots}.{ts,tsx}",
     "instrumentation.ts",
     "proxy.ts",
+    "i18n/request.ts",
     "scripts/**",
     "e2e/**",
     "tests/**",

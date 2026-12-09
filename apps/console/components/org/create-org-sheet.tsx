@@ -34,6 +34,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -98,6 +99,10 @@ import {
 	type CreateOrgOutput,
 	type CreateOrgValues,
 	defineCreateOrgWizard,
+	ORG_NAME_REQUIRED_MESSAGE,
+	ORG_SLUG_FORMAT_MESSAGE,
+	ORG_SLUG_REQUIRED_MESSAGE,
+	ORG_SLUG_TOO_LONG_MESSAGE,
 } from "@/components/org/create-org.wizard";
 import {
 	Field,
@@ -114,6 +119,7 @@ import {
 	type PendingPaidSetup,
 	readStoredPaidSetup,
 	recoverUnfinishedPaidSetup,
+	type PaidSetupCopy,
 	SLUG_TAKEN,
 	followSettlingPlanState,
 	watchPaidSetup,
@@ -127,6 +133,7 @@ import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { viaAuth } from "@/components/settings/members/auth-action";
 import { track } from "@/lib/analytics/track";
+import { ORG_SLUG_MAX } from "@/lib/billing/billing-field-caps";
 import { CHECKOUT_CLOSED_MESSAGE, checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
@@ -143,7 +150,7 @@ import type { Settlement } from "@/lib/wizard/types";
 import { useOpenRequest } from "@/lib/wizard/use-open-request";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { type SupportedCurrency, planMeta } from "@repo/plan-catalog";
+import { type SupportedCurrency, localizePlan, planMeta } from "@repo/plan-catalog";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
@@ -198,9 +205,65 @@ interface CreateOrgSheetProps {
 	onOpenChange: (open: boolean) => void;
 }
 
-/** What the sheet says when the server could not be asked about an unfinished paid setup. */
-const RECOVERY_UNAVAILABLE =
-	"We couldn't check whether you have an organization setup to finish. If you just paid for an organization, don't pay again — reopen Create an organization in a moment, or contact support.";
+/**
+ * Says one of the sheet's sentences in the interface language. The schema's, the slug refusals' and
+ * the gate's sentences are English constants shared with code that has no language (the schema, the
+ * wizard engine); they are matched here and said by key. Anything else — a server's own words, a
+ * hold's clause, a sentence a run already said in the sheet's language — is shown as it came.
+ */
+function useSheetSentence(): (message: string) => string {
+	const t = useTranslations("plans.createOrg");
+	const tf = useTranslations("plans.createOrgForm");
+	return (message) => {
+		switch (message) {
+			case ORG_NAME_REQUIRED_MESSAGE:
+				return tf("nameRequired");
+			case ORG_SLUG_REQUIRED_MESSAGE:
+				return tf("slugRequired");
+			case ORG_SLUG_FORMAT_MESSAGE:
+				return tf("slugFormat");
+			case ORG_SLUG_TOO_LONG_MESSAGE:
+				return tf("slugTooLong", { max: ORG_SLUG_MAX });
+			case SLUG_TAKEN:
+				return tf("slugTaken");
+			case SLUG_RESERVED:
+				return tf("slugReserved");
+			case SETTLE_FAILED_MESSAGE:
+				return t("settleFailed");
+			default:
+				return message;
+		}
+	};
+}
+
+/**
+ * What a run of the post-payment steps says, in the interface language. The English catalogue holds
+ * the same sentences as `PAID_SETUP_COPY_EN`, so an English run reads as it always did.
+ */
+function usePaidSetupCopy(): PaidSetupCopy {
+	const t = useTranslations("plans.paidSetup");
+	const tf = useTranslations("plans.createOrgForm");
+	return {
+		slugTaken: tf("slugTaken"),
+		slugReserved: tf("slugReserved"),
+		unattendedFailure: t("unattendedFailure"),
+		unattendedSlugRefusal: t("unattendedSlugRefusal"),
+		notThisAccount: t("notThisAccount"),
+		orgExistsNotMember: t("orgExistsNotMember"),
+		retryableFailure: t("retryableFailure"),
+		taxIdNotSaved: t("taxIdNotSaved"),
+		addressNotSaved: t("addressNotSaved"),
+		detailsNotKept: (fields, reason) => t("detailsNotKept", { fields, reason }),
+		refusedReason: t("refusedReason"),
+		fieldLabels: {
+			slug: t("fieldSlug"),
+			taxId: t("fieldTaxId"),
+			postalCode: t("fieldPostalCode"),
+			cardholderName: t("fieldCardholderName"),
+			billingAddress: t("fieldBillingAddress"),
+		},
+	};
+}
 
 /**
  * The gate of the flow that is mounted — one at a time, see "Which sheet answers" below. Set by
@@ -294,6 +357,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	const ownerEmail = viewer?.email ?? "";
 	const viewerId = viewer?.id ?? "";
 	const env = useWizardEnvironment();
+	const t = useTranslations("plans.createOrg");
+	const locale = useLocale();
+	const paidSetupCopy = usePaidSetupCopy();
 
 	// Everything but the form, as one reducer (create-org-machine.ts): the steps, the payment refs,
 	// the post-payment run's outcome and the invite list. What is on screen is `screenOf(state)`.
@@ -358,7 +424,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	/** Set once the sheet has asked to close; see `leave`. */
 	const leaving = useRef(false);
 
-	const meta = planMeta("pro");
+	const meta = localizePlan(planMeta("pro"), locale);
 
 	// The request's default currency (the server's geo read), asked once for the page's life — the
 	// same read the Upgrade to Pro sheet prices from; it moves with a deploy, not with the viewer.
@@ -466,7 +532,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				return;
 			}
 		} catch {
-			dispatch({ type: "refusal-set", message: "Couldn't check the declaration — try again." });
+			dispatch({ type: "refusal-set", message: t("declarationCheckFailed") });
 			return;
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
@@ -512,9 +578,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 * that charge, and the customer is told so rather than being asked to pay again.
 	 */
 	async function resumePaidPrior(found: NewOrgSetupState, next: PayerDeclaration) {
-		toast.info(
-			`Your earlier payment for "${found.name}" went through. Finishing the setup of that team with it.`,
-		);
+		toast.info(t("earlierPaymentResumed", { name: found.name }));
 		await runRecovered(found, next);
 	}
 
@@ -525,7 +589,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 */
 	async function saveDetailsBeforeCharge(billing: CollectedBilling): Promise<CheckoutRefusal | null> {
 		if (!subscriptionId) {
-			return { field: null, message: "This checkout lost its reference — go back and try again." };
+			return { field: null, message: t("checkoutLostReference") };
 		}
 		const saved = await saveNewOrgSetupDetails({
 			subscriptionId,
@@ -538,7 +602,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		const field = checkoutFieldOf(first.field);
 		return {
 			field,
-			message: field ? first.message : `Team URL: ${first.message}`,
+			message: field ? first.message : t("teamUrlRefusal", { message: first.message }),
 		};
 	}
 
@@ -717,7 +781,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			dispatch({ type: "name-accepted", name: data.name, trial: offer?.kind === "trial" });
 			accepted = true;
 		} catch {
-			toast.error("Couldn't check that organization URL — try again.");
+			toast.error(t("slugCheckFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 			if (fromUrl && !accepted) env.location.replace(wizardStepPatch(CREATE_ORG_URL, "name"));
@@ -755,7 +819,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			}
 			setDeclared(next);
 		} catch {
-			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — try again." });
+			dispatch({ type: "refusal-set", message: t("purchaseStartFailed") });
 		} finally {
 			dispatch({ type: "declare-ended" });
 		}
@@ -807,7 +871,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				declaration: next,
 			});
 		} catch {
-			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — try again." });
+			dispatch({ type: "refusal-set", message: t("purchaseStartFailed") });
 		} finally {
 			dispatch({ type: "declare-ended" });
 		}
@@ -843,20 +907,20 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		}
 		if (started.data.provider !== "paddle") {
 			// The rail moved between the two reads (a deploy); the Stripe flow needs the sheet reopened.
-			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — close this and try again." });
+			dispatch({ type: "refusal-set", message: t("purchaseStartFailedReopen") });
 			return;
 		}
 		await openPaddleCheckout({
 			...started.data,
 			onCompleted: () => {
 				void fetchWorkspace();
-				toast.success("You're on Pro — invite your team.");
+				toast.success(t("proToast"));
 				dispatch({ type: "provider-paid" });
 			},
 			onClosed: () =>
 				dispatch({
 					type: "refusal-set",
-					message: `${CHECKOUT_CLOSED_MESSAGE} Your organization was created on the Hobby plan — continue to try again, or upgrade later from Billing.`,
+					message: t("paddleClosedHobby", { closed: CHECKOUT_CLOSED_MESSAGE }),
 				}),
 		});
 	}
@@ -898,7 +962,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				},
 			});
 		} catch {
-			toast.error("Couldn't switch currency — try again.");
+			toast.error(t("currencySwitchFailed"));
 		} finally {
 			dispatch({ type: "currency-switch-ended" });
 		}
@@ -940,9 +1004,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			}
 			await fetchWorkspace();
 			dispatch({ type: "trial-started" });
-			toast.success("Trial started — your organization is ready.");
+			toast.success(t("trialStarted"));
 		} catch {
-			toast.error("Couldn't start the trial — try again.");
+			toast.error(t("trialFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -959,19 +1023,14 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Unreachable from the UI: the declaration is what opened the intent, and the intent is
 			// what rendered the payment form. Said rather than skipped, because a skip here would be a
 			// charge with nothing tied to it.
-			toast.error(
-				"Your payment went through, but this page lost its reference to it. Contact support with the time of the payment.",
-			);
+			toast.error(t("paidLostReference"));
 			return;
 		}
 		if (!viewerId) {
 			// The record is keyed by the viewer; without one it would be written nowhere and the
 			// steps would run with no resumable copy. The server still knows the charge, and the sheet
 			// asks it on open (`recoverUnfinishedPaidSetup`) — so a reload is the way back.
-			toast.error(
-				"Your payment went through, but this page hasn't finished loading your account. Reload, then open Create an organization to finish.",
-				{ duration: Number.POSITIVE_INFINITY },
-			);
+			toast.error(t("paidNoAccount"), { duration: Number.POSITIVE_INFINITY });
 			return;
 		}
 		const values = form.getValues();
@@ -1012,6 +1071,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				if (generation.current === gen) dispatch({ type: "setup-progressed", record: next });
 			},
 			fetchWorkspace,
+			copy: paidSetupCopy,
 		});
 		if (generation.current === gen) applyOutcome(outcome);
 	}
@@ -1042,7 +1102,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		try {
 			data = await validate();
 		} catch {
-			toast.error("Couldn't check that organization URL — try again.");
+			toast.error(t("slugCheckFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -1053,13 +1113,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	async function addInvite() {
 		const email = inviteEmail.trim();
 		if (!isValidInviteEmail(email)) {
-			toast.error("Enter a valid email to invite.");
+			toast.error(t("inviteInvalidEmail"));
 			return;
 		}
 		if (!createdOrgId) {
 			// Never fall back to the session's active org: that is the team the customer was in
 			// before, not the one just made.
-			toast.error("Couldn't tell which organization to invite into — open the organization and invite from Members.");
+			toast.error(t("inviteNoOrg"));
 			return;
 		}
 		const sent = await viaAuth(() =>
@@ -1074,11 +1134,15 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			return;
 		}
 		dispatch({ type: "invite-sent", invite: { email, role: inviteRole } });
-		toast.success(`Invitation sent to ${email}`);
+		toast.success(t("inviteSent", { email }));
 	}
 
 	const heading =
-		view === "pay" || view === "declare" ? `Create ${name || "organization"}` : "Create an organization";
+		view === "pay" || view === "declare"
+			? name
+				? t("headingNamed", { name })
+				: t("headingUnnamed")
+			: t("headingDefault");
 
 	// The resume effect: the record's form values (an external store) and the run it attaches to, or
 	// restarts when an earlier run stopped it for support. That sentence may no longer be true (support
@@ -1136,15 +1200,14 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (found.kind === "unavailable") {
 			// Not "nothing to finish": the check failed, and it may be hiding a payment. Said, so
 			// a customer who just paid does not pay again.
-			toast.error(RECOVERY_UNAVAILABLE);
-			return { kind: "unknown", message: RECOVERY_UNAVAILABLE };
+			const unavailable = t("recoveryUnavailable");
+			toast.error(unavailable);
+			return { kind: "unknown", message: unavailable };
 		}
 		if (stored.kind === "unreadable") {
 			// Unreadable, and the server has nothing unfinished under it. Said, not dropped: the
 			// customer may still hold a receipt for it.
-			toast.error(
-				"We found an unfinished organization setup in this tab that we couldn't read. If you were charged for an organization that doesn't exist, contact support with the time of the payment.",
-			);
+			toast.error(t("unreadableSetup"));
 		}
 		return { kind: "not-started" };
 	}
@@ -1223,10 +1286,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				showCloseButton={false}
 				className="w-[92vw] gap-0 overflow-hidden p-0 sm:max-w-3xl"
 			>
-				<SheetTitle className="sr-only">Create an organization</SheetTitle>
-				<SheetDescription className="sr-only">
-					Create a Pro organization, pay, and invite your teammates.
-				</SheetDescription>
+				<SheetTitle className="sr-only">{t("srTitle")}</SheetTitle>
+				<SheetDescription className="sr-only">{t("srDescription")}</SheetDescription>
 
 				{screen.kind !== "invite" && (
 					<PurchaseLayout
@@ -1242,7 +1303,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 						) : null}
 						{!wizard.ready && screen.kind !== "name" ? (
 							<div role="status" className="text-ui-sm text-text-tertiary">
-								Checking for an organization setup to finish…
+								{t("checkingSetup")}
 							</div>
 						) : (
 						<PurchasePanel
@@ -1375,6 +1436,8 @@ function PurchasePanel({
 	onPaid: (billing: CollectedBilling) => Promise<void>;
 	beforeConfirm: (billing: CollectedBilling) => Promise<CheckoutRefusal | null>;
 }) {
+	const t = useTranslations("plans.createOrg");
+	const locale = useLocale();
 	if (heldMessage !== null && (screen.kind === "trial" || screen.kind === "checkout")) {
 		return <SetupStoppedPanel message={heldMessage} onClose={onClose} />;
 	}
@@ -1397,17 +1460,15 @@ function PurchasePanel({
 			return (
 				<div className="space-y-3">
 					<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-						We found a payment for an organization that isn&apos;t set up yet. Confirm who is
-						paying to finish setting it up.
-						{screen.recovered.billing === null &&
-							" The tax ID from checkout didn't reach us — add it in the organization's billing settings once it is set up."}
+						{t("recoveredIntro")}
+						{screen.recovered.billing === null && ` ${t("recoveredNoTaxId")}`}
 					</p>
 					{!screen.recovered.org && <TeamUrlField form={form} slug={slug} />}
 					<PayerDeclarationForm
 						busy={state.busy}
 						refusal={state.refusal}
 						onEdit={clearRefusal}
-						submitLabel="Finish setup"
+						submitLabel={t("finishSetup")}
 						onBack={onClose}
 						onDeclare={onFinishRecovered}
 					/>
@@ -1427,7 +1488,7 @@ function PurchasePanel({
 							capacity={declared.capacity}
 							state={declared.billingState ?? null}
 							busy={state.declaring}
-							submitLabel="Continue to payment"
+							submitLabel={t("continueToPayment")}
 							immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 							onBack={onAddressBack}
 							onSubmit={onAddress}
@@ -1440,7 +1501,7 @@ function PurchasePanel({
 					busy={state.declaring}
 					refusal={state.refusal}
 					onEdit={onDraft}
-					submitLabel="Continue to payment"
+					submitLabel={t("continueToPayment")}
 					onBack={() => dispatch({ type: "back-to-name" })}
 					onDeclare={onDeclare}
 				/>
@@ -1492,7 +1553,7 @@ function PurchasePanel({
 							}}
 							className="text-left text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 						>
-							← Back
+							{t("back")}
 						</button>
 						{currencyChoice && (
 							<CurrencyToggle
@@ -1515,7 +1576,8 @@ function PurchasePanel({
 							currency={state.currency}
 							submitLabel={orderLabelFor(
 								immediateStartAskFor(state.declaration?.capacity, state.declaration?.billingCountry, "periodic"),
-								"Create",
+								t("orderLabel"),
+								locale,
 							)}
 							scrollable
 							prefilled={state.declaration?.billingAddress ?? null}
@@ -1582,7 +1644,10 @@ function NamePanel({
 	onContinue: () => void;
 }) {
 	const slugErrorId = useId();
+	const t = useTranslations("plans.createOrg");
+	const say = useSheetSentence();
 	const slugError = form.formState.errors.slug?.message;
+	const nameError = form.formState.errors.name?.message;
 	return (
 		<form
 			onSubmit={(e) => {
@@ -1591,7 +1656,7 @@ function NamePanel({
 			}}
 			className="flex flex-col gap-4"
 		>
-			<Field label="Organization name" required error={form.formState.errors.name?.message}>
+			<Field label={t("nameLabel")} required error={nameError && say(nameError)}>
 				{(id) => (
 					<>
 						<Input
@@ -1616,7 +1681,7 @@ function NamePanel({
 								onClick={() => setShowUrl(!showUrl)}
 								className="font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 							>
-								{showUrl ? "Done" : "Customize URL"}
+								{showUrl ? t("done") : t("customizeUrl")}
 							</button>
 						</div>
 						{showUrl && (
@@ -1625,7 +1690,7 @@ function NamePanel({
 									{orgHost()}/
 								</span>
 								<input
-									aria-label="URL slug"
+									aria-label={t("urlSlugLabel")}
 									// Tied to the sentence below, so a screen reader landing on the field hears
 									// why it was refused — the alert is announced once, the description every
 									// time the field is focused (#5445).
@@ -1650,7 +1715,7 @@ function NamePanel({
 						)}
 						{slugError && (
 							<p id={slugErrorId} role="alert" className="text-ui-xs text-destructive">
-								{slugError}
+								{say(slugError)}
 							</p>
 						)}
 					</>
@@ -1658,7 +1723,7 @@ function NamePanel({
 			</Field>
 
 			<Button type="submit" disabled={busy || !ready} className="w-full">
-				{busy ? "Setting up…" : "Continue"}
+				{busy ? t("settingUp") : t("continue")}
 				<ArrowRight size={15} />
 			</Button>
 		</form>
@@ -1683,6 +1748,7 @@ function TrialPanel({
 	onBack: () => void;
 	onStart: () => void;
 }) {
+	const t = useTranslations("plans.createOrg");
 	return (
 		<div className="space-y-4">
 			<button
@@ -1690,18 +1756,18 @@ function TrialPanel({
 				onClick={onBack}
 				className="text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 			>
-				← Back
+				{t("back")}
 			</button>
 
 			<div className="rounded-lg border border-border">
 				<div className="flex items-center justify-between border-b border-border px-4 py-3">
-					<span className="text-ui-md font-medium text-text-primary">Due today</span>
+					<span className="text-ui-md font-medium text-text-primary">{t("dueToday")}</span>
 					<span className="font-display text-ui-xl font-semibold text-text-primary">
 						$0
 					</span>
 				</div>
 				<div className="flex items-center justify-between px-4 py-3 text-ui-sm text-text-secondary">
-					<span>After your {trialDays}-day free trial</span>
+					<span>{t("afterTrial", { days: trialDays })}</span>
 					<span className="font-mono text-ui-sm text-text-primary">
 						{priceLabel}
 					</span>
@@ -1709,11 +1775,11 @@ function TrialPanel({
 			</div>
 
 			<Button type="button" className="w-full" disabled={busy} onClick={onStart}>
-				{busy ? "Setting up…" : `Start ${trialDays}-day free trial`}
+				{busy ? t("settingUp") : t("startTrial", { days: trialDays })}
 				<ArrowRight size={15} />
 			</Button>
 			<p className="text-center font-mono text-ui-2xs text-text-tertiary">
-				No charge during the trial · cancel anytime
+				{t("trialNote")}
 			</p>
 		</div>
 	);
@@ -1734,6 +1800,7 @@ function RetryWithNewSlug({
 	busy: boolean;
 	onRetry: () => void;
 }) {
+	const t = useTranslations("plans.createOrg");
 	return (
 		<form
 			className="space-y-3"
@@ -1743,12 +1810,11 @@ function RetryWithNewSlug({
 			}}
 		>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-				Your payment went through, but your organization couldn&apos;t be created at that URL — the
-				reason is below. Choose a different URL to finish setting up.
+				{t("retrySlugIntro")}
 			</p>
 			<TeamUrlField form={form} slug={slug} />
 			<Button type="submit" className="w-full" disabled={busy}>
-				{busy ? "Finishing…" : "Complete setup"}
+				{busy ? t("finishing") : t("completeSetup")}
 				<ArrowRight size={15} />
 			</Button>
 		</form>
@@ -1759,11 +1825,13 @@ function RetryWithNewSlug({
 function TeamUrlField({ form, slug }: { form: CreateOrgForm; slug: string }) {
 	const inputId = useId();
 	const errorId = useId();
+	const t = useTranslations("plans.createOrg");
+	const say = useSheetSentence();
 	const slugError = form.formState.errors.slug?.message;
 	return (
 		<div className="space-y-3">
 			<label htmlFor={inputId} className="block text-ui-md font-medium text-text-primary">
-				Organization URL
+				{t("orgUrlLabel")}
 			</label>
 			<div className="flex h-9 items-center overflow-hidden rounded-sm border border-input bg-transparent focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
 				<span className="whitespace-nowrap pl-3 pr-0.5 font-mono text-ui-sm text-text-tertiary">
@@ -1785,7 +1853,7 @@ function TeamUrlField({ form, slug }: { form: CreateOrgForm; slug: string }) {
 			</div>
 			{slugError && (
 				<p id={errorId} role="alert" className="text-ui-xs text-destructive">
-					{slugError}
+					{say(slugError)}
 				</p>
 			)}
 		</div>
@@ -1813,27 +1881,20 @@ function ConfirmCloseUnfinished({
 	onStay: () => void;
 	onClose: () => void;
 }) {
+	const t = useTranslations("plans.createOrg");
 	return (
 		<div className="space-y-3">
-			<p className="text-ui-md font-medium text-text-primary">
-				Close before your organization is set up?
-			</p>
+			<p className="text-ui-md font-medium text-text-primary">{t("confirmCloseQuestion")}</p>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-				{running
-					? "Your payment went through and setup is still running — closing this panel does not stop it. "
-					: "Your payment went through and is kept for this organization. "}
-				To finish later, open Create an organization again — it picks up at the step that has not
-				finished.{" "}
-				{inPageOnly
-					? "This browser isn't letting the page keep a copy, so after a reload or in another tab it will ask you again who is paying."
-					: "If you close this browser tab first, it will ask you again who is paying."}
+				{running ? t("confirmCloseRunning") : t("confirmCloseKept")} {t("confirmCloseFinishLater")}{" "}
+				{inPageOnly ? t("confirmCloseInPageOnly") : t("confirmCloseTab")}
 			</p>
 			<Button className="w-full" onClick={onStay}>
-				{running ? "Stay while it finishes" : "Finish setup now"}
+				{running ? t("stayWhileFinishing") : t("finishSetupNow")}
 				<ArrowRight size={15} />
 			</Button>
 			<Button variant="outline" className="w-full" onClick={onClose}>
-				Close for now
+				{t("closeForNow")}
 			</Button>
 		</div>
 	);
@@ -1844,13 +1905,15 @@ function ConfirmCloseUnfinished({
  * (a hold's clause, the link's refusal, or a case for support), and a way out. No retry is offered.
  */
 function SetupStoppedPanel({ message, onClose }: { message: string; onClose: () => void }) {
+	const t = useTranslations("plans.createOrg");
+	const say = useSheetSentence();
 	return (
 		<div className="space-y-3">
 			<Alert>
-				<AlertDescription>{message}</AlertDescription>
+				<AlertDescription>{say(message)}</AlertDescription>
 			</Alert>
 			<Button variant="outline" className="w-full" onClick={onClose}>
-				Done
+				{t("done")}
 			</Button>
 		</div>
 	);
@@ -1869,15 +1932,14 @@ function RetrySetup({
 	failed: boolean;
 	onRetry: () => void;
 }) {
+	const t = useTranslations("plans.createOrg");
 	return (
 		<div className="space-y-3">
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-				{failed
-					? "Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup."
-					: "Your payment went through — setting up your organization now."}
+				{failed ? t("setupFailed") : t("setupRunning")}
 			</p>
 			<Button className="w-full" disabled={busy} onClick={onRetry}>
-				{busy ? "Finishing…" : "Complete setup"}
+				{busy ? t("finishing") : t("completeSetup")}
 				<ArrowRight size={15} />
 			</Button>
 		</div>

@@ -24,6 +24,7 @@
 		"./site-shell": "./src/site/site-shell.tsx",
     "./site-header": "./src/site/site-header.tsx",
     "./site-footer": "./src/site/site-footer.tsx",
+    "./site-text": "./src/site/site-text.ts",
     "./site-chrome": "./src/site/site-chrome.tsx",
     "./site-command-block": "./src/site/command-block.tsx",
     "./site-primitives": "./src/site/primitives.tsx",

@@ -499,6 +499,99 @@ const COUNTRY_NAMES: Readonly<Record<string, string>> = {
 	CA: "Canada",
 };
 
+/**
+ * Bulgarian names for the decided countries, written to follow „в“ („в България“). The same rule as
+ * `COUNTRY_NAMES`: a country outside the list prints as its code.
+ */
+const COUNTRY_NAMES_BG: Readonly<Record<string, string>> = {
+	AT: "Австрия",
+	BE: "Белгия",
+	BG: "България",
+	CY: "Кипър",
+	CZ: "Чехия",
+	DE: "Германия",
+	DK: "Дания",
+	EE: "Естония",
+	ES: "Испания",
+	FI: "Финландия",
+	FR: "Франция",
+	GR: "Гърция",
+	HR: "Хърватия",
+	HU: "Унгария",
+	IE: "Ирландия",
+	IT: "Италия",
+	LT: "Литва",
+	LU: "Люксембург",
+	LV: "Латвия",
+	MT: "Малта",
+	NL: "Нидерландия",
+	PL: "Полша",
+	PT: "Португалия",
+	RO: "Румъния",
+	SE: "Швеция",
+	SI: "Словения",
+	SK: "Словакия",
+	US: "САЩ",
+	CA: "Канада",
+};
+
+/** The languages the open-market sentence is written in. */
+export type MarketSummaryLocale = "en" | "bg";
+
+/** The words the open-market sentence is built from, in one language. */
+interface MarketWords {
+	readonly countries: Readonly<Record<string, string>>;
+	readonly in: string;
+	readonly theEu: string;
+	readonly businesses: string;
+	readonly euBusinesses: string;
+	readonly individuals: string;
+	readonly withoutVatNumber: string;
+	readonly withVatNumber: string;
+	/** Joins a list: English with a serial comma, Bulgarian without one. */
+	readonly list: (items: readonly string[]) => string;
+	/** Joins exactly two phrases when either already contains the list's "and". */
+	readonly joinTwo: (phrases: readonly string[]) => string;
+	/** The list's "and", as it appears inside a phrase. */
+	readonly and: string;
+}
+
+/** A list in Bulgarian: „a“, „a и b“, „a, b и c“ — no comma before „и“. */
+function bulgarianList(items: readonly string[]): string {
+	if (items.length <= 2) return items.join(" и ");
+	return `${items.slice(0, -1).join(", ")} и ${items.at(-1) ?? ""}`;
+}
+
+/** The words for each language. English is exactly the sentence this file has always written. */
+const MARKET_WORDS: Readonly<Record<MarketSummaryLocale, MarketWords>> = {
+	en: {
+		countries: COUNTRY_NAMES,
+		in: "in",
+		theEu: "the EU",
+		businesses: "businesses",
+		euBusinesses: "EU businesses",
+		individuals: "individuals",
+		withoutVatNumber: "without a VAT number",
+		withVatNumber: "with a VAT number",
+		list: englishList,
+		joinTwo: (phrases) => phrases.join(", and "),
+		and: " and ",
+	},
+	bg: {
+		countries: COUNTRY_NAMES_BG,
+		in: "в",
+		theEu: "ЕС",
+		businesses: "фирми",
+		euBusinesses: "фирми от ЕС",
+		individuals: "физически лица",
+		withoutVatNumber: "без ДДС номер",
+		withVatNumber: "с ДДС номер",
+		list: bulgarianList,
+		joinTwo: (phrases) => phrases.join(", както и "),
+		and: " и ",
+	},
+};
+
 /** A list in English with a serial comma: "a", "a and b", "a, b, and c". */
 function englishList(items: readonly string[]): string {
 	if (items.length <= 2) return items.join(" and ");
@@ -514,9 +607,9 @@ function orderCountries(countries: ReadonlySet<string>): string[] {
 	return [...countries].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-/** The countries' names, in a stable order. */
-function countryNames(countries: ReadonlySet<string>): string[] {
-	return orderCountries(countries).map((country) => COUNTRY_NAMES[country] ?? country);
+/** The countries' names in one language, in a stable order. */
+function countryNames(countries: ReadonlySet<string>, w: MarketWords): string[] {
+	return orderCountries(countries).map((country) => w.countries[country] ?? country);
 }
 
 /** Whether every EU member state is in `countries`. */
@@ -533,9 +626,9 @@ function withoutEu(countries: ReadonlySet<string>): Set<string> {
  * "in X, Y and Z" for a set of countries, saying "the EU" in place of the 27 member states when all
  * of them are present.
  */
-function inCountries(countries: ReadonlySet<string>): string {
-	if (!coversEu(countries)) return `in ${englishList(countryNames(countries))}`;
-	return `in ${englishList(["the EU", ...countryNames(withoutEu(countries))])}`;
+function inCountries(countries: ReadonlySet<string>, w: MarketWords): string {
+	if (!coversEu(countries)) return `${w.in} ${w.list(countryNames(countries, w))}`;
+	return `${w.in} ${w.list([w.theEu, ...countryNames(withoutEu(countries), w)])}`;
 }
 
 /**
@@ -547,14 +640,15 @@ function narrowedPhrase(
 	narrowed: ReadonlySet<string>,
 	anyStatus: ReadonlySet<string>,
 	qualifier: string,
+	w: MarketWords,
 ): string[] {
 	if (narrowed.size === 0) return [];
 	const covered = new Set([...narrowed, ...anyStatus]);
-	if (!coversEu(covered)) return [`businesses ${qualifier} ${inCountries(narrowed)}`];
+	if (!coversEu(covered)) return [`${w.businesses} ${qualifier} ${inCountries(narrowed, w)}`];
 	const rest = withoutEu(narrowed);
 	return [
-		`EU businesses ${qualifier}`,
-		...(rest.size > 0 ? [`businesses ${qualifier} ${inCountries(rest)}`] : []),
+		`${w.euBusinesses} ${qualifier}`,
+		...(rest.size > 0 ? [`${w.businesses} ${qualifier} ${inCountries(rest, w)}`] : []),
 	];
 }
 
@@ -570,11 +664,17 @@ function narrowedPhrase(
  * organization with both a `given` and a `not_given` cell in a country reads as open to every
  * business there.
  *
+ * In Bulgarian (`locale` "bg") the same derivation reads „фирми в България и САЩ, както и фирми от
+ * ЕС без ДДС номер“ — for the Bulgarian interface of the pricing page and the console.
+ *
  * @param cells in production, `PAID_MARKETS` (the default).
+ * @param locale the language of the sentence; English by default.
  */
 export function openMarketSummary(
 	cells: readonly PaidMarketCell[] = PAID_MARKETS,
+	locale: MarketSummaryLocale = "en",
 ): string | null {
+	const w = MARKET_WORDS[locale];
 	const statusesByCountry = new Map<string, Set<VatIdStatus | "any">>();
 	const consumers = new Set<string>();
 	for (const cell of cells) {
@@ -602,15 +702,15 @@ export function openMarketSummary(
 	}
 
 	const phrases = [
-		...(anyStatus.size > 0 ? [`businesses ${inCountries(anyStatus)}`] : []),
-		...narrowedPhrase(notGiven, anyStatus, "without a VAT number"),
-		...narrowedPhrase(given, anyStatus, "with a VAT number"),
-		...(consumers.size > 0 ? [`individuals ${inCountries(consumers)}`] : []),
+		...(anyStatus.size > 0 ? [`${w.businesses} ${inCountries(anyStatus, w)}`] : []),
+		...narrowedPhrase(notGiven, anyStatus, w.withoutVatNumber, w),
+		...narrowedPhrase(given, anyStatus, w.withVatNumber, w),
+		...(consumers.size > 0 ? [`${w.individuals} ${inCountries(consumers, w)}`] : []),
 	];
 	if (phrases.length === 0) return null;
 	// Two phrases that already contain "and" need the comma, or the second reads as one more country.
-	if (phrases.length === 2 && phrases.some((phrase) => phrase.includes(" and "))) {
-		return phrases.join(", and ");
+	if (phrases.length === 2 && phrases.some((phrase) => phrase.includes(w.and))) {
+		return w.joinTwo(phrases);
 	}
-	return englishList(phrases);
+	return w.list(phrases);
 }

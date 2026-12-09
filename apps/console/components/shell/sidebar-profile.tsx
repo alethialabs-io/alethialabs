@@ -20,6 +20,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
+import { InlineLanguageSwitcher } from "@/components/i18n/inline-language-switcher";
 import { InlineThemeSwitcher } from "@/components/theme-menu";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
@@ -231,6 +232,7 @@ export function SidebarProfile() {
           )}
 
           <InlineThemeSwitcher />
+          <InlineLanguageSwitcher />
 
           {links.home !== null && (
             <DropdownMenuItem

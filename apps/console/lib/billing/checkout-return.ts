@@ -66,19 +66,3 @@ export function paymentOutcomeOf(status: PaymentIntent.Status | null | undefined
 	if (status === "processing" || status === "requires_capture") return "processing";
 	return "failed";
 }
-
-/** The sentence and the button for each outcome. */
-export const PAYMENT_RETURN_COPY: Record<PaymentOutcome, { message: string; action: string }> = {
-	succeeded: {
-		message: "Payment confirmed. Your purchase is being applied to your account — it can take a few seconds.",
-		action: "Continue",
-	},
-	processing: {
-		message: "Your bank is still confirming the payment. Your purchase is applied as soon as it does; you can leave this page.",
-		action: "Continue",
-	},
-	failed: {
-		message: "Your bank didn't confirm the payment, so you have not been charged. Go back and try again, or use another card.",
-		action: "Go back",
-	},
-};

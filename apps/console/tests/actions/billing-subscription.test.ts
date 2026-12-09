@@ -3834,6 +3834,8 @@ describe("createBillingPortalSession", () => {
 		expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith({
 			customer: "cus_1",
 			return_url: "https://app.test/dashboard/settings/billing",
+			// The interface language (tests/setup.ts resolves every request to English).
+			locale: "en",
 		});
 	});
 });

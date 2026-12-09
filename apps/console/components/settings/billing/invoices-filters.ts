@@ -44,20 +44,20 @@ export const DEFAULT_INVOICE_FILTERS: InvoiceFilters = {
  */
 export const RECENT_INVOICES_INPUT: InvoiceListParams = { limit: 5 };
 
-/** The label shown when no date window is set. */
-export const ALL_TIME_LABEL = "All time";
-
-/** The date picker's trigger label while there is no window to show. */
-export const NO_WINDOW_LABEL = "Pick dates";
-
-/** The status facet's options (grayscale — no domain color). Mirrors `InvoiceInfo["status"]`. */
+/**
+ * The status facet's option values, in display order (grayscale — no domain color). Mirrors
+ * `InvoiceInfo["status"]`. These are the URL's filter values and never change with the language;
+ * the label for each is `billingSettings.invoiceStatus.<value>`, translated where it is rendered.
+ * ("All time" and "Pick dates", the range labels, are `billingSettings.invoices.allTime` /
+ * `pickDates`.)
+ */
 export const INVOICE_STATUS_OPTIONS = [
-	{ value: "open", label: "Due" },
-	{ value: "overdue", label: "Overdue" },
-	{ value: "paid", label: "Paid" },
-	{ value: "refunded", label: "Refunded" },
-	{ value: "void", label: "Void" },
-] as const satisfies readonly { value: InvoiceDisplayStatus; label: string }[];
+	"open",
+	"overdue",
+	"paid",
+	"refunded",
+	"void",
+] as const satisfies readonly InvoiceDisplayStatus[];
 
 /** Type guard narrowing a facet string to a concrete InvoiceInfo status. */
 export function isInvoiceStatus(s: string): s is InvoiceInfo["status"] {

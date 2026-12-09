@@ -23,6 +23,7 @@
 import { ArrowRight, Building2, Check, User } from "lucide-react";
 import { Fragment, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Controller, type UseFormReturn, useFormState } from "react-hook-form";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { EU_MEMBER_STATES, type PayerCapacity } from "@repo/legal/commerce";
 import { Button } from "@repo/ui/button";
@@ -44,6 +45,7 @@ import {
 	finishOnboarding,
 } from "@/app/server/actions/onboarding";
 import {
+	ONBOARDING_SCHEMA_MESSAGES,
 	type OnboardingOutput,
 	type OnboardingValues,
 	onboardingWizard,
@@ -100,13 +102,39 @@ const NO_URL: WizardLocation = {
 	leave: () => undefined,
 };
 
-/** Why the billing country shows the value it does — one short line under the field. */
-const COUNTRY_SOURCE_HINT: Record<BillingCountrySource, string> = {
-	declared: "The country you gave before.",
-	location: "Based on where you're signing in from.",
-	email: "Based on your email address.",
-	language: "Based on your browser's language.",
+/**
+ * Why the billing country shows the value it does — one short line under the field. The catalogue
+ * key under `onboarding.form`, per source.
+ */
+const COUNTRY_SOURCE_HINT: Record<
+	BillingCountrySource,
+	"countryHint.declared" | "countryHint.location" | "countryHint.email" | "countryHint.language"
+> = {
+	declared: "countryHint.declared",
+	location: "countryHint.location",
+	email: "countryHint.email",
+	language: "countryHint.language",
 };
+
+/** A key of `onboarding.form.errors`: one sentence the submit schema can refuse with. */
+type SchemaMessageKey = keyof typeof ONBOARDING_SCHEMA_MESSAGES;
+
+/** Every schema sentence's key, so the English sentence can be looked up back to its key. */
+const SCHEMA_MESSAGE_KEYS = [
+	"nameRequired",
+	"roleTooLong",
+	"vatIdTooLong",
+	"countryRequired",
+	"roleRequired",
+	"vatStatusRequired",
+	"vatIdRequired",
+	"stateRequired",
+] as const satisfies readonly SchemaMessageKey[];
+
+/** The English schema sentence → its catalogue key. A sentence not in it is shown as given. */
+const SCHEMA_MESSAGE_KEY_BY_TEXT: ReadonlyMap<string, SchemaMessageKey> = new Map(
+	SCHEMA_MESSAGE_KEYS.map((key): [string, SchemaMessageKey] => [ONBOARDING_SCHEMA_MESSAGES[key], key]),
+);
 
 /** The eyebrow label every field on this screen wears. */
 const FIELD_LABEL = "font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary";
@@ -176,6 +204,7 @@ export function OnboardingForm({
 	destination,
 }: OnboardingFormProps) {
 	const router = useRouter();
+	const t = useTranslations("onboarding.form");
 	const trialAvailable = trial.kind === "available";
 	// The engine calls this once every field passes; it points at the mutation after each render.
 	const send = useRef<(values: OnboardingOutput) => void>(() => undefined);
@@ -268,13 +297,11 @@ export function OnboardingForm({
 	return (
 		<form onSubmit={onSubmit} noValidate className="mx-auto w-full max-w-[560px]">
 			<div className="mb-8 flex flex-col gap-2.5">
-				<p className="vx-eyebrow">Get started</p>
+				<p className="vx-eyebrow">{t("eyebrow")}</p>
 				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.04] tracking-display text-text-primary">
-					Create your organization
+					{t("title")}
 				</h1>
-				<p className="text-ui-lg leading-[1.55] text-text-secondary">
-					An organization holds your projects and team. You can change the plan at any time.
-				</p>
+				<p className="text-ui-lg leading-[1.55] text-text-secondary">{t("lede")}</p>
 			</div>
 
 			{wizard.restored ? (
@@ -297,7 +324,7 @@ export function OnboardingForm({
 
 			<div className="flex flex-col gap-2.5">
 				<label htmlFor="org-name" className={FIELD_LABEL}>
-					Organization name
+					{t("orgName")}
 				</label>
 				<Controller
 					control={form.control}
@@ -308,7 +335,7 @@ export function OnboardingForm({
 							ref={field.ref}
 							value={field.value}
 							autoComplete="organization"
-							placeholder="Acme Cloud"
+							placeholder={t("orgNamePlaceholder")}
 							disabled={pending}
 							aria-invalid={Boolean(errors.name)}
 							aria-describedby={errors.name ? "org-name-error" : undefined}
@@ -336,7 +363,7 @@ export function OnboardingForm({
 						onClick={() => setCustomizing((open) => !open)}
 						className="shrink-0 font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary focus-visible:text-text-primary"
 					>
-						{urlOpen ? "Done" : "Customize"}
+						{urlOpen ? t("done") : t("customize")}
 					</button>
 				</div>
 				{urlOpen ? (
@@ -352,7 +379,7 @@ export function OnboardingForm({
 									render={({ field }) => (
 										<input
 											ref={field.ref}
-											aria-label="URL slug"
+											aria-label={t("urlSlug")}
 											aria-invalid={Boolean(errors.slug)}
 											aria-describedby={errors.slug ? "org-slug-error" : undefined}
 											className="h-full min-w-0 flex-1 border-0 bg-transparent pl-0.5 pr-3 font-mono text-ui-sm text-text-primary outline-none"
@@ -375,7 +402,7 @@ export function OnboardingForm({
 							<FieldError id="org-slug-error" message={errors.slug?.message} />
 						</div>
 						<div className="flex flex-col gap-2.5">
-							<span className={FIELD_LABEL}>Logo</span>
+							<span className={FIELD_LABEL}>{t("logo")}</span>
 							<OrgLogoUpload name={values.name} logo={logo} onChange={setLogo} size={48} />
 						</div>
 					</div>
@@ -390,15 +417,15 @@ export function OnboardingForm({
 				<FormRootError form={form} />
 				<WizardFormError message={wizard.formError} />
 				<Button type="submit" disabled={pending} className="group h-[46px] w-full text-sm">
-					{pending ? "Creating…" : "Create organization"}
+					{pending ? t("creating") : t("create")}
 					{!pending && (
 						<ArrowRight className="size-4 transition-transform group-hover:translate-x-[3px]" />
 					)}
 				</Button>
 				<p className="text-center font-mono text-ui-2xs text-text-tertiary">
 					{plan === "pro" && trial.kind === "available"
-						? `${trial.days}-day Pro trial · no card required · cancel anytime`
-						: "Free forever · upgrade whenever you’re ready"}
+						? t("trialFootnote", { days: trial.days })
+						: t("freeFootnote")}
 				</p>
 			</div>
 		</form>
@@ -408,12 +435,17 @@ export function OnboardingForm({
 /** The form instance the field groups below write to. */
 type OnboardingFormInstance = UseFormReturn<OnboardingValues, unknown, OnboardingOutput>;
 
-/** A field's message, or nothing. Announced as an alert when it appears. */
+/**
+ * A field's message, or nothing. Announced as an alert when it appears. A sentence from the submit
+ * schema is shown in the interface language; any other (a slug rule, a server refusal) as given.
+ */
 function FieldError({ id, message }: { id: string; message: string | undefined }) {
+	const t = useTranslations("onboarding.form.errors");
 	if (!message) return null;
+	const key = SCHEMA_MESSAGE_KEY_BY_TEXT.get(message);
 	return (
 		<p id={id} role="alert" className="text-ui-xs text-destructive">
-			{message}
+			{key ? t(key) : message}
 		</p>
 	);
 }
@@ -433,12 +465,13 @@ function PlanChoice({
 	trial: OnboardingTrial;
 	onChange: (plan: "community" | "pro") => void;
 }) {
+	const t = useTranslations("onboarding.form");
 	const labelId = useId();
 	const name = useId();
 	return (
 		<div className="flex flex-col gap-2.5">
 			<span id={labelId} className={FIELD_LABEL}>
-				Plan
+				{t("plan")}
 			</span>
 			<div role="radiogroup" aria-labelledby={labelId} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<PlanTile
@@ -447,10 +480,10 @@ function PlanChoice({
 					disabled={disabled}
 					onSelect={() => onChange("community")}
 					icon={<User className="size-4" />}
-					useCase="Personal projects"
+					useCase={t("hobbyUseCase")}
 					planName="Hobby"
-					price="Free"
-					blurb="Your own projects — just you."
+					price={t("hobbyPrice")}
+					blurb={t("hobbyBlurb")}
 				/>
 				<PlanTile
 					name={name}
@@ -458,14 +491,10 @@ function PlanChoice({
 					disabled={disabled || trial.kind === "unavailable"}
 					onSelect={() => onChange("pro")}
 					icon={<Building2 className="size-4" />}
-					useCase="Commercial projects"
+					useCase={t("proUseCase")}
 					planName="Pro"
-					price={trial.kind === "available" ? `${trial.days}-day trial` : "Unavailable"}
-					blurb={
-						trial.kind === "available"
-							? "Organizations and teams. No card to start."
-							: trial.reason
-					}
+					price={trial.kind === "available" ? t("proTrialPrice", { days: trial.days }) : t("proUnavailable")}
+					blurb={trial.kind === "available" ? t("proBlurb") : trial.reason}
 				/>
 			</div>
 		</div>
@@ -562,6 +591,7 @@ function PayerFacts({
 	capacity: PayerCapacity;
 	disabled: boolean;
 }) {
+	const t = useTranslations("onboarding.form");
 	const { errors } = useFormState({ control: form.control });
 	const business = form.getValues("business");
 	const countryLabelId = useId();
@@ -570,13 +600,13 @@ function PayerFacts({
 	const chosen = form.getValues("billingCountry");
 	const hint =
 		country !== null && chosen === country.code
-			? COUNTRY_SOURCE_HINT[country.source]
-			: "The country this organization is billed in.";
+			? t(COUNTRY_SOURCE_HINT[country.source])
+			: t("countryHint.default");
 	return (
 		<div className="mt-6 flex flex-col gap-5">
 			<div className="flex flex-col gap-2.5">
 				<span id={countryLabelId} className={FIELD_LABEL}>
-					Billing country
+					{t("billingCountry")}
 				</span>
 				<Controller
 					control={form.control}
@@ -604,13 +634,11 @@ function PayerFacts({
 				<div className="flex items-start justify-between gap-4">
 					<div className="flex min-w-0 flex-col gap-0.5">
 						<span id={switchLabelId} className="text-ui-sm font-medium text-text-primary">
-							Buying for a company
+							{t("buyingForCompany")}
 						</span>
 						<span id={switchHintId} className="text-ui-xs leading-snug text-text-tertiary">
-							{business
-								? "Business terms apply, not consumer law."
-								: "You're buying for yourself, and consumer law applies."}
-							{capacity === "organization" && business ? " Suggested by your work email." : ""}
+							{business ? t("businessTerms") : t("consumerTerms")}
+							{capacity === "organization" && business ? t("suggestedByEmail") : ""}
 						</span>
 					</div>
 					<Controller
@@ -631,7 +659,7 @@ function PayerFacts({
 				{business ? (
 					<div className="flex flex-col gap-1.5">
 						<label htmlFor="payer-role" className={FIELD_LABEL}>
-							Your role
+							{t("role")}
 						</label>
 						<Controller
 							control={form.control}
@@ -643,7 +671,7 @@ function PayerFacts({
 									value={field.value}
 									onChange={field.onChange}
 									onBlur={field.onBlur}
-									placeholder="Founder"
+									placeholder={t("rolePlaceholder")}
 									autoComplete="organization-title"
 									disabled={disabled}
 									aria-invalid={Boolean(errors.role)}
@@ -664,7 +692,7 @@ function PayerFacts({
 			{chosen.trim().toUpperCase() === "US" ? (
 				<div className="flex flex-col gap-1.5">
 					<span id="billing-state-label" className={FIELD_LABEL}>
-						State
+						{t("state")}
 					</span>
 					<Controller
 						control={form.control}
@@ -680,7 +708,7 @@ function PayerFacts({
 									aria-invalid={Boolean(errors.billingState)}
 									className="h-9 w-full"
 								>
-									<SelectValue placeholder="Select a state" />
+									<SelectValue placeholder={t("statePlaceholder")} />
 								</SelectTrigger>
 								<SelectContent>
 									{US_STATES.map((s) => (
@@ -705,25 +733,26 @@ function PayerFacts({
  * would be a misrepresentation. A "yes" takes the number.
  */
 function VatNumberFacts({ form, disabled }: { form: OnboardingFormInstance; disabled: boolean }) {
+	const t = useTranslations("onboarding.form");
 	const { errors } = useFormState({ control: form.control });
 	const status = form.getValues("vatIdStatus");
 	const legendId = useId();
 	return (
 		<div className="flex flex-col gap-2.5">
 			<span id={legendId} className={FIELD_LABEL}>
-				VAT number
+				{t("vatNumber")}
 			</span>
 			<Controller
 				control={form.control}
 				name="vatIdStatus"
 				render={({ field }) => (
 					<div role="radiogroup" aria-labelledby={legendId} className="flex flex-col gap-1.5">
-						<span className="text-ui-sm text-text-primary">Does the organization have a VAT number?</span>
+						<span className="text-ui-sm text-text-primary">{t("vatQuestion")}</span>
 						<div className="flex gap-4">
 							{(
 								[
-									["given", "Yes"],
-									["not_given", "No"],
+									["given", t("yes")],
+									["not_given", t("no")],
 								] as const
 							).map(([value, label]) => (
 								<label key={value} className="flex items-center gap-2 text-ui-sm text-text-secondary">
@@ -747,7 +776,7 @@ function VatNumberFacts({ form, disabled }: { form: OnboardingFormInstance; disa
 			{status === "given" ? (
 				<div className="flex flex-col gap-1.5">
 					<label htmlFor="payer-vat-id" className={FIELD_LABEL}>
-						The VAT number
+						{t("theVatNumber")}
 					</label>
 					<Controller
 						control={form.control}
@@ -804,7 +833,8 @@ function Segments({ segments }: { segments: readonly CopySegment[] }) {
 /**
  * The terms acceptance, inline: one UNTICKED box whose label names each document with its link and
  * its sealed version, and the Privacy Policy linked underneath as a notice. The wording is the copy
- * module's; this only draws it.
+ * module's; this only draws it. In a Bulgarian interface the module may show the box in Bulgarian —
+ * the record is written by `finishOnboarding` on the server, which must name the same locale.
  */
 function TermsBox({
 	form,
@@ -816,10 +846,11 @@ function TermsBox({
 	disabled: boolean;
 }) {
 	const { errors } = useFormState({ control: form.control });
+	const locale = useLocale();
 	const labelId = useId();
 	// The schema's fallback names the Terms in general; the copy module names exactly the documents
-	// this box covers, so its sentence is what is shown.
-	const message = errors.acceptTerms ? requiredMessage(documents) : undefined;
+	// this box covers, in the box's language, so its sentence is what is shown.
+	const message = errors.acceptTerms ? requiredMessage(documents, locale) : undefined;
 	const notice = noticeLine();
 	return (
 		<div className="mt-7 flex flex-col gap-2">
@@ -841,7 +872,7 @@ function TermsBox({
 					)}
 				/>
 				<span id={labelId}>
-					<Segments segments={checkboxLabel(documents)} />
+					<Segments segments={checkboxLabel(documents, undefined, locale)} />
 				</span>
 			</label>
 			{notice.length > 0 ? (

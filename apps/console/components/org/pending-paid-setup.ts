@@ -105,6 +105,71 @@ export const UNATTENDED_FAILURE =
 export const UNATTENDED_SLUG_REFUSAL =
 	"Your payment went through, but your organization couldn't be created at the URL you chose. Open Create an organization to choose another.";
 
+/**
+ * Every sentence a run of the post-payment steps says to the customer. The sheet that starts a run
+ * passes its own, in the interface language (`plans.paidSetup`); a run started with none says
+ * {@link PAID_SETUP_COPY_EN}. A sentence a run stores on the record (a slug refusal, a stop) is kept in
+ * the language it was said in.
+ */
+export interface PaidSetupCopy {
+	/** {@link SLUG_TAKEN}. */
+	slugTaken: string;
+	/** The reserved-slug refusal (`ORG_SLUG_RESERVED_MESSAGE`). */
+	slugReserved: string;
+	/** {@link UNATTENDED_FAILURE}. */
+	unattendedFailure: string;
+	/** {@link UNATTENDED_SLUG_REFUSAL}. */
+	unattendedSlugRefusal: string;
+	/** The subscription is not this account's. */
+	notThisAccount: string;
+	/** The server holds an organization for the charge that this account is not in. */
+	orgExistsNotMember: string;
+	/** A step failed and a retry can finish it. */
+	retryableFailure: string;
+	/** The tax id could not be attached to the customer. */
+	taxIdNotSaved: string;
+	/** The billing address could not be made the organization's address. */
+	addressNotSaved: string;
+	/** The server refused to keep some setup details for another tab: the fields, and its reason. */
+	detailsNotKept: (fields: string, reason: string) => string;
+	/** The reason used when the server gave none. */
+	refusedReason: string;
+	/** The words for each setup field the server can refuse, as the customer knows it from the form. */
+	fieldLabels: {
+		slug: string;
+		taxId: string;
+		postalCode: string;
+		cardholderName: string;
+		billingAddress: string;
+	};
+}
+
+/** The English sentences, for a run started without a sheet's copy (and for the tests that read them). */
+export const PAID_SETUP_COPY_EN: PaidSetupCopy = {
+	slugTaken: SLUG_TAKEN,
+	slugReserved: ORG_SLUG_RESERVED_MESSAGE,
+	unattendedFailure: UNATTENDED_FAILURE,
+	unattendedSlugRefusal: UNATTENDED_SLUG_REFUSAL,
+	notThisAccount:
+		"Your payment went through, but it isn't tied to this account. Contact support with the time of the payment.",
+	orgExistsNotMember:
+		"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
+	retryableFailure:
+		"Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+	taxIdNotSaved: "Couldn't save the tax id — add it later in billing.",
+	addressNotSaved: "Couldn't save the billing address as the organization's address — set it in settings.",
+	detailsNotKept: (fields, reason) =>
+		`We couldn't keep ${fields} for finishing this setup from another tab (${reason}). This tab still has it.`,
+	refusedReason: "refused",
+	fieldLabels: {
+		slug: "the organization URL",
+		taxId: "the tax ID",
+		postalCode: "the postal code",
+		cardholderName: "the cardholder name",
+		billingAddress: "the billing address",
+	},
+};
+
 /** Everything needed to finish a paid setup without a second charge, and how far it has got. */
 export interface PendingPaidSetup {
 	subscriptionId: string;
@@ -359,6 +424,8 @@ interface RunHooks {
 	onProgress: (record: PendingPaidSetup) => void;
 	/** Refreshes the workspace switcher once the org is fully set up. */
 	fetchWorkspace: () => Promise<unknown>;
+	/** What the run says, in the sheet's language; {@link PAID_SETUP_COPY_EN} when absent. */
+	copy?: PaidSetupCopy;
 }
 
 /**
@@ -376,6 +443,7 @@ export function finishPaidSetup(
 	hooks: RunHooks,
 ): Promise<PaidSetupOutcome> {
 	const prior = runs.get(start.subscriptionId);
+	const copy = hooks.copy ?? PAID_SETUP_COPY_EN;
 	const run = (async (): Promise<PaidSetupOutcome> => {
 		let record = start;
 		if (prior) {
@@ -391,9 +459,9 @@ export function finishPaidSetup(
 			if (!watchers.get(start.subscriptionId)) {
 				const message =
 					outcome.kind === "slug-refused"
-						? UNATTENDED_SLUG_REFUSAL
+						? copy.unattendedSlugRefusal
 						: outcome.retryable
-							? UNATTENDED_FAILURE
+							? copy.unattendedFailure
 							: outcome.message;
 				toast.error(message, { duration: Number.POSITIVE_INFINITY });
 			} else if (outcome.kind === "failed" && outcome.retryable) {
@@ -411,19 +479,19 @@ export function finishPaidSetup(
 }
 
 /** The words for a setup field the server refused, as the customer knows it from the form. */
-function fieldLabel(field: string): string {
+function fieldLabel(field: string, copy: PaidSetupCopy): string {
 	switch (field) {
 		case "slug":
-			return "the organization URL";
+			return copy.fieldLabels.slug;
 		case "taxValue":
 		case "taxType":
-			return "the tax ID";
+			return copy.fieldLabels.taxId;
 		case "postalCode":
-			return "the postal code";
+			return copy.fieldLabels.postalCode;
 		case "name":
-			return "the cardholder name";
+			return copy.fieldLabels.cardholderName;
 		default:
-			return "the billing address";
+			return copy.fieldLabels.billingAddress;
 	}
 }
 
@@ -452,12 +520,15 @@ const REFUSING_HOLD_STATES: ReadonlySet<OpenPaymentHoldState> = new Set([
 ]);
 
 /** The refusal sentence for a create that failed, or null when the failure is not about the slug. */
-function slugRefusalOf(error: { code?: string; message?: string } | null): string | null {
+function slugRefusalOf(
+	error: { code?: string; message?: string } | null,
+	copy: PaidSetupCopy,
+): string | null {
 	// The server's reserved-slug hook (ee/) answers with its own code: say RESERVED, not taken.
 	// Checked first because its sentence contains "slug", which the pattern below would read as a
 	// collision.
-	if (error?.code === ORG_SLUG_RESERVED_CODE) return ORG_SLUG_RESERVED_MESSAGE;
-	return /slug|unique|exist|taken/i.test(error?.message ?? "") ? SLUG_TAKEN : null;
+	if (error?.code === ORG_SLUG_RESERVED_CODE) return copy.slugReserved;
+	return /slug|unique|exist|taken/i.test(error?.message ?? "") ? copy.slugTaken : null;
 }
 
 /** The four post-payment steps, each persisted before the next one starts, each idempotent. */
@@ -466,6 +537,7 @@ async function runSteps(
 	start: PendingPaidSetup,
 	hooks: RunHooks,
 ): Promise<PaidSetupOutcome> {
+	const copy = hooks.copy ?? PAID_SETUP_COPY_EN;
 	let record: PendingPaidSetup = { ...start, slugRefusal: null, stopped: null };
 	/** Persists the record and reports it to the sheet. */
 	const save = (next: PendingPaidSetup) => {
@@ -488,9 +560,7 @@ async function runSteps(
 		// server's answer is what HAPPENED, including a create or a link whose response never arrived.
 		const server = await resolveNewOrgSetup(ids);
 		if (!server) {
-			throw new SetupStopped(
-				"Your payment went through, but it isn't tied to this account. Contact support with the time of the payment.",
-			);
+			throw new SetupStopped(copy.notThisAccount);
 		}
 		// Stop where the link would refuse (ADR 0002 §5.6, rule 1): before the org is created, and on a
 		// resume where it already exists. Nothing is sent to the server first. A refusing hold decides the
@@ -518,7 +588,10 @@ async function runSteps(
 			});
 			if (!saved.ok) {
 				toast.warning(
-					`We couldn't keep ${saved.refused.map((r) => fieldLabel(r.field)).join(", ")} for finishing this setup from another tab (${saved.refused[0]?.message ?? "refused"}). This tab still has it.`,
+					copy.detailsNotKept(
+						saved.refused.map((r) => fieldLabel(r.field, copy)).join(", "),
+						saved.refused[0]?.message ?? copy.refusedReason,
+					),
 				);
 			}
 		} catch {
@@ -542,7 +615,7 @@ async function runSteps(
 							value: record.billing.taxValue,
 						});
 					} catch {
-						toast.warning("Couldn't save the tax id — add it later in billing.");
+						toast.warning(copy.taxIdNotSaved);
 					}
 				}
 			}
@@ -587,11 +660,9 @@ async function runSteps(
 					// The server holds an organization for this charge that this account is not in
 					// (someone else joined it, or it was left to them). Creating another is refused,
 					// by design; this is for support to untangle.
-					throw new SetupStopped(
-						"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
-					);
+					throw new SetupStopped(copy.orgExistsNotMember);
 				} else {
-					const message = slugRefusalOf(error);
+					const message = slugRefusalOf(error, copy);
 					if (message === null) {
 						throw new Error(error?.message ?? "Couldn't create the organization");
 					}
@@ -643,8 +714,7 @@ async function runSteps(
 		}
 		return {
 			kind: "failed",
-			message:
-				"Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+			message: copy.retryableFailure,
 			record,
 			retryable: true,
 			recordCleared: false,
@@ -658,7 +728,7 @@ async function runSteps(
 			// The org just created — ambient here is the page's org.
 			await updateOrgPrimaryAddress(billingAddressFrom(record.billing), finishedOrgId);
 		} catch {
-			toast.warning("Couldn't save the billing address as the organization's address — set it in settings.");
+			toast.warning(copy.addressNotSaved);
 		}
 	}
 	// Says what the server reported, not what a finished setup is assumed to mean (#5522): only an
@@ -666,12 +736,12 @@ async function runSteps(
 	// because with the sheet closed the toast is the only place it is said.
 	const planState = report?.planState ?? "unconfirmed";
 	const paymentUrl = report?.paymentUrl ?? null;
-	const copy = NEW_ORG_PLAN_COPY[planState];
-	if (planState === "active") toast.success(copy.toast);
-	else if (SETTLING_PLAN_STATES.has(planState)) toast.info(copy.toast);
+	const planCopy = NEW_ORG_PLAN_COPY[planState];
+	if (planState === "active") toast.success(planCopy.toast);
+	else if (SETTLING_PLAN_STATES.has(planState)) toast.info(planCopy.toast);
 	else {
 		const next = planState === "action_needed" ? ` ${actionNeededNextStep(paymentUrl)}` : "";
-		toast.warning(`${copy.toast}${next}`, { duration: Number.POSITIVE_INFINITY });
+		toast.warning(`${planCopy.toast}${next}`, { duration: Number.POSITIVE_INFINITY });
 	}
 	return {
 		kind: "done",

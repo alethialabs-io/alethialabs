@@ -9,14 +9,25 @@
 
 import { Elements } from "@stripe/react-stripe-js";
 import type { StripeElementsOptions } from "@stripe/stripe-js";
+import { useLocale } from "next-intl";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
 import { STRIPE_TOKEN_FONTS, stripeTokenAppearance } from "@/lib/billing/checkout-theme";
 import { getStripePromise } from "@/lib/billing/stripe-client";
+import { type Locale, stripeLocaleFor } from "@/i18n/locales";
 
-/** The Elements options for an intent: the token appearance for the current theme, and Geist. */
-function elementsOptions(clientSecret: string, dark: boolean): StripeElementsOptions {
-	return { clientSecret, appearance: stripeTokenAppearance(dark), fonts: STRIPE_TOKEN_FONTS };
+/**
+ * The Elements options for an intent: the token appearance for the current theme, Geist, and the
+ * interface language — so the card fields, their errors and the 3-D Secure prompt speak the same
+ * language as the page around them.
+ */
+function elementsOptions(clientSecret: string, dark: boolean, locale: Locale): StripeElementsOptions {
+	return {
+		clientSecret,
+		appearance: stripeTokenAppearance(dark),
+		fonts: STRIPE_TOKEN_FONTS,
+		locale: stripeLocaleFor(locale),
+	};
 }
 
 /**
@@ -33,8 +44,9 @@ export function StripeElementsProvider({
 }) {
 	const { resolvedTheme } = useTheme();
 	const dark = resolvedTheme === "dark";
+	const locale = useLocale();
 	return (
-		<Elements stripe={getStripePromise()} options={elementsOptions(clientSecret, dark)}>
+		<Elements stripe={getStripePromise()} options={elementsOptions(clientSecret, dark, locale)}>
 			{children}
 		</Elements>
 	);
