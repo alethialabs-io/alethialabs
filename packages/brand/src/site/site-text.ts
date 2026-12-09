@@ -25,6 +25,7 @@ export type SiteLinkKey =
 	| "pricing"
 	| "about"
 	| "openSource"
+	| "brand"
 	| "security"
 	| "legal"
 	| "contact"
@@ -67,6 +68,7 @@ export const SITE_TEXT: Readonly<Record<SiteLocale, SiteText>> = {
 			pricing: "Pricing",
 			about: "About",
 			openSource: "Open source",
+			brand: "Brand",
 			security: "Security",
 			legal: "Legal",
 			contact: "Contact",
@@ -103,6 +105,7 @@ export const SITE_TEXT: Readonly<Record<SiteLocale, SiteText>> = {
 			pricing: "Цени",
 			about: "За нас",
 			openSource: "Отворен код",
+			brand: "Бранд",
 			security: "Сигурност",
 			legal: "Правна информация",
 			contact: "Контакт",
