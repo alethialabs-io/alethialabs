@@ -13,8 +13,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasCommandPalette } from "@/components/design-project/canvas/canvas-command-palette";
 import { CanvasControls } from "@/components/design-project/canvas/canvas-controls";
 import { CanvasMoreMenu } from "@/components/design-project/canvas/canvas-more-menu";
-import { NOTHING_TO_FIT } from "@/components/design-project/canvas/use-has-drawn-nodes";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { board } from "@/lib/canvas/store/board";
+
+
+/** Why every "Fit view" entry point is off on an empty board, in English. */
+const NOTHING_TO_FIT = EN_MESSAGES.design.reasons.nothingToFit;
 
 const flow = vi.hoisted(() => ({ drawn: 0, fitView: vi.fn() }));
 

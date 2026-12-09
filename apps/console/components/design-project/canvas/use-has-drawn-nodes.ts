@@ -5,13 +5,8 @@
 import { useStore } from "@xyflow/react";
 
 /**
- * Why every "Fit view" entry point is disabled on an empty board. One string, so the controls bar,
- * the ⋯ menu, the pane context menu and the ⌘K palette cannot disagree about it.
- */
-export const NOTHING_TO_FIT = "Nothing on the board to fit";
-
-/**
- * Whether the board DRAWS at least one node — what "Fit view" has to fit.
+ * Whether the board DRAWS at least one node — what "Fit view" has to fit. Why it is off when not is
+ * `useToolReasons().nothingToFit` (`toolbar/reasons.ts`).
  *
  * Reads React Flow's own node lookup, not the canvas store: `CanvasFlow` never draws the project,
  * cluster and network nodes (and hides layers and BYO-IaC-governed kinds), so a store holding only

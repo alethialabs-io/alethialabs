@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { GitBranch, Package } from "lucide-react";
 import type { DetectedService } from "@/types/jsonb.types";
 import { repoLabel } from "@/lib/repos/repo-label";
@@ -25,17 +26,18 @@ export interface SourceRepoRow {
  * with none.
  */
 export function SourceReposCard({ repos }: { repos: readonly SourceRepoRow[] }) {
+	const t = useTranslations("design.sourceRepos");
 	if (repos.length === 0) return null;
 	const serviceCount = repos.reduce((n, r) => n + (r.services?.length ?? 0), 0);
 
 	return (
-		<section aria-label="Source repositories" className="border border-border bg-card text-xs">
+		<section aria-label={t("label")} className="border border-border bg-card text-xs">
 			<div className="flex items-center gap-1.5 border-b border-border px-2.5 py-1.5 font-medium">
 				<GitBranch aria-hidden className="h-3.5 w-3.5" />
-				{repos.length} source {repos.length === 1 ? "repo" : "repos"}
+				{t("repos", { count: repos.length })}
 				{serviceCount > 0 && (
 					<span className="font-normal text-muted-foreground">
-						· {serviceCount} {serviceCount === 1 ? "service" : "services"}
+						· {t("services", { count: serviceCount })}
 					</span>
 				)}
 			</div>

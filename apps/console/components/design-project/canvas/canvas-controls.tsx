@@ -2,15 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { cn } from "@repo/ui/utils";
-import { NOTHING_TO_FIT, useHasDrawnNodes } from "./use-has-drawn-nodes";
-
-/** Why the zoom level cannot be pressed at 100%: it is the way back to 100%. */
-const AT_DEFAULT_ZOOM = "The board is at 100%";
+import { useToolReasons } from "./toolbar/reasons";
+import { useHasDrawnNodes } from "./use-has-drawn-nodes";
 
 /**
  * A square ghost icon button sized for the zoom controls. `disabledReason` is shown in place of the
@@ -63,40 +62,43 @@ export function CanvasControls() {
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const zoom = useStore((s) => s.transform[2]);
   const canFit = useHasDrawnNodes();
+  const t = useTranslations("design.zoom");
+  const reasons = useToolReasons();
   const percent = `${Math.round(zoom * 100)}%`;
   const atDefault = Math.round(zoom * 100) === 100;
 
   return (
     <div
       role="group"
-      aria-label="Zoom"
+      aria-label={t("group")}
       className="absolute bottom-3 left-3 z-[var(--z-raised)] flex items-center border border-border bg-card"
     >
-      <CtrlButton label="Zoom out" onClick={() => void zoomOut()}>
+      <CtrlButton label={t("out")} onClick={() => void zoomOut()}>
         <ZoomOut className="h-3.5 w-3.5" />
       </CtrlButton>
       {/* The level is a readout that is also the way back to 100%. At 100% there is nowhere to go
           back to, so it is off and says so, rather than being a button that does nothing. */}
-      <DisabledReason reason={atDefault ? AT_DEFAULT_ZOOM : null}>
+      {/* Why the level cannot be pressed at 100%: it is the way back to 100%. */}
+      <DisabledReason reason={atDefault ? t("atDefault") : null}>
         <Button
           type="button"
           variant="ghost"
           className="h-8 min-w-12 rounded-none px-1.5 font-mono text-ui-xs tabular-nums disabled:opacity-100"
-          aria-label={atDefault ? `Zoom ${percent}` : `Zoom ${percent}. Reset to 100%`}
-          title={atDefault ? undefined : "Reset zoom to 100%"}
+          aria-label={atDefault ? t("level", { percent }) : t("levelReset", { percent })}
+          title={atDefault ? undefined : t("reset")}
           onClick={() => void zoomTo(1)}
         >
           {percent}
         </Button>
       </DisabledReason>
-      <CtrlButton label="Zoom in" onClick={() => void zoomIn()}>
+      <CtrlButton label={t("in")} onClick={() => void zoomIn()}>
         <ZoomIn className="h-3.5 w-3.5" />
       </CtrlButton>
       <CtrlButton
-        label="Fit view"
+        label={t("fit")}
         onClick={() => void fitView({ padding: 0.3 })}
         disabled={!canFit}
-        disabledReason={NOTHING_TO_FIT}
+        disabledReason={reasons.nothingToFit}
       >
         <Maximize className="h-3.5 w-3.5" />
       </CtrlButton>
