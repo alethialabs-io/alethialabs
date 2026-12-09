@@ -6,9 +6,17 @@
 // secrets. The file is @repo/nra's (buildAuditFile); this script reads the input, checks the result
 // against dex_audit.xsd and writes it.
 //
+//   pnpm -C apps/console run nra:audit -- --orders=<audit-orders-YYYY-MM.json> --feed=<audit-feed.json> --out=<dir> [--creation-date=YYYY-MM-DD] [--xsd=…] [--encoding=…]
 //   pnpm -C apps/console run nra:audit -- --input=<audit-YYYY-MM.json> --out=<dir> [--xsd=<dex_audit.xsd>] [--encoding=windows-1251|UTF-8]
 //
-// audit-YYYY-MM.json is the AuditInput of packages/nra/src/audit-input.ts. Its `stripe` block and
+// The first form is the monthly one: `--orders` is the console export's audit-orders-M.json
+// (`factura:export`), `--feed` the books' months/M/stripe/audit-feed.json (its refunds), joined by
+// @repo/nra `assembleAuditInput`, which refuses while the feed lists a problem. It also writes the
+// joined input as <out>/audit-YYYY-MM.input.json, the record of what the file was built from. The
+// books repo runs it as `pnpm nra-audit --month M --export <dir>` (its docs/connectors.md).
+// `--creation-date` defaults to today (UTC).
+//
+// audit-YYYY-MM.json (`--input`) is the AuditInput of packages/nra/src/audit-input.ts. Its `stripe` block and
 // `taxGroups.noVatCharged` default to the research's rulings (PAYM 4, PROC_ID = STRIPE_PROC_ID, group
 // "А"); what is still unconfirmed (AUDIT_OPEN_QUESTIONS) is printed on every run. Writes <out>/audit-<e_shop_n>-<YYYY>-<MM>.xml and
 // refuses to overwrite it. Without --xsd the file is checked against the committed copy of the NRA's
@@ -19,7 +27,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { AUDIT_OPEN_QUESTIONS, buildAuditFile, centsToDecimal, parseAuditInput } from "@repo/nra";
+import { AUDIT_OPEN_QUESTIONS, type AuditInput, assembleAuditInput, buildAuditFile, centsToDecimal, parseAuditFeed, parseAuditInput, parseAuditOrders } from "@repo/nra";
 import { validateAgainstXsd } from "@repo/nra/xsd";
 import { userCwd } from "./lib/esm-only-packages";
 
@@ -35,21 +43,46 @@ function arg(argv: readonly string[], name: string): string | null {
 /** Runs the command for `argv`; returns the exit code. */
 async function main(argv: readonly string[]): Promise<number> {
 	const inputPath = arg(argv, "input");
+	const ordersPath = arg(argv, "orders");
+	const feedPath = arg(argv, "feed");
 	const outArg = arg(argv, "out");
 	const encodingArg = arg(argv, "encoding") ?? "windows-1251";
 	const encoding = encodingArg === "UTF-8" ? "UTF-8" : encodingArg === "windows-1251" ? "windows-1251" : null;
-	if (!inputPath || !outArg || !encoding) {
-		console.error("usage: nra:audit -- --input=<audit-YYYY-MM.json> --out=<dir> [--xsd=<dex_audit.xsd>] [--encoding=windows-1251|UTF-8]");
+	const joined = Boolean(ordersPath && feedPath && !inputPath);
+	if (!outArg || !encoding || !(joined || (inputPath && !ordersPath && !feedPath))) {
+		console.error(
+			"usage: nra:audit -- --orders=<audit-orders-YYYY-MM.json> --feed=<audit-feed.json> --out=<dir> [--creation-date=YYYY-MM-DD] [--xsd=<dex_audit.xsd>] [--encoding=windows-1251|UTF-8]\n" +
+				"   or: nra:audit -- --input=<audit-YYYY-MM.json> --out=<dir> [--xsd=<dex_audit.xsd>] [--encoding=windows-1251|UTF-8]",
+		);
 		return 1;
 	}
 	const cwd = userCwd();
-	const parsed = parseAuditInput(await readFile(resolve(cwd, inputPath), "utf8"));
-	if (!parsed.ok) {
-		console.error(`refused: ${inputPath} is not a valid audit input:`);
-		for (const problem of parsed.problems) console.error(`  ${problem}`);
-		return 1;
+	let input: AuditInput;
+	let joinedJson: string | null = null;
+	if (ordersPath && feedPath) {
+		const orders = parseAuditOrders(await readFile(resolve(cwd, ordersPath), "utf8"));
+		const feed = parseAuditFeed(await readFile(resolve(cwd, feedPath), "utf8"));
+		const creationDate = arg(argv, "creation-date") ?? new Date().toISOString().slice(0, 10);
+		const assembled = orders.ok && feed.ok ? assembleAuditInput(orders.value, feed.value, { creationDate }) : null;
+		if (!assembled || !assembled.ok) {
+			console.error(`refused: ${ordersPath} and ${feedPath} cannot be joined into an audit input:`);
+			const problems = [...(orders.ok ? [] : orders.problems), ...(feed.ok ? [] : feed.problems), ...(assembled && !assembled.ok ? assembled.problems : [])];
+			for (const problem of problems) console.error(`  ${problem}`);
+			return 1;
+		}
+		for (const w of assembled.warnings) console.warn(`check: ${w}`);
+		input = assembled.value;
+		joinedJson = `${JSON.stringify(assembled.input, null, 2)}\n`;
+	} else {
+		const parsed = parseAuditInput(await readFile(resolve(cwd, inputPath ?? ""), "utf8"));
+		if (!parsed.ok) {
+			console.error(`refused: ${inputPath} is not a valid audit input:`);
+			for (const problem of parsed.problems) console.error(`  ${problem}`);
+			return 1;
+		}
+		input = parsed.value;
 	}
-	const built = buildAuditFile(parsed.value, { encoding });
+	const built = buildAuditFile(input, { encoding });
 	if (built.status === "refused") {
 		console.error("refused: the audit file cannot be built as specified:");
 		for (const problem of built.problems) console.error(`  ${problem}`);
@@ -74,6 +107,7 @@ async function main(argv: readonly string[]): Promise<number> {
 	await mkdir(out, { recursive: true });
 	const target = join(out, built.fileName);
 	await writeFile(target, built.bytes, { flag: "wx" });
+	if (joinedJson !== null) await writeFile(join(out, `audit-${input.month}.input.json`), joinedJson, { flag: "wx" });
 	for (const n of built.notes) console.warn(`note: ${n}`);
 	const t = built.totals;
 	console.log(
