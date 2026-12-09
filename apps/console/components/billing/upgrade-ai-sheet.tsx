@@ -61,7 +61,6 @@ import { track } from "@/lib/analytics/track";
 import type { PaidAiTier } from "@/lib/billing/config";
 import {
 	billingIntentErrorMessage,
-	CHECKOUT_CLOSED_MESSAGE,
 	checkoutErrorMessage,
 } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
@@ -110,6 +109,11 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	const t = useTranslations("billing.upgradeAi");
 	const locale = useLocale();
 	const tPayer = useTranslations("checkout.payer");
+	const tIntent = useTranslations("checkout.intentError");
+	// The purchase-failure sentences, in the interface language — strings, so the purchase effect
+	// below names them as dependencies without re-running on every render.
+	const intentFallback = tIntent("fallback");
+	const checkoutClosed = tIntent("checkoutClosed");
 	const router = useRouter();
 	const params = useParams();
 	const orgSlug = typeof params?.org === "string" ? params.org : null;
@@ -202,7 +206,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			});
 			if (!alive) return;
 			if (!started.ok) {
-				setError(checkoutErrorMessage(started.error));
+				setError(checkoutErrorMessage(started.error, intentFallback));
 				return;
 			}
 			if (started.data.provider === "paddle") {
@@ -210,7 +214,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				await openPaddleCheckout({
 					...started.data,
 					onCompleted: () => onPaddlePaid(),
-					onClosed: () => setError(CHECKOUT_CLOSED_MESSAGE),
+					onClosed: () => setError(checkoutClosed),
 				});
 				return;
 			}
@@ -225,11 +229,11 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 			setCurrencyPinned(intent.currencyPinned);
-		})().catch((error) => alive && setError(billingIntentErrorMessage(error)));
+		})().catch((error) => alive && setError(billingIntentErrorMessage(error, intentFallback)));
 		return () => {
 			alive = false;
 		};
-	}, [open, tier, selected, declaration]);
+	}, [open, tier, selected, declaration, intentFallback, checkoutClosed]);
 
 	/** Reset all transient state (called on close). */
 	function reset() {

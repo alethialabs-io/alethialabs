@@ -134,7 +134,7 @@ import { useViewer } from "@/components/providers/viewer-provider";
 import { viaAuth } from "@/components/settings/members/auth-action";
 import { track } from "@/lib/analytics/track";
 import { ORG_SLUG_MAX } from "@/lib/billing/billing-field-caps";
-import { CHECKOUT_CLOSED_MESSAGE, checkoutErrorMessage } from "@/lib/billing/intent-error";
+import { checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
@@ -161,6 +161,7 @@ import {
 	SheetDescription,
 	SheetTitle,
 } from "@repo/ui/sheet";
+import { useWizardRestoredWords } from "@/components/i18n/primitive-words";
 
 /** The sentence for a slug a console route or sibling app owns — `configureOnboardingOrg`'s, the
  *  Settings rename's and the server-side organization hooks' too (one constant, lib/routing.ts). */
@@ -358,6 +359,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	const viewerId = viewer?.id ?? "";
 	const env = useWizardEnvironment();
 	const t = useTranslations("plans.createOrg");
+	const tIntent = useTranslations("checkout.intentError");
+	const restoredWords = useWizardRestoredWords();
 	const locale = useLocale();
 	const paidSetupCopy = usePaidSetupCopy();
 
@@ -902,7 +905,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		await declarePayer(declaredPayerFacts(next), { orgId });
 		const started = await startCheckout({ orgId, item: { kind: "plan", plan: "pro" } });
 		if (!started.ok) {
-			dispatch({ type: "refusal-set", message: checkoutErrorMessage(started.error) });
+			dispatch({ type: "refusal-set", message: checkoutErrorMessage(started.error, tIntent("fallback")) });
 			return;
 		}
 		if (started.data.provider !== "paddle") {
@@ -920,7 +923,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			onClosed: () =>
 				dispatch({
 					type: "refusal-set",
-					message: t("paddleClosedHobby", { closed: CHECKOUT_CLOSED_MESSAGE }),
+					message: t("paddleClosedHobby", { closed: tIntent("checkoutClosed") }),
 				}),
 		});
 	}
@@ -1298,7 +1301,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					>
 						{screen.kind === "name" && wizard.restored ? (
 							<div className="mb-4">
-								<WizardRestoredNotice onStartOver={wizard.discard} />
+								<WizardRestoredNotice {...restoredWords} onStartOver={wizard.discard} />
 							</div>
 						) : null}
 						{!wizard.ready && screen.kind !== "name" ? (

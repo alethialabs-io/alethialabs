@@ -49,7 +49,32 @@ interface QuickRangeFilterProps {
    */
   unbounded?: { label: string; onSelect: () => void };
   align?: "start" | "center" | "end";
+  /**
+   * The panel's own words, for a screen in another language; each defaults to its English. The
+   * chips and the typed grammar ("10d", "yesterday") stay as they are: they are what the parser
+   * reads, not prose.
+   */
+  labels?: Partial<QuickRangeLabels>;
 }
+
+/** The words of the quick-range panel that are prose, not input grammar. */
+export interface QuickRangeLabels {
+  /** The heading over the relative entry. */
+  relative: string;
+  /** The relative entry's placeholder. */
+  relativePlaceholder: string;
+  /** Shown when a typed range is not understood. */
+  relativeError: string;
+  /** The heading over the fixed-date chips. */
+  fixed: string;
+}
+
+const DEFAULT_LABELS: QuickRangeLabels = {
+  relative: "Type relative times",
+  relativePlaceholder: "e.g. 10d, 2 weeks",
+  relativeError: `Try "10d", "2 weeks", "yesterday", or "Jan 1 - Jan 2".`,
+  fixed: "Type fixed times",
+};
 
 /** A clickable chip that resolves a relative/fixed range string on click. */
 function Chip({
@@ -111,7 +136,9 @@ export function QuickRangeFilter({
   presets = RANGE_PRESETS,
   unbounded,
   align = "end",
+  labels,
 }: QuickRangeFilterProps) {
+  const words: QuickRangeLabels = { ...DEFAULT_LABELS, ...labels };
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState(false);
@@ -177,7 +204,7 @@ export function QuickRangeFilter({
           <div className="flex flex-col gap-4 p-3">
             <div className="flex flex-col gap-2">
               <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
-                Type relative times
+                {words.relative}
               </Label>
               <form
                 onSubmit={(e) => {
@@ -191,7 +218,7 @@ export function QuickRangeFilter({
                     setTyped(e.target.value);
                     setTypedError(false);
                   }}
-                  placeholder="e.g. 10d, 2 weeks"
+                  placeholder={words.relativePlaceholder}
                   aria-invalid={typedError}
                   className="h-8 text-[12.5px]"
                 />
@@ -203,14 +230,14 @@ export function QuickRangeFilter({
               </div>
               {typedError && (
                 <p className="text-[11px] text-destructive">
-                  {`Try "10d", "2 weeks", "yesterday", or "Jan 1 - Jan 2".`}
+                  {words.relativeError}
                 </p>
               )}
             </div>
 
             <div className="flex flex-col gap-2">
               <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
-                Type fixed times
+                {words.fixed}
               </Label>
               <div className="flex flex-wrap gap-1.5">
                 {FIXED_CHIPS.map((c) => (

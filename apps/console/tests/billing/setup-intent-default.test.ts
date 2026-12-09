@@ -22,6 +22,9 @@ import { describe, expect, it } from "vitest";
 // something while the function it names exists, and importing the action itself would drag the whole
 // auth chain into a test that only reads text.
 import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
+// The refusals are the server sentences (i18n/sentences): the body names each by its key, and the
+// catalogue holds its English.
+import { sentence } from "@/i18n/sentences";
 
 const SRC = readFileSync(
 	join(process.cwd(), "app/server/actions/billing.ts"),
@@ -52,7 +55,8 @@ describe("promoting a saved card to the default", () => {
 		expect(body).toContain("billingCountry");
 		// Removing this leaves Stripe Tax with no place of supply, so the renewal it backs is raised
 		// with the wrong tax or not at all.
-		expect(body.includes("Add a billing address")).toBe(true);
+		expect(body).toContain('sentence("defaultCardNeedsAddress")');
+		expect(sentence("defaultCardNeedsAddress")).toContain("Add a billing address");
 	});
 
 	// Without this, one org can promote another org's card by passing its id: `customers.update` does
@@ -63,7 +67,8 @@ describe("promoting a saved card to the default", () => {
 		expect(retrieve).toBeGreaterThan(-1);
 		// After the update, the foreign card is already the default — so the check must precede it.
 		expect(retrieve).toBeLessThan(update);
-		expect(body).toContain("Payment method not found.");
+		expect(body).toContain('sentence("paymentMethodNotFound")');
+		expect(sentence("paymentMethodNotFound")).toBe("Payment method not found.");
 	});
 
 	// Checks BEFORE the mutation, always: a throw after `customers.update` leaves the default already

@@ -53,6 +53,7 @@ import type { PaidConversionRefusal } from "@/lib/billing/eligibility";
 import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import { EARLY_ACCESS_REQUEST_PATH, isUsStateCode, US_STATES } from "@/lib/billing/tax-ids";
 import { globalHref } from "@/lib/routing";
+import { useCountrySelectWords } from "@/components/i18n/primitive-words";
 
 /** The billing address collected with the declaration, in the shape the intent actions take. */
 export interface DeclaredBillingAddress {
@@ -278,6 +279,7 @@ export function PayerDeclarationForm({
 	onDeclare,
 }: PayerDeclarationFormProps) {
 	const t = useTranslations("checkout.payer");
+	const countryWords = useCountrySelectWords();
 	const schema = useMemo(() => declarationSchema(t), [t]);
 	const form = useForm<FormData>({
 		resolver: zodResolver(schema),
@@ -393,6 +395,7 @@ export function PayerDeclarationForm({
 					name="billingCountry"
 					render={({ field }) => (
 						<CountrySelect
+							{...countryWords}
 							value={field.value}
 							onChange={field.onChange}
 							disabled={busy}

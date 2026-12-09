@@ -102,7 +102,27 @@
 		"title": "Plan history",
 		"loadFailedTitle": "Couldn't load plan history",
 		"loadFailedDescription": "Something went wrong reading this organization's plan history.",
-		"empty": "No plan history yet."
+		"empty": "No plan history yet.",
+		"entries": {
+			"organizationCreated": "Organization created",
+			"startedOnHobby": "{org} started on the Hobby plan.",
+			"onPlan": "On the {plan} plan",
+			"gift": "Gift",
+			"guestPass": "Guest pass",
+			"months": "{count, plural, one {# month} other {# months}}",
+			"days": "{count, plural, one {# day} other {# days}}",
+			"creditApplied": "{noun} applied — {length} of credit",
+			"renewalMoved": "Renewal moved from {from} to {to}.",
+			"queued": "{noun} queued — starts {date}",
+			"queuedDetail": "Pro for {length}, until {date}.",
+			"applied": "{noun} applied — Pro for {length}",
+			"giftAppliedDetail": "From Alethia Labs, until {date}.",
+			"passAppliedDetail": "Until {date}.",
+			"keptPro": "Kept Pro — payment added",
+			"keptProDetail": "Billed from {date}, when the gifted time ends.",
+			"ended": "{noun} ended — moved to Hobby",
+			"endedDetail": "Nothing was deleted and nobody was removed."
+		}
 	},
 	"invoices": {
 		"title": "Invoices",
@@ -125,7 +145,31 @@
 		"recentEmpty": "No invoices yet — they appear here after your first payment.",
 		"viewAll": "View all invoices →",
 		"loadFailedTitle": "Couldn't load invoices",
-		"loadFailedDescription": "Something went wrong reading this organization's invoices."
+		"loadFailedDescription": "Something went wrong reading this organization's invoices.",
+		"filterEmpty": "No invoices match these filters.",
+		"clearFilters": "Clear filters",
+		"customRange": "Custom range",
+		"rangePresets": {
+			"7d": "Last 7 days",
+			"14d": "Last 14 days",
+			"30d": "Last 30 days",
+			"3mo": "Last 3 months",
+			"12mo": "Last 12 months"
+		},
+		"quickRange": {
+			"relative": "Type relative times",
+			"relativePlaceholder": "e.g. 10d, 2 weeks",
+			"relativeError": "Try \"10d\", \"2 weeks\", \"yesterday\", or \"Jan 1 - Jan 2\".",
+			"fixed": "Type fixed times"
+		},
+		"dateRange": {
+			"placeholder": "Date range",
+			"start": "Start",
+			"end": "End",
+			"apply": "Apply",
+			"localZone": "Local ({zone})"
+		},
+		"reset": "Reset"
 	},
 	"invoiceStatus": {
 		"open": "Due",

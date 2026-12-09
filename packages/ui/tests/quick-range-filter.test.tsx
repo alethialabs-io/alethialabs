@@ -22,6 +22,27 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("QuickRangeFilter", () => {
+	it("says a translated screen's words for its presets and prose", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(
+			<QuickRangeFilter
+				label="Последните 7 дни"
+				value={presetRange("7d")}
+				onChange={onChange}
+				presets={[{ id: "7d", label: "Последните 7 дни" }, { id: "30d", label: "Последните 30 дни" }]}
+				labels={{ relative: "Относителен период", fixed: "Фиксирани дати" }}
+			/>,
+		);
+		await user.click(screen.getByRole("button", { name: /Последните 7 дни/ }));
+		expect(screen.getByText("Относителен период")).toBeInTheDocument();
+		expect(screen.getByText("Фиксирани дати")).toBeInTheDocument();
+		// The typed grammar is the parser's and stays as it is.
+		expect(screen.getByPlaceholderText(/10d, 2 weeks/i)).toBeInTheDocument();
+		await user.click(screen.getByText("Последните 30 дни"));
+		expect(onChange.mock.calls[0]?.[1]).toBe("Последните 30 дни");
+	});
+
 	it("shows the current label on the trigger", () => {
 		render(
 			<QuickRangeFilter

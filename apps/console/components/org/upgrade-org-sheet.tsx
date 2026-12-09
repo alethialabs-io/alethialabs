@@ -81,7 +81,6 @@ import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import {
 	billingIntentErrorMessage,
-	CHECKOUT_CLOSED_MESSAGE,
 	checkoutErrorMessage,
 } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
@@ -146,6 +145,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const t = useTranslations("plans.upgrade");
 	const locale = useLocale();
 	const tPayer = useTranslations("checkout.payer");
+	const tIntent = useTranslations("checkout.intentError");
+	// The generic purchase-failure sentence, in the interface language (a string, so the purchase
+	// effect below can name it as a dependency without re-running on every render).
+	const intentFallback = tIntent("fallback");
 
 	const [view, setView] = useState<View>("declare");
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -260,7 +263,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				toast.success(t("proToast"));
 				setView("invite");
 			},
-			onClosed: () => setError(CHECKOUT_CLOSED_MESSAGE),
+			onClosed: () => setError(tIntent("checkoutClosed")),
 		});
 	});
 
@@ -275,7 +278,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		void (async () => {
 			const started = await startCheckout({ item: PRO_ITEM, ...(billingAddress ? { billingAddress } : {}) });
 			if (!active) return;
-			if (!started.ok) return setError(checkoutErrorMessage(started.error));
+			if (!started.ok) return setError(checkoutErrorMessage(started.error, intentFallback));
 			if (started.data.provider === "paddle") return openPaddle(started.data);
 			const intent = await createSubscriptionIntent("pro", {
 				...(selected ? { currency: selected } : {}),
@@ -297,12 +300,12 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			// Keep the real cause where an engineer can read it, and show the customer a
 			// sentence about the product.
 			console.error("[upgrade] starting the purchase failed", e);
-			setError(billingIntentErrorMessage(e));
+			setError(billingIntentErrorMessage(e, intentFallback));
 		});
 		return () => {
 			active = false;
 		};
-	}, [open, selected, declaration]);
+	}, [open, selected, declaration, intentFallback]);
 
 	function reset() {
 		setView("declare");

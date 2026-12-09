@@ -284,6 +284,29 @@ describe("formatMoney", () => {
 		expect(formatMoney(1250, "EUR")).toBe("€12.50");
 	});
 
+	// The Bulgarian purchase path read `€18.00` (#9105's leftovers). The language is an optional last
+	// argument in both forms and defaults to en-GB, so no existing caller moved. Intl separates the
+	// amount from the symbol with a no-break space, normalised here so the test reads the layout.
+	describe("locale", () => {
+		const plain = (s: string) => s.replace(/\s/g, " ");
+
+		it("defaults to en-GB, identical to passing it, in both forms", () => {
+			expect(formatMoney(1800, "EUR", "en-GB")).toBe("€18.00");
+			expect(formatMoney(money(1800, "EUR"), "en-GB")).toBe(formatMoney(money(1800, "EUR")));
+		});
+
+		it("renders Bulgarian for bg-BG: decimal comma, symbol after the amount", () => {
+			expect(plain(formatMoney(1800, "eur", "bg-BG"))).toBe("18,00 €");
+			expect(plain(formatMoney(money(1800, "EUR"), "bg-BG"))).toBe("18,00 €");
+			expect(formatMoney(1800, "EUR", "bg-BG")).not.toContain(".");
+		});
+
+		it("keeps the currency's divisor and decimals, not the language's", () => {
+			expect(plain(formatMoney(124000, "JPY", "bg-BG"))).toMatch(/^124\s?000 ¥$/);
+			expect(plain(formatMoney(Number.NaN, "EUR", "bg-BG"))).toBe("0,00 €");
+		});
+	});
+
 	// Stripe quotes `currency` in lower case, and the billing emails pass it straight through
 	// (#4176). Both halves have to read it: the divisor table and the Intl renderer.
 	it("reads Stripe's lower-case currency codes", () => {

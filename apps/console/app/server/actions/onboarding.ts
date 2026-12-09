@@ -46,6 +46,8 @@ import {
 import { log } from "@/lib/observability/log";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import { orgSlugShapeRefusal } from "@repo/org-slug";
+import { sentence } from "@/i18n/sentences";
+import { sentenceForRequest } from "@/lib/i18n/request-sentences";
 
 /**
  * {@link configureOnboardingOrg}'s result: the persisted slug, or a refusal the user can read.
@@ -112,7 +114,7 @@ export async function configureOnboardingOrg(input: {
 }
 
 /** The one refusal of {@link configureOnboardingOrg} that is about the NAME; every other is about the slug. */
-const NAME_REFUSAL = "Give your organization a name.";
+const NAME_REFUSAL = sentence("orgNameRequired");
 
 /** What onboarding submits: the org, the plan, the terms the person ticked, and — for Pro — the payer. */
 const finishOnboardingInput = z.object({
@@ -156,16 +158,10 @@ export interface FinishOnboardingResult {
 }
 
 /** Said when the org already has a payment that has not been confirmed. */
-const IN_FLIGHT_REFUSAL =
-	"A subscription payment for this organization is still being confirmed. Reload this page in a minute.";
-
-/** Said when a trial could not start for a reason that is not the purchase gate's. */
-const TRIAL_FAILED =
-	"We couldn't start your Pro trial. Your organization is saved — choose Hobby to continue, or try again.";
+const IN_FLIGHT_REFUSAL = sentence("paymentBeingConfirmed");
 
 /** Said when the box was not ticked, or ticked for a version that is no longer current. */
-const TERMS_CHANGED =
-	"Our Terms changed while this page was open. Reload the page to read the current version.";
+const TERMS_CHANGED = sentence("termsChanged");
 
 /**
  * Finishes post-signup setup in ONE server call (WIZ-W6, #6929): names the primary org, records the
@@ -220,7 +216,7 @@ async function runFinishOnboarding(
 		case "no-org":
 			throw new ActionRefusal(
 				"not-found",
-				"Your organization could not be set up. Reload the page to try again.",
+				sentence("orgNotSetUp"),
 			);
 		case "unknown":
 			throw new Error("onboarding state could not be read");
@@ -229,7 +225,7 @@ async function runFinishOnboarding(
 	}
 	const org = state.org;
 	if (org.role !== "owner") {
-		throw new ActionRefusal("conflict", "Only the organization's owner can finish its setup.");
+		throw new ActionRefusal("conflict", sentence("ownerOnlyFinish"));
 	}
 
 	// The terms box: required whenever the current documents are not all accepted, and only for the
@@ -240,7 +236,7 @@ async function runFinishOnboarding(
 		if (shown.size === 0) {
 			throw new FieldRefusal(
 				{ acceptTerms: [requiredMessage(ACCEPTED_DOCUMENTS.map(asAcceptanceDocument))] },
-				"Accept the Terms to continue.",
+				sentence("acceptTermsToContinue"),
 			);
 		}
 		if (ACCEPTED_DOCUMENTS.some((d) => shown.get(d.id) !== d.version)) {
@@ -292,15 +288,15 @@ function checkedPayer(payer: z.output<typeof finishOnboardingInput>["payer"]): {
 } {
 	if (!payer) {
 		throw new FieldRefusal(
-			{ billingCountry: ["Select the country this organization is billed in."] },
-			"Select the country this organization is billed in.",
+			{ billingCountry: [sentence("selectBillingCountry")] },
+			sentence("selectBillingCountry"),
 		);
 	}
 	const role = payer.authorityAttestation ?? "";
 	if (payer.capacity === "organization" && role.length < 2) {
 		throw new FieldRefusal(
-			{ role: ["Say what your role is — a purchase for a company needs someone who can act for it."] },
-			"Say what your role is.",
+			{ role: [sentence("roleRequiredDetail")] },
+			sentence("roleRequired"),
 		);
 	}
 	const country = payer.billingCountry.toUpperCase();
@@ -309,15 +305,15 @@ function checkedPayer(payer: z.output<typeof finishOnboardingInput>["payer"]): {
 	const vatId = vatIdStatus === "given" ? (payer.vatId?.trim() ?? "") : "";
 	if (vatIdStatus === "given" && vatId.length === 0) {
 		throw new FieldRefusal(
-			{ vatId: ["Enter the organization's VAT number."] },
-			"Enter the organization's VAT number.",
+			{ vatId: [sentence("enterVatNumber")] },
+			sentence("enterVatNumber"),
 		);
 	}
 	const state = country === "US" ? (payer.billingState?.trim().toUpperCase() ?? "") : "";
 	if (country === "US" && !isUsStateCode(state)) {
 		throw new FieldRefusal(
-			{ billingState: ["Select the US state this organization is billed in."] },
-			"Select the US state this organization is billed in.",
+			{ billingState: [sentence("selectUsState")] },
+			sentence("selectUsState"),
 		);
 	}
 	return {
@@ -366,7 +362,9 @@ async function startTrialOrRefuse(orgId: string): Promise<void> {
 		}
 		const ref = crypto.randomUUID().slice(0, 8);
 		log.error(`[onboarding] trial did not start ref=${ref}`, { ref, err });
-		throw new ActionRefusal("conflict", `${TRIAL_FAILED} Reference: ${ref}`);
+		// Said when a trial could not start for a reason that is not the purchase gate's. It carries a
+		// value (the reference), so it is rendered in the request's language here, not at the boundary.
+		throw new ActionRefusal("conflict", await sentenceForRequest("trialFailedWithReference", { ref }));
 	}
 }
 

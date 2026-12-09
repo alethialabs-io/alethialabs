@@ -69,6 +69,7 @@ import { crossedThresholds, type SaleAmount } from "@/lib/billing/turnover";
 import { getServiceDb } from "@/lib/db";
 import { legalAcceptance, organizationBilling } from "@/lib/db/schema";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
+import { sentence } from "@/i18n/sentences";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -353,35 +354,34 @@ export async function assertPaidConversionAllowed(
 	if (!(await hasAcceptedCurrentDocuments(ctx.userId))) {
 		throw new PaidConversionNotAllowedError(
 			"terms_not_accepted",
-			"Accept the current Terms of Service before subscribing.",
+			sentence("eligibilityTermsNotAccepted"),
 		);
 	}
 	if (ctx.capacity !== "consumer" && ctx.capacity !== "organization") {
 		throw new PaidConversionNotAllowedError(
 			"capacity_not_declared",
-			"Tell us whether you are buying as an individual or on behalf of an organization — " +
-				"the two carry different rights, so we cannot guess.",
+			sentence("eligibilityCapacityNotDeclared"),
 		);
 	}
 	const country = ctx.billingCountry?.trim().toUpperCase() ?? "";
 	if (country.length !== 2) {
 		throw new PaidConversionNotAllowedError(
 			"billing_country_missing",
-			"Add a billing address before subscribing.",
+			sentence("addBillingAddress"),
 		);
 	}
 	const vatIdGiven = ctx.capacity === "organization" ? (ctx.vatIdGiven ?? null) : null;
 	if (vatIdGiven === null && vatIdStatusRequired(country, ctx.capacity)) {
 		throw new PaidConversionNotAllowedError(
 			"vat_status_not_declared",
-			"Tell us whether the organization has a VAT number before subscribing.",
+			sentence("eligibilityVatStatusNotDeclared"),
 		);
 	}
 	const state = country === "US" ? normaliseState(ctx.billingState) : null;
 	if (country === "US" && state === null) {
 		throw new PaidConversionNotAllowedError(
 			"state_missing",
-			"Select the US state this purchase is billed in before subscribing.",
+			sentence("eligibilityStateMissing"),
 		);
 	}
 	const provider = ctx.provider === undefined ? salesProvider() : ctx.provider;
@@ -392,9 +392,7 @@ export async function assertPaidConversionAllowed(
 	) {
 		throw new PaidConversionNotAllowedError(
 			"complimentary_grant",
-			"Alethia cannot yet invoice a business in this country that has a VAT number. " +
-				"Request complimentary Early Access instead: you get the plan with nothing to pay, " +
-				"and nothing is ever charged for the free period.",
+			sentence("eligibilityComplimentaryGrant"),
 		);
 	}
 	if (!marketOpen(provider, country, ctx.capacity, vatIdGiven)) {
@@ -403,9 +401,7 @@ export async function assertPaidConversionAllowed(
 		// reason, and Hobby is the only thing a closed market leaves open.
 		throw new PaidConversionNotAllowedError(
 			"market_closed",
-			"Alethia is not yet able to sell to customers in this country in this capacity. " +
-				"Hobby stays free, with no time limit. " +
-				"Contact sales@alethialabs.io and we will tell you when it opens.",
+			sentence("eligibilityMarketClosed"),
 		);
 	}
 	if (!weAreTheSeller) return;
@@ -416,15 +412,13 @@ export async function assertPaidConversionAllowed(
 	if (crossed.some((c) => c.counter.id === "us_state")) {
 		throw new PaidConversionNotAllowedError(
 			"us_state_closed",
-			"Alethia cannot take new purchases billed to this US state at the moment. " +
-				"Hobby stays free. Contact sales@alethialabs.io and we will tell you when it reopens.",
+			sentence("eligibilityUsStateClosed"),
 		);
 	}
 	if (crossed.length > 0) {
 		throw new PaidConversionNotAllowedError(
 			"threshold_reached",
-			"Alethia cannot take new purchases from this country at the moment. " +
-				"Hobby stays free. Contact sales@alethialabs.io and we will tell you when it reopens.",
+			sentence("eligibilityThresholdReached"),
 		);
 	}
 }
