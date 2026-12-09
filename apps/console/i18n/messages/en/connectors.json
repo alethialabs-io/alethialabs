@@ -1,0 +1,8 @@
+{
+	"error": {
+		"title": "Connectors didn't load",
+		"description": "We couldn't read your connectors just now. The rest of the console still works, and your connections are unaffected.",
+		"retry": "Try again",
+		"ref": "ref {digest}"
+	}
+}

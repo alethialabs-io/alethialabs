@@ -24,6 +24,8 @@ import { ArrowRight, Layers, Server } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useTranslations } from "next-intl";
+import { jobTypeLabel } from "@/components/jobs/jobs-facets";
 
 export { JOB_TYPES };
 
@@ -160,6 +162,7 @@ export function readJobDuration(job: JobTimes): JobDurationReading {
  * says "Never started"; the job's own page has the room to add how long it waited.
  */
 export function JobDuration({ job, detail = false }: { job: JobTimes; detail?: boolean }) {
+  const t = useTranslations("jobs.duration");
   const reading = readJobDuration(job);
   switch (reading.kind) {
     case "live":
@@ -169,7 +172,7 @@ export function JobDuration({ job, detail = false }: { job: JobTimes; detail?: b
     case "never-started":
       return (
         <span className="text-xs text-muted-foreground">
-          {detail ? `Never started · waited ${formatDuration(reading.waitedMs)}` : "Never started"}
+          {detail ? t("neverStartedWaited", { duration: formatDuration(reading.waitedMs) }) : t("neverStarted")}
         </span>
       );
     case "none":
@@ -249,6 +252,7 @@ function ProjectCell({
   provider: string | null;
   connected: boolean;
 }) {
+  const t = useTranslations("jobs.columns");
   const icon = provider ? (
     <ProviderIcon
       provider={provider}
@@ -315,7 +319,7 @@ function ProjectCell({
             onClick={(e) => e.stopPropagation()}
             className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
           >
-            Open project
+            {t("openProject")}
             <ArrowRight className="size-3" />
           </Link>
         )}
@@ -375,6 +379,39 @@ function RunnerCell({
   );
 }
 
+/** A column's header, in the interface language. */
+function ColumnHeader({ label }: { label: "type" | "status" | "project" | "runner" | "environment" | "initiated" }) {
+  const t = useTranslations("jobs.columns");
+  return t(label);
+}
+
+/** The Type cell: the job's kind, linked to the job, with its one-line description. */
+function TypeCell({ orgSlug, jobId, type }: { orgSlug: string; jobId: string; type: ProvisionJobType }) {
+  const t = useTranslations("jobs");
+  const info = lookup(JOB_TYPES, type);
+  const Icon = info?.icon;
+  // The row's REAL LINK (F025): an `<a href>` to the job, so a cmd-, ctrl- or middle-click
+  // opens it in a new tab and "copy link" works. The row's own click handler covers a plain
+  // click anywhere else on the row; the link stops that click from navigating twice.
+  return (
+    <Link
+      href={jobHref(orgSlug, jobId)}
+      onClick={(e) => e.stopPropagation()}
+      className="flex items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+      <div className="min-w-0">
+        <span className="text-xs font-medium">{jobTypeLabel(t, type)}</span>
+        {info && (
+          <p className="hidden text-ui-2xs text-muted-foreground sm:block">
+            {t(`types.${type}.description`)}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+}
+
 /**
  * The jobs table columns. `showProject` is false in a project-scoped context (the project is
  * implied). `authorById` resolves each job's initiator to the org-member identity for the avatar.
@@ -392,37 +429,15 @@ export function buildJobColumns({
   const columns: ColumnDef<JobRow>[] = [
     {
       accessorKey: "job_type",
-      header: "Type",
+      header: () => <ColumnHeader label="type" />,
       enableSorting: true,
-      cell: ({ row }) => {
-        const type = row.getValue<ProvisionJobType>("job_type");
-        const info = JOB_TYPES[type];
-        const Icon = info?.icon;
-        // The row's REAL LINK (F025): an `<a href>` to the job, so a cmd-, ctrl- or middle-click
-        // opens it in a new tab and "copy link" works. The row's own click handler covers a plain
-        // click anywhere else on the row; the link stops that click from navigating twice.
-        return (
-          <Link
-            href={jobHref(orgSlug, row.original.id)}
-            onClick={(e) => e.stopPropagation()}
-            className="flex items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-            <div className="min-w-0">
-              <span className="text-xs font-medium">{info?.label ?? type}</span>
-              {info && (
-                <p className="hidden text-ui-2xs text-muted-foreground sm:block">
-                  {info.description}
-                </p>
-              )}
-            </div>
-          </Link>
-        );
-      },
+      cell: ({ row }) => (
+        <TypeCell orgSlug={orgSlug} jobId={row.original.id} type={row.getValue<ProvisionJobType>("job_type")} />
+      ),
     },
     {
       accessorKey: "status",
-      header: "Status",
+      header: () => <ColumnHeader label="status" />,
       enableSorting: true,
       cell: ({ row }) => {
         const { status, error_message } = row.original;
@@ -439,7 +454,7 @@ export function buildJobColumns({
   if (showProject) {
     columns.push({
       accessorKey: "project_id",
-      header: "Project",
+      header: () => <ColumnHeader label="project" />,
       enableSorting: false,
       cell: ({ row }) => {
         const {
@@ -469,7 +484,7 @@ export function buildJobColumns({
   columns.push(
     {
       accessorKey: "runner_id",
-      header: "Runner",
+      header: () => <ColumnHeader label="runner" />,
       enableSorting: false,
       cell: ({ row }) => {
         const { runner_id, runner_name, runner_version } = row.original;
@@ -484,7 +499,7 @@ export function buildJobColumns({
     },
     {
       id: "environment",
-      header: "Environment",
+      header: () => <ColumnHeader label="environment" />,
       enableSorting: false,
       cell: ({ row }) => {
         const { environment_name } = row.original;
@@ -500,7 +515,7 @@ export function buildJobColumns({
     },
     {
       id: "when",
-      header: "Initiated",
+      header: () => <ColumnHeader label="initiated" />,
       enableSorting: true,
       accessorFn: (row) => row.created_at,
       cell: ({ row }) => {

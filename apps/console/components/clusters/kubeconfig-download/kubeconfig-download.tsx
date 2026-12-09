@@ -23,6 +23,8 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
 	pollKubeconfigDownload,
 	requestKubeconfigDownload,
@@ -44,8 +46,6 @@ type DownloadState =
 export const SLOW_AFTER_MS = 20_000;
 
 /** The sentence decision 6 asks for: said plainly, not hidden behind an icon. */
-const PRIVATE_ENDPOINT_NOTICE =
-	"This cluster's API endpoint is private. The kubeconfig works only from a network that can reach it, such as over a VPN or through a bastion.";
 
 /**
  * The download control for one cluster. Renders nothing unless `allowed` — the server's answer to
@@ -63,6 +63,9 @@ export function KubeconfigDownload({
 	allowed: boolean;
 }) {
 	const orgSlug = useActiveOrgSlug();
+	const tAll = useTranslations("environments");
+	const t = useTranslations("environments.kubeconfig");
+	const dateLocale = dateLocaleFor(useLocale());
 	const queryClient = useQueryClient();
 	const [state, setState] = useState<DownloadState>({ phase: "idle" });
 	const [privateEndpoint, setPrivateEndpoint] = useState(false);
@@ -164,42 +167,47 @@ export function KubeconfigDownload({
 					onClick={() => void start()}
 				>
 					{working ? <Spinner className="size-3" /> : <Download className="size-3" />}
-					Download kubeconfig (1h, read-only)
+					{t("download")}
 				</Button>
 				{working && (
 					<Button variant="ghost" size="sm" className="h-7 text-ui-xs" onClick={cancel}>
-						Cancel
+						{t("cancel")}
 					</Button>
 				)}
 			</div>
 			{working && (
 				<p role="status" className="text-ui-xs text-text-tertiary">
-					{working.slow ? "Still waiting for a runner to mint it." : "A runner is minting it."}
-					{working.expiresAt && <> The request expires {formatDate(working.expiresAt, "datetime")}.</>}
+					{working.slow ? t("slow") : t("minting")}
+					{working.expiresAt && t("expires", { at: formatDate(working.expiresAt, "datetime", undefined, dateLocale) })}
 					{working.slow && (
 						<>
 							{" "}
-							If no runner is online it cannot finish:{" "}
-							<Link href={globalHref(orgSlug, "runners")} className="underline underline-offset-2">
-								check the runners
-							</Link>
-							.
+							{t.rich("noRunner", {
+								link: (chunks) => (
+									<Link href={globalHref(orgSlug, "runners")} className="underline underline-offset-2">
+										{chunks}
+									</Link>
+								),
+							})}
 						</>
 					)}
 				</p>
 			)}
 			{outcome?.kind === "saved" && (
 				<p role="status" className="text-ui-xs text-text-tertiary">
-					Saved <span className="font-mono">{outcome.fileName}</span>. It expires{" "}
-					{formatRelative(outcome.expiresAt)} ({formatDate(outcome.expiresAt, "datetime")}).
+					{t.rich("saved", {
+						file: () => <span className="font-mono">{outcome.fileName}</span>,
+						relative: formatRelative(outcome.expiresAt),
+						at: formatDate(outcome.expiresAt, "datetime", undefined, dateLocale),
+					})}
 				</p>
 			)}
 			{outcome && outcome.kind !== "saved" && outcome.kind !== "cancelled" && (
 				<p role="alert" className="text-ui-xs text-destructive">
-					{outcomeMessage(outcome)}
+					{outcomeMessage(tAll, outcome)}
 				</p>
 			)}
-			{privateEndpoint && <p className="text-ui-xs text-text-secondary">{PRIVATE_ENDPOINT_NOTICE}</p>}
+			{privateEndpoint && <p className="text-ui-xs text-text-secondary">{t("privateEndpoint")}</p>}
 		</div>
 	);
 }
