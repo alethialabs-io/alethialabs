@@ -1,5 +1,12 @@
 # console
 
+## 0.2.26
+
+### Patch Changes
+
+- Updated dependencies [4fd02fe]
+  - @repo/brand@0.5.5
+
 ## 0.2.25
 
 ### Patch Changes
