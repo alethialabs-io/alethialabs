@@ -16,8 +16,8 @@ P0 and P1 already shipped is the starting point, not something this spec re-deci
 | IAC-P1b (#9092) | The image build verifies the SUMS file's keyless cosign signature, then the asset's line in it, and self-tests the verifier | `scripts/verify-opentofu-release.sh`; `apps/runner/Dockerfile.base:106-148` |
 
 This spec is the contract for the P2 implementation units. §9 of this file names, for each unit, the
-interface it owns. Anything this spec could not decide is in §10, **Open questions**, with a recommended
-answer. Nothing there is a ruling until a person makes it.
+interface it owns. What this spec could not decide on its own was listed in §10 as open questions, each
+with a recommended answer; §10 now records the decision taken on each (2026-12-09).
 
 ---
 
@@ -836,14 +836,17 @@ change is merged dark, behind the capability, or lands after #9063).
 
 ---
 
-## 10. Open questions
+## 10. Decisions
 
-None of these is a ruling. Each has the answer this spec recommends.
+These were the spec's open questions. Every one is **decided by the coordinator under the 2026-12 blanket
+OK, 2026-12-09** (the founder's standing OK for technical calls), and each decision is the answer this spec
+recommended: no answer was changed when it was adopted. They are technical decisions, not founder rulings (§0); a
+founder ruling that contradicts one wins, and the decision here is then the defect.
 
-| # | Question | Recommended answer | Why |
+| # | Question | Decision | Why |
 |---|---|---|---|
 | O1 | What becomes of `projects.iac_version` (and the design file's `IaC.Version`, the CLI's `--iac-version`)? | **The resolver ignores it.** It stays as stored, read-only, for wire compatibility in P2; a later unit retires it from the console, CLI and design file, or turns it into a project-level pin that seeds `engine_pin` on **new** environments only. | P0 ruled it "requested, never honoured", and since #9075 it holds the default on every new project. Reading it as a pin would freeze every project at 1.13.11 and bypass the code-decides steps. |
-| O2 | Who builds the way an owner **sets** `engine_pin` (environment settings, CLI, MCP)? No P2 unit owns it. | **A follow-up unit after #9065**: an environment setting gated by the existing environment-update permission, `alethia env update --engine-version`, and the same field over MCP; setting a pin writes an audit row. Until then a pin can be set only by `.opentofu-version`, which needs no UI. | The resolver, ratchet and visibility are useful without it: the code-decides path (steps 2–3) is what unblocks BYO customers. |
+| O2 | Who builds the way an owner **sets** `engine_pin` (environment settings, CLI, MCP)? No P2 unit owns it. | **A follow-up unit after #9065** (#9134): an environment setting gated by the existing environment-update permission, `alethia env update --engine-version`, and the same field over MCP; setting a pin writes an audit row. Until then a pin can be set only by `.opentofu-version`, which needs no UI. | The resolver, ratchet and visibility are useful without it: the code-decides path (steps 2–3) is what unblocks BYO customers. |
 | O3 | A **native** (non-image) runner without cosign: refuse to download, or fall back to SHA256-only? | **Refuse**, with the message in §5.2. | A SHA256 from the same origin as the binary proves integrity, not authenticity; the research note's whole point is one trust root. The native runner can install cosign or run the default from its PATH (§5.1 step 3). |
 | O4 | A pin or `.opentofu-version` naming a minor the catalog does not list (newer than Alethia has tested, e.g. a fresh 1.14): run with a warning, or refuse? | **Run, with the `engine_unlisted` warning and the audit entry.** | Q2 covers out-of-support and flagged engines, not untested newer ones. The founder's "don't be a blocker" principle and Q2's spirit point to allowing it; the signature is still verified. |
 | O5 | Engine cache eviction. | **None in P2**; add a size cap with least-recently-used eviction if a runner's cache passes 1 GB. | A runner sees few versions; an evicted engine is one verified download away. |
