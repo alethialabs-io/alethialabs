@@ -14,6 +14,12 @@ const PAIRS = [
 		"infra/connector/azure/alethia-azure-setup.sh",
 		"apps/console/public/alethia-azure-setup.sh",
 	],
+	// The CLI's embedded copy (`alethia connector azure` runs it in Cloud Shell). It drifted to a
+	// DNS-only role condition and a hardcoded eastus while this file moved on, so it is a pair now too.
+	[
+		"infra/connector/azure/alethia-azure-setup.sh",
+		"apps/cli/internal/connector/azure-setup.sh",
+	],
 	[
 		"infra/connector/alibaba/alethia-alibaba-setup.sh",
 		"apps/console/public/alethia-alibaba-setup.sh",
