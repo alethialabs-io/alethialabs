@@ -66,6 +66,24 @@ proxy, with a token for each job. See [Cloud credentials](/concepts/runner/cloud
 | `INFRACOST_API_KEY` | No | Turns on cost estimates for plans |
 | `HCLOUD_TOKEN` | No | A Hetzner API token that this runner uses, so that Alethia does not store one |
 
+## Keep the runner up to date
+
+Use runner 0.20.0 or later. From that version, the runner runs the OpenTofu version that the console
+chooses for each environment, and fetches that version when it does not already have it. An older
+runner runs only the OpenTofu version in its image. That version can be older than the version that last applied an
+environment, and Alethia never applies an environment with an older OpenTofu. So the console refuses
+these jobs on a runner older than 0.20.0. The job fails with this message: "Update the runner, then
+run the job again."
+
+To update, pull the newer image and start the container again:
+
+```bash
+docker pull ghcr.io/alethialabs-io/runner:0.20.0
+```
+
+If you build the binary yourself, build it from the `runner-v0.20.0` tag or a later one. The runner
+keeps its ID and token, so you do not register it again.
+
 ## Common setups
 
 | Setup | What to do |
