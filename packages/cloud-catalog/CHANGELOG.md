@@ -1,5 +1,11 @@
 # @repo/cloud-catalog
 
+## 0.2.0
+
+### Minor Changes
+
+- 42afadd: Alibaba Cloud is offered again: `AVAILABLE_CLOUDS` and `PROVISIONABLE_CLOUDS` now include `alibaba`, `HIDDEN_CLOUDS` is `digitalocean` and `civo`, and `cloudListLabel()` reads "AWS, GCP, Azure, Alibaba and Hetzner".
+
 ## 0.1.1
 
 ### Patch Changes
