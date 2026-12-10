@@ -298,3 +298,15 @@ hand-written record for any of those would be a second copy of the truth.
 - No check in CI validates records against the schema yet. The first unit that writes records (REL-L13
   for B2) is expected to add one with them.
 - It does not restate the editions predicates (B8), and it does not decide whether B3 has an age limit.
+
+## The live copy
+
+`PROGRAMME.md` carries the evaluation as of its daily refresh. The same evaluation is also published
+every hour, and after each e2e nightly, orphan reaper and console deploy, as JSON:
+
+<https://github.com/alethialabs-io/alethialabs/releases/download/programme-live/beta-programme.json>
+
+It is described by `docs/beta/programme-live.schema.json`, written by
+`node scripts/programme-rollup.mjs --beta-json <file>` and uploaded over a fixed release asset by
+`.github/workflows/programme-live.yml`, so a refresh makes no commit. The URL is the contract:
+<https://alethialabs.io/beta> reads it, and it stays the same wherever the evaluator's source lives.
