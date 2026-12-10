@@ -139,8 +139,9 @@ func stageUserFor(ctx context.Context, runtime string, info infoFunc, uid, gid i
 		return stageIdentity{User: "0:0"}, nil
 	case engineRootful:
 		return stageIdentity{User: runner}, nil
+	case engineUnknown, engineUsernsRemap:
+		// engineUnknown comes only with an error, handled above; refuse it all the same.
 	}
-	// engineUsernsRemap (engineUnknown comes only with an error, handled above).
 	return stageIdentity{}, fmt.Errorf(
 		"%s runs with userns-remap, which maps every container uid away from the runner's own uid %d, so the sandboxed stage could not read its workdir or credential files; "+
 			"run the sandbox with rootless podman (ALETHIA_SANDBOX_RUNTIME=podman), rootless docker, or rootful docker without userns-remap",
