@@ -168,8 +168,9 @@ export function rollbackVerdict({ rollbackResult, rollbackOutcome, rollbackResto
 	if (rollbackResult === "skipped") {
 		return {
 			verdict: "none",
-			text: "**No rollback was attempted** (`rollback: skipped`). It runs only when the smoke's checks themselves failed; a smoke " +
-				"that died in its setup says nothing about production. Production is still on this release.",
+			text: "**No rollback was attempted** (`rollback: skipped`). It runs only when a smoke check that speaks for the console failed; " +
+				"a smoke that died in its setup says nothing about production, and a failure only of a check another repository deploys " +
+				"(`marketing-build-id`, #9148) cannot be undone by rolling back the console. Production is still on this release.",
 		};
 	}
 	if (rollbackResult === "success" && rollbackOutcome === "no-previous") {
@@ -555,8 +556,13 @@ export function wiringProblems(text) {
 	if (!jobLines(text, "smoke").includes("      checks: ${{ steps.smoke.outcome }}")) {
 		problems.push("`smoke` no longer exports `checks: ${{ steps.smoke.outcome }}` — the rollback fires on it");
 	}
-	if (!rollback.includes("    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && github.ref == 'refs/heads/main' }}")) {
-		problems.push("`rollback`'s `if:` no longer fires on a green deploy whose smoke checks failed, on main");
+	// …and not when the only failures are checks another repository deploys (#9148): the smoke writes
+	// `console_checks=passed` then. Anything else, including an empty value, still rolls back.
+	if (!jobLines(text, "smoke").includes("      console_checks: ${{ steps.smoke.outputs.console_checks }}")) {
+		problems.push("`smoke` no longer exports `console_checks` from step `smoke` — the rollback reads it");
+	}
+	if (!rollback.includes("    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && needs.smoke.outputs.console_checks != 'passed' && github.ref == 'refs/heads/main' }}")) {
+		problems.push("`rollback`'s `if:` no longer fires on a green deploy whose console smoke checks failed, on main");
 	}
 	for (const want of [
 		"PREVIOUS_IMAGE_TAG: ${{ needs.deploy.outputs.previous_image_tag }}",
@@ -774,6 +780,8 @@ function selfTest() {
 	ok("control: an `always()` condition is caught", wiringProblems(live.replace("(failure() || cancelled()) && github.ref == 'refs/heads/main'", "always() && github.ref == 'refs/heads/main'")).some((p) => /`if:`/.test(p)));
 	ok("control: a missing job is caught", wiringProblems("jobs:\n  deploy:\n").length === 1);
 	ok("control: dropping rollback-smoke from needs is caught", wiringProblems(live.replace(/smoke, rollback, rollback-smoke\]/, "smoke, rollback]")).some((p) => /directly need `rollback-smoke`/.test(p)));
+	ok("control: a rollback that ignores console_checks is caught", wiringProblems(live.replace(" && needs.smoke.outputs.console_checks != 'passed'", "")).some((p) => /`rollback`'s `if:`/.test(p)));
+	ok("control: dropping smoke's console_checks output is caught", wiringProblems(live.replace("      console_checks: ${{ steps.smoke.outputs.console_checks }}\n", "")).some((p) => /console_checks/.test(p)));
 	ok("control: a rollback that fires on the smoke JOB's result is caught", wiringProblems(live.replace("needs.smoke.outputs.checks == 'failure'", "needs.smoke.result == 'failure'")).some((p) => /`rollback`'s `if:`/.test(p)));
 	ok("control: dropping deploy's previous_image_tag output is caught", wiringProblems(live.replace("      previous_image_tag: ${{ steps.assemble.outputs.previous_image_tag }}", "")).some((p) => /previous_image_tag/.test(p)));
 	ok("control: dropping ROLLBACK_SMOKE_RESULT is caught", wiringProblems(live.replace("ROLLBACK_SMOKE_RESULT: ${{ needs.rollback-smoke.result }}", "")).some((p) => /ROLLBACK_SMOKE_RESULT/.test(p)));
