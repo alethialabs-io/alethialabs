@@ -735,6 +735,11 @@ s3_available() {
 # tell them apart; this script cannot, and must not guess. #2463 tracks making them labelable
 # upstream, which would let the ordinary selector reach them and retire this function.
 #
+# The daily reaper DOES reclaim some of them, but not here and not by name or age: before its sweep,
+# scripts/e2e/hcloud-imager-reap.sh deletes a helper only when its creation time falls inside a
+# FINISHED e2e-nightly hetzner job (#9248). What this function then sees is what that could not
+# attribute.
+#
 # The two listings are account-wide, which is safe precisely because they are READS. Nothing here
 # deletes, and that is the whole design.
 #
