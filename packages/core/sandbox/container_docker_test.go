@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -46,18 +45,19 @@ func dockerGate(t *testing.T) {
 
 // canaryContainer is the Container the canaries run, with User decided exactly as
 // NewContainerFromEnv decides it: by asking the real engine how it maps container uids
-// (stage_user.go). Under rootless podman that is the image default; under rootful docker it is
-// this process's uid:gid (#9218). A probe that fails is a test failure, never a skip.
+// (stage_user.go). Under rootless podman that is keep-id plus this process's uid:gid; under
+// rootful docker this process's uid:gid (#9218, #9230). A probe that fails is a test failure,
+// never a skip.
 func canaryContainer(t *testing.T) Container {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runtimeInfoTimeout)
 	defer cancel()
-	user, err := stageUserFor(ctx, "docker", runtimeInfo, os.Getuid(), os.Getgid())
+	id, err := stageUserFor(ctx, "docker", runtimeInfo, os.Getuid(), os.Getgid())
 	if err != nil {
 		t.Fatalf("decide the stage user for this engine: %v", err)
 	}
-	t.Logf("engine stage user: %q (empty = rootless, image default)", user)
-	return Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self", User: user}
+	t.Logf("engine stage identity: %+v", id)
+	return Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self", User: id.User, Userns: id.Userns}
 }
 
 // runCanary builds the backend's real argv (env allowlist + mounts) and appends a shell
@@ -117,13 +117,10 @@ printf 'MOUNT=%s\n' "$(cat '` + filepath.Join(credDir, "config") + `' 2>/dev/nul
 printf 'UID=%s\n' "$(id -u)"
 if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=READONLY'; fi
 `
-	// The uid the stage must run as: on a rootful engine the runner's own (never real root
-	// unless the runner itself is root); on a rootless one the image default, root, which the
-	// engine maps onto the runner (#9218).
-	wantUID := "0"
-	if canaryContainer(t).User != "" {
-		wantUID = strconv.Itoa(os.Getuid())
-	}
+	// The uid the stage must run as is the one the decision table chose (stage_user.go): the
+	// runner's own on a rootful engine and on rootless podman (keep-id), the namespace root on
+	// rootless docker — never the image default (#9218, #9230).
+	wantUID, _, _ := strings.Cut(canaryContainer(t).User, ":")
 	out := runCanary(t, spec, canary)
 	t.Logf("canary output:\n%s", out)
 
@@ -135,7 +132,7 @@ if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then ech
 	assertLine(t, out, "TALOS=TALOS-CANARY")                       // a per-job stage secret, from Spec.Secrets
 	assertLine(t, out, "PROC1_HITS=0")                             // separate PID ns → parent secret not reachable via /proc
 	assertLine(t, out, "MOUNT=CANARY-CRED-FILE")                   // RO cred-dir mount resolved: the 0600 file is readable
-	assertLine(t, out, "UID="+wantUID)                             // the stage runs as the runner's uid on a rootful engine
+	assertLine(t, out, "UID="+wantUID)                             // the stage runs as the uid the engine maps onto the runner
 	assertLine(t, out, "WORKDIR=WRITABLE")                         // and can write its 0700 workdir
 
 	// What the stage wrote is the runner's own file: it can read it back, and a rootful engine
@@ -269,6 +266,8 @@ if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then ech
 	assertLine(t, out, "WORKDIR=WRITABLE")          // and it can write its result
 	if uid, _, ok := strings.Cut(c.User, ":"); ok { // the uid the decision table chose, not the image's
 		assertLine(t, out, "UID="+uid)
+	} else {
+		t.Errorf("the decision table named no --user, so the stage ran as the image default (uid %s)", runnerImageUID(t))
 	}
 
 	result := filepath.Join(spec.WorkDir, "result.json")

@@ -4004,10 +4004,13 @@ jobs:
   #
   # TWO ENGINES, ONE CONTRACT (#9218). The stage runs as the uid that owns its workdir and
   # credential files, and how that is achieved depends on the engine (packages/core/sandbox/
-  # stage_user.go): rootless podman maps the container's root onto the runner, so nothing is
-  # added; rootful docker has no such mapping, so the stage gets `--user <runner uid>:<gid>`. Each
-  # leg runs the SAME canaries, which decide the user exactly as the runner does, and the same
-  # anti-skip assertion. A matrix job fails `CI required` if either leg fails.
+  # stage_user.go): rootless podman gets `--userns keep-id --user <runner uid>:<gid>`; rootful
+  # docker has no mapping, so the stage gets `--user <runner uid>:<gid>`. Never the image default:
+  # the runner image's default user is uid 1000, a subordinate host uid under rootless podman
+  # (#9230), which TestSandboxEscape_RunnerImageUserOwnsItsFiles proves on both legs with an image
+  # built for that user. Each leg runs the SAME canaries, which decide the user exactly as the
+  # runner does, and the same anti-skip assertion. A matrix job fails `CI required` if either leg
+  # fails.
   #   · rootless-podman — the configuration the fleet runs (below).
   #   · rootful-docker  — the runner image's own docker daemon, as a self-hosted operator with
   #                       rootful docker runs it. The step refuses to continue unless the daemon
@@ -4037,8 +4040,8 @@ jobs:
       - name: The anti-vacuity check catches a skip, a miss and a fail (self-test)
         run: bash scripts/ci/assert-sandbox-escape-ran.sh --self-test
       # ROOTLESS PODMAN, AS PRODUCTION RUNS IT. The fleet runner image is `USER runner` and drives
-      # the sandbox with rootless podman (`ALETHIA_SANDBOX_RUNTIME=podman`), where the container's
-      # root maps to the runner's own uid. The test file invokes the `docker` binary by name, so a
+      # the sandbox with rootless podman (`ALETHIA_SANDBOX_RUNTIME=podman`), where keep-id maps the
+      # runner's own uid into the container. The test file invokes the `docker` binary by name, so a
       # `docker` shim that execs podman goes first on PATH, and this leg runs podman as the
       # unprivileged CI user. The step refuses to continue unless podman reports itself rootless,
       # so this leg cannot drift onto rootful docker unnoticed.
