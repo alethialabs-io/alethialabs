@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -41,11 +43,27 @@ func dockerGate(t *testing.T) {
 	}
 }
 
+// canaryContainer is the Container the canaries run, with User decided exactly as
+// NewContainerFromEnv decides it: by asking the real engine how it maps container uids
+// (stage_user.go). Under rootless podman that is the image default; under rootful docker it is
+// this process's uid:gid (#9218). A probe that fails is a test failure, never a skip.
+func canaryContainer(t *testing.T) Container {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), runtimeInfoTimeout)
+	defer cancel()
+	user, err := stageUserFor(ctx, "docker", runtimeInfo, os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatalf("decide the stage user for this engine: %v", err)
+	}
+	t.Logf("engine stage user: %q (empty = rootless, image default)", user)
+	return Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self", User: user}
+}
+
 // runCanary builds the backend's real argv (env allowlist + mounts) and appends a shell
 // canary as the container command, returning its combined output.
 func runCanary(t *testing.T, spec Spec, canary string) string {
 	t.Helper()
-	c := Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self"}
+	c := canaryContainer(t)
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
 	if err := assertNoSecrets(childEnv); err != nil {
 		t.Fatalf("guard rejected the child env before exec: %v", err)
@@ -95,7 +113,16 @@ printf 'STATE=%s\n' "${TF_HTTP_PASSWORD:-ABSENT}"
 printf 'TALOS=%s\n' "${ALETHIA_STAGE_TALOS_CONFIG:-ABSENT}"
 printf 'PROC1_HITS=%s\n' "$(tr '\0' '\n' < /proc/1/environ | grep -c 'PARENT-SECRET' || true)"
 printf 'MOUNT=%s\n' "$(cat '` + filepath.Join(credDir, "config") + `' 2>/dev/null || echo MISSING)"
+printf 'UID=%s\n' "$(id -u)"
+if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=READONLY'; fi
 `
+	// The uid the stage must run as: on a rootful engine the runner's own (never real root
+	// unless the runner itself is root); on a rootless one the image default, root, which the
+	// engine maps onto the runner (#9218).
+	wantUID := "0"
+	if canaryContainer(t).User != "" {
+		wantUID = strconv.Itoa(os.Getuid())
+	}
 	out := runCanary(t, spec, canary)
 	t.Logf("canary output:\n%s", out)
 
@@ -106,7 +133,21 @@ printf 'MOUNT=%s\n' "$(cat '` + filepath.Join(credDir, "config") + `' 2>/dev/nul
 	assertLine(t, out, "STATE=state-token-xyz")                    // this job's state token, from Spec.Secrets
 	assertLine(t, out, "TALOS=TALOS-CANARY")                       // a per-job stage secret, from Spec.Secrets
 	assertLine(t, out, "PROC1_HITS=0")                             // separate PID ns → parent secret not reachable via /proc
-	assertLine(t, out, "MOUNT=CANARY-CRED-FILE")                   // RO cred-dir mount resolved
+	assertLine(t, out, "MOUNT=CANARY-CRED-FILE")                   // RO cred-dir mount resolved: the 0600 file is readable
+	assertLine(t, out, "UID="+wantUID)                             // the stage runs as the runner's uid on a rootful engine
+	assertLine(t, out, "WORKDIR=WRITABLE")                         // and can write its 0700 workdir
+
+	// What the stage wrote is the runner's own file: it can read it back, and a rootful engine
+	// left nothing owned by root behind in the workdir.
+	result := filepath.Join(spec.WorkDir, "result.json")
+	if b, err := os.ReadFile(result); err != nil || strings.TrimSpace(string(b)) != "STAGE-WROTE" {
+		t.Errorf("runner reading the stage's result.json: %q, %v", b, err)
+	}
+	if info, err := os.Stat(result); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+			t.Errorf("result.json is owned by uid %d on the host, want the runner's uid %d", st.Uid, os.Getuid())
+		}
+	}
 }
 
 // TestSandboxEscape_NoEgressBlocksIMDS proves a no-egress stage has no route to the cloud
@@ -162,7 +203,7 @@ func TestSandboxEscape_EngineCacheIsReadOnly(t *testing.T) {
 	}
 
 	spec := Spec{Kind: "canary", JobID: "canary-3", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
-	c := Container{Runtime: "docker", Image: "alpine:3.20", Operator: "self"}
+	c := canaryContainer(t)
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, nil)
 	canary := `
 e='` + engineDir + `'

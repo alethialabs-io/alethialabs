@@ -73,6 +73,13 @@ What the child is allowed to see (`container.go`):
   `<cache>/<version>` mounted read-only at its own path. Design: `docs/design/iac-engine-selection.md` §5.5.
 - **Hardening** — `--rm --init --cap-drop ALL --security-opt no-new-privileges`, pids/memory limits, RW only
   the workdir, and the network policy below.
+- **Stage user** (`stage_user.go`, #9218) — the workdir is `0700` and the activated credential files are
+  `0600`, both owned by the runner's uid, and with `CAP_DAC_OVERRIDE` dropped only their owner can open them.
+  At construction the backend asks the engine (`<runtime> info`) how it maps container uids: a rootless
+  engine (podman on the fleet, rootless docker) already maps container root onto the runner, so the image
+  default is kept; a rootful engine gets `--user <runner uid>:<gid>`, so the stage owns its files and is never
+  real root; docker `userns-remap`, or an engine that cannot say, is refused. CI runs the escape canaries
+  under both rootless podman and rootful docker.
 
 ## What makes the isolation real — removing secrets at the source
 
