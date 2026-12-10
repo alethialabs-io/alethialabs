@@ -44,10 +44,10 @@ import {
 } from "@/lib/billing/eligibility";
 
 /** Renders /start; returns the markup it rendered, or the redirect target it threw. */
-async function visit(): Promise<{ html: string } | { redirect: string }> {
+async function visit(currency?: string): Promise<{ html: string } | { redirect: string }> {
 	try {
 		const element = await StartPage({
-			searchParams: Promise.resolve({ plan: "pro", trial: "1" }),
+			searchParams: Promise.resolve({ plan: "pro", trial: "1", ...(currency === undefined ? {} : { currency }) }),
 		});
 		return { html: renderToStaticMarkup(element) };
 	} catch (e) {
@@ -136,6 +136,29 @@ describe("/start — what the trial CTA does", () => {
 		const target = new URL(result.redirect, "https://console.test");
 		expect(target.pathname).toBe("/accept-terms");
 		expect(target.searchParams.get("next")).toBe("/start?plan=pro&trial=1");
+	});
+
+	// The pricing page's link carries the currency it showed; Checkout must charge that one.
+	it("hands the pricing page's currency to Checkout", async () => {
+		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+		await visit("USD");
+		expect(createCheckoutSession).toHaveBeenCalledWith("pro", { shownCurrency: "usd" });
+	});
+
+	it("ignores a currency the product does not sell", async () => {
+		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+		await visit("gbp");
+		expect(createCheckoutSession).toHaveBeenCalledWith("pro", undefined);
+	});
+
+	it("keeps the shown currency through the detour to the Terms", async () => {
+		vi.mocked(createCheckoutSession).mockRejectedValue(
+			new PaidConversionNotAllowedError("terms_not_accepted", "Accept the current Terms of Service before subscribing."),
+		);
+		const result = await visit("eur");
+		if (!("redirect" in result)) throw new Error("/start rendered instead of going to the terms");
+		const target = new URL(result.redirect, "https://console.test");
+		expect(target.searchParams.get("next")).toBe("/start?plan=pro&trial=1&currency=eur");
 	});
 
 	it("keeps the billing fallback for a failure that is not a refusal", async () => {

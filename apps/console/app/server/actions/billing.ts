@@ -44,7 +44,6 @@ import { canOrgInvite } from "@/lib/billing/collaboration";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
 import {
-	checkoutCurrencyParams,
 	checkoutTaxParams,
 	creditPackLineTaxParams,
 	invoiceTaxParams,
@@ -89,6 +88,7 @@ import {
 	planUnitAmountCents,
 } from "@repo/plan-catalog";
 import { currencyFromRequest } from "@/lib/billing/currency";
+import { currencyChangeNote, validatedShownCurrency } from "@/lib/billing/shown-currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
 import { startLocalTrial } from "@/lib/billing/trial/local";
 import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
@@ -1325,7 +1325,12 @@ function firstInvoiceCharge(
  */
 export async function createCheckoutSession(
 	plan: PaidPlan,
-	opts?: { billingAddress?: OrderBillingAddressInput; immediateStart?: ImmediateStartConsent },
+	opts?: {
+		billingAddress?: OrderBillingAddressInput;
+		immediateStart?: ImmediateStartConsent;
+		/** The currency the pricing page showed (`?currency=` on `/start`), unvalidated. */
+		shownCurrency?: string;
+	},
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
@@ -1348,11 +1353,26 @@ export async function createCheckoutSession(
 	// plan. An intent's subscription stays `incomplete` until it is paid, the live check does not count
 	// `incomplete`, and Checkout has no sweep, so a Checkout after an unpaid intent still opens a session
 	// beside it (ADR 0004 C21, owned by O6).
+	// The shown currency, checked against the live prices the session bills, read before the purchase keys.
+	const shown = opts?.shownCurrency === undefined ? null : await liveShownCurrency(plan, opts.shownCurrency);
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
-		startCheckoutSession(actor, plan, lease, opts?.billingAddress, opts?.immediateStart),
+		startCheckoutSession(actor, plan, lease, shown, opts?.billingAddress, opts?.immediateStart),
 	);
 	if (!run.ran) throw new Error(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
+}
+
+/**
+ * The currency the pricing page showed, when every price `plan`'s Checkout bills quotes it
+ * (lib/billing/shown-currency.ts); null for anything else. A failed Stripe read throws: the sale must
+ * not go ahead in a currency nobody checked.
+ */
+async function liveShownCurrency(plan: PaidPlan, raw: string): Promise<SupportedCurrency | null> {
+	const ids = planCheckoutLineItems(plan).flatMap((item) => (typeof item.price === "string" ? [item.price] : []));
+	const prices = await Promise.all(
+		ids.map((id) => getStripe().prices.retrieve(id, { expand: ["currency_options"] })),
+	);
+	return validatedShownCurrency(raw, prices);
 }
 
 /**
@@ -1378,6 +1398,7 @@ async function startCheckoutSession(
 	actor: { orgId: string; userId: string },
 	plan: PaidPlan,
 	lease: PurchaseLease,
+	shown: SupportedCurrency | null,
 	billingAddress?: OrderBillingAddressInput,
 	immediateStart?: ImmediateStartConsent,
 ): Promise<{ url: string }> {
@@ -1403,8 +1424,12 @@ async function startCheckoutSession(
 	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
 	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
 	const tax = checkoutTaxParams(order.billingCountry);
-	// An EU consumer pays in EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
-	const pinnedCurrency = checkoutCurrencyParams(order);
+	// The buyer is charged the currency the pricing page showed them (else the request's geo default),
+	// always passed explicitly so Stripe's own IP lookup cannot pick a different one. An EU consumer is
+	// still pinned to EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`); when that pin
+	// changes what they were shown, Checkout says so beside the pay button (`currencyChangeNote`).
+	const currency = pinnedSaleCurrency(order, shown ?? (await currencyFromRequest()));
+	const note = currencyChangeNote(shown, currency);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
@@ -1425,7 +1450,8 @@ async function startCheckoutSession(
 			// Card only at launch (lib/billing/card-checkout.ts): no Link, no SEPA, no redirect method.
 			payment_method_types: cardOnlyPaymentMethodTypes(),
 			...tax,
-			...pinnedCurrency,
+			currency,
+			...(note ? { custom_text: { submit: { message: note } } } : {}),
 			// The hosted page in the buyer's interface language (i18n/request.ts).
 			locale: stripeLocaleFor(await getLocale()),
 			success_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=success`,
