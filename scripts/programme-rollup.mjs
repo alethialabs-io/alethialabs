@@ -771,6 +771,8 @@ export function deriveBoard(snapshot) {
 			reaperObservation: () => null,
 			backupStatusObservation: null,
 			smokeObservation: null,
+			nightlyObservations: null,
+			nightlyObservedAt: null,
 			derivedAt: null,
 			needsHuman: [],
 			// Empty, not "no contradictions". With no snapshot there is nothing to contradict the
@@ -932,6 +934,10 @@ export function deriveBoard(snapshot) {
 		backupStatusObservation: snapshot.backup_status_observation ?? null,
 		/** The newest deploy-console.yml run on `main` whose smoke job ran (B7's public hosts), or null. */
 		smokeObservation: snapshot.post_deploy_smoke_observation ?? null,
+		/** The newest scheduled e2e-nightly.yml runs with their per-cloud verdicts (B9's nightly), or null. */
+		nightlyObservations: snapshot.nightly_observations ?? null,
+		/** When programme-fetch.sh last read that run list, or null. */
+		nightlyObservedAt: snapshot.nightly_observed_at ?? null,
 		needsHuman: [...open.values()].filter((i) => (i.labels ?? []).includes("needs:human")),
 		/**
 		 * Every OPEN nightly-red issue, parsed out of its title, as `{cloud, dimension, number, date}`.
@@ -1891,7 +1897,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	if (smokeStatus.integrityFailure !== null) {
 		console.error(`::notice::${smokeStatus.integrityFailure} — B7's public-hosts part is not measured until a later deploy's smoke replaces it.`);
 	}
-	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, at: board.derivedAt });
+	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
 	if (betaView !== null) failures.push(...betaView.failures);
 
 	// Snapshot freshness. A broken cron produces NO signal, so staleness has to be an error eventually
@@ -2662,6 +2668,79 @@ export function deriveSmokeFreshness(observation, snapshotAt) {
 		: said(met(`every check passed, including ${SMOKE_HOST_CHECKS.join(" and ")} — ${what}`));
 }
 
+/** B9 nightly green: how many of the last scheduled runs are read, and how many must be green. */
+export const BETA_B9_NIGHTLY_WINDOW = 7;
+export const BETA_B9_NIGHTLY_GREEN = 6;
+/** B9 nightly green: a reading of the run list older than this at T is stale, and measures nothing. */
+export const BETA_B9_NIGHTLY_MAX_READING_AGE_HOURS = 48;
+
+/**
+ * B9's "nightly 6 of 7" part, from the snapshot's `nightly_observations` (#9249).
+ *
+ * programme-fetch.sh lists the newest scheduled e2e-nightly.yml runs and, for each, the per-cloud leg
+ * status that scripts/e2e/nightly-rollup.sh derives from the run's own proof artifacts and jobs
+ * (`verdicts`, `{cloud: "PASS"|"FAIL"|"SKIP"}`), or `verdicts: null` with `unreadable` saying why.
+ * `nightly_observed_at` is when that list was read. Judged here, against T and the offered clouds:
+ *
+ *   · a run is GREEN when it was not cancelled and every offered cloud's leg is PASS. A SKIP is not
+ *     green (an inert leg proves nothing), and a cloud the run does not carry is not green either;
+ *   · a run is NOT GREEN when it was cancelled, or its verdicts name an offered cloud that is not PASS;
+ *   · a run with no readable verdicts is UNKNOWN. Nothing is assumed from it.
+ *
+ * Of the newest 7 scheduled runs: 6 green is met, 2 not green is unmet, and anything else is not
+ * measured. The rule is cloud-agnostic: `clouds` is the offered set, so a cloud the catalog adds back
+ * is counted with no change here. Pure — no wall clock.
+ *
+ * @param {unknown} observations the snapshot's `nightly_observations`
+ * @param {unknown} observedAt the snapshot's `nightly_observed_at`
+ * @param {string[]} clouds the offered clouds
+ * @param {string | null} snapshotAt T
+ * @returns {{state: "met"|"unmet"|"unmeasured", why: string}}
+ */
+export function deriveNightlyWindow(observations, observedAt, clouds, snapshotAt) {
+	if (!Array.isArray(observations)) {
+		return unmeasured("the snapshot records no scheduled-nightly runs (programme-fetch.sh writes `nightly_observations`)");
+	}
+	const at = instantMs(snapshotAt);
+	const read = instantMs(observedAt);
+	if (at === null || read === null) return unmeasured("there is no snapshot instant, or no time the nightly's runs were read, to count the last 7 from");
+	const readingAge = (at - read) / 3_600_000;
+	if (readingAge > BETA_B9_NIGHTLY_MAX_READING_AGE_HOURS) {
+		return unmeasured(`the nightly's runs were last read at ${observedAt}, more than ${BETA_B9_NIGHTLY_MAX_READING_AGE_HOURS} h before ${snapshotAt}`);
+	}
+	const GRACE_MS = 60 * 60_000;
+	const runs = observations
+		.filter((o) => o !== null && typeof o === "object" && o.event_name === "schedule" && instantMs(o.created_at) !== null && instantMs(o.created_at) <= at + GRACE_MS)
+		.sort((a, b) => instantMs(b.created_at) - instantMs(a.created_at))
+		.slice(0, BETA_B9_NIGHTLY_WINDOW);
+	const green = [];
+	const notGreen = [];
+	const unknown = [];
+	for (const r of runs) {
+		const label = `${r.run_id} (${String(r.created_at).slice(0, 10)})`;
+		if (r.conclusion === "cancelled") {
+			notGreen.push(`${label} cancelled`);
+			continue;
+		}
+		const v = r.verdicts;
+		if (v === null || typeof v !== "object" || Array.isArray(v)) {
+			unknown.push(`${label}: ${typeof r.unreadable === "string" && r.unreadable !== "" ? r.unreadable : "no verdicts"}`);
+			continue;
+		}
+		const bad = clouds.filter((c) => v[c] !== "PASS").map((c) => `${c} ${typeof v[c] === "string" ? v[c] : "absent"}`);
+		if (bad.length === 0) green.push(label);
+		else notGreen.push(`${label} ${bad.join(", ")}`);
+	}
+	const n = runs.length;
+	const tally = `${green.length} of the last ${n} scheduled run(s) green on ${clouds.join(", ")}`;
+	const detail = [notGreen.length > 0 ? `not green: ${notGreen.join("; ")}` : "", unknown.length > 0 ? `unknown: ${unknown.join("; ")}` : ""].filter((x) => x !== "").join(" · ");
+	const why = detail === "" ? tally : `${tally} — ${detail}`;
+	if (notGreen.length > BETA_B9_NIGHTLY_WINDOW - BETA_B9_NIGHTLY_GREEN) return unmet(why);
+	if (n === BETA_B9_NIGHTLY_WINDOW && green.length >= BETA_B9_NIGHTLY_GREEN) return met(why);
+	if (n < BETA_B9_NIGHTLY_WINDOW) return unmeasured(`only ${n} scheduled run(s) are recorded, and ${BETA_B9_NIGHTLY_WINDOW} are counted — ${why}`);
+	return unmeasured(why);
+}
+
 /** Unquote and type one YAML scalar of the small subset evidence records use. */
 function frontMatterScalar(raw) {
 	const v = raw.trim();
@@ -2877,10 +2956,11 @@ function foldStates(parts) {
  *   launchText: string | null,
  *   legalSet: Record<string, any> | null,
  *   reaper: {cloud: string, state: string, why: string, observation: Record<string, any> | null}[],
+ *   nightly?: {observations: unknown, observedAt: unknown} | null,
  *   at: string | null,
  * }} input
  */
-export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, at }) {
+export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, nightly = null, at }) {
 	const failures = [];
 	const clouds = spine.clouds;
 	const atMs = at === null ? null : instantMs(at);
@@ -3114,12 +3194,15 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			perCloud[cloud] = r;
 			parts.push(part(`${cloud} reaper`, r));
 		}
-		// The README: 6 of the last 7 scheduled runs green on every cloud. The snapshot records which
-		// gates a nightly reached, not each scheduled run's per-cloud verdict, so this is not read.
-		const nightly = unmeasured("the snapshot does not record the scheduled nightly's per-cloud verdicts, so 6 green of the last 7 cannot be counted");
-		parts.push(part("nightly 6 of 7", nightly));
+		// The README: 6 of the last 7 scheduled runs green on every cloud. deriveNightlyWindow counts
+		// them from the snapshot's per-run, per-cloud verdicts (#9249); a fixture that passes none is
+		// testing something else and reads as unmeasured.
+		const nightlyResult = nightly === null
+			? unmeasured("no scheduled-nightly reading was passed in")
+			: deriveNightlyWindow(nightly.observations, nightly.observedAt, clouds, at);
+		parts.push(part("nightly 6 of 7", nightlyResult));
 		for (const cloud of clouds) {
-			perCloud[cloud] = { state: foldStates([perCloud[cloud], nightly]), why: `reaper: ${perCloud[cloud].why} · nightly: ${nightly.why}` };
+			perCloud[cloud] = { state: foldStates([perCloud[cloud], nightlyResult]), why: `reaper: ${perCloud[cloud].why} · nightly: ${nightlyResult.why}` };
 		}
 		out.B9 = { state: foldStates(parts), parts, cells: perCloud };
 	}
@@ -5058,6 +5141,31 @@ function runSelfTest() {
 		ok("beta fixture: a standing reaper result is not met", pick(sched, "B9").cells.south.state === "unmet");
 		const manual = deriveBeta(fx({ reaper: reaperObs("workflow_dispatch") }));
 		ok("beta fixture: a clean manual reaper dispatch does not count", pick(manual, "B9").parts.find((p) => p.label === "north reaper").state === "unmet");
+
+		// B9 nightly 6 of 7 (#9249): counted from the snapshot's per-run, per-cloud verdicts.
+		ok("beta: the B9 nightly window is the README's 6 of the last 7", BETA_B9_NIGHTLY_WINDOW === 7 && BETA_B9_NIGHTLY_GREEN === 6 && readme.includes("of the last 7 scheduled runs before *T*, at least 6 are green"));
+		const NT = "2026-12-20T08:00:00Z";
+		const nRun = (day, verdicts, extra = {}) => ({ run_id: String(100 + day), event_name: "schedule", head_branch: "main", created_at: `2026-12-${String(day).padStart(2, "0")}T03:17:00Z`, conclusion: "success", verdicts, unreadable: verdicts === null ? "proof artifacts expired" : null, ...extra });
+		const allPass = { north: "PASS", south: "PASS" };
+		const week = (fn) => [19, 18, 17, 16, 15, 14, 13, 12].map((d) => fn(d));
+		const nw = (obs, observedAt = NT) => deriveNightlyWindow(obs, observedAt, ["north", "south"], NT);
+		ok("B9 nightly: 6 green of the last 7 is met", nw(week((d) => nRun(d, d === 15 ? { north: "PASS", south: "FAIL" } : allPass))).state === "met");
+		ok("B9 nightly: an 8th, older red run is outside the window", nw(week((d) => nRun(d, d === 12 || d === 15 ? { north: "FAIL", south: "PASS" } : allPass))).state === "met");
+		const twoRed = nw(week((d) => nRun(d, d === 15 || d === 17 ? { north: "PASS", south: "FAIL" } : allPass)));
+		ok("B9 nightly: 2 not green of the last 7 is not met, and names them", twoRed.state === "unmet" && /117 \(2026-12-17\) south FAIL/.test(twoRed.why), twoRed.why);
+		ok("B9 nightly: a cancelled run is not green, whatever its verdicts", nw(week((d) => nRun(d, allPass, d === 18 || d === 19 ? { conclusion: "cancelled" } : {}))).state === "unmet");
+		ok("B9 nightly: a SKIP leg is not green", nw(week((d) => nRun(d, d === 18 || d === 19 ? { north: "PASS", south: "SKIP" } : allPass))).state === "unmet");
+		ok("B9 nightly: an offered cloud the run does not carry is not green", nw(week((d) => nRun(d, d === 18 || d === 19 ? { north: "PASS" } : allPass))).state === "unmet");
+		ok("B9 nightly: a cloud the run carries but the catalog does not offer is ignored", nw(week((d) => nRun(d, { ...allPass, west: "FAIL" }))).state === "met");
+		ok("B9 nightly: 5 green and 2 unknown is not measured, never met", nw(week((d) => nRun(d, d === 18 || d === 19 ? null : allPass))).state === "unmeasured");
+		ok("B9 nightly: 5 green, 1 red and 1 unknown is not measured", nw(week((d) => nRun(d, d === 19 ? null : d === 18 ? { north: "FAIL", south: "PASS" } : allPass))).state === "unmeasured");
+		ok("B9 nightly: a manual dispatch is not one of the 7", nw([...week((d) => nRun(d, allPass)).slice(0, 6), nRun(19, allPass, { run_id: "x", event_name: "workflow_dispatch", created_at: "2026-12-19T09:00:00Z" })]).state === "unmeasured");
+		ok("B9 nightly: fewer than 7 runs is not measured", nw(week((d) => nRun(d, allPass)).slice(0, 6)).state === "unmeasured");
+		ok("B9 nightly: a run list read more than 48 h before T is not measured", nw(week((d) => nRun(d, allPass)), "2026-12-18T07:00:00Z").state === "unmeasured");
+		ok("B9 nightly: no reading in the snapshot is not measured", nw(null).state === "unmeasured" && nw(week((d) => nRun(d, allPass)), null).state === "unmeasured");
+		const b9n = deriveBeta(fx({ reaper: [{ cloud: "north", state: "clean", why: "clean", observation: { event_name: "schedule" } }, { cloud: "south", state: "clean", why: "clean", observation: { event_name: "schedule" } }], nightly: { observations: week((d) => nRun(d, allPass)), observedAt: NT }, at: NT }));
+		ok("beta fixture: B9 is met when every reaper is clean and the nightly is 6 of 7", pick(b9n, "B9").state === "met" && pick(b9n, "B9").cells.north.state === "met", JSON.stringify(pick(b9n, "B9").parts));
+		ok("board: nightly_observations is read from the snapshot", deriveBoard({ derived_at: NT, nightly_observations: [], nightly_observed_at: NT }).nightlyObservations?.length === 0 && deriveBoard(null).nightlyObservations === null);
 
 		// B7 off-box backup (BKP-L2): judged against T, from the snapshot's backup_status_observation.
 		ok("beta: the B7 backup threshold is the README's 26 hours", BETA_B7_BACKUP_MAX_AGE_HOURS === 26 && readme.includes("less than 26 hours older than *T*"));
