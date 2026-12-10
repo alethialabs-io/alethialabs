@@ -418,6 +418,20 @@ export const RESOURCE_SCHEMAS = {
 		region: nullableString,
 		provider: nullableString,
 		environment: nullableString,
+		environment_id: nullableString.describe(
+			"The default environment's id: pass it to plan, request_apply and request_destroy. Null only for a project with no environments.",
+		),
+		environments: z
+			.array(
+				z.strictObject({
+					id: z.string(),
+					name: z.string(),
+					stage: z.string(),
+					status: z.string(),
+					is_default: z.boolean(),
+				}),
+			)
+			.describe("Every environment of the project, the default first."),
 		components: jsonObject.describe("Cluster, network, databases, caches and the other parts."),
 	}),
 	design: z.strictObject({
