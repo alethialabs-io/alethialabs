@@ -224,7 +224,8 @@ jobs:
   #   KEPT IN THE FAST LANE, and why:
   #     · lint · types, the unit suites + coverage ratchets, the build smoke (`ts-*`/`typescript`),
   #       `go` (affected modules), `guards` (its 8–12 min self-test already path-gated), `secrets`,
-  #       `docs-prose`, `capabilities-security`, `gate-ledger`, `addon-charts-render` — the PR
+  #       `docs-prose`, `capabilities-security`, `gate-ledger`, `addon-charts-render`,
+  #       `sandbox-escape` (the real-container escape canaries, a few minutes) — the PR
   #       author's first answer, and each cheap or already narrowed by the plan above.
   #     · `e2e-browser`, `e2e-elench-ai`, `byo-users-mysql`, `db-tls-verify`, `runner-image-arch`,
   #       `t1-kind-images` — heavy, but OBSERVE-ONLY (no `CI required` need). Moving them would hide
@@ -3976,6 +3977,78 @@ jobs:
           working-directory: test/e2e
           args: --build-tags=e2e_t1,e2e_t2,e2e_b6
 
+  # ── THE SANDBOX ESCAPE CANARIES, AGAINST A REAL CONTAINER (#9215) ──────────────────────────────
+  #
+  # packages/core/sandbox/container_docker_test.go's TestSandboxEscape_* tests run the backend's
+  # real `docker run` argv and prove the escapes it exists to block are blocked: parent secrets
+  # absent from the child env and from /proc/1, no egress to the metadata service, the engine cache
+  # read-only. They skip unless ALETHIA_SANDBOX_E2E=1, and until this job NO workflow set it — the
+  # `go` job above runs the package's docker-free argv-shape tests only, so those security
+  # assertions had never once executed in CI.
+  #
+  # NOT FOLDED INTO `go`. That job's `go test` carries the coverage ratchet, whose recorded floors
+  # fingerprint the environment; turning the canaries on there would move packages/core's numbers
+  # and need a re-record. A separate job keeps the ratchet's inputs exactly as they were.
+  #
+  # ANTI-VACUITY. A skipped Go test exits 0, so `go test` passing proves nothing here. With
+  # ALETHIA_SANDBOX_E2E=1, `dockerGate` FAILS rather than skips when docker is missing; and
+  # scripts/ci/assert-sandbox-escape-ran.sh then demands that every `TestSandboxEscape_*` the
+  # package's source DECLARES (read from the files at run time, never a hard-coded number) reported
+  # `pass` — no skip, no fail, none missing, none extra. A new canary is expected the moment it is
+  # written.
+  #
+  # FAST LANE, REQUIRED. Each canary is one `alpine` container with a 60s budget, and the package
+  # builds in well under a minute from the restored cache — a few runner-minutes in all, cheap
+  # enough for the PR's own run. It is a `needs:` of `CI required`, so a red canary blocks the merge
+  # (a security regression is not observe-only). Same path condition as `go`'s packages/core leg:
+  # it runs wherever that leg runs, and skips (which `CI required` accepts) where it does not.
+  sandbox-escape:
+    name: Sandbox escape canaries (real container)
+    needs: [detect-changes]
+    if: ${{ !cancelled() && github.event.schedule != '0 3 * * *' && contains(needs.detect-changes.outputs.go_matrix || '["packages/core"]', 'packages/core') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          module: packages/core
+      - name: Pre-fetch Go modules (retrying a transient proxy error)
+        run: bash scripts/ci/go-mod-download-retry.sh packages/core
+      - name: The anti-vacuity check catches a skip, a miss and a fail (self-test)
+        run: bash scripts/ci/assert-sandbox-escape-ran.sh --self-test
+      # The canaries' image, pulled up front under a retry so a registry blip is not mistaken for a
+      # sandbox failure, and so the pull does not eat into each canary's 60s `docker run` budget.
+      - name: Pull the canary image
+        run: |
+          set -euo pipefail
+          docker version --format 'docker server {{.Server.Version}}'
+          for attempt in 1 2 3; do
+            if docker pull --quiet alpine:3.20; then exit 0; fi
+            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+          done
+          echo "::error::could not pull alpine:3.20 after 3 attempts"; exit 1
+      - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
+        working-directory: packages/core
+        env:
+          ALETHIA_SANDBOX_E2E: "1"
+        run: |
+          set -uo pipefail
+          start=$(date +%s)
+          go test -json -count=1 -run '^TestSandboxEscape_' ./sandbox/ > "$RUNNER_TEMP/sandbox-escape.json"
+          rc=$?
+          jq -rj 'select(.Action == "output") | .Output' "$RUNNER_TEMP/sandbox-escape.json"
+          echo "go test exit $rc after $(( $(date +%s) - start ))s"
+          exit "$rc"
+      # Runs after a red `go test` too, so the log names which canary failed or skipped.
+      - name: Every declared escape canary ran and passed (none skipped)
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/assert-sandbox-escape-ran.sh "$RUNNER_TEMP/sandbox-escape.json" packages/core/sandbox
+
   byo-users-postgres:
     name: BYO users SQL — real Postgres (${{ matrix.postgres }})
     # The per-binding BYO database users SQL (apps/runner/internal/agent/db_bootstrap_byo*.go,
@@ -5545,6 +5618,7 @@ jobs:
       - build-console
       - byo-users-postgres-required
       - e2e-qa-leg
+      - sandbox-escape
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -5639,10 +5713,10 @@ jobs:
               *) echo "::error::$job concluded '$result'. Open that job for the failure; this one only aggregates."; bad=1 ;;
             esac
           done < <(jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<<"$NEEDS")
-          # A parse that read nothing must not pass: eleven needs are declared above.
+          # A parse that read nothing must not pass: twelve needs are declared above.
           n=$(jq 'length' <<<"$NEEDS")
-          if [ "$n" -ne 11 ]; then
-            echo "::error::expected 11 needs, read $n — this job's list and its count disagree"
+          if [ "$n" -ne 12 ]; then
+            echo "::error::expected 12 needs, read $n — this job's list and its count disagree"
             bad=1
           fi
           exit "$bad"

@@ -42,7 +42,7 @@ sibling of [`soc2-e2e-matrix.md`](./soc2-e2e-matrix.md) and follows the same con
 | Control (TSC) | What proves it (regression test) | Evidence (audit artifact) |
 | --- | --- | --- |
 | CC7.1 The sandbox hardening cannot silently regress | `packages/core/sandbox/container_security_test.go` — pure-Go (docker-free, always-on) assertions on the container argv: `--cap-drop ALL`, `--security-opt no-new-privileges`, `--network none` (no-egress), egress-filtered net (never `--network host`), read-only cred mounts, resource caps. Catches a dropped flag even on a PR CI runner without docker | Runner image + fleet network config |
-| CC7.2 A mandated security canary is never silently skipped | `packages/core/sandbox/container_docker_test.go` — with `ALETHIA_SANDBOX_E2E=1` the docker canaries FAIL (not skip) if docker is absent, so a green security-CI run guarantees they actually executed | CI security-lane run history |
+| CC7.2 A mandated security canary is never silently skipped | `packages/core/sandbox/container_docker_test.go` — with `ALETHIA_SANDBOX_E2E=1` the docker canaries FAIL (not skip) if docker is absent; `scripts/ci/assert-sandbox-escape-ran.sh` then fails the run unless every `TestSandboxEscape_*` the source declares reported `pass` (none skipped, failed or missing), so a green run guarantees they actually executed | `Sandbox escape canaries (real container)` job in `ci.yml` (a need of `CI required`) — its run history |
 
 ## CC8 — Change management
 
@@ -77,7 +77,9 @@ FAIL when the protection is removed; two were proven so by flipping the guard:
    / `pass` control fixture, and the RLS suite an own-scope control, so a gate that simply
    denied everything would make the green run meaningless — and would itself fail.
 5. **Assert-not-skip** — the docker sandbox canaries fail (not skip) under `ALETHIA_SANDBOX_E2E=1`
-   if docker is missing, so the security lane cannot pass without actually running them.
+   if docker is missing, and the CI job that runs them (`sandbox-escape` in `ci.yml`) also fails
+   unless every declared `TestSandboxEscape_*` reported `pass` — so it cannot pass without actually
+   running them.
 
 ## Follow-up (not built here)
 
