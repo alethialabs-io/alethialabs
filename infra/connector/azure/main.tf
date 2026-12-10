@@ -130,6 +130,9 @@ resource "azurerm_role_definition" "alethia_provisioner" {
       "Microsoft.ManagedIdentity/userAssignedIdentities/*",
       # Key Vault control plane + soft-delete purge (purge_protection reuses names).
       "Microsoft.KeyVault/vaults/*",
+      # Read precedes purge: the provider reads the soft-deleted vault before it purges it, so without
+      # this a destroy deletes the vault and then 403s, leaving it and its resource group behind.
+      "Microsoft.KeyVault/locations/deletedVaults/read",
       "Microsoft.KeyVault/locations/deletedVaults/purge/action",
       "Microsoft.KeyVault/locations/operationResults/read",
       # Role assignments — needed for the external-dns identity; CONSTRAINED below.

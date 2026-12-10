@@ -93,6 +93,41 @@ function azureAssignableRoles() {
 	return { script: new Set(script), module: new Set(module), found: { script: list !== null, module: block !== null } };
 }
 
+/**
+ * The custom role's permission lists as each Azure setup declares them: the script's role JSON
+ * ("Actions", "DataActions", "NotDataActions") and main.tf's `azurerm_role_definition.alethia_provisioner`
+ * permissions block (comments stripped). Returns null for a list that cannot be found.
+ */
+function azureRolePermissions() {
+	const quoted = (text) => new Set([...text.matchAll(/"(Microsoft\.[^"]+)"/g)].map((m) => m[1]));
+	const sh = readFileSync("infra/connector/azure/alethia-azure-setup.sh", "utf8");
+	const shList = (key) => {
+		const m = sh.match(new RegExp(`"${key}":\\s*\\[([\\s\\S]*?)\\]`));
+		return m ? quoted(m[1]) : null;
+	};
+	const tf = readFileSync("infra/connector/azure/main.tf", "utf8");
+	const role = tf.match(/resource "azurerm_role_definition" "alethia_provisioner"[\s\S]*?permissions\s*\{([\s\S]*?)\n {2}\}\n/);
+	const body = role ? role[1].replace(/#.*/g, "") : "";
+	const tfList = (key) => {
+		const m = body.match(new RegExp(`(?:^|\\s)${key}\\s*=\\s*\\[([\\s\\S]*?)\\]`));
+		return m ? quoted(m[1]) : null;
+	};
+	return [
+		["Actions", shList("Actions"), tfList("actions")],
+		["DataActions", shList("DataActions"), tfList("data_actions")],
+		["NotDataActions", shList("NotDataActions") ?? new Set(), tfList("not_data_actions") ?? new Set()],
+	];
+}
+
+for (const [name, script, module] of azureRolePermissions()) {
+	if (script === null || module === null) {
+		failures.push(`could not read the Azure role's ${name} from ${script === null ? "the setup script" : "main.tf"}`);
+		continue;
+	}
+	for (const a of module) if (!script.has(a)) failures.push(`the Azure setup script's role lacks ${name} ${a}, which main.tf has`);
+	for (const a of script) if (!module.has(a)) failures.push(`the Azure setup script's role has ${name} ${a}, which main.tf lacks`);
+}
+
 const roles = azureAssignableRoles();
 if (!roles.found.script) failures.push("infra/connector/azure/alethia-azure-setup.sh: no ASSIGNABLE_ROLES line to read");
 if (!roles.found.module) failures.push("infra/connector/azure/main.tf: no provisioner_assignable_role_ids list to read");
