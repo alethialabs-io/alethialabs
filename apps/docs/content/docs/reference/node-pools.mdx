@@ -3,7 +3,8 @@ title: Node pools, labels and taints
 description: Every field of node_labels, node_taints and extra_node_pools, the rules a plan checks, and how each cloud builds a pool.
 ---
 
-The cluster's `provider_config` accepts three keys on AWS, GCP, Azure and Hetzner. To use them, see
+The cluster's `provider_config` accepts three keys on AWS, GCP, Azure and Hetzner. Alibaba Cloud
+does not accept them. To use them, see
 [Add node pools, labels and taints](/guides/design-project/node-pools).
 
 ## Synopsis
@@ -56,7 +57,7 @@ encryption and instance metadata protection.
 
 The server accepts the write if each key is a template variable with the right type. These rules
 run when the runner plans, and a broken value fails the plan with the rule's name. They are the
-strictest of the four clouds, so a value that works on one cloud works on all.
+strictest of the four clouds that accept these keys, so a value that works on one of them works on all.
 
 | Rule | Detail |
 | --- | --- |

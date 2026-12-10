@@ -22,6 +22,7 @@ Add a relational database to the environment. You can add as many as you need.
    | AWS | Aurora Serverless v2 | ACU (about 2 GiB of memory each) | 0.5–128 | 0.5–4 |
    | GCP | Cloud SQL | vCPU | 1–96 | 1–4 |
    | Azure | Azure Database Flexible Server | vCores | 1–64 | 2–4 |
+   | Alibaba Cloud | ApsaraDB RDS | vCPU | 1–64 | 2–4 |
 
    On Hetzner the database runs in your cluster on CloudNativePG. Set **Storage**, the volume per
    PostgreSQL instance in GiB, and **Instances**, one primary plus replicas (1–5), under
@@ -29,7 +30,7 @@ Add a relational database to the environment. You can add as many as you need.
 5. Under **Security**:
    - Turn on **IAM authentication** so that services connect with short-lived cloud tokens instead
      of a password. See [Use keyless database auth](/guides/design-project/keyless-database-auth).
-     It is unavailable on Hetzner, and the switch says why.
+     It is unavailable on Alibaba Cloud and Hetzner, and the switch says why.
    - Set **Backup retention** in days (0–35). `0` turns automated backups off. Point-in-time restore
      covers this window.
 6. Optional: under **Advanced**, pin an **Engine version**, or choose an **Instance class**. Empty
@@ -44,6 +45,7 @@ The lists come from your cloud account when Alethia can read them. When it canno
 | AWS | 14–18, default 16 | 8.0 and 8.4, default 8.0 |
 | GCP | 14–18, default 15 | 5.7, 8.0 and 8.4, default 8.0 |
 | Azure | 14–18, default 16 | 5.7, 8.0.21 and 8.4, default 8.0.21 |
+| Alibaba Cloud | 14–17, default 16 | 5.7 and 8.0, default 8.0 |
 | Hetzner | 16 | Not offered |
 
 ## Read the credentials

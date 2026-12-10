@@ -18,7 +18,7 @@ import {
 } from "@/components/create-project/deduce";
 import { DEFAULT_REGION } from "@/lib/cloud-providers";
 
-const OFFERED = ["aws", "gcp", "azure", "hetzner"] as const;
+const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const;
 
 /** A cloud connector with the given accounts. */
 function cloud(
@@ -42,7 +42,7 @@ describe("cloudAccounts", () => {
 					{ identityId: "a1", status: "failed" },
 					{ identityId: "a2", status: "connected" },
 				]),
-				cloud("alibaba", [{ identityId: "x1", status: "connected" }]),
+				cloud("digitalocean", [{ identityId: "x1", status: "connected" }]),
 				cloud("hetzner", [{ identityId: "h1", status: "degraded" }]),
 			],
 			[...OFFERED],
@@ -52,7 +52,7 @@ describe("cloudAccounts", () => {
 			["a2", "aws", true],
 			["h1", "hetzner", true],
 		]);
-		expect(unoffered.map((c) => c.slug)).toEqual(["alibaba"]);
+		expect(unoffered.map((c) => c.slug)).toEqual(["digitalocean"]);
 	});
 });
 

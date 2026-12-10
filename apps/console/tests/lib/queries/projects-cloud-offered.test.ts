@@ -8,9 +8,9 @@
 // account row, before anything is written. `assertProjectCloudOffered` is the same question asked
 // of a project that already exists.
 //
-// The offered set is fixed here by decision (2026-11-17): AWS, GCP, Azure and Hetzner are offered;
-// Alibaba, DigitalOcean and Civo are not. The same refusals against real Postgres are in
-// tests/integration/cloud-availability/.
+// The offered set is fixed here by decision (2026-12-10, superseding 2026-11-17): AWS, GCP, Azure,
+// Alibaba and Hetzner are offered; DigitalOcean and Civo are not. The same refusals against real
+// Postgres are in tests/integration/cloud-availability/.
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -86,8 +86,8 @@ const base: Parameters<typeof insertProjectWithDefaultFabric>[1] = {
 	orgId: "o1",
 };
 
-const OFFERED = ["aws", "gcp", "azure", "hetzner"] as const;
-const HIDDEN = ["alibaba", "digitalocean", "civo"] as const;
+const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const;
+const HIDDEN = ["digitalocean", "civo"] as const;
 
 describe("insertProjectWithDefaultFabric — the cloud of a new project", () => {
 	it.each(HIDDEN)("refuses an account on %s and writes nothing", async (cloud) => {
@@ -99,9 +99,9 @@ describe("insertProjectWithDefaultFabric — the cloud of a new project", () => 
 	});
 
 	it("says which cloud, and nothing else", async () => {
-		const store: Store = { accountCloud: "alibaba", inserts: [] };
+		const store: Store = { accountCloud: "digitalocean", inserts: [] };
 		await expect(insertProjectWithDefaultFabric(fakeTx(store), base)).rejects.toThrow(
-			/^Alibaba Cloud is not available in this release\.$/,
+			/^DigitalOcean is not available in this release\.$/,
 		);
 	});
 
@@ -121,7 +121,7 @@ describe("insertProjectWithDefaultFabric — the cloud of a new project", () => 
 	});
 
 	it("re-enabling one cloud leaves the others refused", async () => {
-		const store: Store = { accountCloud: "alibaba", inserts: [] };
+		const store: Store = { accountCloud: "digitalocean", inserts: [] };
 		await withHiddenClouds(["civo"], () =>
 			expect(insertProjectWithDefaultFabric(fakeTx(store), base)).rejects.toBeInstanceOf(
 				CloudNotOfferedError,
@@ -132,7 +132,7 @@ describe("insertProjectWithDefaultFabric — the cloud of a new project", () => 
 
 	it("asks nothing about a project with no account", async () => {
 		// The account row would be refused if it were read; a project without one never reads it.
-		const store: Store = { accountCloud: "alibaba", inserts: [] };
+		const store: Store = { accountCloud: "digitalocean", inserts: [] };
 		const created = await insertProjectWithDefaultFabric(fakeTx(store), {
 			...base,
 			cloud_identity_id: null,
@@ -162,16 +162,16 @@ describe("assertProjectCloudOffered — an existing project", () => {
 	});
 
 	it("passes it once the operator setting names the cloud", async () => {
-		const store: Store = { accountCloud: "alibaba", projectAccount: "ci-1", inserts: [] };
+		const store: Store = { accountCloud: "digitalocean", projectAccount: "ci-1", inserts: [] };
 		await expect(
-			withHiddenClouds(["alibaba"], () => assertProjectCloudOffered(fakeTx(store), "p1")),
+			withHiddenClouds(["digitalocean"], () => assertProjectCloudOffered(fakeTx(store), "p1")),
 		).resolves.toBeUndefined();
 	});
 
 	it("passes a project with no account, and an id that matches no project", async () => {
-		const unbound: Store = { accountCloud: "alibaba", projectAccount: null, inserts: [] };
+		const unbound: Store = { accountCloud: "digitalocean", projectAccount: null, inserts: [] };
 		await expect(assertProjectCloudOffered(fakeTx(unbound), "p1")).resolves.toBeUndefined();
-		const missing: Store = { accountCloud: "alibaba", inserts: [] };
+		const missing: Store = { accountCloud: "digitalocean", inserts: [] };
 		await expect(assertProjectCloudOffered(fakeTx(missing), "nope")).resolves.toBeUndefined();
 	});
 
@@ -185,10 +185,10 @@ describe("assertProjectCloudOffered — an existing project", () => {
 // #6964: the same question for the service-role paths that skip or block rather than throw.
 describe("projectCloudRefusal — the refusal as a value", () => {
 	it("returns the refusal for a project on a cloud that is not offered", async () => {
-		const store: Store = { accountCloud: "alibaba", projectAccount: "ci-1", inserts: [] };
+		const store: Store = { accountCloud: "digitalocean", projectAccount: "ci-1", inserts: [] };
 		const refusal = await projectCloudRefusal(fakeTx(store), "p1");
 		expect(refusal).toBeInstanceOf(CloudNotOfferedError);
-		expect(refusal?.slug).toBe("alibaba");
+		expect(refusal?.slug).toBe("digitalocean");
 	});
 
 	it("returns null for a project on an offered cloud", async () => {

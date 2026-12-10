@@ -17,7 +17,7 @@
 // THE DOMAIN, and what it ranges over. Both rules read their clouds from catalog.json at run time,
 // not from this file: rule 1's slugs are EVERY key of `live.providers` (today aws, gcp, azure,
 // alibaba, digitalocean, hetzner, civo); rule 2's terms are, for each entry whose `availability` is
-// "hidden" (today alibaba, digitalocean, civo), its `slug`, `name` and `shortName`, dropping any
+// "hidden" (today digitalocean, civo), its `slug`, `name` and `shortName`, dropping any
 // term shorter than four characters (DigitalOcean's shortName "DO" is an English word). A cloud
 // added to the catalog joins both rules with no edit here; a cloud flipped to "available" leaves
 // rule 2 by itself (spec §4.7 step 2). With no hidden cloud at all, rule 2 matches nothing — that

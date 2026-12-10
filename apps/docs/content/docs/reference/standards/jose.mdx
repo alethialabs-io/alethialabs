@@ -47,7 +47,7 @@ new 1-hour access token. See [device code](/reference/standards/device-code) for
 ### Workload assertions (RS256)
 
 The [workload-identity](/reference/standards/workload-identity) issuer signs its federation assertions RS256 —
-the widest-compatible alg for AWS/GCP/Azure token exchange — and publishes the public key at
+the widest-compatible alg for AWS/GCP/Azure/Alibaba Cloud token exchange — and publishes the public key at
 `/api/oidc/jwks` so clouds verify independently. Key rotation is supported by publishing a second
 (previous) key while the primary rolls over.
 

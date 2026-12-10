@@ -392,7 +392,7 @@ describe("readConnectorsWithStatus", () => {
 			};
 		}
 
-		it.each(["alibaba", "civo"] as const)(
+		it.each(["digitalocean", "civo"] as const)(
 			"leaves the %s card out when the org has no account on it",
 			async (slug) => {
 				dbh.setQueue([
@@ -409,7 +409,7 @@ describe("readConnectorsWithStatus", () => {
 			},
 		);
 
-		it.each(["alibaba", "civo"] as const)(
+		it.each(["digitalocean", "civo"] as const)(
 			"keeps the %s card, with its account, for an org that has one",
 			async (slug) => {
 				dbh.setQueue([
@@ -426,15 +426,15 @@ describe("readConnectorsWithStatus", () => {
 
 		it("does not keep a card for a placeholder that was never configured", async () => {
 			dbh.setQueue([
-				[connector({ slug: "alibaba", category: "cloud", auth_method: "iam_role" })],
+				[connector({ slug: "digitalocean", category: "cloud", auth_method: "iam_role" })],
 				[],
-				[{ ...configuredAccount("alibaba"), credentials: {}, status: "pending" }],
+				[{ ...configuredAccount("digitalocean"), credentials: {}, status: "pending" }],
 				[],
 			]);
 			expect(await readConnectorsWithStatus()).toEqual([]);
 		});
 
-		it.each(["alibaba", "civo"] as const)(
+		it.each(["digitalocean", "civo"] as const)(
 			"lists the %s card with no account once the cloud is re-enabled",
 			async (slug) => {
 				dbh.setQueue([
@@ -450,13 +450,13 @@ describe("readConnectorsWithStatus", () => {
 
 		it("never leaves out a card that is not a cloud", async () => {
 			dbh.setQueue([
-				[connector({ slug: "alibaba", category: "registry", auth_method: "api_key" })],
+				[connector({ slug: "digitalocean", category: "registry", auth_method: "api_key" })],
 				[],
 				[],
 				[],
 			]);
 			const rows = await readConnectorsWithStatus();
-			expect(rows.map((r) => r.slug)).toEqual(["alibaba"]);
+			expect(rows.map((r) => r.slug)).toEqual(["digitalocean"]);
 		});
 	});
 
@@ -545,8 +545,8 @@ describe("readConnectorsBoard", () => {
 
 	it("names a re-enabled cloud in the offered set, in catalog order", async () => {
 		dbh.setQueue([[cloudCatalogRow], [], [configuredAws], []]);
-		const board = await withHiddenClouds(["civo", "alibaba"], () => readConnectorsBoard(actor));
-		expect(board.offeredClouds).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner", "civo"]);
+		const board = await withHiddenClouds(["civo", "digitalocean"], () => readConnectorsBoard(actor));
+		expect(board.offeredClouds).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"]);
 		expect(board.platformConfigured).toHaveProperty("civo", true);
 	});
 
@@ -557,8 +557,8 @@ describe("readConnectorsBoard", () => {
 		expect(board.integrations).toHaveLength(1);
 		expect(board.integrations[0].connected).toBe(true);
 		expect(board.platformConfigured).toHaveProperty("hetzner", true);
-		expect(board.platformConfigured).toHaveProperty("alibaba", false);
-		expect(board.offeredClouds).toEqual(["aws", "gcp", "azure", "hetzner"]);
+		expect(board.platformConfigured).toHaveProperty("digitalocean", false);
+		expect(board.offeredClouds).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 		// The page used to create a pending identity per unconnected cloud while rendering. A GET
 		// must not: no insert, update or delete is issued by the board read.
 		expect(dbh.spies.insert).not.toHaveBeenCalled();

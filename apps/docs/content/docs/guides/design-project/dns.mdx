@@ -39,6 +39,7 @@ The certificate and the WAF apply to the cloud's own DNS only, not to Cloudflare
 | AWS | AWS Certificate Manager (ACM) | DNS, through Route 53 |
 | GCP | cert-manager in your cluster, from Let's Encrypt | ACME DNS01, through Cloud DNS |
 | Azure | cert-manager in your cluster, from Let's Encrypt | ACME DNS01, through Azure DNS |
+| Alibaba Cloud | Nothing. Bring your own certificate. | — |
 | Hetzner | Nothing. Bring your own certificate. | — |
 
 Certificates renew before they expire. On AWS the certificate stays in ACM, because an Application
@@ -65,9 +66,11 @@ so there is no API key to supply.
 | AWS | AWS WAFv2 on the load balancer, with AWS managed rule groups. A CloudFront WAF is available only through `provider_config` (`cloudfront_waf`), for your own distribution. |
 | GCP | Cloud Armor at the load balancer |
 | Azure | Azure WAF |
+| Alibaba Cloud | None. WAF 3.0 is an account-level purchase on Alibaba Cloud, so Alethia does not provision one. Buy a WAF 3.0 instance in your account and put it in front of your ingress. |
 | Hetzner | None. Hetzner sells no WAF. |
 
-On Hetzner the canvas still shows both switches, but they create nothing.
+On Alibaba Cloud both switches are unavailable, and the canvas says why. On Hetzner the canvas still
+shows both switches, but they create nothing.
 
 ## Check that it worked
 

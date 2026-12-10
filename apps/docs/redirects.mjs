@@ -4,8 +4,7 @@
 /**
  * Every docs URL that moved in the Diátaxis restructure (#5240), old → new. Permanent (308): the
  * CLI binaries already shipped print some of these URLs, and the web links them from outside.
- * Removed pages point at their new home under docs/contributing/ in the repository. The entries for
- * a hidden cloud's pages, at the end, are the one temporary group.
+ * Removed pages point at their new home under docs/contributing/ in the repository.
  *
  * scripts/check-links.mjs reads this list: every destination must be a live page (or an external
  * URL) and no source may also be a live page — a redirect that shadows a real page is a bug.
@@ -85,7 +84,7 @@ export const movedPages = [
 	{ source: "/console/classification", destination: "/guides/classification", permanent: true },
 	{ source: "/console/clusters", destination: "/guides/clusters", permanent: true },
 	{ source: "/console/connectors", destination: "/guides/connectors", permanent: true },
-	{ source: "/console/connectors/alibaba", destination: "/guides/connectors", permanent: false },
+	{ source: "/console/connectors/alibaba", destination: "/guides/connectors/alibaba", permanent: true },
 	{ source: "/console/connectors/aws", destination: "/guides/connectors/aws", permanent: true },
 	{ source: "/console/connectors/azure", destination: "/guides/connectors/azure", permanent: true },
 	{ source: "/console/connectors/chart-repositories", destination: "/guides/connectors/chart-repositories", permanent: true },
@@ -171,7 +170,7 @@ export const movedPages = [
 	{ source: "/self-hosting/one-click", destination: "/self-host/one-click", permanent: true },
 	{ source: "/self-hosting/scaling-out", destination: "/self-host/scaling-out", permanent: true },
 	{ source: "/self-hosting/terraform", destination: "/self-host/terraform", permanent: true },
-	{ source: "/self-hosting/terraform/alibaba", destination: "/self-host/terraform", permanent: false },
+	{ source: "/self-hosting/terraform/alibaba", destination: "/self-host/terraform/alibaba", permanent: true },
 	{ source: "/self-hosting/terraform/aws", destination: "/self-host/terraform/aws", permanent: true },
 	{ source: "/self-hosting/terraform/azure", destination: "/self-host/terraform/azure", permanent: true },
 	{ source: "/self-hosting/terraform/gcp", destination: "/self-host/terraform/gcp", permanent: true },
@@ -201,7 +200,7 @@ export const movedPages = [
 	{ source: "/guides/self-hosting/one-click", destination: "/self-host/one-click", permanent: true },
 	{ source: "/guides/self-hosting/scaling-out", destination: "/self-host/scaling-out", permanent: true },
 	{ source: "/guides/self-hosting/terraform", destination: "/self-host/terraform", permanent: true },
-	{ source: "/guides/self-hosting/terraform/alibaba", destination: "/self-host/terraform", permanent: false },
+	{ source: "/guides/self-hosting/terraform/alibaba", destination: "/self-host/terraform/alibaba", permanent: true },
 	{ source: "/guides/self-hosting/terraform/aws", destination: "/self-host/terraform/aws", permanent: true },
 	{ source: "/guides/self-hosting/terraform/azure", destination: "/self-host/terraform/azure", permanent: true },
 	{ source: "/guides/self-hosting/terraform/gcp", destination: "/self-host/terraform/gcp", permanent: true },
@@ -234,12 +233,4 @@ export const movedPages = [
 	{ source: "/concepts/elench/extending", destination: "/concepts/elench", permanent: true },
 	{ source: "/concepts/elench/multi-cloud", destination: "/concepts/gitops-argocd", permanent: true },
 	{ source: "/concepts/elench/security-scanning", destination: "/concepts/elench", permanent: true },
-	// A cloud the product hides (`availability: hidden` in packages/core/catalog/catalog.json). Its
-	// pages stay in content/ with `availability: hidden` frontmatter, so lib/source.ts drops them, and
-	// these send their URLs to the section index; the two older entries for the same pages, under
-	// /console/connectors and /self-hosting/terraform above, point there too. All four are temporary
-	// (307), not 308: re-enabling the cloud deletes these two and points the older two back at the
-	// pages, and a browser that cached a permanent redirect would keep skipping a page that came back.
-	{ source: "/guides/connectors/alibaba", destination: "/guides/connectors", permanent: false },
-	{ source: "/self-host/terraform/alibaba", destination: "/self-host/terraform", permanent: false },
 ];

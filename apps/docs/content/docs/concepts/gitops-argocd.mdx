@@ -48,13 +48,13 @@ skipped, and the console records why. The per-cloud result is in
 
 | Service | What it does | Where |
 | --- | --- | --- |
-| external-dns | Creates DNS records from your Ingress objects. | Every cloud, when DNS is on with a domain and its identity or token exists. Uses Route 53, Cloud DNS, Azure DNS, Hetzner DNS, or Cloudflare when that connector is attached. |
+| external-dns | Creates DNS records from your Ingress objects. | Every cloud, when DNS is on with a domain and its identity or token exists. Uses Route 53, Cloud DNS, Azure DNS, Hetzner DNS, or Cloudflare when that connector is attached. On Alibaba Cloud, only with Cloudflare. |
 | External Secrets Operator | Syncs secrets from the cloud's secret store into Kubernetes Secrets. | Every cloud. |
 | cert-manager | Issues certificates through a DNS challenge, and provides webhook certificates for add-ons that need them. | Issuing on AWS, GCP and Azure with the cloud's own DNS. Webhook certificates on every cloud. |
 | AWS Load Balancer Controller | Turns Ingress objects into ALBs. | AWS. |
 | Application Gateway Ingress Controller | Turns Ingress objects into rules on one Application Gateway. | Azure, when the gateway is on. |
 | Karpenter | Launches nodes for pending pods. | AWS, when enabled. |
-| metrics-server | CPU and memory metrics for autoscaling and `kubectl top`. | AWS and Hetzner. GKE and AKS ship their own. |
+| metrics-server | CPU and memory metrics for autoscaling and `kubectl top`. | AWS and Hetzner. GKE, AKS and ACK ship their own. |
 | gp3 storage class | The default EBS storage class. | AWS. |
 
 ### Keyless identities for controllers
@@ -84,8 +84,8 @@ in its own ArgoCD project.
 
 - It does not extract or store the ArgoCD admin password.
 - It does not overwrite your apps repository.
-- It does not install an ingress controller on GCP, Azure (without the gateway) or Hetzner. Install
-  the Traefik add-on there.
+- It does not install an ingress controller on GCP, Azure (without the gateway), Alibaba Cloud or
+  Hetzner. Install the Traefik add-on there. ACK ships its own ingress controller.
 - It does not expose the ArgoCD UI outside AWS. Elsewhere, port-forward to it.
 
 ## Related

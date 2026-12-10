@@ -2408,8 +2408,8 @@ gcp	FAIL" "$(cut -f1,2 "$c/out/ledger.tsv")" \
 	real="$(offered_clouds "$root/packages/core/catalog/catalog.json" 2>&1)"
 	want="$(jq -r '.clouds | join(" ")' "$root/test/e2e/generated/programme.json" 2>/dev/null || echo "<unreadable programme.json>")"
 	_a "$want" "$real" "(C0) the real catalog's scored set equals the Go mirror's \`clouds\`"
-	_a "absent" "$(in_list "$real" alibaba && echo PRESENT || echo absent)" \
-		"(C0) …and alibaba, which the catalog marks hidden, is not scored"
+	_a "PRESENT" "$(in_list "$real" alibaba && echo PRESENT || echo absent)" \
+		"(C0) …and alibaba, offered again by decision D7 (PROGRAMME.md, 2026-12-10), is scored"
 
 	# (C1) A RETIRED cloud leaves the score. The fixture is the five-cloud world with alibaba marked
 	#      hidden and NOTHING else changed: no alibaba leg ran (it is off the schedule), all four
