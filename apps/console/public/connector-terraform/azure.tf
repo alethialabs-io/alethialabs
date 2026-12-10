@@ -171,7 +171,7 @@ resource "azurerm_role_definition" "alethia_provisioner" {
     # Alibaba key verbs in infra/connector/alibaba/main.tf.
     not_data_actions = [
       "Microsoft.KeyVault/vaults/keys/decrypt/action",
-      "Microsoft.KeyVault/vaults/keys/unwrapKey/action",
+      "Microsoft.KeyVault/vaults/keys/unwrap/action",
       "Microsoft.KeyVault/vaults/keys/sign/action",
       "Microsoft.KeyVault/vaults/keys/release/action",
     ]

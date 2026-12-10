@@ -130,7 +130,7 @@ cat > "${ROLE_JSON}" <<JSON
   ],
   "DataActions": ["Microsoft.KeyVault/vaults/secrets/*","Microsoft.KeyVault/vaults/keys/*"],
   "NotActions": [],
-  "NotDataActions": ["Microsoft.KeyVault/vaults/keys/decrypt/action","Microsoft.KeyVault/vaults/keys/unwrapKey/action","Microsoft.KeyVault/vaults/keys/sign/action","Microsoft.KeyVault/vaults/keys/release/action"],
+  "NotDataActions": ["Microsoft.KeyVault/vaults/keys/decrypt/action","Microsoft.KeyVault/vaults/keys/unwrap/action","Microsoft.KeyVault/vaults/keys/sign/action","Microsoft.KeyVault/vaults/keys/release/action"],
   "AssignableScopes": ["/subscriptions/${SUBSCRIPTION_ID}"]
 }
 JSON
