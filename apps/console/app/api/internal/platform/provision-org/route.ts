@@ -9,8 +9,8 @@
 // own form check reads too, and reserved/taken stay console-only.
 
 import { NextResponse } from "next/server";
+import { refusePlatformCaller } from "@/app/api/internal/platform/privacy/shared";
 import { z } from "zod";
-import { isPlatformProvisionAuthorized } from "@/lib/auth/internal-auth";
 import { ProvisionError, provisionOrg } from "@/lib/platform/provision";
 import { ORG_SLUG_MAX_LENGTH, ORG_SLUG_TOO_LONG_MESSAGE } from "@repo/org-slug";
 
@@ -26,15 +26,8 @@ const body = z.object({
 });
 
 export async function POST(req: Request): Promise<NextResponse> {
-	if (!process.env.PLATFORM_PROVISION_SECRET) {
-		return NextResponse.json(
-			{ error: "platform provisioning not configured (PLATFORM_PROVISION_SECRET unset)" },
-			{ status: 503 },
-		);
-	}
-	if (!isPlatformProvisionAuthorized(req)) {
-		return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-	}
+	const refused = await refusePlatformCaller(req);
+	if (refused) return refused;
 
 	const parsed = body.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
