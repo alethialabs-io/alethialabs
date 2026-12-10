@@ -179,6 +179,33 @@ PROJECT_ID_TAG="e2e-${ENV}"
 
 export AZURE_CORE_ONLY_SHOW_ERRORS="${AZURE_CORE_ONLY_SHOW_ERRORS:-true}"
 
+# ── Re-login from the REFRESHED federated token before asking the cloud anything (run 48512030764).
+#    `azure/login` signs the CLI in ONCE, at the top of the job, with a GitHub OIDC assertion. The CLI
+#    keeps that assertion and presents it again when its access token needs renewing, roughly an hour
+#    later — long after the assertion itself expired. A floor run finishes inside that hour, so this
+#    never showed; the full bar does not, and every probe of its guaranteed teardown and of the
+#    post-teardown verification answered `AADSTS700024: Client assertion is not within its valid time
+#    range` — UNVERIFIABLE, on a run that had in fact leaked two resource groups.
+#
+#    The workflow already keeps a fresh assertion on disk for the runner (the federated-token
+#    refresher writes AZURE_FEDERATED_TOKEN_FILE every 240s). Signing the CLI in again from that file
+#    gives this script a credential minted minutes ago, whatever the step's position in the job.
+#    Best-effort by design: a failed re-login leaves the original session in place, and az_list still
+#    records UNVERIFIABLE for any probe that then cannot answer, so nothing here can turn a credential
+#    problem into a false CLEAN. Output is discarded: the assertion is never echoed.
+if [ "$SELF_TEST" != "1" ] && [ -n "${AZURE_FEDERATED_TOKEN_FILE:-}" ] && [ -s "${AZURE_FEDERATED_TOKEN_FILE}" ] \
+	&& [ -n "${AZURE_CLIENT_ID:-}" ] && [ -n "${AZURE_TENANT_ID:-}" ]; then
+	if az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID" \
+		--federated-token "$(cat "$AZURE_FEDERATED_TOKEN_FILE")" --allow-no-subscriptions >/dev/null 2>&1; then
+		if [ -n "${ARM_SUBSCRIPTION_ID:-}" ]; then
+			az account set --subscription "$ARM_SUBSCRIPTION_ID" >/dev/null 2>&1 || true
+		fi
+		echo "  (az CLI re-signed-in from the refreshed federated token)"
+	else
+		echo "::warning::could not re-sign the az CLI in from ${AZURE_FEDERATED_TOKEN_FILE}; continuing on the job's original session, which expires about an hour after azure/login" >&2
+	fi
+fi
+
 # The per-run banner is for the normal (belt-and-suspenders) path; PREFLIGHT prints its own below.
 if [ "$PREFLIGHT" != "1" ] && [ "$SELF_TEST" != "1" ]; then
 	echo "→ azure belt-and-suspenders cleanup in ${REGION}, scope ${TAG_KEY}=${PROJECT_ID_TAG}"

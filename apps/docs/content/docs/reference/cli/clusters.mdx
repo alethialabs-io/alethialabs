@@ -189,7 +189,7 @@ refused too, because the kubeconfig would go nowhere.
 | Shape | Clouds | What the kubeconfig holds |
 |-------|--------|---------------------------|
 | Exec (the default) | AWS, GCP, Azure | No credential. It runs `alethia cluster token` with the cluster id, so `kubectl` gets a new token whenever one expires. The command also caches the token it just minted, so the first `kubectl` call does not wait for a runner. |
-| Static (`--static`) | All four, and always on Hetzner | The credential itself: a bearer token, or a client certificate and key. It stops working at its expiry. |
+| Static (`--static`) | All five, and always on Alibaba Cloud and Hetzner | The credential itself: a bearer token, or a client certificate and key. It stops working at its expiry. |
 
 The cluster list does not tell the CLI which cloud a cluster is on. So without `--static`, the CLI
 asks for exec. If the cloud refuses (`422`), it asks again for static. A second `422` means the cloud
@@ -227,7 +227,7 @@ from the control plane, and what the CLI prints:
 | `403` | `5` | Your role does not hold the tier's permission. | Which roles can mint that tier. For `--admin`, a hint to drop it. |
 | `404` | `6` | No such cluster in the active organization. | A pointer to `alethia org switch` and `--org`. |
 | `409` | `7` | The environment is a draft, is being destroyed, or has no successful deploy. | The server's reason, and a pointer to `alethia project apply`. |
-| `422` | `8` | The cluster's cloud cannot mint a kubeconfig (it is not AWS, GCP, Azure or Hetzner, or it has no cloud identity). | The server's reason. |
+| `422` | `8` | The cluster's cloud cannot mint a kubeconfig (it is not AWS, GCP, Azure, Alibaba Cloud or Hetzner, or it has no cloud identity). | The server's reason. |
 | `429` | `10` | More than 20 requests in 10 minutes, per person, per organization. | How long to wait, from the `Retry-After` header. |
 | `5xx`, or no answer | `11` | The control plane is unavailable. | The failure. A retry can help. |
 
@@ -304,7 +304,7 @@ works is your cloud account's decision. To get a kubeconfig through Alethia inst
 Alethia builds the command from values the cluster's last successful deploy recorded, so it is
 the same command the console's cluster card shows. Run it, then use `kubectl`:
 
-<Tabs items={["AWS", "GCP", "Azure", "Hetzner"]}>
+<Tabs items={["AWS", "GCP", "Azure", "Alibaba Cloud", "Hetzner"]}>
   <Tab value="AWS">
     ```bash
     aws eks update-kubeconfig --name api-backend-production --region eu-west-1
@@ -325,6 +325,12 @@ the same command the console's cluster card shows. Run it, then use `kubectl`:
     az aks get-credentials --resource-group rg-api-backend-production --name api-backend-production
     kubectl get nodes
     ```
+  </Tab>
+  <Tab value="Alibaba Cloud">
+    Alethia cannot build an Alibaba Cloud CLI command for an ACK kubeconfig, because that API takes a
+    cluster ID that the deploy does not record. So the **Kubeconfig** row has none. Use
+    [`alethia cluster kubeconfig`](#alethia-cluster-kubeconfig) instead: your runner mints a
+    short-lived certificate for you.
   </Tab>
   <Tab value="Hetzner">
     Hetzner has no cloud CLI command for a kubeconfig, so the **Kubeconfig** row has none. The

@@ -28,6 +28,7 @@ other fields are not shown.
 | AWS | SQS | A FIFO queue. The name gains `.fifo`, which counts toward the 80-character limit. Deduplication is by content. The dead-letter queue is FIFO too. |
 | GCP | A pull subscription on Pub/Sub | Message ordering on the subscription. All messages for one key must be published from one region. |
 | Azure | Service Bus queue | Sessions. They need the Standard or Premium tier: a Basic project is blocked before it deploys. |
+| Alibaba Cloud | Simple Message Service (MNS) queue | Not offered. The service accepts a FIFO queue type, but Alibaba Cloud publishes no ordering guarantee behind it. |
 
 ### What ordered delivery means
 
@@ -55,6 +56,7 @@ or receives plain messages stops working.
 | AWS | SNS |
 | GCP | Pub/Sub topic |
 | Azure | Service Bus topic |
+| Alibaba Cloud | Simple Message Service (MNS) topic |
 | Hetzner | NATS in your cluster |
 
 On Hetzner, Alethia creates the topic but not its subscriptions: a NATS subscriber is a client that

@@ -64,6 +64,7 @@ var nightlyExemptEnv = map[string]string{
 	"ALETHIA_E2E_T1_PRELOAD_ARCHIVE":      "T1 only — ci.yml's provision-e2e restores or builds the image archive it names (#7698)",
 	"ALETHIA_E2E_T1_RUNNER_LOG":           "T1 only",
 	"ALETHIA_E2E_T1_WAIT":                 "T1 only",
+	"ALETHIA_E2E_KUBE_TOKEN_BIN":          "set BY the T2 test itself (t.Setenv to the runner binary it just built) for the exec-plugin re-entry in exec_plugin_reentry.go; a workflow value would name a binary that does not exist yet",
 	"ALETHIA_E2E_T2_WAIT":                 "per-provider default resolved from the provider row; overridden only for local debugging",
 	"ALETHIA_E2E_T2_TEARDOWN":             "per-provider default resolved from the provider row; overridden only for local debugging. Deliberately NOT a repo variable: ResolveT2Budget RESERVES this window in the go-timeout, so a value set on one side only would put the reservation and the destroy's own ceiling back out of step — which is the #2729 bug it was added to fix",
 	"ALETHIA_E2E_ARGO_TIMEOUT":            "tuning knob with a sane default; overridden only for local debugging",

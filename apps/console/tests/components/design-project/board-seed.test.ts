@@ -23,7 +23,7 @@ import type { HandoffRefusal } from "@/lib/projects/connected-account";
 import { EN_MESSAGES } from "@/i18n/messages";
 
 const SCOPE = "proj-1:env-a";
-const OFFERED = ["aws", "gcp", "azure", "hetzner"];
+const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"];
 const AWS_IDENTITY = { id: "ident-aws", name: "prod", displayId: "1111", provider: "aws" };
 
 /** A URL carrying `seed` (and nothing else), as the board's reader sees it. */
@@ -81,7 +81,7 @@ describe("readSeedParam — the seed in the URL, checked against the offered clo
 	it("refuses a seed with the contract's reason", () => {
 		expect(readSeedParam(url("nonsense"), OFFERED)).toEqual({ status: "refused", reason: "malformed" });
 		expect(readSeedParam(url("v2.blank"), OFFERED)).toEqual({ status: "refused", reason: "version" });
-		expect(readSeedParam(url("v1.template.standard.alibaba"), OFFERED)).toEqual({
+		expect(readSeedParam(url("v1.template.standard.digitalocean"), OFFERED)).toEqual({
 			status: "refused",
 			reason: "cloud-not-offered",
 		});
@@ -93,8 +93,13 @@ describe("readSeedParam — the seed in the URL, checked against the offered clo
 			status: "refused",
 			reason: "cloud-not-offered",
 		});
-		// And an operator who re-enabled a hidden cloud gets its seed applied.
-		expect(readSeedParam(url("v1.template.standard.alibaba"), [...OFFERED, "alibaba"])).toMatchObject({
+		// And the same seed is applied once the list it is given names its cloud.
+		const withoutAlibaba = OFFERED.filter((slug) => slug !== "alibaba");
+		expect(readSeedParam(url("v1.template.standard.alibaba"), withoutAlibaba)).toEqual({
+			status: "refused",
+			reason: "cloud-not-offered",
+		});
+		expect(readSeedParam(url("v1.template.standard.alibaba"), [...withoutAlibaba, "alibaba"])).toMatchObject({
 			status: "ready",
 		});
 	});

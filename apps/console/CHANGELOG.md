@@ -1,5 +1,16 @@
 # console
 
+## 0.2.28
+
+### Patch Changes
+
+- Updated dependencies [42afadd]
+  - @repo/cloud-catalog@0.2.0
+  - @repo/plan-catalog@2.1.2
+  - @repo/legal@0.12.2
+  - @repo/brand@0.5.7
+  - @repo/nra@0.1.3
+
 ## 0.2.27
 
 ### Patch Changes

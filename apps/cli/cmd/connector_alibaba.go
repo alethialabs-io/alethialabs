@@ -28,16 +28,17 @@ const (
 	alibabaCloudShellURL = "https://shell.aliyun.com"
 )
 
-// alibabaConnector is the Alibaba entry of the parent command's help. The catalog hides this
-// cloud, so the entry is read only when an operator has re-enabled it.
+// alibabaConnector is the Alibaba entry of the parent command's help. Whether it is read follows the
+// catalog's offered set (Alibaba is offered again by the founder's ruling of 2026-12-10).
 var alibabaConnector = registerConnector(connectorInfo{
 	Slug:    "alibaba",
 	Keyless: "an Alibaba RAM role assumed with OIDC",
 })
 
-// connectorAlibabaCmd connects an Alibaba Cloud account. The command is kept and not offered:
-// the registry leaves it out of help while the catalog hides the cloud, and running it, or
-// asking for its help, is refused with the release's one sentence before anything is sent.
+// connectorAlibabaCmd connects an Alibaba Cloud account. Nothing here decides whether it is
+// offered: the registry lists it exactly while the catalog offers the cloud, and should the
+// catalog hide the cloud, running it or asking for its help is refused with the release's one
+// sentence before anything is sent (refuseHelpForHiddenCloud, runConnect).
 var connectorAlibabaCmd = &cobra.Command{
 	Use:   "alibaba",
 	Short: "Connect an Alibaba Cloud account",

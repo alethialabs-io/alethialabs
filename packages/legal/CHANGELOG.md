@@ -1,5 +1,11 @@
 # @repo/legal
 
+## 0.12.2
+
+### Patch Changes
+
+- @repo/plan-catalog@2.1.2
+
 ## 0.12.1
 
 ### Patch Changes

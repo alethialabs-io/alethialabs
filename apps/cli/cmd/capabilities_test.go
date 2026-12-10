@@ -38,26 +38,27 @@ func TestEnabled_AnUnknownCapabilityIsOff(t *testing.T) {
 func TestEnabledCloudProviders_IsTheOfferedSet(t *testing.T) {
 	t.Setenv(catalog.HiddenCloudsEnv, "")
 	want := []types.CloudProvider{
-		types.CloudProviderAws, types.CloudProviderGcp, types.CloudProviderAzure, types.CloudProviderHetzner,
+		types.CloudProviderAws, types.CloudProviderGcp, types.CloudProviderAzure, types.CloudProviderAlibaba,
+		types.CloudProviderHetzner,
 	}
 	if got := EnabledCloudProviders(); !slices.Equal(got, want) {
 		t.Errorf("EnabledCloudProviders() = %v, want %v", got, want)
 	}
-	if !CloudEnabled("hetzner") || CloudEnabled("alibaba") || CloudEnabled("nowhere") {
-		t.Errorf("CloudEnabled: hetzner=%v alibaba=%v nowhere=%v",
-			CloudEnabled("hetzner"), CloudEnabled("alibaba"), CloudEnabled("nowhere"))
+	if !CloudEnabled("hetzner") || !CloudEnabled("alibaba") || CloudEnabled("digitalocean") || CloudEnabled("nowhere") {
+		t.Errorf("CloudEnabled: hetzner=%v alibaba=%v digitalocean=%v nowhere=%v",
+			CloudEnabled("hetzner"), CloudEnabled("alibaba"), CloudEnabled("digitalocean"), CloudEnabled("nowhere"))
 	}
-	if got := enabledCloudList(); got != "AWS, GCP, Azure and Hetzner" {
+	if got := enabledCloudList(); got != "AWS, GCP, Azure, Alibaba and Hetzner" {
 		t.Errorf("enabledCloudList() = %q", got)
 	}
 }
 
 func TestEnabledCloudProviders_AReEnabledCloudJoinsInCatalogOrder(t *testing.T) {
-	t.Setenv(catalog.HiddenCloudsEnv, "alibaba")
-	if !CloudEnabled("alibaba") {
+	t.Setenv(catalog.HiddenCloudsEnv, "digitalocean")
+	if !CloudEnabled("digitalocean") {
 		t.Fatal("a re-enabled cloud is not enabled")
 	}
-	if got := enabledCloudNames(); !slices.Equal(got, []string{"AWS", "GCP", "Azure", "Alibaba", "Hetzner"}) {
+	if got := enabledCloudNames(); !slices.Equal(got, []string{"AWS", "GCP", "Azure", "Alibaba", "DO", "Hetzner"}) {
 		t.Errorf("enabledCloudNames() = %v", got)
 	}
 }

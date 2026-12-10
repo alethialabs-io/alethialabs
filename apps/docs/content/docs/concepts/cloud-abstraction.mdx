@@ -1,6 +1,6 @@
 ---
 title: Cloud abstraction
-description: What Alethia can provision on AWS, GCP, Azure and Hetzner, which service backs each component on each cloud, and where the clouds differ.
+description: What Alethia can provision on AWS, GCP, Azure, Alibaba Cloud and Hetzner, which service backs each component on each cloud, and where the clouds differ.
 ---
 
 You design a project once, with cloud-neutral components such as a cluster, a database and a cache.
@@ -13,6 +13,7 @@ flowchart LR
   Cat --> AWS["AWS template: EKS, Aurora, ..."]
   Cat --> GCP["GCP template: GKE, Cloud SQL, ..."]
   Cat --> AZ["Azure template: AKS, Azure Database, ..."]
+  Cat --> ALI["Alibaba Cloud template: ACK, ApsaraDB RDS, ..."]
   Cat --> HZ["Hetzner template: Talos, in-cluster services"]
 `} />
 
@@ -29,21 +30,21 @@ OpenTofu variables. See [Provisioning pipeline](/concepts/provisioning-pipeline)
 
 ### Services per cloud
 
-| Component | AWS | GCP | Azure | Hetzner |
-| --- | --- | --- | --- | --- |
-| Kubernetes | EKS | GKE | AKS | Talos (self-managed) |
-| Network | VPC | VPC Network | VNet | Hetzner private network |
-| Database | Aurora | Cloud SQL | Azure Database | CloudNativePG, in the cluster |
-| Cache | ElastiCache | Memorystore | Azure Managed Redis | Valkey, in the cluster |
-| NoSQL | DynamoDB | Firestore | Cosmos DB | Not offered |
-| Queue | SQS | Pub/Sub | Service Bus | RabbitMQ, in the cluster |
-| Topic | SNS | Pub/Sub | Service Bus | Not offered |
-| Object storage | S3 | Cloud Storage | Blob Storage | Hetzner Object Storage |
-| Container registry | ECR | Artifact Registry | ACR | Harbor, in the cluster |
-| DNS | Route 53 | Cloud DNS | Azure DNS | Hetzner DNS |
-| Secrets | Secrets Manager | Secret Manager | Key Vault | Vault, in the cluster |
-| WAF | AWS WAFv2 | Cloud Armor | Azure WAF | Not offered |
-| Managed certificate | ACM | Managed Certificate | App Service Certificate | Not offered |
+| Component | AWS | GCP | Azure | Alibaba Cloud | Hetzner |
+| --- | --- | --- | --- | --- | --- |
+| Kubernetes | EKS | GKE | AKS | ACK | Talos (self-managed) |
+| Network | VPC | VPC Network | VNet | VPC | Hetzner private network |
+| Database | Aurora | Cloud SQL | Azure Database | ApsaraDB RDS | CloudNativePG, in the cluster |
+| Cache | ElastiCache | Memorystore | Azure Managed Redis | ApsaraDB for Redis | Valkey, in the cluster |
+| NoSQL | DynamoDB | Firestore | Cosmos DB | Tablestore | Not offered |
+| Queue | SQS | Pub/Sub | Service Bus | MNS | RabbitMQ, in the cluster |
+| Topic | SNS | Pub/Sub | Service Bus | MNS | Not offered |
+| Object storage | S3 | Cloud Storage | Blob Storage | OSS | Hetzner Object Storage |
+| Container registry | ECR | Artifact Registry | ACR | Container Registry | Harbor, in the cluster |
+| DNS | Route 53 | Cloud DNS | Azure DNS | Alibaba Cloud DNS | Hetzner DNS |
+| Secrets | Secrets Manager | Secret Manager | Key Vault | KMS | Vault, in the cluster |
+| WAF | AWS WAFv2 | Cloud Armor | Azure WAF | Not offered | Not offered |
+| Managed certificate | ACM | Managed Certificate | App Service Certificate | Not offered | Not offered |
 
 You can replace the cloud's DNS, secrets, registry or observability with a tool you already run. See
 [Connectors](/concepts/connectors).
@@ -73,6 +74,7 @@ Not every cloud sells every engine, so the engine choice is narrowed per cloud r
 | AWS | Yes | Yes | Yes | Yes |
 | GCP | Yes | Yes | Yes | Yes |
 | Azure | Yes | No | Yes | Yes |
+| Alibaba Cloud | Yes | No | Yes | Yes |
 | Hetzner | No | Yes | Yes | No |
 
 The engine picker shows only what the selected cloud can build. A conversion to a cloud without the
@@ -85,18 +87,19 @@ After `tofu apply`, the runner installs a set of services in the cluster through
 apply to every cloud. For each one, the runner records whether it was installed or skipped, and why,
 and the console shows that next to the add-on status.
 
-| Service | AWS | GCP | Azure | Hetzner |
-| --- | --- | --- | --- | --- |
-| external-dns | Installed (Route 53) | Installed when the Workload Identity service account exists | Installed when the managed identity exists | Installed when a Hetzner API token is connected |
-| External Secrets store | Installed (Secrets Manager) | Installed (Secret Manager) | Installed (Key Vault) | Installed (in-cluster Vault) when the project declares a secret |
-| Ingress | Installed (AWS Load Balancer Controller) | Skipped: install the Traefik add-on | Skipped: install the Traefik add-on, or use the Application Gateway | Skipped: install the Traefik add-on |
-| Default storage class | Installed (gp3) | Built in (`standard-rwo`) | Built in (`managed-csi`) | Installed (`hcloud-volumes`) |
-| ArgoCD URL | Installed (ALB ingress with an ACM certificate) | Skipped: port-forward | Skipped: port-forward | Skipped: port-forward |
+| Service | AWS | GCP | Azure | Alibaba Cloud | Hetzner |
+| --- | --- | --- | --- | --- | --- |
+| external-dns | Installed (Route 53) | Installed when the Workload Identity service account exists | Installed when the managed identity exists | Installed only when the Cloudflare DNS connector is attached: the external-dns Alibaba Cloud provider does not support RRSA | Installed when a Hetzner API token is connected |
+| External Secrets store | Installed (Secrets Manager) | Installed (Secret Manager) | Installed (Key Vault) | Installed (KMS Secrets Manager, through RRSA) when the RRSA role exists | Installed (in-cluster Vault) when the project declares a secret |
+| Ingress | Installed (AWS Load Balancer Controller) | Skipped: install the Traefik add-on | Skipped: install the Traefik add-on, or use the Application Gateway | Skipped: ACK ships its own ingress controller, or install the Traefik add-on | Skipped: install the Traefik add-on |
+| Default storage class | Installed (gp3) | Built in (`standard-rwo`) | Built in (`managed-csi`) | Skipped: check that an `alicloud-disk` storage class is marked default | Installed (`hcloud-volumes`) |
+| ArgoCD URL | Installed (ALB ingress with an ACM certificate) | Skipped: port-forward | Skipped: port-forward | Skipped: port-forward | Skipped: port-forward |
 
 ## What it does not do
 
 - It does not hide real differences. A component a cloud cannot back is refused, not faked.
 - It does not offer NoSQL, topics, a WAF or a managed certificate on Hetzner.
+- It does not offer a WAF or a managed certificate on Alibaba Cloud.
 - It does not move data between clouds. Conversion copies a design, not its data.
 
 ## Related

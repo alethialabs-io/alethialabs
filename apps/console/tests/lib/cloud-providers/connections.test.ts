@@ -60,6 +60,7 @@ import {
 	saveTokenCloudIdentity,
 } from "@/lib/cloud-providers/connections";
 import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getServiceDb } from "@/lib/db";
 import { probeHealth } from "@/lib/cloud-providers/health";
@@ -266,7 +267,7 @@ describe("initIdentity", () => {
 
 	it("creates a keyless Alibaba pending row with empty credentials (no external id)", async () => {
 		queue([], [{ id: "ci-ali" }]);
-		const r = await withHiddenClouds(["alibaba"], () => initIdentity(SCOPE, "alibaba"));
+		const r = await initIdentity(SCOPE, "alibaba");
 		expect(r).toEqual({ identityId: "ci-ali" });
 		expect(db._values[0].credentials).toEqual({});
 	});
@@ -282,7 +283,7 @@ describe("initIdentity", () => {
 // --- a cloud this deployment does not offer ---
 
 describe("a cloud this deployment does not offer", () => {
-	const HIDDEN = ["alibaba", "digitalocean", "civo"] as const;
+	const HIDDEN = ["digitalocean", "civo"] as const;
 	const TOKEN = "t".repeat(24);
 	const RAM_ROLE = "acs:ram::5123456789012345:role/MyRole";
 
@@ -295,12 +296,12 @@ describe("a cloud this deployment does not offer", () => {
 	});
 
 	it("names the cloud in the refusal and gives no reason", async () => {
-		await expect(initIdentity(SCOPE, "alibaba")).rejects.toThrow(
-			/^Alibaba Cloud is not available in this release\.$/,
+		await expect(initIdentity(SCOPE, "digitalocean")).rejects.toThrow(
+			/^DigitalOcean is not available in this release\.$/,
 		);
 	});
 
-	it.each(["aws", "gcp", "azure", "hetzner"] as const)("initIdentity accepts %s", async (cloud) => {
+	it.each(["aws", "gcp", "azure", "alibaba", "hetzner"] as const)("initIdentity accepts %s", async (cloud) => {
 		queue([{ id: "ci-offered" }]);
 		await expect(initIdentity(SCOPE, cloud)).resolves.toEqual({ identityId: "ci-offered" });
 	});
@@ -314,20 +315,26 @@ describe("a cloud this deployment does not offer", () => {
 
 	it("re-enabling one cloud leaves the others refused", async () => {
 		await withHiddenClouds(["civo"], async () => {
-			await expect(initIdentity(SCOPE, "alibaba")).rejects.toBeInstanceOf(CloudNotOfferedError);
+			await expect(initIdentity(SCOPE, "digitalocean")).rejects.toBeInstanceOf(CloudNotOfferedError);
 		});
 	});
 
-	it("saveAlibabaIdentity refuses before it validates or reads", async () => {
-		await expect(saveAlibabaIdentity(SCOPE, "ci-al", RAM_ROLE)).rejects.toBeInstanceOf(
-			CloudNotOfferedError,
-		);
-		// The refusal comes first, so a malformed value is not reported as a format problem.
-		await expect(saveAlibabaIdentity(SCOPE, "ci-al", "acs:bad")).rejects.toBeInstanceOf(
-			CloudNotOfferedError,
-		);
-		expect(db._sets).toHaveLength(0);
-		expect(probeHealth).not.toHaveBeenCalled();
+	describe("a role-federated cloud's own form", () => {
+		// Alibaba is offered since 2026-12-10 and no other cloud with a form of its own is hidden, so
+		// it is marked hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
+		it("saveAlibabaIdentity refuses before it validates or reads", async () => {
+			await expect(saveAlibabaIdentity(SCOPE, "ci-al", RAM_ROLE)).rejects.toBeInstanceOf(
+				CloudNotOfferedError,
+			);
+			// The refusal comes first, so a malformed value is not reported as a format problem.
+			await expect(saveAlibabaIdentity(SCOPE, "ci-al", "acs:bad")).rejects.toBeInstanceOf(
+				CloudNotOfferedError,
+			);
+			expect(db._sets).toHaveLength(0);
+			expect(probeHealth).not.toHaveBeenCalled();
+		});
 	});
 
 	it.each(["digitalocean", "civo"] as const)(
@@ -342,10 +349,10 @@ describe("a cloud this deployment does not offer", () => {
 	);
 
 	it("an offered cloud's form cannot complete a pending row on a cloud that is not offered", async () => {
-		// The row the id addresses is an Alibaba one; the form submitted is the AWS one.
-		queue([{ id: "ci-al", provider: "alibaba", status: "pending", credentials: {} }]);
+		// The row the id addresses is a DigitalOcean one; the form submitted is the AWS one.
+		queue([{ id: "ci-do", provider: "digitalocean", status: "pending", credentials: {} }]);
 		await expect(
-			saveAwsIdentity(SCOPE, "ci-al", "arn:aws:iam::123456789012:role/R"),
+			saveAwsIdentity(SCOPE, "ci-do", "arn:aws:iam::123456789012:role/R"),
 		).rejects.toBeInstanceOf(CloudNotOfferedError);
 		expect(db._sets).toHaveLength(0);
 		expect(probeHealth).not.toHaveBeenCalled();
@@ -381,24 +388,24 @@ describe("a cloud this deployment does not offer", () => {
 
 	it("an account on such a cloud can still be re-verified", async () => {
 		queue([]); // status → testing
-		queueVerify("alibaba");
+		queueVerify("digitalocean");
 		const r = await reverifyConnection(SCOPE, "ci");
 		expect(r).toMatchObject({ verified: true, status: "connected" });
 	});
 
 	it("an account on such a cloud can still be disconnected", async () => {
 		queue(
-			[{ provider: "alibaba", credentials: {} }], // provider-assert select
+			[{ provider: "digitalocean", credentials: {} }], // provider-assert select
 			[{ org_id: "org-1" }], // reset update → returning
 			[], // projects orphan update
 		);
-		await expect(disconnectIdentity(SCOPE, "ci-al", "alibaba")).resolves.toEqual({ success: true });
-		expect(purgeCloudInventory).toHaveBeenCalledWith("ci-al");
+		await expect(disconnectIdentity(SCOPE, "ci-do", "digitalocean")).resolves.toEqual({ success: true });
+		expect(purgeCloudInventory).toHaveBeenCalledWith("ci-do");
 	});
 
 	it("an account on such a cloud is still read", async () => {
-		queue([{ id: "ci-al", provider: "alibaba", is_verified: true, name: "A", credentials: {} }]);
-		await expect(getStatus(SCOPE, "alibaba")).resolves.toMatchObject({ connected: true });
+		queue([{ id: "ci-do", provider: "digitalocean", is_verified: true, name: "A", credentials: {} }]);
+		await expect(getStatus(SCOPE, "digitalocean")).resolves.toMatchObject({ connected: true });
 	});
 });
 
@@ -694,9 +701,7 @@ describe("saveAlibabaIdentity", () => {
 	it("parses the RAM role ARN, persists account id, and verifies server-side (STS)", async () => {
 		queue([{ id: "ci-al", provider: "alibaba", status: "testing", credentials: {} }], []);
 		queueVerify("alibaba");
-		const r = await withHiddenClouds(["alibaba"], () =>
-			saveAlibabaIdentity(SCOPE, "ci-al", "acs:ram::5123456789012345:role/MyRole"),
-		);
+		const r = await saveAlibabaIdentity(SCOPE, "ci-al", "acs:ram::5123456789012345:role/MyRole");
 		expect(r).toMatchObject({ identityId: "ci-al", verified: true, status: "connected" });
 		expect(db._sets[0]).toMatchObject({
 			name: "Alibaba Cloud (5123456789012345)",
@@ -709,9 +714,7 @@ describe("saveAlibabaIdentity", () => {
 	});
 
 	it("throws on a malformed RAM ARN", async () => {
-		await withHiddenClouds(["alibaba"], () =>
-			expect(saveAlibabaIdentity(SCOPE, "ci-al", "acs:bad")).rejects.toThrow(/Invalid format/),
-		);
+		await expect(saveAlibabaIdentity(SCOPE, "ci-al", "acs:bad")).rejects.toThrow(/Invalid format/);
 	});
 });
 

@@ -153,7 +153,7 @@ describe("readEnvironmentStatus — deployRefusal", () => {
 	});
 
 	it("a project on a cloud this deployment does not offer is refused, whatever its deploy state", async () => {
-		h.accountCloud = "alibaba";
+		h.accountCloud = "digitalocean";
 		h.deployedHash = "design-0";
 		const status = await readEnvironmentStatus("p1", null);
 		expect(status.deployRefusal).toEqual({
@@ -165,8 +165,8 @@ describe("readEnvironmentStatus — deployRefusal", () => {
 	});
 
 	it("the same project is not refused once the operator setting offers that cloud", async () => {
-		h.accountCloud = "alibaba";
-		const status = await withHiddenClouds(["alibaba"], () => readEnvironmentStatus("p1", null));
+		h.accountCloud = "digitalocean";
+		const status = await withHiddenClouds(["digitalocean"], () => readEnvironmentStatus("p1", null));
 		expect(status.deployRefusal).toBeNull();
 	});
 
@@ -177,7 +177,7 @@ describe("readEnvironmentStatus — deployRefusal", () => {
 
 	it("a released environment is refused whatever its cloud, and its cloud is not read (#6927)", async () => {
 		h.envStatus = "RELEASED";
-		h.accountCloud = "alibaba";
+		h.accountCloud = "digitalocean";
 		const status = await readEnvironmentStatus("p1", null);
 		expect(status.deployRefusal).toEqual(RELEASED_REFUSAL);
 		expect(status.deployRefusal?.reason).toBe("released");

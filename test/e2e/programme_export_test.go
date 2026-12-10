@@ -112,7 +112,7 @@ type programmeExport struct {
 	// OfferedClouds is every cloud the catalog offers: the ones it marks `available`, in catalog
 	// order, including any that can be connected but not provisioned. It is the Go half of beta
 	// predicate B1 (docs/beta/README.md), which the rollup compares with the TypeScript catalog and
-	// with the four clouds the beta is defined on. It equals Catalog.OfferedProviders() with the
+	// with the five clouds the beta is defined on. It equals Catalog.OfferedProviders() with the
 	// operator setting unset; the setting is ignored here for the reason exitCriteriaClouds gives.
 	OfferedClouds []string `json:"offered_clouds"`
 	// Kinds is the max-config surface (the 11 provisionable kinds — the PROOF grid).
@@ -214,10 +214,11 @@ func TestProgrammeExportIsNotVacuous(t *testing.T) {
 	export := buildProgrammeExport(t)
 
 	// The cloud set is derived from the catalog, so its size is not typed here. What is pinned is a
-	// FLOOR: the release is scored on four clouds, and scoring it on fewer must be a deliberate edit
-	// to this number rather than a side effect of a catalog change.
-	if len(export.Clouds) < 4 {
-		t.Fatalf("clouds = %d, want at least the 4 clouds the release is scored on: %v", len(export.Clouds), export.Clouds)
+	// FLOOR: the release is scored on five clouds (Alibaba restored by the founder's ruling of
+	// 2026-12-10), and scoring it on fewer must be a deliberate edit to this number rather than a side
+	// effect of a catalog change.
+	if len(export.Clouds) < 5 {
+		t.Fatalf("clouds = %d, want at least the 5 clouds the release is scored on: %v", len(export.Clouds), export.Clouds)
 	}
 	if export.RetiredClouds == nil {
 		t.Fatal("retired_clouds exported as null — the rollup needs a list, and an empty one is []")

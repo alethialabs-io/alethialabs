@@ -232,11 +232,11 @@ test.describe("Projects — the template path", () => {
 		await expect(owner.page.getByRole("radio", { name: "Standard", exact: true })).toBeChecked({
 			timeout: 45_000,
 		});
-		// The four clouds this release offers, and no other.
-		for (const cloud of ["AWS", "GCP", "Azure", "Hetzner"]) {
+		// The five clouds this release offers, and no other.
+		for (const cloud of ["AWS", "GCP", "Azure", "Alibaba", "Hetzner"]) {
 			await expect(owner.page.getByRole("radio", { name: cloud, exact: true })).toHaveCount(1);
 		}
-		await expect(owner.page.getByRole("radio", { name: /alibaba/i })).toHaveCount(0);
+		await expect(owner.page.getByRole("radio", { name: /digitalocean|civo/i })).toHaveCount(0);
 		await expect(owner.page.getByRole("combobox", { name: "Region" })).toBeVisible();
 	});
 

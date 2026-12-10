@@ -141,7 +141,7 @@ func hiddenCloudNames(t *testing.T) []string {
 			names = append(names, meta.Name)
 		}
 	}
-	if !cloudsContainsFold(names, "alibaba") || len(names) < 3 {
+	if !cloudsContainsFold(names, "digitalocean") || len(names) < 3 {
 		t.Fatalf("the catalog hides %v: the search below would run against too little to mean anything", names)
 	}
 	return names
@@ -179,8 +179,8 @@ func listedCommands(root *cobra.Command) []*cobra.Command {
 }
 
 // TestCloudsFamily_HelpNamesOnlyOfferedClouds is the tree walk: with nothing re-enabled, no help
-// text of the family and no line of the root's help carries any spelling of a hidden cloud; with
-// the cloud re-enabled, it is back.
+// text of the family and no line of the root's help carries any spelling of a hidden cloud, and
+// every offered cloud that has a connector (Alibaba among them) is named.
 func TestCloudsFamily_HelpNamesOnlyOfferedClouds(t *testing.T) {
 	cloudsRestoreHelp(t)
 	hidden := hiddenCloudNames(t)
@@ -211,24 +211,26 @@ func TestCloudsFamily_HelpNamesOnlyOfferedClouds(t *testing.T) {
 	if len(offenders) > 0 {
 		t.Errorf("help names a cloud that is not offered:\n%s", strings.Join(offenders, "\n"))
 	}
-	if got := helpOf(t, connectorCmd); !strings.Contains(got, "AWS, GCP, Azure and Hetzner") {
-		t.Errorf("`connector --help` does not name the four offered clouds:\n%s", got)
-	}
-
-	cloudsOffer(t, "alibaba")
 	help := helpOf(t, connectorCmd)
 	for _, want := range []string{"AWS, GCP, Azure, Alibaba and Hetzner", "\n  alibaba ", "Alibaba RAM role"} {
 		if !strings.Contains(help, want) {
-			t.Errorf("`connector --help` with the cloud re-enabled is missing %q:\n%s", want, help)
+			t.Errorf("`connector --help` is missing %q:\n%s", want, help)
 		}
 	}
 	if got := helpOf(t, connectorAlibabaCmd); !strings.Contains(got, "Connect an Alibaba Cloud account") {
-		t.Errorf("the re-enabled connector has no help:\n%s", got)
+		t.Errorf("the Alibaba connector has no help:\n%s", got)
 	}
 	for _, cmd := range []*cobra.Command{connectorRemoveCmd, providerStatusCmd, providerVerifyCmd, cloudInventoryCmd} {
 		if !strings.Contains(cmd.Long, "aws, gcp, azure, alibaba, hetzner") {
-			t.Errorf("%q does not list the re-enabled cloud among the ones it takes:\n%s", cmd.CommandPath(), cmd.Long)
+			t.Errorf("%q does not list the offered clouds among the ones it takes:\n%s", cmd.CommandPath(), cmd.Long)
 		}
+	}
+
+	// Re-enabling a hidden cloud that has no connector changes no help: the family names the
+	// offered clouds it can connect, never a cloud it has no command for.
+	cloudsOffer(t, "digitalocean")
+	if got := helpOf(t, connectorCmd); got != help {
+		t.Errorf("re-enabling a cloud with no connector changed `connector --help`:\n%s", got)
 	}
 }
 
@@ -236,7 +238,7 @@ func TestCloudsFamily_HelpNamesOnlyOfferedClouds(t *testing.T) {
 // a Long, and at least one example.
 func TestCloudsFamily_EveryCommandSaysWhatItIsFor(t *testing.T) {
 	cloudsRestoreHelp(t)
-	cloudsOffer(t, "alibaba")
+	cloudsOffer(t, "")
 
 	for _, family := range []*cobra.Command{connectorCmd, providerCmd, cloudCmd} {
 		for _, cmd := range listedCommands(family) {
@@ -271,7 +273,7 @@ func TestCloudsFamily_CompletionFollowsTheOfferedSet(t *testing.T) {
 
 	cloudsOffer(t, "")
 	got := cloudsInvoke(t, run, cobra.ShellCompRequestCmd, "connector", "")
-	for _, offered := range []string{"aws", "gcp", "azure", "hetzner", "list", "remove"} {
+	for _, offered := range []string{"aws", "gcp", "azure", "alibaba", "hetzner", "list", "remove"} {
 		if !strings.Contains("\n"+got.stdout, "\n"+offered+"\t") {
 			t.Errorf("completion does not offer %q:\n%s", offered, got.stdout)
 		}
@@ -282,26 +284,47 @@ func TestCloudsFamily_CompletionFollowsTheOfferedSet(t *testing.T) {
 		}
 	}
 
-	cloudsOffer(t, "alibaba")
-	got = cloudsInvoke(t, run, cobra.ShellCompRequestCmd, "connector", "")
-	if !strings.Contains("\n"+got.stdout, "\nalibaba\t") {
-		t.Errorf("completion does not offer the re-enabled cloud:\n%s", got.stdout)
-	}
 }
 
-// notOfferedSentence is the refusal, word for word as the control plane writes it.
-const notOfferedSentence = "Alibaba Cloud is not available in this release."
+// hiddenSlug is the hidden cloud the refusal tests use. No hidden cloud has a connector command of
+// its own, so the tests that need one register cloudsHiddenConnector for the length of the test.
+const hiddenSlug = "digitalocean"
+
+// cloudsHiddenConnector adds `connector digitalocean` to the tree for the rest of the test, wired
+// exactly as a real connector is: its run goes through runConnect and its help through
+// refuseHelpForHiddenCloud. It is taken out again when the test ends, so the tree the other tests
+// read is the shipped one.
+func cloudsHiddenConnector(t *testing.T) {
+	t.Helper()
+	cmd := &cobra.Command{
+		Use:   hiddenSlug,
+		Short: "Connect a hidden cloud (test only)",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := runConnect(cmd, connectFlow{Provider: hiddenSlug, Mode: "role-arn"}); err != nil {
+				fail(err)
+			}
+		},
+	}
+	cmd.Flags().String("role-arn", "", "test only")
+	cmd.Flags().Bool("dry-run", false, "test only")
+	refuseHelpForHiddenCloud(cmd, hiddenSlug)
+	connectorCmd.AddCommand(cmd)
+	t.Cleanup(func() { connectorCmd.RemoveCommand(cmd) })
+}
 
 // TestCloudsFamily_AHiddenCloudIsRefusedBeforeAnyRequest pins the refusal: one sentence on stderr,
 // exit 8, nothing on stdout and nothing sent — for the command itself, its dry run and its help.
+// The sentence is the control plane's form, "<cloud> is not available in this release."
 func TestCloudsFamily_AHiddenCloudIsRefusedBeforeAnyRequest(t *testing.T) {
 	cloudsRestoreHelp(t)
 	cloudsOffer(t, "")
+	cloudsHiddenConnector(t)
 
 	for name, args := range map[string][]string{
-		"run":     {"connector", "alibaba", "--no-input", "--role-arn", "acs:ram::123456789012:role/AlethiaProvisioner"},
-		"dry-run": {"connector", "alibaba", "--no-input", "--role-arn", "acs:ram::123456789012:role/AlethiaProvisioner", "--dry-run"},
-		"help":    {"connector", "alibaba", "--help"},
+		"run":     {"connector", hiddenSlug, "--no-input", "--role-arn", "arn:test"},
+		"dry-run": {"connector", hiddenSlug, "--no-input", "--role-arn", "arn:test", "--dry-run"},
+		"help":    {"connector", hiddenSlug, "--help"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := &connRecorder{}
@@ -310,7 +333,7 @@ func TestCloudsFamily_AHiddenCloudIsRefusedBeforeAnyRequest(t *testing.T) {
 			if !got.exited || got.code != clierr.ExitUsage {
 				t.Fatalf("exited=%v code=%d, want exit %d", got.exited, got.code, clierr.ExitUsage)
 			}
-			if !strings.Contains(got.stderr, notOfferedSentence) {
+			if !strings.Contains(got.stderr, cloudNotOfferedSentence) {
 				t.Errorf("stderr does not carry the sentence:\n%s", got.stderr)
 			}
 			if got.stdout != "" {
@@ -324,7 +347,7 @@ func TestCloudsFamily_AHiddenCloudIsRefusedBeforeAnyRequest(t *testing.T) {
 
 	t.Run("json", func(t *testing.T) {
 		run := connEnv(t, connFakeAPI{})
-		got := cloudsInvoke(t, run, "connector", "alibaba", "--no-input", "--output", "json")
+		got := cloudsInvoke(t, run, "connector", hiddenSlug, "--no-input", "--output", "json")
 		var envelope struct {
 			Error struct {
 				Code    string `json:"code"`
@@ -335,7 +358,8 @@ func TestCloudsFamily_AHiddenCloudIsRefusedBeforeAnyRequest(t *testing.T) {
 		if err := json.Unmarshal([]byte(lastLine(got.stderr)), &envelope); err != nil {
 			t.Fatalf("stderr does not end in an error object: %v\n%s", err, got.stderr)
 		}
-		if envelope.Error.Code != clierr.CodeValidationFailed || envelope.Error.Message != notOfferedSentence ||
+		if envelope.Error.Code != clierr.CodeValidationFailed ||
+			!strings.HasSuffix(envelope.Error.Message, cloudNotOfferedSentence) ||
 			envelope.Error.Exit != clierr.ExitUsage {
 			t.Errorf("envelope = %+v", envelope)
 		}
@@ -352,10 +376,22 @@ func lastLine(s string) string {
 }
 
 // TestCloudsFamily_AReEnabledCloudConnects pins the other half of the switch: with the operator's
-// override the same command line runs, and the control plane is asked.
+// override the hidden cloud's command line runs (its dry run plans the two requests), and Alibaba,
+// offered as the catalog ships, connects with nothing re-enabled.
 func TestCloudsFamily_AReEnabledCloudConnects(t *testing.T) {
 	cloudsRestoreHelp(t)
-	cloudsOffer(t, "alibaba")
+	cloudsHiddenConnector(t)
+	cloudsOffer(t, hiddenSlug)
+	planned := cloudsInvoke(t, connEnv(t, connFakeAPI{}), "connector", hiddenSlug, "--no-input", "--output", "json",
+		"--role-arn", "arn:test", "--dry-run")
+	if planned.exited {
+		t.Fatalf("the re-enabled cloud was refused: exit %d:\n%s", planned.code, planned.stderr)
+	}
+	if plan := decodeMutation(t, planned.stdout); !plan.DryRun || plan.Object["provider"] != hiddenSlug {
+		t.Errorf("plan = %+v", plan)
+	}
+
+	cloudsOffer(t, "")
 	rec := &connRecorder{}
 	run := connEnv(t, connFakeAPI{rec: rec})
 
@@ -365,7 +401,7 @@ func TestCloudsFamily_AReEnabledCloudConnects(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", got.code, got.stderr)
 	}
 	if !rec.saw("/providers/alibaba/init") || !rec.saw("/providers/alibaba/connect") {
-		t.Errorf("the re-enabled connector sent %v", rec.paths)
+		t.Errorf("the Alibaba connector sent %v", rec.paths)
 	}
 	result := decodeMutation(t, got.stdout)
 	if result.Action != "created" || result.Object["provider"] != "alibaba" {
@@ -381,9 +417,9 @@ func TestCloudsFamily_AHiddenCloudWithNoAccountIsRefusedByTheReadCommands(t *tes
 	cloudsOffer(t, "")
 
 	for _, args := range [][]string{
-		{"cloud", "inventory", "alibaba"},
-		{"connector", "remove", "alibaba", "--yes"},
-		{"connector", "remove", "alibaba", "--dry-run"},
+		{"cloud", "inventory", hiddenSlug},
+		{"connector", "remove", hiddenSlug, "--yes"},
+		{"connector", "remove", hiddenSlug, "--dry-run"},
 	} {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			run := connEnv(t, connFakeAPI{})
@@ -391,7 +427,7 @@ func TestCloudsFamily_AHiddenCloudWithNoAccountIsRefusedByTheReadCommands(t *tes
 			if !got.exited || got.code != clierr.ExitUsage {
 				t.Fatalf("exited=%v code=%d, want exit %d\n%s", got.exited, got.code, clierr.ExitUsage, got.stderr)
 			}
-			if !strings.Contains(got.stderr, notOfferedSentence) || strings.Contains(got.stderr, "alethia connector alibaba") {
+			if !strings.Contains(got.stderr, cloudNotOfferedSentence) || strings.Contains(got.stderr, "alethia connector "+hiddenSlug) {
 				t.Errorf("stderr = %q", got.stderr)
 			}
 			if got.stdout != "" {
@@ -408,31 +444,31 @@ func TestCloudsFamily_AnAccountOnAHiddenCloudStaysReachable(t *testing.T) {
 	cloudsRestoreHelp(t)
 	cloudsOffer(t, "")
 	identities := []map[string]interface{}{
-		{"id": "ci-ali", "provider": "alibaba", "label": "legacy", "created_at": "2026-01-01T00:00:00Z"},
+		{"id": "ci-do", "provider": hiddenSlug, "label": "legacy", "created_at": "2026-01-01T00:00:00Z"},
 	}
 
 	var asked string
 	run := connEnv(t, connFakeAPI{identities: identities, inventoryFor: func(id string) { asked = id }})
-	if got := cloudsInvoke(t, run, "cloud", "inventory", "alibaba", "--no-input", "--output", "json"); got.exited {
+	if got := cloudsInvoke(t, run, "cloud", "inventory", hiddenSlug, "--no-input", "--output", "json"); got.exited {
 		t.Fatalf("cloud inventory: exit %d\n%s", got.code, got.stderr)
 	}
-	if asked != "ci-ali" {
+	if asked != "ci-do" {
 		t.Errorf("inventory was asked for %q, want the connected account", asked)
 	}
 
 	rec := &connRecorder{}
 	run = connEnv(t, connFakeAPI{identities: identities, rec: rec})
-	got := cloudsInvoke(t, run, "connector", "remove", "alibaba", "--yes", "--no-input", "--output", "json")
+	got := cloudsInvoke(t, run, "connector", "remove", hiddenSlug, "--yes", "--no-input", "--output", "json")
 	if got.exited {
 		t.Fatalf("connector remove: exit %d\n%s", got.code, got.stderr)
 	}
-	if !rec.saw("/providers/alibaba/disconnect") {
+	if !rec.saw("/providers/" + hiddenSlug + "/disconnect") {
 		t.Errorf("remove sent %v", rec.paths)
 	}
 
 	// The fake control plane answers every status as connected, so this is the connected arm.
 	run = connEnv(t, connFakeAPI{identities: identities})
-	if got := cloudsInvoke(t, run, "provider", "status", "alibaba", "--no-input", "--output", "json"); got.exited {
+	if got := cloudsInvoke(t, run, "provider", "status", hiddenSlug, "--no-input", "--output", "json"); got.exited {
 		t.Fatalf("provider status: exit %d\n%s", got.code, got.stderr)
 	}
 }
@@ -443,13 +479,13 @@ func TestCloudsFamily_ADisconnectedHiddenCloudIsRefusedByProvider(t *testing.T) 
 	t.Setenv(catalog.HiddenCloudsEnv, "")
 	c := &fakeClient{providerStat: &api.ProviderStatus{Connected: false}}
 	for name, run := range map[string]func(*Printer) error{
-		"status": func(p *Printer) error { return runProviderStatus(c, p, "alibaba") },
-		"verify": func(p *Printer) error { return runProviderVerify(c, p, "alibaba") },
+		"status": func(p *Printer) error { return runProviderStatus(c, p, hiddenSlug) },
+		"verify": func(p *Printer) error { return runProviderVerify(c, p, hiddenSlug) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, out, _ := cloudsTestPrinter("table")
 			err := run(p)
-			if err == nil || err.Error() != notOfferedSentence {
+			if err == nil || !strings.HasSuffix(err.Error(), cloudNotOfferedSentence) {
 				t.Fatalf("err = %v, want the refusal", err)
 			}
 			if clierr.From(err).Exit != clierr.ExitUsage || out.Len() != 0 {
@@ -499,13 +535,14 @@ func decodeMutation(t *testing.T, stdout string) mutation {
 // cloudsHetznerToken is a token of the length Hetzner issues.
 var cloudsHetznerToken = strings.Repeat("h", 64)
 
-// cloudsConnectCases are the four offered connectors in their flag-only form: the command line a
+// cloudsConnectCases are the five offered connectors in their flag-only form: the command line a
 // script uses.
 func cloudsConnectCases() map[string][]string {
 	return map[string][]string{
 		"aws":     {"connector", "aws", "--role-arn", "arn:aws:iam::123456789012:role/AlethiaProvisionerRole"},
 		"gcp":     {"connector", "gcp", "--project", "demo-proj", "--wif-config", "-"},
 		"azure":   {"connector", "azure", "--subscription", "sub-1", "--tenant-id", "t-1", "--client-id", "c-1"},
+		"alibaba": {"connector", "alibaba", "--role-arn", "acs:ram::123456789012:role/AlethiaProvisioner"},
 		"hetzner": {"connector", "hetzner", "--token", cloudsHetznerToken},
 	}
 }
@@ -730,7 +767,7 @@ func TestCloudsFamily_ListIsTheRecords(t *testing.T) {
 
 	run = connEnv(t, connFakeAPI{noIdentities: true})
 	got = cloudsInvoke(t, run, "connector", "list", "--no-input")
-	if got.stdout != "" || !strings.Contains(got.stderr, "alethia connector aws|gcp|azure|hetzner`") {
+	if got.stdout != "" || !strings.Contains(got.stderr, "alethia connector aws|gcp|azure|alibaba|hetzner`") {
 		t.Errorf("stdout=%q stderr=%q", got.stdout, got.stderr)
 	}
 
@@ -806,7 +843,7 @@ func TestCloudsFamily_RemoveReturnsOneMutationResult(t *testing.T) {
 		want string
 	}{
 		{"no confirmation", connFakeAPI{}, []string{"connector", "remove", "aws"}, clierr.ExitInputRequired, "--yes"},
-		{"nothing named", connFakeAPI{}, []string{"connector", "remove"}, clierr.ExitInputRequired, "pass a provider (aws, gcp, azure, hetzner)"},
+		{"nothing named", connFakeAPI{}, []string{"connector", "remove"}, clierr.ExitInputRequired, "pass a provider (aws, gcp, azure, alibaba, hetzner)"},
 		{"not connected", connFakeAPI{}, []string{"connector", "remove", "gcp", "--yes"}, clierr.ExitNotFound, "no connected gcp account found"},
 		{"not an account", connFakeAPI{}, []string{"connector", "remove", "nope", "--yes"}, clierr.ExitNotFound, "no connected account matches"},
 		{"two accounts on one cloud", connFakeAPI{identities: two}, []string{"connector", "remove", "aws", "--yes"}, clierr.ExitUsage, "ci1, ci2"},
@@ -865,7 +902,7 @@ func TestCloudsFamily_ProviderAndCloudReadsAreDocuments(t *testing.T) {
 		exit int
 		want string
 	}{
-		{"status of something that is not a cloud", []string{"provider", "status", "nope"}, clierr.ExitUsage, "is not a cloud: pass one of aws, gcp, azure, hetzner"},
+		{"status of something that is not a cloud", []string{"provider", "status", "nope"}, clierr.ExitUsage, "is not a cloud: pass one of aws, gcp, azure, alibaba, hetzner"},
 		{"status with nothing named", []string{"provider", "status"}, clierr.ExitInputRequired, "no provider given"},
 		{"verify with nothing named", []string{"provider", "verify"}, clierr.ExitInputRequired, "no provider given"},
 		{"inventory with nothing named", []string{"cloud", "inventory"}, clierr.ExitInputRequired, "no cloud account given"},
@@ -968,7 +1005,7 @@ func TestCloudsFamily_APickerOverNothingSaysHowToConnect(t *testing.T) {
 	hygCliConfirmInteractive(t)
 	_, err := resolveCloudIdentityRef(&connFakeLister{identities: []api.CloudIdentity{}}, "")
 	got := clierr.From(err)
-	if got == nil || got.Exit != clierr.ExitNotFound || !strings.Contains(got.Hint, "alethia connector aws|gcp|azure|hetzner") {
+	if got == nil || got.Exit != clierr.ExitNotFound || !strings.Contains(got.Hint, "alethia connector aws|gcp|azure|alibaba|hetzner") {
 		t.Errorf("err = %+v", got)
 	}
 }

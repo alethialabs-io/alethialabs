@@ -4,14 +4,14 @@
 // Integration (#6811): the server refuses anything NEW on a cloud this deployment does not offer,
 // against real Postgres, and leaves what already exists on such a cloud readable and removable.
 //
-// The offered set is fixed here by decision (2026-11-17): AWS, GCP, Azure and Hetzner are offered;
-// Alibaba, DigitalOcean and Civo are not. An operator can re-enable one with
+// The offered set is fixed here by decision (2026-12-10, superseding 2026-11-17): AWS, GCP, Azure,
+// Alibaba and Hetzner are offered; DigitalOcean and Civo are not. An operator can re-enable one with
 // ALETHIA_ENABLE_HIDDEN_CLOUDS; every test that needs that goes through `withHiddenClouds`.
 //
 // What a mock cannot show and this does: that a refusal leaves NO row behind (the pending
 // identity, the project, its Fabric and environments), that a pending row stored before the
 // offered set changed is neither handed back nor completed, and that disconnecting an account on
-// such a cloud still unbinds its project. The same refusals for a cloud other than these three
+// such a cloud still unbinds its project. The same refusals for a cloud other than these two
 // are in ./fixture-cloud.test.ts, which changes the catalog instead of the setting.
 
 import { randomUUID } from "node:crypto";
@@ -27,7 +27,6 @@ import {
 	disconnectIdentity,
 	getStatus,
 	initIdentity,
-	saveAlibabaIdentity,
 	saveAwsIdentity,
 	saveTokenCloudIdentity,
 } from "@/lib/cloud-providers/connections";
@@ -46,8 +45,8 @@ const ORG = randomUUID();
 const USER = randomUUID();
 const SCOPE = { userId: USER, orgId: ORG };
 
-const OFFERED = ["aws", "gcp", "azure", "hetzner"] as const;
-const HIDDEN = ["alibaba", "digitalocean", "civo"] as const;
+const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const;
+const HIDDEN = ["digitalocean", "civo"] as const;
 
 /** Every identity row this org holds for `provider`, pending or verified. */
 async function identitiesOn(provider: CloudProvider) {
@@ -164,36 +163,36 @@ describeIfDb("a cloud this deployment does not offer — refused for anything ne
 	});
 
 	it("re-enabling one cloud leaves the others refused", async () => {
-		await clearIdentitiesOn("alibaba");
+		await clearIdentitiesOn("digitalocean");
 		await withHiddenClouds(["civo"], () =>
-			expect(initIdentity(SCOPE, "alibaba")).rejects.toBeInstanceOf(CloudNotOfferedError),
+			expect(initIdentity(SCOPE, "digitalocean")).rejects.toBeInstanceOf(CloudNotOfferedError),
 		);
-		expect(await identitiesOn("alibaba")).toEqual([]);
+		expect(await identitiesOn("digitalocean")).toEqual([]);
 	});
 
 	// ── A pending row stored before the offered set changed ──────────────────────────────────
 
 	it("does not hand back a pending row that already exists for such a cloud", async () => {
-		await clearIdentitiesOn("alibaba");
-		const stored = await storeIdentity("alibaba", false);
-		await expect(initIdentity(SCOPE, "alibaba")).rejects.toBeInstanceOf(CloudNotOfferedError);
+		await clearIdentitiesOn("digitalocean");
+		const stored = await storeIdentity("digitalocean", false);
+		await expect(initIdentity(SCOPE, "digitalocean")).rejects.toBeInstanceOf(CloudNotOfferedError);
 		// Still there, untouched; with the cloud re-enabled it is the row that is reused.
-		const reused = await withHiddenClouds(["alibaba"], () => initIdentity(SCOPE, "alibaba"));
+		const reused = await withHiddenClouds(["digitalocean"], () => initIdentity(SCOPE, "digitalocean"));
 		expect(reused.identityId).toBe(stored);
 	});
 
 	it("does not complete that pending row, through its own form or another cloud's", async () => {
-		await clearIdentitiesOn("alibaba");
-		const stored = await storeIdentity("alibaba", false);
+		await clearIdentitiesOn("digitalocean");
+		const stored = await storeIdentity("digitalocean", false);
 		await expect(
-			saveAlibabaIdentity(SCOPE, stored, "acs:ram::5123456789012345:role/R"),
+			saveTokenCloudIdentity(SCOPE, stored, "digitalocean", "t".repeat(24)),
 		).rejects.toBeInstanceOf(CloudNotOfferedError);
 		await expect(
 			saveAwsIdentity(SCOPE, stored, "arn:aws:iam::123456789012:role/R"),
 		).rejects.toBeInstanceOf(CloudNotOfferedError);
-		const [row] = await identitiesOn("alibaba");
-		expect(row).toMatchObject({ id: stored, provider: "alibaba", credentials: {}, is_verified: false });
-		expect(row?.name).toBe("it-cloud-availability-alibaba");
+		const [row] = await identitiesOn("digitalocean");
+		expect(row).toMatchObject({ id: stored, provider: "digitalocean", credentials: {}, is_verified: false });
+		expect(row?.name).toBe("it-cloud-availability-digitalocean");
 	});
 
 	it("does not complete a pending token-cloud row either", async () => {
@@ -235,35 +234,35 @@ describeIfDb("a cloud this deployment does not offer — refused for anything ne
 	// ── What already exists on such a cloud ──────────────────────────────────────────────────
 
 	it("refuses plan and deploy for an existing project on such a cloud, and only for that one", async () => {
-		await clearIdentitiesOn("alibaba");
+		await clearIdentitiesOn("digitalocean");
 		await clearIdentitiesOn("aws");
-		const hiddenAccount = await storeIdentity("alibaba", true);
+		const hiddenAccount = await storeIdentity("digitalocean", true);
 		const offeredAccount = await storeIdentity("aws", true);
-		const { project: onHidden } = await withHiddenClouds(["alibaba"], () => createProjectOn(hiddenAccount));
+		const { project: onHidden } = await withHiddenClouds(["digitalocean"], () => createProjectOn(hiddenAccount));
 		const { project: onOffered } = await createProjectOn(offeredAccount);
 
 		await expect(checkProject(onHidden.id)).rejects.toBeInstanceOf(CloudNotOfferedError);
 		await expect(checkProject(onOffered.id)).resolves.toBeUndefined();
 		await expect(
-			withHiddenClouds(["alibaba"], () => checkProject(onHidden.id)),
+			withHiddenClouds(["digitalocean"], () => checkProject(onHidden.id)),
 		).resolves.toBeUndefined();
 		await expect(checkProject(randomUUID())).resolves.toBeUndefined();
 	});
 
 	it("still reads an account on such a cloud, and still disconnects it", async () => {
-		await clearIdentitiesOn("alibaba");
-		const account = await storeIdentity("alibaba", true);
-		const { project } = await withHiddenClouds(["alibaba"], () => createProjectOn(account));
+		await clearIdentitiesOn("digitalocean");
+		const account = await storeIdentity("digitalocean", true);
+		const { project } = await withHiddenClouds(["digitalocean"], () => createProjectOn(account));
 
-		expect(await getStatus(SCOPE, "alibaba")).toMatchObject({ connected: true, identityId: account });
+		expect(await getStatus(SCOPE, "digitalocean")).toMatchObject({ connected: true, identityId: account });
 
-		await expect(disconnectIdentity(SCOPE, account, "alibaba")).resolves.toEqual({ success: true });
+		await expect(disconnectIdentity(SCOPE, account, "digitalocean")).resolves.toEqual({ success: true });
 		expect(await projectsOn(account)).toEqual([]);
 		const [row] = await getServiceDb()
 			.select({ cloud_identity_id: projects.cloud_identity_id })
 			.from(projects)
 			.where(eq(projects.id, project.id));
 		expect(row?.cloud_identity_id).toBeNull();
-		expect(await getStatus(SCOPE, "alibaba")).toEqual({ connected: false });
+		expect(await getStatus(SCOPE, "digitalocean")).toEqual({ connected: false });
 	});
 });

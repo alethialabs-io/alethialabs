@@ -299,10 +299,10 @@ issue naming ten routes.
 starting from a **new account on production**, signs up, connects a cloud account, designs a
 project, deploys it, sees the cluster running, and destroys it. B2 is true for a cloud only when
 the newest B2 record for that cloud says `pass`, from a fresh account, with all six steps, dated
-within 31 days, on a build that is on `main`. Four clouds means **four runs** — one invocation per
+within 31 days, on a build that is on `main`. Five clouds means **five runs** — one invocation per
 cloud, each from its own fresh account, each writing its own record. There is no `all`: a record
-names one cloud, and a run that tried four in one sitting would leave three clusters standing while
-it worked on the fourth.
+names one cloud, and a run that tried five in one sitting would leave four clusters standing while
+it worked on the fifth.
 
 **Why it spends, and how much.** Unlike the sweep, this run deploys a real cluster into the
 maintainer's own cloud account, on the maintainer's card. The spec budgets it as *a floor-sized
@@ -315,8 +315,8 @@ in G·1 are refusals, not guidelines.
 Same rule as §0: say which failed, what would fix it, and stop. **No precondition failure writes a
 record** — nothing was observed, and a record that says so would shadow an older pass for that cloud.
 
-1. **`--allow-jobs` was passed, and `<cloud>` is one of the schema's four** (`aws`, `gcp`, `azure`,
-   `hetzner` — `docs/beta/evidence-schema.json`'s cloud enum is the list; read it, do not trust this
+1. **`--allow-jobs` was passed, and `<cloud>` is one of the schema's five** (`aws`, `gcp`, `azure`,
+   `hetzner`, `alibaba` — `docs/beta/evidence-schema.json`'s cloud enum is the list; read it, do not trust this
    sentence). Without `--allow-jobs`, refuse: the step that makes B2 worth recording is the deploy.
 2. **The record writer passes its self-test**:
    `node .claude/skills/console-prod-qa/b2-record.mjs --self-test`. It proves, against the tree you

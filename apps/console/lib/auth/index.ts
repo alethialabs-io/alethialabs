@@ -20,6 +20,7 @@ import { mcpResourceFromBaseUrl } from "@/lib/auth/mcp-resource";
 import { withEncryptedOAuthTokens } from "@/lib/auth/oauth-token-crypto";
 import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
 import { dynamicRegistrationPolicy } from "@/lib/auth/dcr-policy";
+import { agentConsentAlignment } from "@/lib/auth/agent-consent-alignment";
 import { githubSignInProvider } from "@/lib/auth/github-provider";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
@@ -271,10 +272,12 @@ if (resource !== null) {
 			// provider answers with a code WITHOUT it only when the client is marked `skip_consent` —
 			// settable only through the server-only admin endpoints, never at registration, and no
 			// client is marked so by the console — or when this person's recorded consent for this
-			// client already covers every requested scope, claim and resource. A first-time client, a
-			// new scope or `prompt=consent` always lands here; `prompt=none` then gets
-			// `consent_required`. No trusted-client list and no consent reference are configured, so
-			// a consent is per (person, client); the org comes from the grant, not the request.
+			// client already covers every requested scope, claim and resource. That consent record is
+			// first narrowed to the person's LIVE grant (agentConsentAlignment below), so a scope the
+			// grant lacks, or a disconnected client, lands here too. A first-time client, a new scope
+			// or `prompt=consent` always lands here; `prompt=none` then gets `consent_required`. No
+			// trusted-client list and no consent reference are configured, so a consent is per
+			// (person, client); the org comes from the grant, not the request.
 			// Pinned by tests/lib/auth/oauth-consent-policy.test.ts against the real pipeline.
 			consentPage: "/auth/oauth/consent",
 			resource,
@@ -303,6 +306,9 @@ if (resource !== null) {
 		// registration policy above.
 		cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
 		dynamicRegistrationPolicy,
+		// Before every authorize step, the person's consent record for the client is narrowed to
+		// what their live grant still holds (lib/auth/agent-consent-alignment.ts).
+		agentConsentAlignment,
 	);
 }
 if (genericOAuthConfigs.length > 0) {

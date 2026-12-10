@@ -67,7 +67,7 @@ It runs at scan time and again on every plan, deploy and destroy.
 | A `backend` or `cloud` block | Warning | Ignored: Alethia replaces it. |
 
 The default allowlist includes the AWS, Google (`google`, `google-beta`), Azure (`azurerm`,
-`azuread`) and Hetzner Cloud providers, and `kubernetes`, `helm`, `tls`, `random`, `time`,
+`azuread`), Alibaba Cloud (`alicloud`) and Hetzner Cloud providers, and `kubernetes`, `helm`, `tls`, `random`, `time`,
 `cloudinit`, `dns`, `local`, `null` and `template` from `hashicorp/`. A provider from any other
 registry host never matches. The operator can replace the list with
 `ALETHIA_BYO_IAC_PROVIDER_ALLOWLIST`.

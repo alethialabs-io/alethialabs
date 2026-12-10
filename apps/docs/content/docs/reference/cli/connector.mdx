@@ -1,6 +1,6 @@
 ---
 title: Connector Commands
-description: Connect AWS, GCP, Azure and Hetzner cloud accounts to Alethia entirely from the terminal.
+description: Connect AWS, GCP, Azure, Alibaba Cloud and Hetzner cloud accounts to Alethia entirely from the terminal.
 ---
 
 The `connector` command group connects your cloud accounts to Alethia so the platform can
@@ -17,8 +17,8 @@ across providers.
 </Callout>
 
 Every connection to a cloud that supports it uses **short-lived, keyless credentials** — an AWS
-role assumed with a web identity, GCP Workload Identity Federation, an Azure federated identity.
-No access keys or client secrets are created or stored for any of them.
+role assumed with a web identity, GCP Workload Identity Federation, an Azure federated identity,
+an Alibaba Cloud RAM role assumed with `AssumeRoleWithOIDC`. No access keys or client secrets are created or stored for any of them.
 
 **Hetzner is the single exception, and the exception is the cloud's.** Hetzner Cloud exposes no OIDC
 provider and no role-assumption API, so it authenticates with a scoped API token — see
@@ -28,7 +28,7 @@ server-side and never returned.
 For the security model and how the [Runner](/concepts/runner) consumes these credentials at provision time,
 see:
 
-- [AWS Connector](/guides/connectors/aws), [GCP Connector](/guides/connectors/gcp), [Azure Connector](/guides/connectors/azure) — per-provider concepts
+- [AWS Connector](/guides/connectors/aws), [GCP Connector](/guides/connectors/gcp), [Azure Connector](/guides/connectors/azure), [Alibaba Connector](/guides/connectors/alibaba) — per-provider concepts
 - [Runner Cloud Credentials](/concepts/runner/cloud-credentials) — how credentials are exchanged at runtime
 - [Security Architecture](/concepts/security) — the overall trust model
 
@@ -52,8 +52,8 @@ Each `connector` subcommand runs the same three-stage pipeline, verified server-
 
 <Mermaid chart={`
 flowchart LR
-  A[alethia connector<br/>aws · gcp · azure · hetzner] --> B[Init pending<br/>cloud identity]
-  B --> C[Run provider setup<br/>IAM OIDC role · WIF pool · federated cred · API token]
+  A[alethia connector<br/>aws · gcp · azure · alibaba · hetzner] --> B[Init pending<br/>cloud identity]
+  B --> C[Run provider setup<br/>IAM OIDC role · WIF pool · federated cred · RAM OIDC · API token]
   C --> D[Submit captured<br/>credentials]
   D --> E[Server-side verify<br/>auth + permission probe]
   E --> F{Verdict}
@@ -69,7 +69,7 @@ The CLI creates (or reuses) a pending cloud identity for the provider.
 
 ### Run provider setup
 The CLI drives the provider's own tooling to create the resources Alethia needs (an IAM OIDC provider +
-role, a workload identity pool, or a user-assigned managed identity) and captures the resulting credential
+role, a workload identity pool, a user-assigned managed identity, or a RAM OIDC provider + role) and captures the resulting credential
 material.
 
 ### Submit & verify
@@ -88,6 +88,7 @@ server-side [asset inventory](/concepts/connection-health).
   - GCP → `gcloud` (used to drive Google Cloud Shell)
   - AWS → `aws`
   - Azure → `az`
+  - Alibaba Cloud → `aliyun`
   - Hetzner → **none**; it is a token, so there is nothing to install
 - The `--manual` flows require **none** of the above — you run a one-liner in the provider's
   browser shell and paste the result back.
@@ -99,11 +100,13 @@ server-side [asset inventory](/concepts/connection-health).
 | GCP | Runs the installer inside your **Google Cloud Shell** (via local `gcloud`) | Cloud Shell is already authenticated to your GCP org and has every tool preinstalled |
 | AWS | Deploys CloudFormation with the **local `aws` CLI** | AWS CloudShell is browser-only — there is no remote-exec CLI |
 | Azure | Runs the setup script with the **local `az` CLI** | Azure Cloud Shell is browser-only — there is no remote-exec CLI |
+| Alibaba Cloud | Runs the setup script with the **local `aliyun` CLI** | Alibaba Cloud Shell is browser-only — there is no remote-exec CLI |
 | Hetzner | Prompts for a scoped **API token** | Hetzner Cloud has no OIDC or role assumption, so there is nothing to set up — only a credential to capture |
 
-The three keyless providers support `--manual`, which prints a link + command to run in the browser
+The four keyless providers support `--manual`, which prints a link + command to run in the browser
 shell and prompts you to paste the result — use it when you cannot or prefer not to install the local
-CLI.
+CLI. Alibaba Cloud also supports `--terraform`, which writes an OpenTofu module you apply yourself
+(see [`alethia connector alibaba`](#alethia-connector-alibaba)).
 
 Hetzner needs no such flow: there is no installer, only the token itself, and `--token-stdin` covers
 the non-interactive case.
@@ -127,6 +130,9 @@ alethia connector azure --no-input \
   --tenant-id 11111111-1111-1111-1111-111111111111 \
   --client-id 22222222-2222-2222-2222-222222222222
 
+alethia connector alibaba --no-input \
+  --role-arn acs:ram::123456789012:role/AlethiaProvisioner
+
 echo "$HCLOUD_TOKEN" | alethia connector hetzner --no-input --token-stdin
 ```
 
@@ -138,7 +144,8 @@ names the flag form of that paste.
 Each command takes **one** setup mode. Submitting something you already have and asking for the
 setup that creates it are two different answers to the same question, so combining them is
 refused by name rather than resolved by precedence — `--role-arn` with `--manual`
-or `--script`, `--wif-config` with `--manual`, and `--tenant-id`/`--client-id` with `--manual`.
+or `--script` (AWS) or with `--manual` or `--terraform` (Alibaba Cloud), `--wif-config` with
+`--manual`, and `--tenant-id`/`--client-id` with `--manual`.
 An ignored flag is the same class of defect as a missing one.
 
 ## Output and exit codes
@@ -394,6 +401,58 @@ alethia connector azure --manual
   </Tab>
 </Tabs>
 
+## `alethia connector alibaba`
+
+Connect an Alibaba Cloud account using keyless `AssumeRoleWithOIDC`. By default the CLI runs a setup
+script with your local `aliyun` CLI: it creates a RAM OIDC provider trusting the Alethia issuer plus
+a RAM role, and captures the resulting role ARN automatically. Use `--manual` to run the same script
+in the Alibaba Cloud Shell, or `--terraform` to apply an OpenTofu module instead. Alethia stores
+nothing but the role ARN — no AccessKey.
+
+```bash
+alethia connector alibaba
+```
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--region` | No | Alibaba Cloud region for the RAM provider. Defaults to `cn-hangzhou`. |
+| `--role-arn` | No | ARN of a RAM role you already created. Submits it instead of prompting — the flag form of the `--manual` paste. |
+| `--manual` | No | Run the setup script in the Alibaba Cloud Shell and paste the role ARN. |
+| `--terraform` | No | Apply the OpenTofu module instead of running the setup script. |
+| `--dir` | No | Directory to write the OpenTofu module into (with `--terraform`). Defaults to `./alethia-alibaba-connector`. |
+| `--dry-run` | No | Check the command line and report what would be connected. Nothing is created. |
+
+`--manual` and `--terraform` both end in a paste, so under `--no-input` they are refused and the
+refusal names `--role-arn`.
+
+<Steps>
+
+### Initialize
+Alethia creates a pending cloud identity for the connection.
+
+### Create the RAM role
+The CLI runs the setup script with your local `aliyun` CLI, creating a RAM OIDC provider trusting the
+Alethia issuer (`<control-plane>/api/oidc`) plus a RAM role, and captures the role ARN from its
+output. With `--manual`, run the same script in the Alibaba Cloud Shell and paste the ARN back.
+
+### Connection test
+The role ARN is submitted, the connection is verified instantly server-side, and the identity is marked Connected (or Degraded/Disconnected).
+
+</Steps>
+
+### OpenTofu module (`--terraform`)
+
+With `--terraform`, the CLI writes `main.tf` into the target directory (`--dir`) instead of running
+the setup script. It provisions the same RAM OIDC provider and role. Authenticate to Alibaba Cloud
+(the `aliyun` CLI, or `ALICLOUD_ACCESS_KEY` / `ALICLOUD_SECRET_KEY`), apply it, then paste the
+`role_arn` output at the prompt:
+
+```bash
+cd alethia-alibaba-connector
+tofu init
+tofu apply -var "region=cn-hangzhou" -var "alethia_issuer_url=https://alethialabs.io/api/oidc"
+```
+
 ## `alethia connector hetzner`
 
 Connect a Hetzner Cloud account with a scoped API token.
@@ -430,7 +489,8 @@ separate pair under **Security → S3 credentials**.
 <Callout type="info">
 **Why Hetzner is the one cloud that is not keyless.** Every other supported cloud is connected by
 federation — an AWS role assumed with a web identity, GCP Workload Identity Federation, an Azure
-federated credential — so Alethia stores no secret at all. Hetzner Cloud
+federated credential, an Alibaba Cloud RAM role assumed with `AssumeRoleWithOIDC` — so Alethia
+stores no secret at all. Hetzner Cloud
 exposes neither an OIDC provider nor a role-assumption API, so a token is the only mechanism it
 offers. The limit is Hetzner's, not Alethia's. The token is encrypted at rest server-side with the
 same discipline as any other credential, and is never returned to the browser or the CLI.
@@ -496,7 +556,7 @@ there is no picker to show, so the argument is required and the refusal says so.
 
 | Argument | Required | Description |
 |----------|----------|-------------|
-| `[provider\|cloud-identity-id]` | No | `aws`, `gcp`, `azure`, or `hetzner`, or the id of one connection. Omit for a picker. |
+| `[provider\|cloud-identity-id]` | No | `aws`, `gcp`, `azure`, `alibaba`, or `hetzner`, or the id of one connection. Omit for a picker. |
 
 | Flag | Required | Description |
 |------|----------|-------------|
@@ -526,8 +586,8 @@ reconnect the same provider later.
 |---------|-------------|
 | `gcloud is not authenticated` / reauth error | Cloud Shell cannot prompt non-interactively. Run `gcloud auth login`, then retry — or use `--manual`. |
 | `gcloud CLI not found on PATH` | Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), or use `--manual`. |
-| `aws CLI not found on PATH` / `az CLI not found on PATH` | Install the provider CLI, or use `--manual` to set the connection up from the browser. The command exits `7` before it creates anything. |
+| `aws CLI not found on PATH` / `az CLI not found on PATH` / `aliyun CLI not found on PATH` | Install the provider CLI, or use `--manual` to set the connection up from the browser. The command exits `7` before it creates anything. |
 | `could not find WIF config in installer output` | The Cloud Shell installer did not finish. Re-run, or use `--manual` and paste the config yourself. |
 | `the WIF config is not valid JSON` | The pasted block was truncated. Copy everything between `--- START CONFIG ---` and `--- END CONFIG ---`. |
-| `connection test failed` (exit `13`) | Alethia could not assume the credentials. Confirm the role trust policy pins the Alethia issuer + sub/aud (AWS), the workload identity binding (GCP), or the federated credential + least-privilege role (Azure). The verify runs inline server-side and returns the reason with the result — re-run the connector command to see it. |
+| `connection test failed` (exit `13`) | Alethia could not assume the credentials. Confirm the role trust policy pins the Alethia issuer + sub/aud (AWS), the workload identity binding (GCP), the federated credential + least-privilege role (Azure), or the RAM role's trust in the Alethia OIDC provider (Alibaba Cloud). The verify runs inline server-side and returns the reason with the result — re-run the connector command to see it. |
 | `failed to submit aws credentials: Invalid format. Expected: arn:aws:iam::…` | The control plane refused the role ARN, pasted or given with `--role-arn`, as malformed. Copy the exact `RoleArn` from the stack Outputs. |
