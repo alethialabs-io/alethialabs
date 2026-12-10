@@ -14,7 +14,7 @@
 // the consent screen instead of being answered from the old consent. The authorize step also narrows
 // those rows to the live grant on its own (lib/auth/agent-consent-alignment.ts).
 
-import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { type AgentAppIdentity, agentAppIdentity } from "@/lib/agents/catalog";
 import type { AgentScope } from "@/lib/approvals/types";
 import type { Tx } from "@/lib/db";
@@ -98,6 +98,10 @@ export async function revokeAgentGrant(db: Tx, orgId: string, userId: string, gr
 		// Every consent row of this person for the client that no live grant stands behind — the
 		// revoked grant's own, and any other row the provider holds for the pair — so the provider
 		// cannot answer the next authorization from a row this one left behind.
+		//
+		// The grant just revoked is excluded by id, not by its `revoked_at`: that write is in the
+		// caller's transaction, which has not committed, and this service transaction cannot see it.
+		// Without the exclusion the revoked grant still reads live here and its own row is skipped.
 		await tx
 			.update(oauthConsent)
 			.set({ scopes: [], updatedAt: sql`now()` })
@@ -109,7 +113,7 @@ export async function revokeAgentGrant(db: Tx, orgId: string, userId: string, gr
 						tx
 							.select({ id: agentOauthGrants.id })
 							.from(agentOauthGrants)
-							.where(and(eq(agentOauthGrants.consent_id, oauthConsent.id), isNull(agentOauthGrants.revoked_at))),
+							.where(and(eq(agentOauthGrants.consent_id, oauthConsent.id), isNull(agentOauthGrants.revoked_at), ne(agentOauthGrants.id, grantId))),
 					),
 				),
 			);
