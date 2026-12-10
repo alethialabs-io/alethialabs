@@ -3618,7 +3618,7 @@ func TestProj_KnownProjectNamesAndLabelsHandleAnEmptyOrg(t *testing.T) {
 			t.Errorf("empty account list rendered %q; it must name `alethia connector %s`", got, cloud)
 		}
 	}
-	if strings.Contains(got, "alibaba") || strings.Contains(got, "connector add") {
+	if strings.Contains(got, "digitalocean") || strings.Contains(got, "civo") || strings.Contains(got, "connector add") {
 		t.Errorf("empty account list names a cloud that is not offered, or a command that does not exist: %q", got)
 	}
 	// Sorted and de-duplicated, so a shared name is offered once and the order is stable.

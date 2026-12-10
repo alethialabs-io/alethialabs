@@ -13,8 +13,8 @@ streams the log and the state back. Users never run a runner.
 2. Every 60 seconds the scaler compares the queue with each pool, and creates a Hetzner VM when a
    pool needs one. The VM pulls `ghcr.io/alethialabs-io/runner-<cloud>` and registers with a
    one-time token that expires.
-3. The runner claims the job. It gets a credential for the user's cloud (keyless on AWS, GCP and
-   Azure; the user's API token on Hetzner) and a credential for that job's OpenTofu state. State
+3. The runner claims the job. It gets a credential for the user's cloud (keyless on AWS, GCP, Azure
+   and Alibaba Cloud; the user's API token on Hetzner) and a credential for that job's OpenTofu state. State
    goes through the console; the VM never holds a storage key.
 4. The job ends, and the VM takes the next job or is removed. A VM runs one job at a time by
    default.
@@ -22,7 +22,7 @@ streams the log and the state back. Users never run a runner.
 ## Before you begin
 
 - A working install with a public HTTPS address. See [Install on a VM](/self-host/install).
-- Keyless connectors working, if you offer AWS, GCP or Azure. See
+- Keyless connectors working, if you offer AWS, GCP, Azure or Alibaba Cloud. See
   [Keyless cloud connectors](/self-host/managed-cloud-connectors).
 - A Hetzner Cloud project for the fleet, and an API token for it. Keep it apart from any project a
   user connects.
@@ -59,7 +59,7 @@ Add to `/opt/alethia/.env`, then restart the console:
 Each cloud you offer needs its runner image at the tag you set:
 
 ```bash
-for c in aws gcp azure hetzner; do
+for c in aws gcp azure alibaba hetzner; do
   docker manifest inspect ghcr.io/alethialabs-io/runner-$c:latest >/dev/null && echo "runner-$c OK"
 done
 ```

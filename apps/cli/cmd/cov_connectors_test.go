@@ -2077,8 +2077,9 @@ func TestConnField_ProviderSlugSetComesFromTheGeneratedEnum(t *testing.T) {
 // were both written before Alibaba and Hetzner existed and never revisited, so the CLI told
 // a Hetzner user it could not connect their cloud.
 func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
-	// With every hidden cloud that has a connector re-enabled, the list is the registered set.
-	t.Setenv(catalog.HiddenCloudsEnv, "alibaba")
+	// Every cloud that has a connector is offered as the catalog ships (no hidden cloud has a
+	// connector today), so the list is the registered set with nothing re-enabled.
+	t.Setenv(catalog.HiddenCloudsEnv, "")
 	got := connectorProviderNames()
 	want := map[string]bool{}
 	for _, c := range connectorCmd.Commands() {
@@ -2103,12 +2104,18 @@ func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
 	}
 
 	// As the catalog ships, it is the offered clouds in the catalog's order, and nothing else.
-	t.Setenv(catalog.HiddenCloudsEnv, "")
-	if got := connectorProviderNames(); !slices.Equal(got, []string{"aws", "gcp", "azure", "hetzner"}) {
+	if got := connectorProviderNames(); !slices.Equal(got, []string{"aws", "gcp", "azure", "alibaba", "hetzner"}) {
 		t.Errorf("connectorProviderNames() = %v with nothing re-enabled", got)
 	}
-	if hint := connectorEmptyStateHint(); strings.Contains(hint, "alibaba") {
-		t.Errorf("the empty state names a cloud that is not offered: %q", hint)
+
+	// Re-enabling a hidden cloud that has no connector adds nothing: the list is the offered
+	// clouds that HAVE a connector, never the offered set itself.
+	t.Setenv(catalog.HiddenCloudsEnv, "digitalocean")
+	if got := connectorProviderNames(); slices.Contains(got, "digitalocean") {
+		t.Errorf("connectorProviderNames() = %v names a cloud with no connector", got)
+	}
+	if hint := connectorEmptyStateHint(); strings.Contains(hint, "digitalocean") {
+		t.Errorf("the empty state names a cloud with no connector: %q", hint)
 	}
 }
 

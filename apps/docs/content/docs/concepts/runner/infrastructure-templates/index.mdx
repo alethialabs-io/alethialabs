@@ -23,6 +23,7 @@ flowchart LR
 | [AWS](/concepts/runner/infrastructure-templates/aws) | `infra/templates/project/aws/` | EKS with Karpenter, Aurora, ElastiCache, DynamoDB, SQS and SNS, S3, ECR, WAF and the network. |
 | [GCP](/concepts/runner/infrastructure-templates/gcp) | `infra/templates/project/gcp/` | GKE (Standard or Autopilot), Cloud SQL, Memorystore, Firestore, Pub/Sub, Cloud Storage, Artifact Registry, Cloud Armor and the network. |
 | [Azure](/concepts/runner/infrastructure-templates/azure) | `infra/templates/project/azure/` | AKS, Azure Database, Azure Managed Redis, Cosmos DB, Service Bus, Storage, ACR, Key Vault, the WAF and Application Gateway, and the network. |
+| Alibaba Cloud | `infra/templates/project/alibaba/` | ACK, ApsaraDB RDS, ApsaraDB for Redis, Tablestore, MNS, OSS, Container Registry, KMS, Alibaba Cloud DNS and the network. |
 | [Hetzner](/concepts/runner/infrastructure-templates/hetzner) | `infra/templates/project/hetzner/` | A Talos Kubernetes cluster on Hetzner servers, its network, firewall, DNS zone and object storage buckets. |
 | Runner | `infra/templates/runner/aws/` | A self-deployed runner on ECS Fargate. See [Job execution](/concepts/runner/job-execution#runner-lifecycle). |
 | ArgoCD | `infra/templates/argocd/` | The platform Applications installed after the apply. See [GitOps and ArgoCD](/concepts/gitops-argocd). |
@@ -42,10 +43,11 @@ the console, open the component on the canvas and set them on its template setti
 are off by default: a project that sets none gets the same infrastructure as before the setting
 existed. The cloud pages list them.
 
-The node pool keys `node_labels`, `node_taints` and `extra_node_pools` are the same on every cloud;
-their rules are in [Node labels, taints and extra pools](/reference/node-pools).
-Every cloud taints arm64 pools with `alethia.io/arch=arm64:NoSchedule`, because the images Alethia
-builds are amd64 only, and keeps the default pool untainted for Alethia's add-ons.
+The node pool keys `node_labels`, `node_taints` and `extra_node_pools` are the same on AWS, GCP,
+Azure and Hetzner, and the Alibaba Cloud template does not take them; their rules are in
+[Node labels, taints and extra pools](/reference/node-pools). Each of those four clouds taints arm64
+pools with `alethia.io/arch=arm64:NoSchedule`, because the images Alethia builds are amd64 only, and
+keeps the default pool untainted for Alethia's add-ons.
 
 ## What it does not do
 

@@ -35,6 +35,7 @@ import type { ToolSet } from "ai";
 
 import { registerAiToolsOnMcp } from "@/lib/ai/mcp/adapter";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import {
 	buildAgentTools,
 	buildExternalAgentTools,
@@ -173,24 +174,31 @@ describe("the serialised MCP tool list names only offered clouds", () => {
 		return JSON.stringify(listed);
 	}
 
-	const HIDDEN = /alibaba|digitalocean|civo/i;
+	const HIDDEN = /digitalocean|civo/i;
 
 	it("serialises the tools whose schemas carry a cloud", () => {
 		// The assertion below is only worth something if the list holds the cloud enums at all.
 		const list = serialisedToolList();
 		expect(list).toContain('"list_service_options"');
 		expect(list).toContain('"cidr_for_hosts"');
-		expect(list).toContain('"enum":["aws","gcp","azure","hetzner"]');
+		expect(list).toContain('"enum":["aws","gcp","azure","hetzner","alibaba"]');
 	});
 
 	it("holds no hidden cloud slug by default", () => {
 		expect(serialisedToolList()).not.toMatch(HIDDEN);
 	});
 
-	it("holds a hidden cloud's slug once the operator setting names it", async () => {
-		// The same serialisation finds the slug when it is there, so the test above can fail.
-		const list = await withHiddenClouds(["alibaba"], serialisedToolList);
-		expect(list).toContain('"enum":["aws","gcp","azure","hetzner","alibaba"]');
-		expect(list).not.toMatch(/digitalocean|civo/i);
+	describe("with a provisioning cloud hidden", () => {
+		// No provisioning cloud is hidden in the real catalog since 2026-12-10, so Alibaba is marked
+		// hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
+		it("holds its slug nowhere, and holds it once the operator setting names it", async () => {
+			// The same serialisation finds the slug when it is there, so the absence can fail.
+			expect(serialisedToolList()).not.toMatch(/alibaba/i);
+			const list = await withHiddenClouds(["alibaba"], serialisedToolList);
+			expect(list).toContain('"enum":["aws","gcp","azure","hetzner","alibaba"]');
+			expect(list).not.toMatch(HIDDEN);
+		});
 	});
 });

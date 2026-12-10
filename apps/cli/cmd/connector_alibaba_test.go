@@ -10,9 +10,9 @@ import (
 	"github.com/alethialabs-io/alethialabs/apps/cli/internal/connector"
 )
 
-// TestConnectorAlibabaCommandRegistered pins that the command is kept while the cloud is hidden:
-// it is registered, it carries its own description, and the parent's help leaves it out until an
-// operator re-enables the cloud.
+// TestConnectorAlibabaCommandRegistered pins that the command is registered, carries its own
+// description, and, Alibaba being offered (the founder's ruling of 2026-12-10), is named in the
+// parent's Short with nothing re-enabled.
 func TestConnectorAlibabaCommandRegistered(t *testing.T) {
 	cloudsRestoreHelp(t)
 	var found bool
@@ -32,12 +32,8 @@ func TestConnectorAlibabaCommandRegistered(t *testing.T) {
 	}
 
 	cloudsOffer(t, "")
-	if strings.Contains(connectorCmd.Short, "Alibaba") {
-		t.Errorf("connector Short = %q, names a cloud that is not offered", connectorCmd.Short)
-	}
-	cloudsOffer(t, "alibaba")
 	if connectorCmd.Short != "Connect cloud accounts (AWS, GCP, Azure, Alibaba and Hetzner)" {
-		t.Errorf("connector Short = %q, want the re-enabled cloud listed", connectorCmd.Short)
+		t.Errorf("connector Short = %q, want the five offered clouds listed", connectorCmd.Short)
 	}
 }
 

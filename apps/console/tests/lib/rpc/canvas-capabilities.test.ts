@@ -97,6 +97,7 @@ vi.mock("@/app/server/actions/cloud-resources", () => ({
 import { readIdentityCapabilities as getIdentityCapabilities } from "@/lib/rpc/procedures/canvas";
 import { authorize } from "@/lib/authz/guard";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 
 beforeEach(() => {
 	state.identity = [{ provider: "aws", syncedAt: null }];
@@ -200,7 +201,11 @@ describe("getIdentityCapabilities", () => {
 
 	describe("a cloud this deployment does not offer (#6831)", () => {
 		// The catalogued set is the offered set: an identity on a hidden cloud resolves nothing, as an
-		// identity on a cloud with no catalog does, and no reader is asked about it.
+		// identity on a cloud with no catalog does, and no reader is asked about it. A hidden cloud WITH
+		// a catalog is needed, and none is hidden in the real catalog since 2026-12-10, so Alibaba is
+		// marked hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
 		it("answers the empty bag for an identity on a hidden cloud, and reads no axis", async () => {
 			state.identity = [{ provider: "alibaba", syncedAt: null }];
 			const bag = await getIdentityCapabilities("ci-1", "cn-hangzhou");

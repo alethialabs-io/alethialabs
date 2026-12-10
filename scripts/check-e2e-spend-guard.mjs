@@ -63,6 +63,14 @@
 //       cloud may: that setting on a timer would re-enable a hidden cloud for a run nobody watches.
 //       The matrix literal is a hand-written copy because a workflow expression cannot read the
 //       catalog. This rule is what keeps the copy from drifting.
+//   R7  a scheduled cloud named in SCHEDULE_ARMS stays UNARMED on a timer until its arm variable is
+//       exactly `1` (PROGRAMME.md D7, 2026-12-10). Today that is alibaba: its account's payment
+//       backstop is a personal card, so restoring it to the catalog — which R6 then puts on the
+//       schedule — must not start buying anything nightly. The job env must carry
+//       `<ARM>: ${{ vars.<ARM> }}`, and the provider gate's `<cloud>)` arm must empty the token unless
+//       the run is a dispatch or the arm is `1`. BOUNDARY: this reads the TEXT of that arm (the
+//       `"$<ARM>" != "1"` test, a `workflow_dispatch` test and `TOKEN=""`), with comment lines
+//       dropped. It proves the test is written in the gate; it does not execute bash.
 //
 // Dispatches are NOT out of scope any more: a dispatched leg reads the same env, so a control is in
 // force for a human-started run as well — the alibaba waiver is the only hatch, and it is per-run.
@@ -85,6 +93,16 @@ const CATALOG = "packages/core/catalog/catalog.json";
 const CEILING_ENV = "ALETHIA_COST_CEILING_MONTHLY_USD";
 /** The operator setting that re-enables a hidden cloud. R6 holds it to the dispatch-only set. */
 const HIDDEN_CLOUDS_ENV = "ALETHIA_ENABLE_HIDDEN_CLOUDS";
+/** The step whose `case "$PROVIDER"` decides whether a leg runs at all. R7 reads its arms. */
+const GATE_STEP = "name: Gate on the provider secret";
+
+/**
+ * R7: clouds whose SCHEDULED leg must stay unarmed until the named repository variable is exactly
+ * `1`. Removing an entry is how a cloud is armed for good; setting the variable arms it without a
+ * code change. Both are the maintainer's decision (PROGRAMME.md D7).
+ * @type {Record<string, string>}
+ */
+export const SCHEDULE_ARMS = { alibaba: "E2E_ALIBABA_NIGHTLY_ARMED" };
 
 /**
  * The pre-apply shape controls, keyed by the env var the runner reads. `cloud` is the ONE cloud
@@ -234,6 +252,27 @@ export function envValue(workflowText, name) {
 }
 
 /**
+ * The body of the provider gate's `<cloud>)` case arm, comment lines dropped, or undefined when the
+ * gate step or the arm cannot be found. Only the first arm after the gate step is read.
+ * @param {string} workflowText
+ * @param {string} cloud
+ * @returns {string | undefined}
+ */
+export function gateArm(workflowText, cloud) {
+	const at = workflowText.indexOf(GATE_STEP);
+	if (at < 0) {
+		return undefined;
+	}
+	const body = workflowText
+		.slice(at)
+		.split("\n")
+		.filter((l) => !/^\s*#/.test(l))
+		.join("\n");
+	const m = body.match(new RegExp(`^\\s*${cloud}\\)([\\s\\S]*?);;`, "m"));
+	return m === null ? undefined : m[1];
+}
+
+/**
  * Split an expression into its per-provider branches: each `matrix.provider == 'x'` owns the text
  * from just after it to the next such test. The last branch also owns the trailing `|| ''`, which
  * is why defaults are read as NON-EMPTY literals only.
@@ -305,6 +344,22 @@ export function analyse({ workflowText, resolverText, hetznerTypes, catalog }) {
 	}
 	if (override !== undefined && overrideBranches.size === 0 && literals(override).length > 0) {
 		failures.push(`R6: ${HIDDEN_CLOUDS_ENV} is set with no \`matrix.provider == '…'\` test, so it applies to every leg, scheduled ones included.`);
+	}
+
+	// ── R7: a scheduled cloud that must stay unarmed on a timer is gated by its arm. ──
+	for (const [p, arm] of Object.entries(SCHEDULE_ARMS).filter(([p]) => matrix.includes(p))) {
+		const env = envValue(workflowText, arm);
+		if (env === undefined || !env.includes(`vars.${arm}`)) {
+			failures.push(`R7 ${p}: scheduled, but the job env does not carry \`${arm}: \${{ vars.${arm} }}\` — the gate has no arm to read, so the scheduled leg would run on its credentials alone.`);
+		}
+		const body = gateArm(workflowText, p);
+		if (body === undefined) {
+			failures.push(`R7 ${p}: scheduled, but the provider gate ("${GATE_STEP}") has no \`${p})\` arm to hold it unarmed.`);
+		} else if (!body.includes(`"$${arm}" != "1"`) || !body.includes("workflow_dispatch") || !/TOKEN=""/.test(body)) {
+			failures.push(`R7 ${p}: the gate's \`${p})\` arm does not empty TOKEN unless the run is a dispatch or \`${arm}\` is "1" — a scheduled ${p} leg would spend while unarmed.`);
+		} else {
+			notes.push(`${p}: scheduled leg unarmed unless vars.${arm} == 1 (R7)`);
+		}
 	}
 
 	/** @type {Map<string, string[]>} cloud → the controls that guard it */
@@ -635,8 +690,9 @@ function readAwsFixtures() {
 // ───────────────────────────── self-test ─────────────────────────────
 
 const FIXTURE_RESOLVER = 'FULL_BAR_CRON="17 5 * * 0"\n';
-// The fixture world mirrors today's: four scheduled clouds, and one the catalog has retired that is
-// still a dispatch option. The retired-cloud RULES are also driven with `oracle`, a cloud this
+// The fixture world is the one R6 was written in (2026-11-16 to 2026-12-10, PROGRAMME.md D6): four
+// scheduled clouds, and alibaba retired by the catalog but still a dispatch option. The real tree has
+// since restored alibaba (D7); `restored` below is that world, and R7's cases build on it. The retired-cloud RULES are also driven with `oracle`, a cloud this
 // product has never had, so they are not tested only against the one name retired today.
 const SCHEDULED = ["hetzner", "aws", "gcp", "azure"];
 const RETIRED = ["alibaba"];
@@ -645,6 +701,16 @@ const TODAY_OVERRIDE = `matrix.provider == 'alibaba' && 'alibaba' || ''`;
 const TODAY_CEILING = ["aws", "gcp", "azure"].map((p) => `matrix.provider == '${p}' && (vars.E2E_${p.toUpperCase()}_COST_CEILING_USD || '300')`).join(" || ");
 const TODAY_CAP = `matrix.provider == 'hetzner' && (vars.E2E_HETZNER_SERVER_TYPES || 'cpx22,cpx32') || ''`;
 const TODAY_PREPAID = `matrix.provider == 'alibaba' && !inputs.alibaba_allow_prepaid && '1' || ''`;
+const TODAY_ARM_ENV = "vars.E2E_ALIBABA_NIGHTLY_ARMED";
+const TODAY_GATE = [
+	'hetzner) TOKEN="$HCLOUD_TOKEN" ;;',
+	"alibaba)",
+	'  TOKEN="$E2E_ALIBABA_ROLE_ARN"',
+	"  # a comment is not the arm",
+	'  if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$E2E_ALIBABA_NIGHTLY_ARMED" != "1" ]; then',
+	'    TOKEN=""',
+	"  fi ;;",
+].join("\n");
 const E2E_TYPES = [
 	{ source: "variables.tf", type: "cpx22" },
 	{ source: "heavy.json", type: "cpx32" },
@@ -657,7 +723,7 @@ const E2E_TYPES = [
  * @param {{crons?: string[], matrix?: string[], dispatch?: string[] | null, ceiling?: string | null, cap?: string | null, prepaid?: string | null, override?: string | null}} o
  * @returns {string}
  */
-function fixture({ crons = ["17 3 * * *"], matrix = SCHEDULED, dispatch = [...SCHEDULED, ...RETIRED], ceiling = `${TODAY_CEILING} || ''`, cap = TODAY_CAP, prepaid = TODAY_PREPAID, override = TODAY_OVERRIDE } = {}) {
+function fixture({ crons = ["17 3 * * *"], matrix = SCHEDULED, dispatch = [...SCHEDULED, ...RETIRED], ceiling = `${TODAY_CEILING} || ''`, cap = TODAY_CAP, prepaid = TODAY_PREPAID, override = TODAY_OVERRIDE, armEnv = TODAY_ARM_ENV, gate = TODAY_GATE } = {}) {
 	return [
 		"on:",
 		"  schedule:",
@@ -688,6 +754,8 @@ function fixture({ crons = ["17 3 * * *"], matrix = SCHEDULED, dispatch = [...SC
 		...(cap === null ? [] : [`          ALETHIA_SPEND_HCLOUD_SERVER_TYPES: \${{ ${cap} }}`]),
 		...(prepaid === null ? [] : [`          ALETHIA_SPEND_REFUSE_PREPAID: \${{ ${prepaid} }}`]),
 		...(override === null ? [] : [`          ${HIDDEN_CLOUDS_ENV}: \${{ ${override} }}`]),
+		...(armEnv === null ? [] : [`          E2E_ALIBABA_NIGHTLY_ARMED: \${{ ${armEnv} }}`]),
+		...(gate === null ? [] : [`      - ${GATE_STEP}`, "        run: |", '          case "$PROVIDER" in', ...gate.split("\n").map((l) => `            ${l}`), "          esac"]),
 	].join("\n");
 }
 
@@ -827,6 +895,26 @@ function runSelfTest() {
 	assert("restoring the cloud — available in the catalog, back on the schedule, override gone — passes", restored.failures.length === 0, JSON.stringify(restored.failures));
 	const halfRestored = run(fixture(), E2E_TYPES, { available: [...SCHEDULED, ...RETIRED], retired: [] });
 	assert("...and flipping the catalog WITHOUT restoring the schedule FAILS R6", has(halfRestored, "R6 alibaba:"), JSON.stringify(halfRestored.failures));
+
+	// ── R7: the restored alibaba leg stays unarmed on a timer (D7). ──
+	const RESTORED = { available: [...SCHEDULED, ...RETIRED], retired: [] };
+	/** @param {Parameters<typeof fixture>[0]} [o] */
+	const restoredWith = (o = {}) => run(fixture({ matrix: [...SCHEDULED, ...RETIRED], override: null, ...o }), E2E_TYPES, RESTORED);
+	assert("R7: the restored leg notes that it is unarmed", restored.notes.some((n) => n.startsWith("alibaba: scheduled leg unarmed")), JSON.stringify(restored.notes));
+	const noArmEnv = restoredWith({ armEnv: null });
+	assert("R7: a scheduled alibaba with no arm in the job env FAILS, and only R7", noArmEnv.failures.length === 1 && noArmEnv.failures[0].startsWith("R7 alibaba:") && noArmEnv.failures[0].includes("job env"), JSON.stringify(noArmEnv.failures));
+	const armFromSecret = restoredWith({ armEnv: "secrets.E2E_ALIBABA_NIGHTLY_ARMED" });
+	assert("R7: an arm read from anything but its repo variable FAILS", has(armFromSecret, "R7 alibaba:"), JSON.stringify(armFromSecret.failures));
+	const noGate = restoredWith({ gate: null });
+	assert("R7: no provider gate at all FAILS", has(noGate, "R7 alibaba:"), JSON.stringify(noGate.failures));
+	const plainGate = restoredWith({ gate: 'alibaba) TOKEN="$E2E_ALIBABA_ROLE_ARN" ;;' });
+	assert("R7: a gate arm on the credentials alone (the pre-D7 arm) FAILS", has(plainGate, "R7 alibaba:") && plainGate.failures.some((f) => f.includes("spend while unarmed")), JSON.stringify(plainGate.failures));
+	const commentedArm = restoredWith({ gate: TODAY_GATE.replace('  if [ "$EVENT_NAME"', '  # if [ "$EVENT_NAME"').replace('    TOKEN=""', '    # TOKEN=""') });
+	assert("R7: an arm test that is only a COMMENT FAILS", has(commentedArm, "R7 alibaba:"), JSON.stringify(commentedArm.failures));
+	const armNotForAlibaba = restoredWith({ gate: 'alibaba) TOKEN="$E2E_ALIBABA_ROLE_ARN" ;;\naws) [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$E2E_ALIBABA_NIGHTLY_ARMED" != "1" ] && TOKEN="" ;;' });
+	assert("R7: the arm written in ANOTHER cloud's arm does not count", has(armNotForAlibaba, "R7 alibaba:"), JSON.stringify(armNotForAlibaba.failures));
+	const unscheduled = run(fixture({ armEnv: null, gate: null }));
+	assert("R7: a cloud that is NOT scheduled owes no arm", !has(unscheduled, "R7"), JSON.stringify(unscheduled.failures));
 
 	// The two readers R6 stands on.
 	assert("dispatchProviders reads the provider options, skipping comments and the next input's list", dispatchProviders(fixture()).join() === [...SCHEDULED, ...RETIRED].join(), dispatchProviders(fixture()).join());

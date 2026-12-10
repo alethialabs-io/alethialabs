@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The server's answer to "which clouds does this deployment offer". The offered set is fixed here
-// BY DECISION (2026-11-17): AWS, GCP, Azure and Hetzner are offered; Alibaba, DigitalOcean and Civo
-// are hidden. Deriving the expectation from the catalog would pass on any catalog.
+// BY DECISION (2026-12-10, superseding 2026-11-17): AWS, GCP, Azure, Alibaba and Hetzner are
+// offered; DigitalOcean and Civo are hidden. Deriving the expectation from the catalog would pass on
+// any catalog.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -40,12 +41,12 @@ afterEach(() => {
 });
 
 describe("with the setting unset", () => {
-	it("offers the four launch clouds, in catalog order", () => {
-		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "hetzner"]);
+	it("offers the five launch clouds, in catalog order", () => {
+		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 	});
 
 	it("does not offer a hidden cloud", () => {
-		for (const slug of ["alibaba", "digitalocean", "civo"]) {
+		for (const slug of ["digitalocean", "civo"]) {
 			expect(isCloudOffered(slug)).toBe(false);
 		}
 	});
@@ -67,11 +68,11 @@ describe("assertCloudOffered", () => {
 	});
 
 	it("refuses a hidden cloud by its full name, with no reason and no date", () => {
-		const err = thrownBy(() => assertCloudOffered("alibaba"));
+		const err = thrownBy(() => assertCloudOffered("digitalocean"));
 		expect(err).toBeInstanceOf(CloudNotOfferedError);
 		if (!(err instanceof CloudNotOfferedError)) return;
-		expect(err.message).toBe("Alibaba Cloud is not available in this release.");
-		expect(err.slug).toBe("alibaba");
+		expect(err.message).toBe("DigitalOcean is not available in this release.");
+		expect(err.slug).toBe("digitalocean");
 	});
 
 	it("refuses an unknown slug without echoing it in the message", () => {
@@ -85,31 +86,31 @@ describe("assertCloudOffered", () => {
 
 describe("the operator setting", () => {
 	it("re-enables exactly the hidden cloud it names", () => {
-		process.env[HIDDEN_CLOUDS_ENV] = "alibaba";
-		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
-		expect(isCloudOffered("alibaba")).toBe(true);
+		process.env[HIDDEN_CLOUDS_ENV] = "digitalocean";
+		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner"]);
+		expect(isCloudOffered("digitalocean")).toBe(true);
 		expect(isCloudOffered("civo")).toBe(false);
-		expect(() => assertCloudOffered("alibaba")).not.toThrow();
+		expect(() => assertCloudOffered("digitalocean")).not.toThrow();
 	});
 
 	it("accepts spaces, blank items and repeats", () => {
-		process.env[HIDDEN_CLOUDS_ENV] = " civo , ,alibaba,civo,";
-		expect(enabledHiddenClouds()).toEqual(["civo", "alibaba"]);
-		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner", "civo"]);
+		process.env[HIDDEN_CLOUDS_ENV] = " civo , ,digitalocean,civo,";
+		expect(enabledHiddenClouds()).toEqual(["civo", "digitalocean"]);
+		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"]);
 	});
 
 	it("cannot remove an available cloud", () => {
 		process.env[HIDDEN_CLOUDS_ENV] = "aws";
-		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "hetzner"]);
+		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 	});
 
 	it("treats an empty value as unset", () => {
 		process.env[HIDDEN_CLOUDS_ENV] = "";
-		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "hetzner"]);
+		expect(offeredClouds()).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 	});
 
 	it("fails on an item that is not a cloud slug, naming every such item", () => {
-		process.env[HIDDEN_CLOUDS_ENV] = "alibaba,nimbus,Civo";
+		process.env[HIDDEN_CLOUDS_ENV] = "digitalocean,nimbus,Civo";
 		const err = thrownBy(() => offeredClouds());
 		expect(err).toBeInstanceOf(HiddenCloudsConfigError);
 		if (!(err instanceof HiddenCloudsConfigError)) return;
@@ -121,9 +122,9 @@ describe("the operator setting", () => {
 
 describe("withHiddenClouds", () => {
 	it("offers the named clouds inside the callback only", async () => {
-		const inside = await withHiddenClouds(["alibaba"], () => isCloudOffered("alibaba"));
+		const inside = await withHiddenClouds(["digitalocean"], () => isCloudOffered("digitalocean"));
 		expect(inside).toBe(true);
-		expect(isCloudOffered("alibaba")).toBe(false);
+		expect(isCloudOffered("digitalocean")).toBe(false);
 		expect(process.env[HIDDEN_CLOUDS_ENV]).toBeUndefined();
 	});
 
@@ -132,14 +133,14 @@ describe("withHiddenClouds", () => {
 			await Promise.resolve();
 			return offeredClouds();
 		});
-		expect(inside).toEqual(["aws", "gcp", "azure", "hetzner", "civo"]);
+		expect(inside).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner", "civo"]);
 		expect(isCloudOffered("civo")).toBe(false);
 	});
 
 	it("puts a previous value back, also when the callback throws", async () => {
 		process.env[HIDDEN_CLOUDS_ENV] = "civo";
 		await expect(
-			withHiddenClouds(["alibaba"], () => {
+			withHiddenClouds(["digitalocean"], () => {
 				throw new Error("boom");
 			}),
 		).rejects.toThrow("boom");
@@ -148,7 +149,7 @@ describe("withHiddenClouds", () => {
 
 	it("replaces the setting, it does not add to it", async () => {
 		process.env[HIDDEN_CLOUDS_ENV] = "civo";
-		const inside = await withHiddenClouds(["alibaba"], () => offeredClouds());
-		expect(inside).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
+		const inside = await withHiddenClouds(["digitalocean"], () => offeredClouds());
+		expect(inside).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner"]);
 	});
 });

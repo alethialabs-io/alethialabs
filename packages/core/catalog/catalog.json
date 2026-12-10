@@ -68,7 +68,7 @@
 		{
 			"slug": "alibaba",
 			"name": "Alibaba Cloud",
-			"availability": "hidden",
+			"availability": "available",
 			"cluster_service": "ACK",
 			"network_name": "VPC",
 			"dns_service": "Alibaba Cloud DNS",
@@ -1182,7 +1182,7 @@
 			"alibaba": {
 				"slug": "alibaba",
 				"name": "Alibaba Cloud",
-				"availability": "hidden",
+				"availability": "available",
 				"shortName": "Alibaba",
 				"icon": "/alibaba/favicon_64x64.png",
 				"clusterService": "ACK",

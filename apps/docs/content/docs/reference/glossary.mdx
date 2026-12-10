@@ -31,7 +31,7 @@ column is what the product, the schema, and the CLI actually call it.
 
 | Concept | Canonical term | Definition | Avoid |
 |---|---|---|---|
-| A connected cloud account | **cloud identity** | The credential anchor for one connected cloud account (AWS / GCP / Azure / Hetzner / …). Keyless via a single Alethia OIDC issuer for the managed clouds; the runner assumes into it at job time. Queries always filter by `provider`. The Console labels it **cloud account**. | ~~connector~~, ~~integration~~, ~~cloud connection~~, ~~connection~~ (for the account) |
+| A connected cloud account | **cloud identity** | The credential anchor for one connected cloud account (AWS / GCP / Azure / Alibaba Cloud / Hetzner / …). Keyless via a single Alethia OIDC issuer for the managed clouds; the runner assumes into it at job time. Queries always filter by `provider`. The Console labels it **cloud account**. | ~~connector~~, ~~integration~~, ~~cloud connection~~, ~~connection~~ (for the account) |
 | The catalog of provider types | **connector** | The registry of *connector types* per category (cloud, git, observability, registry, dns, secrets) plus git/pluggable providers. "Connector" names the **type in the catalog**, never a specific connected account. | using "connector" to mean a cloud identity |
 
 <Callout type="info">

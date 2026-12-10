@@ -164,15 +164,17 @@ func TestMeta_RootHelpIsGrouped(t *testing.T) {
 // offered set, in both states of the switch that widens it.
 func TestMeta_RootHelpNamesTheOfferedClouds(t *testing.T) {
 	t.Setenv(catalog.HiddenCloudsEnv, "")
-	if got := rootLong(); !strings.Contains(got, "across\nAWS, GCP, Azure and Hetzner from the terminal.") {
-		t.Errorf("the root's description does not name the four offered clouds: %q", got)
+	if got := rootLong(); !strings.Contains(got, "across\nAWS, GCP, Azure, Alibaba and Hetzner from the terminal.") {
+		t.Errorf("the root's description does not name the five offered clouds: %q", got)
 	}
-	if strings.Contains(rootCmd.Long, "Alibaba") {
-		t.Errorf("the root's help names a cloud that is not offered: %q", rootCmd.Long)
+	for _, hidden := range []string{"DigitalOcean", "Civo"} {
+		if strings.Contains(rootLong(), hidden) || strings.Contains(rootCmd.Long, hidden) {
+			t.Errorf("the root's help names %s, a cloud that is not offered: %q", hidden, rootCmd.Long)
+		}
 	}
 
-	t.Setenv(catalog.HiddenCloudsEnv, "alibaba")
-	if got := rootLong(); !strings.Contains(got, "AWS, GCP, Azure, Alibaba and Hetzner") {
+	t.Setenv(catalog.HiddenCloudsEnv, "civo")
+	if got := rootLong(); !strings.Contains(got, "AWS, GCP, Azure, Alibaba, Hetzner and Civo") {
 		t.Errorf("a re-enabled cloud is missing from the description: %q", got)
 	}
 }
@@ -221,22 +223,37 @@ func TestMeta_ACloudSpecificCommandFollowsTheOfferedSet(t *testing.T) {
 
 	t.Setenv(catalog.HiddenCloudsEnv, "")
 	applyCommandMeta()
-	if !connectorAlibabaCmd.Hidden {
-		t.Error("the connector of a cloud that is not offered is listed")
+	if connectorAlibabaCmd.Hidden {
+		t.Error("the connector of an offered cloud (Alibaba) is not listed")
 	}
 	help := helpOf(t, connectorCmd)
-	if strings.Contains(help, "\n  alibaba ") {
-		t.Errorf("`connector --help` lists a cloud that is not offered:\n%s", help)
-	}
-	for _, offered := range []string{"aws", "gcp", "azure", "hetzner"} {
+	for _, offered := range []string{"aws", "gcp", "azure", "alibaba", "hetzner"} {
 		if !strings.Contains(help, "\n  "+offered+" ") {
 			t.Errorf("`connector --help` does not list %s:\n%s", offered, help)
 		}
 	}
 
-	t.Setenv(catalog.HiddenCloudsEnv, "alibaba")
-	applyCommandMeta()
-	if connectorAlibabaCmd.Hidden {
+	// No hidden cloud has a connector of its own today, so the hidden half is read on a throwaway
+	// tree carrying one, applied with this build's options: the listing must follow the catalog's
+	// offered set through registryOptions, not a hand-kept list.
+	root := &cobra.Command{Use: "alethia"}
+	parent := &cobra.Command{Use: "connector"}
+	hiddenCloudCmd := &cobra.Command{Use: "digitalocean", Run: func(*cobra.Command, []string) {}}
+	parent.AddCommand(hiddenCloudCmd)
+	root.AddCommand(parent)
+	registry := cmdmeta.NewRegistry(nil, []cmdmeta.Meta{
+		{Path: "alethia connector digitalocean", Output: cmdmeta.OutputTable, Mutates: true, Clouds: []string{"digitalocean"}},
+	})
+
+	t.Setenv(catalog.HiddenCloudsEnv, "")
+	registry.Apply(root, registryOptions())
+	if !hiddenCloudCmd.Hidden {
+		t.Error("the connector of a cloud that is not offered is listed")
+	}
+
+	t.Setenv(catalog.HiddenCloudsEnv, "digitalocean")
+	registry.Apply(root, registryOptions())
+	if hiddenCloudCmd.Hidden {
 		t.Error("the connector of a re-enabled cloud is hidden")
 	}
 }

@@ -1510,7 +1510,7 @@ export const CLOUD_AVAILABILITY: Record<ConnectableCloudSlug, CloudAvailability>
 		"aws": "available",
 		"gcp": "available",
 		"azure": "available",
-		"alibaba": "hidden",
+		"alibaba": "available",
 		"digitalocean": "hidden",
 		"hetzner": "available",
 		"civo": "hidden"

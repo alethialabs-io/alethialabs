@@ -5,6 +5,7 @@
     "aws",
     "gcp",
     "azure",
+    "alibaba",
     "hetzner",
     "managing-connections",
     "git-providers",
