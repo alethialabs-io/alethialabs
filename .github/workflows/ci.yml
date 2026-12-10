@@ -4037,7 +4037,8 @@ jobs:
         env:
           ALETHIA_SANDBOX_E2E: "1"
         run: |
-          set -uo pipefail
+          # Actions runs this under `bash -e`: `set +e` so a red `go test` still prints its output.
+          set +e -uo pipefail
           start=$(date +%s)
           go test -json -count=1 -run '^TestSandboxEscape_' ./sandbox/ > "$RUNNER_TEMP/sandbox-escape.json"
           rc=$?
