@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/compat"
 )
 
 // hygCoreTofuGoodZip builds a well-formed release zip carrying `tofu` with the given body.
@@ -134,8 +136,9 @@ func TestHygCoreTofuDownloadReportsUncreatableTemp(t *testing.T) {
 // TestHygCoreTofuEnsureBinaryRejectsPoisonedCache proves the cache probe is not
 // existence-only: a zero-byte, a non-executable and a truncated-garbage file at the cache
 // path are all rejected, so one interrupted write cannot hand terraform-exec a broken binary.
-// Downloading is off here (baked-only), so the run is refused with a reason rather than replaced
-// by a verified download, which download_test.go covers.
+// Downloading is off here (upstream with no release base: baked-only would skip the cache
+// entirely, §6.1), so the run is refused with a reason rather than replaced by a verified
+// download, which download_test.go covers.
 func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -153,7 +156,12 @@ func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 			cacheDir := t.TempDir()
 			t.Setenv(EngineCacheDirEnv, cacheDir)
 			t.Setenv(EngineDirEnv, t.TempDir())
-			t.Setenv(engineSourceEnv, "baked-only")
+			t.Setenv(engineSourceEnv, "")
+			loadCatalog = func() (compat.EngineCatalog, error) { return compat.EngineCatalog{Default: "1.13.11"}, nil }
+			httpGet = func(context.Context, string) ([]byte, error) {
+				t.Fatal("ensureBinary downloaded although the catalog names no release base")
+				return nil, nil
+			}
 			lookPath = func(string) (string, error) { return "", errors.New("no tofu on PATH") }
 
 			cached := filepath.Join(cacheDir, "1.2.3", "tofu")
