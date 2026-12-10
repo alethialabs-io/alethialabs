@@ -48,7 +48,11 @@ type Container struct {
 	EgressEnforced bool
 	// Network is the --network value (e.g. an egress-filtered net name on the fleet, or
 	// "none" for a no-egress stage). Empty uses the runtime default.
-	Network   string
+	Network string
+	// User is the --user the stage runs as: "<uid>:<gid>" of the runner on a rootful engine, empty
+	// (the image default) on a rootless one, where the engine already maps the container onto the
+	// runner's uid. NewContainerFromEnv decides it from the engine (stage_user.go, #9218).
+	User      string
 	PidsLimit int
 	MemLimit  string // e.g. "2g"
 	// Engines is the runner host's verified OpenTofu engine cache. Nil leaves engine resolution
@@ -114,6 +118,13 @@ func NewContainerFromEnv(operator string) (Container, error) {
 			"ALETHIA_SANDBOX_IMAGE", selfimage.EnvBaked,
 		)
 	}
+	// Which uid the stage runs as depends on how the engine maps container uids (stage_user.go).
+	// An engine that cannot say is a refusal, never a guess.
+	user, err := probeStageUser(runtime)
+	if err != nil {
+		return Container{}, fmt.Errorf("sandbox runtime %q: %w", runtime, err)
+	}
+	c.User = user
 	return c, nil
 }
 
@@ -399,6 +410,11 @@ func (c Container) buildArgsWithEngine(spec Spec, childEnv []string, engineDir s
 		"--name", containerName(spec.JobID),
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
+	}
+	// The runner's own uid:gid on a rootful engine, so the capability-less stage owns its workdir
+	// and the credential files it was given instead of being real root that cannot read them.
+	if c.User != "" {
+		args = append(args, "--user", c.User)
 	}
 	if c.PidsLimit > 0 {
 		args = append(args, "--pids-limit", fmt.Sprintf("%d", c.PidsLimit))
