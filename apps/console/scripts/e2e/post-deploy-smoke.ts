@@ -44,7 +44,9 @@
 // a blind run must not be reported as a passing one.
 //
 // Exit 0 only when every check passed. `smoke-report.json` and one screenshot per failure land in
-// `apps/console/smoke-results/`.
+// `apps/console/smoke-results/`. A run that finished also writes `console_checks=passed|failed` to
+// GITHUB_OUTPUT: `passed` when every failed check is one another repository deploys (#9148,
+// build-id-check.ts OTHER_REPO_CHECKS), which keeps the run red without rolling back the console.
 
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import fs from "node:fs";
@@ -52,7 +54,11 @@ import path from "node:path";
 import {
 	assertServedBuild,
 	CONSOLE_BUILD,
+	consoleChecksVerdict,
+	githubAncestry,
 	MARKETING_BUILD,
+	MARKETING_REPO,
+	OTHER_REPO_CHECKS,
 	type BuildIdProbe,
 } from "./build-id-check";
 import {
@@ -286,7 +292,7 @@ const CHECKS: Check[] = [
 	},
 	{
 		id: "marketing-build-id",
-		name: "the marketing site's served build id equals the promoted SHA",
+		name: "the marketing site's served build id equals, or descends from, the recorded web SHA",
 		// The same assertion against the OTHER app on the public host (#5697). An anonymous `/` is the
 		// marketing container (Caddyfile.tunnel `@marketing`), whose runner stage sets
 		// `NEXT_PUBLIC_APP_VERSION` from its build SHA and whose layout renders `<PublicEnvScript />`.
@@ -295,6 +301,12 @@ const CHECKS: Check[] = [
 		// its own schedule and records its tag on the box. deploy-console.yml reads that tag back and
 		// passes it as SMOKE_EXPECTED_MARKETING_SHA; EMPTY (the read-back failed) reports NOT ASSERTED.
 		// When the variable is UNSET (a hand run of this script) the console's expectation stands.
+		//
+		// That tag is read during `deploy`, and web can ship a NEWER marketing build before this runs
+		// (#9148, run 48350714182). So a served sha that DESCENDS from the recorded one in
+		// alethialabs-io/web passes — GitHub's compare API answers it — and one behind or diverged still
+		// fails. A compare that cannot be made is NOT ASSERTED with its reason. And whatever this check
+		// says, it is in OTHER_REPO_CHECKS: its failure keeps the run red but does not roll back the console.
 		async run(ctx) {
 			const marketing = process.env.SMOKE_EXPECTED_MARKETING_SHA;
 			await assertServedBuild(
@@ -302,6 +314,7 @@ const CHECKS: Check[] = [
 				browserBuildProbe(ctx),
 				(marketing === undefined ? process.env.SMOKE_EXPECTED_SHA : marketing)?.trim(),
 				ctx,
+				githubAncestry(MARKETING_REPO, process.env.SMOKE_GITHUB_TOKEN?.trim() || undefined, fetch),
 			);
 		},
 	},
@@ -576,7 +589,24 @@ async function main(argv: string[]): Promise<number> {
 	const failed = results.filter((r) => r.failures.length > 0);
 	console.log(`\n${results.length - failed.length}/${results.length} checks passed against ${baseUrl}`);
 	if (failed.length > 0) console.log(`failed: ${failed.map((r) => r.id).join(", ")}`);
+	writeConsoleVerdict(consoleChecksVerdict(results, CHECKS.length), failed.length > 0);
 	return failed.length > 0 ? 1 : 0;
+}
+
+/**
+ * Writes `console_checks=<verdict>` to the step's GITHUB_OUTPUT, which deploy-console.yml's rollback
+ * reads (#9148): it rolls the console back unless this says `passed`. Written only on a run that
+ * finished — an aborted or crashed run writes nothing, and nothing means "roll back".
+ */
+function writeConsoleVerdict(verdict: "passed" | "failed", anyFailed: boolean): void {
+	if (verdict === "passed" && anyFailed) {
+		console.log(
+			`::warning::only checks another repository deploys failed (${[...OTHER_REPO_CHECKS].join(", ")}); ` +
+				"the run stays red, but the console rollback is not asked for — it cannot undo that deploy",
+		);
+	}
+	const out = process.env.GITHUB_OUTPUT;
+	if (out) fs.appendFileSync(out, `console_checks=${verdict}\n`);
 }
 
 /** One screenshot per failed check, best-effort — a screenshot that throws must not mask the failure. */
