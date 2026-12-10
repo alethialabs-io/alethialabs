@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -388,7 +389,8 @@ func TestRun_SelectSandbox_DefaultPassthroughHonoursEnforceFlag(t *testing.T) {
 // TestRun_SelectSandbox_UsesContainerBackendWhenAvailable proves the container backend is adopted
 // when it initializes. A stub on PATH stands in for the container runtime: selectSandbox resolves
 // it and asks it whether it runs rootless (`<runtime> info`, which the stub answers "true", as
-// rootless podman does), and no container is ever started here.
+// rootless podman does, so the stage gets keep-id and the runner's uid:gid), and no container is
+// ever started here.
 func TestRun_SelectSandbox_UsesContainerBackendWhenAvailable(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "covrun-rootless-runtime"), []byte("#!/bin/sh\necho true\n"), 0o755); err != nil {
@@ -404,7 +406,8 @@ func TestRun_SelectSandbox_UsesContainerBackendWhenAvailable(t *testing.T) {
 	if !ok {
 		t.Fatalf("an initializable container backend must be adopted, got %T", selectSandbox(Config{Operator: "managed"}))
 	}
-	if c.Operator != "managed" || !c.EgressEnforced || c.Image != "example.invalid/covrun-runner:test" || c.User != "" {
+	if c.Operator != "managed" || !c.EgressEnforced || c.Image != "example.invalid/covrun-runner:test" ||
+		c.User != fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()) || c.Userns != "keep-id" { // rootless podman: keep-id as the runner (#9230)
 		t.Errorf("container backend not configured from the environment: %+v", c)
 	}
 }
