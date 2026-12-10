@@ -32,10 +32,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+	type Ancestry,
+	type AncestryProbe,
 	assertServedBuild,
 	BUILD_ID_PATH,
 	CONSOLE_BUILD,
+	consoleChecksVerdict,
+	type FetchLike,
+	githubAncestry,
 	MARKETING_BUILD,
+	MARKETING_REPO,
+	OTHER_REPO_CHECKS,
 	type BuildTarget,
 	type ServedBuild,
 } from "../../scripts/e2e/build-id-check";
@@ -181,6 +188,7 @@ async function runCheck(
 	served: ServedBuild,
 	expected: string | undefined,
 	target: BuildTarget = CONSOLE_BUILD,
+	ancestry?: AncestryProbe,
 ) {
 	const visited: string[] = [];
 	const failures: string[] = [];
@@ -196,6 +204,7 @@ async function runCheck(
 		},
 		expected,
 		{ fail: (why) => failures.push(why), note: (what) => notes.push(what) },
+		ancestry,
 	);
 	return { visited, failures, notes };
 }
@@ -314,5 +323,157 @@ describe("post-deploy smoke: marketing-build-id", () => {
 	it("the two checks read different apps — neither can stand in for the other", () => {
 		expect(upstreamFor(CONSOLE_BUILD.path)).toBe("app:3000");
 		expect(upstreamFor(MARKETING_BUILD.path)).toBe("marketing:3000");
+	});
+});
+
+// #9148: web deployed a NEWER marketing build between our read-back of marketing.image.env and the
+// smoke. A served sha that descends from the recorded one is newer bytes, not stale ones.
+const NEWER = "97457d34aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const RECORDED = "2cf78802bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+/** An ancestry probe with a canned answer that records every comparison it is asked for. */
+function cannedAncestry(answer: Ancestry) {
+	const asked: Array<[string, string]> = [];
+	const probe: AncestryProbe = {
+		repo: MARKETING_REPO,
+		/** Records the pair and answers with the canned relation. */
+		async relate(expected, served) {
+			asked.push([expected, served]);
+			return answer;
+		},
+	};
+	return { probe, asked };
+}
+
+describe("post-deploy smoke: marketing-build-id against a newer web deploy (#9148)", () => {
+	it("passes a served sha that descends from the recorded one, and says it is newer", async () => {
+		const { probe, asked } = cannedAncestry({ kind: "descendant", status: "ahead" });
+		const r = await runCheck({ version: NEWER, finalPathname: "/" }, RECORDED, MARKETING_BUILD, probe);
+		expect(asked).toEqual([[RECORDED, NEWER]]);
+		expect(r.failures).toEqual([]);
+		expect(r.notes.join()).toContain(`descends from the recorded ${RECORDED}`);
+	});
+
+	it.each(["behind", "diverged"])("fails a served sha that is %s of the recorded one", async (status) => {
+		const { probe } = cannedAncestry({ kind: "not-descendant", status });
+		const r = await runCheck({ version: NEWER, finalPathname: "/" }, RECORDED, MARKETING_BUILD, probe);
+		expect(r.failures).toHaveLength(1);
+		expect(r.failures[0]).toContain("stale bytes");
+		expect(r.failures[0]).toContain(status);
+	});
+
+	it("says NOT ASSERTED, with the reason, when the comparison could not be made — never a pass", async () => {
+		const { probe } = cannedAncestry({ kind: "unknown", reason: "the compare API answered HTTP 502" });
+		const r = await runCheck({ version: NEWER, finalPathname: "/" }, RECORDED, MARKETING_BUILD, probe);
+		expect(r.failures).toEqual([]);
+		expect(r.notes).toHaveLength(1);
+		expect(r.notes[0]).toMatch(/^NOT ASSERTED/);
+		expect(r.notes[0]).toContain("HTTP 502");
+	});
+
+	it("does not ask about an exact match", async () => {
+		const { probe, asked } = cannedAncestry({ kind: "not-descendant", status: "behind" });
+		const r = await runCheck({ version: RECORDED, finalPathname: "/" }, RECORDED, MARKETING_BUILD, probe);
+		expect(asked).toEqual([]);
+		expect(r.failures).toEqual([]);
+	});
+
+	it("still fails a page with no build id, or one that is not a sha, without asking", async () => {
+		const { probe, asked } = cannedAncestry({ kind: "descendant", status: "ahead" });
+		for (const version of [null, "unset", "v1.2.3", "HEAD"]) {
+			const r = await runCheck({ version, finalPathname: "/" }, RECORDED, MARKETING_BUILD, probe);
+			expect(r.failures).toHaveLength(1);
+			expect(r.failures[0]).toContain("stale bytes");
+		}
+		expect(asked).toEqual([]);
+	});
+
+	it("still fails a redirect off `/`, even when the comparison would pass", async () => {
+		const { probe } = cannedAncestry({ kind: "descendant", status: "ahead" });
+		const r = await runCheck({ version: NEWER, finalPathname: "/login" }, RECORDED, MARKETING_BUILD, probe);
+		expect(r.failures).toHaveLength(1);
+	});
+
+	it("keeps NOT ASSERTED for an empty expectation, without asking", async () => {
+		const { probe, asked } = cannedAncestry({ kind: "descendant", status: "ahead" });
+		const r = await runCheck({ version: NEWER, finalPathname: "/" }, "", MARKETING_BUILD, probe);
+		expect(asked).toEqual([]);
+		expect(r.notes.join()).toContain("NOT ASSERTED (apps unchanged)");
+	});
+});
+
+/** A fake fetch that records the request and answers with `res`, or throws `res` when it is an Error. */
+function fakeFetch(res: { ok: boolean; status: number; body: unknown } | Error) {
+	const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+	const fetchImpl: FetchLike = async (url, init) => {
+		calls.push({ url, headers: init.headers });
+		if (res instanceof Error) throw res;
+		return { ok: res.ok, status: res.status, json: async () => res.body };
+	};
+	return { fetchImpl, calls };
+}
+
+describe("githubAncestry — the compare API, read", () => {
+	it("asks compare/<recorded>...<served> on alethialabs-io/web, with the token when there is one", async () => {
+		const { fetchImpl, calls } = fakeFetch({ ok: true, status: 200, body: { status: "ahead" } });
+		await githubAncestry(MARKETING_REPO, "tkn", fetchImpl).relate(RECORDED, NEWER);
+		expect(calls[0].url).toBe(`https://api.github.com/repos/alethialabs-io/web/compare/${RECORDED}...${NEWER}`);
+		expect(calls[0].headers.authorization).toBe("Bearer tkn");
+	});
+
+	it("sends no authorization header without a token", async () => {
+		const { fetchImpl, calls } = fakeFetch({ ok: true, status: 200, body: { status: "ahead" } });
+		await githubAncestry(MARKETING_REPO, undefined, fetchImpl).relate(RECORDED, NEWER);
+		expect(calls[0].headers.authorization).toBeUndefined();
+	});
+
+	it.each([
+		["ahead", "descendant"],
+		["identical", "descendant"],
+		["behind", "not-descendant"],
+		["diverged", "not-descendant"],
+	])("maps status %s to %s", async (status, kind) => {
+		const { fetchImpl } = fakeFetch({ ok: true, status: 200, body: { status } });
+		expect((await githubAncestry(MARKETING_REPO, undefined, fetchImpl).relate(RECORDED, NEWER)).kind).toBe(kind);
+	});
+
+	it.each([
+		["an HTTP error", { ok: false, status: 404, body: { message: "Not Found" } }, "HTTP 404"],
+		["a body with no status", { ok: true, status: 200, body: { message: "?" } }, "no known status"],
+		["an unknown status", { ok: true, status: 200, body: { status: "sideways" } }, "sideways"],
+		["a non-object body", { ok: true, status: 200, body: null }, "no known status"],
+		["a network failure", new Error("ECONNRESET"), "ECONNRESET"],
+	])("is unknown, with the reason, on %s", async (_label, res, reason) => {
+		const { fetchImpl } = fakeFetch(res);
+		const rel = await githubAncestry(MARKETING_REPO, undefined, fetchImpl).relate(RECORDED, NEWER);
+		expect(rel.kind).toBe("unknown");
+		expect(rel.kind === "unknown" ? rel.reason : "").toContain(reason);
+	});
+});
+
+describe("consoleChecksVerdict — what the console rollback reads (#9148)", () => {
+	const ok = (id: string) => ({ id, failures: [] });
+	const bad = (id: string) => ({ id, failures: ["x"] });
+
+	it("names marketing-build-id, and only it, as another repository's check", () => {
+		expect([...OTHER_REPO_CHECKS]).toEqual(["marketing-build-id"]);
+	});
+
+	it("is `passed` when only marketing-build-id failed — the run 48350714182 case", () => {
+		expect(consoleChecksVerdict([ok("build-id"), bad("marketing-build-id"), ok("health")], 3)).toBe("passed");
+	});
+
+	it("is `failed` when a console check failed, with or without marketing", () => {
+		expect(consoleChecksVerdict([bad("build-id"), ok("marketing-build-id")], 2)).toBe("failed");
+		expect(consoleChecksVerdict([bad("health"), bad("marketing-build-id")], 2)).toBe("failed");
+	});
+
+	it("is `failed` for a run that did not finish the manifest — the rollback's default stands", () => {
+		expect(consoleChecksVerdict([bad("controls")], 13)).toBe("failed");
+		expect(consoleChecksVerdict([ok("controls")], 13)).toBe("failed");
+	});
+
+	it("is `passed` when everything passed", () => {
+		expect(consoleChecksVerdict([ok("build-id"), ok("marketing-build-id")], 2)).toBe("passed");
 	});
 });
