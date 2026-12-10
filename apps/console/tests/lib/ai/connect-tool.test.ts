@@ -10,6 +10,7 @@ import type { z } from "zod";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
 import { connectTools } from "@/lib/ai/tools/connect";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/aws/identities", () => ({
@@ -59,20 +60,31 @@ describe("connect_cloud — which clouds it accepts", () => {
 	/** The tool's input schema as the zod type it is at run time (the AI SDK's type erases it). */
 	const schema = () => connectTools().connect_cloud.inputSchema as z.ZodType;
 
-	it.each(["aws", "gcp", "azure", "hetzner"])("accepts %s", (provider) => {
+	it.each(["aws", "gcp", "azure", "alibaba", "hetzner"])("accepts %s", (provider) => {
 		expect(schema().safeParse({ provider }).success).toBe(true);
 	});
 
-	it.each(["alibaba", "digitalocean", "civo", "kubernetes"])("refuses %s", (provider) => {
+	it.each(["digitalocean", "civo", "kubernetes"])("refuses %s", (provider) => {
 		expect(schema().safeParse({ provider }).success).toBe(false);
 	});
 
-	it("accepts a provisioning cloud once the operator setting names it", async () => {
-		const parsed = await withHiddenClouds(["alibaba"], () => schema().safeParse({ provider: "alibaba" }));
-		expect(parsed.success).toBe(true);
+	it("does not name a cloud that is not offered in its description", () => {
+		expect(connectTools().connect_cloud.description).not.toMatch(/digitalocean|civo/i);
 	});
 
-	it("does not name a cloud that is not offered in its description", () => {
-		expect(connectTools().connect_cloud.description).not.toMatch(/alibaba|digitalocean|civo/i);
+	describe("a hidden provisioning cloud", () => {
+		// No provisioning cloud is hidden in the real catalog since 2026-12-10, so Alibaba is marked
+		// hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
+		it("is refused, and named nowhere in the description", () => {
+			expect(schema().safeParse({ provider: "alibaba" }).success).toBe(false);
+			expect(connectTools().connect_cloud.description).not.toMatch(/alibaba/i);
+		});
+
+		it("is accepted once the operator setting names it", async () => {
+			const parsed = await withHiddenClouds(["alibaba"], () => schema().safeParse({ provider: "alibaba" }));
+			expect(parsed.success).toBe(true);
+		});
 	});
 });

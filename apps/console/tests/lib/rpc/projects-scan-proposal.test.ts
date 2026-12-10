@@ -82,6 +82,7 @@ const { recordAiUsage } = await import("@/lib/billing/ai-quota");
 const { getVerifiedCloudIdentities } = await import("@/app/server/actions/aws/identities");
 const { getProjectAsFormData } = await import("@/app/server/actions/projects");
 const { withHiddenClouds } = await import("@/lib/cloud-providers/availability");
+const { hideCloudInCatalog } = await import("@/tests/support/hidden-provisionable-cloud");
 const { readDuplicateTargets, readScanProposal, readScanStatus } = await import(
 	"@/lib/rpc/procedures/projects"
 );
@@ -168,6 +169,11 @@ describe("the scan reads address a SCAN the reader may see", () => {
 });
 
 describe("readScanProposal — the account a proposal is placed on", () => {
+	// The examples below need a PROVISIONING cloud that is not offered. None is hidden in the real
+	// catalog since 2026-12-10, so Alibaba is marked hidden for this block
+	// (tests/support/hidden-provisionable-cloud.ts).
+	hideCloudInCatalog("alibaba");
+
 	it("an org whose only account is on a cloud that is not offered still needs setup", async () => {
 		scanned("00000000-0000-4000-8000-000000000011");
 		vi.mocked(getVerifiedCloudIdentities).mockResolvedValue([account("alibaba"), account("civo")]);
@@ -201,6 +207,15 @@ describe("readScanProposal — the account a proposal is placed on", () => {
 	});
 });
 
+describe("readScanProposal — Alibaba, offered as the catalog ships", () => {
+	it("takes an Alibaba account with no operator setting", async () => {
+		scanned("00000000-0000-4000-8000-000000000015");
+		vi.mocked(getVerifiedCloudIdentities).mockResolvedValue([account("alibaba"), account("gcp")]);
+		const result = await readScanProposal("00000000-0000-4000-8000-000000000015");
+		expect(result).toMatchObject({ status: "READY", proposal: { identityId: "ci-alibaba", provider: "alibaba" } });
+	});
+});
+
 describe("readDuplicateTargets — the accounts a clone can go to", () => {
 	const everyCloud = ["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"].map(account);
 
@@ -213,18 +228,26 @@ describe("readDuplicateTargets — the accounts a clone can go to", () => {
 		db.rows = [{ project_name: "My App" }];
 	});
 
-	it("lists the other offered clouds a project can be provisioned on — Hetzner among them", async () => {
+	it("lists the other offered clouds a project can be provisioned on — Hetzner and Alibaba among them", async () => {
 		const targets = await readDuplicateTargets("00000000-0000-4000-8000-000000000021");
-		// Not aws (the source's own cloud), not alibaba (not offered), not digitalocean or civo
-		// (not offered, and no project can be provisioned on them at all).
-		expect(targets.identities.map((i) => i.provider)).toEqual(["gcp", "azure", "hetzner"]);
+		// Not aws (the source's own cloud), not digitalocean or civo (not offered, and no project can
+		// be provisioned on them at all).
+		expect(targets.identities.map((i) => i.provider)).toEqual(["gcp", "azure", "alibaba", "hetzner"]);
 	});
 
-	it("adds a provisioning cloud once the operator setting names it, and only that one", async () => {
-		const targets = await withHiddenClouds(["alibaba", "digitalocean", "civo"], () =>
-			readDuplicateTargets("00000000-0000-4000-8000-000000000022"),
-		);
-		expect(targets.identities.map((i) => i.provider)).toEqual(["gcp", "azure", "alibaba", "hetzner"]);
+	describe("with a provisioning cloud hidden", () => {
+		// No provisioning cloud is hidden in the real catalog since 2026-12-10, so Alibaba is marked
+		// hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
+		it("leaves it out, and adds it once the operator setting names it, and only that one", async () => {
+			const hidden = await readDuplicateTargets("00000000-0000-4000-8000-000000000024");
+			expect(hidden.identities.map((i) => i.provider)).toEqual(["gcp", "azure", "hetzner"]);
+			const targets = await withHiddenClouds(["alibaba", "digitalocean", "civo"], () =>
+				readDuplicateTargets("00000000-0000-4000-8000-000000000022"),
+			);
+			expect(targets.identities.map((i) => i.provider)).toEqual(["gcp", "azure", "alibaba", "hetzner"]);
+		});
 	});
 
 	it("still suggests a name per provisioning slug: the map is a parser's, not an offer", async () => {

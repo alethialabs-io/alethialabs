@@ -179,7 +179,7 @@ pass the id.`
 }
 
 // enabledConnectorList returns the display names of the clouds a connector exists for, as one
-// phrase: "AWS, GCP, Azure and Hetzner".
+// phrase: "AWS, GCP, Azure, Alibaba and Hetzner".
 func enabledConnectorList() string {
 	var out []string
 	for _, c := range catalog.MustLoad().Live.Providers {

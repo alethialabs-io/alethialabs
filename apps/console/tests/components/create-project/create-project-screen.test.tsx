@@ -127,13 +127,14 @@ function cloud(slug: string, name: string, accounts: ConnectorWithConnection["ac
 	};
 }
 
-/** The connectors list: Hetzner connected, AWS not, and Alibaba connected but not offered. */
+/** The connectors list: Hetzner connected, AWS not, and DigitalOcean connected but not offered. */
 const INTEGRATIONS = [
 	cloud("aws", "Amazon Web Services"),
 	cloud("gcp", "Google Cloud"),
 	cloud("azure", "Microsoft Azure"),
+	cloud("alibaba", "Alibaba Cloud"),
 	cloud("hetzner", "Hetzner", [{ identityId: HZ, name: "hz-main", status: "connected" }]),
-	cloud("alibaba", "Alibaba Cloud", [{ identityId: "x", name: "ali", status: "connected" }]),
+	cloud("digitalocean", "DigitalOcean", [{ identityId: "x", name: "do", status: "connected" }]),
 ];
 
 /** Renders the screen; returns its query client. */
@@ -158,7 +159,7 @@ function renderScreen(
 		<QueryClientProvider client={client}>
 			<CreateProjectScreen
 				orgSlug="acme"
-				offered={["aws", "gcp", "azure", "hetzner"]}
+				offered={["aws", "gcp", "azure", "alibaba", "hetzner"]}
 				integrations={(options.integrations ?? INTEGRATIONS) as unknown as ConnectorWithConnection[]}
 				canManage
 				awsSetup={null}
@@ -202,12 +203,12 @@ describe("CreateProjectScreen — what it works out", () => {
 		expect(screen.getByRole("radio", { name: /Standard/ })).toBeChecked();
 	});
 
-	it("shows the four offered clouds and says why a connected Alibaba account is not one of them", async () => {
+	it("shows the five offered clouds and says why a connected DigitalOcean account is not one of them", async () => {
 		renderScreen();
 		await createButton();
 		const clouds = screen.getAllByRole("radio").filter((radio) => radio.getAttribute("name") === "provider");
-		expect(clouds.map((radio) => radio.getAttribute("value"))).toEqual(["aws", "gcp", "azure", "hetzner"]);
-		expect(screen.getByText(/Alibaba Cloud: Not available for new projects/)).toBeInTheDocument();
+		expect(clouds.map((radio) => radio.getAttribute("value"))).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
+		expect(screen.getByText(/DigitalOcean: Not available for new projects/)).toBeInTheDocument();
 	});
 
 	it("asks nothing about a cloud for a blank project", async () => {

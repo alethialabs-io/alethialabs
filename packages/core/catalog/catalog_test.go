@@ -208,8 +208,9 @@ func TestAvailabilityIsDeclaredForEveryCloud(t *testing.T) {
 	}
 }
 
-// TestOfferedClouds fixes the offered set by decision (2026-11-17): AWS, GCP, Azure and Hetzner are
-// offered; Alibaba, DigitalOcean and Civo are hidden. The order is catalog.json's.
+// TestOfferedClouds fixes the offered set by decision: AWS, GCP, Azure, Alibaba and Hetzner are
+// offered (Alibaba restored by the founder's ruling of 2026-12-10, superseding the 2026-11-17 hide);
+// DigitalOcean and Civo are hidden. The order is catalog.json's.
 func TestOfferedClouds(t *testing.T) {
 	t.Setenv(HiddenCloudsEnv, "")
 	c := MustLoad()
@@ -223,7 +224,7 @@ func TestOfferedClouds(t *testing.T) {
 		t.Fatalf("connectable clouds = %v, want %v (catalog.json order)", all, wantAll)
 	}
 
-	want := []string{"aws", "gcp", "azure", "hetzner"}
+	want := []string{"aws", "gcp", "azure", "alibaba", "hetzner"}
 	if got := c.OfferedProviders(); !slices.Equal(got, want) {
 		t.Errorf("OfferedProviders() = %v, want %v", got, want)
 	}
@@ -232,7 +233,7 @@ func TestOfferedClouds(t *testing.T) {
 			t.Errorf("Offered(%q) = false, want true", slug)
 		}
 	}
-	for _, slug := range []string{"alibaba", "digitalocean", "civo"} {
+	for _, slug := range []string{"digitalocean", "civo"} {
 		if c.Offered(slug) {
 			t.Errorf("Offered(%q) = true, want false", slug)
 		}
@@ -253,40 +254,40 @@ func TestHiddenCloudOverride(t *testing.T) {
 	c := MustLoad()
 
 	t.Run("re-enables only the named hidden cloud", func(t *testing.T) {
-		t.Setenv(HiddenCloudsEnv, "alibaba")
-		if !c.Offered("alibaba") {
-			t.Error("alibaba is not offered under the override")
+		t.Setenv(HiddenCloudsEnv, "digitalocean")
+		if !c.Offered("digitalocean") {
+			t.Error("digitalocean is not offered under the override")
 		}
 		if c.Offered("civo") {
 			t.Error("civo is offered although the override does not name it")
 		}
-		want := []string{"aws", "gcp", "azure", "alibaba", "hetzner"}
+		want := []string{"aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner"}
 		if got := c.OfferedProviders(); !slices.Equal(got, want) {
 			t.Errorf("OfferedProviders() = %v, want %v", got, want)
 		}
 	})
 
 	t.Run("accepts spaces, blanks and repeats", func(t *testing.T) {
-		t.Setenv(HiddenCloudsEnv, " civo , ,alibaba,civo,")
+		t.Setenv(HiddenCloudsEnv, " civo , ,digitalocean,civo,")
 		got, err := c.HiddenCloudOverride()
 		if err != nil {
 			t.Fatalf("HiddenCloudOverride: %v", err)
 		}
-		if want := []string{"civo", "alibaba"}; !slices.Equal(got, want) {
+		if want := []string{"civo", "digitalocean"}; !slices.Equal(got, want) {
 			t.Errorf("HiddenCloudOverride() = %v, want %v", got, want)
 		}
 	})
 
 	t.Run("cannot narrow the offered set", func(t *testing.T) {
 		t.Setenv(HiddenCloudsEnv, "aws")
-		want := []string{"aws", "gcp", "azure", "hetzner"}
+		want := []string{"aws", "gcp", "azure", "alibaba", "hetzner"}
 		if got := c.OfferedProviders(); !slices.Equal(got, want) {
 			t.Errorf("OfferedProviders() = %v, want %v", got, want)
 		}
 	})
 
 	t.Run("reports an unknown slug and enables nothing for it", func(t *testing.T) {
-		t.Setenv(HiddenCloudsEnv, "alibaba,nimbus,Civo")
+		t.Setenv(HiddenCloudsEnv, "digitalocean,nimbus,Civo")
 		got, err := c.HiddenCloudOverride()
 		if err == nil {
 			t.Fatal("HiddenCloudOverride returned no error for unknown slugs")
@@ -296,13 +297,13 @@ func TestHiddenCloudOverride(t *testing.T) {
 				t.Errorf("error %q does not name %q", err, slug)
 			}
 		}
-		if want := []string{"alibaba"}; !slices.Equal(got, want) {
+		if want := []string{"digitalocean"}; !slices.Equal(got, want) {
 			t.Errorf("HiddenCloudOverride() = %v, want %v", got, want)
 		}
 		if c.Offered("nimbus") || c.Offered("civo") {
 			t.Error("an unknown or differently-cased slug enabled a cloud")
 		}
-		if !c.Offered("alibaba") {
+		if !c.Offered("digitalocean") {
 			t.Error("the valid item of a partly invalid override was not applied")
 		}
 	})

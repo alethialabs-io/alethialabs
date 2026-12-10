@@ -27,7 +27,7 @@ again.
 | 403 | you cannot mint an admin kubeconfig for this cluster: … drop --admin for read-only access | Run it without `--admin`. For admin access, sign in as yourself with `alethia login`, or ask for a role with `cluster:access_admin`. |
 | 404 | the cluster was not found in the active organization | Run `alethia org switch`, or pass `--org`. |
 | 409 | The cluster has not been provisioned, so there is nothing to mint a kubeconfig for | Deploy the environment. Drafts and environments being destroyed cannot get a kubeconfig. |
-| 422 | This cluster's cloud cannot mint a kubeconfig through Alethia | The cluster is not on AWS, GCP, Azure or Hetzner. Use the cloud's own CLI. |
+| 422 | This cluster's cloud cannot mint a kubeconfig through Alethia | The cluster is not on AWS, GCP, Azure, Alibaba Cloud or Hetzner. Use the cloud's own CLI. |
 | 429 | too many kubeconfig requests — try again in … | You made more than 20 requests in 10 minutes in this organization (the limit is per person); each new exec token counts. Wait the time shown. |
 
 ## The CLI gives up while it waits

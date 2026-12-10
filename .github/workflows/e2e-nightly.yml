@@ -71,7 +71,7 @@ on:
   workflow_dispatch:
     inputs:
       provider:
-        description: "Cloud to prove. Each green-skips until a maintainer wires its gate secret/var (hetzner: HCLOUD_TOKEN; aws: vars.E2E_AWS_ROLE_ARN; gcp: vars.E2E_GCP_WIF_PROVIDER; azure: vars.E2E_AZURE_CLIENT_ID; alibaba: vars.E2E_ALIBABA_ROLE_ARN) + applies its OIDC/WIF/RAM stack. alibaba is DISPATCH-ONLY: the catalog marks it hidden, so no schedule runs it and it is outside the exit criteria; it stays here so its code can still be driven by hand."
+        description: "Cloud to prove. Each green-skips until a maintainer wires its gate secret/var (hetzner: HCLOUD_TOKEN; aws: vars.E2E_AWS_ROLE_ARN; gcp: vars.E2E_GCP_WIF_PROVIDER; azure: vars.E2E_AZURE_CLIENT_ID; alibaba: vars.E2E_ALIBABA_ROLE_ARN) + applies its OIDC/WIF/RAM stack. alibaba is offered again (PROGRAMME.md D7) and is on the schedule, but its SCHEDULED leg also green-skips until vars.E2E_ALIBABA_NIGHTLY_ARMED is 1 — unarmed until Alibaba credits cover it. A dispatch of alibaba is not affected by that arm."
         type: choice
         options:
           - hetzner
@@ -490,13 +490,14 @@ jobs:
         # scripts/check-e2e-spend-guard.mjs fails the build when the copy and the catalog disagree
         # in either direction. A cloud the catalog marks `hidden` is DISPATCH-ONLY: it keeps its
         # entry in `options:` above, its gate and its spend control, and it is absent from the
-        # literal below. alibaba is in that state. Restoring it to the schedule is: mark it
-        # `available` in the catalog, then add it back here — R6 is red until both are done.
+        # literal below. No cloud is in that state today: alibaba was, and was restored on
+        # 2026-12-10 (PROGRAMME.md D7). Its scheduled leg stays UNARMED behind
+        # vars.E2E_ALIBABA_NIGHTLY_ARMED (see the gate below; R7 of the spend guard holds it there).
         #
         # The cli-demo grid (#4227) is a DISPATCH-only third branch, in serial order, cheapest first;
         # alibaba is excluded by maintainer ruling. The scheduled set stays the LAST literal on this
         # line — scripts/check-e2e-spend-guard.mjs reads it from there.
-        provider: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.cli_demo_grid == 'true' && fromJSON('["hetzner","aws","gcp","azure"]') || fromJSON(format('["{0}"]', github.event.inputs.provider))) || fromJSON('["hetzner","aws","gcp","azure"]') }}
+        provider: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.cli_demo_grid == 'true' && fromJSON('["hetzner","aws","gcp","azure"]') || fromJSON(format('["{0}"]', github.event.inputs.provider))) || fromJSON('["hetzner","aws","gcp","azure","alibaba"]') }}
     services:
       # Mirrors ci.yml's integration/provision-e2e jobs: a throwaway Postgres that
       # db:migrate turns into the real control-plane schema + programmables
@@ -555,12 +556,19 @@ jobs:
       ALETHIA_E2E_AZURE_ADMIN_GROUP_OBJECT_ID: ${{ vars.ALETHIA_E2E_AZURE_ADMIN_GROUP_OBJECT_ID }}
       E2E_ALIBABA_ROLE_ARN: ${{ vars.E2E_ALIBABA_ROLE_ARN }}
       E2E_ALIBABA_OIDC_PROVIDER_ARN: ${{ vars.E2E_ALIBABA_OIDC_PROVIDER_ARN }}
+      # The ARM for the SCHEDULED alibaba leg (PROGRAMME.md D7, 2026-12-10). The Alibaba account's
+      # payment backstop is a personal card and the founder is never billed, so a scheduled run
+      # green-skips alibaba unless this is exactly `1`, even though E2E_ALIBABA_ROLE_ARN is set.
+      # Arming waits for Alibaba credits and is the maintainer's call. A dispatch ignores it: a
+      # human started that run and is watching it, and the prepaid refusal still holds there.
+      # Rule R7 of scripts/check-e2e-spend-guard.mjs fails the build if this or the gate's use of it
+      # goes away while alibaba is on the schedule.
+      E2E_ALIBABA_NIGHTLY_ARMED: ${{ vars.E2E_ALIBABA_NIGHTLY_ARMED }}
       # A DISPATCH-ONLY cloud is one the catalog marks hidden, and a hidden cloud is not accepted
-      # for anything new unless the operator names it in this setting. So the leg that drives one
-      # names itself, and every other leg leaves the setting empty and runs as production does.
-      # Rule R6 of scripts/check-e2e-spend-guard.mjs holds this to the dispatch-only set: a
-      # dispatch-only cloud with no branch here fails, and so does a branch for a scheduled cloud.
-      ALETHIA_ENABLE_HIDDEN_CLOUDS: ${{ matrix.provider == 'alibaba' && 'alibaba' || '' }}
+      # for anything new unless the operator names it in ALETHIA_ENABLE_HIDDEN_CLOUDS. Its leg must
+      # name itself there (`matrix.provider == '<c>' && '<c>' || ''`) and no other leg may. Rule R6
+      # of scripts/check-e2e-spend-guard.mjs holds the setting to the dispatch-only set, which is
+      # empty today, so the setting is absent and every leg runs as production does.
       ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
       ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
       ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
@@ -586,6 +594,7 @@ jobs:
         env:
           PROVIDER: ${{ matrix.provider }}
           DIMENSION: ${{ needs.resolve.outputs.dimension }}
+          EVENT_NAME: ${{ github.event_name }}
           # The cli-demo BROKER gate's inputs (#4227). Repo VARIABLES — an origin, an audience and a
           # pool name are identifiers, not credentials. The matching trust is #4226's to apply.
           E2E_ISSUER_URL: ${{ vars.E2E_ISSUER_URL }}
@@ -597,7 +606,12 @@ jobs:
             aws)     TOKEN="$E2E_AWS_ROLE_ARN";          SECRET_NAME="E2E_AWS_ROLE_ARN (repo variable)" ;;
             gcp)     TOKEN="$E2E_GCP_WIF_PROVIDER";      SECRET_NAME="E2E_GCP_WIF_PROVIDER (repo variable)" ;;
             azure)   TOKEN="$E2E_AZURE_CLIENT_ID";       SECRET_NAME="E2E_AZURE_CLIENT_ID (repo variable)" ;;
-            alibaba) TOKEN="$E2E_ALIBABA_ROLE_ARN";      SECRET_NAME="E2E_ALIBABA_ROLE_ARN (repo variable)" ;;
+            alibaba)
+              TOKEN="$E2E_ALIBABA_ROLE_ARN";      SECRET_NAME="E2E_ALIBABA_ROLE_ARN (repo variable)"
+              # UNARMED on a timer (D7): no scheduled alibaba spend until the arm is exactly 1.
+              if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$E2E_ALIBABA_NIGHTLY_ARMED" != "1" ]; then
+                TOKEN=""; SECRET_NAME="E2E_ALIBABA_NIGHTLY_ARMED (repo variable, must be 1 — arms the SCHEDULED alibaba leg; unarmed until Alibaba credits cover it, PROGRAMME.md D7)"
+              fi ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           if [ -z "$TOKEN" ]; then

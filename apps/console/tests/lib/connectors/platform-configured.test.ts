@@ -31,17 +31,17 @@ describe("computePlatformConfigured — issuer-direct keyless clouds", () => {
 		issuerState.on = false;
 	});
 
-	it("aws / gcp / azure / alibaba are all false without the issuer", async () => {
-		const c = await withHiddenClouds(["alibaba"], () => computePlatformConfigured());
+	it("aws / gcp / azure / alibaba are all false without the issuer", () => {
+		const c = computePlatformConfigured();
 		expect(c.aws).toBe(false);
 		expect(c.gcp).toBe(false);
 		expect(c.azure).toBe(false);
 		expect(c.alibaba).toBe(false);
 	});
 
-	it("the issuer alone enables aws, gcp and azure, and alibaba where it is offered", async () => {
+	it("the issuer alone enables aws, gcp, azure and alibaba", () => {
 		issuerState.on = true;
-		const c = await withHiddenClouds(["alibaba"], () => computePlatformConfigured());
+		const c = computePlatformConfigured();
 		expect(c.aws).toBe(true);
 		expect(c.gcp).toBe(true);
 		expect(c.azure).toBe(true);
@@ -64,19 +64,18 @@ describe("computePlatformConfigured — a cloud this deployment does not offer",
 
 	it("is false for every hidden cloud, with the issuer configured", () => {
 		const c = computePlatformConfigured();
-		expect(c.alibaba).toBe(false);
 		expect(c.digitalocean).toBe(false);
 		expect(c.civo).toBe(false);
 		expect(c.aws).toBe(true);
 		expect(c.gcp).toBe(true);
 		expect(c.azure).toBe(true);
+		expect(c.alibaba).toBe(true);
 		expect(c.hetzner).toBe(true);
 	});
 
 	it("re-enabling one hidden cloud changes that cloud only", async () => {
 		const c = await withHiddenClouds(["civo"], () => computePlatformConfigured());
 		expect(c.civo).toBe(true);
-		expect(c.alibaba).toBe(false);
 		expect(c.digitalocean).toBe(false);
 	});
 });

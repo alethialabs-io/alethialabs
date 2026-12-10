@@ -27,7 +27,7 @@ import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 const h = vi.hoisted(() => ({
 	start: vi.fn(),
 	connect: vi.fn(),
-	offered: { clouds: ["aws", "gcp", "azure", "hetzner"] },
+	offered: { clouds: ["aws", "gcp", "azure", "alibaba", "hetzner"] },
 	keyless: { readiness: { ready: true } as { ready: boolean; reason?: string } },
 }));
 
@@ -125,7 +125,7 @@ function Host({
 	const connect = useCloudConnect({ integrations: [], refreshRouteOnClose: false, onConnected, gcpSetup });
 	return (
 		<>
-			{["aws", "gcp", "azure", "hetzner", "alibaba"].map((slug) => (
+			{["aws", "gcp", "azure", "hetzner", "alibaba", "digitalocean"].map((slug) => (
 				<button key={slug} type="button" onClick={() => void connect.openConnect(cloud(slug))}>
 					{`Open ${slug}`}
 				</button>
@@ -165,7 +165,7 @@ beforeEach(() => {
 	h.connect.mockReset();
 	h.start.mockResolvedValue({ ok: true, data: { identityId: STARTED } });
 	h.connect.mockResolvedValue(verified(STARTED));
-	h.offered.clouds = ["aws", "gcp", "azure", "hetzner"];
+	h.offered.clouds = ["aws", "gcp", "azure", "alibaba", "hetzner"];
 	h.keyless.readiness = { ready: true };
 });
 
@@ -181,19 +181,26 @@ describe("one sheet, opened from the URL", () => {
 
 	it("does not open for a cloud this release does not offer", () => {
 		renderHost();
-		fireEvent.click(screen.getByRole("button", { name: "Open alibaba" }));
+		fireEvent.click(screen.getByRole("button", { name: "Open digitalocean" }));
 		expect(testParam("wizard")).toBeNull();
 	});
 
 	it("says so when a link names a cloud that is not offered", async () => {
-		setTestSearch("wizard=cloud-connect&step=alibaba");
+		setTestSearch("wizard=cloud-connect&step=digitalocean");
 		renderHost();
-		expect(await screen.findByText("Alibaba Cloud is not available in this release.")).toBeInTheDocument();
-		expect(screen.queryByLabelText("RAM Role ARN")).toBeNull();
+		expect(await screen.findByText("DigitalOcean is not available in this release.")).toBeInTheDocument();
+		expect(screen.queryAllByText(/Create an API token in DigitalOcean/)).toEqual([]);
 	});
 
 	it("opens a re-enabled cloud once the server offers it", async () => {
-		h.offered.clouds = ["aws", "gcp", "azure", "alibaba", "hetzner"];
+		h.offered.clouds = ["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner"];
+		setTestSearch("wizard=cloud-connect&step=digitalocean");
+		renderHost();
+		await waitFor(() => expect(screen.getAllByText(/Create an API token in DigitalOcean/).length).toBeGreaterThan(0));
+		expect(screen.queryByText("DigitalOcean is not available in this release.")).toBeNull();
+	});
+
+	it("opens Alibaba, offered as the catalog ships, with no re-enabling", async () => {
 		setTestSearch("wizard=cloud-connect&step=alibaba");
 		renderHost();
 		expect(await screen.findByLabelText("RAM Role ARN")).toBeInTheDocument();

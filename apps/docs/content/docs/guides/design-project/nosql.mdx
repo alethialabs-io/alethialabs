@@ -15,7 +15,7 @@ Add a NoSQL table to the environment. You can add as many as you need.
 2. Under **Schema**, set the **Partition key** (default `id`) and its **Key type**.
 3. Optional: set a **Sort key** and its **Sort key type**. With the partition key it forms a
    composite key. GCP and Hetzner do not offer a sort key.
-4. Under **Capacity**, choose the **Capacity mode**. Only AWS offers more than one.
+4. Under **Capacity**, choose the **Capacity mode**. Only AWS and Alibaba Cloud offer more than one.
 5. Leave **Point-in-time recovery** on (the default) for continuous backups that you can restore to
    any second in the retention window. It is unavailable on Hetzner, which backs up on a schedule.
 6. Optional: under **Replication**, add **Global replica regions**, such as `us-east-1`. Only AWS and
@@ -26,6 +26,7 @@ Add a NoSQL table to the environment. You can add as many as you need.
 | AWS | DynamoDB | String, Number, Binary | On-Demand, Provisioned |
 | GCP | Firestore | String, Number | Native Mode |
 | Azure | Cosmos DB | String, Number | Serverless |
+| Alibaba Cloud | Tablestore | String, Integer, Binary | Pay-As-You-Go, Reserved Throughput |
 | Hetzner | ScyllaDB in your cluster, with its DynamoDB-compatible API | — | — |
 
 On Azure, replicas apply to the whole Cosmos DB account: it uses every table's list together. The

@@ -669,8 +669,12 @@ func TestGovAnswered_FleetProviderPickerFollowsTheCapabilitySwitch(t *testing.T)
 	}
 
 	govAnsweredTTY(t)
-	keys := make([]tea.KeyType, 0, len(types.AllCloudProviders)+1)
-	for range types.AllCloudProviders {
+	// One KeyDown per option after the first lands on the last option. More would not: huh's
+	// select wraps past its last option, so pressing down once per cloud_provider value only
+	// landed on the last offered cloud while the offered and hidden counts happened to line up.
+	offeredCount := len(cloudProviderNames())
+	keys := make([]tea.KeyType, 0, offeredCount)
+	for i := 1; i < offeredCount; i++ {
 		keys = append(keys, tea.KeyDown)
 	}
 	keys = append(keys, tea.KeyEnter)
