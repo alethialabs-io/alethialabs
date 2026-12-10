@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.17.0...cli-v0.18.0) (2026-12-09)
+
+
+### Features
+
+* **tofu:** engine resolver — pin, .opentofu-version, required_version, default, then the ratchet (IAC-P2d) ([#9174](https://github.com/alethialabs-io/alethialabs/issues/9174)) ([38c20bb](https://github.com/alethialabs-io/alethialabs/commit/38c20bbbabca5dec8a6051d09affd50d586bb7b9))
+
 ## [0.17.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.16.1...cli-v0.17.0) (2026-12-09)
 
 
