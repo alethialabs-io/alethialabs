@@ -74,13 +74,16 @@ export const RUNNER_CAPABILITY_IAC_ENGINE_SELECT = "iac-engine-select";
 const IAC_ENGINE_KEY = "iac_engine";
 
 /**
- * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. FALSE until the runner that
- * models the key and advertises {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT} is released (#9063): until
- * then no runner could be served such a job, so every one would fail with "update the runner". The
- * spec's ordering rule (§9): the console's snapshot change is merged dark, and turned on after.
- * The columns, the back-fill and the capability gate are live regardless.
+ * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. TRUE since runner 0.20.0,
+ * the first release that models the key and advertises {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}
+ * (#9207). The spec's ordering rule (§9): the console's snapshot change was merged dark and turned on
+ * once that runner shipped, after a release note told self-host operators to update.
+ *
+ * What being live means: every job for an environment with a pin or a last-applied engine carries the
+ * key, so a runner older than 0.20.0 is refused it with "update the runner" ({@link refusalForRunner})
+ * rather than run on its baked engine. There is no grace period (maintainer ruling 2026-12-10).
  */
-export const IAC_ENGINE_SNAPSHOT_LIVE = false;
+export const IAC_ENGINE_SNAPSHOT_LIVE = true;
 
 /** The environment's engine selection input, the snapshot's `iac_engine`. Mirrors Go `types.EngineSelection`. */
 interface IacEngineSelection {
@@ -91,8 +94,9 @@ interface IacEngineSelection {
 }
 
 /**
- * The `iac_engine` value for an environment, or `null` to leave the key off the snapshot: while the
- * key is dark (`live` false), and when the environment has neither a pin nor a last-applied engine.
+ * The `iac_engine` value for an environment, or `null` to leave the key off the snapshot: when `live`
+ * is false (a caller's override; the default is {@link IAC_ENGINE_SNAPSHOT_LIVE}), and when the
+ * environment has neither a pin nor a last-applied engine.
  * The second is what the resolver reads from an absent key anyway ("no pin, never applied", §2.5),
  * so such an environment freezes the same snapshot bytes as before and needs no new runner.
  */

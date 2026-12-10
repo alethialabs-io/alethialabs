@@ -171,12 +171,19 @@ describe("iac_engine (IAC-P2c, #9062)", () => {
 	const capable = parseRunnerCapabilities(RUNNER_CAPABILITY_IAC_ENGINE_SELECT);
 	const withEngine = { project_name: "acme", iac_engine: { pin: null, last_applied: "1.13.11" } };
 
-	it("is dark until the runner that models it ships (#9063): nothing writes the key by default", () => {
-		expect(IAC_ENGINE_SNAPSHOT_LIVE).toBe(false);
-		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" })).toBeNull();
+	it("is live since runner 0.20.0 (#9207): the default writes the key", () => {
+		expect(IAC_ENGINE_SNAPSHOT_LIVE).toBe(true);
+		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" })).toEqual({
+			pin: "1.12.13",
+			last_applied: "1.13.11",
+		});
 	});
 
-	it("once live, carries the pin and the ratchet, and leaves the key off an environment with neither", () => {
+	it("leaves the key off when a caller turns it off", () => {
+		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" }, false)).toBeNull();
+	});
+
+	it("carries the pin and the ratchet, and leaves the key off an environment with neither", () => {
 		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" }, true)).toEqual({
 			pin: "1.12.13",
 			last_applied: "1.13.11",
@@ -190,6 +197,49 @@ describe("iac_engine (IAC-P2c, #9062)", () => {
 			last_applied: null,
 		});
 		expect(iacEngineSnapshot({ engine_pin: null, engine_last_applied: null }, true)).toBeNull();
+	});
+
+	/**
+	 * The snapshot a job freezes for `environment`, built the way the snapshot builder in
+	 * app/server/actions/projects.ts builds it: the default `iacEngineSnapshot`, spread on only when set.
+	 */
+	function frozenSnapshot(environment: { engine_pin: string | null; engine_last_applied: string | null }) {
+		const iacEngine = iacEngineSnapshot(environment);
+		return { project_name: "acme", ...(iacEngine ? { iac_engine: iacEngine } : {}) };
+	}
+
+	it("live, end to end: a ratcheted environment's job is refused to an older runner and served to a 0.20.0 one", () => {
+		const snapshot = frozenSnapshot({ engine_pin: null, engine_last_applied: "1.13.11" });
+		expect(snapshot).toEqual({ project_name: "acme", iac_engine: { pin: null, last_applied: "1.13.11" } });
+
+		// A runner older than 0.20.0 sends no `iac-engine-select`, or no capability header at all.
+		for (const header of [null, `${RUNNER_CAPABILITY_ADDON_BYO_MARKER},${RUNNER_CAPABILITY_BYO_ADMISSION}`]) {
+			const old = parseRunnerCapabilities(header);
+			for (const jobType of ["PLAN", "DEPLOY", "DESTROY"]) {
+				const reason = refusalForRunner(jobType, snapshot, old);
+				expect(reason).toContain("Update the runner, then run the job again.");
+				expect(reason).toContain(RUNNER_CAPABILITY_IAC_ENGINE_SELECT);
+			}
+		}
+
+		// A 0.20.0 runner names the capability among the others and is served the key as stored.
+		const current = parseRunnerCapabilities(
+			`${RUNNER_CAPABILITY_ADDON_BYO_MARKER}, ${RUNNER_CAPABILITY_IAC_ENGINE_SELECT}`,
+		);
+		expect(refusalForRunner("PLAN", snapshot, current)).toBeNull();
+		expect(snapshotForRunner(snapshot, current)).toEqual(snapshot);
+	});
+
+	it("live, end to end: a pinned environment that never applied is refused to an older runner too", () => {
+		const snapshot = frozenSnapshot({ engine_pin: "1.12.13", engine_last_applied: null });
+		expect(snapshot.iac_engine).toEqual({ pin: "1.12.13", last_applied: null });
+		expect(refusalForRunner("PLAN", snapshot, parseRunnerCapabilities(null))).toContain("Update the runner");
+	});
+
+	it("live, end to end: an environment with neither a pin nor a ratchet freezes no key, so any runner takes it", () => {
+		const snapshot = frozenSnapshot({ engine_pin: null, engine_last_applied: null });
+		expect(snapshot).toEqual({ project_name: "acme" });
+		expect(refusalForRunner("PLAN", snapshot, parseRunnerCapabilities(null))).toBeNull();
 	});
 
 	it("refuses, for every job type, a snapshot carrying it to a runner that cannot choose its engine", () => {
