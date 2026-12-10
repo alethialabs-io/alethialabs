@@ -74,7 +74,7 @@ func TestNewContainerFromEnv(t *testing.T) {
 		name      string
 		env       map[string]string
 		operator  string
-		probeUser string
+		probeUser stageIdentity
 		probeErr  error
 		wantErr   string
 		want      Container
@@ -116,10 +116,20 @@ func TestNewContainerFromEnv(t *testing.T) {
 			name:      "a rootful engine runs the stage as the runner's uid:gid",
 			env:       map[string]string{"ALETHIA_SANDBOX_IMAGE": "registry.local/runner:pin"},
 			operator:  "self",
-			probeUser: "1001:121",
+			probeUser: stageIdentity{User: "1001:121"},
 			want: Container{
 				Runtime: "docker", Image: "registry.local/runner:pin", Operator: "self",
 				User: "1001:121", PidsLimit: 512, MemLimit: "2g",
+			},
+		},
+		{
+			name:      "rootless podman runs the stage as the runner's uid through keep-id",
+			env:       map[string]string{"ALETHIA_SANDBOX_IMAGE": "registry.local/runner:pin"},
+			operator:  "managed",
+			probeUser: stageIdentity{User: "1000:1000", Userns: "keep-id"},
+			want: Container{
+				Runtime: "docker", Image: "registry.local/runner:pin", Operator: "managed",
+				User: "1000:1000", Userns: "keep-id", PidsLimit: 512, MemLimit: "2g",
 			},
 		},
 		{
@@ -158,7 +168,7 @@ func TestNewContainerFromEnv(t *testing.T) {
 			// No container engine in a unit test: the probe answers for it.
 			orig := probeStageUser
 			t.Cleanup(func() { probeStageUser = orig })
-			probeStageUser = func(string) (string, error) { return tc.probeUser, tc.probeErr }
+			probeStageUser = func(string) (stageIdentity, error) { return tc.probeUser, tc.probeErr }
 
 			got, err := NewContainerFromEnv(tc.operator)
 			if tc.wantErr != "" {

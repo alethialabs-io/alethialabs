@@ -73,13 +73,15 @@ What the child is allowed to see (`container.go`):
   `<cache>/<version>` mounted read-only at its own path. Design: `docs/design/iac-engine-selection.md` §5.5.
 - **Hardening** — `--rm --init --cap-drop ALL --security-opt no-new-privileges`, pids/memory limits, RW only
   the workdir, and the network policy below.
-- **Stage user** (`stage_user.go`, #9218) — the workdir is `0700` and the activated credential files are
-  `0600`, both owned by the runner's uid, and with `CAP_DAC_OVERRIDE` dropped only their owner can open them.
-  At construction the backend asks the engine (`<runtime> info`) how it maps container uids: a rootless
-  engine (podman on the fleet, rootless docker) already maps container root onto the runner, so the image
-  default is kept; a rootful engine gets `--user <runner uid>:<gid>`, so the stage owns its files and is never
-  real root; docker `userns-remap`, or an engine that cannot say, is refused. CI runs the escape canaries
-  under both rootless podman and rootful docker.
+- **Stage user** (`stage_user.go`, #9218, #9230) — the workdir is `0700` and the activated credential files
+  are `0600`, both owned by the runner's uid, and with `CAP_DAC_OVERRIDE` dropped only their owner can open
+  them. At construction the backend asks the engine (`<runtime> info`) how it maps container uids, and the
+  stage runs as the container uid mapped onto the runner — never the image default, which for the runner
+  image is uid 1000 and, under a rootless engine, a subordinate host uid that owns nothing (#9230). Rootless
+  podman (the fleet) gets `--userns keep-id --user <runner uid>:<gid>` (not root even in its namespace);
+  rootless docker, which has no keep-id, gets `--user 0:0`; a rootful engine gets `--user <runner uid>:<gid>`;
+  docker `userns-remap`, or an engine that cannot say, is refused. CI runs the escape canaries under both
+  rootless podman and rootful docker, including one whose image's default user is the runner image's uid.
 
 ## What makes the isolation real — removing secrets at the source
 

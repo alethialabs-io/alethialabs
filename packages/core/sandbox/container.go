@@ -49,10 +49,14 @@ type Container struct {
 	// Network is the --network value (e.g. an egress-filtered net name on the fleet, or
 	// "none" for a no-egress stage). Empty uses the runtime default.
 	Network string
-	// User is the --user the stage runs as: "<uid>:<gid>" of the runner on a rootful engine, empty
-	// (the image default) on a rootless one, where the engine already maps the container onto the
-	// runner's uid. NewContainerFromEnv decides it from the engine (stage_user.go, #9218).
-	User      string
+	// User is the --user the stage runs as: the container uid the engine maps onto the runner's own
+	// host uid — "<uid>:<gid>" of the runner on a rootful engine and on rootless podman (with
+	// Userns keep-id), "0:0" on rootless docker. Never the image's default user, which under a
+	// rootless engine is a subordinate host uid. NewContainerFromEnv decides it from the engine
+	// (stage_user.go, #9218, #9230).
+	User string
+	// Userns is the --userns the stage runs with: "keep-id" on rootless podman, else empty.
+	Userns    string
 	PidsLimit int
 	MemLimit  string // e.g. "2g"
 	// Engines is the runner host's verified OpenTofu engine cache. Nil leaves engine resolution
@@ -120,11 +124,11 @@ func NewContainerFromEnv(operator string) (Container, error) {
 	}
 	// Which uid the stage runs as depends on how the engine maps container uids (stage_user.go).
 	// An engine that cannot say is a refusal, never a guess.
-	user, err := probeStageUser(runtime)
+	id, err := probeStageUser(runtime)
 	if err != nil {
 		return Container{}, fmt.Errorf("sandbox runtime %q: %w", runtime, err)
 	}
-	c.User = user
+	c.User, c.Userns = id.User, id.Userns
 	return c, nil
 }
 
@@ -411,8 +415,11 @@ func (c Container) buildArgsWithEngine(spec Spec, childEnv []string, engineDir s
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 	}
-	// The runner's own uid:gid on a rootful engine, so the capability-less stage owns its workdir
-	// and the credential files it was given instead of being real root that cannot read them.
+	// The container uid the engine maps onto the runner's own host uid (stage_user.go), so the
+	// capability-less stage owns its workdir and the credential files it was given.
+	if c.Userns != "" {
+		args = append(args, "--userns", c.Userns)
+	}
 	if c.User != "" {
 		args = append(args, "--user", c.User)
 	}

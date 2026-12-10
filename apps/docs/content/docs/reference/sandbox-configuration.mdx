@@ -47,12 +47,14 @@ These variables configure the `Container` backend. They are parsed by `NewContai
 The runner creates the job's working directory and its cloud credential files as its own user, and
 only that user can read them. The job container drops every Linux capability, so it can open them
 only when it runs as that same user. At start-up the runner asks the engine how it maps container
-users (`<runtime> info`) and picks the job container's user to match:
+users (`<runtime> info`) and picks the job container's user to match. The job never runs as the
+image's default user: the published runner image's default is `runner` (uid `1000`), and a rootless
+engine maps that user to a different host user, which cannot read the job's files.
 
 | Engine | Job container user |
 | --- | --- |
-| Rootless Podman (the managed fleet) | The image default. The engine maps the container's root to the runner's user. |
-| Rootless Docker | The image default, for the same reason. |
+| Rootless Podman (the managed fleet) | `--userns keep-id --user <runner uid>:<runner gid>`. The container user has the same uid as the runner's user, and the job is not root inside the container. |
+| Rootless Docker | `--user 0:0`. Rootless Docker maps only the container's root to the runner's user. The job has no capabilities, so this root has no more access than the runner's user. |
 | Rootful Docker, or Podman run as root | `--user <runner uid>:<runner gid>`. The job never runs as the host's root. |
 | Docker with `userns-remap` enabled | **Not supported.** The engine maps every container user away from the runner's user, so the job cannot read its files. |
 
@@ -63,6 +65,8 @@ the `Passthrough` backend, which runs jobs without isolation, and writes the rea
 
 On rootful Docker, run the runner as user `1000`, the `runner` user of the published runner image. The
 image's provider plugin cache belongs to that user, and a job running as a different user cannot add to it.
+On rootless Docker the job runs as the container's root, so it can read the plugin cache but cannot add
+to it.
 
 ## Cancellation grace
 

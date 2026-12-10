@@ -29,43 +29,45 @@ const (
 	dockerFormat = "{{json .SecurityOptions}}"
 )
 
-// TestStageUserFor pins who the stage runs as for each engine configuration (#9218): rootless
-// engines keep the image default (their root is the runner), rootful ones get the runner's
-// uid:gid, and userns-remap or an engine that answers nothing usable is refused.
+// TestStageUserFor pins the decision table (#9218, #9230): the stage always runs as the container
+// uid the engine maps onto the runner's host uid, never the image default — keep-id plus the
+// runner's uid:gid on rootless podman, 0:0 on rootless docker, the runner's uid:gid on a rootful
+// engine — and userns-remap or an engine that answers nothing usable is refused.
 func TestStageUserFor(t *testing.T) {
+	keepID := stageIdentity{User: "1001:121", Userns: "keep-id"}
 	cases := []struct {
 		name    string
 		answers map[string]string
-		want    string
+		want    stageIdentity
 		wantErr string
 	}{
-		{"rootless podman", map[string]string{podmanFormat: "true\n"}, "", ""},
-		{"rootful podman", map[string]string{podmanFormat: "false\n"}, "1001:121", ""},
+		{"rootless podman maps the runner's own uid (keep-id)", map[string]string{podmanFormat: "true\n"}, keepID, ""},
+		{"rootful podman", map[string]string{podmanFormat: "false\n"}, stageIdentity{User: "1001:121"}, ""},
 		{
 			"rootful docker",
 			map[string]string{dockerFormat: `["name=apparmor","name=seccomp,profile=builtin","name=cgroupns"]` + "\n"},
-			"1001:121", "",
+			stageIdentity{User: "1001:121"}, "",
 		},
 		{
-			"rootless docker",
+			"rootless docker runs as the namespace root, which is the runner",
 			map[string]string{dockerFormat: `["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]`},
-			"", "",
+			stageIdentity{User: "0:0"}, "",
 		},
 		{
 			"docker userns-remap is refused",
 			map[string]string{dockerFormat: `["name=seccomp,profile=builtin","name=userns"]`},
-			"", "userns-remap",
+			stageIdentity{}, "userns-remap",
 		},
-		{"an engine that answers neither is refused", map[string]string{}, "", "cannot tell whether"},
+		{"an engine that answers neither is refused", map[string]string{}, stageIdentity{}, "cannot tell whether"},
 		{
 			"unparsable security options are refused",
 			map[string]string{dockerFormat: "<no value>"},
-			"", "unrecognised",
+			stageIdentity{}, "unrecognised",
 		},
 		{
 			"a podman answer that is not a boolean falls through to docker's",
 			map[string]string{podmanFormat: "<no value>", dockerFormat: `["name=rootless"]`},
-			"", "",
+			stageIdentity{User: "0:0"}, "",
 		},
 	}
 	for _, tc := range cases {
@@ -75,8 +77,8 @@ func TestStageUserFor(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want one containing %q", err, tc.wantErr)
 				}
-				if got != "" {
-					t.Errorf("a refusal must return no user, got %q", got)
+				if got != (stageIdentity{}) {
+					t.Errorf("a refusal must return no identity, got %+v", got)
 				}
 				return
 			}
@@ -84,15 +86,20 @@ func TestStageUserFor(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if got != tc.want {
-				t.Errorf("user = %q, want %q", got, tc.want)
+				t.Errorf("identity = %+v, want %+v", got, tc.want)
+			}
+			// The image's default user is never what the stage runs as (#9230).
+			if got.User == "" {
+				t.Errorf("every accepted engine must name the stage's --user, got none")
 			}
 		})
 	}
 }
 
-// TestBuildArgs_UserFlag: a rootful engine's uid:gid reaches the argv as --user, ahead of the
-// image; a rootless engine's empty User emits no --user at all (the engine already maps root
-// onto the runner). NON-VACUOUS: drop the flag from buildArgs and the first half fails.
+// TestBuildArgs_UserFlag: the decided identity reaches the argv ahead of the image — --user alone
+// on a rootful engine, --userns keep-id plus --user on rootless podman — with every hardening
+// flag kept; an empty identity emits neither flag. NON-VACUOUS: drop either flag from buildArgs and
+// this fails.
 func TestBuildArgs_UserFlag(t *testing.T) {
 	workDir := t.TempDir()
 	spec := Spec{Kind: "plan", JobID: "u-1", WorkDir: workDir}
@@ -111,10 +118,21 @@ func TestBuildArgs_UserFlag(t *testing.T) {
 		t.Errorf("rootful engine: hardening flags missing from argv: %v", args)
 	}
 
-	rootless := Container{Runtime: "podman", Image: "alethia/runner:test", Operator: "self"}
-	for _, a := range rootless.buildArgs(spec, childEnv) {
-		if a == "--user" {
-			t.Fatalf("rootless engine: unexpected --user in argv")
+	podman := Container{Runtime: "podman", Image: "alethia/runner:test", Operator: "self", User: "1000:1000", Userns: "keep-id"}
+	args = podman.buildArgs(spec, childEnv)
+	if !hasFlagPair(args, "--userns", "keep-id") || !hasFlagPair(args, "--user", "1000:1000") {
+		t.Errorf("rootless podman: missing --userns keep-id / --user 1000:1000 in argv: %v", args)
+	}
+	if !hasFlagPair(args, "--cap-drop", "ALL") || !hasFlagPair(args, "--security-opt", "no-new-privileges") {
+		t.Errorf("rootless podman: hardening flags missing from argv: %v", args)
+	}
+	if args[len(args)-1] != podman.Image {
+		t.Errorf("expected image %q as the last argv token, got %q", podman.Image, args[len(args)-1])
+	}
+
+	for _, a := range (Container{Runtime: "podman", Image: "alethia/runner:test", Operator: "self"}).buildArgs(spec, childEnv) {
+		if a == "--user" || a == "--userns" {
+			t.Fatalf("an empty identity must emit no %s", a)
 		}
 	}
 }
@@ -133,8 +151,8 @@ func TestProbeStageUser_ExecsTheRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()); got != want {
-		t.Errorf("user = %q, want %q", got, want)
+	if want := (stageIdentity{User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())}); got != want {
+		t.Errorf("identity = %+v, want %+v", got, want)
 	}
 	if _, err := probeStageUser("stub-engine-that-does-not-exist"); err == nil {
 		t.Error("a runtime that cannot be run must be refused, got no error")
