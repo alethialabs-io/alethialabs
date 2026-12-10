@@ -407,7 +407,7 @@ func TestSandboxEscape_RootFilesystemIsReadOnly(t *testing.T) {
 	}
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, nil)
 	canary := `
-probe() { if echo EVIL > "$2" 2>/dev/null; then echo "$1=WROTE"; else echo "$1=REFUSED"; fi; }
+probe() { if { echo EVIL > "$2"; } 2>/dev/null; then echo "$1=WROTE"; else echo "$1=REFUSED"; fi; }
 printf 'UID=%s\n' "$(id -u)"
 printf 'READ=%s\n' "$(cat /home/runner/.terraform.d/plugin-cache/provider 2>/dev/null || echo UNREADABLE)"
 probe OWNED /home/runner/.terraform.d/plugin-cache/provider

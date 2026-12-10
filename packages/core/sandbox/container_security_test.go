@@ -108,6 +108,20 @@ func TestPrepareStageDirs_CreatesHomeAndTmpOwnerOnly(t *testing.T) {
 	}
 }
 
+// TestRun_RefusesWhenTheStageDirsCannotBeCreated: a workdir where HOME or TMPDIR cannot be a
+// directory is a refusal before any container starts, never a stage that finds nowhere to write.
+func TestRun_RefusesWhenTheStageDirsCannotBeCreated(t *testing.T) {
+	workDir := t.TempDir()
+	if err := os.WriteFile(stageTmp(workDir), []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Container{Runtime: "no-such-runtime-binary", Image: "alethia/runner:test", Operator: "self"}
+	err := c.Run(context.Background(), Spec{Kind: "deploy", JobID: "dirs-1", WorkDir: workDir, Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "create the stage directory") {
+		t.Fatalf("Run = %v, want the stage-directory refusal", err)
+	}
+}
+
 // TestSandboxHardeningArgs_NoEgress asserts the exact isolation flags the container
 // backend emits for a no-egress stage. Dropping any one of these is a sandbox escape
 // (privilege escalation, network to the metadata service, or a writable host mount), so
