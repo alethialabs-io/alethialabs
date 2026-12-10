@@ -93,6 +93,9 @@ jobs:
       # triggers ONLY on `schedule` / `workflow_dispatch` — never `pull_request` /
       # `pull_request_target` — so no fork or PR can reach the token.
       id-token: write
+      # Read-only: the hetzner leg asks which e2e-nightly hetzner job was running when an imager
+      # upload helper was created (scripts/e2e/hcloud-imager-reap.sh, #9248).
+      actions: read
     # Generous, because nothing is waiting on it — but still bounded, so a wedged sweep cannot run
     # forever against a real account.
     timeout-minutes: 75
@@ -287,6 +290,18 @@ jobs:
           tar -xzf "$tmp/hcloud-linux-amd64.tar.gz" -C "$tmp" hcloud
           sudo mv "$tmp/hcloud" /usr/local/bin/hcloud
           hcloud version
+
+      # ── The imager upload helpers (#9248). They carry no label, so the sweep below can only report
+      #    them as UNATTRIBUTABLE (#2463). This step attributes them by TIME instead: a helper created
+      #    inside a FINISHED e2e-nightly hetzner job is that run's leftover and is reaped; one inside
+      #    a running job, or inside no e2e job at all, is left standing. It runs BEFORE the sweep so
+      #    the sweep's receipt reports only what is still there. It never exits non-zero (that
+      #    would skip the sweep); a helper it could not reap stays in the receipt. ──
+      - name: Reap imager upload helpers an e2e run left behind
+        if: steps.gate.outputs.run == 'true' && matrix.provider == 'hetzner'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/e2e/hcloud-imager-reap.sh
 
       # ── The sweep. PREFLIGHT=1 is the EXISTING prior-run discovery; the only thing this workflow
       #    changes about it is where it runs from.
