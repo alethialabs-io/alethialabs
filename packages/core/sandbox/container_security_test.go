@@ -5,6 +5,8 @@ package sandbox
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -27,6 +29,85 @@ func hasFlagPair(args []string, flag, value string) bool {
 	return false
 }
 
+// hasFlag reports whether args contains flag as a whole token.
+func hasFlag(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag {
+			return true
+		}
+	}
+	return false
+}
+
+// TestSandboxReadOnlyRoot_EveryWriteGoesToTheWorkdir pins the read-only root filesystem (#9232) on
+// every argv shape the backend emits — egress and no-egress, with and without an engine mount —
+// and that the only writable bind is the workdir, which holds the stage's HOME and TMPDIR. A
+// --tmpfs would be a second writable location nobody measured a need for.
+func TestSandboxReadOnlyRoot_EveryWriteGoesToTheWorkdir(t *testing.T) {
+	workDir := t.TempDir()
+	childEnv := buildChildEnv([]string{"PATH=/usr/bin", "TMPDIR=/runner/tmp"}, workDir, nil)
+	c := Container{Runtime: "podman", Image: "alethia/runner:test", Operator: "managed", EgressEnforced: true, Network: "alethia-egress", User: "1000:1000", Userns: "keep-id"}
+	for name, args := range map[string][]string{
+		"egress":    c.buildArgs(Spec{Kind: "deploy", JobID: "ro-1", WorkDir: workDir}, childEnv),
+		"no-egress": c.buildArgs(Spec{Kind: "chart_scan", JobID: "ro-2", WorkDir: workDir, NoEgress: true}, childEnv),
+		"engine":    c.buildArgsWithEngine(Spec{Kind: "deploy", JobID: "ro-3", WorkDir: workDir}, childEnv, "/var/cache/alethia/engines/1.12.13"),
+	} {
+		if !hasFlag(args, "--read-only") {
+			t.Errorf("%s: missing --read-only in argv: %v", name, args)
+		}
+		for i, a := range args {
+			if strings.HasPrefix(a, "--tmpfs") || strings.HasPrefix(a, "--read-only-tmpfs") {
+				t.Errorf("%s: unexpected %s in argv: %v", name, a, args)
+			}
+			if a == "-v" && i+1 < len(args) && strings.HasSuffix(args[i+1], ":rw") && args[i+1] != workDir+":"+workDir+":rw" {
+				t.Errorf("%s: a writable bind other than the workdir: %s", name, args[i+1])
+			}
+		}
+		// The read-only flag precedes the image; anything after the image is the container's command.
+		ro, img := -1, -1
+		for i, a := range args {
+			switch a {
+			case "--read-only":
+				ro = i
+			case c.Image:
+				img = i
+			}
+		}
+		if ro < 0 || img < 0 || ro > img {
+			t.Errorf("%s: --read-only must come before the image: %v", name, args)
+		}
+	}
+	// The stage's HOME and TMPDIR are under the workdir, and the runner's own TMPDIR never crosses.
+	if !envHas(childEnv, "HOME="+filepath.Join(workDir, "home")) || !envHas(childEnv, "TMPDIR="+filepath.Join(workDir, "tmp")) {
+		t.Errorf("child HOME and TMPDIR must be under the workdir, got %v", childEnv)
+	}
+	if envHas(childEnv, "TMPDIR=/runner/tmp") {
+		t.Error("the runner's own TMPDIR crossed into the stage")
+	}
+}
+
+// TestPrepareStageDirs_CreatesHomeAndTmpOwnerOnly checks Run's pre-start step: the stage's HOME
+// and TMPDIR exist under the workdir before the container starts, owner-only.
+func TestPrepareStageDirs_CreatesHomeAndTmpOwnerOnly(t *testing.T) {
+	workDir := t.TempDir()
+	if err := prepareStageDirs(workDir); err != nil {
+		t.Fatalf("prepareStageDirs: %v", err)
+	}
+	for _, d := range []string{stageHome(workDir), stageTmp(workDir)} {
+		info, err := os.Stat(d)
+		if err != nil || !info.IsDir() {
+			t.Fatalf("%s was not created: %v", d, err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Errorf("%s has mode %o, want 0700", d, perm)
+		}
+	}
+	// Idempotent: a workdir that already has them is fine.
+	if err := prepareStageDirs(workDir); err != nil {
+		t.Errorf("second prepareStageDirs: %v", err)
+	}
+}
+
 // TestSandboxHardeningArgs_NoEgress asserts the exact isolation flags the container
 // backend emits for a no-egress stage. Dropping any one of these is a sandbox escape
 // (privilege escalation, network to the metadata service, or a writable host mount), so
@@ -45,6 +126,10 @@ func TestSandboxHardeningArgs_NoEgress(t *testing.T) {
 	}
 	if !hasFlagPair(args, "--security-opt", "no-new-privileges") {
 		t.Errorf("missing --security-opt no-new-privileges in argv: %v", args)
+	}
+	// Read-only root filesystem (#9232): the stage writes only to its workdir.
+	if !hasFlag(args, "--read-only") {
+		t.Errorf("missing --read-only (read-only root filesystem) in argv: %v", args)
 	}
 	// No-egress ⇒ --network none (no route to 169.254.169.254 IMDS or anything else).
 	if !hasFlagPair(args, "--network", "none") {
