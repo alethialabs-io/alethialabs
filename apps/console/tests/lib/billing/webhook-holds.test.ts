@@ -22,6 +22,28 @@ vi.mock("@/lib/billing/invoices", () => ({
 	setInvoiceStatus: vi.fn(),
 }));
 vi.mock("@/lib/billing/payment-methods", () => ({ attemptBackupPayment: vi.fn() }));
+// The paid-invoice path records tax facts (a database read, then an ECB rate fetch) and every handled
+// event fires the setup hint (a database write). Left real, they reached for a Postgres the unit
+// suite does not have, and on a loaded CI runner that connection took past the 20s test timeout to
+// fail (#9216): the timed-out case's handler then finished DURING a later case and sent its receipt
+// and order confirmation there, so that case counted two. Spies answer at once.
+vi.mock("@/lib/billing/invoice-facts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/billing/invoice-facts")>()),
+	recordInvoiceFacts: vi.fn(),
+	markRefundedInvoice: vi.fn(),
+}));
+vi.mock("@/lib/realtime/setup-hint", () => ({ emitSetupBillingHint: vi.fn() }));
+// And no path this file does not mock can open a socket: a database handle is refused at once, so a
+// new unmocked read fails inside the case that made it instead of outliving it.
+vi.mock("@/lib/db", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/db")>()),
+	getServiceDb: () => {
+		throw new Error("webhook-holds.test.ts: no database in this unit suite; mock the module that asked");
+	},
+	getLockDb: () => {
+		throw new Error("webhook-holds.test.ts: no database in this unit suite; mock the module that asked");
+	},
+}));
 vi.mock("@/lib/billing/factura/register", () => ({}));
 vi.mock("@/lib/billing/invoice-documents", () => ({
 	getInvoiceDocuments: () => ({ issueForRefund: vi.fn(async () => {}) }),
@@ -110,6 +132,7 @@ import {
 	writeHoldState,
 } from "@/lib/billing/payment-holds/store";
 import { wakePaymentHoldSweeper } from "@/lib/billing/payment-holds/sweeper";
+import { recordInvoiceFacts } from "@/lib/billing/invoice-facts";
 import { setInvoiceStatus } from "@/lib/billing/invoices";
 import { attemptBackupPayment } from "@/lib/billing/payment-methods";
 import { syncSubscriptionToBilling } from "@/lib/billing/sync";
@@ -390,6 +413,8 @@ describe("invoice.payment_succeeded — the receipt rule covers held invoices (C
 			{ holds: holdTable([]) },
 		);
 		expect(sendReceiptEmail).toHaveBeenCalledTimes(1);
+		// The org-plan invoice's tax facts are recorded, through the spy above rather than a database.
+		expect(recordInvoiceFacts).toHaveBeenCalledWith(expect.objectContaining({ id: "in_1" }), "org_1");
 	});
 
 	it("a hold on ANOTHER subscription naming the same invoice id never suppresses this receipt", async () => {
