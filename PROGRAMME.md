@@ -295,7 +295,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**2 of 9 beta predicates are met.** 6 not met · 1 not measured. Evaluated on this tree at the snapshot instant **2026-12-11T02:02:56Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-11T02:02:56Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **4**.
 
@@ -306,7 +306,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | B3 | Same path from the CLI and through an outside agent | ❌ not met |
 | B4 | A full-bar real-apply proof | ❌ not met |
 | B5 | Paid plans are open, with live evidence | ❌ not met |
-| B6 | Legal set published at sealed versions, including beta terms | ? not measured |
+| B6 | Legal set published at sealed versions, including beta terms | ✅ met |
 | B7 | Operations: backup, restore drill, public hosts | ✅ met |
 | B8 | Editions meet their own predicates | ❌ not met |
 | B9 | Nothing left standing; nightly green | ❌ not met |
@@ -349,9 +349,9 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 - **B5** ❌ not met
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
-- **B6** ? not measured
+- **B6** ✅ met
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
-  - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
+  - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
   - off-box backup: ✅ met — newest complete copy `20261210T023748Z` finished 2026-12-10T02:37:52Z, 23.4 h before 2026-12-11T02:02:56Z (backup-status.yml run 48669199200 at 2026-12-10T23:07:33Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-07-restore-drill.md` (2026-12-07T20:13:19Z) · 216s · tombstones replayed

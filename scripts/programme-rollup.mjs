@@ -3157,9 +3157,11 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 	{
 		const docs = Array.isArray(legalSet?.documents) ? legalSet.documents : null;
 		let sealed;
+		let wording;
 		if (docs === null) {
 			failures.push(`${LEGAL_SET}: missing or has no \`documents\` list — B6 cannot read the register`);
 			sealed = unmeasured("the register could not be read");
+			wording = unmeasured("the register could not be read");
 		} else {
 			const terms = docs.find((d) => d?.id === "terms");
 			const register = [{ kind: "file", path: LEGAL_SET }];
@@ -3168,11 +3170,20 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 				: terms.sealed === true && typeof terms.contentHash === "string"
 					? met(`\`terms\` is sealed at ${terms.version}; the hashes themselves are held by \`pnpm check:legal-hashes\` and \`pnpm check:legal-set\` in CI`, register)
 					: unmet(`\`terms\` at ${terms.version} is not sealed with a content hash`, register);
+			// The README: "the terms entry is at a version sealed with the beta and no-SLA wording".
+			// The register's `betaTerms` field names the version that carries it, with quotes of each
+			// half; `pnpm check:legal-set` refuses the field unless every quote is in the sealed source
+			// and its version is the entry's own. This half reads only the register — the quotes are
+			// that check's to hold, and an absent field is unmet, never inferred from the page text.
+			const beta = terms?.betaTerms;
+			wording = terms === undefined
+				? unmet("the register lists no `terms` document", register)
+				: beta === undefined || beta === null
+					? unmet("the `terms` entry records no `betaTerms` version carrying the beta and no-SLA wording", register)
+					: beta.version !== terms.version
+						? unmet(`\`betaTerms\` names ${beta.version}, but \`terms\` is at ${terms.version}`, register)
+						: met(`\`terms\` ${terms.version} carries the beta and no-SLA wording; \`pnpm check:legal-set\` holds its quotes to the source`, register);
 		}
-		// The README: "the terms entry is at a version sealed with the beta and no-SLA wording. Writing
-		// that text is board unit LEG-L2. Until LEG-L2 merges, B6 is false." Nothing in the register
-		// records which version carries that wording, so this half cannot be read from the tree.
-		const wording = unmeasured("nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)");
 		const parts = [part("sealed register", sealed), part("beta terms", wording)];
 		out.B6 = { state: foldStates(parts), parts };
 	}
@@ -5156,6 +5167,13 @@ function runSelfTest() {
 		ok("beta fixture: B4 not met by a full bundle older than 31 days, nor by a floor bundle", pick(b4, "B4").cells.south.state === "unmet", pick(b4, "B4").cells.south.why);
 		const b4unrun = deriveBeta(fx({ bundles: [bundle("north", "full", "20261210T000000Z", null)] }));
 		ok("beta fixture: a bundle whose integrity script could not run is never credited", pick(b4unrun, "B4").cells.north.state !== "met");
+
+		ok("beta fixture: B6 beta terms unmet while the register records no betaTerms", pick(clean, "B6").parts[1].state === "unmet", pick(clean, "B6").parts[1].why);
+		const betaTerms = (version) => ({ legalSet: { documents: [{ id: "terms", sealed: true, version: "2026-08-24", contentHash: "ab", betaTerms: { version } }] } });
+		const b6 = deriveBeta(fx(betaTerms("2026-08-24")));
+		ok("beta fixture: B6 met when terms is sealed and betaTerms names its version", pick(b6, "B6").state === "met", JSON.stringify(pick(b6, "B6").parts));
+		const b6stale = deriveBeta(fx(betaTerms("2026-01-01")));
+		ok("beta fixture: B6 not met when betaTerms names an older terms version", pick(b6stale, "B6").parts[1].state === "unmet", pick(b6stale, "B6").parts[1].why);
 
 		const opened = deriveBeta(fx({ paidMarketsText: 'export const PAID_MARKETS: readonly PaidMarketCell[] = [\n\t{ country: "BG", capacity: "business", evidence: "x" },\n];' }));
 		ok("beta fixture: an open PAID_MARKETS cell makes the paid part met", pick(opened, "B5").parts[0].state === "met");
