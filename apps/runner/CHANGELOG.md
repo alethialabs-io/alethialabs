@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.20.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.19.0...runner-v0.20.0) (2026-12-10)
+
+
+### Features
+
+* **sandbox:** mount one verified OpenTofu engine read-only into the per-job sandbox (IAC-P2 follow-up) ([#9208](https://github.com/alethialabs-io/alethialabs/issues/9208)) ([afd8cc1](https://github.com/alethialabs-io/alethialabs/commit/afd8cc198dc88ff5237b8e8becf98d8a674a9110))
+* **tofu:** bake the supported minors and download any other engine, cosign-verified (IAC-P2e) ([#9196](https://github.com/alethialabs-io/alethialabs/issues/9196)) ([27641ad](https://github.com/alethialabs-io/alethialabs/commit/27641ad9859f6ec6c6157aac556da6747c90482f))
+* **tofu:** engine and provider mirrors — ALETHIA_ENGINE_SOURCE and TF_CLI_CONFIG_FILE (IAC-P2g) ([#9205](https://github.com/alethialabs-io/alethialabs/issues/9205)) ([67843a6](https://github.com/alethialabs-io/alethialabs/commit/67843a658828836531e943eaea5156f87ed15495))
+* **tofu:** engine resolver — pin, .opentofu-version, required_version, default, then the ratchet (IAC-P2d) ([#9174](https://github.com/alethialabs-io/alethialabs/issues/9174)) ([38c20bb](https://github.com/alethialabs-io/alethialabs/commit/38c20bbbabca5dec8a6051d09affd50d586bb7b9))
+
 ## [0.19.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.18.0...runner-v0.19.0) (2026-12-09)
 
 
