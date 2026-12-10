@@ -22,7 +22,7 @@ Every tool:
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
-| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A project comes with its environments and `environment_id`, the default environment's id, which `plan` takes. A design comes with its `revision`. |
+| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
 | `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
 | `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
