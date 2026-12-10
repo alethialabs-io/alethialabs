@@ -6,7 +6,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -35,8 +37,24 @@ func RunExecStage(parent context.Context) error {
 	if workDir == "" {
 		return fmt.Errorf("ALETHIA_STAGE_WORKDIR is required in exec-stage mode")
 	}
-	if home := os.Getenv("HOME"); home != "" {
+	home := os.Getenv("HOME")
+	if home != "" {
 		_ = os.MkdirAll(home, 0o755)
+	}
+	if tmp := os.Getenv("TMPDIR"); tmp != "" {
+		_ = os.MkdirAll(tmp, 0o700)
+	}
+	// The image's root filesystem is read-only (#9232), so the baked provider plugin cache cannot
+	// take a provider it lacks. Give tofu a per-job cache under HOME that reuses every baked
+	// provider through a link.
+	if baked := os.Getenv("TF_PLUGIN_CACHE_DIR"); baked != "" && home != "" {
+		dir, err := layerPluginCache(baked, filepath.Join(home, ".terraform.d", "plugin-cache"))
+		if err != nil {
+			return fmt.Errorf("prepare the per-job provider plugin cache: %w", err)
+		}
+		if err := os.Setenv("TF_PLUGIN_CACHE_DIR", dir); err != nil {
+			return fmt.Errorf("set TF_PLUGIN_CACHE_DIR: %w", err)
+		}
 	}
 
 	raw, err := os.ReadFile(filepath.Join(workDir, "stage.json"))
@@ -103,4 +121,55 @@ func sanitizeForPath(s string) string {
 		}
 	}
 	return string(out)
+}
+
+// layerPluginCache builds a writable OpenTofu provider plugin cache at dst that reuses the
+// read-only one at baked, and returns dst. The stage's root filesystem is read-only (#9232), and
+// OpenTofu installs a provider it has to download into the cache first and fails the init when it
+// cannot, so the image's baked cache cannot be TF_PLUGIN_CACHE_DIR any more.
+//
+// A cache entry is <host>/<namespace>/<type>/<version>/<os_arch>/. dst gets real directories down
+// to <version> and one symlink per <os_arch> pointing at the baked package. OpenTofu's directory
+// search follows a symlink only at the <os_arch> level (and at the base), and it hashes a package
+// after resolving its symlinks, so every baked provider is found and verified as before; a new
+// one is downloaded into dst, under the workdir. A missing baked cache leaves dst empty; a baked
+// path already equal to dst is returned as it is.
+func layerPluginCache(baked, dst string) (string, error) {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return "", err
+	}
+	src, err := filepath.EvalSymlinks(baked)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dst, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if same, err := filepath.EvalSymlinks(dst); err == nil && same == src {
+		return dst, nil
+	}
+	// Exactly five levels: host/namespace/type/version/os_arch. Anything else in the cache is not
+	// a package OpenTofu would read from it.
+	pkgs, err := filepath.Glob(filepath.Join(src, "*", "*", "*", "*", "*"))
+	if err != nil {
+		return "", err
+	}
+	for _, pkg := range pkgs {
+		info, err := os.Stat(pkg)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		rel, err := filepath.Rel(src, pkg)
+		if err != nil {
+			return "", err
+		}
+		link := filepath.Join(dst, rel)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.Symlink(pkg, link); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return dst, nil
 }
