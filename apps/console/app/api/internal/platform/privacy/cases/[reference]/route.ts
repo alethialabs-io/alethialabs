@@ -19,7 +19,7 @@ export async function GET(
 	req: Request,
 	{ params }: { params: Promise<{ reference: string }> },
 ): Promise<NextResponse> {
-	const refused = refusePlatformCaller(req);
+	const refused = await refusePlatformCaller(req);
 	if (refused) return refused;
 	const acting = await actingStaff(req);
 	if (acting.refused) return acting.refused;

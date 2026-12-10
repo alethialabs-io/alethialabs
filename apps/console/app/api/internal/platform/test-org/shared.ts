@@ -44,7 +44,7 @@ export const ONE_ORG = { message: "name the organization by orgId or by slug, no
 export async function actingOperator(
 	req: Request,
 ): Promise<{ email: string; refused?: never } | { email?: never; refused: NextResponse }> {
-	const refused = refusePlatformCaller(req);
+	const refused = await refusePlatformCaller(req);
 	if (refused) return { refused };
 	const email = await verifiedStaffEmail(req);
 	if (!email) {

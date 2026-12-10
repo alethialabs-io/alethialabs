@@ -4414,6 +4414,75 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- ── Inspector access to the e-shop records (#9136; Наредба Н-18, чл. 52с, ал. 3) ───────────────────
+-- SERVICE-ROLE ONLY, like the platform tables above: RLS on with NO app policy, every grant revoked
+-- from the app role. lib/inspector/ reads and writes both tables through the service connection.
+--
+-- inspector_read_log is APPEND-ONLY for every role, the service role included (triggers are not
+-- bypassed by BYPASSRLS): UPDATE, DELETE and TRUNCATE are always rejected. There is no retention GC —
+-- the log is the record of what an authority saw, kept with the accounting records it was read from.
+--
+-- inspector_grant is never deleted (its read log references it), and once recorded only its one-time
+-- revocation may change it: revoked_at and revoked_by, from NULL to a value, together. Every other
+-- column — the person, the authority, the reference, the expiry — is fixed, so a grant cannot be
+-- quietly extended or re-pointed at someone else; a longer procedure is a new grant.
+ALTER TABLE public.inspector_grant    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inspector_read_log ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.inspector_read_log_worm()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'inspector_read_log is append-only: % is not permitted', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS inspector_read_log_no_mutate ON public.inspector_read_log;
+CREATE TRIGGER inspector_read_log_no_mutate
+  BEFORE UPDATE OR DELETE ON public.inspector_read_log
+  FOR EACH ROW EXECUTE FUNCTION public.inspector_read_log_worm();
+
+DROP TRIGGER IF EXISTS inspector_read_log_no_truncate ON public.inspector_read_log;
+CREATE TRIGGER inspector_read_log_no_truncate
+  BEFORE TRUNCATE ON public.inspector_read_log
+  FOR EACH STATEMENT EXECUTE FUNCTION public.inspector_read_log_worm();
+
+CREATE OR REPLACE FUNCTION public.inspector_grant_guard()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL AND NEW.revoked_by IS NOT NULL
+     AND (NEW.id, NEW.email, NEW.person_name, NEW.authority, NEW.authority_reference, NEW.expires_at,
+          NEW.granted_by, NEW.created_at)
+         IS NOT DISTINCT FROM
+         (OLD.id, OLD.email, OLD.person_name, OLD.authority, OLD.authority_reference, OLD.expires_at,
+          OLD.granted_by, OLD.created_at)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'inspector_grant is fixed once recorded; only its one-time revocation may be set: % is not permitted', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS inspector_grant_fixed ON public.inspector_grant;
+CREATE TRIGGER inspector_grant_fixed
+  BEFORE UPDATE OR DELETE ON public.inspector_grant
+  FOR EACH ROW EXECUTE FUNCTION public.inspector_grant_guard();
+
+DROP TRIGGER IF EXISTS inspector_grant_no_truncate ON public.inspector_grant;
+CREATE TRIGGER inspector_grant_no_truncate
+  BEFORE TRUNCATE ON public.inspector_grant
+  FOR EACH STATEMENT EXECUTE FUNCTION public.inspector_grant_guard();
+
+REVOKE UPDATE, DELETE, TRUNCATE ON public.inspector_read_log FROM PUBLIC;
+REVOKE DELETE, TRUNCATE ON public.inspector_grant FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.inspector_grant, public.inspector_read_log FROM alethia_app';
+  END IF;
+END $$;
+
 -- ── Test organizations (#7985) ────────────────────────────────────────────────────────────────────
 -- SERVICE-ROLE ONLY, like the platform tables above: RLS on with NO app policy, and every grant
 -- revoked from the app role. A row is the staff-only test-organization flag plus the phantom usage

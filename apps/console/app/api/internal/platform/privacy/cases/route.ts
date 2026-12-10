@@ -44,7 +44,7 @@ function listRow(r: Awaited<ReturnType<typeof queryControllerCaseList>>["open"][
 
 /** Every open case, the overdue ones, and the most recently decided. */
 export async function GET(req: Request): Promise<NextResponse> {
-	const refused = refusePlatformCaller(req);
+	const refused = await refusePlatformCaller(req);
 	if (refused) return refused;
 	const acting = await actingStaff(req);
 	if (acting.refused) return acting.refused;
@@ -70,7 +70,7 @@ export async function GET(req: Request): Promise<NextResponse> {
  * recording staff member is the one the forwarded Access token names (../shared.ts).
  */
 export async function POST(req: Request): Promise<NextResponse> {
-	const refused = refusePlatformCaller(req);
+	const refused = await refusePlatformCaller(req);
 	if (refused) return refused;
 	const acting = await actingStaff(req);
 	if (acting.refused) return acting.refused;

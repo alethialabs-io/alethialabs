@@ -15,6 +15,12 @@ const h = vi.hoisted(() => ({
 	send: vi.fn(),
 	logError: vi.fn(),
 }));
+// The platform gate also asks whether the staff identity is an inspector (#9136, lib/inspector/guard.ts);
+// none of these staff members holds a grant. tests/lib/inspector/ proves the refusal for one who does.
+vi.mock("@/lib/inspector/grants", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/inspector/grants")>()),
+	hasEverHeldGrant: vi.fn(async () => false),
+}));
 vi.mock("@/lib/auth/staff-access", () => ({ verifiedStaffEmail: h.verifiedStaffEmail }));
 vi.mock("@/lib/observability/log", () => ({ log: { error: h.logError } }));
 vi.mock("@/lib/privacy/case-steps", () => ({

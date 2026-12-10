@@ -12,9 +12,15 @@
 // space-separated. A verified staff member on that list is `admin`; every other verified staff member
 // is `support`. An unset or empty list makes NOBODY an admin: every mutation is refused until the list
 // is set, which is the safe failure for a setting that was forgotten.
+//
+// THE THIRD ROLE, `inspector` (#9136; Наредба Н-18, чл. 52с, ал. 3), does not come from this list: it
+// comes from an `inspector_grant` row (lib/inspector/grants.ts). Any non-admin email that has ever held
+// a grant is an inspector, and an inspector reads the e-shop records and nothing else — the platform
+// gate (lib/inspector/guard.ts `refuseInspector`) refuses it every other platform route, mutations
+// first, before {@link staffRoleFor} is asked. So `staffRoleFor` answers `admin` or `support` only.
 
-/** A staff member's role on the platform Enterprise API. */
-export type StaffRole = "admin" | "support";
+/** A staff member's role on the platform API. */
+export type StaffRole = "admin" | "support" | "inspector";
 
 /** The lower-cased addresses in a `PLATFORM_ADMIN_EMAILS` value. */
 export function parseAdminEmails(raw: string | undefined): ReadonlySet<string> {
@@ -27,6 +33,6 @@ export function parseAdminEmails(raw: string | undefined): ReadonlySet<string> {
 }
 
 /** The role of the verified staff member `email`. */
-export function staffRoleFor(email: string, raw: string | undefined = process.env.PLATFORM_ADMIN_EMAILS): StaffRole {
+export function staffRoleFor(email: string, raw: string | undefined = process.env.PLATFORM_ADMIN_EMAILS): Exclude<StaffRole, "inspector"> {
 	return parseAdminEmails(raw).has(email.trim().toLowerCase()) ? "admin" : "support";
 }

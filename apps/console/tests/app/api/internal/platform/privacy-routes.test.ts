@@ -29,6 +29,12 @@ const steps = vi.hoisted(() => ({
 }));
 /** The verified-staff-email seam: what the forwarded Access token names, after verification. */
 const identity = vi.hoisted(() => ({ verifiedStaffEmail: vi.fn() }));
+// The platform gate also asks whether the staff identity is an inspector (#9136, lib/inspector/guard.ts);
+// none of these staff members holds a grant. tests/lib/inspector/ proves the refusal for one who does.
+vi.mock("@/lib/inspector/grants", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/inspector/grants")>()),
+	hasEverHeldGrant: vi.fn(async () => false),
+}));
 vi.mock("@/lib/auth/staff-access", () => identity);
 /** The steps' refusal type, standing in for the real module's (hoisted with the mock). */
 const { PrivacyStepRefusal } = vi.hoisted(() => ({
