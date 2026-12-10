@@ -38,6 +38,15 @@ Self-hosters: pin the console images by digest, not by tag. A tag can move; a di
 
 ## Breaking changes and upgrade steps
 
+- **Self-hosted runners must run runner 0.20.0 or later.** Each environment now chooses its own
+  OpenTofu version, and the runner fetches that version when it does not already have it. A runner
+  older than 0.20.0 cannot choose: it would run the OpenTofu version in its image, which can be older than the version
+  that last applied the environment. Alethia never applies an environment with an older OpenTofu,
+  because upstream does not support a downgrade. So the console refuses such a job on an older
+  runner, and the job fails with "Update the runner, then run the job again." There is no grace
+  period. Update every runner you operate to `ghcr.io/alethialabs-io/runner:0.20.0` or later before
+  you upgrade the console. See
+  [Run your own runner](/guides/runners/self-operated#keep-the-runner-up-to-date).
 - **The engine moves from OpenTofu 1.9.0 to 1.13.11.** Upstream supports an upgrade from any 1.x
   release to a later one. The next plan of each existing environment runs on 1.13.11; read it
   before you apply. Do not run an environment on an older OpenTofu after 1.13.11 has applied it,
