@@ -7,8 +7,8 @@
 // Guarded by the dedicated PLATFORM_PROVISION_SECRET; fails closed.
 
 import { NextResponse } from "next/server";
+import { refusePlatformCaller } from "@/app/api/internal/platform/privacy/shared";
 import { z } from "zod";
-import { isPlatformProvisionAuthorized } from "@/lib/auth/internal-auth";
 import { linkPaddleCustomer } from "@/lib/platform/paddle-customer";
 import { ProvisionError } from "@/lib/platform/provision";
 
@@ -22,15 +22,8 @@ const body = z.object({
 
 /** Links the org to the Paddle customer; 409 names a refusal, 400 a malformed body. */
 export async function POST(req: Request): Promise<NextResponse> {
-	if (!process.env.PLATFORM_PROVISION_SECRET) {
-		return NextResponse.json(
-			{ error: "platform provisioning not configured (PLATFORM_PROVISION_SECRET unset)" },
-			{ status: 503 },
-		);
-	}
-	if (!isPlatformProvisionAuthorized(req)) {
-		return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-	}
+	const refused = await refusePlatformCaller(req);
+	if (refused) return refused;
 
 	const parsed = body.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {

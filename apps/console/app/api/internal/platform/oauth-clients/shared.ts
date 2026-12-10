@@ -17,7 +17,7 @@ export async function oauthClientStaffCaller(
 	req: Request,
 	body?: unknown,
 ): Promise<{ email: string; refused?: never } | { email?: never; refused: NextResponse }> {
-	const gate = refusePlatformCaller(req);
+	const gate = await refusePlatformCaller(req);
 	if (gate) return { refused: gate };
 	const named = body === undefined ? null : refuseCallerNamedActor(body);
 	if (named) return { refused: named };
