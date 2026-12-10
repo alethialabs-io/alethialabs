@@ -62,6 +62,7 @@
 // Run: `node scripts/programme-rollup.mjs`            check + print the diff, exit 2 if stale
 //      `node scripts/programme-rollup.mjs --write`    rewrite the generated region in place
 //      `node scripts/programme-rollup.mjs --self-test`
+//      `node scripts/programme-rollup.mjs --beta-json <file>`  write B1–B9 as JSON (programme-live.yml)
 //
 // Exit codes — a non-zero must MEAN something:
 //   0  clean
@@ -75,6 +76,7 @@ import { spawnSync } from "node:child_process";
 import { validateReaperResult } from "./e2e/reaper-result.mjs";
 import { validateBackupStatus, runSelfTest as backupStatusSelfTest } from "./backup-status-result.mjs";
 import { validateSmokeSummary, SMOKE_HOST_CHECKS, runSelfTest as smokeSummarySelfTest } from "./post-deploy-smoke-result.mjs";
+import { toBetaJson, validateBetaJson, runSelfTest as betaJsonSelfTest } from "./programme-beta-json.mjs";
 
 const SNAPSHOT = "docs/testing/programme-snapshot.json";
 const LEDGER = "demos/proofs/provisioning-e2e-log.md";
@@ -2575,7 +2577,8 @@ export const BETA_B7_BACKUP_MAX_AGE_HOURS = 26;
  * @returns {{state: "met"|"unmet"|"unmeasured", why: string, integrityFailure: string|null}}
  */
 export function deriveBackupFreshness(observation, snapshotAt) {
-	const said = (r, integrityFailure = null) => ({ ...r, integrityFailure });
+	// backup-status.yml runs in the private ops repository (#7970): the run is named, never linked.
+	const said = (r, integrityFailure = null) => ({ ...r, evidence: runEvidence("backup-status.yml", observation?.run_id === undefined ? undefined : String(observation.run_id), false), integrityFailure });
 	if (observation === null || observation === undefined) {
 		return said(unmeasured("no backup-status.yml result in the snapshot (BKP-L2 runs it daily from `main`)"));
 	}
@@ -2626,7 +2629,7 @@ export const BETA_B7_SMOKE_MAX_AGE_DAYS = 14;
  * @returns {{state: "met"|"unmet"|"unmeasured", why: string, integrityFailure: string|null}}
  */
 export function deriveSmokeFreshness(observation, snapshotAt) {
-	const said = (r, integrityFailure = null) => ({ ...r, integrityFailure });
+	const said = (r, integrityFailure = null) => ({ ...r, evidence: runEvidence("deploy-console.yml", observation?.run_id === undefined ? undefined : String(observation.run_id)), integrityFailure });
 	if (observation === null || observation === undefined) {
 		return said(unmeasured("no post-deploy smoke report in the snapshot (deploy-console.yml's `smoke` job publishes one per production deploy)"));
 	}
@@ -2931,10 +2934,31 @@ function tsStringArray(text, name) {
 	return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 }
 
-/** One check's result. `unmeasured` is NOT met: nothing is assumed from silence. */
-const met = (why) => ({ state: "met", why });
-const unmet = (why) => ({ state: "unmet", why });
-const unmeasured = (why) => ({ state: "unmeasured", why });
+/**
+ * One check's result. `unmeasured` is NOT met: nothing is assumed from silence.
+ *
+ * `evidence` is what a reader can open to check the `why` for themselves: a file or proof bundle in
+ * this tree, a workflow run, or a URL a record cites. It is structured rather than parsed back out of
+ * the prose, because the prose is for people and changes wording; `renderBeta` ignores it, so the
+ * Markdown stays byte-identical, and `programme-beta-json.mjs` turns it into links (#9244).
+ */
+const met = (why, evidence = []) => ({ state: "met", why, evidence });
+const unmet = (why, evidence = []) => ({ state: "unmet", why, evidence });
+const unmeasured = (why, evidence = []) => ({ state: "unmeasured", why, evidence });
+
+/** A record's evidence: the record file itself, then every path or https URL its `evidence` list cites. */
+function recordEvidence(r) {
+	const cited = Array.isArray(r.evidence) ? r.evidence.filter((e) => typeof e === "string" && e !== "") : [];
+	return [{ kind: "file", path: r.file }, ...cited.map((e) => (/^https:\/\//.test(e) ? { kind: "url", url: e } : { kind: "file", path: e }))];
+}
+
+/** A proof bundle directory as evidence. */
+const bundleEvidence = (b) => [{ kind: "bundle", path: b.dir }];
+
+/** A workflow run as evidence. `public: false` marks a run in a private repository, which is named but never linked. */
+function runEvidence(workflow, runId, isPublic = true) {
+	return typeof runId === "string" && /^\d+$/.test(runId) ? [{ kind: "run", workflow, run_id: runId, public: isPublic }] : [];
+}
 
 /** Fold parts into one state: any unmet is unmet; else any unmeasured is unmeasured; else met. */
 function foldStates(parts) {
@@ -3020,7 +3044,7 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		else if (!same(go, ts)) r = unmet(`Go offers ${show(go)} and TypeScript offers ${show(ts)} — the two halves of the catalog disagree`);
 		else if (!same(go, expected)) r = unmet(`the catalog offers ${show(go)}; the beta is defined on ${show(expected)}`);
 		else r = met(`Go (\`Catalog.OfferedProviders\`, via the mirror) and TypeScript (\`AVAILABLE_CLOUDS\`) both offer exactly ${show(expected)}`);
-		out.B1 = { state: r.state, parts: [part("offered set", r)] };
+		out.B1 = { state: r.state, parts: [part("offered set", { ...r, evidence: [{ kind: "file", path: CATALOG }, { kind: "file", path: TS_CATALOG }] })] };
 	}
 
 	// ── bundles: what B3's CLI half and B4 read ──
@@ -3036,15 +3060,16 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		for (const cloud of clouds) {
 			const r0 = newest((r) => r.predicate === "B2" && r.cloud === cloud && r.aspect === undefined);
 			let r;
+			const ev = r0 === null ? [] : recordEvidence(r0);
 			if (r0 === null) r = unmet("no B2 record");
-			else if (r0.verdict !== "pass") r = unmet(`newest record ${recordRef(r0)} says \`${r0.verdict}\``);
-			else if (atMs === null) r = unmeasured(`${recordRef(r0)} passed, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B2}-day window from`);
-			else if (ageDays(instantMs(r0.date)) > BETA_WINDOW_DAYS.B2) r = unmet(`newest pass ${recordRef(r0)} is more than ${BETA_WINDOW_DAYS.B2} days before ${atRef}`);
+			else if (r0.verdict !== "pass") r = unmet(`newest record ${recordRef(r0)} says \`${r0.verdict}\``, ev);
+			else if (atMs === null) r = unmeasured(`${recordRef(r0)} passed, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B2}-day window from`, ev);
+			else if (ageDays(instantMs(r0.date)) > BETA_WINDOW_DAYS.B2) r = unmet(`newest pass ${recordRef(r0)} is more than ${BETA_WINDOW_DAYS.B2} days before ${atRef}`, ev);
 			// The README requires `buildSha` to be on `main`. That is a question about git history, which
 			// this file never asks: the answer would depend on how much history the checkout fetched,
 			// so CI and a laptop would render different bytes. Until the snapshot carries it, a pass
 			// inside the window is reported as exactly that, and is not met.
-			else r = unmeasured(`${recordRef(r0)} passed inside the window; whether \`${String(r0.buildSha).slice(0, 12)}\` is on \`main\` is not checked — the snapshot carries no \`main\` history`);
+			else r = unmeasured(`${recordRef(r0)} passed inside the window; whether \`${String(r0.buildSha).slice(0, 12)}\` is on \`main\` is not checked — the snapshot carries no \`main\` history`, ev);
 			perCloud[cloud] = r;
 		}
 		const parts = clouds.map((c) => part(c, perCloud[c]));
@@ -3058,20 +3083,20 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		for (const cloud of clouds) {
 			const { accepted, refused } = bundleFor(cloud, "cli-demo");
 			const cli = accepted.length > 0
-				? met(`\`${accepted[0].dir}\``)
+				? met(`\`${accepted[0].dir}\``, bundleEvidence(accepted[0]))
 				: refused.length > 0
-					? (refused[0].integrity === null ? unmeasured(`\`${refused[0].dir}\`: \`${PROOF_INTEGRITY}\` could not run`) : unmet(`\`${refused[0].dir}\` is refused by \`${PROOF_INTEGRITY}\``))
+					? (refused[0].integrity === null ? unmeasured(`\`${refused[0].dir}\`: \`${PROOF_INTEGRITY}\` could not run`, bundleEvidence(refused[0])) : unmet(`\`${refused[0].dir}\` is refused by \`${PROOF_INTEGRITY}\``, bundleEvidence(refused[0])))
 					: unmet("no successful `cli-demo` bundle");
 			const a = newest((r) => r.predicate === "B3" && r.path === "agent" && r.cloud === cloud);
 			const agent = a === null
 				? unmet("no agent-path record")
 				: a.verdict !== "pass"
-					? unmet(`newest record ${recordRef(a)} says \`${a.verdict}\``)
+					? unmet(`newest record ${recordRef(a)} says \`${a.verdict}\``, recordEvidence(a))
 					// Decision M35: real on hetzner, a stub elsewhere, and stated next to the verdict. The
 					// schema already refuses a hetzner pass on a stub.
-					: met(`${recordRef(a)} · substrate \`${a.substrate}\` · approved by ${a.approvedBy}`);
+					: met(`${recordRef(a)} · substrate \`${a.substrate}\` · approved by ${a.approvedBy}`, recordEvidence(a));
 			const state = foldStates([cli, agent]);
-			perCloud[cloud] = { state, why: `CLI: ${cli.why} · agent: ${agent.why}` };
+			perCloud[cloud] = { state, why: `CLI: ${cli.why} · agent: ${agent.why}`, evidence: [...cli.evidence, ...agent.evidence] };
 			parts.push(part(`${cloud} CLI`, cli), part(`${cloud} agent`, agent));
 		}
 		out.B3 = { state: foldStates(parts), parts, cells: perCloud };
@@ -3084,13 +3109,13 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			const { accepted, refused } = bundleFor(cloud, "full");
 			let r;
 			if (accepted.length === 0) {
-				r = refused.length > 0 ? unmet(`\`${refused[0].dir}\` is refused by \`${PROOF_INTEGRITY}\``) : unmet("no successful bundle with `dimension: full`");
+				r = refused.length > 0 ? unmet(`\`${refused[0].dir}\` is refused by \`${PROOF_INTEGRITY}\``, bundleEvidence(refused[0])) : unmet("no successful bundle with `dimension: full`");
 			} else if (atMs === null) {
-				r = unmeasured(`\`${accepted[0].dir}\`, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B4}-day window from`);
+				r = unmeasured(`\`${accepted[0].dir}\`, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B4}-day window from`, bundleEvidence(accepted[0]));
 			} else if (ageDays(instantMs(accepted[0].summary.captured_at)) > BETA_WINDOW_DAYS.B4) {
-				r = unmet(`newest full bar \`${accepted[0].dir}\` is more than ${BETA_WINDOW_DAYS.B4} days before ${atRef}`);
+				r = unmet(`newest full bar \`${accepted[0].dir}\` is more than ${BETA_WINDOW_DAYS.B4} days before ${atRef}`, bundleEvidence(accepted[0]));
 			} else {
-				r = met(`\`${accepted[0].dir}\``);
+				r = met(`\`${accepted[0].dir}\``, bundleEvidence(accepted[0]));
 			}
 			perCloud[cloud] = r;
 		}
@@ -3110,17 +3135,18 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			const announced = launchText?.match(/export const PAID_LAUNCH_ANNOUNCED_FOR\s*:[^=]*=\s*("([^"]*)"|null)/) ?? null;
 			const when = announced === null ? "unread" : announced[2] ?? "no date";
 			// Decision M15: `announced` no longer passes. Only an open cell does.
+			const source = [{ kind: "file", path: PAID_MARKETS_SOURCE }];
 			paid = cells > 0
-				? met(`${cells} cell(s) open in \`PAID_MARKETS\`, so \`paidLaunchState()\` is \`open\``)
-				: unmet(`\`PAID_MARKETS\` is empty, so \`paidLaunchState()\` is not \`open\` (announced for: ${when}); decision M15 counts \`announced\` as not met`);
+				? met(`${cells} cell(s) open in \`PAID_MARKETS\`, so \`paidLaunchState()\` is \`open\``, source)
+				: unmet(`\`PAID_MARKETS\` is empty, so \`paidLaunchState()\` is not \`open\` (announced for: ${when}); decision M15 counts \`announced\` as not met`, source);
 		}
 		const need = enumOf("events") ?? [];
 		const rec = newest((r) => r.predicate === "B5");
 		const live = rec === null
 			? unmet("no B5 live-billing record")
 			: rec.verdict !== "pass"
-				? unmet(`newest record ${recordRef(rec)} says \`${rec.verdict}\``)
-				: met(`${recordRef(rec)} observed ${need.join(", ")}`);
+				? unmet(`newest record ${recordRef(rec)} says \`${rec.verdict}\``, recordEvidence(rec))
+				: met(`${recordRef(rec)} observed ${need.join(", ")}`, recordEvidence(rec));
 		const parts = [part("paid state", paid), part("live evidence", live)];
 		out.B5 = { state: foldStates(parts), parts };
 	}
@@ -3134,11 +3160,12 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			sealed = unmeasured("the register could not be read");
 		} else {
 			const terms = docs.find((d) => d?.id === "terms");
+			const register = [{ kind: "file", path: LEGAL_SET }];
 			sealed = terms === undefined
-				? unmet("the register lists no `terms` document")
+				? unmet("the register lists no `terms` document", register)
 				: terms.sealed === true && typeof terms.contentHash === "string"
-					? met(`\`terms\` is sealed at ${terms.version}; the hashes themselves are held by \`pnpm check:legal-hashes\` and \`pnpm check:legal-set\` in CI`)
-					: unmet(`\`terms\` at ${terms.version} is not sealed with a content hash`);
+					? met(`\`terms\` is sealed at ${terms.version}; the hashes themselves are held by \`pnpm check:legal-hashes\` and \`pnpm check:legal-set\` in CI`, register)
+					: unmet(`\`terms\` at ${terms.version} is not sealed with a content hash`, register);
 		}
 		// The README: "the terms entry is at a version sealed with the beta and no-SLA wording. Writing
 		// that text is board unit LEG-L2. Until LEG-L2 merges, B6 is false." Nothing in the register
@@ -3152,19 +3179,19 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 	{
 		// deriveBackupFreshness, computed in derive() from the snapshot; a fixture that passes none is
 		// testing something else and reads as unmeasured.
-		const offBox = backup === null ? unmeasured("no backup-status.yml result was passed in") : { state: backup.state, why: backup.why };
+		const offBox = backup === null ? unmeasured("no backup-status.yml result was passed in") : { state: backup.state, why: backup.why, evidence: backup.evidence ?? [] };
 		const d = newest((r) => r.predicate === "B7" && r.check === "restore-drill");
 		const drill = d === null
 			? unmet("no restore-drill record")
 			: d.verdict !== "pass"
-				? unmet(`newest record ${recordRef(d)} says \`${d.verdict}\``)
+				? unmet(`newest record ${recordRef(d)} says \`${d.verdict}\``, recordEvidence(d))
 				: atMs === null
-					? unmeasured(`${recordRef(d)} passed, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B7_DRILL}-day window from`)
+					? unmeasured(`${recordRef(d)} passed, but there is no snapshot instant to measure the ${BETA_WINDOW_DAYS.B7_DRILL}-day window from`, recordEvidence(d))
 					: ageDays(instantMs(d.date)) > BETA_WINDOW_DAYS.B7_DRILL
-						? unmet(`newest pass ${recordRef(d)} is more than ${BETA_WINDOW_DAYS.B7_DRILL} days before ${atRef}`)
-						: met(`${recordRef(d)} · ${d.durationSeconds}s · tombstones replayed`);
+						? unmet(`newest pass ${recordRef(d)} is more than ${BETA_WINDOW_DAYS.B7_DRILL} days before ${atRef}`, recordEvidence(d))
+						: met(`${recordRef(d)} · ${d.durationSeconds}s · tombstones replayed`, recordEvidence(d));
 		// deriveSmokeFreshness, computed in derive() from the snapshot, as the backup reading is.
-		const hosts = smoke === null ? unmeasured("no post-deploy smoke reading was passed in") : { state: smoke.state, why: smoke.why };
+		const hosts = smoke === null ? unmeasured("no post-deploy smoke reading was passed in") : { state: smoke.state, why: smoke.why, evidence: smoke.evidence ?? [] };
 		const parts = [part("off-box backup", offBox), part("restore drill", drill), part("public hosts", hosts)];
 		out.B7 = { state: foldStates(parts), parts };
 	}
@@ -3174,7 +3201,7 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		const editions = enumOf("edition") ?? [];
 		const parts = editions.map((edition) => {
 			const r = newest((x) => x.predicate === "B8" && x.edition === edition);
-			return part(edition, r === null ? unmet("no B8 record") : r.verdict !== "pass" ? unmet(`newest record ${recordRef(r)} says \`${r.verdict}\``) : met(recordRef(r)));
+			return part(edition, r === null ? unmet("no B8 record") : r.verdict !== "pass" ? unmet(`newest record ${recordRef(r)} says \`${r.verdict}\``, recordEvidence(r)) : met(recordRef(r), recordEvidence(r)));
 		});
 		out.B8 = { state: foldStates(parts), parts };
 	}
@@ -3186,11 +3213,12 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		for (const cloud of clouds) {
 			const result = reaper.find((x) => x.cloud === cloud);
 			let r;
+			const ev = result === undefined || result.observation === null ? [] : runEvidence("e2e-orphan-reaper.yml", result.observation.run_id);
 			if (result === undefined || result.observation === null) r = unmeasured("no orphan-reaper result in the snapshot");
-			else if (result.state === "clean" && result.observation.event_name !== "schedule") r = unmet(`${result.why} — but a manual dispatch does not count`);
-			else if (result.state === "clean") r = met(result.why);
-			else if (result.state === "standing") r = unmet(result.why);
-			else r = unmeasured(result.why);
+			else if (result.state === "clean" && result.observation.event_name !== "schedule") r = unmet(`${result.why} — but a manual dispatch does not count`, ev);
+			else if (result.state === "clean") r = met(result.why, ev);
+			else if (result.state === "standing") r = unmet(result.why, ev);
+			else r = unmeasured(result.why, ev);
 			perCloud[cloud] = r;
 			parts.push(part(`${cloud} reaper`, r));
 		}
@@ -3202,7 +3230,7 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			: deriveNightlyWindow(nightly.observations, nightly.observedAt, clouds, at);
 		parts.push(part("nightly 6 of 7", nightlyResult));
 		for (const cloud of clouds) {
-			perCloud[cloud] = { state: foldStates([perCloud[cloud], nightlyResult]), why: `reaper: ${perCloud[cloud].why} · nightly: ${nightlyResult.why}` };
+			perCloud[cloud] = { state: foldStates([perCloud[cloud], nightlyResult]), why: `reaper: ${perCloud[cloud].why} · nightly: ${nightlyResult.why}`, evidence: [...perCloud[cloud].evidence, ...(nightlyResult.evidence ?? [])] };
 		}
 		out.B9 = { state: foldStates(parts), parts, cells: perCloud };
 	}
@@ -5260,6 +5288,29 @@ function runSelfTest() {
 		ok("beta: the rendered section lists nine predicates and one row per scored cloud", (rendered.match(/^\| B\d \|/gm) ?? []).length === 9 && /\| \*\*north\*\* \|/.test(rendered) && /\| \*\*south\*\* \|/.test(rendered));
 		ok("beta: the rendered section prints the snapshot instant verbatim", rendered.includes("2026-12-20T00:00:00Z"));
 		ok("beta: rendering is byte-identical across calls", renderBeta(deriveBeta(fx({ reaper: reaperObs("schedule") }))) === rendered);
+
+		// The live JSON (#9244): the conversion's own checks, then the evidence the evaluator records.
+		ok("beta-json: the conversion passes its own self-test", (() => {
+			try {
+				betaJsonSelfTest({ quiet: true });
+				return true;
+			} catch (e) {
+				console.error(String(e));
+				return false;
+			}
+		})());
+		ok("beta evidence: a B3 cell carries its bundle and its agent record", (() => {
+			const paths = pick(b3, "B3").cells.north.evidence.map((e) => e.path);
+			return paths.includes("demos/proofs/north/20260930T061330Z") && paths.includes("docs/beta/evidence/b3/2026-12-14-north-agent.md");
+		})(), JSON.stringify(pick(b3, "B3").cells.north.evidence));
+		ok("beta evidence: a record's cited evidence list is carried", pick(inWindow, "B2").cells.north.evidence.some((e) => e.path === "x"), JSON.stringify(pick(inWindow, "B2").cells.north.evidence));
+		ok("beta evidence: a backup reading names its run as private", fresh.evidence.length === 1 && fresh.evidence[0].public === false && fresh.evidence[0].run_id === "77");
+		ok("beta evidence: a smoke reading names its public run", green.evidence.length === 1 && green.evidence[0].public === true && green.evidence[0].workflow === "deploy-console.yml");
+		ok("beta evidence: a cell with no record carries no evidence, never an invented one", pick(clean, "B4").cells.north.evidence.length === 0);
+		const liveDoc = toBetaJson(sched, { repository: "alethialabs-io/alethialabs", commit: "c".repeat(40), publishedAt: "2026-12-20T00:05:00Z", runUrl: null });
+		ok("beta-json: a deriveBeta view converts to a document the schema accepts", validateBetaJson(liveDoc).length === 0, validateBetaJson(liveDoc).join("; "));
+		ok("beta-json: ...with the evaluator's states and reasons verbatim", liveDoc.predicates.every((p, i) => p.state === sched.predicates[i].state && p.parts.every((x, j) => x.reason === sched.predicates[i].parts[j].why)));
+		ok("beta-json: ...and one cell per scored cloud on every per-cloud predicate", liveDoc.predicates.filter((p) => p.per_cloud).every((p) => JSON.stringify(p.cells.map((c) => c.cloud)) === JSON.stringify(sched.clouds)));
 	}
 
 	if (fails > 0) {
@@ -5300,6 +5351,32 @@ if (!executedDirectly) {
 	for (const u of v.unmappedReds) {
 		console.log(`  (UNMAPPED) ${u.issue}\t${u.cloud}/${u.dimension}\t— this file could not resolve that dimension label`);
 	}
+} else if (process.argv.includes("--beta-json")) {
+	// B1–B9 as JSON, for alethialabs.io/beta (#9244). Like --epic-body this REPORTS, it does not gate:
+	// it writes the evaluation including any integrity findings (which the document carries), and it
+	// never touches PROGRAMME.md. The one thing it refuses is a document its own schema rejects.
+	const out = process.argv[process.argv.indexOf("--beta-json") + 1];
+	if (out === undefined || out.startsWith("--")) {
+		console.error("::error::programme-rollup: --beta-json needs an output path");
+		process.exit(3);
+	}
+	const view = derive(readInputs());
+	if (view.beta === null) {
+		console.error("::error::programme-rollup: the beta inputs were not read; nothing to publish");
+		process.exit(3);
+	}
+	const head = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" });
+	const commit = head.status === 0 ? head.stdout.trim() : "";
+	const repository = process.env.GITHUB_REPOSITORY || "alethialabs-io/alethialabs";
+	const runUrl = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
+	const doc = toBetaJson(view.beta, { repository, commit, publishedAt: new Date().toISOString(), runUrl });
+	const errors = validateBetaJson(doc);
+	if (errors.length > 0) {
+		for (const e of errors) console.error(`::error::programme-rollup: --beta-json: ${e}`);
+		process.exit(1);
+	}
+	fs.writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
+	console.log(`wrote ${out} — ${doc.totals.met} met / ${doc.totals.unmet} not met / ${doc.totals.unmeasured} not measured of ${doc.totals.predicates}, at ${doc.derived_at ?? "(no snapshot)"}, over ${doc.clouds.join(", ")}`);
 } else if (process.argv.includes("--epic-body")) {
 	// The tracking epic is a RENDERING of the generated grid, never a second board.
 	//
