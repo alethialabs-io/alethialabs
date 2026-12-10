@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "@/lib/billing/stripe-tax-behavior";
 import {
-	checkoutCurrencyParams,
 	checkoutMayCollectTaxId,
 	checkoutTaxParams,
 	creditPackLineTaxParams,
@@ -100,7 +99,7 @@ describe("TAX_BEHAVIOR_BY_CURRENCY", () => {
 	});
 });
 
-describe("pinnedSaleCurrency / checkoutCurrencyParams — an EU consumer pays the tax-inclusive EUR price", () => {
+describe("pinnedSaleCurrency — an EU consumer pays the tax-inclusive EUR price", () => {
 	const BUYERS = [
 		{ buyer: { capacity: "consumer", billingCountry: "BG" }, pinned: true },
 		{ buyer: { capacity: "consumer", billingCountry: " fr " }, pinned: true },
@@ -116,14 +115,12 @@ describe("pinnedSaleCurrency / checkoutCurrencyParams — an EU consumer pays th
 		process.env.STRIPE_TAX_ENABLED = "true";
 		expect(pinnedSaleCurrency(buyer, "usd")).toBe(pinned ? "eur" : "usd");
 		expect(pinnedSaleCurrency(buyer, "eur")).toBe("eur");
-		expect(checkoutCurrencyParams(buyer)).toEqual(pinned ? { currency: "eur" } : {});
 	});
 
 	it("pins nothing while Stripe Tax is off (no tax in either currency)", () => {
 		delete process.env.STRIPE_TAX_ENABLED;
 		for (const { buyer } of BUYERS) {
 			expect(pinnedSaleCurrency(buyer, "usd")).toBe("usd");
-			expect(checkoutCurrencyParams(buyer)).toEqual({});
 		}
 	});
 });
