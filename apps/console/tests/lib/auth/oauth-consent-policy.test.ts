@@ -14,15 +14,17 @@
 // The policy pinned here:
 //   · a client the person has never consented to is sent to the consent page, with or without
 //     `prompt` — there is no trusted-client list and no client is marked to skip consent;
-//   · a repeat request is answered with a code only when the recorded consent covers every scope
-//     and resource it asks for; one more scope, or `prompt=consent`, goes back to the consent page,
-//     and `prompt=none` then gets `consent_required` rather than a code;
+//   · a repeat request is answered with a code only when the recorded consent AND the person's live
+//     grant cover every scope and resource it asks for; one more scope, a scope left unticked on the
+//     consent screen, a disconnected client or `prompt=consent` goes back to the consent page, and
+//     `prompt=none` then gets `consent_required` rather than a code;
 //   · a client cannot mark itself to skip consent when it registers.
 // The organization an agent acts in is not part of the request: it is the grant the consent screen
 // wrote (lib/agents/grant-binding.ts), so it changes only through that screen.
 //
-// Only boundaries are mocked: the email sender, the DB handle, config, the enterprise plugins and
-// the CIMD metadata fetcher (no network).
+// Only boundaries are mocked: the email sender, the DB handle, config, the enterprise plugins, the
+// CIMD metadata fetcher (no network) and the live-grant read (`agent_oauth_grants` is the console's
+// table, not Better Auth's; `h.grants` stands in for its live rows, keyed by consent id).
 
 import { createHash, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +32,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	db: {} as Record<string, Record<string, unknown>[]>,
 	lastCode: null as string | null,
+	grants: new Map<string, string[]>(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -63,6 +66,16 @@ vi.mock("@/lib/email/auth-email", () => ({
 	sendSignInCodeEmail: async (_to: string, code: string) => {
 		h.lastCode = code;
 	},
+}));
+vi.mock("@/lib/agents/live-grant-scopes", () => ({
+	liveGrantScopesByConsent: vi.fn(async (ids: readonly string[]) => {
+		const live = new Map<string, string[]>();
+		for (const id of ids) {
+			const scopes = h.grants.get(id);
+			if (scopes) live.set(id, scopes);
+		}
+		return live;
+	}),
 }));
 vi.mock("@/lib/email/notify-email", () => ({ sendWelcomeEmail: vi.fn(async () => {}) }));
 
@@ -136,11 +149,22 @@ function seedClient(clientId: string, skipConsent: boolean | null = null): void 
 	h.db.oauthClientResource?.push({ id: `res-${clientId}`, clientId, resourceId: mcpResourceUrl, createdAt: now });
 }
 
-/** A consent record for the signed-in person, as the consent endpoint writes one. */
-function seedConsent(clientId: string, scopes: string[]): void {
+/**
+ * A consent record for the signed-in person, as the consent endpoint writes one, and — unless
+ * `grant` is null — the live grant the consent screen writes beside it (by default, the agent scopes
+ * of `scopes`).
+ */
+function seedConsent(clientId: string, scopes: string[], grant: string[] | null = scopes.filter((s) => s !== "openid")): void {
 	const userId = h.db.user?.[0]?.id;
 	const now = new Date();
-	h.db.oauthConsent?.push({ id: `consent-${clientId}`, clientId, userId, scopes, resources: [mcpResourceUrl], createdAt: now, updatedAt: now });
+	const id = `consent-${clientId}`;
+	h.db.oauthConsent?.push({ id, clientId, userId, scopes, resources: [mcpResourceUrl], createdAt: now, updatedAt: now });
+	if (grant) h.grants.set(id, grant);
+}
+
+/** The scopes of the signed-in person's consent rows for `clientId`. */
+function consentScopes(clientId: string): unknown[] {
+	return (h.db.oauthConsent ?? []).filter((c) => c.clientId === clientId).map((c) => c.scopes);
 }
 
 /** Where one authorization request is sent: the consent page, or back to the app (with a code or an error). */
@@ -170,6 +194,47 @@ async function authorize(
 	return { to, code: url.searchParams.has("code"), error: url.searchParams.get("error") };
 }
 
+/** One authorization request, also returning the consent page's signed query when sent there. */
+async function authorizeRaw(
+	cookie: string,
+	clientId: string,
+	scope: string,
+	extra: Record<string, string> = {},
+): Promise<{ to: "consent" | "app" | "other"; code: boolean; error: string | null; query: string }> {
+	const challenge = createHash("sha256").update(randomBytes(32).toString("base64url")).digest("base64url");
+	const query = new URLSearchParams({
+		response_type: "code",
+		client_id: clientId,
+		redirect_uri: REDIRECT,
+		scope,
+		state: "s1",
+		code_challenge: challenge,
+		code_challenge_method: "S256",
+		resource: mcpResourceUrl ?? "",
+		...extra,
+	});
+	const res = await call(`/oauth2/authorize?${query.toString()}`, { cookie });
+	const location = res.headers.get("location");
+	if (!location) return { to: "other", code: false, error: `status ${res.status}`, query: "" };
+	const url = new URL(location, BASE);
+	const to = url.pathname === "/auth/oauth/consent" ? "consent" : `${url.origin}${url.pathname}` === REDIRECT ? "app" : "other";
+	return { to, code: url.searchParams.has("code"), error: url.searchParams.get("error"), query: url.search.slice(1) };
+}
+
+/** Answers the consent page's signed `oauthQuery` with Allow for `scope`, through the provider's own endpoint. */
+async function consent(cookie: string, oauthQuery: string, scope: string): Promise<{ to: "app" | "other"; code: boolean; error: string | null }> {
+	const res = await call("/oauth2/consent", { method: "POST", cookie, body: { accept: true, scope, oauth_query: oauthQuery } });
+	const body: unknown = await res.json().catch(() => null);
+	const target = typeof body === "object" && body !== null ? Reflect.get(body, "url") : null;
+	if (typeof target !== "string") return { to: "other", code: false, error: `status ${res.status}` };
+	const url = new URL(target, BASE);
+	return {
+		to: `${url.origin}${url.pathname}` === REDIRECT ? "app" : "other",
+		code: url.searchParams.has("code"),
+		error: url.searchParams.get("error"),
+	};
+}
+
 let cookie = "";
 
 beforeEach(async () => {
@@ -178,6 +243,7 @@ beforeEach(async () => {
 	const resources = h.db.oauthResource ?? [];
 	for (const key of Object.keys(h.db)) delete h.db[key];
 	for (const model of MODELS) h.db[model] = [];
+	h.grants.clear();
 	h.db.oauthResource = resources;
 	h.db.user?.push({ id: "u-ana", email: EMAIL, name: "Ana", emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
 	cookie = await signIn();
@@ -222,6 +288,51 @@ describe("the MCP consent policy (#8082)", () => {
 		seedClient("another-client");
 		seedConsent(CLIENT, ["openid", "read"]);
 		expect(await authorize(cookie, "another-client", "openid read")).toEqual({ to: "consent", code: false, error: null });
+	});
+
+	it("goes back to the consent page for a scope the person left unticked, through the real consent endpoint", async () => {
+		seedClient(CLIENT);
+		const all = "read design plan apply destroy";
+		const first = await authorizeRaw(cookie, CLIENT, all);
+		expect(first.to).toBe("consent");
+		// Allow without Ask to destroy. The endpoint's own follow-up authorize answers with a code
+		// although no grant exists yet: the console writes the grant only after the endpoint returns.
+		expect(await consent(cookie, first.query, "read design plan apply")).toEqual({ to: "app", code: true, error: null });
+		expect(consentScopes(CLIENT)).toEqual([["read", "design", "plan", "apply"]]);
+		const consentId = String(h.db.oauthConsent?.[0]?.id);
+		h.grants.set(consentId, ["read", "design", "plan", "apply"]);
+		// The same request again, all five: destroy was never granted.
+		expect((await authorizeRaw(cookie, CLIENT, all)).to).toBe("consent");
+		// The four that were granted are still answered without the screen.
+		expect(await authorize(cookie, CLIENT, "read design plan apply")).toEqual({ to: "app", code: true, error: null });
+	});
+
+	it("goes back to the consent page for a scope the consent records but the live grant does not hold", async () => {
+		seedClient(CLIENT);
+		seedConsent(CLIENT, ["read", "design", "plan", "apply", "destroy"], ["read", "design", "plan", "apply"]);
+		expect(await authorize(cookie, CLIENT, "read design plan apply destroy")).toEqual({ to: "consent", code: false, error: null });
+		expect(consentScopes(CLIENT)).toEqual([["read", "design", "plan", "apply"]]);
+		expect(await authorize(cookie, CLIENT, "read destroy", { prompt: "none" })).toEqual({ to: "app", code: false, error: "consent_required" });
+	});
+
+	it("after a disconnect, answers no request from the old consent, and a fresh consent connects again", async () => {
+		seedClient(CLIENT);
+		seedConsent(CLIENT, ["openid", "read", "plan"]);
+		expect((await authorizeRaw(cookie, CLIENT, "openid read plan")).code).toBe(true);
+		// Disconnect: the grant is revoked. Even with the consent row still listing every scope (a
+		// row the disconnect did not reach), the provider cannot answer from it.
+		h.grants.clear();
+		expect(await authorize(cookie, CLIENT, "openid read plan", { prompt: "none" })).toEqual({ to: "app", code: false, error: "consent_required" });
+		expect(consentScopes(CLIENT)).toEqual([[]]);
+		const again = await authorizeRaw(cookie, CLIENT, "openid read plan");
+		expect(again.to).toBe("consent");
+		expect(await consent(cookie, again.query, "openid read")).toEqual({ to: "app", code: true, error: null });
+	});
+
+	it("answers no request from a consent that never had a grant", async () => {
+		seedClient(CLIENT);
+		seedConsent(CLIENT, ["openid", "read"], null);
+		expect(await authorize(cookie, CLIENT, "openid read")).toEqual({ to: "consent", code: false, error: null });
 	});
 
 	it("does not let a client register itself as one that skips consent", async () => {

@@ -9,11 +9,12 @@
 // requires both again. Seeing or disconnecting a teammate's connections is a later decision (O2).
 //
 // DISCONNECTING keeps the grant row (with `revoked_at`) for the audit trail, deletes the client's
-// access and refresh tokens for this person, and empties the scopes of their Better Auth consent, so
-// the next authorization from that app returns to the consent screen instead of being answered from
-// the old consent.
+// access and refresh tokens for this person, and empties the scopes of their Better Auth consent rows
+// for that app that no live grant stands behind, so the next authorization from that app returns to
+// the consent screen instead of being answered from the old consent. The authorize step also narrows
+// those rows to the live grant on its own (lib/auth/agent-consent-alignment.ts).
 
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { type AgentAppIdentity, agentAppIdentity } from "@/lib/agents/catalog";
 import type { AgentScope } from "@/lib/approvals/types";
 import type { Tx } from "@/lib/db";
@@ -94,10 +95,24 @@ export async function revokeAgentGrant(db: Tx, orgId: string, userId: string, gr
 		await tx
 			.delete(oauthRefreshToken)
 			.where(and(eq(oauthRefreshToken.clientId, revoked.client_id), eq(oauthRefreshToken.userId, userId)));
+		// Every consent row of this person for the client that no live grant stands behind — the
+		// revoked grant's own, and any other row the provider holds for the pair — so the provider
+		// cannot answer the next authorization from a row this one left behind.
 		await tx
 			.update(oauthConsent)
 			.set({ scopes: [], updatedAt: sql`now()` })
-			.where(and(eq(oauthConsent.id, revoked.consent_id), eq(oauthConsent.userId, userId)));
+			.where(
+				and(
+					eq(oauthConsent.clientId, revoked.client_id),
+					eq(oauthConsent.userId, userId),
+					notExists(
+						tx
+							.select({ id: agentOauthGrants.id })
+							.from(agentOauthGrants)
+							.where(and(eq(agentOauthGrants.consent_id, oauthConsent.id), isNull(agentOauthGrants.revoked_at))),
+					),
+				),
+			);
 	});
 	return revoked.client_id;
 }
