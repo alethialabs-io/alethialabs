@@ -3997,8 +3997,7 @@ jobs:
   # `pass` — no skip, no fail, none missing, none extra. A new canary is expected the moment it is
   # written.
   #
-  # FAST LANE, REQUIRED. Each canary is one `alpine` container with a 60s budget, and the package
-  # builds in well under a minute from the restored cache — a few runner-minutes in all, cheap
+  # FAST LANE, REQUIRED. Measured on #9217: the whole job ~40s, `go test` itself ~7s — cheap
   # enough for the PR's own run. It is a `needs:` of `CI required`, so a red canary blocks the merge
   # (a security regression is not observe-only). Same path condition as `go`'s packages/core leg:
   # it runs wherever that leg runs, and skips (which `CI required` accepts) where it does not.
@@ -4021,22 +4020,49 @@ jobs:
         run: bash scripts/ci/go-mod-download-retry.sh packages/core
       - name: The anti-vacuity check catches a skip, a miss and a fail (self-test)
         run: bash scripts/ci/assert-sandbox-escape-ran.sh --self-test
-      # The canaries' image, pulled up front under a retry so a registry blip is not mistaken for a
-      # sandbox failure, and so the pull does not eat into each canary's 60s `docker run` budget.
-      - name: Pull the canary image
+      # ROOTLESS PODMAN, AS PRODUCTION RUNS IT. The fleet runner image is `USER runner` and drives
+      # the sandbox with rootless podman (`ALETHIA_SANDBOX_RUNTIME=podman`), where the container's
+      # root maps to the runner's own uid. The test file invokes the `docker` binary by name, so a
+      # `docker` shim that execs podman goes first on PATH, and this job runs podman as the
+      # unprivileged CI user. Under rootful docker the container's root is real root with every
+      # capability dropped, and it cannot read the runner user's 0600 credential file — a different
+      # engine configuration from the one production runs, tracked separately. The step refuses to
+      # continue unless podman reports itself rootless, so the canaries cannot drift back onto
+      # rootful docker unnoticed.
+      #
+      # The image is pulled up front, fully qualified, under a retry, so a registry blip is not
+      # mistaken for a sandbox failure and the pull does not eat into each canary's 60s budget. The
+      # test's short name `alpine:3.20` then resolves to this local docker.io/library image.
+      - name: Rootless podman as the canaries' `docker`, and the canary image
         run: |
           set -euo pipefail
-          docker version --format 'docker server {{.Server.Version}}'
+          shim="$RUNNER_TEMP/podman-as-docker"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec podman "$@"\n' > "$shim/docker"
+          chmod +x "$shim/docker"
+          echo "$shim" >> "$GITHUB_PATH"
+          echo "user: $(id -un) (uid $(id -u))"
+          podman version --format 'podman {{.Client.Version}}'
+          rootless=$(podman info --format '{{.Host.Security.Rootless}}')
+          if [ "$rootless" != true ]; then
+            echo "::error::podman reports rootless=$rootless — the canaries must run rootless, as the fleet runner does"
+            exit 1
+          fi
+          echo "podman rootless: $rootless"
           for attempt in 1 2 3; do
-            if docker pull --quiet alpine:3.20; then exit 0; fi
+            if podman pull --quiet docker.io/library/alpine:3.20; then exit 0; fi
             echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
           done
-          echo "::error::could not pull alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull docker.io/library/alpine:3.20 after 3 attempts"; exit 1
       - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
         working-directory: packages/core
         env:
           ALETHIA_SANDBOX_E2E: "1"
         run: |
+          # The shim, not the runner image's rootful docker (see the step above).
+          if [ "$(command -v docker)" != "$RUNNER_TEMP/podman-as-docker/docker" ]; then
+            echo "::error::docker on PATH is $(command -v docker), not the rootless-podman shim"; exit 1
+          fi
           # Actions runs this under `bash -e`: `set +e` so a red `go test` still prints its output.
           set +e -uo pipefail
           start=$(date +%s)
