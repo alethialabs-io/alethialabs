@@ -111,6 +111,7 @@
     "backups:ls": "bash scripts/backups-ls.sh",
     "creds": "python3 scripts/creds.py",
     "mcp:matrix": "node scripts/mcp-matrix.mjs",
+    "b3:agent-path": "node scripts/e2e/agent/b3-agent-path.mjs",
     "wt": "bash scripts/worktree.sh",
     "wt:ls": "git worktree list",
     "wt:prune": "bash scripts/worktree.sh --prune",

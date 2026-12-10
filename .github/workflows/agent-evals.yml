@@ -25,6 +25,11 @@ on:
       - "ee/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/agent-evals.yml"
+      # The B3 agent-path run (tier 2's script, #9247) and what it imports.
+      - "scripts/e2e/agent/**"
+      - "scripts/mcp-matrix/**"
+      - "scripts/programme-rollup.mjs"
+      - "docs/beta/evidence-schema.json"
   workflow_dispatch:
 
 permissions:
@@ -79,3 +84,18 @@ jobs:
         run: pnpm -C apps/console run db:migrate
       - name: Tier 1 scenarios
         run: pnpm -C apps/console exec vitest run --config tests/agent-evals/vitest.config.ts
+
+  # Tier 2's script (scripts/e2e/agent/b3-agent-path.mjs) is run by a person against a real cloud, so
+  # what CI can hold is its hermetic self-test: the whole path against a built-in fake console over
+  # loopback HTTP, a rejected approval, and the record it writes validated against the beta schema.
+  # Node builtins only, so no install. EUR 0.
+  b3-agent-path:
+    name: B3 agent-path run (hermetic self-test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/e2e/agent/b3-agent-path.mjs --self-test
