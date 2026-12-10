@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Publish the beta evaluation (B1–B9) as live JSON for alethialabs.io/beta (#9244).
+#
+# WHAT. The same fetch programme.yml runs (scripts/programme-fetch.sh), then
+# `programme-rollup.mjs --beta-json`, which writes every predicate, its parts, the per-cloud cells,
+# the reason for each verdict, the evidence links and the snapshot instant, validated against
+# docs/beta/programme-live.schema.json. The file is uploaded over the single asset of a fixed
+# GitHub Release:
+#
+#   https://github.com/alethialabs-io/alethialabs/releases/download/programme-live/beta-programme.json
+#
+# WHY A RELEASE ASSET AND NOT A COMMIT. An hourly commit would have to land as a PR into `dev`, and
+# every queue merge restarts the promotion PR's checks — an hourly refresh would keep the promotion
+# from ever going green. A release asset sits outside git history: overwriting it moves no branch,
+# opens no PR, triggers no workflow (nothing here listens on `release:`), and the URL never changes.
+# The release is a PRE-release with `--latest=false`, so it never shows as the latest release and
+# the site's release feed (packages/brand/src/news/feeds.ts) skips it, as does install.sh's semver
+# filter. The daily PROGRAMME.md refresh (programme.yml) is unchanged.
+#
+# WHY THE URL IS THE CONTRACT. #8056 moves the programme tooling out of this public repository.
+# The consumer (alethialabs-io/web) reads only the URL above, so wherever the evaluator ends up, it
+# keeps the page working by uploading to the same asset (an App token with contents: write on this
+# repository is all a private workflow needs). Nothing on the page depends on this file's location.
+#
+# WHEN. Hourly, and when a run that produces beta evidence completes: the e2e nightly (gate
+# reality), the orphan reaper (B9) and the console deploy (B7's public-hosts smoke). Like every
+# `schedule:` and `workflow_run:` trigger, both fire from the DEFAULT branch's copy of this file,
+# so nothing runs until a promotion carries it to `main`. B7's off-box backup reading comes from the
+# private ops repository, which cannot trigger a run here; the hourly tick picks it up.
+#
+# THE TREE IT READS. `ref: dev`, the same as programme.yml, so the page and PROGRAMME.md's beta
+# section evaluate the same evidence records and proof bundles. Safe for the reason programme.yml's
+# pin is: this job holds no cloud credential and can only read, plus overwrite one release asset.
+#
+# COST: zero. A GitHub-hosted runner on a public repository and ~40 API calls an hour.
+
+name: Programme live (publish the beta JSON)
+
+on:
+  schedule:
+    # Hourly, off the hour per the repo's cron convention.
+    - cron: "23 * * * *"
+  workflow_run:
+    workflows:
+      - "E2E Nightly (T2 · real cloud)"
+      - "E2E Orphan Reaper (post-nightly sweep)"
+      - "Deploy Console"
+    types: [completed]
+  workflow_dispatch:
+
+# One publish at a time. A newer one supersedes an older one: both evaluate "now", and the newer
+# snapshot is the one worth keeping.
+concurrency:
+  group: programme-live
+  cancel-in-progress: true
+
+permissions:
+  # Creating the release once, then overwriting its asset.
+  contents: write
+  # The fetch reads e2e-nightly, reaper and deploy run history and their artifacts.
+  actions: read
+
+env:
+  TAG: programme-live
+  ASSET: beta-programme.json
+
+jobs:
+  publish:
+    name: Publish the beta JSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # B7's off-box backup reading lives in the private ops repository; see programme.yml for the
+      # same step and why it is non-fatal.
+      - name: Mint the backup-status read token (GitHub App)
+        id: backup_status_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.TAP_APP_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: ops
+
+      # Written over the committed snapshot in this runner only. Nothing is committed.
+      - name: Fetch the live board snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BACKUP_STATUS_REPO: alethialabs-io/ops
+          BACKUP_STATUS_GH_TOKEN: ${{ steps.backup_status_token.outputs.token }}
+        run: bash scripts/programme-fetch.sh docs/testing/programme-snapshot.json
+
+      - name: Evaluate B1–B9 as JSON
+        run: node scripts/programme-rollup.mjs --beta-json "$RUNNER_TEMP/$ASSET"
+
+      - name: Publish over the release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            # Created once. The tag points at the commit that first published; the ASSET is what
+            # moves, and each copy names its own commit in `source.commit`.
+            gh release create "$TAG" --prerelease --latest=false --target "$(git rev-parse HEAD)" \
+              --title "Beta programme (live)" \
+              --notes "Not a release. \`$ASSET\` is the live evaluation of the beta predicates B1–B9 (docs/beta/README.md), overwritten in place by .github/workflows/programme-live.yml. It is read by https://alethialabs.io/beta."
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
+          {
+            echo "### Published \`$ASSET\`"
+            echo
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+            echo
+            jq -r '"\(.totals.met) met · \(.totals.unmet) not met · \(.totals.unmeasured) not measured, at \(.derived_at), over \(.clouds | join(", "))"' "$RUNNER_TEMP/$ASSET"
+          } >> "$GITHUB_STEP_SUMMARY"
