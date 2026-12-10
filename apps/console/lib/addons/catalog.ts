@@ -1708,8 +1708,37 @@ export const ADDON_CATALOG: AddOnDef[] = [
 		//
 		// Same class as #2846 — a chart default shipped unexamined — and invisible for the same
 		// reason: it is a CONSTANT, so the render never drifts and no sync status ever objects.
+		//
+		// IMAGES (#9267). The chart's defaults, `quay.io/minio/minio` and `quay.io/minio/mc`, no longer
+		// pull: MinIO stopped publishing community images in October 2025, Docker Hub's `minio/minio`
+		// is gone, and quay.io answers an anonymous pull with 401. The Hetzner full-bar run 48525309684
+		// sat in ImagePullBackOff on it. `github.com/minio/minio` is archived and says it is no longer
+		// maintained, so there is no upstream image to wait for.
+		//
+		// The replacement is Chainguard's, which is free, anonymous, signed and rebuilt daily from
+		// Chainguard's maintained fork (`github.com/chainguard-forks/minio`, still AGPL-3.0; the
+		// Wolfi package is `wolfi-dev/os` `minio.yaml`). The `-dev` variant is required, not a
+		// preference: chart 5.2.0 hard-codes `/bin/sh -ce "/usr/bin/docker-entrypoint.sh minio
+		// server …"`, and only `-dev` carries a shell. Its layers were listed to check: `bin ->
+		// usr/bin`, `usr/bin/sh`, `usr/bin/docker-entrypoint.sh`, `usr/bin/minio` and `usr/bin/mc` are
+		// all there, so the same image also serves the chart's `mc` jobs. The free tier publishes only
+		// `latest`/`latest-dev`, so the pin is the multi-arch index digest; moving it is a reviewed
+		// change like a chart bump.
+		//
+		// `users: []` drops the chart's sample `console` user. Its post-install job is the chart's
+		// only default use of the mc image, and the root user from `existingSecret` is the account
+		// this add-on documents.
 		defaultValues: {
 			mode: "standalone",
+			image: {
+				repository: "cgr.dev/chainguard/minio",
+				tag: "latest-dev@sha256:dba3b212024a2fdfe9e38a55f0e929eee68c2740f338643ab2f7b3bbaffa8b02",
+			},
+			mcImage: {
+				repository: "cgr.dev/chainguard/minio",
+				tag: "latest-dev@sha256:dba3b212024a2fdfe9e38a55f0e929eee68c2740f338643ab2f7b3bbaffa8b02",
+			},
+			users: [],
 			resources: { requests: { memory: "512Mi" } },
 		},
 		configSchema: z.object({

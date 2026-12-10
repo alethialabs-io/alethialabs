@@ -311,6 +311,15 @@
 		"namespace": "minio",
 		"values": {
 			"mode": "standalone",
+			"image": {
+				"repository": "cgr.dev/chainguard/minio",
+				"tag": "latest-dev@sha256:dba3b212024a2fdfe9e38a55f0e929eee68c2740f338643ab2f7b3bbaffa8b02"
+			},
+			"mcImage": {
+				"repository": "cgr.dev/chainguard/minio",
+				"tag": "latest-dev@sha256:dba3b212024a2fdfe9e38a55f0e929eee68c2740f338643ab2f7b3bbaffa8b02"
+			},
+			"users": [],
 			"resources": {
 				"requests": {
 					"memory": "512Mi"
