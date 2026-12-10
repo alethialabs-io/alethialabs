@@ -63,10 +63,23 @@ initialize and names the cause. On a runner whose operator is not `self` that me
 refuses every job (see [fail-closed behavior](#fail-closed-behavior)). On a `self` runner it falls back to
 the `Passthrough` backend, which runs jobs without isolation, and writes the reason to standard error.
 
-On rootful Docker, run the runner as user `1000`, the `runner` user of the published runner image. The
-image's provider plugin cache belongs to that user, and a job running as a different user cannot add to it.
-On rootless Docker the job runs as the container's root, so it can read the plugin cache but cannot add
-to it.
+## Read-only root filesystem
+
+The job container runs with `--read-only`. The job cannot change any file in the image, including
+the files its own user owns. It can write only to its working directory, which the runner mounts
+read-write:
+
+| What the job writes | Where |
+| --- | --- |
+| `stage.json`, `result.json`, OpenTofu working directories, cloned modules and charts | The working directory |
+| `HOME`: cloud CLI, `kubectl` and Helm configuration and caches | `<working directory>/home` |
+| `TMPDIR`: every temporary file and directory | `<working directory>/tmp` |
+| Providers that the image does not include | `<working directory>/home/.terraform.d/plugin-cache` |
+
+The job reads the providers baked into the image through links in its own plugin cache. It downloads
+a provider that the image does not include into that cache, never into the image. The runner adds no
+`--tmpfs` mount. Podman mounts its own `tmpfs` at `/tmp`, `/var/tmp` and `/run` by default; Docker
+does not.
 
 ## Cancellation grace
 

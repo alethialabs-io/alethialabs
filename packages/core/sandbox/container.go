@@ -162,6 +162,9 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		return fmt.Errorf("container sandbox: write stage.json: %w", err)
 	}
 
+	if err := prepareStageDirs(spec.WorkDir); err != nil {
+		return fmt.Errorf("container sandbox: %w", err)
+	}
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
 	if c.Engines != nil {
 		if err := c.Engines.validate(spec.WorkDir); err != nil {
@@ -414,6 +417,15 @@ func (c Container) buildArgsWithEngine(spec Spec, childEnv []string, engineDir s
 		"--name", containerName(spec.JobID),
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
+		// The image's root filesystem is read-only (#9232). Every write the stage makes goes to the
+		// per-job workdir mounted below: stage.json/result.json, the tofu workdirs, HOME (cloud CLI,
+		// kube and helm config, the per-job provider plugin cache) and TMPDIR (buildChildEnv). Without
+		// it, a stage that owns image files — under rootless podman keep-id it IS the image's runner
+		// uid — could rewrite the image's binaries and its baked provider cache for the rest of its run.
+		// No --tmpfs is added: TMPDIR moves every temp file into the workdir, and nothing the stage
+		// runs writes a fixed path outside it. podman still mounts its own tmpfs at /tmp, /var/tmp and
+		// /run by default (--read-only-tmpfs); docker does not.
+		"--read-only",
 	}
 	// The container uid the engine maps onto the runner's own host uid (stage_user.go), so the
 	// capability-less stage owns its workdir and the credential files it was given.
@@ -636,11 +648,13 @@ func buildChildEnv(parentEnv []string, workDir string, secrets map[string]string
 		out = append(out, "TF_HTTP_USERNAME="+v)
 	}
 
-	home := filepath.Join(workDir, "home")
 	out = append(out,
 		"ALETHIA_RUNNER_EXEC_STAGE=1",
 		"ALETHIA_STAGE_WORKDIR="+workDir,
-		"HOME="+home,
+		"HOME="+stageHome(workDir),
+		// The image's root filesystem is read-only (--read-only), so every temp file — Go's
+		// os.MkdirTemp/CreateTemp, tofu, helm and the cloud CLIs all honour TMPDIR — goes here.
+		"TMPDIR="+stageTmp(workDir),
 	)
 	// Per-job secrets: the state token, BYO git token(s), add-on secret plaintext (#640) and
 	// the hetzner-talos admin talosconfig (#1389). Only the allowlisted keys cross; an empty
@@ -809,4 +823,22 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// stageHome is the stage's HOME: a directory under the per-job workdir, the one writable mount.
+func stageHome(workDir string) string { return filepath.Join(workDir, "home") }
+
+// stageTmp is the stage's TMPDIR: a directory under the per-job workdir, the one writable mount.
+func stageTmp(workDir string) string { return filepath.Join(workDir, "tmp") }
+
+// prepareStageDirs creates the stage's HOME and TMPDIR under the workdir before the container
+// starts, owner-only and owned by the runner, so they exist before the first write and no process
+// in the stage has to create them on a read-only root filesystem.
+func prepareStageDirs(workDir string) error {
+	for _, d := range []string{stageHome(workDir), stageTmp(workDir)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return fmt.Errorf("create the stage directory %s: %w", d, err)
+		}
+	}
+	return nil
 }

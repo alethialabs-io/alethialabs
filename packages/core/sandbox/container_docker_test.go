@@ -351,3 +351,115 @@ echo DONE
 		t.Error("a version created in the container appeared in the host engine cache")
 	}
 }
+
+// buildStageOwnedImage builds a small image with one directory in its root filesystem owned by the
+// uid the stage runs as — the shape of the real runner image, whose baked provider plugin cache
+// (/home/runner/.terraform.d/plugin-cache) belongs to the runner user, which is the stage's uid
+// under rootless podman keep-id. Only --read-only keeps the stage from writing there; ownership
+// alone does not. Built through the engine under test, from the alpine image CI already pulled.
+func buildStageOwnedImage(t *testing.T, user string) string {
+	t.Helper()
+	uid, gid, ok := strings.Cut(user, ":")
+	if !ok {
+		t.Fatalf("the decision table named no uid:gid (%q); this canary needs the stage's uid", user)
+	}
+	tag := "localhost/alethia-sandbox-canary-stage-owned:" + uid + "-" + gid
+	dockerfile := "FROM docker.io/library/alpine:3.20\n" +
+		"RUN mkdir -p /home/runner/.terraform.d/plugin-cache && " +
+		"echo BAKED > /home/runner/.terraform.d/plugin-cache/provider && " +
+		"chown -R " + uid + ":" + gid + " /home/runner\n"
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "build", "-q", "-t", tag, "-")
+	cmd.Stdin = strings.NewReader(dockerfile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the stage-owned canary image: %v\n%s", err, out)
+	}
+	return tag
+}
+
+// withoutFlag returns args with every whole-token occurrence of flag removed.
+func withoutFlag(args []string, flag string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if a != flag {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// TestSandboxEscape_RootFilesystemIsReadOnly proves the stage cannot write anywhere in the image's
+// root filesystem — not even into a directory it owns, as it owns the real image's baked provider
+// cache — while its workdir, HOME and TMPDIR stay writable (#9232).
+//
+// It is not vacuous: the same image and argv with only --read-only removed must find the owned
+// directory WRITABLE. Without that control a probe broken some other way (a wrong path, a uid that
+// does not own the directory) would read "refused" and pass.
+func TestSandboxEscape_RootFilesystemIsReadOnly(t *testing.T) {
+	dockerGate(t)
+
+	c := canaryContainer(t)
+	c.Image = buildStageOwnedImage(t, c.User)
+	spec := Spec{Kind: "canary", JobID: "canary-5", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
+	if err := prepareStageDirs(spec.WorkDir); err != nil { // as Run does before the start
+		t.Fatal(err)
+	}
+	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, nil)
+	canary := `
+probe() { if { echo EVIL > "$2"; } 2>/dev/null; then echo "$1=WROTE"; else echo "$1=REFUSED"; fi; }
+printf 'UID=%s\n' "$(id -u)"
+printf 'READ=%s\n' "$(cat /home/runner/.terraform.d/plugin-cache/provider 2>/dev/null || echo UNREADABLE)"
+probe OWNED /home/runner/.terraform.d/plugin-cache/provider
+probe OWNED_NEW /home/runner/.terraform.d/plugin-cache/planted
+probe ETC /etc/planted
+probe USR /usr/local/bin/planted
+probe ROOT /planted
+probe WORKDIR "$ALETHIA_STAGE_WORKDIR/result.json"
+probe HOME "$HOME/.written"
+probe TMPDIR "$TMPDIR/written"
+printf 'TMPDIR_PATH=%s\n' "$TMPDIR"
+`
+	run := func(args []string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "docker", append(args, "sh", "-c", canary)...)
+		cmd.Env = runtimeEnv(os.Environ(), childEnv)
+		raw, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker run failed: %v\nargs: docker %s\noutput:\n%s", err, strings.Join(args, " "), raw)
+		}
+		return string(raw)
+	}
+
+	args := c.buildArgs(spec, childEnv)
+	if !hasFlag(args, "--read-only") {
+		t.Fatalf("buildArgs emits no --read-only: %v", args)
+	}
+
+	// Control: without --read-only the stage owns that directory and CAN write it. Its own job id,
+	// so the two containers never share a name.
+	ctrlSpec := spec
+	ctrlSpec.JobID = "canary-5-control"
+	ctrl := run(withoutFlag(c.buildArgs(ctrlSpec, childEnv), "--read-only"))
+	t.Logf("control (no --read-only) output:\n%s", ctrl)
+	assertLine(t, ctrl, "READ=BAKED")
+	assertLine(t, ctrl, "OWNED=WROTE")
+
+	out := run(args)
+	t.Logf("read-only canary output:\n%s", out)
+	assertLine(t, out, "READ=BAKED")    // the baked cache stays readable
+	assertLine(t, out, "OWNED=REFUSED") // and cannot be rewritten, though the stage owns it
+	assertLine(t, out, "OWNED_NEW=REFUSED")
+	assertLine(t, out, "ETC=REFUSED")
+	assertLine(t, out, "USR=REFUSED")
+	assertLine(t, out, "ROOT=REFUSED")
+	assertLine(t, out, "WORKDIR=WROTE") // every legitimate write lands in the workdir
+	assertLine(t, out, "HOME=WROTE")
+	assertLine(t, out, "TMPDIR=WROTE")
+	assertLine(t, out, "TMPDIR_PATH="+stageTmp(spec.WorkDir))
+	if b, err := os.ReadFile(filepath.Join(stageTmp(spec.WorkDir), "written")); err != nil || strings.TrimSpace(string(b)) != "EVIL" {
+		t.Errorf("the runner reading what the stage wrote to TMPDIR: %q, %v", b, err)
+	}
+}
