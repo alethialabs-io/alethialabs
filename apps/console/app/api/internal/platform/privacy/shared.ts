@@ -25,8 +25,8 @@
 
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { isPlatformProvisionAuthorized } from "@/lib/auth/internal-auth";
 import { verifiedStaffEmail } from "@/lib/auth/staff-access";
+import { refuseInspector, refuseNonStaffApp } from "@/lib/inspector/guard";
 import { log } from "@/lib/observability/log";
 import {
 	accountIdForEmail,
@@ -35,19 +35,13 @@ import {
 } from "@/lib/privacy/case-steps";
 
 /**
- * The operator-plane gate. Answers the refusal to return, or null when the caller is the staff app.
+ * The operator-plane gate every platform route outside the inspector read views shares. Answers the
+ * refusal to return, or null when the caller is the staff app acting for someone who is not an
+ * inspector: 503 / 401 from the provisioning bearer, then 403 `inspector_read_only` when the
+ * forwarded Access token names an inspector (lib/inspector/guard.ts, #9136).
  */
-export function refusePlatformCaller(req: Request): NextResponse | null {
-	if (!process.env.PLATFORM_PROVISION_SECRET) {
-		return NextResponse.json(
-			{ error: "platform provisioning not configured (PLATFORM_PROVISION_SECRET unset)" },
-			{ status: 503 },
-		);
-	}
-	if (!isPlatformProvisionAuthorized(req)) {
-		return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-	}
-	return null;
+export async function refusePlatformCaller(req: Request): Promise<NextResponse | null> {
+	return refuseNonStaffApp(req) ?? (await refuseInspector(req));
 }
 
 /** The staff member a platform privacy call acts as, established from the verified Access token. */

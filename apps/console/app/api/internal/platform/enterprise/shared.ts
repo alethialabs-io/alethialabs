@@ -37,7 +37,7 @@ export async function enterpriseStaffCaller(
 	body?: unknown,
 	access: StaffAccess = body === undefined ? "read" : "mutate",
 ): Promise<EnterpriseStaffCaller> {
-	const gate = refusePlatformCaller(req);
+	const gate = await refusePlatformCaller(req);
 	if (gate) return { refused: gate };
 	const named = body === undefined ? null : refuseCallerNamedActor(body);
 	if (named) return { refused: named };

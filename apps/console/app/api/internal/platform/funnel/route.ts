@@ -8,8 +8,8 @@
 // PLATFORM_PROVISION_SECRET; fails closed (unset → 503, wrong bearer → 401).
 
 import { NextResponse } from "next/server";
+import { refusePlatformCaller } from "@/app/api/internal/platform/privacy/shared";
 import { z } from "zod";
-import { isPlatformProvisionAuthorized } from "@/lib/auth/internal-auth";
 import { getServiceDb } from "@/lib/db";
 import { FUNNEL_DEFAULT_DAYS, FUNNEL_MAX_DAYS, queryFunnel } from "@/lib/queries/funnel";
 
@@ -21,15 +21,8 @@ const query = z.object({
 
 /** Answers the funnel report for the last `?days=` UTC days (1..90, default 30). */
 export async function GET(req: Request): Promise<NextResponse> {
-	if (!process.env.PLATFORM_PROVISION_SECRET) {
-		return NextResponse.json(
-			{ error: "platform provisioning not configured (PLATFORM_PROVISION_SECRET unset)" },
-			{ status: 503 },
-		);
-	}
-	if (!isPlatformProvisionAuthorized(req)) {
-		return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-	}
+	const refused = await refusePlatformCaller(req);
+	if (refused) return refused;
 
 	const raw = new URL(req.url).searchParams.get("days");
 	const parsed = query.safeParse({ days: raw ?? undefined });
