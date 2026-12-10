@@ -469,6 +469,7 @@ function makeStripe() {
 		},
 		invoiceItems: { create: vi.fn() },
 		charges: { list: vi.fn() },
+		prices: { retrieve: vi.fn() },
 	};
 }
 
@@ -659,8 +660,9 @@ describe("createCheckoutSession", () => {
 				expect(args.billing_address_collection).toBe("required");
 				expect(args.tax_id_collection).toEqual({ enabled: taxIdField });
 				expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
-				// Every consumer cell here is in the EU: pinned to the tax-inclusive EUR price.
-				expect(args.currency).toBe(payer.capacity === "consumer" ? "eur" : undefined);
+				// Every consumer cell here is in the EU: pinned to the tax-inclusive EUR price. Everyone else gets
+				// the request's default (USD with no geo header), always passed so Stripe's IP lookup cannot differ.
+				expect(args.currency).toBe(payer.capacity === "consumer" ? "eur" : "usd");
 			});
 		}
 
@@ -671,9 +673,60 @@ describe("createCheckoutSession", () => {
 			await createCheckoutSession("pro" as never);
 
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
-			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update", "currency"]) {
+			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update"]) {
 				expect(args[key]).toBeUndefined();
 			}
+			expect(args.currency).toBe("usd");
+		});
+	});
+
+	// The pricing page's currency (`/start?currency=`) is the one Checkout charges (lib/billing/shown-currency.ts).
+	describe("the currency the pricing page showed", () => {
+		const MULTI = { currency: "usd", currency_options: { usd: {}, eur: { unit_amount: 1800 } } };
+
+		it("charges a non-EU business in the shown EUR, with no note", async () => {
+			vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			stripe.prices.retrieve.mockResolvedValue(MULTI as never);
+			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+			await createCheckoutSession("pro" as never, { shownCurrency: "eur" });
+
+			expect(stripe.prices.retrieve).toHaveBeenCalledWith("price_pro", { expand: ["currency_options"] });
+			const args = stripe.checkout.sessions.create.mock.calls[0][0];
+			expect(args.currency).toBe("eur");
+			expect(args.custom_text).toBeUndefined();
+		});
+
+		it("pins a declared EU consumer shown USD to EUR, and says so before payment", async () => {
+			vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+			vi.mocked(preparePaidOrder).mockResolvedValueOnce({
+				...US_BUSINESS_PAYER,
+				capacity: "consumer",
+				billingCountry: "BG",
+			});
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			stripe.prices.retrieve.mockResolvedValue(MULTI as never);
+			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+			await createCheckoutSession("pro" as never, {
+				shownCurrency: "usd",
+				immediateStart: IMMEDIATE_START_CONSENT,
+			});
+
+			const args = stripe.checkout.sessions.create.mock.calls[0][0];
+			expect(args.currency).toBe("eur");
+			expect(args.custom_text?.submit?.message).toMatch(/billed in euros, with VAT included/);
+		});
+
+		it("ignores a shown currency the live price cannot bill in", async () => {
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			stripe.prices.retrieve.mockResolvedValue({ currency: "usd", currency_options: null } as never);
+			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+			await createCheckoutSession("pro" as never, { shownCurrency: "eur" });
+
+			expect(stripe.checkout.sessions.create.mock.calls[0][0].currency).toBe("usd");
 		});
 	});
 
