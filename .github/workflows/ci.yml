@@ -4001,12 +4001,28 @@ jobs:
   # enough for the PR's own run. It is a `needs:` of `CI required`, so a red canary blocks the merge
   # (a security regression is not observe-only). Same path condition as `go`'s packages/core leg:
   # it runs wherever that leg runs, and skips (which `CI required` accepts) where it does not.
+  #
+  # TWO ENGINES, ONE CONTRACT (#9218). The stage runs as the uid that owns its workdir and
+  # credential files, and how that is achieved depends on the engine (packages/core/sandbox/
+  # stage_user.go): rootless podman maps the container's root onto the runner, so nothing is
+  # added; rootful docker has no such mapping, so the stage gets `--user <runner uid>:<gid>`. Each
+  # leg runs the SAME canaries, which decide the user exactly as the runner does, and the same
+  # anti-skip assertion. A matrix job fails `CI required` if either leg fails.
+  #   · rootless-podman — the configuration the fleet runs (below).
+  #   · rootful-docker  — the runner image's own docker daemon, as a self-hosted operator with
+  #                       rootful docker runs it. The step refuses to continue unless the daemon
+  #                       reports itself rootful, so this leg cannot quietly become a second
+  #                       rootless run.
   sandbox-escape:
-    name: Sandbox escape canaries (real container)
+    name: Sandbox escape canaries (real container, ${{ matrix.engine }})
     needs: [detect-changes]
     if: ${{ !cancelled() && github.event.schedule != '0 3 * * *' && contains(needs.detect-changes.outputs.go_matrix || '["packages/core"]', 'packages/core') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [rootless-podman, rootful-docker]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -4023,17 +4039,15 @@ jobs:
       # ROOTLESS PODMAN, AS PRODUCTION RUNS IT. The fleet runner image is `USER runner` and drives
       # the sandbox with rootless podman (`ALETHIA_SANDBOX_RUNTIME=podman`), where the container's
       # root maps to the runner's own uid. The test file invokes the `docker` binary by name, so a
-      # `docker` shim that execs podman goes first on PATH, and this job runs podman as the
-      # unprivileged CI user. Under rootful docker the container's root is real root with every
-      # capability dropped, and it cannot read the runner user's 0600 credential file — a different
-      # engine configuration from the one production runs, tracked separately. The step refuses to
-      # continue unless podman reports itself rootless, so the canaries cannot drift back onto
-      # rootful docker unnoticed.
+      # `docker` shim that execs podman goes first on PATH, and this leg runs podman as the
+      # unprivileged CI user. The step refuses to continue unless podman reports itself rootless,
+      # so this leg cannot drift onto rootful docker unnoticed.
       #
       # The image is pulled up front, fully qualified, under a retry, so a registry blip is not
       # mistaken for a sandbox failure and the pull does not eat into each canary's 60s budget. The
       # test's short name `alpine:3.20` then resolves to this local docker.io/library image.
       - name: Rootless podman as the canaries' `docker`, and the canary image
+        if: matrix.engine == 'rootless-podman'
         run: |
           set -euo pipefail
           shim="$RUNNER_TEMP/podman-as-docker"
@@ -4054,14 +4068,40 @@ jobs:
             echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
           done
           echo "::error::could not pull docker.io/library/alpine:3.20 after 3 attempts"; exit 1
+      # ROOTFUL DOCKER, AS A SELF-HOSTED OPERATOR MAY RUN IT. The runner image's docker daemon runs
+      # as root and the CI user reaches it through the docker group. Refuse unless the daemon
+      # reports neither `name=rootless` nor `name=userns` — this leg exists to prove the rootful
+      # path (`--user <runner uid>:<gid>`), and the canaries assert the stage's uid themselves.
+      - name: Rootful docker as the canaries' engine, and the canary image
+        if: matrix.engine == 'rootful-docker'
+        run: |
+          set -euo pipefail
+          echo "user: $(id -un) (uid $(id -u), gid $(id -g))"
+          docker version --format 'docker client {{.Client.Version}}, server {{.Server.Version}}'
+          opts=$(docker info --format '{{json .SecurityOptions}}')
+          echo "docker security options: $opts"
+          if jq -e 'map(split(",")[]) | any(. == "name=rootless" or . == "name=userns")' <<<"$opts" >/dev/null; then
+            echo "::error::docker reports a rootless or userns-remapped daemon — this leg must run against rootful docker"
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if docker pull --quiet docker.io/library/alpine:3.20; then exit 0; fi
+            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+          done
+          echo "::error::could not pull docker.io/library/alpine:3.20 after 3 attempts"; exit 1
       - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
         working-directory: packages/core
         env:
           ALETHIA_SANDBOX_E2E: "1"
+          ENGINE: ${{ matrix.engine }}
         run: |
-          # The shim, not the runner image's rootful docker (see the step above).
-          if [ "$(command -v docker)" != "$RUNNER_TEMP/podman-as-docker/docker" ]; then
+          # Each leg's engine, and not the other's (see the steps above).
+          shim="$RUNNER_TEMP/podman-as-docker/docker"
+          if [ "$ENGINE" = rootless-podman ] && [ "$(command -v docker)" != "$shim" ]; then
             echo "::error::docker on PATH is $(command -v docker), not the rootless-podman shim"; exit 1
+          fi
+          if [ "$ENGINE" = rootful-docker ] && [ "$(command -v docker)" = "$shim" ]; then
+            echo "::error::the rootful-docker leg resolved docker to the podman shim"; exit 1
           fi
           # Actions runs this under `bash -e`: `set +e` so a red `go test` still prints its output.
           set +e -uo pipefail

@@ -42,6 +42,28 @@ These variables configure the `Container` backend. They are parsed by `NewContai
   variable.
 </Callout>
 
+## Container engine requirements
+
+The runner creates the job's working directory and its cloud credential files as its own user, and
+only that user can read them. The job container drops every Linux capability, so it can open them
+only when it runs as that same user. At start-up the runner asks the engine how it maps container
+users (`<runtime> info`) and picks the job container's user to match:
+
+| Engine | Job container user |
+| --- | --- |
+| Rootless Podman (the managed fleet) | The image default. The engine maps the container's root to the runner's user. |
+| Rootless Docker | The image default, for the same reason. |
+| Rootful Docker, or Podman run as root | `--user <runner uid>:<runner gid>`. The job never runs as the host's root. |
+| Docker with `userns-remap` enabled | **Not supported.** The engine maps every container user away from the runner's user, so the job cannot read its files. |
+
+If the engine reports `userns-remap`, or does not answer the question, the container backend fails to
+initialize and names the cause. On a runner whose operator is not `self` that means the runner
+refuses every job (see [fail-closed behavior](#fail-closed-behavior)). On a `self` runner it falls back to
+the `Passthrough` backend, which runs jobs without isolation, and writes the reason to standard error.
+
+On rootful Docker, run the runner as user `1000`, the `runner` user of the published runner image. The
+image's provider plugin cache belongs to that user, and a job running as a different user cannot add to it.
+
 ## Cancellation grace
 
 `ALETHIA_CANCEL_GRACE_SECONDS` sets the `SIGINT`→`SIGKILL` grace window applied when a running job

@@ -386,11 +386,17 @@ func TestRun_SelectSandbox_DefaultPassthroughHonoursEnforceFlag(t *testing.T) {
 }
 
 // TestRun_SelectSandbox_UsesContainerBackendWhenAvailable proves the container backend is adopted
-// when it initializes. A binary that merely EXISTS on PATH stands in for the container runtime —
-// selectSandbox only has to resolve it, and no container is ever started here.
+// when it initializes. A stub on PATH stands in for the container runtime: selectSandbox resolves
+// it and asks it whether it runs rootless (`<runtime> info`, which the stub answers "true", as
+// rootless podman does), and no container is ever started here.
 func TestRun_SelectSandbox_UsesContainerBackendWhenAvailable(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "covrun-rootless-runtime"), []byte("#!/bin/sh\necho true\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ALETHIA_SANDBOX_BACKEND", "container")
-	t.Setenv("ALETHIA_SANDBOX_RUNTIME", "sh")
+	t.Setenv("ALETHIA_SANDBOX_RUNTIME", "covrun-rootless-runtime")
 	t.Setenv("ALETHIA_SANDBOX_IMAGE", "example.invalid/covrun-runner:test")
 	t.Setenv("ALETHIA_SANDBOX_EGRESS_ENFORCED", "1")
 
@@ -398,7 +404,7 @@ func TestRun_SelectSandbox_UsesContainerBackendWhenAvailable(t *testing.T) {
 	if !ok {
 		t.Fatalf("an initializable container backend must be adopted, got %T", selectSandbox(Config{Operator: "managed"}))
 	}
-	if c.Operator != "managed" || !c.EgressEnforced || c.Image != "example.invalid/covrun-runner:test" {
+	if c.Operator != "managed" || !c.EgressEnforced || c.Image != "example.invalid/covrun-runner:test" || c.User != "" {
 		t.Errorf("container backend not configured from the environment: %+v", c)
 	}
 }
