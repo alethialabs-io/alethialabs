@@ -275,6 +275,8 @@ export class McpConnection {
 		this.token = token;
 		this.fetchImpl = fetchImpl;
 		this.pause = pause;
+		/** Signs in again when the bearer expires; null means an expired token is a failure. */
+		this.renew = null;
 		this.nextId = 1;
 		this.transcript = [];
 	}
@@ -326,10 +328,19 @@ export class McpConnection {
 		return (res.result?.tools ?? []).map((t) => t.name);
 	}
 
-	/** Calls tool `name`; returns `{ ok, result }` or `{ ok: false, error, message }`. */
+	/**
+	 * Calls tool `name`; returns `{ ok, result }` or `{ ok: false, error, message }`. When the bearer has
+	 * expired and `this.renew` is set, signs in again once and repeats the call: the agent-path client
+	 * has no refresh grant, so a token lives an hour, and a person may take longer than that to
+	 * approve (on 2026-12-10 one approval took two hours).
+	 */
 	async call(name, args) {
 		const at = new Date().toISOString();
-		const res = await this.rpc("tools/call", { name, arguments: args });
+		let res = await this.rpc("tools/call", { name, arguments: args });
+		if (this.renew && res.error && /token expired/i.test(String(res.error.message ?? ""))) {
+			this.token = await this.renew();
+			res = await this.rpc("tools/call", { name, arguments: args });
+		}
 		let outcome;
 		if (res.error) outcome = { ok: false, error: `rpc_${res.error.code}`, message: res.error.message };
 		else if (res.result?.isError) {
@@ -586,12 +597,14 @@ async function main(opts) {
 	if (opts.record && buildSha === null) throw new UsageError("cannot tell which build is under test: pass --build-sha");
 
 	let token;
+	let renew = null;
 	if (opts.login) {
-		({ accessToken: token } = await login({
+		renew = async () => (await login({
 			resource: endpoint,
 			log: (l) => console.log(l),
 			client: { path: AGENT_PATH_CLIENT_PATH, scopes: AGENT_PATH_SCOPES, name: "Alethia agent-path run" },
-		}));
+		})).accessToken;
+		token = await renew();
 	} else {
 		token = process.env[opts.tokenEnv];
 		if (!token) throw new UsageError(`no token: pass --login, or set ${opts.tokenEnv}`);
@@ -599,6 +612,7 @@ async function main(opts) {
 
 	console.log(`B3 agent path · ${opts.cloud} · ${endpoint} · build ${buildSha ?? "(not recorded)"}`);
 	const conn = new McpConnection(endpoint, token);
+	conn.renew = renew;
 	const date = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 	const run = await runPath(conn, opts);
 	console.log(`\nverdict: ${run.verdict}${run.reason ? ` — ${run.reason}` : ""}`);
@@ -713,6 +727,22 @@ async function selfTest() {
 		const down = new McpConnection("http://127.0.0.1:9/api/mcp", token, async () => { dead++; throw new TypeError("fetch failed"); }, async () => {});
 		const err = await down.listTools().then(() => null, (e) => e);
 		ok("…and a server that never answers still fails, after the last attempt", err instanceof TypeError && dead === 5, `${dead} attempts`);
+	}
+
+	// An expired bearer is renewed once and the call repeated with the new token.
+	{
+		const seen = [];
+		const fetchImpl = async (_url, init) => {
+			seen.push(init.headers.authorization);
+			const body = seen.length === 1
+				? { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "token expired" } }
+				: { jsonrpc: "2.0", id: 2, result: { structuredContent: { ok: 1 } } };
+			return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+		};
+		const conn = new McpConnection("http://127.0.0.1:9/api/mcp", "old", fetchImpl, async () => {});
+		conn.renew = async () => "new";
+		const r = await conn.call("list_resources", {});
+		ok("an expired token is renewed and the call repeated with the new one", r.ok && seen.join(",") === "Bearer old,Bearer new", seen.join(","));
 	}
 
 	const rejected = await scenario({ decide: () => "rejected", sse: false });
