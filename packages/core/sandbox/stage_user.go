@@ -119,6 +119,8 @@ func stageUserFor(ctx context.Context, runtime string, info infoFunc, uid, gid i
 			"%s runs with userns-remap, which maps every container uid away from the runner's own uid %d, so the sandboxed stage could not read its workdir or credential files; "+
 				"run the sandbox with rootless podman (ALETHIA_SANDBOX_RUNTIME=podman), rootless docker, or rootful docker without userns-remap",
 			runtime, uid)
+	case engineUnknown:
+		return "", fmt.Errorf("cannot tell how %s maps container uids", runtime)
 	default:
 		return "", fmt.Errorf("cannot tell how %s maps container uids", runtime)
 	}
