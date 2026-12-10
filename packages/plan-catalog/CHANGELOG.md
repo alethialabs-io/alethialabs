@@ -1,5 +1,12 @@
 # @repo/plan-catalog
 
+## 2.1.2
+
+### Patch Changes
+
+- Updated dependencies [42afadd]
+  - @repo/cloud-catalog@0.2.0
+
 ## 2.1.1
 
 ### Patch Changes
