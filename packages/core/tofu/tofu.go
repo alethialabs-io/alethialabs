@@ -617,7 +617,9 @@ var loadCatalog = func() (compat.EngineCatalog, error) {
 //  4. the engine cache: $ALETHIA_ENGINE_CACHE_DIR/<version>/tofu (default ~/.alethia/engines/tofu),
 //     when it runs and reports exactly version, and the engine source is not baked-only;
 //  5. a verified download into the engine cache (download.go: the SUMS file's cosign signature
-//     first, then the archive's line in it), when the engine source allows downloading;
+//     first, then the archive's line in it), when the engine source allows downloading. In a
+//     sandboxed stage (StageEngineCacheDirEnv set) there is no download: the stage returns an
+//     EngineNeededError and the runner provides the version (engine_cache.go);
 //  6. otherwise it refuses, naming what it looked for.
 //
 // A denied release is refused before anything is downloaded. The old SHA256-only cache
@@ -634,10 +636,7 @@ func ensureBinary(ctx context.Context, version string) (Engine, error) {
 		}
 	}
 
-	bakedDir := strings.TrimSpace(os.Getenv(EngineDirEnv))
-	if bakedDir == "" {
-		bakedDir = DefaultEngineDir
-	}
+	bakedDir := bakedEngineDir()
 	if p := filepath.Join(bakedDir, v, "tofu"); isExecutableFile(p) {
 		eng := Engine{Requested: v, Path: p, Source: EngineSourceBaked}
 		// The probe is evidence, not a gate: a baked binary that reports another version is
@@ -666,14 +665,27 @@ func ensureBinary(ctx context.Context, version string) (Engine, error) {
 		}
 	}
 
+	// A sandboxed stage never downloads (engine_cache.go, §5.5): the runner owns the cache, so the
+	// stage asks it for the version, or refuses as step 6 does when the source allows no download.
+	if stageEngineCacheDir() != "" {
+		if _, source, allowed := downloadBase(cat); catErr != nil || !allowed || srcErr != nil || !src.ReadsCache() {
+			return Engine{}, notAvailableError(v, bakedDir, source)
+		}
+		return Engine{}, &EngineNeededError{Version: v}
+	}
+
 	// A catalog that cannot be read cannot say what identity a release is signed with, nor
 	// whether it is denied, so nothing is downloaded without one.
 	return downloadEngine(ctx, v, cat, catErr, bakedDir)
 }
 
-// engineCacheDir is the runner host's engine cache, or "" when neither the setting nor a home
-// directory is available.
+// engineCacheDir is the engine cache: in a sandboxed stage the host cache root the runner named
+// (StageEngineCacheDirEnv), otherwise the runner host's own, or "" when neither the setting nor a
+// home directory is available.
 func engineCacheDir() string {
+	if d := stageEngineCacheDir(); d != "" {
+		return d
+	}
 	if d := strings.TrimSpace(os.Getenv(EngineCacheDirEnv)); d != "" {
 		return d
 	}

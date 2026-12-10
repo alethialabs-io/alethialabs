@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -207,7 +208,11 @@ type stageResult struct {
 	// extracted from the same rendered manifests the verify report runs over. Carried beside the
 	// verify report and posted to execution_metadata.chart_workloads.
 	ChartWorkloads json.RawMessage `json:"chart_workloads,omitempty"`
-	Error          string          `json:"error,omitempty"`
+	// EngineNeeded is the OpenTofu version a sandboxed stage resolved but does not have
+	// (tofu.EngineNeededError). The container backend verifies it into the runner's engine cache
+	// and restarts the stage with that version mounted read-only (sandbox.EngineCache).
+	EngineNeeded string `json:"engine_needed,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // newStage marshals a payload into a sandbox.Stage for the container backend.
@@ -637,6 +642,10 @@ func nonNilStrings(s []string) []string {
 func writeStageResult(workDir string, res stageResult, stageErr error) error {
 	if stageErr != nil {
 		res.Error = stageErr.Error()
+		var need *tofu.EngineNeededError
+		if errors.As(stageErr, &need) {
+			res.EngineNeeded = need.Version
+		}
 	}
 	b, _ := json.Marshal(res)
 	if werr := os.WriteFile(filepath.Join(workDir, "result.json"), b, 0o600); werr != nil {

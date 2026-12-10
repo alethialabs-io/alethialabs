@@ -692,6 +692,49 @@ verification, through a temp file in the same directory and a rename, as `downlo
 workers downloading the same version at once both end with a complete binary. Nothing evicts entries in
 P2; a cached engine is about 90 MB uncompressed, and the set a runner sees is small. Eviction is §10 O5.
 
+### 5.5 Addendum: the cache and the container sandbox (#9199)
+
+Decided by the build lane under the 2026-12 blanket OK; recorded here because neither the spec nor #9064
+said whether the per-job container sandbox sees the cache.
+
+**Where `ensureBinary` runs.** In the stage, inside the sandbox, as before. The stage resolves its engine
+itself: for BYO-IaC it clones the module inside the stage (it holds the git token), and resolution reads that
+module. So the runner cannot know the version before the container starts, and it cannot mount "the resolved
+version" up front.
+
+**What the stage sees.** One verified version's directory, `<cache>/<version>`, mounted read-only at its own
+absolute path. Never the cache root: a job sees no other version and can add none. The runner passes the
+cache root to the stage as `ALETHIA_STAGE_ENGINE_CACHE_DIR`, which also tells the stage never to download.
+
+**How it gets there.** A stage that resolves a version that is not baked into the image, not on PATH and not
+in a mounted directory stops before any `tofu` command runs, and writes `engine_needed: <version>` to
+`result.json` (`tofu.EngineNeededError`). The container backend (`sandbox.Container.Engines`):
+
+1. checks that the request is one exact version (no path separator, so it can only name a direct child of the
+   cache root);
+2. has the runner verify it into its own cache: `tofu.EnsureCachedEngine` uses a cache entry that runs and
+   reports the version, else downloads and verifies it exactly as §5.2 does;
+3. starts the stage once more with that directory mounted read-only. A second request is refused, not looped.
+
+The work before resolution writes only to the stage's own temporary directories, so the second start repeats
+the clone and nothing else. A non-baked engine costs one extra container start per job and one verified
+download per runner host, not per job.
+
+**How a cache entry stays trusted.** Only the runner writes the cache. An entry is verified once, when it is
+downloaded (§5.2), and renamed into place atomically (§5.4). After that it is read-only to every job: the
+mount is `:ro`, the root is never mounted, and a stage never runs the download path. A compromised job can
+therefore not replace the binary that a later job on the same host runs.
+
+**Why not the alternatives.** Mounting the whole cache read-only would show a job every version and still
+leave the first download to someone. Letting `ensureBinary` download inside the sandbox would download once
+per job (the stage's HOME is per job), and a writable shared cache would let one job plant a binary for the
+next.
+
+The Passthrough backend is unchanged: there the stage is the runner process, and it downloads into the cache
+itself. The read-only property is proved by `TestSandboxEscape_EngineCacheIsReadOnly` (a real container,
+gated on `ALETHIA_SANDBOX_E2E=1` like the other escape canaries) and, without docker, by the argv and
+restart tests in `packages/core/sandbox/container_engine_test.go`.
+
 ---
 
 ## 6. Engine source and provider mirrors (Q4)

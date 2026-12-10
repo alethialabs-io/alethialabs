@@ -81,6 +81,7 @@ func selectSandbox(cfg Config) sandbox.Sandbox {
 	}
 	c, err := sandbox.NewContainerFromEnv(cfg.Operator)
 	if err == nil {
+		c.Engines = sandboxEngineCache()
 		return c
 	}
 	// Fail-closed for anything that is not an EXPLICIT self operator: an empty/unknown

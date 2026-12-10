@@ -284,7 +284,7 @@ func downloadEngine(ctx context.Context, v string, cat compat.EngineCatalog, cat
 	base, source, allowed := downloadBase(cat)
 	cacheDir := engineCacheDir()
 	if catErr != nil || !allowed || cacheDir == "" {
-		return Engine{}, fmt.Errorf("OpenTofu %s is not available on this runner: it is not baked into the image (%s), not in the engine cache, and %s=%s does not allow downloading it. Bake it into the runner image, or set %s to upstream or mirror:<url>", v, bakedDir, engineSourceEnv, source, engineSourceEnv)
+		return Engine{}, notAvailableError(v, bakedDir, source)
 	}
 	dir := filepath.Join(cacheDir, v)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
