@@ -340,7 +340,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - gcp reaper: ✅ met — run 48420111566 at 2026-12-09T22:27:53Z found no orphan runs and verified clean
   - azure reaper: ✅ met — run 48420111566 at 2026-12-09T22:27:53Z found no orphan runs and verified clean
   - hetzner reaper: ? not measured — run 48420111566 at 2026-12-09T22:27:53Z found 1 unattributable resource(s)
-  - nightly 6 of 7: ? not measured — the snapshot does not record the scheduled nightly's per-cloud verdicts, so 6 green of the last 7 cannot be counted
+  - nightly 6 of 7: ? not measured — the snapshot records no scheduled-nightly runs (programme-fetch.sh writes `nightly_observations`)
 
 </details>
 

@@ -119,15 +119,6 @@ export function saleCurrencyPinned(buyer: DeclaredBuyer): boolean {
 	return isStripeTaxEnabled() && isEuConsumer(buyer);
 }
 
-/**
- * The hosted Checkout `currency` param for this buyer: `"eur"` when `pinnedSaleCurrency` pins it,
- * nothing otherwise (Checkout then picks among the price's currency options as before).
- */
-export function checkoutCurrencyParams(buyer: DeclaredBuyer): Pick<Stripe.Checkout.SessionCreateParams, "currency"> {
-	if (!saleCurrencyPinned(buyer)) return {};
-	return { currency: "eur" };
-}
-
 /** Countries where Stripe Tax needs a postal code, not only the country, to place a customer. */
 const POSTAL_CODE_REQUIRED: readonly string[] = ["US", "CA"];
 

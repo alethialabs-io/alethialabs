@@ -163,6 +163,8 @@ prev_observed=''
 prev_reaper='[]'
 prev_backup_status='null'
 prev_smoke='null'
+prev_nightly='null'
+prev_nightly_observed=''
 # THE START OF THE DERIVATION WINDOW, recorded rather than guessed.
 #
 # The rollup needs to know which issues closed since the LAST snapshot, because a red that is filed
@@ -183,6 +185,8 @@ if [ -f "$OUT" ]; then
 	prev_derived="$(jq -r '.derived_at // ""' "$OUT" 2>/dev/null || echo '')"
 	prev_backup_status="$(jq -c '.backup_status_observation // null' "$OUT" 2>/dev/null || echo 'null')"
 	prev_smoke="$(jq -c '.post_deploy_smoke_observation // null' "$OUT" 2>/dev/null || echo 'null')"
+	prev_nightly="$(jq -c '.nightly_observations // null' "$OUT" 2>/dev/null || echo 'null')"
+	prev_nightly_observed="$(jq -r '.nightly_observed_at // ""' "$OUT" 2>/dev/null || echo '')"
 fi
 
 inventory_observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -497,6 +501,92 @@ else
 	echo "programme-fetch: could not list deploy-console.yml runs; carrying the previous smoke observation forward." >&2
 fi
 
+# ── B9's nightly reading (#9249). ──
+#
+# B9 counts the last 7 SCHEDULED e2e-nightly.yml runs and needs each one's per-cloud leg status. That
+# status is what scripts/e2e/nightly-rollup.sh derives inside the run, from the run's proof artifacts
+# and its jobs payload — so it is derived again HERE, by the same script, from the same inputs. Using
+# the run's own artifacts rather than a new artifact means the runs from before this change are read
+# too, as long as their proof artifacts have not expired (30 days).
+#
+# RAW FACTS ONLY, as everywhere in this file: each entry is {run_id, run_attempt, event_name,
+# head_branch, created_at, conclusion, verdicts, unreadable}, where `verdicts` is {cloud: status} for
+# every leg the run carried, or null with `unreadable` saying why. Whether 7 runs make B9 green is the
+# rollup's judgement (deriveNightlyWindow), not this file's.
+#
+# Cheap by construction: a run already in the previous snapshot with readable verdicts for the same
+# attempt is carried, not fetched again, so a normal day costs one listing plus one new run. A listing
+# that fails carries the whole previous reading forward, with its ORIGINAL `nightly_observed_at`, and
+# the rollup stops trusting it after 48 hours.
+NIGHTLY_KEEP=10
+nightly_observations="$prev_nightly"
+nightly_observed_at="$prev_nightly_observed"
+# A run is never one we cannot classify in a hurry: an expired or missing artifact is `unreadable`,
+# never a FAIL, because nightly-rollup.sh reads a leg whose job exists but whose bundle is gone as a
+# red — true inside the run, false a month later.
+nightly_unreadable() { # <run_id> <attempt> <created_at> <conclusion> <branch> <reason>
+	jq -cn --arg id "$1" --arg attempt "$2" --arg at "$3" --arg conclusion "$4" --arg branch "$5" --arg why "$6" \
+		'{run_id: $id, run_attempt: $attempt, event_name: "schedule", head_branch: $branch, created_at: $at, conclusion: $conclusion, verdicts: null, unreadable: $why}'
+}
+if nightly_runs="$(gh api "repos/$REPO/actions/workflows/e2e-nightly.yml/runs?event=schedule&status=completed&per_page=$NIGHTLY_KEEP" \
+	--jq '[.workflow_runs[] | {id, run_attempt, created_at, conclusion, head_branch}]' 2>/dev/null)"; then
+	fresh_nightly='[]'
+	while IFS=$'\t' read -r n_id n_attempt n_created n_conclusion n_branch; do
+		[ -n "$n_id" ] || continue
+		n_entry="$(printf '%s' "$prev_nightly" | jq -c --arg id "$n_id" --arg attempt "$n_attempt" \
+			'[(. // [])[] | select(.run_id == $id and .run_attempt == $attempt and .verdicts != null)][0] // empty' 2>/dev/null)"
+		if [ -z "$n_entry" ]; then
+			n_dir="$reaper_tmp/nightly-$n_id"
+			mkdir -p "$n_dir/proofs" "$n_dir/out"
+			if ! gh api "repos/$REPO/actions/runs/$n_id/jobs?per_page=100" --paginate --slurp >"$n_dir/jobs.json" 2>/dev/null; then
+				n_entry="$(nightly_unreadable "$n_id" "$n_attempt" "$n_created" "$n_conclusion" "$n_branch" "its jobs could not be read")"
+			elif ! n_artifacts="$(gh api "repos/$REPO/actions/runs/$n_id/artifacts?per_page=100" 2>/dev/null)"; then
+				n_entry="$(nightly_unreadable "$n_id" "$n_attempt" "$n_created" "$n_conclusion" "$n_branch" "its artifacts could not be listed")"
+			else
+				n_proofs="$(printf '%s' "$n_artifacts" | jq -c --arg id "$n_id" '[.artifacts[]? | select(.name | test("^e2e-proof-[a-z0-9]+-" + $id + "$"))]')"
+				n_why=''
+				if [ "$(printf '%s' "$n_proofs" | jq 'length')" = "0" ]; then
+					n_why="it has no proof artifacts"
+				elif [ "$(printf '%s' "$n_proofs" | jq '[.[] | select(.expired)] | length')" != "0" ]; then
+					n_why="its proof artifacts have expired"
+				else
+					while IFS=$'\t' read -r n_art_id n_art_name; do
+						[ -n "$n_art_id" ] || continue
+						if ! gh api "repos/$REPO/actions/artifacts/$n_art_id/zip" >"$n_dir/$n_art_name.zip" 2>/dev/null ||
+							! unzip -q -o "$n_dir/$n_art_name.zip" -d "$n_dir/proofs/$n_art_name" >/dev/null 2>&1; then
+							n_why="proof artifact $n_art_name could not be downloaded"
+							break
+						fi
+					done < <(printf '%s' "$n_proofs" | jq -r '.[] | [.id, .name] | @tsv')
+				fi
+				if [ -z "$n_why" ]; then
+					# The provision matrix's aggregate, as `needs.provision.result` would have read it.
+					n_matrix="$(jq -r '[.[].jobs[]? | select(.name | startswith("Provision")) | .conclusion] |
+						if any(. == "failure") then "failure" elif any(. == "cancelled") then "cancelled" else "success" end' "$n_dir/jobs.json" 2>/dev/null || echo unknown)"
+					if RUN_ID="$n_id" RUN_ATTEMPT="$n_attempt" PROOFS_DIR="$n_dir/proofs" JOBS_JSON="$n_dir/jobs.json" \
+						OUT_DIR="$n_dir/out" MATRIX_RESULT="$n_matrix" E2E_DIMENSION=floor \
+						RUN_URL="https://github.com/$REPO/actions/runs/$n_id" \
+						bash scripts/e2e/nightly-rollup.sh >/dev/null 2>&1 && [ -s "$n_dir/out/verdicts.json" ] &&
+						n_verdicts="$(jq -c --arg id "$n_id" 'select(.run_id == $id) | [.legs[] | {key: .cloud, value: .status}] | from_entries' "$n_dir/out/verdicts.json" 2>/dev/null)" &&
+						[ -n "$n_verdicts" ]; then
+						n_entry="$(jq -cn --arg id "$n_id" --arg attempt "$n_attempt" --arg at "$n_created" --arg conclusion "$n_conclusion" \
+							--arg branch "$n_branch" --argjson v "$n_verdicts" \
+							'{run_id: $id, run_attempt: $attempt, event_name: "schedule", head_branch: $branch, created_at: $at, conclusion: $conclusion, verdicts: $v, unreadable: null}')"
+					else
+						n_why="scripts/e2e/nightly-rollup.sh could not derive its verdicts"
+					fi
+				fi
+				[ -n "$n_entry" ] || n_entry="$(nightly_unreadable "$n_id" "$n_attempt" "$n_created" "$n_conclusion" "$n_branch" "$n_why")"
+			fi
+		fi
+		fresh_nightly="$(printf '%s' "$fresh_nightly" | jq -c --argjson e "$n_entry" '. + [$e]')"
+	done < <(printf '%s' "$nightly_runs" | jq -r '.[] | [(.id | tostring), (.run_attempt | tostring), .created_at, (.conclusion // ""), (.head_branch // "")] | @tsv')
+	nightly_observations="$fresh_nightly"
+	nightly_observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+else
+	echo "programme-fetch: could not list the scheduled e2e-nightly.yml runs; carrying the previous nightly reading forward." >&2
+fi
+
 # ── THE COMPOSITION READS ITS BIG INPUTS FROM FILES, NOT FROM argv. ──
 #
 # This was `--argjson open_issues "$issues" --argjson closed_issues "$closed" …`, and it died:
@@ -551,6 +641,8 @@ jq -n \
 	--arg inventory_observed_at "$inventory_observed_at" \
 	--argjson backup_status_observation "$backup_status_observation" \
 	--argjson post_deploy_smoke_observation "$post_deploy_smoke_observation" \
+	--slurpfile nightly_observations "$(arg_file nightly_observations "$nightly_observations" 'null')" \
+	--arg nightly_observed_at "$nightly_observed_at" \
 	'{
     "_doc": "GENERATED by scripts/programme-fetch.sh. Do not edit. The LIVE board and orphan-reaper state PROGRAMME.md cannot derive from the tree. Variable and secret NAMES only — never values.",
     derived_at: $derived_at,
@@ -566,7 +658,9 @@ jq -n \
     gate_observations: $gate_observations[0],
     orphan_reaper_observations: $orphan_reaper_observations[0],
     backup_status_observation: $backup_status_observation,
-    post_deploy_smoke_observation: $post_deploy_smoke_observation
+    post_deploy_smoke_observation: $post_deploy_smoke_observation,
+    nightly_observations: $nightly_observations[0],
+    nightly_observed_at: (if $nightly_observed_at == "" then null else $nightly_observed_at end)
   }' >"$OUT"
 
 # The counts say CAPPED or not. A bare number is the thing that read identically at "500 total" and

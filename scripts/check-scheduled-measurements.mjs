@@ -193,6 +193,14 @@ export const NOT_A_MEASUREMENT = {
 			"branch's. Grepping for a PR-opening step would be a far weaker proxy than an artifact name.",
 		issue: "#4397",
 	},
+	"programme-live.yml": {
+		why:
+			"Its output is a GitHub Release asset (programme-live/beta-programme.json) read by the public site, " +
+			"not an artifact any repo file consumes. Like programme.yml it pins ref: dev, so the fetcher and " +
+			"evaluator that execute are dev's even on the default branch's timer, and every published copy " +
+			"names the commit it evaluated in `source.commit`.",
+		issue: "#9244",
+	},
 	"ui-conformance-scoreboard.yml": {
 		why:
 			"Its output is a bot pull request regenerating two committed, derived files (the UI conformance " +

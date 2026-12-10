@@ -83,7 +83,10 @@ The B2 run is also where the managed-runner records of board unit REL-L18 are ta
   writes a proof bundle under `demos/proofs/<cloud>/<stamp>/`. The bar it holds is described in
   `docs/testing/cli-demo-bar.md`.
 - **Instrument, agent half:** an agent-path run, recorded by hand or by the agent-surface wave's
-  evaluation, as an evidence record with `predicate: B3` and `path: agent`.
+  evaluation, as an evidence record with `predicate: B3` and `path: agent`. The evaluation is
+  `scripts/e2e/agent/b3-agent-path.mjs` (`pnpm b3:agent-path`): a scripted MCP client that drives
+  the path through the public MCP endpoint while a person approves each apply and destroy in the
+  console, and writes the record.
 - **Pass**, for each of the four clouds:
   - **CLI:** a bundle whose `provision-summary.json` has `dimension` equal to `cli-demo` and
     `outcome` equal to `success`, which `demos/proofs/check-proof-integrity.sh` accepts.
@@ -295,3 +298,15 @@ hand-written record for any of those would be a second copy of the truth.
 - No check in CI validates records against the schema yet. The first unit that writes records (REL-L13
   for B2) is expected to add one with them.
 - It does not restate the editions predicates (B8), and it does not decide whether B3 has an age limit.
+
+## The live copy
+
+`PROGRAMME.md` carries the evaluation as of its daily refresh. The same evaluation is also published
+every hour, and after each e2e nightly, orphan reaper and console deploy, as JSON:
+
+<https://github.com/alethialabs-io/alethialabs/releases/download/programme-live/beta-programme.json>
+
+It is described by `docs/beta/programme-live.schema.json`, written by
+`node scripts/programme-rollup.mjs --beta-json <file>` and uploaded over a fixed release asset by
+`.github/workflows/programme-live.yml`, so a refresh makes no commit. The URL is the contract:
+<https://alethialabs.io/beta> reads it, and it stays the same wherever the evaluator's source lives.

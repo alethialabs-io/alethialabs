@@ -10,15 +10,14 @@ import { isStripeConfigured } from "@/lib/billing/config";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { salesProvider } from "@/lib/billing/provider/select";
 import { getOwner } from "@/lib/auth/owner";
+import { startTrialPath } from "@/lib/billing/shown-currency";
+import { asSupportedCurrency } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 
 interface StartPageProps {
-	searchParams: Promise<{ plan?: string; trial?: string }>;
+	searchParams: Promise<{ plan?: string; trial?: string; currency?: string }>;
 }
-
-/** This page's own address with the trial intent — where sign-in and the terms return to. */
-const START_TRIAL_PATH ="/start?plan=pro&trial=1";
 
 /**
  * Intent carrier for the public "Start free trial" CTA. After sign-in the visitor lands
@@ -45,15 +44,22 @@ const START_TRIAL_PATH ="/start?plan=pro&trial=1";
  * always met it — a dead end whose only button led to billing, which bounced through
  * `/accept-terms` and lost the trial. It now goes to the terms with this page as `next`, so
  * accepting them comes straight back here and on to Checkout.
+ *
+ * THE CURRENCY THE PRICING PAGE SHOWED RIDES ALONG (`?currency=`). Checkout charges it, after checking
+ * it against the plan's live prices (lib/billing/shown-currency.ts), and every detour this page makes
+ * (sign-in, the terms) comes back with it, so the buyer pays in the currency they read the price in.
  */
 export default async function StartPage({ searchParams }: StartPageProps) {
 	// Only Pro has a self-serve trial today; the param is reserved for future plans, so a link still carrying
 	// the pre-#7989 `plan=team` lands here the same way.
-	await searchParams;
+	const { currency } = await searchParams;
+	// Only a supported code is carried on through a detour; Checkout validates it against Stripe again.
+	const shown = asSupportedCurrency(currency?.trim().toLowerCase() ?? "");
+	const selfPath = startTrialPath(shown);
 
 	const userId = await getOwner();
 	if (!userId) {
-		redirect(`/login?next=${encodeURIComponent(START_TRIAL_PATH)}`);
+		redirect(`/login?next=${encodeURIComponent(selfPath)}`);
 	}
 
 	const slug = await getActiveOrgSlug();
@@ -68,7 +74,7 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	// local grant offered in the console, so the billing page (the fallback below) is where it starts.
 	if (isStripeConfigured() && salesProvider() !== "paddle") {
 		try {
-			checkoutUrl = (await createCheckoutSession("pro")).url;
+			checkoutUrl = (await createCheckoutSession("pro", shown ? { shownCurrency: shown } : undefined)).url;
 		} catch (err) {
 			// Called in-process from a server component, so the class survives — no server-action
 			// boundary sits between this page and the gate to erase it.
@@ -82,7 +88,7 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 
 	// redirect() throws internally, so it must run outside the try above.
 	if (termsPending) {
-		redirect(`/accept-terms?next=${encodeURIComponent(START_TRIAL_PATH)}`);
+		redirect(`/accept-terms?next=${encodeURIComponent(selfPath)}`);
 	}
 
 	if (refusal) {
