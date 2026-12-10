@@ -527,6 +527,8 @@ describe("external tool contract — schemas", () => {
 				region: "fsn1",
 				provider: "hetzner",
 				environment: "staging",
+				environment_id: "e1",
+				environments: [{ id: "e1", name: "staging", stage: "staging", status: "ACTIVE", is_default: true }],
 				components: { cluster: { version: "1.33" }, databases: [] },
 			},
 			design: {

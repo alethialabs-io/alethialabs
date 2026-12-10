@@ -168,10 +168,16 @@ describe("get_resource", () => {
 			region: "eu-west-1",
 			provider: "aws",
 			environment: "production",
+			environment_id: "e1",
+			environments: [{ id: "e1", name: "production", stage: "production", status: "ACTIVE", is_default: true }],
 			components: { cluster: null, network: null, dns_enabled: false, databases: [], caches: [], queues: [], topics: [], nosql: [], secrets: [] },
 		}));
 		const result = await call(deps({ getProject }), "get_resource", { kind: "project", id: "p1" });
 		expect(result).toMatchObject({ kind: "project", resource: { id: "p1", components: { dns_enabled: false } } });
+		// #9246: the environment id `plan` takes is in the answer, so a project with no jobs can be planned.
+		expect(result).toMatchObject({
+			resource: { environment_id: "e1", environments: [{ id: "e1", is_default: true }] },
+		});
 		expect(getProject).toHaveBeenCalledWith("p1");
 	});
 
