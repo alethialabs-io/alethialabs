@@ -46,7 +46,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 				"Get one project's full configuration (components + sizes) by id. When the user names a project, call `list_projects` first and pass that project's `id` — a name is not an id. PDP-gated read.",
 			inputSchema: z.object({ projectId: z.string().describe(PROJECT_ID_HINT) }),
 			execute: async ({ projectId }) => {
-				const { project, cloudProvider, components } = await getProject(projectId);
+				const { project, environments, cloudProvider, components } = await getProject(projectId);
 				const c = components.cluster;
 				const n = components.network;
 				return {
@@ -56,6 +56,17 @@ export function readTools(opts?: { environmentId?: string | null }) {
 					region: project.region,
 					provider: cloudProvider,
 					environment: project.environment_stage,
+					// The default environment's id, and every environment's: `plan`, `request_apply` and
+					// `request_destroy` take an environment id, and this is the read that answers it for a
+					// project that has no jobs yet (#9246).
+					environment_id: project.default_environment_id,
+					environments: environments.map((e) => ({
+						id: e.id,
+						name: e.name,
+						stage: e.stage,
+						status: e.status,
+						is_default: e.is_default,
+					})),
 					components: {
 						cluster: c
 							? {

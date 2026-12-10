@@ -75,7 +75,12 @@ describe("get_project", () => {
 				status: "ready",
 				region: "eu-west-1",
 				environment_stage: "prod",
+				default_environment_id: "e1",
 			},
+			environments: [
+				{ id: "e1", name: "production", stage: "production", status: "ACTIVE", is_default: true, project_id: "p1" },
+				{ id: "e2", name: "staging", stage: "staging", status: "DRAFT", is_default: false, project_id: "p1" },
+			],
 			cloudProvider: "aws",
 			components: {
 				cluster: {
@@ -112,6 +117,12 @@ describe("get_project", () => {
 			region: "eu-west-1",
 			provider: "aws",
 			environment: "prod",
+			// #9246: the id `plan` takes, and every environment without their other columns.
+			environment_id: "e1",
+			environments: [
+				{ id: "e1", name: "production", stage: "production", status: "ACTIVE", is_default: true },
+				{ id: "e2", name: "staging", stage: "staging", status: "DRAFT", is_default: false },
+			],
 		});
 		const comp = out.components as Record<string, unknown>;
 		expect(comp.cluster).toEqual({
@@ -144,7 +155,9 @@ describe("get_project", () => {
 				status: "draft",
 				region: "us-east-1",
 				environment_stage: "dev",
+				default_environment_id: null,
 			},
+			environments: [],
 			cloudProvider: "gcp",
 			components: {
 				cluster: null,
@@ -155,6 +168,8 @@ describe("get_project", () => {
 		const out = (await run(readTools().get_project, {
 			projectId: "p2",
 		})) as Record<string, unknown>;
+		expect(out.environment_id).toBeNull();
+		expect(out.environments).toEqual([]);
 		const comp = out.components as Record<string, unknown>;
 		expect(comp.cluster).toBeNull();
 		expect(comp.network).toBeNull();
