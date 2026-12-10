@@ -32,7 +32,12 @@ ISSUER_URL="${ALETHIA_ISSUER_URL:-${2:-https://alethialabs.io/api/oidc}}"
 SUBJECT="alethia-connector"
 AUDIENCE="api://AzureADTokenExchange"
 # Region + names for the connector resource group + identity (metadata only; clusters land elsewhere).
-LOCATION="${ALETHIA_AZURE_LOCATION:-eastus}"
+# The region is functionally irrelevant — a UAMI is just an identity, federation doesn't care where it
+# lives — but the subscription's Allowed-Locations Azure Policy still gates WHERE it can be created, and
+# many subscriptions disallow `eastus`. So we don't hardcode: an explicit ALETHIA_AZURE_LOCATION wins,
+# otherwise we auto-pick the first region the policy permits (see create_rg_in_allowed_location below).
+CANDIDATE_LOCATIONS=("${ALETHIA_AZURE_LOCATION:-}" westeurope northeurope eastus westus2 uksouth germanywestcentral centralus)
+LOCATION=""
 RG_NAME="alethia-connector"
 UAMI_NAME="alethia-provisioner"
 FIC_NAME="alethia-connector"
@@ -44,12 +49,44 @@ az account set --subscription "${SUBSCRIPTION_ID}"
 TENANT_ID=$(az account show --query tenantId -o tsv)
 echo "    Tenant ID: ${TENANT_ID}"
 
-echo ""
-echo "==> Creating resource group ${RG_NAME} (${LOCATION})..."
-az group create --name "${RG_NAME}" --location "${LOCATION}" -o none
+# Resolve the resource-group region against the subscription's Allowed-Locations policy: reuse an
+# existing RG's region on a re-run (region is fixed at creation), else try each candidate until one is
+# allowed — skipping RequestDisallowedByAzure and surfacing any other error (auth/quota) verbatim.
+create_rg_in_allowed_location() {
+	local existing
+	existing=$(az group show --name "${RG_NAME}" --query location -o tsv 2>/dev/null || true)
+	if [ -n "${existing}" ]; then
+		LOCATION="${existing}"
+		echo "    Reusing existing resource group region: ${LOCATION}"
+		return 0
+	fi
+	local loc err
+	for loc in "${CANDIDATE_LOCATIONS[@]}"; do
+		[ -z "${loc}" ] && continue
+		if err=$(az group create --name "${RG_NAME}" --location "${loc}" -o none 2>&1); then
+			LOCATION="${loc}"
+			echo "    Resource group ${RG_NAME} created in ${LOCATION}"
+			return 0
+		fi
+		if printf '%s' "${err}" | grep -qiE 'RequestDisallowedByAzure|disallowed'; then
+			echo "    ${loc} is disallowed by your subscription's region policy — trying the next region..." >&2
+			continue
+		fi
+		# A different failure (auth, quota, …) — surface it and stop.
+		printf '%s\n' "${err}" >&2
+		return 1
+	done
+	echo "✗ None of the candidate regions were allowed by your subscription's Allowed-Locations policy." >&2
+	echo "  Re-run with an allowed region: ALETHIA_AZURE_LOCATION=<region> bash alethia-azure-setup.sh ${SUBSCRIPTION_ID}" >&2
+	return 1
+}
 
 echo ""
-echo "==> Creating the User-Assigned Managed Identity ${UAMI_NAME}..."
+echo "==> Creating resource group ${RG_NAME}..."
+create_rg_in_allowed_location
+
+echo ""
+echo "==> Creating the User-Assigned Managed Identity ${UAMI_NAME} (${LOCATION})..."
 # Idempotent — az identity create reconciles an existing identity.
 az identity create --name "${UAMI_NAME}" --resource-group "${RG_NAME}" --location "${LOCATION}" -o none
 CLIENT_ID=$(az identity show --name "${UAMI_NAME}" --resource-group "${RG_NAME}" --query clientId -o tsv)
@@ -109,30 +146,49 @@ echo "==> Waiting for the managed identity to propagate in Entra ID..."
 sleep 15
 
 echo ""
-echo "==> Assigning it (constrained: may only grant DNS Zone Contributor, no self-escalation)..."
-# ABAC condition: the identity can create/delete role assignments ONLY for DNS Zone Contributor
-# (befefa01-2a29-4197-83a8-272ff33ce314) — the external-dns identity the templates create —
-# and nothing else (no path to Owner).
+echo "==> Assigning it (constrained: may only grant the templates' least-priv roles, no self-escalation)..."
+# ABAC condition: the identity may create/delete role assignments ONLY for the built-in, least-privilege
+# roles the Alethia project templates actually assign — and nothing else. Owner / Contributor / User
+# Access Administrator are deliberately NOT in this set, so there is no self-escalation path.
+#   - DNS Zone Contributor (external-dns)                       — workload-identity.tf
+#   - Key Vault Secrets User (external-secrets workload id)     — workload-identity.tf
+#   - Key Vault Secrets Officer (provisioner seeds secrets)     — modules/key-vault
+#   - Azure Kubernetes Service RBAC Cluster Admin               — modules/aks
+#   - Key Vault Crypto Officer (provisioner creates the KMS key) — secrets-encryption.tf
+#   - Key Vault Crypto User (AKS identity wraps/unwraps)        — secrets-encryption.tf
+# (A real apply proved the DNS-only condition too narrow: KV/AKS assignments 403'd — see #776.)
+# The two crypto roles were added to main.tf by #2262 but never here, so every deploy through a
+# connection made with THIS script 403'd on KMS etcd encryption, which is on by default. The set must
+# equal main.tf's `provisioner_assignable_role_ids`; scripts/check-connector-assets.mjs fails if not.
 DNS_ZONE_CONTRIB="befefa01-2a29-4197-83a8-272ff33ce314"
-CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${DNS_ZONE_CONTRIB}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${DNS_ZONE_CONTRIB}}))"
+KV_SECRETS_USER="4633458b-17de-408a-b874-0445c86b69e6"
+KV_SECRETS_OFFICER="b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
+AKS_RBAC_ADMIN="b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b"
+KV_CRYPTO_OFFICER="14b46e9e-c2b7-41b4-b07b-48a6ebf60603"
+KV_CRYPTO_USER="12338af0-0e69-4776-bea7-57ae8d297424"
+ASSIGNABLE_ROLES="${DNS_ZONE_CONTRIB}, ${KV_SECRETS_USER}, ${KV_SECRETS_OFFICER}, ${AKS_RBAC_ADMIN}, ${KV_CRYPTO_OFFICER}, ${KV_CRYPTO_USER}"
+CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}}))"
 EXISTING_ROLE=$(az role assignment list \
   --assignee "${PRINCIPAL_ID}" \
   --role "${ROLE_NAME}" \
   --scope "/subscriptions/${SUBSCRIPTION_ID}" \
   --query "[0].id" -o tsv 2>/dev/null || true)
 if [ -n "${EXISTING_ROLE}" ]; then
-  echo "    Role assignment already exists, skipping."
-else
-  az role assignment create \
-    --assignee-object-id "${PRINCIPAL_ID}" \
-    --assignee-principal-type ServicePrincipal \
-    --role "${ROLE_NAME}" \
-    --scope "/subscriptions/${SUBSCRIPTION_ID}" \
-    --condition "${CONDITION}" \
-    --condition-version "2.0" \
-    -o none
-  echo "    Least-privilege role assigned."
+  # Re-apply idempotently: DELETE + recreate so an updated ABAC condition (e.g. the expanded
+  # least-privilege role set) actually takes effect — Azure can't update an assignment's condition
+  # in place, and a plain "skip if exists" would strand the old (too-narrow) condition on re-run.
+  echo "    Existing assignment found — re-applying (the least-priv condition may have changed)..."
+  az role assignment delete --ids "${EXISTING_ROLE}" -o none || true
 fi
+az role assignment create \
+  --assignee-object-id "${PRINCIPAL_ID}" \
+  --assignee-principal-type ServicePrincipal \
+  --role "${ROLE_NAME}" \
+  --scope "/subscriptions/${SUBSCRIPTION_ID}" \
+  --condition "${CONDITION}" \
+  --condition-version "2.0" \
+  -o none
+echo "    Least-privilege role assigned (condition applied)."
 
 echo ""
 echo "============================================================"

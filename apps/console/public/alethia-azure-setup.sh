@@ -154,12 +154,19 @@ echo "==> Assigning it (constrained: may only grant the templates' least-priv ro
 #   - Key Vault Secrets User (external-secrets workload id)     — workload-identity.tf
 #   - Key Vault Secrets Officer (provisioner seeds secrets)     — modules/key-vault
 #   - Azure Kubernetes Service RBAC Cluster Admin               — modules/aks
+#   - Key Vault Crypto Officer (provisioner creates the KMS key) — secrets-encryption.tf
+#   - Key Vault Crypto User (AKS identity wraps/unwraps)        — secrets-encryption.tf
 # (A real apply proved the DNS-only condition too narrow: KV/AKS assignments 403'd — see #776.)
+# The two crypto roles were added to main.tf by #2262 but never here, so every deploy through a
+# connection made with THIS script 403'd on KMS etcd encryption, which is on by default. The set must
+# equal main.tf's `provisioner_assignable_role_ids`; scripts/check-connector-assets.mjs fails if not.
 DNS_ZONE_CONTRIB="befefa01-2a29-4197-83a8-272ff33ce314"
 KV_SECRETS_USER="4633458b-17de-408a-b874-0445c86b69e6"
 KV_SECRETS_OFFICER="b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
 AKS_RBAC_ADMIN="b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b"
-ASSIGNABLE_ROLES="${DNS_ZONE_CONTRIB}, ${KV_SECRETS_USER}, ${KV_SECRETS_OFFICER}, ${AKS_RBAC_ADMIN}"
+KV_CRYPTO_OFFICER="14b46e9e-c2b7-41b4-b07b-48a6ebf60603"
+KV_CRYPTO_USER="12338af0-0e69-4776-bea7-57ae8d297424"
+ASSIGNABLE_ROLES="${DNS_ZONE_CONTRIB}, ${KV_SECRETS_USER}, ${KV_SECRETS_OFFICER}, ${AKS_RBAC_ADMIN}, ${KV_CRYPTO_OFFICER}, ${KV_CRYPTO_USER}"
 CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}}))"
 EXISTING_ROLE=$(az role assignment list \
   --assignee "${PRINCIPAL_ID}" \
