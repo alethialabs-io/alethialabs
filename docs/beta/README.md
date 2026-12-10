@@ -83,7 +83,10 @@ The B2 run is also where the managed-runner records of board unit REL-L18 are ta
   writes a proof bundle under `demos/proofs/<cloud>/<stamp>/`. The bar it holds is described in
   `docs/testing/cli-demo-bar.md`.
 - **Instrument, agent half:** an agent-path run, recorded by hand or by the agent-surface wave's
-  evaluation, as an evidence record with `predicate: B3` and `path: agent`.
+  evaluation, as an evidence record with `predicate: B3` and `path: agent`. The evaluation is
+  `scripts/e2e/agent/b3-agent-path.mjs` (`pnpm b3:agent-path`): a scripted MCP client that drives
+  the path through the public MCP endpoint while a person approves each apply and destroy in the
+  console, and writes the record.
 - **Pass**, for each of the four clouds:
   - **CLI:** a bundle whose `provision-summary.json` has `dimension` equal to `cli-demo` and
     `outcome` equal to `success`, which `demos/proofs/check-proof-integrity.sh` accepts.

@@ -38,6 +38,15 @@ export const MATRIX_CLIENT_PATH = "/api/oauth/clients/mcp-matrix.json";
 export const MATRIX_REDIRECT_URI = "http://127.0.0.1/callback";
 /** The agent scopes `--login` asks for: read for the lists, plan and apply for `request_apply`. */
 export const MATRIX_SCOPES = ["read", "plan", "apply"];
+/**
+ * The B3 agent-path run's client (scripts/e2e/agent/b3-agent-path.mjs, #9247): the same kind of
+ * client as the matrix's, under its own document, with the scopes the whole golden path needs —
+ * design to create the project, destroy to tear it down. apps/console/lib/agents/agent-path-client.ts
+ * serves it; apps/console/tests/lib/agents/agent-path-client.test.ts fails when the two disagree.
+ */
+export const AGENT_PATH_CLIENT_PATH = "/api/oauth/clients/agent-path.json";
+/** The agent scopes the agent-path run asks for. No scope approves: apply and destroy still wait for a person. */
+export const AGENT_PATH_SCOPES = ["read", "design", "plan", "apply", "destroy"];
 /** How long `--login` waits for the person to answer in the browser, by default. */
 export const DEFAULT_LOGIN_TIMEOUT_S = 300;
 
@@ -77,8 +86,8 @@ export function stateMatches(expected, received) {
 }
 
 /** The matrix client's id on the console at `origin`. */
-export function matrixClientId(origin) {
-	return `${new URL(origin).origin}${MATRIX_CLIENT_PATH}`;
+export function matrixClientId(origin, clientPath = MATRIX_CLIENT_PATH) {
+	return `${new URL(origin).origin}${clientPath}`;
 }
 
 /** The redirect URI `--login` sends: the registered one, with the listener's port. */
@@ -411,11 +420,19 @@ export async function startCallbackListener(expect) {
  * `resource`, because a CIMD client id must be https; scripts/mcp-matrix.mjs refuses anything else
  * before calling this, which accepts loopback http only so the self-test can drive it against a
  * fake server. `openBrowser(url)` defaults to the system browser; `log(line)` gets progress lines,
- * none of which carry a secret.
+ * none of which carry a secret. `client` names the published client to sign in as (its document's
+ * path, the scopes to ask for, the name to log); the matrix's by default.
  */
-export async function login({ resource, timeoutMs = DEFAULT_LOGIN_TIMEOUT_S * 1000, openBrowser = openInBrowser, log = () => {}, fetchImpl = fetch }) {
+export async function login({
+	resource,
+	timeoutMs = DEFAULT_LOGIN_TIMEOUT_S * 1000,
+	openBrowser = openInBrowser,
+	log = () => {},
+	fetchImpl = fetch,
+	client = { path: MATRIX_CLIENT_PATH, scopes: MATRIX_SCOPES, name: "Alethia MCP matrix" },
+}) {
 	const discovered = await discoverAuthorization(resource, fetchImpl);
-	const clientId = matrixClientId(resource);
+	const clientId = matrixClientId(resource, client.path);
 	await checkClientDocument(clientId, fetchImpl);
 
 	const pkce = createPkcePair();
@@ -428,12 +445,12 @@ export async function login({ resource, timeoutMs = DEFAULT_LOGIN_TIMEOUT_S * 10
 			authorizationEndpoint: discovered.authorizationEndpoint,
 			clientId,
 			redirectUri,
-			scopes: MATRIX_SCOPES,
+			scopes: client.scopes,
 			state,
 			codeChallenge: pkce.challenge,
 			resource: discovered.resource,
 		});
-		log(`signing in as the Alethia MCP matrix client (scopes: ${MATRIX_SCOPES.join(" ")}).`);
+		log(`signing in as the ${client.name} client (scopes: ${client.scopes.join(" ")}).`);
 		log(`if no browser opens, open this URL yourself:\n  ${authorizeUrl}`);
 		if (!(await openBrowser(authorizeUrl))) log("could not open a browser; use the URL above.");
 		log(`waiting up to ${Math.round(timeoutMs / 1000)}s for you to answer in the browser…`);
@@ -443,7 +460,7 @@ export async function login({ resource, timeoutMs = DEFAULT_LOGIN_TIMEOUT_S * 10
 		const code = await Promise.race([listener.result, timeout]);
 		const token = await exchangeCode({ tokenEndpoint: discovered.tokenEndpoint, code, verifier: pkce.verifier, redirectUri, clientId, resource: discovered.resource }, fetchImpl);
 		const granted = token.scope === null ? null : token.scope.split(" ").filter(Boolean);
-		const missing = granted === null ? [] : MATRIX_SCOPES.filter((s) => !granted.includes(s));
+		const missing = granted === null ? [] : client.scopes.filter((s) => !granted.includes(s));
 		log(`signed in${granted ? `; granted: ${granted.join(" ")}` : ""}.${missing.length > 0 ? ` Not granted: ${missing.join(" ")}, so the steps that need it will be refused.` : ""}`);
 		return { accessToken: token.accessToken, scope: token.scope };
 	} finally {
