@@ -61,3 +61,8 @@ ALETHIA_E2E_HCLOUD_REGION
 # signing key, so the beat cannot complete in the nightly at any price. Left unwired ON PURPOSE: wiring it
 # would make a paid connector dispatch reachable from CI before the identity it depends on exists.
 ALETHIA_E2E_CLI_DEMO_ISSUER_TRUSTED
+
+# The kube-token exec plugin's forwarding target. The T2 test sets it itself, to the runner binary it has
+# just built, before any kubeconfig that names `e2e.test kube-token` is used (#9260). It is not a knob:
+# a dispatch that set it would point credential minting at an arbitrary binary, so it stays unwired.
+ALETHIA_E2E_KUBE_TOKEN_BIN

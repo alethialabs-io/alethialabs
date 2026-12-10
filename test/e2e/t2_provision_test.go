@@ -338,6 +338,12 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	// test) — identical to T1. ──
 	runnerBin := filepath.Join(t.TempDir(), "alethia-runner")
 	t2BuildRunner(t, root, runnerBin)
+	// Any kubeconfig written IN THIS PROCESS (RunDestroy's load-balancer release asks
+	// ConfigureKubeconfig for one) names `e2e.test kube-token` as its exec plugin. Hand that call to
+	// the runner just built rather than to the test binary — see exec_plugin_reentry.go and run
+	// 48512030764. t.Setenv is safe here: its restore is registered before the teardown below, so
+	// LIFO runs the teardown first, with the variable still set.
+	t.Setenv(T2KubeTokenBinEnv, runnerBin)
 
 	// ── Stage the REAL cloud template so the runner resolves
 	// `project-templates/<provider>` from its CWD. Unlike T1 (which stages the LOCAL
