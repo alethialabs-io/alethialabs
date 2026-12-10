@@ -67,14 +67,17 @@ func itoa(n int) string {
 }
 
 // TestNewContainerFromEnv covers the ALETHIA_SANDBOX_* projection: the docker default,
-// each override, and the two refusals (runtime absent from PATH, no derivable image).
+// each override, the stage user the engine probe decides, and the three refusals (runtime absent
+// from PATH, no derivable image, an engine whose uid mapping cannot be used).
 func TestNewContainerFromEnv(t *testing.T) {
 	cases := []struct {
-		name     string
-		env      map[string]string
-		operator string
-		wantErr  string
-		want     Container
+		name      string
+		env       map[string]string
+		operator  string
+		probeUser stageIdentity
+		probeErr  error
+		wantErr   string
+		want      Container
 	}{
 		{
 			name:     "defaults to docker + the baked self image",
@@ -110,6 +113,33 @@ func TestNewContainerFromEnv(t *testing.T) {
 			},
 		},
 		{
+			name:      "a rootful engine runs the stage as the runner's uid:gid",
+			env:       map[string]string{"ALETHIA_SANDBOX_IMAGE": "registry.local/runner:pin"},
+			operator:  "self",
+			probeUser: stageIdentity{User: "1001:121"},
+			want: Container{
+				Runtime: "docker", Image: "registry.local/runner:pin", Operator: "self",
+				User: "1001:121", PidsLimit: 512, MemLimit: "2g",
+			},
+		},
+		{
+			name:      "rootless podman runs the stage as the runner's uid through keep-id",
+			env:       map[string]string{"ALETHIA_SANDBOX_IMAGE": "registry.local/runner:pin"},
+			operator:  "managed",
+			probeUser: stageIdentity{User: "1000:1000", Userns: "keep-id"},
+			want: Container{
+				Runtime: "docker", Image: "registry.local/runner:pin", Operator: "managed",
+				User: "1000:1000", Userns: "keep-id", PidsLimit: 512, MemLimit: "2g",
+			},
+		},
+		{
+			name:     "an engine whose uid mapping cannot be used refuses",
+			env:      map[string]string{"ALETHIA_SANDBOX_IMAGE": "registry.local/runner:pin"},
+			operator: "self",
+			probeErr: errors.New("docker runs with userns-remap"),
+			wantErr:  "userns-remap",
+		},
+		{
 			name:     "runtime missing from PATH refuses",
 			env:      map[string]string{"ALETHIA_SANDBOX_RUNTIME": "definitely-not-a-real-container-cli"},
 			operator: "self",
@@ -135,6 +165,10 @@ func TestNewContainerFromEnv(t *testing.T) {
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
+			// No container engine in a unit test: the probe answers for it.
+			orig := probeStageUser
+			t.Cleanup(func() { probeStageUser = orig })
+			probeStageUser = func(string) (stageIdentity, error) { return tc.probeUser, tc.probeErr }
 
 			got, err := NewContainerFromEnv(tc.operator)
 			if tc.wantErr != "" {

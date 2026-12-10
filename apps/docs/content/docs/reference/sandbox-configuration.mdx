@@ -42,6 +42,45 @@ These variables configure the `Container` backend. They are parsed by `NewContai
   variable.
 </Callout>
 
+## Container engine requirements
+
+The runner creates the job's working directory and its cloud credential files as its own user, and
+only that user can read them. The job container drops every Linux capability, so it can open them
+only when it runs as that same user. At start-up the runner asks the engine how it maps container
+users (`<runtime> info`) and picks the job container's user to match. The job never runs as the
+image's default user: the published runner image's default is `runner` (uid `1000`), and a rootless
+engine maps that user to a different host user, which cannot read the job's files.
+
+| Engine | Job container user |
+| --- | --- |
+| Rootless Podman (the managed fleet) | `--userns keep-id --user <runner uid>:<runner gid>`. The container user has the same uid as the runner's user, and the job is not root inside the container. |
+| Rootless Docker | `--user 0:0`. Rootless Docker maps only the container's root to the runner's user. The job has no capabilities, so this root has no more access than the runner's user. |
+| Rootful Docker, or Podman run as root | `--user <runner uid>:<runner gid>`. The job never runs as the host's root. |
+| Docker with `userns-remap` enabled | **Not supported.** The engine maps every container user away from the runner's user, so the job cannot read its files. |
+
+If the engine reports `userns-remap`, or does not answer the question, the container backend fails to
+initialize and names the cause. On a runner whose operator is not `self` that means the runner
+refuses every job (see [fail-closed behavior](#fail-closed-behavior)). On a `self` runner it falls back to
+the `Passthrough` backend, which runs jobs without isolation, and writes the reason to standard error.
+
+## Read-only root filesystem
+
+The job container runs with `--read-only`. The job cannot change any file in the image, including
+the files its own user owns. It can write only to its working directory, which the runner mounts
+read-write:
+
+| What the job writes | Where |
+| --- | --- |
+| `stage.json`, `result.json`, OpenTofu working directories, cloned modules and charts | The working directory |
+| `HOME`: cloud CLI, `kubectl` and Helm configuration and caches | `<working directory>/home` |
+| `TMPDIR`: every temporary file and directory | `<working directory>/tmp` |
+| Providers that the image does not include | `<working directory>/home/.terraform.d/plugin-cache` |
+
+The job reads the providers baked into the image through links in its own plugin cache. It downloads
+a provider that the image does not include into that cache, never into the image. The runner adds no
+`--tmpfs` mount. Podman mounts its own `tmpfs` at `/tmp`, `/var/tmp` and `/run` by default; Docker
+does not.
+
 ## Cancellation grace
 
 `ALETHIA_CANCEL_GRACE_SECONDS` sets the `SIGINT`→`SIGKILL` grace window applied when a running job
