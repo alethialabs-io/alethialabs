@@ -203,6 +203,10 @@ function canonicalSelect(cloud = "hetzner"): Map<unknown, Rows> {
 						fabric_id: "fab-1",
 						placement_mode: "dedicated",
 						namespace: null,
+						// IAC-P2 (#9207): a fresh environment has no engine pin and has never applied, so
+						// its snapshot carries no `iac_engine` (the columns are NULL in a real row).
+						engine_pin: null,
+						engine_last_applied: null,
 					},
 				],
 			],
