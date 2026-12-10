@@ -71,6 +71,11 @@
 #   issue-imager-leak.md    written only when IMAGER_LEAKS is non-empty, title in the matching `.title`
 #                           — an unlabelled `hcloud-upload-image-*` server old enough to be a leak
 #                           (#5645; see imager_leak_rows)
+#   verdicts.json           {schema_version, run_id, run_attempt, dimension, scored, legs:[{cloud,
+#                           status, scored}]} — the per-cloud leg status of EVERY cloud this run
+#                           carries (PASS / FAIL / SKIP), scored or not. Read by
+#                           scripts/programme-fetch.sh for beta predicate B9 (#9249); keyed by cloud
+#                           slug, so a cloud the catalog adds or brings back needs no change here.
 #   ledger.tsv              provider<TAB>verdict<TAB>detail<TAB>bundle — one row per PASS/FAIL leg;
 #                           only PROVABLY gate-off SKIPs are omitted. The ledger step reuses this
 #                           discovery instead of repeating the join that just lost a whole run.
@@ -678,6 +683,8 @@ derive() {
 	# (#2512). A subset of `reds`, exported separately so the ledger/notification steps can name the
 	# failure mode, exactly as DIED_EARLY does for #1922.
 	local post_capture="" concl steps
+	# One `cloud<TAB>status<TAB>scored` row per leg, in table order, for verdicts.json (#9249).
+	local verdict_rows="" scored_flag
 
 	if jobs_payload_is_broken; then
 		echo "::warning::the jobs payload has no job starting with '${PROVISION_JOB_PREFIX}' — the existence cross-check is DEAD (was the matrix job renamed?). Falling back to proof-presence, which cannot tell a red leg from an unwired one."
@@ -799,6 +806,10 @@ derive() {
 		fi
 		detail="${detail//|/\\|}"
 		echo "| ${p} | ${status} | ${detail} |" >>"$out/summary.md"
+		scored_flag=true
+		in_list "$unscored" "$p" && scored_flag=false
+		verdict_rows="${verdict_rows}${p}	${status}	${scored_flag}
+"
 	done
 
 	# A wholesale matrix failure that produced no per-leg verdict at all is still red. It is labelled
@@ -1192,6 +1203,18 @@ derive() {
 		echo "IMAGER_LEAKS='${imager_leaks# }'"
 	} >"$out/state.env"
 
+	# The per-cloud leg status, machine-readable (#9249). B9 counts "green on every offered cloud" over
+	# the last 7 scheduled runs, and summary.md is prose: this is the same table as data. A matrix red
+	# with no attributable leg (`matrix_red`) is carried so a reader cannot mistake it for all-PASS.
+	printf '%s' "$verdict_rows" | jq -R -s -c \
+		--arg run_id "$run_id" --arg run_attempt "${RUN_ATTEMPT:-}" --arg dimension "$dim" \
+		--arg scored "$PROVIDERS" --arg matrix_red "$matrix_red" '
+		{schema_version: 1, run_id: $run_id, run_attempt: $run_attempt, dimension: $dimension,
+		 scored: ($scored | split(" ") | map(select(. != ""))),
+		 matrix_red: ($matrix_red != ""),
+		 legs: [split("\n")[] | select(. != "") | split("\t") | {cloud: .[0], status: .[1], scored: (.[2] == "true")}]}' \
+		>"$out/verdicts.json"
+
 	echo "coverage:${enabled_n}/${TOTAL} dimension:${dim} reds:${reds:-<none>} skips:${skips:-<none>}"
 }
 
@@ -1382,6 +1405,23 @@ run_self_test() {
 	_a "|hetzner aws gcp azure alibaba|0" "$(CASE_MATRIX=success _derive "$c")" \
 		"explicit gate-off summaries stay SKIP even though all matrix jobs exist (#1683)"
 	_a "0" "$(wc -l <"$c/out/ledger.tsv" | tr -d ' ')" "gate-off legs do not enter the execution ledger"
+	_a "hetzner=SKIP aws=SKIP gcp=SKIP azure=SKIP alibaba=SKIP" \
+		"$(jq -r '[.legs[] | "\(.cloud)=\(.status)"] | join(" ")' "$c/out/verdicts.json")" \
+		"verdicts.json carries every leg's SKIP — a gate-off leg is not green (#9249)"
+
+	# 5b. verdicts.json IS THE TABLE AS DATA (#9249). One red leg among passes: B9 reads this file to
+	#     count green runs, so a FAIL must reach it as FAIL on its own cloud and nowhere else.
+	c="$tmp/verdicts"
+	for p in hetzner aws gcp azure alibaba; do write_summary "$c/proofs/$p/stamp" "$p" "nightly-777-1" success; done
+	write_summary "$c/proofs/gcp/stamp" gcp "nightly-777-1" failure
+	write_jobs "$c/jobs.json" hetzner=success aws=success gcp=failure azure=success alibaba=success
+	_derive "$c" >/dev/null
+	_a "hetzner=PASS aws=PASS gcp=FAIL azure=PASS alibaba=PASS" \
+		"$(jq -r '[.legs[] | "\(.cloud)=\(.status)"] | join(" ")' "$c/out/verdicts.json")" \
+		"verdicts.json: one FAIL among passes lands on its own cloud"
+	_a "1|777|1|floor|hetzner aws gcp azure alibaba|false" \
+		"$(jq -r '[.schema_version, .run_id, .run_attempt, .dimension, (.scored | join(" ")), .matrix_red] | map(tostring) | join("|")' "$c/out/verdicts.json")" \
+		"verdicts.json: names its run, attempt, dimension and the scored set"
 
 	# 6. SINGLE-PROVIDER DISPATCH — the shape EVERY `workflow_dispatch` produces, and the reason the
 	#    standing coverage issue is refreshed from `schedule` only (see e2e-nightly.yml's filer).
