@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.20.0...runner-v0.21.0) (2026-12-10)
+
+
+### Features
+
+* **sandbox:** run the per-job stage with a read-only root filesystem; every write goes to the workdir ([#9232](https://github.com/alethialabs-io/alethialabs/issues/9232)) ([#9234](https://github.com/alethialabs-io/alethialabs/issues/9234)) ([0c1577f](https://github.com/alethialabs-io/alethialabs/commit/0c1577ffd58d555d0080b99f4f525dcc9a179d58))
+
+
+### Bug Fixes
+
+* **sandbox:** run the stage as the runner's uid:gid on a rootful engine; prove it under rootful docker in CI ([#9225](https://github.com/alethialabs-io/alethialabs/issues/9225)) ([4c063b6](https://github.com/alethialabs-io/alethialabs/commit/4c063b6a0c86c20cad5951dd3558fef638e2b347))
+* **sandbox:** the stage runs as the runner's uid under rootless podman, whatever the image's default user ([#9230](https://github.com/alethialabs-io/alethialabs/issues/9230)) ([#9231](https://github.com/alethialabs-io/alethialabs/issues/9231)) ([003b86d](https://github.com/alethialabs-io/alethialabs/commit/003b86daed0f433d9f50da2ff8e9e5d910f591ac))
+
 ## [0.20.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.19.0...runner-v0.20.0) (2026-12-10)
 
 
