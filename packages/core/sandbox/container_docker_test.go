@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -171,6 +172,114 @@ fi
 	out := runCanary(t, spec, canary)
 	t.Logf("no-egress canary output:\n%s", out)
 	assertLine(t, out, "IMDS=BLOCKED")
+}
+
+// runnerImageUID reads the uid the real runner image runs as from the Dockerfile that creates its
+// user (`adduser -D -u <uid> runner` in apps/runner/Dockerfile.base). The canary below builds its
+// image with that uid, so a change to the runner's user changes what the canary proves instead of
+// leaving it pinned to a number that no longer matches.
+func runnerImageUID(t *testing.T) string {
+	t.Helper()
+	const dockerfile = "../../../apps/runner/Dockerfile.base"
+	b, err := os.ReadFile(dockerfile)
+	if err != nil {
+		t.Fatalf("read the runner image's Dockerfile: %v", err)
+	}
+	m := regexp.MustCompile(`(?m)^RUN adduser -D -u ([0-9]+) runner\s*$`).FindSubmatch(b)
+	if m == nil {
+		t.Fatalf("%s no longer creates the runner user with `RUN adduser -D -u <uid> runner`; update this canary to read the new form", dockerfile)
+	}
+	if string(m[1]) == "0" {
+		t.Fatalf("%s creates the runner user as uid 0; this canary exists to prove a NON-root image user", dockerfile)
+	}
+	return string(m[1])
+}
+
+// buildRunnerUserImage builds a small image whose default user is the runner image's user — the
+// same `adduser -D -u <uid> runner` on the same Alpine base, then `USER runner` — and returns its
+// tag. It is built through the engine under test (podman under the rootless leg), from the alpine
+// image the CI step already pulled, so it needs no registry.
+//
+// Why not the real runner image: the property under test is only "the image's default user is a
+// non-root uid that the host does not own". Building the real image takes minutes, downloads
+// tofu, helm and the cloud CLIs, and would put a registry and a toolchain in front of a uid
+// question. The uid itself is read from the real Dockerfile (runnerImageUID), so the two cannot
+// drift apart.
+func buildRunnerUserImage(t *testing.T) string {
+	t.Helper()
+	uid := runnerImageUID(t)
+	tag := "localhost/alethia-sandbox-canary-runner-user:uid" + uid
+	dockerfile := "FROM docker.io/library/alpine:3.20\nRUN adduser -D -u " + uid + " runner\nUSER runner\n"
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "build", "-q", "-t", tag, "-")
+	cmd.Stdin = strings.NewReader(dockerfile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the runner-user canary image: %v\n%s", err, out)
+	}
+	return tag
+}
+
+// TestSandboxEscape_RunnerImageUserOwnsItsFiles proves the stage can do its job when the image's
+// default user is the runner image's non-root user (uid 1000), as the real runner image is
+// (#9230): it reads stage.json from its 0700 workdir and a 0600 credential file the runner wrote,
+// and writes result.json back as a file the runner owns. Under rootless podman a container uid
+// other than 0 maps to a subordinate host uid, which owns none of those files — the canary's
+// alpine image (uid 0) could not see that.
+func TestSandboxEscape_RunnerImageUserOwnsItsFiles(t *testing.T) {
+	dockerGate(t)
+
+	c := canaryContainer(t)
+	c.Image = buildRunnerUserImage(t)
+
+	credDir := t.TempDir() // 0700, owned by the runner
+	credFile := filepath.Join(credDir, "config")
+	if err := os.WriteFile(credFile, []byte("CANARY-CRED-0600"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", credFile)
+
+	spec := Spec{
+		Kind: "canary", JobID: "canary-4", WorkDir: t.TempDir(), // 0700, owned by the runner
+		Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")},
+	}
+	if err := os.WriteFile(filepath.Join(spec.WorkDir, "stage.json"), []byte("CANARY-STAGE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
+	args := append(c.buildArgs(spec, childEnv), "sh", "-c", `
+printf 'UID=%s\n' "$(id -u)"
+printf 'STAGE=%s\n' "$(cat "$ALETHIA_STAGE_WORKDIR/stage.json" 2>/dev/null || echo UNREADABLE)"
+printf 'CRED=%s\n' "$(cat "$AWS_CONFIG_FILE" 2>/dev/null || echo UNREADABLE)"
+if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=UNWRITABLE'; fi
+`)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = runtimeEnv(os.Environ(), childEnv)
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if err != nil {
+		t.Fatalf("docker run failed: %v\nargs: docker %s\noutput:\n%s", err, strings.Join(args, " "), out)
+	}
+	t.Logf("engine stage user %q, image %s; canary output:\n%s", c.User, c.Image, out)
+
+	assertLine(t, out, "STAGE=CANARY-STAGE")        // the 0600 stage.json in the 0700 workdir
+	assertLine(t, out, "CRED=CANARY-CRED-0600")     // the 0600 credential file in its 0700 dir
+	assertLine(t, out, "WORKDIR=WRITABLE")          // and it can write its result
+	if uid, _, ok := strings.Cut(c.User, ":"); ok { // the uid the decision table chose, not the image's
+		assertLine(t, out, "UID="+uid)
+	}
+
+	result := filepath.Join(spec.WorkDir, "result.json")
+	if b, err := os.ReadFile(result); err != nil || strings.TrimSpace(string(b)) != "STAGE-WROTE" {
+		t.Errorf("runner reading the stage's result.json: %q, %v", b, err)
+	}
+	if info, err := os.Stat(result); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+			t.Errorf("result.json is owned by uid %d on the host, want the runner's uid %d", st.Uid, os.Getuid())
+		}
+	}
 }
 
 func assertLine(t *testing.T, out, want string) {
