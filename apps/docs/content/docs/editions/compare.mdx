@@ -21,7 +21,7 @@ documentation before you decide.
 
 ## How Alethia signs in to your cloud
 
-On AWS, GCP and Azure, Alethia stores no cloud key: your account trusts the instance's OIDC issuer,
+On AWS, GCP, Azure and Alibaba Cloud, Alethia stores no cloud key: your account trusts the instance's OIDC issuer,
 and each job gets a short-lived credential. On Hetzner, which has no such federation, Alethia
 stores your API token encrypted. See [Security](/concepts/security).
 
@@ -60,7 +60,7 @@ but it is not a general orchestrator for every infrastructure tool.
 
 - It is a young product, with a smaller community and fewer integrations than all three.
 - Day-2 application operations (logs, metrics, rollbacks) are thinner than Porter's and Qovery's.
-- Its own templates cover AWS, GCP, Azure and Hetzner.
+- Its own templates cover AWS, GCP, Azure, Alibaba Cloud and Hetzner.
 
 ## Related
 

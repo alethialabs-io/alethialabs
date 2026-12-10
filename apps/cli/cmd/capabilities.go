@@ -77,7 +77,7 @@ func CloudEnabled(slug string) bool {
 }
 
 // enabledCloudNames returns the short display name of each offered cloud, in the catalog's order:
-// AWS, GCP, Azure, Hetzner.
+// AWS, GCP, Azure, Alibaba, Hetzner.
 func enabledCloudNames() []string {
 	connectable := catalog.MustLoad().Live.Providers
 	var out []string
@@ -91,8 +91,8 @@ func enabledCloudNames() []string {
 	return out
 }
 
-// enabledCloudList returns the offered clouds as one phrase for a sentence: "AWS, GCP, Azure and
-// Hetzner". It is the wording the console and the docs use for the same list.
+// enabledCloudList returns the offered clouds as one phrase for a sentence: "AWS, GCP, Azure,
+// Alibaba and Hetzner". It is the wording the console and the docs use for the same list.
 func enabledCloudList() string {
 	return joinWithAnd(enabledCloudNames())
 }

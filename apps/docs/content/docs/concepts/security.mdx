@@ -1,11 +1,12 @@
 ---
 title: Security
-description: The keyless model — Alethia's own OIDC issuer, how AWS, GCP and Azure trust it and what Alethia may do in each, Hetzner's token, key rotation, execution isolation and tenant isolation.
+description: The keyless model — Alethia's own OIDC issuer, how AWS, GCP, Azure and Alibaba Cloud trust it and what Alethia may do in each, Hetzner's token, key rotation, execution isolation and tenant isolation.
 ---
 
-Alethia stores no static cloud credential for AWS, GCP or Azure. The control plane is its own OIDC
-issuer: it signs short-lived assertions, and each cloud exchanges one for a session of about an hour
-on a role, service account or managed identity that you create and can delete at any time.
+Alethia stores no static cloud credential for AWS, GCP, Azure or Alibaba Cloud. The control plane is
+its own OIDC issuer: it signs short-lived assertions, and each cloud exchanges one for a session of
+about an hour on a role, service account or managed identity that you create and can delete at any
+time.
 
 <Mermaid chart={`
 sequenceDiagram
@@ -26,21 +27,21 @@ sequenceDiagram
 
 The issuer lives at `${APP_URL}/api/oidc` and publishes its public keys and an OIDC discovery
 document. Each assertion it signs lasts 10 minutes or less, has the fixed subject `alethia-connector`,
-and names one cloud as its audience: `sts.amazonaws.com`, `alethia-gcp-wif` or
-`api://AzureADTokenExchange`. The audience stops an assertion for one cloud being replayed at another.
+and names one cloud as its audience: `sts.amazonaws.com`, `alethia-gcp-wif`,
+`api://AzureADTokenExchange` or `sts.aliyuncs.com`. The audience stops an assertion for one cloud being replayed at another.
 
 The only long-lived secret is the issuer's signing key, `ALETHIA_OIDC_SIGNING_KEY`, held by the
-control plane. To revoke Alethia's access, delete the role, the federation provider or the managed
-identity in your account. How a runner uses the assertion during a job is in
+control plane. To revoke Alethia's access, delete the role, the federation provider, the managed
+identity or the RAM role in your account. How a runner uses the assertion during a job is in
 [Cloud credentials](/concepts/runner/cloud-credentials).
 
 ### Per cloud
 
-| | AWS | GCP | Azure |
-| --- | --- | --- | --- |
-| You create | An IAM OIDC provider for the issuer, and `AlethiaProvisionerRole`, whose trust policy allows only `sts:AssumeRoleWithWebIdentity` from that provider for the fixed audience and subject | A Workload Identity Pool with an OIDC provider for the issuer, and a service account bound with `roles/iam.workloadIdentityUser` | A user-assigned managed identity with a federated credential for the issuer, in your subscription. No app registration |
-| Alethia stores | The role ARN | The project ID and federation configuration | The tenant, subscription and client IDs |
-| Permissions | Five scoped policies instead of `AdministratorAccess` | 11 predefined and 5 custom roles instead of `roles/editor` | A custom "Alethia Provisioner" role instead of `Contributor` |
+| | AWS | GCP | Azure | Alibaba Cloud |
+| --- | --- | --- | --- | --- |
+| You create | An IAM OIDC provider for the issuer, and `AlethiaProvisionerRole`, whose trust policy allows only `sts:AssumeRoleWithWebIdentity` from that provider for the fixed audience and subject | A Workload Identity Pool with an OIDC provider for the issuer, and a service account bound with `roles/iam.workloadIdentityUser` | A user-assigned managed identity with a federated credential for the issuer, in your subscription. No app registration | A RAM OIDC provider named `alethia` for the issuer, and a RAM role that it may assume with `AssumeRoleWithOIDC` for the fixed audience and subject. No AccessKey, and no Alethia Alibaba Cloud account |
+| Alethia stores | The role ARN | The project ID and federation configuration | The tenant, subscription and client IDs | The RAM role ARN |
+| Permissions | Five scoped policies instead of `AdministratorAccess` | 11 predefined and 5 custom roles instead of `roles/editor` | A custom "Alethia Provisioner" role instead of `Contributor` | Four custom RAM policies and a service-linked-role policy instead of an admin policy |
 
 There is no ExternalId and no trust in an Alethia AWS account: the subject and audience pin replaces
 it. No access key, service account key or client secret exists.
@@ -64,6 +65,10 @@ The trust controls who may use the role. The permissions control what it may do.
 - **Azure.** The custom role lists only the actions the services need. Its one escalation-grade
   permission, `roleAssignments/write`, is limited by a condition to the built-in DNS Zone Contributor
   role, for external-dns, so it has no path to Owner. See [Connect Azure](/guides/connectors/azure).
+- **Alibaba Cloud.** Four custom RAM policies — `ComputeCluster`, `Network`, `Data` and `EdgeReg` —
+  list the specific actions the templates use, never a `service:*` wildcard. A fifth policy grants only
+  `ram:CreateServiceLinkedRole` and its delete, for the service-linked roles that ACK and NAT need,
+  instead of `AliyunRAMFullAccess`. See [Connect Alibaba Cloud](/guides/connectors/alibaba).
 
 ### Hetzner
 
@@ -112,7 +117,7 @@ GitLab or Bitbucket repository gets your OAuth token for that provider.
 
 ## What it does not do
 
-- It does not store a cloud key for AWS, GCP or Azure.
+- It does not store a cloud key for AWS, GCP, Azure or Alibaba Cloud.
 - It does not give the connector account admin rights in any cloud.
 - It does not make Hetzner keyless.
 - It does not let one job read another job's state.

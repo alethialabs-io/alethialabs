@@ -27,12 +27,12 @@ export const AVAILABLE_CLOUDS: readonly CloudSlug[] = [
 	"aws",
 	"gcp",
 	"azure",
+	"alibaba",
 	"hetzner"
 ];
 
 /** The clouds whose code is kept but which are not offered. */
 export const HIDDEN_CLOUDS: readonly CloudSlug[] = [
-	"alibaba",
 	"digitalocean",
 	"civo"
 ];
@@ -42,6 +42,7 @@ export const PROVISIONABLE_CLOUDS: readonly CloudSlug[] = [
 	"aws",
 	"gcp",
 	"azure",
+	"alibaba",
 	"hetzner"
 ];
 
@@ -50,7 +51,7 @@ export const CLOUD_AVAILABILITY: Record<CloudSlug, CloudAvailability> = {
 	"aws": "available",
 	"gcp": "available",
 	"azure": "available",
-	"alibaba": "hidden",
+	"alibaba": "available",
 	"digitalocean": "hidden",
 	"hetzner": "available",
 	"civo": "hidden"

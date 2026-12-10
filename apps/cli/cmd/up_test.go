@@ -196,7 +196,7 @@ func TestEnsureCloudAccount(t *testing.T) {
 				t.Errorf("the refusal does not name `%s`:\n%v", want, err)
 			}
 		}
-		if strings.Contains(err.Error(), "alibaba") {
+		if strings.Contains(err.Error(), "digitalocean") || strings.Contains(err.Error(), "civo") {
 			t.Errorf("the refusal names a cloud that is not offered:\n%v", err)
 		}
 		if e := clierr.From(err); e.Exit != clierr.ExitConflict || !strings.HasPrefix(e.Hint, "alethia connector ") {

@@ -43,7 +43,7 @@ Each tier is a separate permission, and a request gets exactly the tier it asks 
 | Tier | Who can get it | Identity in the cluster |
 | --- | --- | --- |
 | Read-only (the default) | Roles with `cluster:access_readonly`: owners, admins and operators | The `alethia-view` ServiceAccount in `alethia-system`, bound to the `alethia:view` ClusterRole |
-| Admin (`--admin`) | Roles with `cluster:access_admin`: owners and admins. People only, never a service token | The cloud's own admin credential for the cluster. On Hetzner, an admin certificate from the Talos API |
+| Admin (`--admin`) | Roles with `cluster:access_admin`: owners and admins. People only, never a service token | The cloud's own admin credential for the cluster. On Alibaba Cloud, a client certificate that ACK issues. On Hetzner, an admin certificate from the Talos API |
 
 Viewers get neither tier. A custom role can hold either permission. See
 [Roles & permissions](/concepts/access-control/roles-and-permissions).
@@ -75,6 +75,7 @@ the cloud decides the real lifetime, and the CLI prints it.
 | AWS | The TTL | 14 minutes. An exec kubeconfig gets a new token when it expires. |
 | GCP | The TTL | About 1 hour |
 | Azure | The TTL | About 60 to 90 minutes |
+| Alibaba Cloud | The TTL | The TTL, rounded up to a whole minute (the ACK client certificate) |
 | Hetzner | The TTL | About 1 hour (the cluster's admin certificate) |
 
 Alethia refuses an admin credential that would last longer than 8 hours. A Hetzner cluster deployed
@@ -87,7 +88,7 @@ An **exec** kubeconfig (the default on AWS, GCP and Azure) holds no credential. 
 `alethia cluster token`, which mints a new one when the old one expires, so `kubectl` keeps working
 and each new token checks your permission again. A copied file is useless without a signed-in CLI.
 
-A **static** kubeconfig (`--static`, and always on Hetzner) holds the credential itself. It needs
+A **static** kubeconfig (`--static`, and always on Alibaba Cloud and Hetzner) holds the credential itself. It needs
 only `kubectl`, works for anyone who has the file, and stops at expiry.
 
 `alethia cluster token` caches each token until 60 seconds before it expires, so only the first
@@ -132,7 +133,7 @@ your users apart. Alethia's records can.
 
 - It does not proxy traffic. `kubectl` must reach the cluster's endpoint itself.
 - It does not issue a kubeconfig for environments on a shared cluster, or for clouds other than AWS,
-  GCP, Azure and Hetzner.
+  GCP, Azure, Alibaba Cloud and Hetzner.
 - It does not give a service token admin access.
 
 ## Related

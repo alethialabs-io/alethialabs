@@ -59,7 +59,7 @@ The namespace label `alethia.io/byo-admission` sets the mode:
   records.
 
 <Callout type="warn">
-  On EKS, GKE Standard and AKS the cluster's default is `privileged`, which refuses nothing. So a
+  On EKS, GKE Standard, AKS and ACK the cluster's default is `privileged`, which refuses nothing. So a
   `warn` namespace there has no pod-level enforcement. Talos clusters on Hetzner enforce `baseline` in
   every namespace by default.
 </Callout>

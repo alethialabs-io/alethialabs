@@ -1195,7 +1195,7 @@ func TestSelectors_AnEmptyOrganizationNamesTheCommandThatFillsIt(t *testing.T) {
 			t.Errorf("the refusal must name `alethia connector %s`: %s", cloud, e.Message)
 		}
 	}
-	if strings.Contains(e.Message, "alibaba") {
+	if strings.Contains(e.Message, "digitalocean") || strings.Contains(e.Message, "civo") {
 		t.Errorf("the refusal names a cloud that is not offered: %s", e.Message)
 	}
 }

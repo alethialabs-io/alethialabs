@@ -16,8 +16,8 @@
 			"enum": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"]
 		},
 		"cloud": {
-			"description": "The cloud observed, or `all` for a predicate that is not per cloud. The four slugs are B1's offered set and must change with it.",
-			"enum": ["aws", "gcp", "azure", "hetzner", "all"]
+			"description": "The cloud observed, or `all` for a predicate that is not per cloud. The five slugs are B1's offered set and must change with it.",
+			"enum": ["aws", "gcp", "azure", "hetzner", "alibaba", "all"]
 		},
 		"date": {
 			"description": "When the observation was made, in UTC (RFC 3339, ending in Z). Freshness windows are measured from this value.",
@@ -109,7 +109,7 @@
 		{
 			"$comment": "Per-cloud predicates name one cloud.",
 			"if": { "properties": { "predicate": { "enum": ["B2", "B3", "B4"] } }, "required": ["predicate"] },
-			"then": { "properties": { "cloud": { "enum": ["aws", "gcp", "azure", "hetzner"] } } }
+			"then": { "properties": { "cloud": { "enum": ["aws", "gcp", "azure", "hetzner", "alibaba"] } } }
 		},
 		{
 			"$comment": "Predicates that are not per cloud use all.",
@@ -150,7 +150,7 @@
 			"then": { "required": ["path"] }
 		},
 		{
-			"$comment": "The B3 agent path states its substrate and who approved. Decision M35: real on hetzner, stubbed on the other three, stated as such; so a hetzner pass must be real.",
+			"$comment": "The B3 agent path states its substrate and who approved. Decision M35: real on hetzner, stubbed on the other clouds, stated as such; so a hetzner pass must be real.",
 			"if": {
 				"properties": { "predicate": { "const": "B3" }, "path": { "const": "agent" } },
 				"required": ["predicate", "path"]

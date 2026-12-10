@@ -19,6 +19,7 @@ import {
 	offeredProvisioningClouds,
 } from "@/lib/ai/tools/compose";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { getRegionPrices, type RegionPrices } from "@/lib/pricing/region-prices";
 import { ADDABLE_KINDS } from "@/components/design-project/canvas/graph/node-registry";
 import type { CanvasContext } from "@/lib/ai/canvas-context";
@@ -59,15 +60,28 @@ describe("catalogTools.list_services", () => {
 			gcp: expect.any(String),
 			azure: expect.any(String),
 			hetzner: expect.any(String),
+			alibaba: expect.any(String),
 		});
 	});
 
-	it("names a re-enabled cloud's service too", async () => {
-		const out = (await withHiddenClouds(["alibaba"], () => run(catalogTools().list_services, {}))) as {
-			services: Array<{ kind: string; serviceNames: Record<string, string> | null }>;
-		};
-		const db = out.services.find((s) => s.kind === "database");
-		expect(Object.keys(db?.serviceNames ?? {})).toEqual(["aws", "gcp", "azure", "hetzner", "alibaba"]);
+	describe("with a provisioning cloud hidden", () => {
+		// No provisioning cloud is hidden in the real catalog since 2026-12-10, so Alibaba is marked
+		// hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
+
+		it("leaves it out, and names its service once it is re-enabled", async () => {
+			type Services = { services: Array<{ kind: string; serviceNames: Record<string, string> | null }> };
+			const hidden = (await run(catalogTools().list_services, {})) as Services;
+			expect(Object.keys(hidden.services.find((s) => s.kind === "database")?.serviceNames ?? {})).toEqual([
+				"aws",
+				"gcp",
+				"azure",
+				"hetzner",
+			]);
+			const out = (await withHiddenClouds(["alibaba"], () => run(catalogTools().list_services, {}))) as Services;
+			const db = out.services.find((s) => s.kind === "database");
+			expect(Object.keys(db?.serviceNames ?? {})).toEqual(["aws", "gcp", "azure", "hetzner", "alibaba"]);
+		});
 	});
 
 	it("emits null serviceNames for a kind with no provider service field (repositories)", async () => {
@@ -378,45 +392,60 @@ describe("the catalog tools offer only the clouds this deployment offers", () =>
 	/** A tool's input schema as the zod type it is at run time (the AI SDK's type erases it). */
 	const schemaOf = (t: { inputSchema: unknown }) => t.inputSchema as z.ZodType;
 
-	it("the offered provisioning clouds are the four available ones, in catalog order", () => {
-		expect(offeredProvisioningClouds()).toEqual(["aws", "gcp", "azure", "hetzner"]);
+	it("the offered provisioning clouds are the five available ones, in catalog order", () => {
+		expect(offeredProvisioningClouds()).toEqual(["aws", "gcp", "azure", "hetzner", "alibaba"]);
 	});
 
 	it("a connect-only cloud is never a provisioning cloud, even when re-enabled", async () => {
 		const clouds = await withHiddenClouds(["digitalocean", "civo"], () => offeredProvisioningClouds());
-		expect(clouds).toEqual(["aws", "gcp", "azure", "hetzner"]);
+		expect(clouds).toEqual(["aws", "gcp", "azure", "hetzner", "alibaba"]);
 	});
 
-	it("list_service_options refuses a cloud that is not offered and accepts it once re-enabled", async () => {
-		const input = { provider: "alibaba" };
-		expect(schemaOf(catalogTools().list_service_options).safeParse(input).success).toBe(false);
-		expect(schemaOf(catalogTools().list_service_options).safeParse({ provider: "hetzner" }).success).toBe(true);
-		const reEnabled = await withHiddenClouds(["alibaba"], () =>
-			schemaOf(catalogTools().list_service_options).safeParse(input),
-		);
-		expect(reEnabled.success).toBe(true);
+	it("the descriptions name every offered cloud, Alibaba included", () => {
+		const descriptions = Object.values(catalogTools())
+			.map((t) => t.description ?? "")
+			.join("\n");
+		expect(descriptions).toContain("aws/gcp/azure/hetzner/alibaba");
+		expect(descriptions).toContain("alibaba /28");
+		expect(descriptions).not.toMatch(/digitalocean|civo/i);
 	});
 
-	it("cidr_for_hosts refuses a cloud that is not offered and accepts it once re-enabled", async () => {
-		const input = { hosts: 10, cloud: "alibaba" };
-		expect(schemaOf(catalogTools().cidr_for_hosts).safeParse(input).success).toBe(false);
-		expect(schemaOf(catalogTools().cidr_for_hosts).safeParse({ hosts: 10 }).success).toBe(true);
-		const reEnabled = await withHiddenClouds(["alibaba"], () =>
-			schemaOf(catalogTools().cidr_for_hosts).safeParse(input),
-		);
-		expect(reEnabled.success).toBe(true);
-	});
+	describe("with a provisioning cloud hidden", () => {
+		// No provisioning cloud is hidden in the real catalog since 2026-12-10, so Alibaba is marked
+		// hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+		hideCloudInCatalog("alibaba");
 
-	it("no description names a cloud that is not offered", async () => {
-		const descriptions = () =>
-			Object.values(catalogTools())
-				.map((t) => t.description ?? "")
-				.join("\n");
-		expect(descriptions()).not.toMatch(/alibaba/i);
-		expect(descriptions()).toContain("aws/gcp/azure/hetzner");
-		const reEnabled = await withHiddenClouds(["alibaba"], descriptions);
-		expect(reEnabled).toContain("aws/gcp/azure/hetzner/alibaba");
-		expect(reEnabled).toContain("alibaba /28");
+		it("list_service_options refuses it and accepts it once re-enabled", async () => {
+			const input = { provider: "alibaba" };
+			expect(schemaOf(catalogTools().list_service_options).safeParse(input).success).toBe(false);
+			expect(schemaOf(catalogTools().list_service_options).safeParse({ provider: "hetzner" }).success).toBe(true);
+			const reEnabled = await withHiddenClouds(["alibaba"], () =>
+				schemaOf(catalogTools().list_service_options).safeParse(input),
+			);
+			expect(reEnabled.success).toBe(true);
+		});
+
+		it("cidr_for_hosts refuses it and accepts it once re-enabled", async () => {
+			const input = { hosts: 10, cloud: "alibaba" };
+			expect(schemaOf(catalogTools().cidr_for_hosts).safeParse(input).success).toBe(false);
+			expect(schemaOf(catalogTools().cidr_for_hosts).safeParse({ hosts: 10 }).success).toBe(true);
+			const reEnabled = await withHiddenClouds(["alibaba"], () =>
+				schemaOf(catalogTools().cidr_for_hosts).safeParse(input),
+			);
+			expect(reEnabled.success).toBe(true);
+		});
+
+		it("no description names it until it is re-enabled", async () => {
+			const descriptions = () =>
+				Object.values(catalogTools())
+					.map((t) => t.description ?? "")
+					.join("\n");
+			expect(descriptions()).not.toMatch(/alibaba/i);
+			expect(descriptions()).toContain("aws/gcp/azure/hetzner");
+			const reEnabled = await withHiddenClouds(["alibaba"], descriptions);
+			expect(reEnabled).toContain("aws/gcp/azure/hetzner/alibaba");
+			expect(reEnabled).toContain("alibaba /28");
+		});
 	});
 
 	it("states each cloud's network floor from the same table the validator reads", () => {
