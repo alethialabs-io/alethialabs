@@ -39,6 +39,7 @@
             "/legal/:path*",
             "/releases",
             "/releases/:path*",
+            "/beta",
             "/mkt-assets/:path*",
             "/robots.txt",
             "/sitemap.xml"
