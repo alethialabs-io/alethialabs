@@ -1180,6 +1180,12 @@ jobs:
       # manifest floor is red too, and says nothing about production). Only `failure` here triggers
       # the rollback (#8213).
       checks: ${{ steps.smoke.outcome }}
+      # `passed` when every check that speaks for the CONSOLE passed and only a check another
+      # repository deploys failed (#9148: `marketing-build-id` — web shipped a newer marketing build
+      # between our read-back of marketing.image.env and this smoke, and the rollback reverted a
+      # healthy console). Written by the smoke script only on a run that finished; empty otherwise,
+      # and empty still rolls back.
+      console_checks: ${{ steps.smoke.outputs.console_checks }}
     env:
       SMOKE_BASE_URL: ${{ vars.PUBLIC_APP_URL || 'https://alethialabs.io' }}
       SMOKE_EXPECTED_SHA: ${{ needs.changes.outputs.apps_build == 'true' && github.sha || '' }}
@@ -1187,6 +1193,10 @@ jobs:
       # read back from its .env by the deploy. Empty when that read-back failed, which the smoke
       # reports as not asserted, with its reason, never as a pass.
       SMOKE_EXPECTED_MARKETING_SHA: ${{ needs.deploy.outputs.marketing_image_tag }}
+      # Read-only, for GitHub's compare API on the public alethialabs-io/web: a served marketing sha
+      # that descends from the recorded one is a newer web deploy, not stale bytes (#9148). Without
+      # it the call is unauthenticated; a call that fails is NOT ASSERTED with its reason.
+      SMOKE_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -1244,6 +1254,11 @@ jobs:
   # pulls and recreates (`up -d --no-deps`) only the services whose image differs, over the same SSH
   # path as `deploy`. `rollback-smoke` then re-runs the same smoke against production.
   #
+  # NOT when the only failures are checks another repository deploys (#9148): `console_checks` is
+  # `passed` then. Run 48350714182 failed `marketing-build-id` alone — alethialabs-io/web had deployed
+  # a newer marketing build mid-run — and this job reverted a console every console check had passed,
+  # which cannot undo web's deploy. Any other failure, or a smoke that did not finish, still rolls back.
+  #
   # The run stays RED either way: `smoke` has already failed, and nothing here re-runs or masks it.
   # `report-failure` files the outcome under its own title. No previous tag recorded, or nothing that
   # differs (a redeploy of one tag, a retag-only run), is a GREEN job that touched nothing — its
@@ -1254,7 +1269,7 @@ jobs:
   rollback:
     name: Roll back to the previous image (the post-deploy smoke failed)
     needs: [deploy, smoke]
-    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && needs.smoke.outputs.console_checks != 'passed' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: production
     permissions:
