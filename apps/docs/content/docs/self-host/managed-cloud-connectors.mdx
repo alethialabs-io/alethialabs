@@ -1,9 +1,9 @@
 ---
 title: Keyless cloud connectors
-description: What a self-hosted instance needs so that users can connect AWS, GCP and Azure without keys, and how to rotate the issuer key those clouds trust.
+description: What a self-hosted instance needs so that users can connect AWS, GCP, Azure and Alibaba Cloud without keys, and how to rotate the issuer key those clouds trust.
 ---
 
-Let your users connect AWS, GCP and Azure accounts with no stored key. Each instance is its own
+Let your users connect AWS, GCP, Azure and Alibaba Cloud accounts with no stored key. Each instance is its own
 OpenID Connect (OIDC) issuer. A user's cloud trusts that issuer, and Alethia exchanges a short-lived
 signed assertion for cloud credentials when it needs them. You do not need a cloud account of your
 own. How the trust works on each cloud is in [Security](/concepts/security#the-issuer).
@@ -14,8 +14,8 @@ nothing on this page.
 ## Before you begin
 
 - `ALETHIA_OIDC_SIGNING_KEY` is set. The installer generates it.
-- `NEXT_PUBLIC_APP_URL` is an `https://` address that the internet can reach. AWS, GCP and Azure
-  fetch the issuer's public keys from it.
+- `NEXT_PUBLIC_APP_URL` is an `https://` address that the internet can reach. AWS, GCP, Azure and
+  Alibaba Cloud fetch the issuer's public keys from it.
 
 The issuer is `<NEXT_PUBLIC_APP_URL>/api/oidc`. Its discovery document is at
 `/api/oidc/.well-known/openid-configuration`, and its public keys at `/api/oidc/jwks`.
@@ -29,8 +29,8 @@ curl -fsS https://alethia.example.com/api/oidc/.well-known/openid-configuration
 curl -fsS https://alethia.example.com/api/oidc/jwks
 ```
 
-Both return JSON. Then open **Connectors** in the console: the AWS, GCP and Azure cards offer
-**Connect**.
+Both return JSON. Then open **Connectors** in the console: the AWS, GCP, Azure and Alibaba Cloud
+cards offer **Connect**.
 
 If the console instead says the instance cannot serve a keyless connect, it names one reason:
 
@@ -45,9 +45,12 @@ If the console instead says the instance cannot serve a keyless connect, it name
 
 The user runs a setup script or OpenTofu module in their own account, which trusts your issuer, and
 pastes the result into the console. See [Connect AWS](/guides/connectors/aws),
-[Connect GCP](/guides/connectors/gcp) and [Connect Azure](/guides/connectors/azure). On Azure the
-federated credential names issuer `<NEXT_PUBLIC_APP_URL>/api/oidc`, subject `alethia-connector` and
-audience `api://AzureADTokenExchange`.
+[Connect GCP](/guides/connectors/gcp), [Connect Azure](/guides/connectors/azure) and
+[Connect Alibaba Cloud](/guides/connectors/alibaba). On Azure the federated credential names issuer
+`<NEXT_PUBLIC_APP_URL>/api/oidc`, subject `alethia-connector` and audience
+`api://AzureADTokenExchange`. On Alibaba Cloud the RAM OIDC provider also pins the CA fingerprints of
+your issuer's certificate chain, so a change of certificate authority means the user runs the setup
+again.
 
 <Callout type="warn">
   Every user connection trusts your issuer's URL. If `NEXT_PUBLIC_APP_URL` changes, every user must

@@ -10,7 +10,9 @@ database password sits in the cluster. How it works on each cloud is in
 ## Before you begin
 
 - The project runs on AWS, GCP or Azure. Hetzner runs PostgreSQL in your cluster, with no cloud
-  identity to mint tokens, so there the database keeps a generated password.
+  identity to mint tokens, so there the database keeps a generated password. On Alibaba Cloud, RAM
+  governs only ApsaraDB's control plane and offers no token login, so the database keeps a generated
+  password there too.
 - The database engine is PostgreSQL or MySQL.
 - Your runner runs a published image. It schedules its own image as a sidecar and as a setup Job.
   Set `ALETHIA_RUNNER_IMAGE` only to use a private mirror. A runner built from source has no

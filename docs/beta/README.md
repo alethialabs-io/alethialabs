@@ -12,13 +12,14 @@ also defines the evidence record that some predicates read, and where each recor
 The public beta is planned for 2027-01-31. On that day all nine must be true.
 
 This definition replaces the six predicates in §0 of `PROGRAMME.md` and the MVP definition in the
-management repository's roadmap. Those still read five clouds and a CLI-first order. Changing them, and
+management repository's roadmap. Those still read a CLI-first order. Changing them, and
 teaching `pnpm check:programme` to evaluate B1–B9, is board unit REL-L1. Until REL-L1 lands, nothing
 evaluates these predicates automatically. This file is the definition the evaluator is built against.
 
 Source: the release-and-billing spec for the 2027-01-31 beta (§4.2 and §5 S1), as amended by the
-maintainer decisions of 2026-11-17. Both live in the management repository. Where they differ, the
-decisions win; the two places they change a predicate (B3 and B5) are marked below.
+maintainer decisions of 2026-11-17 and the founder ruling of 2026-12-10 that restored Alibaba Cloud to
+the beta (superseding decision D6 in `PROGRAMME.md`). Both live in the management repository. Where they
+differ, the decisions win; the places they change a predicate (B1, B3 and B5) are marked below.
 
 ## How a predicate is evaluated
 
@@ -35,7 +36,7 @@ says which.
 
 | # | Predicate | Reads | Per cloud |
 |---|---|---|---|
-| B1 | Exactly four clouds are offered | the offered set | no |
+| B1 | Exactly five clouds are offered | the offered set | no |
 | B2 | Golden path observed on production | evidence records | yes |
 | B3 | Same path from the CLI and through an outside agent | proof bundles and evidence records | yes |
 | B4 | A full-bar real-apply proof | proof bundles | yes |
@@ -45,19 +46,21 @@ says which.
 | B8 | Editions meet their own predicates | evidence records | no |
 | B9 | Nothing left standing; nightly green | CI run history | yes |
 
-"Per cloud" means the predicate is true only when it holds for each of the four offered clouds: `aws`,
-`gcp`, `azure` and `hetzner`.
+"Per cloud" means the predicate is true only when it holds for each of the five offered clouds: `aws`,
+`gcp`, `azure`, `hetzner` and `alibaba`.
 
 ## The predicates
 
-### B1 — exactly four clouds are offered
+### B1 — exactly five clouds are offered
 
 - **Measured:** the set of clouds the product offers.
 - **Instrument:** the offered set from the capability switch. In Go that is
   `Catalog.OfferedProviders()` in `packages/core/catalog/catalog.go`. In TypeScript it is the generated
   catalog in `packages/cloud-catalog/src/generated.ts`, produced from the same source.
-- **Pass:** the offered set on commit *C* is exactly `{aws, gcp, azure, hetzner}`. A fifth cloud, a
-  missing cloud, or the Go and TypeScript sets disagreeing is a fail.
+- **Pass:** the offered set on commit *C* is exactly `{aws, gcp, azure, hetzner, alibaba}`. A sixth
+  cloud, a missing cloud, or the Go and TypeScript sets disagreeing is a fail.
+- **Changed by the founder ruling of 2026-12-10:** the set was four clouds, with Alibaba Cloud hidden
+  (decision D6, 2026-11-16). Alibaba Cloud is offered again, so the set is five.
 
 ### B2 — the golden path, observed on production
 
@@ -66,7 +69,7 @@ says which.
 - **Instrument:** a production QA run with jobs allowed, by `.claude/skills/console-prod-qa/SKILL.md`.
   Teaching the skill to write this record format is board unit REL-L13.
 - **Evidence:** one record per cloud, in `apps/console/docs/qa/prod-runs/`, with `predicate: B2`.
-- **Pass**, for each of the four clouds, from the newest B2 record for that cloud:
+- **Pass**, for each of the five clouds, from the newest B2 record for that cloud:
   - `verdict: pass`, `freshAccount: true`, and `steps` lists all six steps;
   - `date` is no more than 31 days before *T*;
   - `buildSha` is on `main`.
@@ -87,14 +90,14 @@ The B2 run is also where the managed-runner records of board unit REL-L18 are ta
   `scripts/e2e/agent/b3-agent-path.mjs` (`pnpm b3:agent-path`): a scripted MCP client that drives
   the path through the public MCP endpoint while a person approves each apply and destroy in the
   console, and writes the record.
-- **Pass**, for each of the four clouds:
+- **Pass**, for each of the five clouds:
   - **CLI:** a bundle whose `provision-summary.json` has `dimension` equal to `cli-demo` and
     `outcome` equal to `success`, which `demos/proofs/check-proof-integrity.sh` accepts.
   - **Agent:** the newest agent-path record for that cloud has `verdict: pass` and names who approved
     (`approvedBy`).
   - **Changed by decision M35 (2026-11-17):** the agent path is real on Hetzner and stubbed on the other
-    three clouds, and is stated as such. So a passing Hetzner agent record must have
-    `substrate: real`. For `aws`, `gcp` and `azure`, `substrate: stub` is accepted, and the status
+    clouds, and is stated as such. So a passing Hetzner agent record must have
+    `substrate: real`. For `aws`, `gcp`, `azure` and `alibaba`, `substrate: stub` is accepted, and the status
     output must print it next to the verdict.
 
 The spec sets no age limit for B3. This file does not add one. If one is wanted, it is a decision for
@@ -107,7 +110,7 @@ the maintainer, not for the evaluator.
 - **Instrument:** a dispatch of `.github/workflows/e2e-nightly.yml` with `full_bar: true`, which
   resolves to the `full` dimension (`scripts/e2e/resolve-dimension.sh`) and writes a proof bundle under
   `demos/proofs/<cloud>/<stamp>/`. The full bar has no cron; a dispatch is the only way to run it.
-- **Pass**, for each of the four clouds: at least one bundle where
+- **Pass**, for each of the five clouds: at least one bundle where
   - `provision-summary.json` has `dimension` equal to `full` and `outcome` equal to `success`;
   - `demos/proofs/check-proof-integrity.sh` accepts it;
   - `captured_at` is no more than 31 days before *T*.
@@ -191,12 +194,12 @@ B9 has two parts. Both must pass.
   - **Instrument:** the scheduled run of `.github/workflows/e2e-orphan-reaper.yml` (daily at 07:17
     UTC). A manual dispatch defaults to a dry run and does not count.
   - **Pass:** the newest scheduled run before *T* concluded `success`, and its summary reports nothing
-    left standing on each of the four clouds.
+    left standing on each of the five clouds.
 - **Nightly green**
   - **Measured:** the scheduled floor nightly.
   - **Instrument:** the scheduled runs of `.github/workflows/e2e-nightly.yml` (daily at 03:17 UTC), with
     per-cloud verdicts derived by `scripts/e2e/nightly-rollup.sh`.
-  - **Pass:** of the last 7 scheduled runs before *T*, at least 6 are green on all four clouds. A
+  - **Pass:** of the last 7 scheduled runs before *T*, at least 6 are green on all five clouds. A
     cancelled run counts as not green. A manual dispatch is not one of the 7.
 
 ## The evidence record
@@ -293,7 +296,7 @@ hand-written record for any of those would be a second copy of the truth.
 
 ## What this file does not do
 
-- It does not evaluate anything. REL-L1 builds the evaluator and the four-cloud, nine-predicate status in
+- It does not evaluate anything. REL-L1 builds the evaluator and the five-cloud, nine-predicate status in
   `PROGRAMME.md`.
 - No check in CI validates records against the schema yet. The first unit that writes records (REL-L13
   for B2) is expected to add one with them.

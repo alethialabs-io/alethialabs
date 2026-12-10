@@ -50,7 +50,7 @@ function readSchema() {
 	return JSON.parse(fs.readFileSync(path.join(ROOT, SCHEMA_PATH), "utf8"));
 }
 
-/** The four beta clouds, as the schema's cloud enum names them (minus `all`). */
+/** The five beta clouds, as the schema's cloud enum names them (minus `all`). */
 function cloudsOf(schema) {
 	return schema.properties.cloud.enum.filter((c) => c !== "all");
 }
@@ -227,7 +227,7 @@ function selfTest() {
 	const body = (cloud) => `# B2 golden path — ${cloud}\n\n1. Signed up as sha256 \`${"a".repeat(64)}\`.\n`;
 	const opts = (over = {}) => ({ runId: "qa-20261214-1032", cloud: "hetzner", buildSha: sha, verdict: "pass", freshAccount: "true", steps: all.join(","), observer: "maintainer", body: body("hetzner"), ...over });
 
-	ok("the schema still lists four clouds", clouds.length === 4, clouds.join());
+	ok("the schema still lists five clouds", clouds.length === 5, clouds.join());
 	ok("the schema still lists six steps, sign-up first and destroy last", all.length === 6 && all[0] === "sign-up" && all[5] === "destroy", all.join());
 	ok("the B2 directory is still the rollup's B2 home", EVIDENCE_DIRS.some((d) => d.dir === B2_DIR && d.predicate === "B2" && d.aspect === null));
 	const skillText = fs.readFileSync(path.join(ROOT, SKILL), "utf8");
@@ -240,7 +240,7 @@ function selfTest() {
 	ok("the file name is the run id's minute", passes[0].file === `${B2_DIR}/2026-12-14-1032.md`, passes[0].file);
 	ok("an SPDX comment precedes the front matter", passes[0].text.startsWith("<!--\nSPDX-FileCopyrightText"));
 
-	// The acceptance test: the rollup's own evaluator reads all four and files none of them as a failure.
+	// The acceptance test: the rollup's own evaluator reads all five and files none of them as a failure.
 	const fixture = (records, at = "2026-12-20T00:00:00Z") =>
 		deriveBeta({
 			spine: { clouds, offered_clouds: clouds },
@@ -257,7 +257,7 @@ function selfTest() {
 	const accepted = fixture(passes.map((r) => ({ file: r.file, text: r.text })));
 	const b2 = accepted.predicates.find((p) => p.id === "B2");
 	const recordFailures = accepted.failures.filter((f) => f.includes(B2_DIR));
-	ok("deriveBeta reads all four records", accepted.recordCount === 4, String(accepted.recordCount));
+	ok("deriveBeta reads all five records", accepted.recordCount === 5, String(accepted.recordCount));
 	ok("deriveBeta files none of them as a failure", recordFailures.length === 0, recordFailures.join("; "));
 	// `unmeasured` with "passed inside the window" is the best a record can do today: the rollup does
 	// not ask git whether `buildSha` is on `main` (the snapshot carries no history). Anything else —
@@ -285,7 +285,7 @@ function selfTest() {
 	refuses("steps out of order", { verdict: "fail", steps: "sign-up,design" }, /no gap/);
 	refuses("a step outside the vocabulary", { verdict: "fail", steps: "sign-up,checkout" }, /steps/);
 	refuses("cloud `all`", { cloud: "all" }, /--cloud/);
-	refuses("a fifth cloud", { cloud: "alibaba" }, /--cloud/);
+	refuses("a sixth cloud", { cloud: "digitalocean" }, /--cloud/);
 	refuses("a short build SHA", { buildSha: "703d40d9" }, /buildSha/);
 	refuses("an unknown verdict", { verdict: "partial" }, /verdict/);
 	refuses("an observer outside agent/maintainer", { observer: "cohort" }, /observer/);

@@ -57,7 +57,7 @@ packages/
   eslint-config/     — ESLint configurations
   typescript-config/ — Shared tsconfig
 infra/
-  templates/         — Project IaC templates (AWS, GCP, Azure, Hetzner)
+  templates/         — Project IaC templates (AWS, GCP, Azure, Alibaba Cloud, Hetzner)
   connector/         — Cloud account bootstrap scripts
   cp-hetzner/        — Control-plane infrastructure
   sandbox/           — The developer sandbox box

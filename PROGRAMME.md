@@ -171,7 +171,9 @@ overtaken is more useful than a gap.
   the one worth keeping: **no cell of the proof grid may be deferred for it.**
 
 - **D6 · 2026-11-16 · The exit criteria and the nightly are scored on the clouds the catalog offers,
-  and Alibaba Cloud is hidden.** The scored set is every cloud
+  and Alibaba Cloud is hidden.** _Its second half — Alibaba Cloud hidden — is **superseded by D7**
+  (2026-12-10, founder ruling). Its first half, and the rules below for what a hidden cloud keeps,
+  still stand._ The scored set is every cloud
   `packages/core/catalog/catalog.json` can provision and marks `available`. Nothing downstream types
   it: `test/e2e` derives `DemoClouds` from the catalog, the mirror carries the result, the rollup
   renders it, and `scripts/check-e2e-spend-guard.mjs` holds the nightly's scheduled matrix to it in
@@ -189,6 +191,24 @@ overtaken is more useful than a gap.
   catalog agree. Those steps are small. Meeting its proof cells again is the real cost, and for
   Alibaba Cloud that includes the prepaid registry purchase #2333 describes, which is a spend
   decision and therefore the maintainer's.
+
+- **D7 · 2026-12-10 · Alibaba Cloud is offered again; the beta is five clouds.** Founder ruling,
+  superseding the "Alibaba Cloud is hidden" half of D6. `packages/core/catalog/catalog.json` marks
+  `alibaba` `available`, so everything D6 derives from the catalog follows without a list of its own:
+  `AVAILABLE_CLOUDS` and `Catalog.OfferedProviders`, the console's cloud pickers, `DemoClouds`, the
+  mirror and this file's grids. B1 in `docs/beta/README.md` is exactly `{aws, gcp, azure, hetzner,
+  alibaba}`, and the evidence schema's `cloud` enum carries the fifth slug. Per-kind entries the
+  catalog marks unsupported on Alibaba (the certificate kind, for one) stay unsupported; restoring the
+  cloud does not restore a capability it never had.
+
+  **The scheduled Alibaba leg is unarmed.** The spend guard puts `alibaba` back on the nightly's
+  scheduled matrix, because an available cloud must be there. The Alibaba account's payment backstop
+  is a personal card and the founder is never billed, so on a scheduled run the leg green-skips
+  unless the repository variable `E2E_ALIBABA_NIGHTLY_ARMED` is `1` — the same inert pattern as a
+  cloud whose gate variable is unset, and rule R7 of `scripts/check-e2e-spend-guard.mjs` keeps that
+  gate in place. Arming waits for Alibaba credits and is the maintainer's decision. Until then the
+  Alibaba cells are not met, which is the honest reading. A dispatch remains possible and keeps its
+  prepaid refusal.
 
 ## §3 · Anti-patterns
 
@@ -275,13 +295,13 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-09T23:44:08Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-09T23:44:08Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **3**.
 
 | # | predicate | state |
 |---|---|:---:|
-| B1 | Exactly four clouds are offered | ✅ met |
+| B1 | Exactly five clouds are offered | ✅ met |
 | B2 | Golden path observed on production | ❌ not met |
 | B3 | Same path from the CLI and through an outside agent | ❌ not met |
 | B4 | A full-bar real-apply proof | ❌ not met |
@@ -297,16 +317,18 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ? not measured |
 | **azure** | ❌ not met | ❌ not met | ❌ not met | ? not measured |
 | **hetzner** | ❌ not met | ❌ not met | ❌ not met | ? not measured |
+| **alibaba** | ❌ not met | ❌ not met | ❌ not met | ? not measured |
 
 <details><summary>Why, per predicate</summary>
 
 - **B1** ✅ met
-  - offered set: ✅ met — Go (`Catalog.OfferedProviders`, via the mirror) and TypeScript (`AVAILABLE_CLOUDS`) both offer exactly {aws, azure, gcp, hetzner}
+  - offered set: ✅ met — Go (`Catalog.OfferedProviders`, via the mirror) and TypeScript (`AVAILABLE_CLOUDS`) both offer exactly {alibaba, aws, azure, gcp, hetzner}
 - **B2** ❌ not met
   - aws: ❌ not met — no B2 record
   - gcp: ❌ not met — no B2 record
   - azure: ❌ not met — no B2 record
   - hetzner: ❌ not met — no B2 record
+  - alibaba: ❌ not met — no B2 record
 - **B3** ❌ not met
   - aws CLI: ✅ met — `demos/proofs/aws/20260930T061330Z`
   - aws agent: ❌ not met — no agent-path record
@@ -316,11 +338,14 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - azure agent: ❌ not met — no agent-path record
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
   - hetzner agent: ❌ not met — no agent-path record
+  - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
+  - alibaba agent: ❌ not met — no agent-path record
 - **B4** ❌ not met
   - aws: ❌ not met — no successful bundle with `dimension: full`
   - gcp: ❌ not met — no successful bundle with `dimension: full`
   - azure: ❌ not met — no successful bundle with `dimension: full`
   - hetzner: ❌ not met — no successful bundle with `dimension: full`
+  - alibaba: ❌ not met — no successful bundle with `dimension: full`
 - **B5** ❌ not met
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
@@ -346,7 +371,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 
 ## Where the programme actually is
 
-**28 of 29 proof cells are proven.** 0 failing · 1 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 0 never run.
+**28 of 36 proof cells are proven.** 0 failing · 1 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 7 never run.
 
 A cell is `proven` only when the proof ledger's surviving claim is PASS **and** its bundle is a committed path that exists. A PASS carrying an expiring CI run tag is not a proof — that is why every 2026-07-22 row was retracted, and the rule is enforced here rather than remembered.
 
@@ -358,10 +383,9 @@ A cell is `proven` only when the proof ledger's surviving claim is PASS **and** 
 | **gcp** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | **azure** | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | **hetzner** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **alibaba** | · | · | · | · | · | · | — | · |
 
 Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale · ⚠️ contested · — ceiling · 🔶 deferred · 💰 cost
-
-**Not scored:** `alibaba`. The catalog (`packages/core/catalog/catalog.json`) marks a cloud listed here `hidden`, which takes it out of the exit criteria: it has no row above and no cell in any count below. Ledger rows naming one: 2 · demo steps scoped only to one: 1 — read and checked, never counted. Marking the cloud `available` again and regenerating puts its row back.
 
 <details><summary>Every cell that has any evidence at all</summary>
 
@@ -397,6 +421,7 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `hetzner/day2` **proven** — ledger 2026-08-25, bundle `demos/proofs/hetzner/20260825T192100Z`
 - `hetzner/templates` **proven** — ledger 2026-10-01, bundle `demos/proofs/hetzner/20261001T200301Z`
 - `hetzner/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/hetzner/20260930T011519Z`
+- `alibaba/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
 
 </details>
 
@@ -409,18 +434,29 @@ Failing cells rank above never-run ones: a red cell already has a diagnosed caus
 <details><summary>The next 10</summary>
 
 1. `azure/floor` — contested
+1. `alibaba/floor` — never_run
+1. `alibaba/maxconfig` — never_run
+1. `alibaba/addons` — never_run
+1. `alibaba/gitops` — never_run
+1. `alibaba/byo-iac` — never_run
+1. `alibaba/day2` — never_run
+1. `alibaba/cli-demo` — never_run
 
 </details>
 
 ### Capability surface
 
-**Proof grid (11 provisionable kinds × 4 clouds = 44 cells):** 37 carried by tofu · 7 carried in-cluster · 0 cloud ceilings · **0 deferred (our debt)** · 0 excluded by cost.
+**Proof grid (11 provisionable kinds × 5 clouds = 55 cells):** 47 carried by tofu · 7 carried in-cluster · 0 cloud ceilings · **0 deferred (our debt)** · 1 excluded by cost.
 
-**Parity grid (19 canvas NodeKinds × 4 clouds):** every cloud backs every kind.
+Excluded by **cost** — the cloud offers the kind and the product ships it, but provisioning it in the harness would buy something not billed by the hour. These are spend decisions, not capability limits, and the price is printed so the decision can be re-taken rather than inherited:
+
+- `alibaba/registry` → alicloud_cr_ee_instance — 150 USD/month (Basic, eu-central-1; 1800/year, no term discount; Advanced 617; no tier below Basic), bought PER RUN because instance_name carries the environment
+
+**Parity grid (19 canvas NodeKinds × 5 clouds):** every cloud backs every kind.
 
 ### Driven from the CLI
 
-**28 steps CLI-driven · 0 CLI gaps (our debt) · 3 cloud ceilings · 1 console by design.**
+**28 steps CLI-driven · 0 CLI gaps (our debt) · 4 cloud ceilings · 1 console by design.**
 
 The CLI debt is **zero** — every remaining blocker is a thing the cloud offers no API for, not a thing Alethia has not built. That distinction is the one worth carrying into a demo.
 
@@ -431,6 +467,7 @@ The CLI debt is **zero** — every remaining blocker is a thing the cloud offers
 | `hetzner-s3-keys` | cloud_manual | hetzner | #2332 |
 | `dns-delegation` | cloud_manual | all | #1773 |
 | `gcp-budget-publisher` | cloud_manual | gcp | #1871 |
+| `alibaba-cr-sweep` | cloud_manual | alibaba | #2333 |
 
 ### Gate reality
 
@@ -444,6 +481,7 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 | **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 48351474014 |
 | **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 48351474014 |
 | **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 48351474014 |
+| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ? unknown | not observed, and the inventory was not readable |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -480,7 +518,7 @@ A row marked **closed … inside this refresh window** is a red that was filed a
 
 ### Orphan reaper — nothing standing
 
-**3 of 4 clouds are verified clean.** A real reclaim result stays current for 48 hours.
+**3 of 5 clouds are verified clean.** A real reclaim result stays current for 48 hours.
 
 A run that reclaimed an orphan may still finish clean; the incident counts remain visible. Dry runs, skipped gates, failed or missing logs, unverifiable checks and unattributable resources never count as clean.
 
@@ -490,6 +528,7 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 | **gcp** | ✅ clean | run 48420111566 at 2026-12-09T22:27:53Z found no orphan runs and verified clean |
 | **azure** | ✅ clean | run 48420111566 at 2026-12-09T22:27:53Z found no orphan runs and verified clean |
 | **hetzner** | ? indeterminate | run 48420111566 at 2026-12-09T22:27:53Z found 1 unattributable resource(s) |
+| **alibaba** | ? indeterminate | run 45869986031 at 2026-11-26T17:54:25Z skipped its cloud gate |
 
 ### Blocked on a human
 

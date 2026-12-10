@@ -8,8 +8,8 @@
 // account row. These tests drive the real actions and the real insert, so what they pin is that
 // the refusal is reached from each action, before any insert.
 //
-// The offered set is fixed here by decision (2026-11-17): AWS, GCP, Azure and Hetzner are offered;
-// Alibaba, DigitalOcean and Civo are not.
+// The offered set is fixed here by decision (2026-12-10, superseding 2026-11-17): AWS, GCP, Azure,
+// Alibaba and Hetzner are offered; DigitalOcean and Civo are not.
 //
 // The mocked boundary and the table-aware transaction are the ones tests/actions/projects.test.ts
 // uses, repeated here because that suite is one file with one harness and no shared module.
@@ -82,6 +82,7 @@ import { recordAllowed } from "@/lib/authz/activity";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { assertUsageAllowed } from "@/lib/billing/usage-guard";
 import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { getServiceDb, withActorScope, withScope } from "@/lib/db";
 import {
 	cloudIdentities,
@@ -385,7 +386,7 @@ function createFixture(cloud: string) {
 	});
 }
 
-const HIDDEN = ["alibaba", "digitalocean", "civo"] as const;
+const HIDDEN = ["digitalocean", "civo"] as const;
 
 describe("createProject — the cloud of the account", () => {
 	it.each(HIDDEN)("refuses an account on %s, writes nothing and records nothing", async (cloud) => {
@@ -395,8 +396,8 @@ describe("createProject — the cloud of the account", () => {
 		expect(recordAllowed).not.toHaveBeenCalled();
 	});
 
-	it("creates the project for an account on an offered cloud", async () => {
-		const { insertSpy } = createFixture("aws");
+	it.each(["aws", "alibaba"] as const)("creates the project for an account on %s, an offered cloud", async (cloud) => {
+		const { insertSpy } = createFixture(cloud);
 		const { project } = await createProject(newProject as never);
 		expect(project.id).toBe("p1");
 		expect(insertSpy).toHaveBeenCalledWith(projects);
@@ -413,7 +414,11 @@ describe("createProject — the cloud of the account", () => {
 describe("duplicateProjectForProvider — the cloud of the target account", () => {
 	// alibaba is a provisioning cloud, so the design is converted for it first; civo is not, so
 	// nothing is converted. The refusal is the same either way, because it is asked of the stored
-	// account row at the insert and not of the conversion.
+	// account row at the insert and not of the conversion. No provisioning cloud is hidden in the
+	// real catalog since 2026-12-10, so Alibaba is marked hidden for this block
+	// (tests/support/hidden-provisionable-cloud.ts).
+	hideCloudInCatalog("alibaba");
+
 	it.each(["alibaba", "civo"] as const)(
 		"refuses a clone onto an account on %s and writes nothing",
 		async (cloud) => {
@@ -446,10 +451,10 @@ describe("duplicateProjectForProvider — the cloud of the target account", () =
 // component as a digest in a production build, so the person would never read which cloud.
 describe("the refusal as the console reads it (#6964)", () => {
 	it("tryCreateProject returns the sentence naming the cloud, and writes nothing", async () => {
-		const { insertSpy } = createFixture("alibaba");
+		const { insertSpy } = createFixture("digitalocean");
 		await expect(tryCreateProject(newProject as never)).resolves.toEqual({
 			ok: false,
-			error: "Alibaba Cloud is not available in this release.",
+			error: "DigitalOcean is not available in this release.",
 		});
 		expect(insertSpy).not.toHaveBeenCalled();
 	});

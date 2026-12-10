@@ -137,6 +137,7 @@ import { mirrorHierarchyEdge } from "@/lib/authz/tuple-sync";
 import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { unsupportedKindsFor } from "@/lib/cloud-providers/unsupported-kinds";
 import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { getServiceDb, withActorScope, withScope } from "@/lib/db";
@@ -2072,15 +2073,8 @@ describe("planProject", () => {
 					]),
 				),
 			});
-			// Alibaba is not offered by default (#6964 refuses its plan first); the operator setting
-			// offers it here, because this test is about the keyless gate behind that refusal.
-			const offered = provider === "alibaba" ? (["alibaba"] as const) : ([] as const);
-			await withHiddenClouds(offered, async () => {
-				await expect(planProject("p1")).rejects.toThrow(reason);
-				await expect(planProject("p1")).rejects.toThrow(
-					/Turn IAM authentication off/,
-				);
-			});
+			await expect(planProject("p1")).rejects.toThrow(reason);
+			await expect(planProject("p1")).rejects.toThrow(/Turn IAM authentication off/);
 			expect(notifyScaler).not.toHaveBeenCalled();
 		},
 	);
@@ -4584,7 +4578,11 @@ describe("design writes name only cloud identities the caller may use", () => {
 // the refusals, and a drift check, a destroy and a destroy plan that still queue. The cloud is read
 // from the stored account row (`cloudIdentities` below), never from the caller.
 describe("a project on a cloud this deployment does not offer (#6964)", () => {
-	/** The snapshot fixture with the project's account on Alibaba, which is not offered by default. */
+	// No provisionable cloud is hidden in the real catalog since the founder's ruling of 2026-12-10,
+	// so Alibaba is marked hidden for this block (tests/support/hidden-provisionable-cloud.ts).
+	hideCloudInCatalog("alibaba");
+
+	/** The snapshot fixture with the project's account on Alibaba, hidden for this block. */
 	const onAlibaba = () =>
 		snapshotSelect(
 			new Map<unknown, RowsResolver>([[cloudIdentities, [{ id: "ci-1", provider: "alibaba" }]]]),

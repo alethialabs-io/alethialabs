@@ -111,17 +111,22 @@ describe("CanvasSeed: the link", () => {
 		expect(readCanvasSeed(new URLSearchParams({ [CANVAS_SEED_PARAM]: "" }))).toBeNull();
 		expect(readCanvasSeed(new URLSearchParams({ [CANVAS_SEED_PARAM]: "v2.blank" }))).toBeNull();
 		expect(
-			readCanvasSeed(new URLSearchParams({ [CANVAS_SEED_PARAM]: "v1.template.ai.alibaba" })),
+			readCanvasSeed(new URLSearchParams({ [CANVAS_SEED_PARAM]: "v1.template.ai.alibaba" }), ["aws"]),
 		).toBeNull();
 	});
 
 	it("refuses to build a link for a seed it would not read", () => {
 		expect(() =>
-			canvasHandoffHref("acme", "shop", {
-				kind: "template",
-				templateId: "ai",
-				provider: "alibaba",
-			}),
+			canvasHandoffHref(
+				"acme",
+				"shop",
+				{
+					kind: "template",
+					templateId: "ai",
+					provider: "alibaba",
+				},
+				["aws", "gcp", "azure", "hetzner"],
+			),
 		).toThrow(CanvasSeedError);
 	});
 
@@ -169,7 +174,8 @@ describe("CanvasSeed: clouds", () => {
 	);
 
 	it("follows the offered list it is given", () => {
-		expect(seedRefusal("v1.template.standard.alibaba", [...AVAILABLE_CLOUDS, "alibaba"])).toBeNull();
+		expect(seedRefusal("v1.template.standard.alibaba", ["aws"])).toBe("cloud-not-offered");
+		expect(seedRefusal("v1.template.standard.alibaba", ["aws", "alibaba"])).toBeNull();
 		expect(seedRefusal("v1.template.standard.aws", ["gcp"])).toBe("cloud-not-offered");
 		expect(seedRefusal("v1.template.standard.aws", [])).toBe("cloud-not-offered");
 	});
@@ -180,8 +186,10 @@ describe("CanvasSeed: clouds", () => {
 
 	it("refuses to write a template seed on a cloud that is not offered", () => {
 		const seed: CanvasSeed = { kind: "template", templateId: "standard", provider: "alibaba" };
-		expect(serialiseRefusal(seed)).toBe("cloud-not-offered");
+		expect(serialiseRefusal(seed, ["aws", "gcp", "azure", "hetzner"])).toBe("cloud-not-offered");
 		expect(serialiseRefusal(seed, ["alibaba"])).toBeNull();
+		// Alibaba is offered as the catalog ships (2026-12-10), so the default list writes it.
+		expect(serialiseRefusal(seed)).toBeNull();
 	});
 
 	it("does not ask about a cloud for a seed that names none", () => {

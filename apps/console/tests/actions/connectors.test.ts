@@ -28,6 +28,7 @@ import {
 } from "@/app/server/actions/connectors";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { ForbiddenError } from "@/lib/authz/types";
 import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/verify";
 import { encryptSecret } from "@/lib/crypto/secrets";
@@ -220,8 +221,11 @@ describe("saveConnectorCredential", () => {
 
 // #6964: a connector that signs in with the cluster's own identity is refused while its cloud is
 // not offered, by the rule the board lists by (lib/connectors/cloud-dependence.ts). The catalog is
-// the stored one: the connector and the cloud card that shares its sign-in method.
+// the stored one: the connector and the cloud card that shares its sign-in method. Every such
+// connector is on an offered cloud today, so Alibaba is marked hidden in the catalog for this block
+// (tests/support/hidden-provisionable-cloud.ts): the rule reads the field, not the name.
 describe("saveConnectorCredential — a connector on a cloud that is not offered (#6964)", () => {
+	hideCloudInCatalog("alibaba");
 	const save = (slug: string) => saveConnectorCredential({ slug, fields: {} });
 	const CATALOG = [
 		{ slug: "alibaba", category: "cloud", auth_method: "alibaba_rrsa" },

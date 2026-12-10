@@ -37,8 +37,8 @@ connector credentials reach the runner separately, at claim time.
 ### 3. Variables
 
 The runner reads the snapshot and maps each field to the variable names of the cloud's template, for
-example the cluster version to `eks_cluster_version`, `gke_cluster_version` or
-`aks_cluster_version`. It writes them to `terraform.tfvars.json`. No templating engine edits the
+example the cluster version to `eks_cluster_version`, `gke_cluster_version`,
+`aks_cluster_version` or `ack_cluster_version`. It writes them to `terraform.tfvars.json`. No templating engine edits the
 `.tf` files: the templates are plain OpenTofu with `variable` blocks.
 
 ### 4. Plan

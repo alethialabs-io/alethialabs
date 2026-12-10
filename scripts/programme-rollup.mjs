@@ -1842,8 +1842,10 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 		}),
 	}));
 
-	// The per-cloud gate that decides whether a leg provisions at all.
-	const CLOUD_GATES = { hetzner: "HCLOUD_TOKEN", aws: "E2E_AWS_ROLE_ARN", gcp: "E2E_GCP_WIF_PROVIDER", azure: "E2E_AZURE_CLIENT_ID", alibaba: "E2E_ALIBABA_ROLE_ARN" };
+	// The per-cloud gate that decides whether a SCHEDULED leg provisions at all. For alibaba that is
+	// the arm (PROGRAMME.md D7): its credentials are wired, but a scheduled leg green-skips until
+	// E2E_ALIBABA_NIGHTLY_ARMED is 1 (rule R7 of scripts/check-e2e-spend-guard.mjs).
+	const CLOUD_GATES = { hetzner: "HCLOUD_TOKEN", aws: "E2E_AWS_ROLE_ARN", gcp: "E2E_GCP_WIF_PROVIDER", azure: "E2E_AZURE_CLIENT_ID", alibaba: "E2E_ALIBABA_NIGHTLY_ARMED" };
 	const cloudGates = clouds.map((c) => {
 		const declared = board.gateState(CLOUD_GATES[c] ?? "");
 		const observed = board.observedGate(c);
@@ -2511,7 +2513,7 @@ export function statusClaimsIn(text, { prose = true } = {}) {
 //     when every part of it is.
 //   · No clock. The instant every age is measured back from is the snapshot's own `derived_at`,
 //     printed verbatim. With no snapshot, every windowed check is `unmeasured`, never guessed.
-//   · Read the source, do not copy it. The four beta clouds come from the evidence schema's cloud
+//   · Read the source, do not copy it. The five beta clouds come from the evidence schema's cloud
 //     enum (the README says that enum IS B1's set); the step, event and edition vocabularies come
 //     from the same schema; the record directories are pinned to the README's table by
 //     `--self-test`, as are the predicate titles.
@@ -2532,7 +2534,7 @@ const PROOF_INTEGRITY = "demos/proofs/check-proof-integrity.sh";
 
 /** The nine predicates, in order. `--self-test` pins each title and per-cloud flag to the README's table. */
 export const BETA_PREDICATES = [
-	{ id: "B1", title: "Exactly four clouds are offered", perCloud: false },
+	{ id: "B1", title: "Exactly five clouds are offered", perCloud: false },
 	{ id: "B2", title: "Golden path observed on production", perCloud: true },
 	{ id: "B3", title: "Same path from the CLI and through an outside agent", perCloud: true },
 	{ id: "B4", title: "A full-bar real-apply proof", perCloud: true },
@@ -3005,7 +3007,7 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 	const out = {};
 	const part = (label, r) => ({ label, ...r });
 
-	// ── B1: the offered set, Go and TypeScript, against the schema's four ──
+	// ── B1: the offered set, Go and TypeScript, against the schema's five ──
 	{
 		const expected = (enumOf("cloud") ?? []).filter((c) => c !== "all");
 		const go = Array.isArray(spine.offered_clouds) ? spine.offered_clouds : null;
@@ -5060,14 +5062,14 @@ function runSelfTest() {
 			}
 		})());
 
-		// deriveBeta on fixtures. The fixture clouds are NOT today's four, so no rule is tested only
+		// deriveBeta on fixtures. The fixture clouds are NOT today's five, so no rule is tested only
 		// against the names that happen to be real.
 		const fx = (over = {}) => {
-			// The real schema with its four slugs swapped for the fixture's two, everywhere they appear,
+			// The real schema with its five slugs swapped for the fixture's two, everywhere they appear,
 			// so every conditional rule still runs.
-			const swapped = JSON.stringify(schema).replaceAll('["aws","gcp","azure","hetzner"', '["north","south"');
+			const swapped = JSON.stringify(schema).replaceAll('["aws","gcp","azure","hetzner","alibaba"', '["north","south"');
 			const fixtureSchema = JSON.parse(swapped);
-			if (swapped === JSON.stringify(schema)) throw new Error("self-test: the schema no longer lists the four slugs as one array — the fixture swap matched nothing");
+			if (swapped === JSON.stringify(schema)) throw new Error("self-test: the schema no longer lists the five slugs as one array — the fixture swap matched nothing");
 			return {
 				spine: { clouds: ["north", "south"], offered_clouds: ["north", "south"] },
 				schema: fixtureSchema,

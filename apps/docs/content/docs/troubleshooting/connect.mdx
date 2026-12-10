@@ -1,6 +1,6 @@
 ---
 title: Connect a cloud
-description: Fix a cloud connection that fails to verify, or verifies with limited permissions, on AWS, GCP, Azure, or Hetzner.
+description: Fix a cloud connection that fails to verify, or verifies with limited permissions, on AWS, GCP, Azure, Alibaba Cloud, or Hetzner.
 ---
 
 When you select **Connect** on a setup sheet, the console checks the connection at once. No runner
@@ -20,10 +20,10 @@ The [connector commands](/reference/cli/connector#troubleshooting) have their ow
 
 ## Every cloud
 
-### "aws CLI not found on PATH", "gcloud CLI not found on PATH", or "az CLI not found on PATH"
+### "aws CLI not found on PATH", "gcloud CLI not found on PATH", "az CLI not found on PATH", or "aliyun CLI not found on PATH"
 
-**Cause:** `alethia connector aws`, `gcp`, or `azure` runs the cloud's own CLI on your machine, and
-it is not installed.
+**Cause:** `alethia connector aws`, `gcp`, `azure`, or `alibaba` runs the cloud's own CLI on your
+machine, and it is not installed.
 
 **Fix:** install the cloud's CLI and sign in to it. Or run the setup in the cloud's browser shell
 from the console instead. For GCP, "gcloud is not authenticated" means you need to run
@@ -33,7 +33,7 @@ from the console instead. For GCP, "gcloud is not authenticated" means you need 
 
 **Cause:** that cloud is not offered by this console.
 
-**Fix:** use AWS, GCP, Azure, or Hetzner.
+**Fix:** use AWS, GCP, Azure, Alibaba Cloud, or Hetzner.
 
 ## AWS
 

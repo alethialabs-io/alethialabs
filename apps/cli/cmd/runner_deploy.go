@@ -80,7 +80,7 @@ without sending it.`, runners.DeployProvidersLabel(), runnerRegisterOnlyClouds()
 }
 
 // runnerRegisterOnlyClouds names the offered clouds a runner cannot be deployed into, as one
-// phrase: "GCP, Azure and Hetzner". It is the offered set minus the deployable one, so it follows
+// phrase: "GCP, Azure, Alibaba and Hetzner". It is the offered set minus the deployable one, so it follows
 // both lists.
 func runnerRegisterOnlyClouds() string {
 	var out []string

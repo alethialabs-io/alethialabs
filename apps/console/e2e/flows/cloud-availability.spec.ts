@@ -3,11 +3,13 @@
 
 // Cloud availability — a project on a cloud this deployment does not offer (#6964).
 //
-// Alibaba is hidden in this release (packages/core/catalog/catalog.json), and the qa leg does not set
-// ALETHIA_ENABLE_HIDDEN_CLOUDS, so a project bound to an Alibaba account is one the console must
-// still let its owner read, check for drift and destroy, but never plan or deploy. That project can
-// only exist from before the cloud was hidden, so it is SEEDED here (fixture credentials, no cloud):
-// the create screen does not offer Alibaba at all, which projects.spec.ts already measures.
+// DigitalOcean is hidden in this release (packages/core/catalog/catalog.json), and the qa leg does not
+// set ALETHIA_ENABLE_HIDDEN_CLOUDS, so a project bound to a DigitalOcean account is one the console
+// must still let its owner read, check for drift and destroy, but never plan or deploy. Such a
+// project cannot be made through the console, so it is SEEDED here (fixture credentials, no cloud):
+// the create screen does not offer DigitalOcean at all, which projects.spec.ts already measures.
+// (This spec used Alibaba until the founder's ruling of 2026-12-10 offered it again; DigitalOcean and
+// Civo are the hidden clouds now.)
 //
 // BOTH HALVES, through the canvas Run menu, which queues each job through a `"use server"` action
 // that returns its refusal as a value — so the sentence survives the qa leg's production build and is
@@ -27,8 +29,8 @@ import { test, expect } from "../fixtures/qa";
 import { db } from "../helpers/db";
 import { seedCloudIdentity, seedProject, type Owner, type SeededProject } from "../helpers/seed";
 
-/** The sentence `CloudNotOfferedError` carries for Alibaba (lib/cloud-providers/availability.ts). */
-const NOT_OFFERED = "Alibaba Cloud is not available in this release.";
+/** The sentence `CloudNotOfferedError` carries for DigitalOcean (lib/cloud-providers/availability.ts). */
+const NOT_OFFERED = "DigitalOcean is not available in this release.";
 
 /** The persona's Owner id tuple for seeding. */
 function ownerId(s: { userId?: string; orgId?: string }): Owner {
@@ -62,10 +64,10 @@ test.describe("Cloud availability — a project on a cloud this release does not
 	let project: SeededProject;
 
 	test.beforeEach(async ({ owner }) => {
-		const identity = await seedCloudIdentity(ownerId(owner), { provider: "alibaba" });
+		const identity = await seedCloudIdentity(ownerId(owner), { provider: "digitalocean" });
 		project = await seedProject(ownerId(owner), {
 			name: `e2e-hidden-cloud-${Date.now()}`,
-			region: "cn-hangzhou",
+			region: "fra1",
 			cloudIdentityId: identity.id,
 		});
 	});

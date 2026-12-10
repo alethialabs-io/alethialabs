@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The offered set is fixed here BY DECISION (2026-11-17): AWS, GCP, Azure and Hetzner are offered;
-// Alibaba, DigitalOcean and Civo are hidden. Deriving the expectation from catalog.json would pass
-// on any catalog, so the lists are written out. Changing a cloud's availability changes this file
-// in the same diff, which is the review.
+// The offered set is fixed here BY DECISION (2026-12-10, superseding 2026-11-17): AWS, GCP, Azure,
+// Alibaba and Hetzner are offered; DigitalOcean and Civo are hidden. Deriving the expectation from
+// catalog.json would pass on any catalog, so the lists are written out. Changing a cloud's
+// availability changes this file in the same diff, which is the review.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -23,16 +23,16 @@ describe("the cloud sets", () => {
 		expect(ALL_CLOUDS).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"]);
 	});
 
-	it("offers the four launch clouds", () => {
-		expect(AVAILABLE_CLOUDS).toEqual(["aws", "gcp", "azure", "hetzner"]);
+	it("offers the five launch clouds", () => {
+		expect(AVAILABLE_CLOUDS).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 	});
 
-	it("hides Alibaba, DigitalOcean and Civo", () => {
-		expect(HIDDEN_CLOUDS).toEqual(["alibaba", "digitalocean", "civo"]);
+	it("hides DigitalOcean and Civo", () => {
+		expect(HIDDEN_CLOUDS).toEqual(["digitalocean", "civo"]);
 	});
 
 	it("can provision on every offered cloud and on no hidden one", () => {
-		expect(PROVISIONABLE_CLOUDS).toEqual(["aws", "gcp", "azure", "hetzner"]);
+		expect(PROVISIONABLE_CLOUDS).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
 	});
 
 	it("puts every cloud in exactly one of available and hidden", () => {
@@ -55,7 +55,7 @@ describe("the cloud sets", () => {
 describe("isCloudSlug", () => {
 	it("accepts a hidden cloud as well as an offered one", () => {
 		expect(isCloudSlug("aws")).toBe(true);
-		expect(isCloudSlug("alibaba")).toBe(true);
+		expect(isCloudSlug("civo")).toBe(true);
 	});
 
 	it("refuses anything that is not exactly a catalog slug", () => {
@@ -67,7 +67,7 @@ describe("isCloudSlug", () => {
 
 describe("cloudListLabel", () => {
 	it("names the offered clouds by default", () => {
-		expect(cloudListLabel()).toBe("AWS, GCP, Azure and Hetzner");
+		expect(cloudListLabel()).toBe("AWS, GCP, Azure, Alibaba and Hetzner");
 	});
 
 	it("joins two names with 'and' and no comma", () => {
@@ -83,6 +83,6 @@ describe("cloudListLabel", () => {
 	});
 
 	it("keeps the order it is given and labels a hidden cloud", () => {
-		expect(cloudListLabel(["hetzner", "alibaba", "aws"])).toBe("Hetzner, Alibaba and AWS");
+		expect(cloudListLabel(["hetzner", "civo", "aws"])).toBe("Hetzner, Civo and AWS");
 	});
 });

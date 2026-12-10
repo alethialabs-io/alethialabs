@@ -64,6 +64,7 @@ alethia
 │   ├── gcp [--project <id>] [--manual] [--wif-config <f>]
 │   ├── aws [--region <r>] [--role-name <n>] [--manual] [--script] [--role-arn <arn>]
 │   ├── azure [--subscription <id>] [--manual] [--tenant-id <id>] [--client-id <id>]
+│   ├── alibaba [--region <r>] [--manual] [--terraform] [--dir <d>] [--role-arn <arn>]
 │   ├── hetzner [--token <t>] [--token-stdin] [--s3-access-key <k>] [--s3-secret-key <k>]
 │   ├── list
 │   └── remove [provider] [-y/--yes]
@@ -292,6 +293,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia chart list` | List the BYO Helm charts attached to a project environment | Reads only |
 | `alethia chart scan` | Scan an attached chart so it can be deployed | Changes, queues a job |
 | `alethia connector aws` | Connect an AWS account | Changes, `--dry-run` |
+| `alethia connector alibaba` | Connect an Alibaba Cloud account | Changes, `--dry-run` |
 | `alethia connector azure` | Connect an Azure subscription | Changes, `--dry-run` |
 | `alethia connector gcp` | Connect a Google Cloud project | Changes, `--dry-run` |
 | `alethia connector hetzner` | Connect a Hetzner Cloud account | Changes, `--dry-run` |

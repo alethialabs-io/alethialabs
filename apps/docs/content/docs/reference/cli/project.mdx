@@ -195,8 +195,8 @@ the command line leaves out, and a flag overrides the file for one run.
 ### Node shape
 
 Without `--instance-type` or `--node-size`, the project's cluster gets the catalog's default machine
-type for its cloud: `t3.large` on AWS, `e2-standard-2` on Google Cloud, `Standard_D2s_v5` on Azure
-and `cpx22` on Hetzner. Pass one of the two flags to choose the node yourself:
+type for its cloud: `t3.large` on AWS, `e2-standard-2` on Google Cloud, `Standard_D2s_v5` on Azure,
+`ecs.g6.large` on Alibaba Cloud and `cpx22` on Hetzner. Pass one of the two flags to choose the node yourself:
 
 ```bash
 alethia project create boutique --region eu-west-1 --cloud-account prod-account --instance-type t3.xlarge
@@ -218,7 +218,7 @@ stderr. That line names every flag that shaped it, `--stage`, `--placement-mode`
 ### Clouds
 
 A project's cloud is the cloud of the account that you link with `--cloud-account`. This release
-offers AWS, Google Cloud, Azure and Hetzner. The control plane refuses a project on any other cloud
+offers AWS, Google Cloud, Azure, Alibaba Cloud and Hetzner. The control plane refuses a project on any other cloud
 with one sentence, for example `DigitalOcean is not available in this release.` The command prints
 that sentence and exits `8`. Link an account on an offered cloud and run the command again.
 
