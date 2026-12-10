@@ -65,6 +65,9 @@ const STATIC_RESERVED_SLUGS = [
 	// an organization cannot be minted with a slug that shadows the metadata asset.
 	"icon",
 	"apple-icon",
+	// `app/favicon.ico` (web#104). The route checker reads the file's stem as the segment; a
+	// `favicon` org slug would sit beside the asset and read as one.
+	"favicon",
 	"opengraph-image",
 	"twitter-image",
 	"manifest",
