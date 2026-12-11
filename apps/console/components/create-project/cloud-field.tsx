@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Check } from "lucide-react";
 
 import { formatMonthlyRate } from "@repo/format";
-import { NOT_OFFERED_SHORT } from "@/components/connectors/connectors-query";
 import { manageReason } from "@/components/errors/manage-gate";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
 import { Button } from "@repo/ui/button";
@@ -25,8 +25,6 @@ import type { AccountOption, UnofferedCloud } from "./deduce";
 import type { AccountPrice } from "./use-create-project-reads";
 
 /** What a refused account says, under the account it is about. */
-export const UNUSABLE_ACCOUNT =
-	"That account can no longer be used for new projects (it was removed or lost its verification). Pick another, or check it in Connectors.";
 
 interface CloudFieldProps {
 	/** The clouds a new project can be created on — the server's offered list. */
@@ -59,9 +57,10 @@ function refusedAccount(price: AccountPrice | undefined): boolean {
 
 /** One account's price beside its name: a skeleton while it is read, nothing when it has none. */
 export function AccountPriceTag({ price }: { price: AccountPrice | undefined }) {
+	const t = useTranslations("projects.create.cloud");
 	if (price === undefined) return null;
 	if (price.status === "PRICING") {
-		return <Skeleton aria-label="Pricing" className="inline-block h-3.5 w-16 align-middle" />;
+		return <Skeleton aria-label={t("pricing")} className="inline-block h-3.5 w-16 align-middle" />;
 	}
 	if (price.status !== "PRICED" || price.monthly === null) return null;
 	return <span className="font-mono text-ui-xs text-muted-foreground">{formatMonthlyRate(price.monthly)}</span>;
@@ -98,11 +97,12 @@ export function CloudField({
 	const connect = connectFor(provider);
 	const connectReason = manageReason({ canManage });
 	const name = PROVIDERS[provider].shortName;
+	const t = useTranslations("projects.create.cloud");
 
 	return (
 		<div className="space-y-3">
 			<fieldset>
-				<legend className="sr-only">Cloud</legend>
+				<legend className="sr-only">{t("legend")}</legend>
 				<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
 					{offered.map((cloud) => {
 						const checked = cloud === provider;
@@ -137,10 +137,10 @@ export function CloudField({
 										{hasAccount ? (
 											<>
 												<Check aria-hidden="true" className="size-3" />
-												Connected
+												{t("connected")}
 											</>
 										) : (
-											"Not connected"
+											t("notConnected")
 										)}
 									</span>
 								</span>
@@ -153,11 +153,11 @@ export function CloudField({
 			{usable.length > 1 ? (
 				<div className="flex items-center gap-3">
 					<span id="cloud-account-label" className="text-ui-sm text-muted-foreground">
-						Account
+						{t("account")}
 					</span>
 					<Select value={identityId} onValueChange={(value) => onAccount(value ?? "")}>
 						<SelectTrigger className="w-full max-w-[320px]" aria-labelledby="cloud-account-label">
-							<SelectValue placeholder="Pick an account" />
+							<SelectValue placeholder={t("pickAccount")} />
 						</SelectTrigger>
 						<SelectContent>
 							{usable.map((account) => (
@@ -174,7 +174,10 @@ export function CloudField({
 			) : usable.length === 1 && usable[0] ? (
 				<p className="flex flex-wrap items-center gap-2 text-ui-sm text-muted-foreground">
 					<span>
-						Using <span className="text-foreground">{accountText(usable[0])}</span>.
+						{t.rich("using", {
+							account: accountText(usable[0]),
+							strong: (chunks) => <span className="text-foreground">{chunks}</span>,
+						})}
 					</span>
 					<AccountPriceTag price={prices?.get(usable[0].identityId)} />
 				</p>
@@ -182,14 +185,14 @@ export function CloudField({
 				<div className="flex flex-wrap items-center gap-3">
 					<p className="text-ui-sm text-muted-foreground">
 						{broken[0]
-							? `${accountText(broken[0])} could not be verified.`
-							: `No ${name} account connected.`}{" "}
-						You can create the project now and connect one in Architecture.
+							? t("unverified", { account: accountText(broken[0]) })
+							: t("noAccount", { cloud: name })}{" "}
+						{t("connectLater")}
 					</p>
 					{connect ? (
 						<DisabledReason reason={connectReason}>
 							<Button type="button" variant="outline" size="sm" onClick={connect}>
-								{broken[0] ? `Reconnect ${name}` : `Connect ${name}`}
+								{broken[0] ? t("reconnect", { cloud: name }) : t("connect", { cloud: name })}
 							</Button>
 						</DisabledReason>
 					) : null}
@@ -202,7 +205,7 @@ export function CloudField({
 				</p>
 			) : refusedAccount(prices?.get(identityId)) ? (
 				<p role="alert" className="text-ui-sm text-foreground">
-					{UNUSABLE_ACCOUNT}
+					{t("unusable")}
 				</p>
 			) : null}
 
@@ -210,7 +213,7 @@ export function CloudField({
 				<ul className="space-y-1">
 					{unoffered.map((cloud) => (
 						<li key={cloud.slug} className="text-ui-xs text-muted-foreground">
-							{cloud.name}: {NOT_OFFERED_SHORT}
+							{cloud.name}: {t("notOffered")}
 						</li>
 					))}
 				</ul>

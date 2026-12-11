@@ -28,18 +28,6 @@
 #       reason: what the word means here
 #     (or `lifts: "#<issue>"` in place of `reason`)
 entries:
-  - file: apps/console/app/(private)/[org]/[project]/architecture/page.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/[project]/clusters/page.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/[project]/page.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
     phrase: "infrastructure"
     count: 1
@@ -57,10 +45,6 @@ entries:
     count: 1
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
   - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/new/page.tsx
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
@@ -224,10 +208,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "teams that manage infrastructure as code: people, not tenancy"
-  - file: apps/console/components/create-project/create-project-form.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/design-project/byo/iac-node.tsx
     phrase: "infrastructure"
     count: 2
@@ -544,3 +524,11 @@ entries:
     phrase: "team"
     count: 6
     reason: "the Teams feature, and team members as people to invite"
+  - file: apps/console/i18n/messages/en/projects.json
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/projects.json
+    phrase: "infrastructure"
+    count: 5
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"

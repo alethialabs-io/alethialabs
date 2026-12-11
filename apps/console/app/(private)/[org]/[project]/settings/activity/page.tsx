@@ -11,12 +11,13 @@ import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readActivityPermissions } from "@/lib/rpc/procedures/activity";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Activity · Project settings",
-	description: "Every change made to this project, who made it, and when.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("activityTitle"), description: t("activityDescription") });
+}
 
 /** `/{org}/{project}/settings/activity` — Activity scoped to this project. Resolves the project
  * slug → project id and hands it to the shared feed, which forces the project scope. A caller

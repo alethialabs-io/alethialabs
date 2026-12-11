@@ -8,6 +8,7 @@
 // the region form every data-region boundary shares; `tests/components/errors/` holds the form.
 
 import { useEffect, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
@@ -23,6 +24,7 @@ export default function ProjectClustersError({
 }) {
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
+	const t = useTranslations("projects.errors");
 
 	useEffect(() => {
 		captureException(error, { boundary: "project-clusters", digest: error.digest });
@@ -38,12 +40,12 @@ export default function ProjectClustersError({
 
 	return (
 		<ErrorState
-			title="Clusters didn't load"
-			description="We couldn't read this project's clusters just now. The rest of the project still works, and your clusters are unaffected."
+			title={t("clustersTitle")}
+			description={t("clustersDescription")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">

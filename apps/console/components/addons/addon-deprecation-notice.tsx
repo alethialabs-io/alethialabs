@@ -14,6 +14,7 @@
 //   installed      told it keeps working, told the date, and handed the migration guide. Nothing is
 //                  removed and nothing is offered that would remove it.
 
+import { useTranslations } from "next-intl";
 import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -39,12 +40,13 @@ export function AddonDeprecationNotice({
 }) {
   // Pinned to UTC: the date is a UTC day boundary, and rendering it in the viewer's zone would show
   // the day before to everyone west of Greenwich.
+  const t = useTranslations("projects.addons.deprecation");
   const date = formatDate(`${deprecation.removalDate}T00:00:00Z`, "date", "UTC");
   const title = installed
-    ? `${name} is deprecated`
+    ? t("titleInstalled", { name })
     : closed
-      ? `${name} no longer accepts new installs`
-      : `${name} is deprecated. Use ${deprecation.replacementName} instead`;
+      ? t("titleClosed", { name })
+      : t("titleOpen", { name, replacement: deprecation.replacementName });
   return (
     <Alert
       variant={!installed && closed ? "destructive" : "default"}
@@ -59,16 +61,14 @@ export function AddonDeprecationNotice({
         <p>{deprecation.reason}</p>
         {installed ? (
           <p>
-            This environment keeps it: it still deploys, and you can still change its settings.
             {closed
-              ? ` New installs closed on ${date}.`
-              : ` From ${date} no new environment can install it.`}{" "}
-            Move to {deprecation.replacementName} when you are ready.
+              ? t("installedClosed", { date, replacement: deprecation.replacementName })
+              : t("installedOpen", { date, replacement: deprecation.replacementName })}
           </p>
         ) : closed ? (
-          <p>New installs closed on {date}. Install {deprecation.replacementName} instead.</p>
+          <p>{t("closed", { date, replacement: deprecation.replacementName })}</p>
         ) : (
-          <p>New installs close on {date}. Environments that already have it keep it.</p>
+          <p>{t("open", { date })}</p>
         )}
         <p>
           <a
@@ -77,7 +77,7 @@ export function AddonDeprecationNotice({
             rel="noreferrer"
             className="underline underline-offset-2"
           >
-            Read the migration guide
+            {t("migrationGuide")}
           </a>
         </p>
         {onOpenReplacement && (
@@ -87,7 +87,7 @@ export function AddonDeprecationNotice({
             variant={installed ? "outline" : "default"}
             onClick={() => onOpenReplacement(deprecation.replacementId)}
           >
-            Open {deprecation.replacementName}
+            {t("openReplacement", { replacement: deprecation.replacementName })}
           </Button>
         )}
       </AlertDescription>

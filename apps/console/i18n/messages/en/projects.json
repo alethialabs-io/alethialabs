@@ -1,0 +1,322 @@
+{
+	"metadata": {
+		"architectureTitle": "Architecture",
+		"architectureDescription": "Design this project's multi-cloud infrastructure.",
+		"clustersTitle": "Clusters",
+		"clustersDescription": "This project's provisioned infrastructure and access credentials.",
+		"jobsTitle": "Jobs",
+		"jobsDescription": "This project's provision job history and execution logs.",
+		"environmentsTitle": "Environments",
+		"environmentsDescription": "Isolated instances of this project's services.",
+		"usageTitle": "Usage",
+		"usageDescription": "This project's resource usage.",
+		"generalTitle": "General · Settings",
+		"generalDescription": "Rename or delete this project.",
+		"accessTitle": "Access · Settings",
+		"accessDescription": "Access grants scoped to this project.",
+		"activityTitle": "Activity · Project settings",
+		"activityDescription": "Every change made to this project, who made it, and when.",
+		"previewTitle": "Preview environments · Settings",
+		"previewDescription": "Configure pull request preview environments for this project.",
+		"newProjectTitle": "New project",
+		"newProjectDescription": "Create a project to provision multi-cloud infrastructure."
+	},
+	"errors": {
+		"tryAgain": "Try again",
+		"contactSupport": "Contact support",
+		"projectTitle": "Something broke on our side.",
+		"projectDescription": "Nothing in your cloud changed.",
+		"clustersTitle": "Clusters didn't load",
+		"clustersDescription": "We couldn't read this project's clusters just now. The rest of the project still works, and your clusters are unaffected.",
+		"jobsTitle": "Jobs didn't load",
+		"jobsDescription": "We couldn't read this project's jobs just now. The rest of the project still works, and no job was started or cancelled.",
+		"environmentsTitle": "Environments didn't load",
+		"environmentsDescription": "We couldn't read this project's environments just now. The rest of the project still works, and nothing was deployed or changed."
+	},
+	"notFound": {
+		"title": "Nothing here.",
+		"descriptionInOrg": "This project doesn't exist in {org}, or you don't have access to it.",
+		"description": "This project doesn't exist, or you don't have access to it.",
+		"allProjects": "All projects"
+	},
+	"create": {
+		"agent": {
+			"emptyPrompt": "Describe what you want to run first.",
+			"heading": "Deploy the future.",
+			"collaborate": "Collaborate",
+			"promptLabel": "Describe your infrastructure",
+			"promptPlaceholder": "Ask the design agent to design your infrastructure — e.g. an EKS cluster for an AI inference API, with a Postgres + pgvector store…",
+			"opening": "Opening the design agent…",
+			"submit": "Design with the agent",
+			"examples": {
+				"inference": "An EKS cluster for an AI inference API — autoscaling GPU node pool, Postgres + pgvector, Redis.",
+				"training": "A GPU training cluster on AWS — spot node pool, shared storage, a Postgres metadata database.",
+				"rag": "Postgres + pgvector, Redis, and an object store wired into a small cluster for a RAG backend."
+			}
+		},
+		"sources": {
+			"import": {
+				"title": "Import a repository",
+				"description": "Scan a git repository; Alethia infers the stack."
+			},
+			"standard": {
+				"title": "Standard",
+				"description": "A cluster and an apps repository for ArgoCD."
+			},
+			"ai": {
+				"title": "AI workloads",
+				"description": "The same cluster with a CPU-only RAG stack."
+			},
+			"blank": {
+				"title": "Blank",
+				"description": "An empty Architecture; add components yourself."
+			},
+			"custom": {
+				"title": "Cluster only",
+				"description": "The cluster, and no starter repository."
+			},
+			"byo-helm": {
+				"title": "Your Helm chart",
+				"description": "Deploy a chart from git through ArgoCD."
+			},
+			"byo-iac": {
+				"title": "Your IaC module",
+				"description": "Plan, verify and apply an OpenTofu module."
+			}
+		},
+		"fields": {
+			"startFrom": "Start from",
+			"cloud": "Cloud",
+			"region": "Region",
+			"projectName": "Project name",
+			"estimate": "Estimate",
+			"selectRegion": "Select a region"
+		},
+		"cloud": {
+			"pricing": "Pricing",
+			"legend": "Cloud",
+			"connected": "Connected",
+			"notConnected": "Not connected",
+			"account": "Account",
+			"pickAccount": "Pick an account",
+			"using": "Using <strong>{account}</strong>.",
+			"unverified": "{account} could not be verified.",
+			"noAccount": "No {cloud} account connected.",
+			"connectLater": "You can create the project now and connect one in Architecture.",
+			"reconnect": "Reconnect {cloud}",
+			"connect": "Connect {cloud}",
+			"unusable": "That account can no longer be used for new projects (it was removed or lost its verification). Pick another, or check it in Connectors.",
+			"notOffered": "Not available for new projects in this release."
+		},
+		"nameTaken": "A project named \"{name}\" already exists in this organization.",
+		"chooseAnotherName": "Choose another project name.",
+		"enterName": "Enter a name",
+		"nameCheckFailed": "could not check whether this name is free",
+		"draftNote": "Creates a draft. Nothing is provisioned until you deploy from Architecture.",
+		"submit": "Create project",
+		"regionReason": {
+			"scan": "From the scan",
+			"projects": "Where your other {cloud} projects run",
+			"location": "Nearest to you",
+			"default": "{cloud} default"
+		},
+		"import": {
+			"needsRepository": "Add a repository, or pick another starting point.",
+			"scanAgainOrRemove": "Scan {repo} again or remove it.",
+			"didNotScan": "{repo} did not scan, so the design cannot include it yet.",
+			"oneRunning": "The scan is still running. You can create now: the proposal appears on Architecture when it finishes.",
+			"oneOfManyRunning": "1 scan is still running. You can create now: the proposal appears on Architecture when it finishes.",
+			"manyRunning": "{count} scans are still running. You can create now: the proposal appears on Architecture when they finish.",
+			"scanned": "Scanned. Review each proposed component on Architecture before you deploy.",
+			"allScanned": "All {count} scans finished. Review each proposed component on Architecture before you deploy."
+		},
+		"estimate": {
+			"needsAccount": "Not priced: prices need a cloud account. The proposal is still drawn, each component marked unpriced.",
+			"afterScans": "Priced when the scans finish.",
+			"pricingOn": "Pricing on {placement}",
+			"whileLoading": "Create is available while the price loads; it uses the account and region shown.",
+			"notPriced": "Not priced on this account. The proposal is still drawn, each component marked unpriced.",
+			"pricedBuiltIn": "<strong>{amount}</strong> on {placement}, built-in prices",
+			"pricedLive": "<strong>{amount}</strong> on {placement}, live prices",
+			"fallbackNote": "Live prices are read for AWS only today; other clouds use Alethia's price table, which can trail the provider's list."
+		},
+		"accountName": "{cloud} account",
+		"repos": {
+			"cannotScan": "This repository cannot be scanned.",
+			"alreadyAdded": "Already added. {repo} is in this project.",
+			"alreadyAddedOnRef": "Already added. {repo} on {ref} is in this project.",
+			"heading": "Repositories",
+			"subheading": "One project, designed from all of them.",
+			"unnamed": "A scanned repository",
+			"defaultBranch": "default branch",
+			"scanAgain": "Scan again",
+			"tryAgain": "Try again",
+			"removeLabel": "Remove {repo}",
+			"remove": "Remove",
+			"oneDesign": "One design from {count, plural, one {this repository} other {these repositories}}. It opens in Architecture as proposed changes to review; nothing is provisioned.",
+			"proposedComponents": "Proposed components",
+			"selectToImport": "Select a repository to import…",
+			"addAnother": "Add a repository…",
+			"adding": "Adding {repo} and starting its scan.",
+			"addingUnnamed": "Adding the repository and starting its scan.",
+			"pickHint": "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers.",
+			"scanCost": "Adding one scans it. Each scan uses AI credits.",
+			"createWithoutScans": "Create without the scans",
+			"badge": {
+				"scanning": "Scanning",
+				"scanned": "Scanned",
+				"failed": "Failed",
+				"unknown": "Unknown"
+			},
+			"detail": {
+				"scanning": "Usually under a minute.",
+				"scanned": "Scanned.",
+				"failed": "The scan did not finish ({status}).",
+				"notFound": "That scan was not found. Remove it and add the repository again.",
+				"error": "We could not check on this scan."
+			}
+		}
+	},
+	"addons": {
+		"status": {
+			"healthy": "Healthy",
+			"pendingDeploy": "Pending deploy",
+			"failed": "Failed",
+			"unverified": "Unverified"
+		},
+		"deprecation": {
+			"titleInstalled": "{name} is deprecated",
+			"titleClosed": "{name} no longer accepts new installs",
+			"titleOpen": "{name} is deprecated. Use {replacement} instead",
+			"installedClosed": "This environment keeps it: it still deploys, and you can still change its settings. New installs closed on {date}. Move to {replacement} when you are ready.",
+			"installedOpen": "This environment keeps it: it still deploys, and you can still change its settings. From {date} no new environment can install it. Move to {replacement} when you are ready.",
+			"closed": "New installs closed on {date}. Install {replacement} instead.",
+			"open": "New installs close on {date}. Environments that already have it keep it.",
+			"migrationGuide": "Read the migration guide",
+			"openReplacement": "Open {replacement}"
+		},
+		"update": {
+			"pull": {
+				"open": "Pull request <link>#{number}</link> moves the file to {version}. Review and merge it in your repo.",
+				"merged": "Pull request <link>#{number}</link> was merged. The next deploy reads {version} from the file.",
+				"declined": "You closed pull request <link>#{number}</link> for {version} without merging it, so Alethia does not open it again unless you ask."
+			},
+			"openPull": "Open a pull request to {version}",
+			"openedIn": "It is opened in <code>{repo}</code>, with your own GitHub account.",
+			"openAgain": "Open it again",
+			"securityTitle": "Security update: {name} {version}",
+			"catalogTitle": "The catalog now ships {name} {version}",
+			"pinBehind": "This environment is pinned to <code>{version}</code>. The pin is your decision, so Alethia does not move it. Update it here, or clear the Chart version field below to follow the catalog.",
+			"gitops": "This add-on is managed in your apps repo. <code>addons/{addonId}.yaml</code> decides the chart version, and Alethia never rewrites that file. To move, set <code>spec.source.targetRevision</code> there to <code>{version}</code>. Each deploy reads the file and names an older version on the Deploy tab. On GitHub, Alethia can open a pull request that changes only that field, for you to review.",
+			"gitopsPinned": "This add-on is managed in your apps repo. <code>addons/{addonId}.yaml</code> decides the chart version, and Alethia never rewrites that file. To move, set <code>spec.source.targetRevision</code> there to <code>{version}</code>, the version this environment is pinned to. Each deploy reads the file and names an older version on the Deploy tab. On GitHub, Alethia can open a pull request that changes only that field, for you to review.",
+			"pinNotSecurity": "The security release is <code>{catalogVersion}</code>. This environment is pinned to <code>{version}</code>, so a change to <code>{version}</code> is not that release, and Alethia cannot say it includes the fix. Clear the Chart version field below to move to <code>{catalogVersion}</code>.",
+			"advisory": "Read the advisory",
+			"updatePin": "Update pin to {version}"
+		},
+		"card": {
+			"notInstalled": "Not installed",
+			"healthy": "Healthy",
+			"pendingDeploy": "Pending deploy",
+			"failed": "Failed",
+			"eyebrow": "Add-on",
+			"loading": "Loading the add-on",
+			"notInCatalogTitle": "This add-on is not in the catalog",
+			"notInCatalogDescription": "It may have been removed from the marketplace. Pick one from the Add menu.",
+			"removed": "{name} removed",
+			"summaryInstall": "Install add-on {name}{pinned, select, yes { at {version}} other {}}",
+			"summaryReconfigure": "Reconfigure add-on {name}{pinned, select, yes { at {version}} other {}}",
+			"secretStaged": "Staged",
+			"secretSet": "Set",
+			"secretUnset": "Unset",
+			"secretReplace": "Enter a new value to replace",
+			"secretEnter": "Set a value",
+			"chartIn": "The {chart} chart, in the {namespace} namespace.",
+			"remove": "Remove",
+			"beingRemoved": "This add-on is being removed.",
+			"addToChanges": "Add to changes",
+			"stagedSettings": "New settings staged. It runs when you apply your changes, and reaches the cluster on the next deploy.",
+			"stagedInstall": "Install staged. It runs when you apply your changes, and reaches the cluster on the next deploy.",
+			"discard": "Discard",
+			"freeOss": "Free · OSS",
+			"requirements": "Requirements",
+			"incompatible": "Incompatible",
+			"unverified": "Unverified",
+			"delivery": "Delivery",
+			"managedOption": "Managed — Alethia applies it",
+			"gitopsOption": "GitOps — written to your apps repo",
+			"gitopsHelp": "The manifest is seeded into your apps repo (you own + edit it thereafter); ArgoCD syncs it.",
+			"gitopsNeedsRepo": "GitOps mode needs an apps repo on this environment (set one in the project).",
+			"managedHelp": "Alethia renders + applies the ArgoCD Application directly.",
+			"chartVersion": "Chart version",
+			"chartVersionHelp": "Leave empty to use the catalog's default ({version}). A pinned chart is not checked against the catalog's settings, so a major-version jump can break the options above.",
+			"advanced": "Advanced — raw Helm values (YAML)",
+			"rawValues": "Raw Helm values (YAML)",
+			"rawValuesHelp": "Overrides the options above; merged into the chart values.",
+			"removeTitle": "Remove this add-on?",
+			"removeClosed": "{name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. This cannot be undone: {name} no longer accepts new installs, so it cannot be re-enabled here. Move your traffic to {replacement} first.",
+			"removeOpen": "{name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. Its configuration is not kept — re-enabling it starts from the defaults.",
+			"removeConfirm": "Remove add-on",
+			"removing": "Removing…",
+			"notInstalledTitle": "Not installed in this environment",
+			"notInstalledDescription": "Add it to your changes from Settings. Its health is shown here once it has been deployed.",
+			"managed": "Managed",
+			"chart": "Chart",
+			"version": "Version",
+			"catalogDefault": "{version} (catalog default)",
+			"namespace": "Namespace",
+			"health": "Health",
+			"notReadYet": "Not read yet",
+			"sync": "Sync",
+			"installedHere": "Installed here"
+		}
+	},
+	"duplicate": {
+		"doneTitle": "Project duplicated",
+		"targetCloud": "the target cloud",
+		"doneDescription": "<strong>{name}</strong> was copied to {cloud} as a draft. Review it on its Architecture page before you deploy.",
+		"noNotes": "No conversion notes — every service mapped cleanly.",
+		"close": "Close",
+		"openArchitecture": "Open Architecture",
+		"title": "Duplicate to another cloud",
+		"description": "Copy <strong>{name}</strong> to a different cloud. Every service is translated to its native equivalent there.",
+		"descriptionFrom": "Copy <strong>{name}</strong> from {cloud} to a different cloud. Every service is translated to its native equivalent there.",
+		"targetAccount": "Target cloud account",
+		"thisProject": "this project",
+		"loadFailed": "Couldn’t load this project’s details.",
+		"tryAgain": "Try again",
+		"noTargets": "No cloud account on another cloud is connected. <link>Connect one in Connectors</link> to duplicate across clouds.",
+		"selectAccount": "Select a cloud account",
+		"targetRegion": "Target region",
+		"selectRegion": "Select region",
+		"accountFirst": "Select an account first",
+		"newName": "New project name",
+		"namePlaceholder": "Name the duplicate",
+		"serviceMapping": "Service mapping",
+		"cancel": "Cancel",
+		"duplicating": "Duplicating…",
+		"duplicate": "Duplicate",
+		"severity": {
+			"error": "ERROR",
+			"warning": "REVIEW",
+			"info": "NOTE"
+		},
+		"category": {
+			"network": "Network",
+			"cluster": "Kubernetes",
+			"dns": "DNS",
+			"databases": "Database",
+			"caches": "Cache",
+			"nosql": "NoSQL",
+			"queues": "Queue",
+			"topics": "Topic",
+			"secrets": "Secrets"
+		},
+		"errors": {
+			"nameRequired": "A project name is required",
+			"nameTooLong": "Project name must be {max} characters or fewer",
+			"nameNeedsAlnum": "Enter at least one letter or number",
+			"selectAccount": "Select a cloud account",
+			"selectRegion": "Select a region"
+		}
+	}
+}

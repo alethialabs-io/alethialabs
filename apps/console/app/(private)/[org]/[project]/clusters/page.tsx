@@ -8,13 +8,14 @@ import { isClustersRead } from "@/components/clusters/clusters-reads";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { ClustersClient } from "../../~/clusters/clusters-client";
 
-export const metadata = pageMetadata({
-	title: "Clusters",
-	description: "This project's provisioned infrastructure and access credentials.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("clustersTitle"), description: t("clustersDescription") });
+}
 
 /**
  * `/{org}/{project}/clusters` — the project's clusters, one per environment that runs one. The org

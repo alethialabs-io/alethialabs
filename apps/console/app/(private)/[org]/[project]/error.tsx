@@ -13,6 +13,7 @@
 // of them covers.
 
 import { useEffect, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatDate } from "@repo/format";
@@ -32,6 +33,7 @@ export default function ProjectError({
 	const { org } = useParams<{ org: string }>();
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
+	const t = useTranslations("projects.errors");
 	// The instant the boundary first rendered, reported in UTC on the `ref` line.
 	const [at] = useState(() => new Date());
 
@@ -50,12 +52,12 @@ export default function ProjectError({
 
 	return (
 		<ErrorState
-			title="Something broke on our side."
-			description="Nothing in your cloud changed."
+			title={t("projectTitle")}
+			description={t("projectDescription")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 					<Button
 						size="sm"
@@ -63,7 +65,7 @@ export default function ProjectError({
 						nativeButton={false}
 						render={<Link href={globalHref(org, "support")} />}
 					>
-						Contact support
+						{t("contactSupport")}
 					</Button>
 					<span
 						suppressHydrationWarning

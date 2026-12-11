@@ -7,13 +7,14 @@ import { prefetchJobsList } from "@/components/jobs/jobs-prefetch";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { JobsClient } from "../../~/jobs/jobs-client";
 
-export const metadata = pageMetadata({
-	title: "Jobs",
-	description: "This project's provision job history and execution logs.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("jobsTitle"), description: t("jobsDescription") });
+}
 
 /**
  * `/{org}/{project}/jobs` — the project's jobs: the jobs table scoped to this project, so its
