@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.7](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.6...v1.0.0-alpha.7) (2026-12-11)
+
+
+### Features
+
+* **programme:** publish the beta B1–B9 evaluation as live JSON, hourly, without a commit ([#9251](https://github.com/alethialabs-io/alethialabs/issues/9251)) ([908352c](https://github.com/alethialabs-io/alethialabs/commit/908352c8045eaa7723a3445ccaf6b45b702ca838))
+
 ## [1.0.0-alpha.6](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.5...v1.0.0-alpha.6) (2026-12-09)
 
 
