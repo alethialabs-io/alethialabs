@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.19.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.18.0...cli-v0.19.0) (2026-12-11)
+
+
+### Features
+
+* **catalog:** offer Alibaba Cloud in the beta again; the scheduled Alibaba leg stays unarmed ([#9256](https://github.com/alethialabs-io/alethialabs/issues/9256)) ([42afadd](https://github.com/alethialabs-io/alethialabs/commit/42afadd535afb8f0e743b5bbe2a834d1f6cf3995))
+
+
+### Bug Fixes
+
+* **alibaba:** connect verification sends the Timestamp STS requires; the setup script can be re-run ([#9295](https://github.com/alethialabs-io/alethialabs/issues/9295)) ([91f9ac0](https://github.com/alethialabs-io/alethialabs/commit/91f9ac00ac58db2174283286b40be4f58e559733))
+* **connector:** the Azure setup script's role matches main.tf, and both may read a deleted vault before purging it ([#9280](https://github.com/alethialabs-io/alethialabs/issues/9280)) ([173cc88](https://github.com/alethialabs-io/alethialabs/commit/173cc886b48d1a027276104a729d65a72d5d4a1a))
+
 ## [0.18.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.17.0...cli-v0.18.0) (2026-12-09)
 
 
