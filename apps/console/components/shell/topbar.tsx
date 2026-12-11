@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Menu } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DownloadCliButton } from "@/components/download-cli-button";
 import { EnvSwitcher } from "@/components/env-switcher";
 import { HeaderBreadcrumbs } from "@/components/header-breadcrumbs";
@@ -61,6 +62,7 @@ import { CRUMB_BOX } from "./crumb-strip";
  */
 export function Topbar({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 	const org = useActiveWorkspaceOrg();
+	const t = useTranslations("shell.topbar");
 	return (
 		<header className={`relative grid ${SHELL_HEADER} shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-1 border-b bg-background px-2 sm:px-4`}>
 			<div className="flex items-center gap-1">
@@ -69,7 +71,7 @@ export function Topbar({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 					size="icon"
 					className="h-9 w-9 shrink-0 lg:hidden"
 					onClick={onOpenSidebar}
-					aria-label={org ? `Open navigation — ${org.name}` : "Open navigation"}
+					aria-label={org ? t("openNavigationIn", { org: org.name }) : t("openNavigation")}
 				>
 					{org ? (
 						// `aria-hidden`: the button's name already says the org, and a logo `<img>`

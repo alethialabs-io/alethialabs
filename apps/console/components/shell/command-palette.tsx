@@ -11,6 +11,7 @@
 import { Box, ClipboardList, Cloud, type LucideIcon, Plus, UserPlus } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import {
 	CommandDialog,
 	CommandEmpty,
@@ -37,6 +38,7 @@ import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { settingsPlanSlot } from "@/components/shell/shell-edition";
 import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { useProjectsQuery } from "@/lib/query/use-projects-query";
+import { useNavLabel } from "@/components/shell/nav-row";
 
 /** The palette's four groups, in the order they list for an empty search. */
 type PaletteGroup = "Actions" | "Pages" | "Projects" | "Jobs";
@@ -51,23 +53,40 @@ export interface PaletteEntry {
 	hint?: string;
 }
 
+/** The Actions group's three labels, in the interface language. */
+export interface PaletteActionLabels {
+	createProject: string;
+	connectCloudAccount: string;
+	inviteMember: string;
+}
+
+/** The Actions labels in English, from the console vocabulary — the default, and the English catalogue's text. */
+const ENGLISH_ACTION_LABELS: PaletteActionLabels = {
+	createProject: `Create a ${PROJECT.one}`,
+	connectCloudAccount: `Connect a ${CLOUD_ACCOUNT.one}`,
+	inviteMember: `Invite an ${ORGANIZATION.one} member`,
+};
+
 /**
  * The palette's Actions group: where each common action STARTS. Each entry navigates to the page
  * that owns the action, which decides there whether the viewer may take it and says why not — the
  * palette holds no permission of its own to get wrong (R6 S-07).
  */
-export function paletteActions(orgSlug: string): PaletteEntry[] {
+export function paletteActions(
+	orgSlug: string,
+	labels: PaletteActionLabels = ENGLISH_ACTION_LABELS,
+): PaletteEntry[] {
 	return [
-		{ group: "Actions", label: `Create a ${PROJECT.one}`, href: globalHref(orgSlug, "new"), icon: Plus },
+		{ group: "Actions", label: labels.createProject, href: globalHref(orgSlug, "new"), icon: Plus },
 		{
 			group: "Actions",
-			label: `Connect a ${CLOUD_ACCOUNT.one}`,
+			label: labels.connectCloudAccount,
 			href: `${globalHref(orgSlug, "connectors")}?type=cloud`,
 			icon: Cloud,
 		},
 		{
 			group: "Actions",
-			label: `Invite an ${ORGANIZATION.one} member`,
+			label: labels.inviteMember,
 			href: globalHref(orgSlug, "settings/members"),
 			icon: UserPlus,
 		},
@@ -86,6 +105,8 @@ export function paletteJobLabel(typeLabel: string, projectName: string | null | 
 export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean }) {
 	const router = useRouter();
 	const pathname = usePathname();
+	const t = useTranslations("shell.palette");
+	const navLabel = useNavLabel();
 	const orgSlug = useActiveOrgSlug();
 	// Billing where plans are sold, License on a self-managed instance (#6939), as the settings nav.
 	const planSlot = settingsPlanSlot(useShellEdition());
@@ -111,19 +132,19 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 		const groups = buildSidebarNav(orgSlug, { selfRunners });
 		for (const item of [...groups.top, ...groups.connect, ...groups.pinned]) {
 			const href = item.href ?? item.anchor;
-			if (!item.disabled && href) push(item.label, href, item.icon);
+			if (!item.disabled && href) push(navLabel(item.label), href, item.icon);
 		}
 
 		const drills = buildDrills(orgSlug);
 		for (const drill of Object.values(drills)) {
 			for (const item of drill.items ?? []) {
-				if (!item.disabled && item.href) push(item.label, item.href, item.icon);
+				if (!item.disabled && item.href) push(navLabel(item.label), item.href, item.icon);
 			}
 		}
 
 		for (const item of settingsNavItemsForScope("org", planSlot)) {
 			push(
-				`Settings / ${item.label}`,
+				t("settingsPage", { label: item.label }),
 				globalHref(orgSlug, `settings/${item.sub}`),
 				item.icon,
 			);
@@ -133,7 +154,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 		if (project) {
 			for (const item of settingsNavItemsForScope("project", planSlot)) {
 				push(
-					`Project settings / ${item.label}`,
+					t("projectSettingsPage", { label: item.label }),
 					projectSettingsHref(orgSlug, project.projectSlug, item.sub),
 					item.icon,
 				);
@@ -141,7 +162,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 		}
 
 		return out;
-	}, [orgSlug, pathname, selfRunners, planSlot]);
+	}, [orgSlug, pathname, selfRunners, planSlot, t, navLabel]);
 
 	// Live projects (projects), flat under the org.
 	const projectEntries = useMemo<PaletteEntry[]>(() => {
@@ -170,7 +191,15 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 		}));
 	}, [jobs, orgSlug]);
 
-	const actions = useMemo(() => paletteActions(orgSlug), [orgSlug]);
+	const actions = useMemo(
+		() =>
+			paletteActions(orgSlug, {
+				createProject: t("actions.createProject"),
+				connectCloudAccount: t("actions.connectCloudAccount"),
+				inviteMember: t("actions.inviteMember"),
+			}),
+		[orgSlug, t],
+	);
 	const entries = useMemo(
 		() => [...actions, ...pages, ...projectEntries, ...jobEntries],
 		[actions, pages, projectEntries, jobEntries],
@@ -198,11 +227,11 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 			onSearchChange={onSearchChange}
 			filteredItems={groups.flatMap((g) => g.items)}
 		>
-			<CommandInput placeholder="Search actions, pages, projects, jobs…" />
+			<CommandInput placeholder={t("placeholder")} />
 			<CommandList>
-				<CommandEmpty>No results found.</CommandEmpty>
+				<CommandEmpty>{t("empty")}</CommandEmpty>
 				{groups.map(({ group, items }) => (
-					<CommandGroup key={group} heading={group}>
+					<CommandGroup key={group} heading={t(`groups.${group}`)}>
 						{items.map((e) => (
 							<CommandItem key={e.href} onSelect={() => go(e.href)}>
 								<e.icon />

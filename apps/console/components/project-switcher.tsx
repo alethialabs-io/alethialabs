@@ -5,6 +5,7 @@
 import { Check, Plus } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { RegionError } from "@repo/ui/region-error";
 import { SwitcherTrigger } from "@/components/shell/switcher-trigger";
 import { Button } from "@repo/ui/button";
@@ -40,6 +41,7 @@ const projectSearchText = (p: { project_name: string }): string => p.project_nam
  */
 export function ProjectSwitcher() {
 	const router = useRouter();
+	const t = useTranslations("shell.projectSwitcher");
 	const pathname = usePathname();
 	const orgSlug = useActiveOrgSlug();
 	const [open, setOpen] = useState(false);
@@ -80,7 +82,7 @@ export function ProjectSwitcher() {
 			<SwitcherTrigger
 				variant="topbar"
 				open={open}
-				ariaLabel="Switch project"
+				ariaLabel={t("switch")}
 				leading={
 					active?.cloud_provider ? (
 						<span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border text-muted-foreground">
@@ -90,22 +92,22 @@ export function ProjectSwitcher() {
 				}
 				// On a project route whose list is not there yet (only after a failed prefetch), the
 				// address names the project — never "All projects", which is a different selection.
-				label={active?.project_name ?? (projectSlug && !projectsLoaded ? projectSlug : "All projects")}
+				label={active?.project_name ?? (projectSlug && !projectsLoaded ? projectSlug : t("all"))}
 			/>
 			<PopoverContent className="w-72 p-0" align="start">
 				<Command
-					label="Find project"
+					label={t("find")}
 					search={projectSearch.search}
 					onSearchChange={projectSearch.onSearchChange}
 					filteredItems={projectSearch.results}
 				>
 					{projects.length > 0 ? (
 						<>
-							<CommandInput placeholder="Find project…" className="h-9" />
+							<CommandInput placeholder={t("findPlaceholder")} className="h-9" />
 							<CommandList>
 								{/* Only on a genuine search miss — never as the empty-org state. */}
-								<CommandEmpty>No project found.</CommandEmpty>
-								<CommandGroup heading="Projects">
+								<CommandEmpty>{t("empty")}</CommandEmpty>
+								<CommandGroup heading={t("group")}>
 									{projectSearch.results.map((p) => (
 										<CommandItem
 											key={p.id}
@@ -123,7 +125,7 @@ export function ProjectSwitcher() {
 						</>
 					) : listStatus === "error" ? (
 						<RegionError
-							title="Couldn't load projects"
+							title={t("loadFailed")}
 							onRetry={() => void projectsQuery.refetch()}
 						/>
 					) : listStatus === "forbidden" ? (
@@ -131,12 +133,12 @@ export function ProjectSwitcher() {
 							You can&apos;t list this organization&apos;s projects.
 						</p>
 					) : listStatus === "pending" ? (
-						<div role="status" aria-label="Loading projects" className="space-y-1.5 p-2">
+						<div role="status" aria-label={t("loading")} className="space-y-1.5 p-2">
 							<Skeleton className="h-7 w-full" />
 							<Skeleton className="h-7 w-full" />
 						</div>
 					) : (
-						<EmptyState title="No projects yet." className="px-3 py-6" />
+						<EmptyState title={t("none")} className="px-3 py-6" />
 					)}
 					<Separator />
 					{/* Pinned footer — outside CommandList so search never hides it. */}
@@ -147,7 +149,7 @@ export function ProjectSwitcher() {
 							className="w-full justify-start gap-2 px-2"
 						>
 							<Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
-							<span className="text-sm">Create project</span>
+							<span className="text-sm">{t("create")}</span>
 						</Button>
 					</div>
 				</Command>

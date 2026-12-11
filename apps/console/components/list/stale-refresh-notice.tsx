@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { CircleAlert } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 
@@ -27,6 +28,7 @@ export function StaleRefreshNotice({
 	slot: string;
 	className?: string;
 }) {
+	const t = useTranslations("shell.list");
 	return (
 		<div
 			data-slot={slot}
@@ -38,10 +40,10 @@ export function StaleRefreshNotice({
 		>
 			<span className="flex items-center gap-2">
 				<CircleAlert className="size-3.5 shrink-0" aria-hidden />
-				{"Couldn't refresh — showing earlier data"}
+				{t("staleRefresh")}
 			</span>
 			<Button variant="ghost" size="xs" onClick={onRetry}>
-				Try again
+				{t("tryAgain")}
 			</Button>
 		</div>
 	);

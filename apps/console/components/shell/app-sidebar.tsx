@@ -4,6 +4,7 @@
 
 import { PanelLeftClose } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { OrgSwitcher } from "@/components/org-switcher";
 import { SHELL_HEADER } from "@/components/shell/shell-metrics";
@@ -44,6 +45,7 @@ export function AppSidebar({
 }) {
   const pathname = usePathname();
   const orgSlug = useActiveOrgSlug();
+  const t = useTranslations("shell.sidebar");
 
   // Inside a project drilldown the whole sidebar scopes to that project; at the org overview
   // and org-global (`~`) scope it stays org-wide. Mirrors the scope-aware Settings drill.
@@ -92,7 +94,7 @@ export function AppSidebar({
                 render={
                   <button
                     type="button"
-                    aria-label="Collapse sidebar"
+                    aria-label={t("collapse")}
                     onClick={toggle}
                     className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground lg:flex"
                   >
@@ -100,7 +102,7 @@ export function AppSidebar({
                   </button>
                 }
               />
-              <TooltipContent side="right">Collapse sidebar</TooltipContent>
+              <TooltipContent side="right">{t("collapse")}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}

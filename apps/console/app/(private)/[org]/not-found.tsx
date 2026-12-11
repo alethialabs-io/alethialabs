@@ -40,6 +40,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { ErrorState } from "@repo/ui/error-state";
 import { Button } from "@repo/ui/button";
 import { orgHref } from "@/lib/routing";
@@ -48,23 +49,20 @@ import { orgHref } from "@/lib/routing";
 export default function OrgNotFound() {
 	// `/{org}/…` — the org resolved (this renders inside its layout), so the way back is its projects.
 	const org = usePathname().split("/").filter(Boolean)[0];
+	const t = useTranslations("shell.errors");
 	return (
 		<ErrorState
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
-			description={
-				org
-					? `There's no page at this address in ${org}, or you don't have access to it.`
-					: "There's no page at this address, or you don't have access to it."
-			}
+			title={t("nothingHere")}
+			description={org ? t("noPageInOrg", { org }) : t("noPageNoAccess")}
 			actions={
 				// An `<a href>` in the DOM — the only way out of a 404 — announced as a link.
 				// base-ui's Button merges `{role: 'button'}` onto any non-native render
 				// (`use-button/useButton.js`); `@repo/ui/button` overrides that with `role="link"`
 				// for a `render` element carrying an `href` (#5444), so no role is passed here.
 				<Button size="sm" nativeButton={false} render={<Link href={org ? orgHref(org) : "/"} />}>
-					Back to projects
+					{t("backToProjects")}
 				</Button>
 			}
 		/>

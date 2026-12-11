@@ -17,13 +17,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { InlineThemeSwitcher } from "@/components/theme-menu";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
-import { AUTH } from "@/lib/copy/vocabulary";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 import { globalHref } from "@/lib/routing";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
@@ -54,10 +54,7 @@ import { VersionLabel } from "./version-label";
 import { useConsent } from "@repo/privacy/consent-provider";
 
 /** What the profile bar says in place of the person's name while a sign-out is under way. */
-const SIGNING_OUT = "Signing out…";
-
 /** What the person is told when the session could not be ended. */
-const SIGN_OUT_FAILED = "Couldn't sign you out. You are still signed in. Try again.";
 
 /**
  * The pinned bottom bar of the sidebar: avatar + username, a three-dot button that opens
@@ -76,6 +73,7 @@ const SIGN_OUT_FAILED = "Couldn't sign you out. You are still signed in. Try aga
  * `signOutOfConsole` (`./sign-out.ts`).
  */
 export function SidebarProfile() {
+  const t = useTranslations("shell.profile");
   const edition = useShellEdition();
   const isHosted = isHostedService(edition);
   const links = instanceLinks(edition);
@@ -123,7 +121,7 @@ export function SidebarProfile() {
     if (outcome === "failed") {
       signOutStarted.current = false;
       setSigningOut(false);
-      toast.error(SIGN_OUT_FAILED);
+      toast.error(t("signOutFailed"));
       return false;
     }
     return true;
@@ -158,7 +156,7 @@ export function SidebarProfile() {
           data-state={signingOut ? "signing-out" : undefined}
           className="min-w-0 flex-1 truncate text-ui-md font-medium text-foreground"
         >
-          {signingOut ? SIGNING_OUT : displayName(user)}
+          {signingOut ? t("signingOut") : displayName(user)}
         </span>
       </div>
 
@@ -167,7 +165,7 @@ export function SidebarProfile() {
           render={
             <button
               type="button"
-              aria-label="Account menu"
+              aria-label={t("menu")}
               disabled={signingOut}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             >
@@ -183,12 +181,12 @@ export function SidebarProfile() {
                   {displayName(user)}
                 </p>
                 <p className="truncate text-xs leading-none text-muted-foreground">
-                  {user?.email ?? "Loading…"}
+                  {user?.email ?? t("loading")}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Account settings"
+                aria-label={t("accountSettings")}
                 onClick={() => {
                   // Close the menu first, then open the dialog (avoids a focus race).
                   setMenuOpen(false);
@@ -211,7 +209,7 @@ export function SidebarProfile() {
               }}
               className="cursor-pointer"
             >
-              Feedback
+              {t("feedback")}
               <MessageSquare className="ml-auto h-4 w-4 text-muted-foreground" />
             </DropdownMenuItem>
           ) : (
@@ -223,7 +221,7 @@ export function SidebarProfile() {
                   rel="noreferrer"
                   className="cursor-pointer"
                 >
-                  Report an issue
+                  {t("reportIssue")}
                   <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
                 </a>
               }
@@ -236,7 +234,7 @@ export function SidebarProfile() {
             <DropdownMenuItem
               render={
                 <a href={links.home} className="cursor-pointer">
-                  Home page
+                  {t("homePage")}
                   <Home className="ml-auto h-4 w-4 text-muted-foreground" />
                 </a>
               }
@@ -250,7 +248,7 @@ export function SidebarProfile() {
                 rel="noreferrer"
                 className="cursor-pointer"
               >
-                Changelog
+                {t("changelog")}
                 <History className="ml-auto h-4 w-4 text-muted-foreground" />
               </a>
             }
@@ -258,7 +256,7 @@ export function SidebarProfile() {
           <DropdownMenuItem
             render={
               <Link href={globalHref(orgSlug, "support")} className="cursor-pointer">
-                Help
+                {t("help")}
                 <LifeBuoy className="ml-auto h-4 w-4 text-muted-foreground" />
               </Link>
             }
@@ -270,13 +268,13 @@ export function SidebarProfile() {
             }}
             className="cursor-pointer"
           >
-            Privacy settings
+            {t("privacySettings")}
             <Cookie className="ml-auto h-4 w-4 text-muted-foreground" />
           </DropdownMenuItem>
           <DropdownMenuItem
             render={
               <Link href="/docs" className="cursor-pointer">
-                Docs
+                {t("docs")}
                 <BookOpen className="ml-auto h-4 w-4 text-muted-foreground" />
               </Link>
             }
@@ -289,7 +287,7 @@ export function SidebarProfile() {
                 rel="noreferrer"
                 className="cursor-pointer"
               >
-                Source &amp; licenses
+                {t("source")}
                 <Code2 className="ml-auto h-4 w-4 text-muted-foreground" />
               </a>
             }
@@ -301,7 +299,7 @@ export function SidebarProfile() {
             disabled={signingOut}
             className="cursor-pointer text-destructive focus:text-destructive"
           >
-            {AUTH.signOut}
+            {t("signOut")}
             <LogOut className="ml-auto h-4 w-4" />
           </DropdownMenuItem>
 
@@ -316,7 +314,7 @@ export function SidebarProfile() {
                     openUpgrade();
                   }}
                 >
-                  Upgrade to Pro
+                  {t("upgrade")}
                 </Button>
               </div>
             </>
@@ -335,7 +333,7 @@ export function SidebarProfile() {
                     rel="noreferrer"
                     className="cursor-pointer"
                   >
-                    Status
+                    {t("status")}
                     <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
                   </a>
                 }
@@ -365,10 +363,10 @@ export function SidebarProfile() {
         onOpenChange={(open) => {
           if (!open) setUnsavedOnSignOut(null);
         }}
-        title={`${AUTH.signOut} with unsaved messages?`}
+        title={t("signOutUnsavedTitle")}
         description={signOutWarning(unsavedOnSignOut ?? 0)}
-        confirmLabel={AUTH.signOut}
-        pendingLabel={SIGNING_OUT}
+        confirmLabel={t("signOut")}
+        pendingLabel={t("signingOut")}
         severity={{ level: "confirm" }}
         run={handleSignOut}
       />

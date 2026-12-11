@@ -10,6 +10,7 @@ import { ArrowUpRight, HelpCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { cn } from "./utils";
+import { useUiWords } from "./ui-words";
 
 interface FieldHelpProps {
   title: string;
@@ -34,10 +35,11 @@ export function FieldHelp({
   children,
   className,
   docsHref,
-  docsLabel = "Learn more",
+  docsLabel,
   side = "top",
   align = "start",
 }: FieldHelpProps) {
+  const words = useUiWords();
   return (
     <Popover>
       <PopoverTrigger
@@ -64,7 +66,7 @@ export function FieldHelp({
             href={docsHref}
             className="mt-2.5 inline-flex items-center gap-1 border-border border-b pb-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
           >
-            {docsLabel}
+            {docsLabel ?? words.learnMore}
             <ArrowUpRight className="size-3" />
           </a>
         )}

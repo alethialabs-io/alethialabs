@@ -23,6 +23,7 @@
 
 import { RELEASE_STAGE } from "@repo/legal/launch";
 import { env } from "next-runtime-env";
+import { useTranslations } from "next-intl";
 
 /**
  * The platform release name: one name for the console, CLI and runner of this release. Whether it
@@ -71,6 +72,7 @@ export function versionFacts(buildValue: string | undefined): VersionFacts {
  */
 export function VersionLabel() {
 	const facts = versionFacts(env("NEXT_PUBLIC_APP_VERSION"));
+	const t = useTranslations("shell.version");
 	return (
 		<p
 			data-slot="version-label"
@@ -83,7 +85,7 @@ export function VersionLabel() {
 			{facts.build !== null && (
 				<>
 					<span aria-hidden="true">·</span>
-					<span className="sr-only">build </span>
+					<span className="sr-only">{t("build")} </span>
 					<span className="truncate">{facts.build}</span>
 				</>
 			)}

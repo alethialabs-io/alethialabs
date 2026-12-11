@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ThemeToggle } from "@repo/ui/theme-toggle";
 
 /**
@@ -14,10 +15,11 @@ import { ThemeToggle } from "@repo/ui/theme-toggle";
  * two cannot drift apart.
  */
 export function InlineThemeSwitcher() {
+	const t = useTranslations("shell.theme");
 	return (
 		<div className="flex items-center justify-between px-2 py-1.5">
-			<span className="text-sm">Theme</span>
-			<ThemeToggle />
+			<span className="text-sm">{t("label")}</span>
+			<ThemeToggle labels={{ system: t("system"), light: t("light"), dark: t("dark") }} />
 		</div>
 	);
 }
