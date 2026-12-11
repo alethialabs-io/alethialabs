@@ -12,6 +12,19 @@
 			"version": "2026-12-07",
 			"displayedDate": "2026-12-07",
 			"contentHash": "2b6e811c8f7fb6c22f97b52f58087723bcbc671dceb74e82a0a803847e2e8796",
+			"betaTerms": {
+				"version": "2026-12-07",
+				"beta": [
+					"Alethia is in public beta until we announce that it is generally available.",
+					"Alethia е в публична бета версия, докато не обявим, че е общодостъпна."
+				],
+				"noServiceLevel": [
+					"We do not promise any uptime, response time, or support time on any plan bought through the Service, including Pro, and we do not give service credits.",
+					"A service level applies only if a signed order states one.",
+					"Не обещаваме определено време на работа, време за отговор или време за поддръжка за нито един план, закупен чрез Услугата, включително Pro, и не предоставяме компенсации под формата на кредити.",
+					"Ниво на обслужване се прилага само ако е посочено в подписана поръчка."
+				]
+			},
 			"owner": "LEG-L2"
 		},
 		{
