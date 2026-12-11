@@ -193,7 +193,58 @@ export const CLASSES = [
 		id: "company-ops-notes",
 		why: "The agents' internal programme ledger, coordination rules and credential broker.",
 		goes: "private, per the harness curation (#7975)",
-		prefixes: ["PROGRAMME.md", ".claude/COORDINATION.md", "scripts/creds/", "scripts/creds.py"],
+		// The credential broker (scripts/creds/, scripts/creds.py) was here until #8055 moved it to
+		// harness-private, below: it is part of the copy the private harness now owns, so it freezes
+		// with the rest. The two documents stay here, unfrozen: programme.yml's bot still rewrites
+		// PROGRAMME.md's generated half on dev, and a freeze would refuse that.
+		prefixes: ["PROGRAMME.md", ".claude/COORDINATION.md"],
+	},
+	{
+		id: "harness-private",
+		why: "The maintainer's agent harness: the guard hooks, the box/board/foundry skills and the board, programme, credential and backup scripts. It runs the company's fleet, not the product.",
+		goes: "the private harness, alethialabs-io/harness, cloned beside this checkout at ../harness (edit ../harness/hooks, ../harness/skills or ../harness/scripts instead; #7975)",
+		// The list is #8055's, from the harness design (epic #7975): what was copied to
+		// alethialabs-io/harness and is to be deleted here. Each prefix has a counterpart in ../harness
+		// today (the dev skill is ../harness/skills/box). NOT here, deliberately, because they stay
+		// public: guard-secrets.sh and check-migration-chain.sh (a contributor's own guards), the
+		// worktree lease library and scripts/worktree.sh (CLAUDE.md §3 of the private half: "stays
+		// public"), the shim scripts/harness.sh, and every other skill under .claude/skills/. The
+		// self-test holds each of those out. Hooks are named one by one, never as ".claude/hooks/", so
+		// a new public hook is not classed by accident.
+		prefixes: [
+			".claude/hooks/guard-compose.sh",
+			".claude/hooks/guard-destroy.sh",
+			".claude/hooks/guard-merge.sh",
+			".claude/hooks/guard-runtime.sh",
+			".claude/hooks/guard-spend.sh",
+			".claude/hooks/guard-worktree.sh",
+			".claude/hooks/session-",
+			".claude/hooks/lib/cmdline.sh",
+			".claude/skills/dev/",
+			".claude/skills/console-prod-qa/",
+			".claude/skills/foundry/",
+			".claude/skills/decompose/",
+			"scripts/backups-ls.sh",
+			"scripts/board-dashboard.mjs",
+			"scripts/check-one-board.mjs",
+			"scripts/claim-work.sh",
+			"scripts/complete-work.sh",
+			"scripts/coordinate.sh",
+			"scripts/decompose-validate.mjs",
+			"scripts/engine.sh",
+			"scripts/programme-fetch.sh",
+			"scripts/programme-rollup.mjs",
+			"scripts/seed-launch-board.sh",
+			"scripts/lib/board-",
+			"scripts/lib/scope-overlap.mjs",
+			"scripts/creds/",
+			"scripts/creds.py",
+		],
+		// Frozen from the start: the copy in alethialabs-io/harness already exists and has already moved
+		// on (guard-spend.sh, cmdline.sh and the console-prod-qa skill differ from the copies here on
+		// 2026-12-05), so a change made here would be lost or would fork the two. Recorded files stay
+		// until the deletion PRs remove them, and each removal shrinks the ledger (--prune).
+		frozen: true,
 	},
 	{
 		id: "dead",
@@ -423,7 +474,8 @@ function report(fresh, stale, out) {
 	}
 	for (const { id, file } of fresh) {
 		const c = CLASSES.find((k) => k.id === id);
-		out.error(`✗ ${file}: new ${id} content in the public repo. ${c.why} It goes to ${c.goes}.`);
+		const frozenNote = c.frozen ? " The class is FROZEN: nothing is added to it here, only deleted." : "";
+		out.error(`✗ ${file}: new ${id} content in the public repo. ${c.why} It goes to ${c.goes}.${frozenNote}`);
 	}
 	for (const { id, file } of stale) {
 		out.error(`✗ ${LEDGER}: "${file}" (${id}) is no longer tracked; run with --prune to drop it.`);
@@ -488,6 +540,29 @@ function selfTest() {
 		expect("and it stays clear", run(dir, { out: quiet }), 0);
 		const pruned = readLedger(path.join(dir, LEDGER));
 		expect("--prune removed exactly that entry", pruned["marketing-site"].length, 0);
+
+		// harness-private (#8055): recorded files pass, a new one fails and names ../harness, and a
+		// deletion fails until the ledger shrinks with it.
+		write("scripts/claim-work.sh");
+		write(".claude/hooks/guard-spend.sh");
+		write(LEDGER, `${JSON.stringify({ "harness-private": ["scripts/claim-work.sh", ".claude/hooks/guard-spend.sh"] })}\n`);
+		git("add", "-A");
+		expect("recorded harness-private files pass", run(dir, { out: quiet }), 0);
+
+		write(".claude/skills/foundry/NEW.md");
+		git("add", "-A");
+		const said = [];
+		const capture = { log() {}, error: (m) => said.push(m) };
+		expect("a new harness-private file fails", run(dir, { out: capture }), 1);
+		expect("and the refusal points at ../harness", said.some((m) => m.includes(".claude/skills/foundry/NEW.md") && m.includes("../harness")), true);
+		git("rm", "-q", "-f", ".claude/skills/foundry/NEW.md");
+		expect("removing it again passes", run(dir, { out: quiet }), 0);
+
+		git("rm", "-q", "-f", "scripts/claim-work.sh");
+		expect("deleting a recorded harness-private file without shrinking the ledger fails", run(dir, { out: quiet }), 1);
+		expect("--prune shrinks it", run(dir, { prune: true, out: quiet }), 0);
+		const shrunk = readLedger(path.join(dir, LEDGER))["harness-private"];
+		expect("the ledger lost exactly the deleted file", JSON.stringify(shrunk), JSON.stringify([".claude/hooks/guard-spend.sh"]));
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -514,6 +589,32 @@ function selfTest() {
 			console.error(`self-test FAILED: adding ${f} is not refused by a frozen class`);
 			process.exit(1);
 		}
+	}
+	// harness-private is frozen: adding or editing one of its files fails, deleting one passes.
+	expectFz("an added harness-private skill file fails", frozenViolations([{ status: "added", filename: ".claude/skills/foundry/NEW.md" }]).length, 1);
+	expectFz("a modified harness-private hook fails", frozenViolations([{ status: "modified", filename: ".claude/hooks/guard-merge.sh" }]).length, 1);
+	expectFz("a modified board script fails", frozenViolations([{ status: "modified", filename: "scripts/claim-work.sh" }]).length, 1);
+	expectFz("a deleted harness-private file passes", frozenViolations([{ status: "removed", filename: "scripts/creds.py" }]).length, 0);
+	// What stays public beside it is not claimed: a contributor's own guards, the lease library, the
+	// shim, the other skills, and the two documents that stay in company-ops-notes.
+	for (const kept of [
+		".claude/hooks/guard-secrets.sh",
+		".claude/hooks/check-migration-chain.sh",
+		".claude/hooks/guard-new-public.sh",
+		"scripts/lib/wt-lease.sh",
+		"scripts/worktree.sh",
+		"scripts/harness.sh",
+		".claude/skills/db-pipeline/SKILL.md",
+		".claude/skills/development/SKILL.md",
+	]) {
+		if (classOf(kept) !== null) {
+			console.error(`self-test FAILED: ${kept} stays public, but a class claims it`);
+			process.exit(1);
+		}
+	}
+	if (classOf("PROGRAMME.md") !== "company-ops-notes" || classOf("scripts/creds/profiles.json") !== "harness-private") {
+		console.error("self-test FAILED: PROGRAMME.md stays company-ops-notes (unfrozen) and the credential broker is harness-private");
+		process.exit(1);
 	}
 	// The estate paths kept public by decision (2026-12-03, #7970) stay unclassed; the moved
 	// email-ses/bootstrap stays classed next to its public parent stack.
@@ -581,7 +682,7 @@ function selfTest() {
 	expectFz("an unchanged-content modified package.json passes", fv([pjChange(app)]), 0);
 	expectFz("a CHANGELOG.md does not exempt its siblings", fv([{ status: "modified", filename: "apps/marketing/CHANGELOG.md" }, { status: "modified", filename: "apps/marketing/a.tsx" }]), 1);
 	expectFz("a file merely ending in CHANGELOG.md is held", fv([{ status: "modified", filename: "apps/marketing/OLD-CHANGELOG.md" }]), 1);
-	console.log("self-test passed: 37 cases");
+	console.log("self-test passed: 50 cases");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
