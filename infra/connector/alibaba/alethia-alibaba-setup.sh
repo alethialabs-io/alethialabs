@@ -84,8 +84,19 @@ echo "    CA fingerprints: ${FINGERPRINTS}"
 echo ""
 echo "==> Creating the RAM OIDC provider '${OIDC_PROVIDER_NAME}'..."
 if aliyun ims GetOIDCProvider --OIDCProviderName "${OIDC_PROVIDER_NAME}" >/dev/null 2>&1; then
-  echo "    OIDC provider already exists, updating fingerprints."
-  aliyun ims UpdateOIDCProvider --OIDCProviderName "${OIDC_PROVIDER_NAME}" --Fingerprints "${FINGERPRINTS}" >/dev/null
+  # UpdateOIDCProvider takes no fingerprints (only ClientIds, IssuanceLimitTime, NewDescription,
+  # CustomConditionClaims); passing --Fingerprints made every re-run fail. Fingerprints are added one
+  # at a time with AddFingerprintToOIDCProvider, skipping any the provider already holds.
+  echo "    OIDC provider already exists, updating its audience and fingerprints."
+  aliyun ims UpdateOIDCProvider --OIDCProviderName "${OIDC_PROVIDER_NAME}" --ClientIds "${AUDIENCE}" >/dev/null
+  # A 40-hex SHA-1 fingerprint cannot collide with anything else in the provider's JSON.
+  EXISTING_FPS=$(aliyun ims GetOIDCProvider --OIDCProviderName "${OIDC_PROVIDER_NAME}")
+  for fp in $(printf '%s' "${FINGERPRINTS}" | tr ',' ' '); do
+    case "${EXISTING_FPS}" in
+      *"${fp}"*) ;;
+      *) aliyun ims AddFingerprintToOIDCProvider --OIDCProviderName "${OIDC_PROVIDER_NAME}" --Fingerprint "${fp}" >/dev/null ;;
+    esac
+  done
 else
   aliyun ims CreateOIDCProvider \
     --OIDCProviderName "${OIDC_PROVIDER_NAME}" \

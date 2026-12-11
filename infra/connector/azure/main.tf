@@ -130,6 +130,9 @@ resource "azurerm_role_definition" "alethia_provisioner" {
       "Microsoft.ManagedIdentity/userAssignedIdentities/*",
       # Key Vault control plane + soft-delete purge (purge_protection reuses names).
       "Microsoft.KeyVault/vaults/*",
+      # Read precedes purge: the provider reads the soft-deleted vault before it purges it, so without
+      # this a destroy deletes the vault and then 403s, leaving it and its resource group behind.
+      "Microsoft.KeyVault/locations/deletedVaults/read",
       "Microsoft.KeyVault/locations/deletedVaults/purge/action",
       "Microsoft.KeyVault/locations/operationResults/read",
       # Role assignments — needed for the external-dns identity; CONSTRAINED below.
@@ -168,7 +171,7 @@ resource "azurerm_role_definition" "alethia_provisioner" {
     # Alibaba key verbs in infra/connector/alibaba/main.tf.
     not_data_actions = [
       "Microsoft.KeyVault/vaults/keys/decrypt/action",
-      "Microsoft.KeyVault/vaults/keys/unwrapKey/action",
+      "Microsoft.KeyVault/vaults/keys/unwrap/action",
       "Microsoft.KeyVault/vaults/keys/sign/action",
       "Microsoft.KeyVault/vaults/keys/release/action",
     ]

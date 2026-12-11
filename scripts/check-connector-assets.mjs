@@ -18,9 +18,21 @@ const PAIRS = [
 		"infra/connector/azure/alethia-azure-setup.sh",
 		"apps/console/public/alethia-azure-setup.sh",
 	],
+	// The CLI's embedded copy (`alethia connector azure` runs it in Cloud Shell). It drifted to a
+	// DNS-only role condition and a hardcoded eastus while this file moved on, so it is a pair now too.
+	[
+		"infra/connector/azure/alethia-azure-setup.sh",
+		"apps/cli/internal/connector/azure-setup.sh",
+	],
 	[
 		"infra/connector/alibaba/alethia-alibaba-setup.sh",
 		"apps/console/public/alethia-alibaba-setup.sh",
+	],
+	// The CLI's embedded copy (`alethia connector alibaba` prints it). It had drifted to broad
+	// Aliyun*FullAccess system policies and the old --Fingerprints re-run bug, so it is a pair now too.
+	[
+		"infra/connector/alibaba/alethia-alibaba-setup.sh",
+		"apps/cli/internal/connector/alibaba-setup.sh",
 	],
 	[
 		"infra/connector/gcp/alethia-gcp-setup.sh",
@@ -65,6 +77,69 @@ for (const [src, copy] of PAIRS) {
 	if (a === null) failures.push(`missing canonical source: ${src}`);
 	else if (b === null) failures.push(`missing public copy: ${copy}`);
 	else if (a !== b) failures.push(`${copy} is out of sync with ${src}`);
+}
+
+/**
+ * The role-definition GUIDs one Azure connector setup grants its identity the right to assign. The two
+ * setups (the Cloud Shell script and the Terraform module) are different files, so byte parity cannot
+ * compare them; this compares what they ALLOW. Each set is read from the one place it is declared —
+ * `ASSIGNABLE_ROLES="${A}, ${B}"` with `A="<guid>"` lines in the script, the
+ * `provisioner_assignable_role_ids` list in main.tf — so a GUID mentioned anywhere else (a comment, a
+ * different condition) is not counted.
+ */
+function azureAssignableRoles() {
+	const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+	const sh = readFileSync("infra/connector/azure/alethia-azure-setup.sh", "utf8");
+	const list = sh.match(/^ASSIGNABLE_ROLES="([^"]*)"$/m);
+	const vars = new Map([...sh.matchAll(/^([A-Z_]+)="([0-9a-f-]{36})"$/gm)].map((m) => [m[1], m[2]]));
+	const script = list ? [...list[1].matchAll(/\$\{([A-Z_]+)\}/g)].map((m) => vars.get(m[1]) ?? `unresolved:${m[1]}`) : [];
+	const tf = readFileSync("infra/connector/azure/main.tf", "utf8");
+	const block = tf.match(/provisioner_assignable_role_ids\s*=\s*join\([^[]*\[([\s\S]*?)\]\)/);
+	const module = block ? block[1].split("\n").map((l) => l.replace(/#.*/, "")).join("\n").match(GUID) ?? [] : [];
+	return { script: new Set(script), module: new Set(module), found: { script: list !== null, module: block !== null } };
+}
+
+/**
+ * The custom role's permission lists as each Azure setup declares them: the script's role JSON
+ * ("Actions", "DataActions", "NotDataActions") and main.tf's `azurerm_role_definition.alethia_provisioner`
+ * permissions block (comments stripped). Returns null for a list that cannot be found.
+ */
+function azureRolePermissions() {
+	const quoted = (text) => new Set([...text.matchAll(/"(Microsoft\.[^"]+)"/g)].map((m) => m[1]));
+	const sh = readFileSync("infra/connector/azure/alethia-azure-setup.sh", "utf8");
+	const shList = (key) => {
+		const m = sh.match(new RegExp(`"${key}":\\s*\\[([\\s\\S]*?)\\]`));
+		return m ? quoted(m[1]) : null;
+	};
+	const tf = readFileSync("infra/connector/azure/main.tf", "utf8");
+	const role = tf.match(/resource "azurerm_role_definition" "alethia_provisioner"[\s\S]*?permissions\s*\{([\s\S]*?)\n {2}\}\n/);
+	const body = role ? role[1].replace(/#.*/g, "") : "";
+	const tfList = (key) => {
+		const m = body.match(new RegExp(`(?:^|\\s)${key}\\s*=\\s*\\[([\\s\\S]*?)\\]`));
+		return m ? quoted(m[1]) : null;
+	};
+	return [
+		["Actions", shList("Actions"), tfList("actions")],
+		["DataActions", shList("DataActions"), tfList("data_actions")],
+		["NotDataActions", shList("NotDataActions") ?? new Set(), tfList("not_data_actions") ?? new Set()],
+	];
+}
+
+for (const [name, script, module] of azureRolePermissions()) {
+	if (script === null || module === null) {
+		failures.push(`could not read the Azure role's ${name} from ${script === null ? "the setup script" : "main.tf"}`);
+		continue;
+	}
+	for (const a of module) if (!script.has(a)) failures.push(`the Azure setup script's role lacks ${name} ${a}, which main.tf has`);
+	for (const a of script) if (!module.has(a)) failures.push(`the Azure setup script's role has ${name} ${a}, which main.tf lacks`);
+}
+
+const roles = azureAssignableRoles();
+if (!roles.found.script) failures.push("infra/connector/azure/alethia-azure-setup.sh: no ASSIGNABLE_ROLES line to read");
+if (!roles.found.module) failures.push("infra/connector/azure/main.tf: no provisioner_assignable_role_ids list to read");
+if (roles.found.script && roles.found.module) {
+	for (const id of roles.module) if (!roles.script.has(id)) failures.push(`the Azure setup script may not assign ${id}, which main.tf allows`);
+	for (const id of roles.script) if (!roles.module.has(id)) failures.push(`the Azure setup script allows ${id}, which main.tf does not`);
 }
 
 if (failures.length > 0) {

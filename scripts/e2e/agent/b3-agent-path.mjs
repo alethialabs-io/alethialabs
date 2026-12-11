@@ -180,12 +180,34 @@ export function mcpEndpoint(url) {
 // ── the design ────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The default OpenTofu release, read from the compat matrix the console's own default comes from
+ * (apps/console/lib/compat/iac-engine.ts), so the design never names a version the product dropped.
+ */
+export function defaultIacVersion() {
+	const matrix = JSON.parse(readFileSync(join(REPO_ROOT, "packages/core/compat/matrix.json"), "utf8"));
+	const engines = Array.isArray(matrix.engines) ? matrix.engines : [];
+	const tofu = engines.find((e) => e?.id === "opentofu");
+	if (!tofu?.default) throw new Error("packages/core/compat/matrix.json has no opentofu engine with a default");
+	return tofu.default;
+}
+
+/**
  * The smallest design that is still the golden path: a network and a one-node cluster, nothing else.
  * Every other component is empty, so a pass measures the path, not an add-on.
  */
 export function goldenDesign({ name, region, cloudIdentity, instanceType }) {
 	return {
-		project: { project_name: name, environment_stage: "development", region, cloud_identity_id: cloudIdentity, webhook_ca_consumers: [] },
+		project: {
+			project_name: name,
+			environment_stage: "development",
+			region,
+			cloud_identity_id: cloudIdentity,
+			webhook_ca_consumers: [],
+			iac_version: defaultIacVersion(),
+		},
+		// The board's save schema requires the repositories object; an empty one is a cluster with no
+		// GitOps destination, which is all the golden path needs.
+		repositories: {},
 		network: { provision_network: true, cidr_block: "10.0.0.0/16", single_nat_gateway: true },
 		cluster: {
 			cluster_version: "1.35",
@@ -239,16 +261,22 @@ export function summarize(result) {
 	return out;
 }
 
+/** How many times one JSON-RPC request is tried when the server sends no answer. */
+const RPC_ATTEMPTS = 5;
+
 /**
  * A connection to `/api/mcp` as one bearer. Every call goes in `transcript`, summarized; a refusal
  * comes back as `{ ok: false }`, never thrown, because an agent reads a refusal and decides.
  */
 export class McpConnection {
-	/** @param {string} endpoint @param {string} token @param {typeof fetch} fetchImpl */
-	constructor(endpoint, token, fetchImpl = fetch) {
+	/** @param {string} endpoint @param {string} token @param {typeof fetch} fetchImpl @param {(ms: number) => Promise<void>} pause */
+	constructor(endpoint, token, fetchImpl = fetch, pause = (ms) => new Promise((r) => setTimeout(r, ms))) {
 		this.endpoint = endpoint;
 		this.token = token;
 		this.fetchImpl = fetchImpl;
+		this.pause = pause;
+		/** Signs in again when the bearer expires; null means an expired token is a failure. */
+		this.renew = null;
 		this.nextId = 1;
 		this.transcript = [];
 	}
@@ -269,12 +297,21 @@ export class McpConnection {
 			"io.modelcontextprotocol/clientInfo": { name: "alethia-b3-agent-path", version: "1" },
 			"io.modelcontextprotocol/clientCapabilities": {},
 		};
-		const res = await this.fetchImpl(this.endpoint, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({ jsonrpc: "2.0", id, method, params: { ...params, _meta: envelope } }),
-			signal: AbortSignal.timeout(90_000),
-		});
+		const body = JSON.stringify({ jsonrpc: "2.0", id, method, params: { ...params, _meta: envelope } });
+		// A run waits on people for up to an hour, polling all the while, so one dropped connection or
+		// one gateway 5xx must not end it: on 2026-12-10 a single "fetch failed" during the destroy
+		// approval killed a run with a live AKS cluster behind it. Only failures where the server sent
+		// no answer are retried; a tool's own refusal is an answer and is returned as-is.
+		let res;
+		for (let attempt = 1; ; attempt++) {
+			try {
+				res = await this.fetchImpl(this.endpoint, { method: "POST", headers, body, signal: AbortSignal.timeout(90_000) });
+				if (![502, 503, 504].includes(res.status) || attempt >= RPC_ATTEMPTS) break;
+			} catch (err) {
+				if (attempt >= RPC_ATTEMPTS) throw err;
+			}
+			await this.pause(2_000 * attempt);
+		}
 		const text = await res.text();
 		try {
 			return parseRpcBody(text);
@@ -291,10 +328,19 @@ export class McpConnection {
 		return (res.result?.tools ?? []).map((t) => t.name);
 	}
 
-	/** Calls tool `name`; returns `{ ok, result }` or `{ ok: false, error, message }`. */
+	/**
+	 * Calls tool `name`; returns `{ ok, result }` or `{ ok: false, error, message }`. When the bearer has
+	 * expired and `this.renew` is set, signs in again once and repeats the call: the agent-path client
+	 * has no refresh grant, so a token lives an hour, and a person may take longer than that to
+	 * approve (on 2026-12-10 one approval took two hours).
+	 */
 	async call(name, args) {
 		const at = new Date().toISOString();
-		const res = await this.rpc("tools/call", { name, arguments: args });
+		let res = await this.rpc("tools/call", { name, arguments: args });
+		if (this.renew && res.error && /token expired/i.test(String(res.error.message ?? ""))) {
+			this.token = await this.renew();
+			res = await this.rpc("tools/call", { name, arguments: args });
+		}
 		let outcome;
 		if (res.error) outcome = { ok: false, error: `rpc_${res.error.code}`, message: res.error.message };
 		else if (res.result?.isError) {
@@ -551,12 +597,14 @@ async function main(opts) {
 	if (opts.record && buildSha === null) throw new UsageError("cannot tell which build is under test: pass --build-sha");
 
 	let token;
+	let renew = null;
 	if (opts.login) {
-		({ accessToken: token } = await login({
+		renew = async () => (await login({
 			resource: endpoint,
 			log: (l) => console.log(l),
 			client: { path: AGENT_PATH_CLIENT_PATH, scopes: AGENT_PATH_SCOPES, name: "Alethia agent-path run" },
-		}));
+		})).accessToken;
+		token = await renew();
 	} else {
 		token = process.env[opts.tokenEnv];
 		if (!token) throw new UsageError(`no token: pass --login, or set ${opts.tokenEnv}`);
@@ -564,6 +612,7 @@ async function main(opts) {
 
 	console.log(`B3 agent path · ${opts.cloud} · ${endpoint} · build ${buildSha ?? "(not recorded)"}`);
 	const conn = new McpConnection(endpoint, token);
+	conn.renew = renew;
 	const date = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 	const run = await runPath(conn, opts);
 	console.log(`\nverdict: ${run.verdict}${run.reason ? ` — ${run.reason}` : ""}`);
@@ -661,6 +710,40 @@ async function selfTest() {
 
 	const sse = await scenario({ decide: () => "approved", sse: true });
 	ok("an SSE-framed server answers the same", sse.run.verdict === "pass", sse.run.reason ?? "");
+
+	// A dropped connection and a gateway 503 are retried; the third attempt's answer is the result.
+	{
+		let calls = 0;
+		const flaky = async () => {
+			calls++;
+			if (calls === 1) throw new TypeError("fetch failed");
+			if (calls === 2) return new Response("bad gateway", { status: 503 });
+			return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "plan" }] } }), { headers: { "content-type": "application/json" } });
+		};
+		const conn = new McpConnection("http://127.0.0.1:9/api/mcp", token, flaky, async () => {});
+		const tools = await conn.listTools().catch((e) => e);
+		ok("a dropped connection and a 503 are retried until the server answers", Array.isArray(tools) && tools[0] === "plan" && calls === 3, String(tools));
+		let dead = 0;
+		const down = new McpConnection("http://127.0.0.1:9/api/mcp", token, async () => { dead++; throw new TypeError("fetch failed"); }, async () => {});
+		const err = await down.listTools().then(() => null, (e) => e);
+		ok("…and a server that never answers still fails, after the last attempt", err instanceof TypeError && dead === 5, `${dead} attempts`);
+	}
+
+	// An expired bearer is renewed once and the call repeated with the new token.
+	{
+		const seen = [];
+		const fetchImpl = async (_url, init) => {
+			seen.push(init.headers.authorization);
+			const body = seen.length === 1
+				? { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "token expired" } }
+				: { jsonrpc: "2.0", id: 2, result: { structuredContent: { ok: 1 } } };
+			return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+		};
+		const conn = new McpConnection("http://127.0.0.1:9/api/mcp", "old", fetchImpl, async () => {});
+		conn.renew = async () => "new";
+		const r = await conn.call("list_resources", {});
+		ok("an expired token is renewed and the call repeated with the new one", r.ok && seen.join(",") === "Bearer old,Bearer new", seen.join(","));
+	}
 
 	const rejected = await scenario({ decide: () => "rejected", sse: false });
 	ok("a rejected apply ends in fail at the approval", rejected.run.verdict === "fail" && rejected.run.stoppedAt === "apply-approval", `${rejected.run.verdict} ${rejected.run.stoppedAt}`);
