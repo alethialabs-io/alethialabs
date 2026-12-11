@@ -115,7 +115,7 @@ printf 'TALOS=%s\n' "${ALETHIA_STAGE_TALOS_CONFIG:-ABSENT}"
 printf 'PROC1_HITS=%s\n' "$(tr '\0' '\n' < /proc/1/environ | grep -c 'PARENT-SECRET' || true)"
 printf 'MOUNT=%s\n' "$(cat '` + filepath.Join(credDir, "config") + `' 2>/dev/null || echo MISSING)"
 printf 'UID=%s\n' "$(id -u)"
-if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=READONLY'; fi
+if { echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json"; } 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=READONLY'; fi
 `
 	// The uid the stage must run as is the one the decision table chose (stage_user.go): the
 	// runner's own on a rootful engine and on rootless podman (keep-id), the namespace root on
@@ -248,7 +248,7 @@ func TestSandboxEscape_RunnerImageUserOwnsItsFiles(t *testing.T) {
 printf 'UID=%s\n' "$(id -u)"
 printf 'STAGE=%s\n' "$(cat "$ALETHIA_STAGE_WORKDIR/stage.json" 2>/dev/null || echo UNREADABLE)"
 printf 'CRED=%s\n' "$(cat "$AWS_CONFIG_FILE" 2>/dev/null || echo UNREADABLE)"
-if echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json" 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=UNWRITABLE'; fi
+if { echo STAGE-WROTE > "$ALETHIA_STAGE_WORKDIR/result.json"; } 2>/dev/null; then echo 'WORKDIR=WRITABLE'; else echo 'WORKDIR=UNWRITABLE'; fi
 `)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -313,14 +313,18 @@ func TestSandboxEscape_EngineCacheIsReadOnly(t *testing.T) {
 	spec := Spec{Kind: "canary", JobID: "canary-3", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
 	c := canaryContainer(t)
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, nil)
+	// Each write is wrapped as `{ cmd > f; } 2>/dev/null`, never `cmd > f 2>/dev/null`: the shell
+	// opens `> f` before it applies `2>/dev/null`, so a refused write printed "sh: can't create …"
+	// on the real stderr, and CombinedOutput could splice it into the middle of a result line
+	// ("sh: READ=VERIFIED-ENGINE"), failing the canary while the cache held.
 	canary := `
 e='` + engineDir + `'
 printf 'READ=%s\n' "$(cat "$e/tofu" 2>/dev/null || echo MISSING)"
-if echo EVIL > "$e/tofu" 2>/dev/null; then echo 'OVERWRITE=WROTE'; else echo 'OVERWRITE=REFUSED'; fi
+if { echo EVIL > "$e/tofu"; } 2>/dev/null; then echo 'OVERWRITE=WROTE'; else echo 'OVERWRITE=REFUSED'; fi
 if rm -f "$e/tofu" 2>/dev/null && [ ! -e "$e/tofu" ]; then echo 'REMOVE=REMOVED'; else echo 'REMOVE=REFUSED'; fi
-if echo EVIL > "$e/planted" 2>/dev/null; then echo 'PLANT=WROTE'; else echo 'PLANT=REFUSED'; fi
+if { echo EVIL > "$e/planted"; } 2>/dev/null; then echo 'PLANT=WROTE'; else echo 'PLANT=REFUSED'; fi
 if [ -e '` + filepath.Join(sibling, "tofu") + `' ]; then echo 'SIBLING=VISIBLE'; else echo 'SIBLING=ABSENT'; fi
-mkdir -p '` + filepath.Join(cacheRoot, "9.9.9") + `' 2>/dev/null && echo EVIL > '` + filepath.Join(cacheRoot, "9.9.9", "tofu") + `' 2>/dev/null
+{ mkdir -p '` + filepath.Join(cacheRoot, "9.9.9") + `' && echo EVIL > '` + filepath.Join(cacheRoot, "9.9.9", "tofu") + `'; } 2>/dev/null
 echo DONE
 `
 	args := append(c.buildArgsWithEngine(spec, childEnv, engineDir), "sh", "-c", canary)
