@@ -8,6 +8,7 @@
 // stored). `AssumeRoleWithOIDC` is an anonymous STS action — authenticated by the OIDC token itself,
 // so there is no AccessKey and no request signature. A successful assume is the proof of access.
 
+import { randomUUID } from "node:crypto";
 import { providerAudience } from "@repo/workload-identity";
 import {
 	assertionSourceForProvider,
@@ -109,7 +110,7 @@ export async function assumeAlibabaRole(
 		Format: "JSON",
 		// ISO 8601 UTC without milliseconds, the form the RPC gateway documents.
 		Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-		SignatureNonce: crypto.randomUUID(),
+		SignatureNonce: randomUUID(),
 	};
 	const body = new URLSearchParams(params).toString();
 
