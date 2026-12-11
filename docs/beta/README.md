@@ -144,8 +144,9 @@ cell by cell, and its tests hold it to that.
 - **Pass:**
   - both checks exit 0 on commit *C*;
   - every entry in `LEGAL_DOCUMENTS` has a `contentHash` that matches its `source`;
-  - the `terms` entry is at a version sealed with the beta and no-SLA wording. Writing that text is
-    board unit LEG-L2. Until LEG-L2 merges, B6 is false.
+  - the `terms` entry is at a version sealed with the beta and no-SLA wording: its `betaTerms.version`
+    is its own `version`. `pnpm check:legal-set` holds each `betaTerms` quote to the sealed source.
+    Board unit LEG-L2 wrote the text (Terms 2026-12-07). With no `betaTerms`, B6 is false.
 
 ### B7 — operations
 
