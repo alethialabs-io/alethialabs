@@ -297,7 +297,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **2 of 9 beta predicates are met.** 6 not met · 1 not measured. Evaluated on this tree at the snapshot instant **2026-12-11T02:02:56Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **3**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **4**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -315,7 +315,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 |---|:---:|:---:|:---:|:---:|
 | **aws** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
-| **azure** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
+| **azure** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
 | **hetzner** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **alibaba** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 
@@ -335,7 +335,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - gcp CLI: ✅ met — `demos/proofs/gcp/20260930T065516Z`
   - gcp agent: ❌ not met — no agent-path record
   - azure CLI: ✅ met — `demos/proofs/azure/20260930T095658Z`
-  - azure agent: ❌ not met — no agent-path record
+  - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by maintainer
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
   - hetzner agent: ❌ not met — no agent-path record
   - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
