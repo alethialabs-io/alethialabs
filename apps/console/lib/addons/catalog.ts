@@ -1512,13 +1512,20 @@ export const ADDON_CATALOG: AddOnDef[] = [
 		license: "Apache-2.0",
 		chartRepo: "https://falcosecurity.github.io/charts",
 		chart: "falco",
-		// chart 9.1.0 → falco 0.44.1. #2866: on Talos the modern eBPF probe died at `scap_init`,
+		// chart 9.2.2 → falco 0.45.2 (libs 0.26.1, driver 11.0.1+driver). #9303: on AKS's
+		// 6.8.0-1074-azure kernel, falco 0.44.1's modern_ebpf `signal_deliver` program failed the
+		// verifier (`R9 invalid mem access 'scalar'`, then `scap_init` failed), because that kernel
+		// exposes the tracepoint's siginfo as a scalar. falcosecurity/libs#3118, fixed by
+		// libs#3119 (BPF_CORE_READ), backported into driver 11.0.1, first shipped in falco 0.45.1
+		// (chart 9.2.1). Nothing between 9.1.0 and 9.2.2 changes the three values set below.
+		//
+		// Earlier, chart 9.1.0 → falco 0.44.1. #2866: on Talos the modern eBPF probe died at `scap_init`,
 		// which read as a Talos ceiling and is not one — it is falcosecurity/falco#3813, where a
 		// stricter BPF verifier pushed `recvmmsg`/`sendmmsg` past the 1M verified-instruction
 		// limit on modern kernels. Fixed upstream by falcosecurity/libs#2893, first shipped in
 		// falco 0.44.0 (chart 9.0.0). The same jump also mounts `driver.sysfsMountPath`
 		// (/sys/kernel) for modern_ebpf, which chart 4.9.0 never did.
-		version: "9.1.0",
+		version: "9.2.2",
 		namespace: "falco",
 		// #2837: falco mounts ten hostPaths and runs `privileged: true` — every one of those is
 		// forbidden by PodSecurity `baseline`, which Talos enforces on every namespace but
