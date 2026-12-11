@@ -1,0 +1,560 @@
+{
+	"endpoint": "https://alethialabs.io/api/mcp",
+	"cloud": "hetzner",
+	"calls": [
+		{
+			"at": "2026-12-11T13:00:21.686Z",
+			"tool": "validate_design",
+			"args": {
+				"design": {
+					"project": {
+						"project_name": "b3-agent-hetzner-20261211-4b14",
+						"environment_stage": "development",
+						"region": "nbg1",
+						"cloud_identity_id": "7546d58b-65ba-4012-a7ef-6948ea9118c0",
+						"webhook_ca_consumers": [],
+						"iac_version": "1.13.11"
+					},
+					"repositories": {},
+					"network": {
+						"provision_network": true,
+						"cidr_block": "10.0.0.0/16",
+						"single_nat_gateway": true
+					},
+					"cluster": {
+						"cluster_version": "1.35",
+						"instance_types": [
+							"cpx22"
+						],
+						"node_min_size": 1,
+						"node_max_size": 1,
+						"node_desired_size": 1,
+						"cluster_admins": [],
+						"provider_config": {}
+					},
+					"dns": {
+						"enabled": false
+					},
+					"source_repos": [],
+					"databases": [],
+					"caches": [],
+					"queues": [],
+					"topics": [],
+					"nosql_tables": [],
+					"secrets": [],
+					"storage_buckets": [],
+					"container_registries": [],
+					"helm_registries": [],
+					"services": []
+				}
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"errors": 0
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:21.872Z",
+			"tool": "create_project",
+			"args": {
+				"name": "b3-agent-hetzner-20261211-4b14",
+				"design": {
+					"project": {
+						"project_name": "b3-agent-hetzner-20261211-4b14",
+						"environment_stage": "development",
+						"region": "nbg1",
+						"cloud_identity_id": "7546d58b-65ba-4012-a7ef-6948ea9118c0",
+						"webhook_ca_consumers": [],
+						"iac_version": "1.13.11"
+					},
+					"repositories": {},
+					"network": {
+						"provision_network": true,
+						"cidr_block": "10.0.0.0/16",
+						"single_nat_gateway": true
+					},
+					"cluster": {
+						"cluster_version": "1.35",
+						"instance_types": [
+							"cpx22"
+						],
+						"node_min_size": 1,
+						"node_max_size": 1,
+						"node_desired_size": 1,
+						"cluster_admins": [],
+						"provider_config": {}
+					},
+					"dns": {
+						"enabled": false
+					},
+					"source_repos": [],
+					"databases": [],
+					"caches": [],
+					"queues": [],
+					"topics": [],
+					"nosql_tables": [],
+					"secrets": [],
+					"storage_buckets": [],
+					"container_registries": [],
+					"helm_registries": [],
+					"services": []
+				},
+				"idempotency_key": "b3-design-d621851d-b96d-487b-a3c3-521e90038225"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "created",
+					"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+					"revision": 34,
+					"errors": 0
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:22.050Z",
+			"tool": "get_resource",
+			"args": {
+				"kind": "project",
+				"id": "214999ea-a30c-44b3-981b-ccb3a1d04a26"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"kind": "project",
+					"resource": {
+						"id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+						"status": "DRAFT"
+					}
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:22.207Z",
+			"tool": "plan",
+			"args": {
+				"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+				"environment_id": "6928c44e-d508-4623-9e93-96156dc63f4c",
+				"destroy": false,
+				"idempotency_key": "b3-plan-a3f455d6-800c-4dc8-a4e9-0012a3770b9f"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"job_id": "89dac8e6-f563-497b-9d53-80b9f665815c"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:22.416Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "89dac8e6-f563-497b-9d53-80b9f665815c",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"subject": "job",
+					"done": true,
+					"stage": null,
+					"job_id": "89dac8e6-f563-497b-9d53-80b9f665815c"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:26.600Z",
+			"tool": "get_plan_result",
+			"args": {
+				"job_id": "89dac8e6-f563-497b-9d53-80b9f665815c"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"job_id": "89dac8e6-f563-497b-9d53-80b9f665815c",
+					"adds": 19,
+					"changes": 0,
+					"destroys": 0
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:26.737Z",
+			"tool": "request_apply",
+			"args": {
+				"plan_job_id": "89dac8e6-f563-497b-9d53-80b9f665815c",
+				"reason": "B3 agent-path run (hetzner): apply the reviewed plan."
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "pending",
+					"job_id": null,
+					"approval_id": "626decdc-9652-42db-adb8-cc83c8c22963",
+					"digest_prefix": "e5258d9c",
+					"expires_at": "2026-12-11T14:00:26.845Z"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:26.961Z",
+			"tool": "wait_for_job",
+			"args": {
+				"approval_id": "626decdc-9652-42db-adb8-cc83c8c22963",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "approved",
+					"subject": "approval",
+					"done": true,
+					"stage": null,
+					"job_id": null
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:45.217Z",
+			"tool": "request_apply",
+			"args": {
+				"plan_job_id": "89dac8e6-f563-497b-9d53-80b9f665815c"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "consumed",
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+					"approval_id": "626decdc-9652-42db-adb8-cc83c8c22963",
+					"digest_prefix": "e5258d9c",
+					"expires_at": "2026-12-11T14:00:26.845Z"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:00:45.469Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "PROCESSING",
+					"subject": "job",
+					"done": false,
+					"stage": null,
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:01:38.863Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "PROCESSING",
+					"subject": "job",
+					"done": false,
+					"stage": null,
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:02:32.493Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "PROCESSING",
+					"subject": "job",
+					"done": false,
+					"stage": null,
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:03:25.925Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "PROCESSING",
+					"subject": "job",
+					"done": false,
+					"stage": null,
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:04:19.322Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"subject": "job",
+					"done": true,
+					"stage": null,
+					"job_id": "8a5b8d72-03c4-461f-b588-92b6ecbc9c46"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:04:27.768Z",
+			"tool": "list_resources",
+			"args": {
+				"kind": "cluster",
+				"filter": {
+					"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26"
+				}
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"kind": "cluster",
+					"items": 1
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:04:27.894Z",
+			"tool": "plan",
+			"args": {
+				"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+				"environment_id": "6928c44e-d508-4623-9e93-96156dc63f4c",
+				"destroy": true,
+				"idempotency_key": "b3-destroy-plan-f1b2a150-7765-4b8a-8c81-645b52e43ddb"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:04:28.169Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "QUEUED",
+					"subject": "job",
+					"done": false,
+					"stage": null,
+					"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:05:21.533Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"subject": "job",
+					"done": true,
+					"stage": null,
+					"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:05:26.333Z",
+			"tool": "get_plan_result",
+			"args": {
+				"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"job_id": "1f95de83-eb50-434e-a77d-665a4ec7fdfc",
+					"adds": 0,
+					"changes": 0,
+					"destroys": 19
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:05:26.493Z",
+			"tool": "request_destroy",
+			"args": {
+				"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+				"environment_id": "6928c44e-d508-4623-9e93-96156dc63f4c",
+				"reason": "B3 agent-path run (hetzner): destroy the reviewed plan."
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "pending",
+					"job_id": null,
+					"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+					"digest_prefix": "d11fb396",
+					"expires_at": "2026-12-11T14:05:26.624Z"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:05:26.658Z",
+			"tool": "wait_for_job",
+			"args": {
+				"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "pending",
+					"subject": "approval",
+					"done": false,
+					"stage": null,
+					"job_id": null
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:06:20.039Z",
+			"tool": "wait_for_job",
+			"args": {
+				"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "pending",
+					"subject": "approval",
+					"done": false,
+					"stage": null,
+					"job_id": null
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:07:13.721Z",
+			"tool": "wait_for_job",
+			"args": {
+				"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "pending",
+					"subject": "approval",
+					"done": false,
+					"stage": null,
+					"job_id": null
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:08:07.223Z",
+			"tool": "wait_for_job",
+			"args": {
+				"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "approved",
+					"subject": "approval",
+					"done": true,
+					"stage": null,
+					"job_id": null
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:08:44.372Z",
+			"tool": "request_destroy",
+			"args": {
+				"project_id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+				"environment_id": "6928c44e-d508-4623-9e93-96156dc63f4c"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "consumed",
+					"job_id": "e2acdfc4-7f8a-4a33-be85-22da3715d1b5",
+					"approval_id": "80ed6ce6-ea47-42a1-baf0-6bcf3963fab2",
+					"digest_prefix": "d11fb396",
+					"expires_at": "2026-12-11T14:05:26.624Z"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:08:44.674Z",
+			"tool": "wait_for_job",
+			"args": {
+				"job_id": "e2acdfc4-7f8a-4a33-be85-22da3715d1b5",
+				"timeout_s": 50
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"status": "SUCCESS",
+					"subject": "job",
+					"done": true,
+					"stage": null,
+					"job_id": "e2acdfc4-7f8a-4a33-be85-22da3715d1b5"
+				}
+			}
+		},
+		{
+			"at": "2026-12-11T13:09:27.234Z",
+			"tool": "get_resource",
+			"args": {
+				"kind": "project",
+				"id": "214999ea-a30c-44b3-981b-ccb3a1d04a26"
+			},
+			"outcome": {
+				"ok": true,
+				"result": {
+					"kind": "project",
+					"resource": {
+						"id": "214999ea-a30c-44b3-981b-ccb3a1d04a26",
+						"status": "DESTROYED"
+					}
+				}
+			}
+		}
+	]
+}
