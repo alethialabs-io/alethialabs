@@ -77,15 +77,14 @@ describe("assumeAlibabaRole (AssumeRoleWithOIDC)", () => {
 		expect(params.get("RoleArn")).toBe(identity.credentials.role_arn);
 		expect(params.get("OIDCProviderArn")).toBe(identity.credentials.oidc_provider_arn);
 		expect(params.get("OIDCToken")).toBeTruthy();
-		// Anonymous call — no AccessKey / signature, and none of the signature common-params either:
-		// sending SignatureNonce/Timestamp on an UNSIGNED request makes the RPC gateway expect a
-		// signature and reject the call.
+		// Anonymous call — no AccessKey and no signature. STS still requires `Timestamp`: without it
+		// it answers MissingTimestamp, which failed every Alibaba connect on 2026-12-11.
 		expect(params.get("AccessKeyId")).toBeNull();
 		expect(params.get("Signature")).toBeNull();
-		expect(params.get("SignatureNonce")).toBeNull();
 		expect(params.get("SignatureMethod")).toBeNull();
-		expect(params.get("Timestamp")).toBeNull();
-		// Exactly the action-specific param set (plus Version/Format) — nothing signature-adjacent.
+		expect(params.get("Timestamp")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+		expect(params.get("SignatureNonce")).toMatch(/^[0-9a-f-]{36}$/);
+		// Exactly the action-specific param set, plus Version/Format and the two common params.
 		expect([...params.keys()].sort()).toEqual(
 			[
 				"Action",
@@ -95,6 +94,8 @@ describe("assumeAlibabaRole (AssumeRoleWithOIDC)", () => {
 				"OIDCToken",
 				"RoleArn",
 				"RoleSessionName",
+				"SignatureNonce",
+				"Timestamp",
 				"Version",
 			].sort(),
 		);
