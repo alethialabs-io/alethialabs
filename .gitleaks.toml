@@ -92,6 +92,17 @@ regexes = [
   # That is 24 characters of credential material hidden behind a UUID prefix. The `(?:"|$|[\s,;])`
   # tail forces the UUID to be the WHOLE value, which is what the rule always claimed to require.
   '''client_id\s*=\s*"?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:"|$|[\s,;])''',
+  # The B3 agent-path proof's IDEMPOTENCY KEYS, as recorded in its transcript
+  # (docs/beta/evidence/b3/*.transcript.json): `b3-plan-<uuid>`, `b3-destroy-plan-<uuid>`.
+  # scripts/e2e/agent/b3-agent-path.mjs builds them from randomUUID() so a retried plan call is
+  # deduplicated server-side; they authorise nothing. generic-api-key fires because the key name
+  # contains "key" and the value is long.
+  #
+  # Anchored like the client_id entry: the KEY must be idempotency_key, the value must be a
+  # lowercase `b3-` word prefix plus a strict 8-4-4-4-12 UUID, and the closing quote forces that
+  # (gitleaks's match starts at the key name, without its opening quote)
+  # to be the WHOLE value, so nothing can ride along behind it.
+  '''idempotency_key":\s*"b3-[a-z]+(?:-[a-z]+)*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''',
 ]
 paths = [
   '''(^|/).*_test\.go$''',
