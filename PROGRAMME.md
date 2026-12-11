@@ -297,7 +297,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **2 of 9 beta predicates are met.** 6 not met · 1 not measured. Evaluated on this tree at the snapshot instant **2026-12-11T02:02:56Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **4**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **5**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -316,7 +316,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | **aws** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **azure** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
-| **hetzner** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
+| **hetzner** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
 | **alibaba** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 
 <details><summary>Why, per predicate</summary>
@@ -337,7 +337,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - azure CLI: ✅ met — `demos/proofs/azure/20260930T095658Z`
   - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by maintainer
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
-  - hetzner agent: ❌ not met — no agent-path record
+  - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by maintainer
   - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
   - alibaba agent: ❌ not met — no agent-path record
 - **B4** ❌ not met
