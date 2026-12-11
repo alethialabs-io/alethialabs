@@ -8,6 +8,7 @@
 // stored). `AssumeRoleWithOIDC` is an anonymous STS action — authenticated by the OIDC token itself,
 // so there is no AccessKey and no request signature. A successful assume is the proof of access.
 
+import { randomUUID } from "node:crypto";
 import { providerAudience } from "@repo/workload-identity";
 import {
 	assertionSourceForProvider,
@@ -92,10 +93,12 @@ export async function assumeAlibabaRole(
 	});
 
 	// AssumeRoleWithOIDC is anonymous — the OIDC token authenticates the call, so there is no
-	// AccessKeyId / SignatureMethod / Signature. We deliberately send NO SignatureNonce/Timestamp
-	// either: those are signature common-params, and including them on an UNSIGNED request makes the
-	// RPC gateway treat it as a to-be-signed call and reject it with a missing-Signature error. Only the
-	// action-specific params go in the form-encoded POST body.
+	// AccessKeyId / SignatureMethod / Signature. It DOES need `Timestamp`: STS answers a body without
+	// one with `MissingTimestamp` ("Timestamp is mandatory for this action"), which is how every
+	// Alibaba connect failed verification on 2026-12-11. A `SignatureNonce` rides along, as the
+	// official SDK sends one; neither makes the gateway ask for a signature. Measured against
+	// sts.aliyuncs.com with a dummy token: without Timestamp → MissingTimestamp; with Timestamp, with
+	// or without the nonce → AuthenticationFail.OIDCToken.Invalid, i.e. the call reached token checks.
 	const params: Record<string, string> = {
 		Action: "AssumeRoleWithOIDC",
 		OIDCProviderArn: oidcProviderArn,
@@ -105,6 +108,9 @@ export async function assumeAlibabaRole(
 		DurationSeconds: "3600",
 		Version: "2015-04-01",
 		Format: "JSON",
+		// ISO 8601 UTC without milliseconds, the form the RPC gateway documents.
+		Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+		SignatureNonce: randomUUID(),
 	};
 	const body = new URLSearchParams(params).toString();
 
