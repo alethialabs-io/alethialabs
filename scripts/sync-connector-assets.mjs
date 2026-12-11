@@ -24,6 +24,12 @@ const PAIRS = [
 		"infra/connector/alibaba/alethia-alibaba-setup.sh",
 		"apps/console/public/alethia-alibaba-setup.sh",
 	],
+	// The CLI's embedded copy (`alethia connector alibaba` prints it). It had drifted to broad
+	// Aliyun*FullAccess system policies and the old --Fingerprints re-run bug, so it is a pair now too.
+	[
+		"infra/connector/alibaba/alethia-alibaba-setup.sh",
+		"apps/cli/internal/connector/alibaba-setup.sh",
+	],
 	[
 		"infra/connector/gcp/alethia-gcp-setup.sh",
 		"apps/console/public/alethia-gcp-setup.sh",
