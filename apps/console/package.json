@@ -173,7 +173,7 @@
     "@better-auth/oauth-provider": "^1.7.29",
     "@better-auth/passkey": "1.7.29",
     "bcryptjs": "^3.0.2",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "drizzle-zod": "^0.8.3",
     "elkjs": "^0.12.2",
