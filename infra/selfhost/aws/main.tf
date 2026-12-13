@@ -159,6 +159,7 @@ data "aws_iam_policy_document" "ec2_assume" {
 
 resource "aws_iam_role" "instance" {
   name               = var.name
+  path               = var.iam_path
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 
@@ -169,6 +170,7 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
 
 resource "aws_iam_instance_profile" "instance" {
   name = var.name
+  path = var.iam_path
   role = aws_iam_role.instance.name
 }
 

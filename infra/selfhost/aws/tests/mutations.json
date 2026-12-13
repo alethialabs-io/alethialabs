@@ -346,6 +346,16 @@
       "kills": [
         "extra_tags reach every resource, and the stack's own tags win on a clash."
       ]
+    },
+    {
+      "id": "iam-path-ignored",
+      "why": "A role scoped to one IAM path would refuse to create the instance role.",
+      "file": "main.tf",
+      "find": "  path               = var.iam_path\n",
+      "replace": "",
+      "kills": [
+        "iam_path places the instance role and its profile on that path."
+      ]
     }
   ]
 }

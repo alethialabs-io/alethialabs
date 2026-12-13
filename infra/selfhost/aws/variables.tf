@@ -96,3 +96,16 @@ variable "extra_tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "iam_path" {
+  # For a CI run under a role that may create IAM only on one path (the one-click CI role holds
+  # /alethia-oneclick/). The default is IAM's own default.
+  description = "IAM path for the instance role and instance profile, for example /alethia-oneclick/. Must start and end with /."
+  type        = string
+  default     = "/"
+
+  validation {
+    condition     = can(regex("^/([\\x21-\\x7e]*/)?$", var.iam_path))
+    error_message = "iam_path must start and end with / (for example / or /alethia-oneclick/)."
+  }
+}

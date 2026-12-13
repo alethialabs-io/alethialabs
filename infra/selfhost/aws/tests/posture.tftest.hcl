@@ -224,3 +224,17 @@ run "extra_tags_merge_under_the_stacks_own" {
     error_message = "extra_tags reach every resource, and the stack's own tags win on a clash."
   }
 }
+
+# iam_path (#9332): the one-click CI role may create IAM on /alethia-oneclick/ only.
+run "iam_path_reaches_the_role_and_profile" {
+  command = plan
+
+  variables {
+    iam_path = "/alethia-oneclick/"
+  }
+
+  assert {
+    condition     = aws_iam_role.instance.path == "/alethia-oneclick/" && aws_iam_instance_profile.instance.path == "/alethia-oneclick/"
+    error_message = "iam_path places the instance role and its profile on that path."
+  }
+}
