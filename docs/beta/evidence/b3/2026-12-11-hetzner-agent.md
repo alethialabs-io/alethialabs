@@ -9,7 +9,7 @@ instrument: scripts/e2e/agent/b3-agent-path.mjs
 observer: agent
 path: agent
 substrate: real
-approvedBy: maintainer
+approvedBy: operator-on-instruction
 evidence:
   - docs/beta/evidence/b3/2026-12-11-hetzner-agent.transcript.json
   - scripts/e2e/agent/b3-agent-path.mjs
@@ -17,7 +17,7 @@ evidence:
 
 # B3 agent path — hetzner — 2026-12-11
 
-An outside agent (`scripts/e2e/agent/b3-agent-path.mjs`, a fixed script, no model) drove the golden path through `https://alethialabs.io/api/mcp`. Every apply and destroy was approved by a person in the console (`approvedBy: maintainer`, as stated by the operator; the MCP surface does not say who decided).
+An outside agent (`scripts/e2e/agent/b3-agent-path.mjs`, a fixed script, no model) drove the golden path through `https://alethialabs.io/api/mcp`. Every apply and destroy was approved in the console; see the operator's correction below for who clicked each (`approvedBy: operator-on-instruction`; the MCP surface does not say who decided).
 
 **Correction by the operator:** both approvals in this run, the apply (digest `e5258d9c`) and the destroy (digest `d11fb396`, with the environment name typed), were clicked by the operating Claude session in the maintainer's own signed-in console. The maintainer had instructed it in chat to approve these itself. Before each click it checked the project, the environment and the digest. The script's "approved by a person" lines for steps 4 and 8 are therefore not literally true. What this run proves is that the agent path stops at each approval and proceeds only after a decision is recorded in the console. It does not prove that a person made those decisions.
 

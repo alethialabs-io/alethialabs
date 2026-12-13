@@ -3096,7 +3096,9 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 					? unmet(`newest record ${recordRef(a)} says \`${a.verdict}\``, recordEvidence(a))
 					// Decision M35: real on hetzner, a stub elsewhere, and stated next to the verdict. The
 					// schema already refuses a hetzner pass on a stub.
-					: met(`${recordRef(a)} · substrate \`${a.substrate}\` · approved by ${a.approvedBy}`, recordEvidence(a));
+					// `operator-on-instruction` is spelled out, so the page never reads "approved by maintainer"
+					// for a click the maintainer delegated (ruling 2026-12-12, docs/beta/README.md §B3).
+					: met(`${recordRef(a)} · substrate \`${a.substrate}\` · approved by ${a.approvedBy === "operator-on-instruction" ? "the operating agent, on the maintainer's instruction" : a.approvedBy}`, recordEvidence(a));
 			const state = foldStates([cli, agent]);
 			perCloud[cloud] = { state, why: `CLI: ${cli.why} · agent: ${agent.why}`, evidence: [...cli.evidence, ...agent.evidence] };
 			parts.push(part(`${cloud} CLI`, cli), part(`${cloud} agent`, agent));

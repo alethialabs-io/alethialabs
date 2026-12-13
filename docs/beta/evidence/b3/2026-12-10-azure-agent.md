@@ -9,7 +9,7 @@ instrument: scripts/e2e/agent/b3-agent-path.mjs
 observer: agent
 path: agent
 substrate: real
-approvedBy: maintainer
+approvedBy: operator-on-instruction
 evidence:
   - docs/beta/evidence/b3/2026-12-10-azure-agent.transcript.json
   - scripts/e2e/agent/b3-agent-path.mjs
@@ -17,7 +17,7 @@ evidence:
 
 # B3 agent path — azure — 2026-12-10
 
-An outside agent (`scripts/e2e/agent/b3-agent-path.mjs`, a fixed script, no model) drove the golden path through `https://alethialabs.io/api/mcp`. Every apply and destroy was approved in the console (`approvedBy: maintainer`, as stated by the operator; the MCP surface does not say who decided).
+An outside agent (`scripts/e2e/agent/b3-agent-path.mjs`, a fixed script, no model) drove the golden path through `https://alethialabs.io/api/mcp`. Every apply and destroy was approved in the console: the maintainer approved the apply, and the operating Claude session clicked the destroy on the maintainer's instruction (`approvedBy: operator-on-instruction`, the weaker of the two; see the correction below; the MCP surface does not say who decided).
 
 **Correction by the operator:** the maintainer approved the apply. The destroy approval was clicked by the operating Claude session in the maintainer's own signed-in console, on the maintainer's explicit instruction in chat ("approve it yourself"), after checking the project, the environment and the digest `a0fe70d1`. The script's "approved by a person" line for step 8 is therefore not literally true. What this run proves about the destroy is that the agent path stops for an approval and proceeds only after a decision is recorded in the console. It does not prove that a person made that decision.
 
