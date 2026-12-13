@@ -255,7 +255,7 @@ func mintGARDockerConfig(ctx context.Context, host string) (string, time.Time, e
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("find GCP credentials: %w", err)
 	}
-	tok, err := creds.TokenSource.Token()
+	tok, err := gcpAccessToken(ctx, creds.TokenSource)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("obtain GCP access token: %w", err)
 	}
