@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { renderCloudInit } from "@/lib/fleet/hcloud";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const DEPLOY = readFileSync(join(ROOT, ".github/workflows/deploy-console.yml"), "utf8");
@@ -36,5 +37,31 @@ describe("a release channel boots a tag the release pipeline pushes (#9241)", ()
 	it("builds each per-cloud image with VERSION set to the commit SHA, so its runners report it", () => {
 		// The rollout compares each runner's reported version with the target; both must be the SHA.
 		expect(DEPLOY).toMatch(/VERSION=\$\{\{ github\.sha \}\}/);
+	});
+
+	it("boots runner-<cloud>:<sha> when the channel resolves to a commit SHA", () => {
+		// What the controller hands the launcher once a channel resolves (latestReleaseImageTag).
+		const sha = "9241".padEnd(40, "c");
+		const out = renderCloudInit(
+			{
+				token: "t",
+				serverTypes: ["cax21"],
+				fallbackLocations: [],
+				image: "ubuntu-24.04",
+				sshKeys: [],
+				defaultImageTag: "latest",
+				webOrigin: "https://app.test",
+				slots: 1,
+				sandboxContainer: false,
+				sandboxEgressEnforced: false,
+				sandboxEnforceManaged: false,
+				egressExtraDomains: [],
+				egressProxyImage: "ubuntu/squid:latest",
+			},
+			"hetzner",
+			sha,
+			"boot-tok",
+		);
+		expect(out).toContain(`ghcr.io/alethialabs-io/runner-hetzner:${sha}`);
 	});
 });
