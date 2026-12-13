@@ -335,9 +335,9 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - gcp CLI: ✅ met — `demos/proofs/gcp/20260930T065516Z`
   - gcp agent: ❌ not met — no agent-path record
   - azure CLI: ✅ met — `demos/proofs/azure/20260930T095658Z`
-  - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by maintainer
+  - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
-  - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by maintainer
+  - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
   - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
   - alibaba agent: ❌ not met — no agent-path record
 - **B4** ❌ not met
