@@ -427,8 +427,16 @@ gate_off_bundle() {
 	# Quoted separately (SC2295): unquoted, $run_id would be read as a GLOB, not a literal.
 	attempt="${tag#nightly-"${run_id}"-}"
 	[ -n "$attempt" ] && [ "$attempt" != "$tag" ] || return 1
-	[ "$dir" = "gate-${run_id}-${attempt}" ] || return 1
 	jq -e 'has("deploy_stage") | not' "$path" >/dev/null 2>&1 || return 1
+	# The emitter's own provenance stamp (#9284). actions/download-artifact extracts each bundle to
+	# `proofs/e2e-proof-<provider>-<run_id>/`, so the `gate-<run>-<attempt>` directory below is
+	# never what the rollup sees on a real night: every gate-off leg read as a red and re-filed
+	# "e2e nightly: alibaba RED (floor)". Only `Record gate-off proof` writes this literal; the
+	# capture path writes none and the cli-demo broker gate writes its own.
+	if jq -e '.emitted_by == "gate-off"' "$path" >/dev/null 2>&1; then
+		return 0
+	fi
+	[ "$dir" = "gate-${run_id}-${attempt}" ] || return 1
 	return 0
 }
 
@@ -1238,6 +1246,16 @@ EOF
 # the run-scoped `gate-<run_id>-<attempt>` directory and the four-field payload with NO
 # deploy_stage. The fixture constructs the directory itself so a drift in that literal shows up
 # here, in the tests, rather than as a silently-swallowed red on a real night.
+# write_gate_off_downloaded — the same bundle as actions/download-artifact leaves it on a real
+# night: extracted to `e2e-proof-<provider>-<run_id>/`, carrying the emitter's `emitted_by` stamp
+# (e2e-nightly.yml writes it). This is the layout that read as a red before #9284.
+write_gate_off_downloaded() { # <proofs-root> <provider> <run_id> <attempt>
+	local d="$1/e2e-proof-$2-$3"
+	mkdir -p "$d"
+	printf '{ "provider": "%s", "run_tag": "nightly-%s-%s", "outcome": "skipped", "emitted_by": "gate-off",\n  "verdict": "%s: SKIPPED — gate off, no secret/var wired" }\n' \
+		"$2" "$3" "$4" "$2" >"$d/provision-summary.json"
+}
+
 write_gate_off() { # <proofs-root> <provider> <run_id> <attempt>
 	local d="$1/$2/gate-$3-$4"
 	mkdir -p "$d"
@@ -1458,6 +1476,15 @@ run_self_test() {
 	write_jobs "$c/jobs.json" alibaba
 	_a "|hetzner aws gcp azure alibaba|0" "$(CASE_MATRIX=success _derive "$c")" \
 		"(1) gate off ⇒ SKIP — the fix must NOT red an inert leg"
+
+	# (1b) GATE OFF, AS DOWNLOADED ⇒ SKIP (#9284). actions/download-artifact extracts the bundle to
+	#      `e2e-proof-<provider>-<run_id>/`, not `gate-<run>-<attempt>/`; the emitter's
+	#      `emitted_by: "gate-off"` stamp is what proves it. Before #9284 this read as a red.
+	c="$tmp/s1b-gate-off-downloaded"
+	write_gate_off_downloaded "$c/proofs" alibaba 777 1
+	write_jobs "$c/jobs.json" alibaba
+	_a "|hetzner aws gcp azure alibaba|0" "$(CASE_MATRIX=success _derive "$c")" \
+		"(1b) gate off, downloaded layout ⇒ SKIP, not a nightly red issue (#9284)"
 
 	# (2) DIED BEFORE THE HARNESS ⇒ FAIL. The alibaba shape exactly: the capture path's bundle
 	#     (timestamp dir, `deploy_stage` present) carrying the failed setup step's `skipped`.
