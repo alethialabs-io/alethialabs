@@ -72,6 +72,14 @@
 #   C-BYOMYSQL   200   `gh workflow run byo-users-managed-mysql.yml` — one Aurora MySQL db.t4g.medium
 #                      and one RDS MySQL db.t4g.micro for about an hour, created and deleted by the
 #                      run (#6536). Under USD 0.10 in fact; priced high on purpose.
+#   C-CREDIT       0   `gh workflow run e2e-nightly.yml -f provider=<p>` where <p> is a CREDIT-FUNDED
+#                      cloud (CREDIT_FUNDED_PROVIDERS below: azure, aws), whatever its other inputs.
+#                      Maintainer ruling 2026-12-12: those runs draw on cloud credits (the Azure
+#                      sponsorship subscription; AWS credits), not on money, so they no longer use
+#                      the EUR budget, which exists to keep REAL spend low (Hetzner, GCP). It is
+#                      still charged at 0 so the ledger shows every dispatch. Only an EXPLICIT
+#                      `provider=` input counts: the input's default is hetzner, and a rerun is
+#                      priced as before, because the run lookup cannot see the dispatch's inputs.
 #   C-DRILL      100   `gh workflow run restore-drill.yml` — one spot instance in the alethia-backup AWS
 #                      account for about an hour (60 GB gp3, one public IPv4), terminated by the run
 #                      and by its own maximum lifetime (infra/backup-account/README.md "Cost": under
@@ -161,6 +169,9 @@
 
 SPEND_BUDGET_EUR_7D=80
 SPEND_WINDOW_SEC=604800
+# Clouds whose e2e-nightly dispatches run on credits, not money (C-CREDIT, ruling 2026-12-12).
+# Removing one puts its runs back on the EUR budget.
+CREDIT_FUNDED_PROVIDERS="azure aws"
 
 _self="${BASH_SOURCE[0]}"
 case "$_self" in */*) HOOK_DIR="${_self%/*}" ;; *) HOOK_DIR="." ;; esac
@@ -631,7 +642,7 @@ rule_workflow() {
 		return 0
 	fi
 	# nightly
-	local heavy=0 keyless=0 providers=1 names="" maxcfg=0
+	local heavy=0 keyless=0 providers=1 names="" maxcfg=0 provider=""
 	for a in "${inputs[@]}"; do
 		k="${a%%=*}"
 		v="${a#*=}"
@@ -639,6 +650,9 @@ rule_workflow() {
 		# @mut nightly-case
 		v="$(printf '%s' "$v" | tr '[:upper:]' '[:lower:]')"
 		case "$k=$v" in
+		provider=?*)
+			provider="$v"
+			;;
 		alibaba_allow_prepaid=true)
 			refuse R-NIGHTLY "e2e-nightly with alibaba_allow_prepaid=true buys a PREPAID resource (~USD 150/month, a teardown may not refund it)." ;;
 		azure_redis_allow_known_bad=true)
@@ -669,6 +683,15 @@ rule_workflow() {
 			;;
 		esac
 	done
+	# C-CREDIT (see the table at the top): an explicit credit-funded provider costs no money.
+	case " $CREDIT_FUNDED_PROVIDERS " in
+	*" $provider "*)
+		if [ -n "$provider" ]; then
+			charge C-CREDIT 0 "gh workflow run e2e-nightly.yml (provider=$provider, credit-funded:${names:- floor only})"
+			return 0
+		fi
+		;;
+	esac
 	local cents=$((50 + heavy * 1500 * providers + keyless * 300 * providers))
 	charge C-NIGHTLY "$cents" "gh workflow run e2e-nightly.yml (floor + $heavy heavy + $keyless keyless × $providers provider(s):${names:- none})"
 }
@@ -1089,13 +1112,19 @@ STUB
 	c 100 'pnpm env:box --fresh'
 	c 100 'bash scripts/env.sh box'
 	c 50 'gh workflow run e2e-nightly.yml'
-	c 50 'gh workflow run e2e-nightly.yml --ref dev -f provider=aws'
+	c 0 'gh workflow run e2e-nightly.yml --ref dev -f provider=aws' # C-CREDIT (was 50)
 	c 1550 'gh workflow run e2e-nightly.yml -f full_bar=true'
+	# C-CREDIT: an explicit credit-funded provider is free; every other provider, and the default, is not.
+	c 0 'gh workflow run e2e-nightly.yml --ref dev -f provider=azure -f full_bar=true'
+	c 0 'gh workflow run e2e-nightly.yml -f provider=aws -f full_bar=true -f keyless_db=postgres'
+	c 1550 'gh workflow run e2e-nightly.yml -f provider=hetzner -f full_bar=true'
+	c 1550 'gh workflow run e2e-nightly.yml -f provider=gcp -f full_bar=true'
+	c 1550 'gh workflow run e2e-nightly.yml -f provider=alibaba -f full_bar=true'
 	c 1550 'gh workflow run e2e-nightly.yml -f dimension=maxconfig'
 	c 1550 'gh workflow run e2e-nightly.yml -f full_bar=true -f dimension=full'
 	c 1550 'gh workflow run e2e-nightly.yml -f dimension=full -f full_bar=true'
 	c 350 'gh workflow run e2e-nightly.yml --field keyless_db=postgres'
-	c 350 'gh workflow run e2e-nightly.yml --ref dev -f provider=aws -f keyless_db=postgres'
+	c 0 'gh workflow run e2e-nightly.yml --ref dev -f provider=aws -f keyless_db=postgres' # C-CREDIT (was 350)
 	c 1850 'gh workflow run e2e-nightly.yml -f keyless_db=postgres -f full_bar=true'
 	c 50 'gh workflow run e2e-nightly.yml -f keyless_db='
 	c 1550 'gh workflow run e2e-nightly.yml -f fabric_demo=true'
