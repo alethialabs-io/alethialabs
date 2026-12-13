@@ -18,6 +18,7 @@ import {
 	backlogByProvider,
 	countInflightForProvider,
 	countManagedRunnersForProvider,
+	latestReleaseImageTag,
 	latestReleaseVersion,
 	managedRunnerRowsForProvider,
 	managedRunnersByInstance,
@@ -44,6 +45,8 @@ const INST5 = `it-inst-${R5.slice(0, 8)}`;
 
 const RELEASE_ID = randomUUID();
 const RELEASE_VERSION = `it-v9.9.9-${RELEASE_ID.slice(0, 8)}`;
+// A 40-hex commit SHA: the tag the per-cloud runner images are actually pushed under (#9241).
+const RELEASE_SHA = "9241".padEnd(40, "a");
 
 const t = (offsetMin: number) =>
 	new Date(Date.UTC(2026, 0, 1, 0, offsetMin, 0));
@@ -186,6 +189,7 @@ describeIfDb("fleet queue SQL", () => {
 		await db.insert(runnerReleases).values({
 			id: RELEASE_ID,
 			version: RELEASE_VERSION,
+			commit_sha: RELEASE_SHA,
 			released_at: new Date(Date.UTC(2099, 0, 1)), // far future ⇒ newest
 		});
 	});
@@ -289,5 +293,10 @@ describeIfDb("fleet queue SQL", () => {
 
 	it("returns the newest release version by released_at", async () => {
 		expect(await latestReleaseVersion()).toBe(RELEASE_VERSION);
+	});
+
+	it("resolves a channel to the newest release's commit SHA, a tag deploy-console pushes (#9241)", async () => {
+		// runner-<cloud> images carry `:latest` and `:<sha>` only; a `:<version>` tag would not pull.
+		expect(await latestReleaseImageTag()).toBe(RELEASE_SHA);
 	});
 });
