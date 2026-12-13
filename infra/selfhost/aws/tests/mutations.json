@@ -336,6 +336,16 @@
       "kills": [
         "no key pair: admin access is SSM Session Manager."
       ]
+    },
+    {
+      "id": "extra-tags-dropped",
+      "why": "A CI run's tag would never reach its resources, so a role scoped to that tag would refuse every create.",
+      "file": "main.tf",
+      "find": "tags = merge(var.extra_tags, {",
+      "replace": "tags = merge({}, {",
+      "kills": [
+        "extra_tags reach every resource, and the stack's own tags win on a clash."
+      ]
     }
   ]
 }

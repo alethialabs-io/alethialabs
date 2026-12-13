@@ -22,12 +22,12 @@ locals {
   # Named from var.name alone, so the boot script knows it at plan time.
   tunnel_token_parameter = "/${var.name}/cloudflare-tunnel-token"
 
-  tags = {
+  tags = merge(var.extra_tags, {
     project = "alethia"
     role    = "selfhost-aws"
     managed = "opentofu"
     Name    = var.name
-  }
+  })
 
   # Direct mode only: Caddy needs 80 for the ACME HTTP challenge and the redirect, and 443 to serve.
   web_ingress = var.ingress_mode == "cloudflare_tunnel" ? {} : {

@@ -88,3 +88,11 @@ variable "root_volume_size" {
     error_message = "root_volume_size must be at least 30 GiB."
   }
 }
+
+variable "extra_tags" {
+  # For a CI run (or an operator's own conventions): a scoped CI role can require its tag on every
+  # create, and a teardown can sweep by it. The stack's own tags win on a clash.
+  description = "Extra tags for every resource this stack creates. The stack's own tags (project, role, managed) win on a clash."
+  type        = map(string)
+  default     = {}
+}

@@ -209,3 +209,18 @@ run "decoupled_from_the_hosted_service" {
     error_message = "the instance must not be pointed at a hosted Alethia domain."
   }
 }
+
+# extra_tags (#9332): a CI run tags every resource for its scoped role and its sweep. Every resource
+# takes local.tags through the provider's default_tags, so the merged map is what is asserted.
+run "extra_tags_merge_under_the_stacks_own" {
+  command = plan
+
+  variables {
+    extra_tags = { "alethia-ci" = "selfhost-stack", project = "not-alethia" }
+  }
+
+  assert {
+    condition     = local.tags["alethia-ci"] == "selfhost-stack" && local.tags["project"] == "alethia"
+    error_message = "extra_tags reach every resource, and the stack's own tags win on a clash."
+  }
+}
