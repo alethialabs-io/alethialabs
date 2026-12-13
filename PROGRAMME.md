@@ -297,7 +297,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-13T00:36:33Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **5**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **6**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -316,7 +316,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | **aws** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **azure** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
-| **hetzner** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
+| **hetzner** | ? not measured | ✅ met | ❌ not met | ❌ not met |
 | **alibaba** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 
 <details><summary>Why, per predicate</summary>
@@ -327,7 +327,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - aws: ❌ not met — no B2 record
   - gcp: ❌ not met — no B2 record
   - azure: ❌ not met — no B2 record
-  - hetzner: ❌ not met — no B2 record
+  - hetzner: ? not measured — `apps/console/docs/qa/prod-runs/2026-12-11-2212.md` (2026-12-11T22:12:00Z) passed inside the window; whether `e5f803a711e6` is on `main` is not checked — the snapshot carries no `main` history
   - alibaba: ❌ not met — no B2 record
 - **B3** ❌ not met
   - aws CLI: ✅ met — `demos/proofs/aws/20260930T061330Z`
