@@ -3,7 +3,7 @@
 
 output "resource_group_name" {
   description = "Resource group holding every resource of this stack."
-  value       = azurerm_resource_group.alethia.name
+  value       = local.rg_name
 }
 
 output "vm_name" {
@@ -28,7 +28,7 @@ output "install_ref" {
 
 output "boot_status_command" {
   description = "Prints the boot outcome (`healthy` or `failed: <reason>`) through the VM agent, with no open port."
-  value       = "az vm run-command invoke -g ${azurerm_resource_group.alethia.name} -n ${azurerm_linux_virtual_machine.alethia.name} --command-id RunShellScript --scripts 'cat ${module.bootstrap.status_file}'"
+  value       = "az vm run-command invoke -g ${local.rg_name} -n ${azurerm_linux_virtual_machine.alethia.name} --command-id RunShellScript --scripts 'cat ${module.bootstrap.status_file}'"
 }
 
 output "tunnel_id" {
