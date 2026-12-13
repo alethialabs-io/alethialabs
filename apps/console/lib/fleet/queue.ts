@@ -206,6 +206,23 @@ export async function latestReleaseVersion(): Promise<string | null> {
 	return rows[0]?.version ?? null;
 }
 
+/** The image tag a release CHANNEL boots: the newest runner release's commit SHA (#9241).
+ *
+ *  The per-cloud fleet images (`runner-<cloud>`) are pushed by deploy-console.yml as `:latest` and
+ *  `:<commit sha>` only, never as `:<version>`, so booting `runner-<cloud>:<version>` fails to pull.
+ *  release-runner.yml records the release commit as `commit_sha`, and deploy-console runs on that
+ *  commit because the release bump touches `apps/runner/**`. The image built there also reports
+ *  that SHA as its version (`VERSION=${{ github.sha }}`), so the rollout's "outdated" comparison
+ *  matches what the runners report. A newest release with no recorded SHA resolves to null, which
+ *  boots the configured default tag (`latest`) rather than a tag that does not exist. */
+export async function latestReleaseImageTag(): Promise<string | null> {
+	const rows = await getServiceDb().execute<{ commit_sha: string | null }>(sql`
+		select commit_sha from public.runner_releases order by released_at desc nulls last limit 1
+	`);
+	const sha = rows[0]?.commit_sha ?? null;
+	return sha !== null && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+}
+
 /** Persist the cloud-observed placement (location) + launch version onto a runner row.
  *  Only writes when something changed (no per-tick churn); `version` backfills via coalesce
  *  so the runner's own heartbeat-reported version always wins. */
