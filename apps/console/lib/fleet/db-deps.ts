@@ -12,7 +12,7 @@ import {
 	disableFleetPool,
 	dispatchableBacklogByProvider,
 	insertFleetAction,
-	latestReleaseVersion,
+	latestReleaseImageTag,
 	managedRunnersByInstance,
 	markRunnerDraining,
 	recentReapDeadCount,
@@ -49,7 +49,8 @@ export function makeDbDeps(): ControllerDeps {
 		recentPeak: (provider) => countInflightForProvider(provider),
 		globalInstanceCeiling: () => fleetInstanceCeiling(),
 		liveManagedInstances: () => countLiveManagedInstances(),
-		resolveChannel: () => latestReleaseVersion(),
+		// A channel boots the newest release by its commit SHA: the per-cloud images carry no version tag (#9241).
+		resolveChannel: () => latestReleaseImageTag(),
 		drain: (runnerId) => markRunnerDraining(runnerId),
 		retire: (runnerId) => retireRunner(runnerId),
 		persistObserved: (runnerId, patch) =>

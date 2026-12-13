@@ -213,6 +213,7 @@ tier_separation:
         countInflightForProvider,
         countManagedRunnersForProvider,
         latestReleaseVersion,
+        latestReleaseImageTag,
         managedRunnerRowsForProvider,
         managedRunnersByInstance,
         insertFleetAction,
