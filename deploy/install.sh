@@ -50,8 +50,11 @@ docker compose version >/dev/null 2>&1 || die "docker compose plugin not found (
 # 2. Fetch / update the repo (compose files live here)
 if [ -d "$ALETHIA_DIR/.git" ]; then
 	log "Updating ${ALETHIA_DIR}…"
+	# A shallow fetch of one ref writes it to FETCH_HEAD only: a tag gets no local tag ref and a
+	# branch other than the cloned one gets no origin/<branch>, so naming the ref fails
+	# ("pathspec 'v1.0.0-alpha.6' did not match", #9126). Check out what was just fetched.
 	$SUDO git -C "$ALETHIA_DIR" fetch --depth 1 origin "$REF"
-	$SUDO git -C "$ALETHIA_DIR" checkout -f "origin/$REF" 2>/dev/null || $SUDO git -C "$ALETHIA_DIR" checkout -f "$REF"
+	$SUDO git -C "$ALETHIA_DIR" checkout -f FETCH_HEAD
 else
 	log "Cloning into ${ALETHIA_DIR}…"
 	$SUDO mkdir -p "$ALETHIA_DIR"
