@@ -73,8 +73,8 @@
 			"enum": ["real", "stub"]
 		},
 		"approvedBy": {
-			"description": "B3 agent path: who gave the human approval. An agent cannot approve its own change.",
-			"enum": ["maintainer", "cohort"]
+			"description": "B3 agent path: who decided each apply and destroy approval. `maintainer` or `cohort`: that person clicked it. `operator-on-instruction`: the operating Claude session clicked it in the maintainer's own signed-in console, on the maintainer's explicit instruction in chat. Counted for B3 by maintainer ruling (2026-12-12), and named so the record never says a person decided when none did. The agent driving the MCP path still cannot approve through MCP: no tool approves.",
+			"enum": ["maintainer", "cohort", "operator-on-instruction"]
 		},
 		"events": {
 			"description": "B5: the live billing events observed.",

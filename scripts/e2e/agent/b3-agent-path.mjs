@@ -61,7 +61,9 @@
 //   --cloud-identity <id>     The connected cloud account to deploy into (list_resources cloud_identity).
 //   --region <code>           Default: nbg1 (hetzner), swedencentral (azure), eu-west-1 (aws), europe-west1 (gcp).
 //   --instance-type <type>    Default: cpx22, Standard_D2s_v5, t3.medium, e2-standard-2.
-//   --approved-by <who>       maintainer or cohort: who is at the console approving. Required.
+//   --approved-by <who>       maintainer or cohort: who is at the console approving; or
+//                             operator-on-instruction when the operating session clicks them on the
+//                             maintainer's instruction (docs/beta/README.md §B3). Required.
 //   --build-sha <sha>         The console build under test. Default: the head of the newest
 //                             successful `Deploy Console` run on main (gh), for the production origin.
 //   --login                   Sign in through the browser as the agent-path client.
@@ -160,8 +162,8 @@ export function parseArgs(argv) {
 	if (opts.selfTest) return opts;
 	if (!opts.cloud || !(opts.cloud in CLOUD_DEFAULTS)) throw new UsageError(`--cloud must be one of ${Object.keys(CLOUD_DEFAULTS).join(", ")}`);
 	if (!opts.cloudIdentity) throw new UsageError("--cloud-identity is required (list_resources kind cloud_identity names them)");
-	if (opts.approvedBy !== "maintainer" && opts.approvedBy !== "cohort") {
-		throw new UsageError("--approved-by must be maintainer or cohort: the person at the console who approves. An agent cannot approve its own change.");
+	if (!["maintainer", "cohort", "operator-on-instruction"].includes(opts.approvedBy)) {
+		throw new UsageError("--approved-by must be maintainer or cohort (the person at the console who approves), or operator-on-instruction (the operating session clicks the approvals in the maintainer's console on their instruction). This script never approves: no MCP tool can.");
 	}
 	if (opts.buildSha !== null && !/^[0-9a-f]{40}$/.test(opts.buildSha)) throw new UsageError("--build-sha must be a full 40-character lowercase SHA");
 	opts.region ??= CLOUD_DEFAULTS[opts.cloud].region;
@@ -544,7 +546,9 @@ export function renderRecord(run, { opts, date, buildSha, transcriptRef }) {
 		`# B3 agent path — ${opts.cloud} — ${date.slice(0, 10)}`,
 		"",
 		`An outside agent (\`${INSTRUMENT}\`, a fixed script, no model) drove the golden path through \`${opts.endpoint}\`. ` +
-			`Every apply and destroy was approved by a person in the console (\`approvedBy: ${opts.approvedBy}\`, as stated by the operator; the MCP surface does not say who decided).`,
+			(opts.approvedBy === "operator-on-instruction"
+				? "Every apply and destroy was approved in the console by the operating Claude session, in the maintainer's signed-in console and on the maintainer's instruction (`approvedBy: operator-on-instruction`, as stated by the operator; the MCP surface does not say who decided)."
+				: `Every apply and destroy was approved by a person in the console (\`approvedBy: ${opts.approvedBy}\`, as stated by the operator; the MCP surface does not say who decided).`),
 		"",
 		`- Design: one ${opts.instanceType} node in ${opts.region}, a network, nothing else.`,
 		`- Project: \`${run.projectId ?? "not created"}\`, environment \`${run.environmentId ?? "none"}\`.`,
