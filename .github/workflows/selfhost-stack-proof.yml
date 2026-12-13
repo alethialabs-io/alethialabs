@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The applied proof of the self-host OpenTofu stacks (EDN-H11e, #8996; spec editions H9-H11 §3.3 D7,
+# approved by the founder as §5 Q4): apply infra/selfhost/{aws,azure} in direct mode with the H10
+# one-click identities, run selfhost-assert.sh on the VM, destroy, and prove nothing is left.
+# GCP and Hetzner stay plan-only (infra-selfhost.yml).
+#
+# DISPATCH ONLY, at a release candidate. It spends real cloud money, priced by guard-spend.sh in the
+# C-ONECLICK class like the one-click workflows. Each cloud's job shares that cloud's one-click
+# concurrency group, because both use the same identity, tag and (on Azure) resource group, and a
+# one-click sweep must never run under a stack proof (scripts/ci/selfhost-stack-proof.sh, header).
+#
+# Before the first dispatch: the AWS one-click role must also allow the stack's IAM role, instance
+# profile and network interface (alethialabs-io/ops), and the stacks must carry extra_tags and
+# existing_resource_group (#9332).
+name: Self-host stack proof (applied)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Alethia release to install, without the leading v (for example 1.0.0-rc.1). Its images must be published."
+        required: true
+      clouds:
+        description: "Which stacks to apply."
+        type: choice
+        options: [both, aws, azure]
+        default: both
+
+permissions:
+  contents: read
+
+env:
+  TOFU_VERSION: "1.10.10"
+
+jobs:
+  aws:
+    name: Applied proof · AWS
+    if: inputs.clouds == 'both' || inputs.clouds == 'aws'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: oneclick
+    concurrency:
+      group: oneclick-aws
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-central-1
+      NAME: alethia-shci-${{ github.run_id }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: The oneclick environment carries the role
+        env:
+          ROLE: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          [ -n "$ROLE" ] || { echo "::error::the oneclick environment has no AWS_ROLE_ARN variable (alethialabs-io/ops#50)."; exit 1; }
+      - name: Wait for the release's images
+        run: |
+          set -euo pipefail
+          . scripts/ci/oneclick-lib.sh
+          oc_wait_for_images "$VERSION" 3600
+      - name: AWS credentials (OIDC)
+        id: creds
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: alethia-selfhost-stack-proof-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Nothing is left from an earlier run
+        run: bash scripts/ci/selfhost-stack-proof.sh aws verify-empty
+      - name: Apply the stack
+        id: apply
+        run: bash scripts/ci/selfhost-stack-proof.sh aws apply "$NAME" "$VERSION"
+      - name: Wait for the boot
+        run: bash scripts/ci/selfhost-stack-proof.sh aws boot
+      - name: Assert on the VM and from outside
+        run: bash scripts/ci/selfhost-stack-proof.sh aws assert
+      - name: Destroy
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/selfhost-stack-proof.sh aws destroy "$NAME" "$VERSION"
+      - name: Destroy left nothing
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/selfhost-stack-proof.sh aws verify-empty
+
+  azure:
+    name: Applied proof · Azure
+    if: inputs.clouds == 'both' || inputs.clouds == 'azure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: oneclick
+    concurrency:
+      group: oneclick-azure
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ONECLICK_RESOURCE_GROUP: alethia-oneclick-ci
+      NAME: alethia-shci-${{ github.run_id }}
+      VERSION: ${{ inputs.version }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ vars.E2E_AZURE_TENANT_ID }}
+      # The azurerm provider reads the session azure/login leaves (Azure CLI authentication). No
+      # ARM_CLIENT_ID here: with one set, the provider would look for a secret or OIDC first.
+      ARM_USE_CLI: "true"
+      CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: The oneclick environment carries the identity
+        run: |
+          missing=""
+          [ -n "$CLIENT" ] || missing="$missing AZURE_CLIENT_ID"
+          [ -n "$ARM_TENANT_ID" ] || missing="$missing E2E_AZURE_TENANT_ID"
+          [ -n "$ARM_SUBSCRIPTION_ID" ] || missing="$missing E2E_AZURE_SUBSCRIPTION_ID"
+          [ -z "$missing" ] || { echo "::error::missing variable(s):$missing"; exit 1; }
+      - name: Wait for the release's images
+        run: |
+          set -euo pipefail
+          . scripts/ci/oneclick-lib.sh
+          oc_wait_for_images "$VERSION" 3600
+      - name: Azure login (OIDC)
+        id: creds
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.E2E_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
+      - name: Nothing is left from an earlier run
+        run: bash scripts/ci/selfhost-stack-proof.sh azure verify-empty
+      - name: Apply the stack
+        id: apply
+        run: bash scripts/ci/selfhost-stack-proof.sh azure apply "$NAME" "$VERSION"
+      - name: Wait for the boot
+        run: bash scripts/ci/selfhost-stack-proof.sh azure boot
+      - name: Assert on the VM and from outside
+        run: bash scripts/ci/selfhost-stack-proof.sh azure assert
+      - name: Destroy
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/selfhost-stack-proof.sh azure destroy "$NAME" "$VERSION"
+      - name: Destroy left nothing
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/selfhost-stack-proof.sh azure verify-empty
