@@ -32,6 +32,13 @@ mock_provider "azurerm" {
   mock_resource "azurerm_key_vault" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-selfhost/providers/Microsoft.KeyVault/vaults/alethia-selfhost-abc123" }
   }
+  # existing_resource_group (#9332): the group read instead of created.
+  mock_data "azurerm_resource_group" {
+    defaults = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-oneclick-ci"
+      location = "swedencentral"
+    }
+  }
   mock_data "azurerm_client_config" {
     defaults = {
       tenant_id = "33333333-3333-3333-3333-333333333333"
@@ -240,5 +247,34 @@ run "decoupled_from_the_hosted_service" {
   assert {
     condition     = !can(regex("(^|[^@])alethialabs\\.io", base64decode(azurerm_linux_virtual_machine.alethia.custom_data)))
     error_message = "the VM must not be pointed at a hosted Alethia domain."
+  }
+}
+
+# extra_tags (#9332): a CI run tags every resource for its scoped role and its sweep.
+run "extra_tags_merge_under_the_stacks_own" {
+  command = plan
+
+  variables {
+    extra_tags = { "alethia-ci" = "selfhost-stack", project = "not-alethia" }
+  }
+
+  assert {
+    condition     = lookup(azurerm_linux_virtual_machine.alethia.tags, "alethia-ci", "") == "selfhost-stack" && lookup(azurerm_linux_virtual_machine.alethia.tags, "project", "") == "alethia"
+    error_message = "extra_tags reach the VM, and the stack's own tags win on a clash."
+  }
+}
+
+# existing_resource_group (#9332): a CI identity that is Contributor on one group only can apply the
+# stack into that group; the stack must not try to create one.
+run "existing_resource_group_creates_none" {
+  command = plan
+
+  variables {
+    existing_resource_group = "alethia-oneclick-ci"
+  }
+
+  assert {
+    condition     = length(azurerm_resource_group.alethia) == 0 && azurerm_linux_virtual_machine.alethia.resource_group_name == "alethia-oneclick-ci"
+    error_message = "with existing_resource_group set, the stack creates no group and deploys into that one."
   }
 }

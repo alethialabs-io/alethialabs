@@ -115,3 +115,24 @@ variable "encryption_at_host" {
   type        = bool
   default     = true
 }
+
+variable "extra_tags" {
+  # For a CI run (or an operator's own conventions): a scoped CI role can require its tag on every
+  # create, and a teardown can sweep by it. The stack's own tags win on a clash.
+  description = "Extra tags for every resource this stack creates. The stack's own tags (project, role, managed) win on a clash."
+  type        = map(string)
+  default     = {}
+}
+
+variable "existing_resource_group" {
+  # Null (the default) keeps the stack self-contained: it creates the group named var.name. Set, the
+  # stack creates no group and deploys into this one, taking its location; var.location is unused.
+  description = "Deploy into this existing resource group instead of creating one named after `name`. Every resource takes the group's location. Teardown then deletes the resources, not the group."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.existing_resource_group == null || can(regex("^[-\\w\\.\\(\\)]{1,90}$", var.existing_resource_group))
+    error_message = "existing_resource_group must be a resource group name: 1-90 letters, digits, underscores, hyphens, periods or parentheses."
+  }
+}

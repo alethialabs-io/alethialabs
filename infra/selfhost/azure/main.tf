@@ -19,11 +19,11 @@ locals {
 
   tunnel_token_secret = "cloudflare-tunnel-token"
 
-  tags = {
+  tags = merge(var.extra_tags, {
     project = "alethia"
     role    = "selfhost-azure"
     managed = "opentofu"
-  }
+  })
 
   # Direct mode only: Caddy needs 80 for the ACME HTTP challenge and the redirect, and 443 to serve.
   web_ingress = var.ingress_mode == "cloudflare_tunnel" ? {} : {
@@ -38,9 +38,30 @@ locals {
 }
 
 resource "azurerm_resource_group" "alethia" {
+  count    = var.existing_resource_group == null ? 1 : 0
   name     = var.name
   location = var.location
   tags     = local.tags
+}
+
+# The group was a single resource before existing_resource_group existed; this keeps every
+# existing deployment's group in place instead of planning a destroy and a re-create.
+moved {
+  from = azurerm_resource_group.alethia
+  to   = azurerm_resource_group.alethia[0]
+}
+
+# existing_resource_group: deploy into a group someone else owns (for example a CI identity that is
+# Contributor on one group only). Every resource then takes that group's location.
+data "azurerm_resource_group" "existing" {
+  count = var.existing_resource_group == null ? 0 : 1
+  name  = var.existing_resource_group
+}
+
+locals {
+  rg_name     = var.existing_resource_group == null ? azurerm_resource_group.alethia[0].name : data.azurerm_resource_group.existing[0].name
+  rg_location = var.existing_resource_group == null ? azurerm_resource_group.alethia[0].location : data.azurerm_resource_group.existing[0].location
+  rg_id       = var.existing_resource_group == null ? azurerm_resource_group.alethia[0].id : data.azurerm_resource_group.existing[0].id
 }
 
 # ── Cloudflare tunnel (tunnel mode only) ──────────────────────────────────────
@@ -88,8 +109,8 @@ resource "azurerm_user_assigned_identity" "vm" {
   count = local.tunnel ? 1 : 0
 
   name                = "${var.name}-vm"
-  location            = azurerm_resource_group.alethia.location
-  resource_group_name = azurerm_resource_group.alethia.name
+  location            = local.rg_location
+  resource_group_name = local.rg_name
   tags                = local.tags
 }
 
@@ -101,8 +122,8 @@ resource "azurerm_key_vault" "alethia" {
   count = local.tunnel ? 1 : 0
 
   name                       = "${trimsuffix(substr(var.name, 0, 17), "-")}-${random_string.vault_suffix[0].result}"
-  location                   = azurerm_resource_group.alethia.location
-  resource_group_name        = azurerm_resource_group.alethia.name
+  location                   = local.rg_location
+  resource_group_name        = local.rg_name
   tenant_id                  = data.azurerm_client_config.current.tenant_id
   sku_name                   = "standard"
   rbac_authorization_enabled = true
@@ -155,23 +176,23 @@ resource "azurerm_key_vault_secret" "tunnel_token" {
 # ── Network ───────────────────────────────────────────────────────────────────
 resource "azurerm_virtual_network" "alethia" {
   name                = var.name
-  location            = azurerm_resource_group.alethia.location
-  resource_group_name = azurerm_resource_group.alethia.name
+  location            = local.rg_location
+  resource_group_name = local.rg_name
   address_space       = ["10.20.0.0/16"]
   tags                = local.tags
 }
 
 resource "azurerm_subnet" "alethia" {
   name                 = "default"
-  resource_group_name  = azurerm_resource_group.alethia.name
+  resource_group_name  = local.rg_name
   virtual_network_name = azurerm_virtual_network.alethia.name
   address_prefixes     = ["10.20.1.0/24"]
 }
 
 resource "azurerm_public_ip" "alethia" {
   name                = var.name
-  location            = azurerm_resource_group.alethia.location
-  resource_group_name = azurerm_resource_group.alethia.name
+  location            = local.rg_location
+  resource_group_name = local.rg_name
   allocation_method   = "Static"
   sku                 = "Standard"
   tags                = local.tags
@@ -181,8 +202,8 @@ resource "azurerm_public_ip" "alethia" {
 # separate resources so the set is exactly local.web_ingress.
 resource "azurerm_network_security_group" "alethia" {
   name                = var.name
-  location            = azurerm_resource_group.alethia.location
-  resource_group_name = azurerm_resource_group.alethia.name
+  location            = local.rg_location
+  resource_group_name = local.rg_name
   tags                = local.tags
 }
 
@@ -194,7 +215,7 @@ resource "azurerm_network_security_rule" "web" {
   for_each = local.web_ingress
 
   name                        = "allow-${each.key}"
-  resource_group_name         = azurerm_resource_group.alethia.name
+  resource_group_name         = local.rg_name
   network_security_group_name = azurerm_network_security_group.alethia.name
   priority                    = each.value.priority
   direction                   = "Inbound"
@@ -208,8 +229,8 @@ resource "azurerm_network_security_rule" "web" {
 
 resource "azurerm_network_interface" "alethia" {
   name                = var.name
-  location            = azurerm_resource_group.alethia.location
-  resource_group_name = azurerm_resource_group.alethia.name
+  location            = local.rg_location
+  resource_group_name = local.rg_name
   tags                = local.tags
 
   ip_configuration {
@@ -228,8 +249,8 @@ resource "azurerm_network_interface_security_group_association" "alethia" {
 # ── The VM ────────────────────────────────────────────────────────────────────
 resource "azurerm_linux_virtual_machine" "alethia" {
   name                            = var.name
-  resource_group_name             = azurerm_resource_group.alethia.name
-  location                        = azurerm_resource_group.alethia.location
+  resource_group_name             = local.rg_name
+  location                        = local.rg_location
   size                            = var.vm_size
   admin_username                  = var.admin_username
   network_interface_ids           = [azurerm_network_interface.alethia.id]
