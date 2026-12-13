@@ -295,7 +295,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-12T01:57:28Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-13T00:36:33Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **5**.
 
@@ -353,20 +353,20 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261211T023248Z` finished 2026-12-11T02:32:52Z, 23.4 h before 2026-12-12T01:57:28Z (backup-status.yml run 48900390181 at 2026-12-11T23:45:19Z)
+  - off-box backup: ✅ met — newest complete copy `20261212T023118Z` finished 2026-12-12T02:31:22Z, 22 h before 2026-12-13T00:36:33Z (backup-status.yml run 49034529652 at 2026-12-12T22:29:26Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-07-restore-drill.md` (2026-12-07T20:13:19Z) · 216s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-11T17:50:24.106Z, 0.3 d before 2026-12-12T01:57:28Z (deploy-console.yml run 48836252758 at 2026-12-11T17:50:28Z, e5f803a)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-11T17:50:24.106Z, 1.2 d before 2026-12-13T00:36:33Z (deploy-console.yml run 48836252758 at 2026-12-11T17:50:28Z, e5f803a)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
   - enterprise: ❌ not met — no B8 record
   - self-hosted: ❌ not met — no B8 record
 - **B9** ❌ not met
-  - aws reaper: ✅ met — run 48906049364 at 2026-12-12T00:40:49Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean
-  - hetzner reaper: ✅ met — run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean
-  - alibaba reaper: ? not measured — run 48906049364 at 2026-12-12T00:40:49Z could not verify 1 check(s)
-  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 48858571950 (2026-12-11) gcp FAIL, alibaba FAIL; 48611810251 (2026-12-10) alibaba FAIL; 48351474014 (2026-12-09) alibaba SKIP; 48080418500 (2026-12-08) alibaba SKIP; 47829090611 (2026-12-07) alibaba SKIP; 47645949719 (2026-12-06) alibaba SKIP; 47516777892 (2026-12-05) alibaba SKIP
+  - aws reaper: ✅ met — run 49038045611 at 2026-12-12T23:07:33Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
+  - gcp reaper: ✅ met — run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean
+  - hetzner reaper: ✅ met — run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean
+  - alibaba reaper: ? not measured — run 49038045611 at 2026-12-12T23:07:33Z could not verify 1 check(s)
+  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 49007828304 (2026-12-12) alibaba FAIL; 48858571950 (2026-12-11) gcp FAIL, alibaba FAIL; 48611810251 (2026-12-10) alibaba FAIL; 48351474014 (2026-12-09) alibaba SKIP; 48080418500 (2026-12-08) alibaba SKIP; 47829090611 (2026-12-07) alibaba SKIP; 47645949719 (2026-12-06) alibaba SKIP
 
 </details>
 
@@ -478,11 +478,11 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 48858571950 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 48858571950 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 48858571950 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 48858571950 |
-| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 48858571950 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 49007828304 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 49007828304 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 49007828304 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 49007828304 |
+| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 49007828304 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -525,11 +525,11 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 48906049364 at 2026-12-12T00:40:49Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean |
-| **hetzner** | ✅ clean | run 48906049364 at 2026-12-12T00:40:49Z found no orphan runs and verified clean |
-| **alibaba** | ? indeterminate | run 48906049364 at 2026-12-12T00:40:49Z could not verify 1 check(s) |
+| **aws** | ✅ clean | run 49038045611 at 2026-12-12T23:07:33Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
+| **gcp** | ✅ clean | run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean |
+| **hetzner** | ✅ clean | run 49038045611 at 2026-12-12T23:07:33Z found no orphan runs and verified clean |
+| **alibaba** | ? indeterminate | run 49038045611 at 2026-12-12T23:07:33Z could not verify 1 check(s) |
 
 ### Blocked on a human
 
@@ -588,7 +588,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-12T01:57:28Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-13T00:36:33Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
