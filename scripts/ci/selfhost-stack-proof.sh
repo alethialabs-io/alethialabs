@@ -15,7 +15,8 @@
 # WHY IT SHARES THE ONE-CLICK IDENTITIES, TAG AND RESOURCE GROUP. The H10 identities are the ones the
 # founder approved for these proofs (§5 Q4). The AWS role creates only what carries
 # alethia-ci=oneclick, and the Azure app is Contributor on alethia-oneclick-ci only, so the stacks
-# take that tag (extra_tags) and, on Azure, that group (existing_resource_group). The workflow
+# take that tag (extra_tags), on AWS the role's IAM path (iam_path = /alethia-oneclick/), and on
+# Azure that group (existing_resource_group). The workflow
 # shares the one-click workflows' concurrency groups: a one-click sweep must never delete a stack
 # proof that is still running, and the reverse.
 #
@@ -48,7 +49,7 @@ write_inputs() {
 	if [ "$CLOUD" = aws ]; then
 		jq -n --arg n "$name" --arg v "$version" --arg k "$TAG_KEY" --arg t "$TAG_VALUE" \
 			'{name: $n, alethia_version: $v, domain: "", route53_zone_id: null, ingress_mode: "direct",
-			  aws_region: (env.AWS_REGION // "eu-central-1"), extra_tags: {($k): $t}}' >"$STACK/ci.auto.tfvars.json"
+			  aws_region: (env.AWS_REGION // "eu-central-1"), iam_path: "/alethia-oneclick/", extra_tags: {($k): $t}}' >"$STACK/ci.auto.tfvars.json"
 	else
 		# A throwaway key: admin access is Run Command, and the private half is never written.
 		local key
@@ -177,7 +178,7 @@ cmd_verify_empty() {
 			found="$(aws ec2 "describe-${kind%%:*}" --filters "$tag" "$role" --query "${kind#*:}" --output text)"
 			[ -z "$found" ] || left="$left ${kind%%:*}:[$found]"
 		done
-		found="$(aws iam list-roles --query "Roles[?starts_with(RoleName, 'alethia-shci-')].RoleName" --output text)"
+		found="$(aws iam list-roles --path-prefix /alethia-oneclick/ --query "Roles[?starts_with(RoleName, 'alethia-shci-')].RoleName" --output text)"
 		[ -z "$found" ] || left="$left roles:[$found]"
 	else
 		found="$(az resource list -g "$RG" --tag "$TAG_KEY=$TAG_VALUE" --query "[?tags.role=='selfhost-azure'].id" -o tsv)"
