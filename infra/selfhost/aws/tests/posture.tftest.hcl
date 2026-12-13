@@ -220,7 +220,7 @@ run "extra_tags_merge_under_the_stacks_own" {
   }
 
   assert {
-    condition     = local.tags["alethia-ci"] == "selfhost-stack" && local.tags["project"] == "alethia"
+    condition     = lookup(local.tags, "alethia-ci", "") == "selfhost-stack" && lookup(local.tags, "project", "") == "alethia"
     error_message = "extra_tags reach every resource, and the stack's own tags win on a clash."
   }
 }

@@ -259,7 +259,7 @@ run "extra_tags_merge_under_the_stacks_own" {
   }
 
   assert {
-    condition     = azurerm_linux_virtual_machine.alethia.tags["alethia-ci"] == "selfhost-stack" && azurerm_linux_virtual_machine.alethia.tags["project"] == "alethia"
+    condition     = lookup(azurerm_linux_virtual_machine.alethia.tags, "alethia-ci", "") == "selfhost-stack" && lookup(azurerm_linux_virtual_machine.alethia.tags, "project", "") == "alethia"
     error_message = "extra_tags reach the VM, and the stack's own tags win on a clash."
   }
 }
