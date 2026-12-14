@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.6.2
+
+### Patch Changes
+
+- 79cc80d: Dependency update from Dependabot (#9344).
+
 ## 0.6.1
 
 ### Patch Changes
