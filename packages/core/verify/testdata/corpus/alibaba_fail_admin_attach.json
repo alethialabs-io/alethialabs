@@ -1,7 +1,7 @@
 {
-  "_comment": "Alibaba admin-attachment fixture \u2014 OpenTofu v1.12.3 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. An alicloud_ram_role_policy_attachment binding the System managed policy AdministratorAccess (policy_type=System) \u2014 full account admin. The role itself trusts a Service principal (ecs.aliyuncs.com), so ALI-OIDC-001 is vacuous-pass, isolating the block to least-priv. Expect: ALI-LEASTPRIV-001 FAIL => verdict fail (blocks).",
+  "_comment": "Alibaba admin-attachment fixture \u2014 OpenTofu v1.13.11 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. An alicloud_ram_role_policy_attachment binding the System managed policy AdministratorAccess (policy_type=System) \u2014 full account admin. The role itself trusts a Service principal (ecs.aliyuncs.com), so ALI-OIDC-001 is vacuous-pass, isolating the block to least-priv. Expect: ALI-LEASTPRIV-001 FAIL => verdict fail (blocks).",
   "format_version": "1.2",
-  "terraform_version": "1.12.3",
+  "terraform_version": "1.13.11",
   "planned_values": {
     "root_module": {
       "resources": [
@@ -112,7 +112,7 @@
       "alicloud": {
         "name": "alicloud",
         "full_name": "registry.opentofu.org/aliyun/alicloud",
-        "version_constraint": ">= 1.230.0, < 2.0.0",
+        "version_constraint": "1.285.0",
         "expressions": {
           "access_key": {
             "constant_value": "dummy-access-key-for-plan"
@@ -175,6 +175,6 @@
       ]
     }
   ],
-  "timestamp": "2026-07-13T14:48:22Z",
+  "timestamp": "2026-12-14T11:31:29Z",
   "errored": false
 }

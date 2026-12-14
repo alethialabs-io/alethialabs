@@ -1,7 +1,7 @@
 {
-  "_comment": "Alibaba (alicloud_) TEMPLATE-MIRROR fixture \u2014 OpenTofu v1.12.3 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. Mirrors infra/templates/project/alibaba/workload-identity.tf: an alicloud_ram_role with an RRSA trust doc (Principal.Federated + sts:AssumeRole + Condition.StringEquals[\"oidc:sub\"] pinned to the operator SA), a least-priv alicloud_ram_policy (scoped kms actions on a scoped acs:kms secret ARN), and a Custom alicloud_ram_role_policy_attachment. Trust/policy values are LITERAL (not module-computed) so the docs are KNOWN in the plan and the controls are EVALUABLE (anti-inertness) \u2014 in the real shipped template these interpolate cluster-module outputs, so they are computed-until-apply => per-resource not_evaluable, which is ALSO zero hard fails. Expect: ALI-KEYLESS-001 pass, ALI-OIDC-001 pass, ALI-LEASTPRIV-001 pass => verdict pass. Doubles as the shipped-template no-hard-fail proof AND the mutation-gate baseline.",
+  "_comment": "Alibaba (alicloud_) TEMPLATE-MIRROR fixture \u2014 OpenTofu v1.13.11 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. Mirrors infra/templates/project/alibaba/workload-identity.tf: an alicloud_ram_role with an RRSA trust doc (Principal.Federated + sts:AssumeRole + Condition.StringEquals[\"oidc:sub\"] pinned to the operator SA), a least-priv alicloud_ram_policy (scoped kms actions on a scoped acs:kms secret ARN), and a Custom alicloud_ram_role_policy_attachment. Trust/policy values are LITERAL (not module-computed) so the docs are KNOWN in the plan and the controls are EVALUABLE (anti-inertness) \u2014 in the real shipped template these interpolate cluster-module outputs, so they are computed-until-apply => per-resource not_evaluable, which is ALSO zero hard fails. Expect: ALI-KEYLESS-001 pass, ALI-OIDC-001 pass, ALI-LEASTPRIV-001 pass => verdict pass. Doubles as the shipped-template no-hard-fail proof AND the mutation-gate baseline.",
   "format_version": "1.2",
-  "terraform_version": "1.12.3",
+  "terraform_version": "1.13.11",
   "planned_values": {
     "root_module": {
       "resources": [
@@ -172,7 +172,7 @@
       "alicloud": {
         "name": "alicloud",
         "full_name": "registry.opentofu.org/aliyun/alicloud",
-        "version_constraint": ">= 1.230.0, < 2.0.0",
+        "version_constraint": "1.285.0",
         "expressions": {
           "access_key": {
             "constant_value": "dummy-access-key-for-plan"
@@ -267,6 +267,6 @@
       ]
     }
   ],
-  "timestamp": "2026-07-13T14:46:58Z",
+  "timestamp": "2026-12-14T11:31:53Z",
   "errored": false
 }
