@@ -16,11 +16,11 @@
     "test": "vitest run --coverage"
   },
   "peerDependencies": {
-    "@better-auth/passkey": "1.7.29",
-    "@better-auth/scim": "1.7.29",
-    "@better-auth/sso": "1.7.29",
+    "@better-auth/passkey": "1.7.30",
+    "@better-auth/scim": "1.7.30",
+    "@better-auth/sso": "1.7.30",
     "@openfga/sdk": "^0.8.0",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.2",
     "jose": "^6.3.0",
     "samlify": "^2.0.0"
