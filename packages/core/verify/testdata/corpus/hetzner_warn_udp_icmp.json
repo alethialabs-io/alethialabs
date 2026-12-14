@@ -1,7 +1,7 @@
 {
-  "_comment": "REAL plan JSON: captured via `tofu plan -out && tofu show -json` with OpenTofu v1.12.3 + hcloud provider 1.66.0 (no cloud credentials needed; HCLOUD_TOKEN dummy via env). NOT hand-crafted \u2014 the after_unknown shapes (set-typed firewall_ids collapsing to true; rule lists as per-element all-false maps) are exactly what production emits. Adversarial protocol handling: world-open udp/22 (NOT SSH \u2014 SSH is tcp) and world-open icmp (portless; port='' must not be read as 'covers 22'). Neither may hard-fail the SSH control -> generic warns only -> verdict warn.",
+  "_comment": "REAL plan JSON: captured via `tofu plan -out && tofu show -json` with OpenTofu v1.13.11 + hcloud provider 1.66.0 (no cloud credentials needed; HCLOUD_TOKEN dummy via env). NOT hand-crafted \u2014 the after_unknown shapes (set-typed firewall_ids collapsing to true; rule lists as per-element all-false maps) are exactly what production emits. Adversarial protocol handling: world-open udp/22 (NOT SSH \u2014 SSH is tcp) and world-open icmp (portless; port='' must not be read as 'covers 22'). Neither may hard-fail the SSH control -> generic warns only -> verdict warn.",
   "format_version": "1.2",
-  "terraform_version": "1.12.3",
+  "terraform_version": "1.13.11",
   "planned_values": {
     "root_module": {
       "resources": [
@@ -342,6 +342,6 @@
       ]
     }
   ],
-  "timestamp": "2026-07-13T14:11:08Z",
+  "timestamp": "2026-12-14T11:32:11Z",
   "errored": false
 }

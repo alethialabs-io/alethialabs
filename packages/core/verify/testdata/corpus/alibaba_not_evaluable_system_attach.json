@@ -1,7 +1,7 @@
 {
-  "_comment": "Alibaba non-admin System-attachment fixture \u2014 OpenTofu v1.12.3 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. An alicloud_ram_user_policy_attachment binding the System AliyunOSSReadOnlyAccess policy: not in the admin family, and its body is NEVER in the plan (Alibaba manages it) \u2014 so the honest verdict is a per-resource coverage gap, not an inspected pass (mirrors AWS's managed-policy-by-ARN handling). Expect: ALI-LEASTPRIV-001 NOT_EVALUABLE with a 'System managed policy body not in plan' coverage note => verdict not_evaluable (non-blocking).",
+  "_comment": "Alibaba non-admin System-attachment fixture \u2014 OpenTofu v1.13.11 + aliyun/alicloud provider v1.285.0 (dummy ALICLOUD access/secret via provider block; RAM create-plan needs no API calls). REAL 'tofu plan -out && tofu show -json' output, NOT hand-crafted. An alicloud_ram_user_policy_attachment binding the System AliyunOSSReadOnlyAccess policy: not in the admin family, and its body is NEVER in the plan (Alibaba manages it) \u2014 so the honest verdict is a per-resource coverage gap, not an inspected pass (mirrors AWS's managed-policy-by-ARN handling). Expect: ALI-LEASTPRIV-001 NOT_EVALUABLE with a 'System managed policy body not in plan' coverage note => verdict not_evaluable (non-blocking).",
   "format_version": "1.2",
-  "terraform_version": "1.12.3",
+  "terraform_version": "1.13.11",
   "planned_values": {
     "root_module": {
       "resources": [
@@ -99,7 +99,7 @@
       "alicloud": {
         "name": "alicloud",
         "full_name": "registry.opentofu.org/aliyun/alicloud",
-        "version_constraint": ">= 1.230.0, < 2.0.0",
+        "version_constraint": "1.285.0",
         "expressions": {
           "access_key": {
             "constant_value": "dummy-access-key-for-plan"
@@ -161,6 +161,6 @@
       ]
     }
   ],
-  "timestamp": "2026-07-13T15:13:15Z",
+  "timestamp": "2026-12-14T11:31:50Z",
   "errored": false
 }
