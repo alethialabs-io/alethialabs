@@ -1,5 +1,5 @@
 terraform {
-  required_version = "~> 1.1"
+  required_version = "~> 1.13.0"
   backend "http" {}
 
 
@@ -7,7 +7,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.81, < 6.0"
+      version = ">= 6.0, < 7.0"
     }
     random = {
       source  = "hashicorp/random"
