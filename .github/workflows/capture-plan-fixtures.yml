@@ -92,8 +92,7 @@ jobs:
           ELENCH_CORPUS_DIR="$corpus" go test ./verify -run 'TestCorpus' -count=1 -v | tail -40
 
       - uses: actions/upload-artifact@v7
-        if: always()
         with:
           name: corpus-captures
-          path: out/
-          if-no-files-found: ignore
+          path: out/runner-engine/
+          if-no-files-found: error
