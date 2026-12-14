@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Re-captures the elench corpus's real plan fixtures (packages/core/verify/testdata/corpus) from
+# their sources (packages/core/verify/capture), and says what changed (#9058).
+#
+# Two engines, so each difference has one cause:
+#   · the engine the committed fixtures were captured on (read from the fixtures): the capture must
+#     reproduce them exactly, which proves the sources ARE the fixtures' sources;
+#   · the engine the runner ships (packages/core/compat/matrix.json, the tofu coupling): the
+#     capture's differences from the committed fixtures are then the engine's alone, and any value
+#     that turned null is called out (write-only and ephemeral attributes, 1.11+).
+# The corpus test then runs against the runner-engine captures. Their JSON is uploaded as the
+# `corpus-captures` artifact, which is how new fixtures get committed.
+#
+# No cloud is called and nothing is spent: create-only resources, dummy credentials,
+# -refresh=false. The provider downloads happen here, never on a maintainer's machine.
+name: Capture plan fixtures
+
+on:
+  pull_request:
+    paths:
+      - packages/core/verify/capture/**
+      - packages/core/verify/testdata/corpus/**
+      - scripts/ci/capture-plan-fixtures.sh
+      - scripts/ci/compare-plan-fixtures.py
+      - .github/workflows/capture-plan-fixtures.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-plan-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture and compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.tofu-plugins
+    steps:
+      - uses: actions/checkout@v7
+      - name: Which engines
+        id: engines
+        run: |
+          set -euo pipefail
+          runner="$(jq -r '.static_couplings[] | select(.id == "tofu") | .value' packages/core/compat/matrix.json)"
+          [ -n "$runner" ] && [ "$runner" != null ] || { echo "::error::no tofu coupling in packages/core/compat/matrix.json"; exit 1; }
+          # The engine the committed real-capture fixtures carry; one value, or the corpus is mixed.
+          mapfile -t committed < <(for d in packages/core/verify/capture/*/; do
+            jq -r .terraform_version "packages/core/verify/testdata/corpus/$(basename "$d").json"; done | sort -u)
+          [ "${#committed[@]}" -eq 1 ] || { echo "::error::the real-capture fixtures carry several engines: ${committed[*]}"; exit 1; }
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "committed=${committed[0]}" >> "$GITHUB_OUTPUT"
+          echo "runner engine $runner · committed fixtures captured on ${committed[0]}"
+
+      - uses: opentofu/setup-opentofu@v2
+        if: steps.engines.outputs.committed != steps.engines.outputs.runner
+        with:
+          tofu_version: ${{ steps.engines.outputs.committed }}
+          tofu_wrapper: false
+      - name: Capture on the committed fixtures' engine
+        if: steps.engines.outputs.committed != steps.engines.outputs.runner
+        run: scripts/ci/capture-plan-fixtures.sh out/committed-engine
+      - name: The sources reproduce the committed fixtures
+        if: steps.engines.outputs.committed != steps.engines.outputs.runner
+        run: python3 scripts/ci/compare-plan-fixtures.py packages/core/verify/testdata/corpus out/committed-engine
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ steps.engines.outputs.runner }}
+          tofu_wrapper: false
+      - name: Capture on the runner's engine
+        run: scripts/ci/capture-plan-fixtures.sh out/runner-engine
+      - name: What the runner's engine changes
+        run: python3 scripts/ci/compare-plan-fixtures.py packages/core/verify/testdata/corpus out/runner-engine
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: The corpus passes on the re-captured fixtures
+        run: |
+          set -euo pipefail
+          corpus="$RUNNER_TEMP/corpus"
+          cp -R packages/core/verify/testdata/corpus "$corpus"
+          cp out/runner-engine/*.json "$corpus/"
+          cd packages/core
+          ELENCH_CORPUS_DIR="$corpus" go test ./verify -run 'TestCorpus' -count=1 -v | tail -40
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: corpus-captures
+          path: out/
+          if-no-files-found: ignore
