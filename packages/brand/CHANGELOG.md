@@ -1,5 +1,13 @@
 # @repo/brand
 
+## 0.5.8
+
+### Patch Changes
+
+- 0c1ee3c: Dependency update from Dependabot (#9312).
+- Updated dependencies [0c1ee3c]
+  - @repo/legal@0.12.3
+
 ## 0.5.7
 
 ### Patch Changes
