@@ -153,7 +153,7 @@ jobs:
       # provider set from the one this job validated, or none. `init` above rewrites a tracked lock
       # only when it is incomplete: a provider it does not pin, a pinned version outside a changed
       # constraint, or a constraint string that moved. When that happens this step regenerates the
-      # lock for the three platforms the image and the developers' Macs use, uploads it as the
+      # lock for the four platforms check-tofu-lockfiles requires, uploads it as the
       # artifact `terraform-lock-<cloud>`, and the job fails until that file is committed. A lock
       # that already covers the constraints is left alone, so a new provider release on the
       # registry never turns this red by itself. A cloud with no tracked lock is not judged.
@@ -170,7 +170,7 @@ jobs:
             exit 0
           fi
           git --no-pager diff --stat -- .terraform.lock.hcl
-          tofu providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64
+          tofu providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_amd64 -platform=darwin_arm64
           mkdir -p "$RUNNER_TEMP/lock"
           cp .terraform.lock.hcl "$RUNNER_TEMP/lock/.terraform.lock.hcl"
           echo "stale=true" >> "$GITHUB_OUTPUT"
