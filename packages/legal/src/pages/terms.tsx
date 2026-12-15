@@ -371,8 +371,22 @@ export default function TermsPage() {
 				writing to us, from the billing settings in the console, or with the{" "}
 				<Link href="/consumer-rights#withdrawal-form">model withdrawal form</Link>
 				. Full details, including where to take a dispute, are on the{" "}
-				<Link href="/consumer-rights">Consumer rights</Link> page. We do not
-				commit to any particular alternative dispute resolution body.
+				<Link href="/consumer-rights">Consumer rights</Link> page.
+			</p>
+			<p>
+				A consumer dispute with us can be taken to the General Conciliation
+				Commission, Sofia, at the Commission for Consumer Protection (
+				<a
+					href="https://kzp.bg/bg/pomiritelna-komisiya"
+					rel="noopener noreferrer"
+					target="_blank"
+				>
+					kzp.bg/bg/pomiritelna-komisiya
+				</a>
+				), the alternative dispute resolution body for traders established in
+				Bulgaria, including by a consumer who lives in another EU country. We do
+				not commit in advance to any particular alternative dispute resolution
+				body.
 			</p>
 
 			<h2>14. General</h2>
@@ -781,8 +795,22 @@ export default function TermsPage() {
 					</Link>
 					. Пълните подробности, включително къде да отнесете спор, са на
 					страницата <Link href="/consumer-rights#bg">Права на потребителите</Link>
-					. Не поемаме ангажимент към конкретен орган за алтернативно решаване на
-					спорове.
+					.
+				</p>
+				<p>
+					Потребителски спор с нас може да бъде отнесен до Общата помирителна
+					комисия в София към Комисията за защита на потребителите (
+					<a
+						href="https://kzp.bg/bg/pomiritelna-komisiya"
+						rel="noopener noreferrer"
+						target="_blank"
+					>
+						kzp.bg/bg/pomiritelna-komisiya
+					</a>
+					) – органът за алтернативно решаване на спорове с търговци, установени
+					в България, включително от потребител, който живее в друга държава от
+					Европейския съюз. Не поемаме предварително ангажимент към конкретен
+					орган за алтернативно решаване на спорове.
 				</p>
 
 				<h3>14. Общи разпоредби</h3>

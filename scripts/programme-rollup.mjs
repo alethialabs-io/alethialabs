@@ -773,6 +773,7 @@ export function deriveBoard(snapshot) {
 			reaperObservation: () => null,
 			backupStatusObservation: null,
 			smokeObservation: null,
+			b2BuildsOnMain: null,
 			nightlyObservations: null,
 			nightlyObservedAt: null,
 			derivedAt: null,
@@ -936,6 +937,8 @@ export function deriveBoard(snapshot) {
 		backupStatusObservation: snapshot.backup_status_observation ?? null,
 		/** The newest deploy-console.yml run on `main` whose smoke job ran (B7's public hosts), or null. */
 		smokeObservation: snapshot.post_deploy_smoke_observation ?? null,
+		/** `{<full buildSha>: true|false}` — whether `main` contains each B2 record's build (programme-fetch.sh asks the compare API), or null. */
+		b2BuildsOnMain: snapshot.b2_builds_on_main ?? null,
 		/** The newest scheduled e2e-nightly.yml runs with their per-cloud verdicts (B9's nightly), or null. */
 		nightlyObservations: snapshot.nightly_observations ?? null,
 		/** When programme-fetch.sh last read that run list, or null. */
@@ -1901,7 +1904,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	if (smokeStatus.integrityFailure !== null) {
 		console.error(`::notice::${smokeStatus.integrityFailure} — B7's public-hosts part is not measured until a later deploy's smoke replaces it.`);
 	}
-	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
+	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, buildsOnMain: board.b2BuildsOnMain, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
 	if (betaView !== null) failures.push(...betaView.failures);
 
 	// Snapshot freshness. A broken cron produces NO signal, so staleness has to be an error eventually
@@ -2970,6 +2973,28 @@ function foldStates(parts) {
 }
 
 /**
+ * B8's hosted part, derived from B2 and B7 rather than read from a record (docs/beta/README.md §B8,
+ * founder ruling 2026-12-15). Met only when both are met. Otherwise the state is the fold of the two,
+ * and `why` names each B2 cloud and each B7 part that is not met, with its state, so the reader sees
+ * what is missing without opening the other predicates.
+ *
+ * @param {{state: string, parts: {label: string, state: string, evidence?: unknown[]}[]}} b2
+ * @param {{state: string, parts: {label: string, state: string, evidence?: unknown[]}[]}} b7
+ * @returns {{state: string, why: string, evidence: unknown[]}}
+ */
+export function deriveHostedEdition(b2, b7) {
+	const evidence = [...b2.parts, ...b7.parts].flatMap((p) => p.evidence ?? []);
+	const state = foldStates([{ state: b2.state }, { state: b7.state }]);
+	if (state === "met") return met("B2 met on every cloud and B7 met (off-box backup, restore drill, public hosts)", evidence);
+	const missing = (id, parts, noun) => {
+		const not = parts.filter((p) => p.state !== "met").map((p) => `${p.label} ${p.state}`);
+		return not.length === 0 ? null : `${id} not met (${noun}: ${not.join(", ")})`;
+	};
+	const why = [missing("B2", b2.parts, "clouds"), missing("B7", b7.parts, "parts")].filter((x) => x !== null).join("; ");
+	return { state, why: `derived from B2 and B7: ${why}`, evidence };
+}
+
+/**
  * Evaluate B1–B9. Pure: every input is passed in, so `--self-test` drives it with fixtures.
  *
  * @param {{
@@ -2986,7 +3011,7 @@ function foldStates(parts) {
  *   at: string | null,
  * }} input
  */
-export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, nightly = null, at }) {
+export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, buildsOnMain = null, nightly = null, at }) {
 	const failures = [];
 	const clouds = spine.clouds;
 	const atMs = at === null ? null : instantMs(at);
@@ -3069,9 +3094,16 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			else if (ageDays(instantMs(r0.date)) > BETA_WINDOW_DAYS.B2) r = unmet(`newest pass ${recordRef(r0)} is more than ${BETA_WINDOW_DAYS.B2} days before ${atRef}`, ev);
 			// The README requires `buildSha` to be on `main`. That is a question about git history, which
 			// this file never asks: the answer would depend on how much history the checkout fetched,
-			// so CI and a laptop would render different bytes. Until the snapshot carries it, a pass
-			// inside the window is reported as exactly that, and is not met.
-			else r = unmeasured(`${recordRef(r0)} passed inside the window; whether \`${String(r0.buildSha).slice(0, 12)}\` is on \`main\` is not checked — the snapshot carries no \`main\` history`, ev);
+			// so CI and a laptop would render different bytes. programme-fetch.sh asks the GitHub compare
+			// API instead and writes the answer into the snapshot (`b2_builds_on_main`); a sha it could
+			// not look up is absent, and a pass inside the window is then reported as exactly that, not met.
+			else {
+				const short = `\`${String(r0.buildSha).slice(0, 12)}\``;
+				const onMain = buildsOnMain !== null && typeof buildsOnMain === "object" ? buildsOnMain[String(r0.buildSha)] : undefined;
+				if (onMain === true) r = met(`${recordRef(r0)} passed inside the window; build ${short} is on \`main\``, ev);
+				else if (onMain === false) r = unmet(`${recordRef(r0)} passed inside the window, but build ${short} is not on \`main\``, ev);
+				else r = unmeasured(`${recordRef(r0)} passed inside the window; whether ${short} is on \`main\` is not checked — the snapshot carries no \`main\` history`, ev);
+			}
 			perCloud[cloud] = r;
 		}
 		const parts = clouds.map((c) => part(c, perCloud[c]));
@@ -3211,13 +3243,16 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		out.B7 = { state: foldStates(parts), parts };
 	}
 
-	// ── B8: one record per edition ──
+	// ── B8: hosted derived from B2 and B7; one record per other edition ──
 	{
+		// The schema's edition enum lists only the editions that take a record; hosted never does
+		// (docs/beta/README.md §B8, founder ruling 2026-12-15).
 		const editions = enumOf("edition") ?? [];
-		const parts = editions.map((edition) => {
+		const hosted = part("hosted", deriveHostedEdition(out.B2, out.B7));
+		const parts = [hosted, ...editions.map((edition) => {
 			const r = newest((x) => x.predicate === "B8" && x.edition === edition);
 			return part(edition, r === null ? unmet("no B8 record") : r.verdict !== "pass" ? unmet(`newest record ${recordRef(r)} says \`${r.verdict}\``, recordEvidence(r)) : met(recordRef(r), recordEvidence(r)));
-		});
+		})];
 		out.B8 = { state: foldStates(parts), parts };
 	}
 
@@ -5142,6 +5177,16 @@ function runSelfTest() {
 		const inWindow = deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")] }));
 		ok("beta fixture: a B2 pass inside the window is read", inWindow.recordCount === 1 && inWindow.failures.length === 0, inWindow.failures.join("; "));
 		ok("beta fixture: ...and is NOT met, because on-main is not checked", pick(inWindow, "B2").cells.north.state === "unmeasured", pick(inWindow, "B2").cells.north.why);
+		const A40 = "a".repeat(40);
+		const onMainYes = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { [A40]: true } })), "B2").cells.north;
+		ok("beta fixture: a B2 pass inside the window whose build the snapshot says is on main is met", onMainYes.state === "met" && /is on `main`/.test(onMainYes.why), onMainYes.why);
+		const onMainNo = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { [A40]: false } })), "B2").cells.north;
+		ok("beta fixture: ...and is unmet when the snapshot says the build is not on main", onMainNo.state === "unmet" && /not on `main`/.test(onMainNo.why), onMainNo.why);
+		const onMainOther = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { ["b".repeat(40)]: true } })), "B2").cells.north;
+		ok("beta fixture: ...and stays unmeasured when the snapshot has no answer for that build, never met by silence", onMainOther.state === "unmeasured" && /not checked/.test(onMainOther.why), onMainOther.why);
+		const onMainStale = pick(deriveBeta(fx({ records: [b2("2026-11-01T10:00:00Z")], buildsOnMain: { [A40]: true } })), "B2").cells.north;
+		ok("beta fixture: being on main does not rescue a pass outside the window", onMainStale.state === "unmet", onMainStale.why);
+		ok("board: b2_builds_on_main is read from the snapshot", deriveBoard({ derived_at: "2026-12-20T00:00:00Z", b2_builds_on_main: { [A40]: true } }).b2BuildsOnMain?.[A40] === true && deriveBoard(null).b2BuildsOnMain === null);
 		const tooOld = deriveBeta(fx({ records: [b2("2026-11-01T10:00:00Z")] }));
 		ok("beta fixture: a B2 pass older than 31 days is not met", pick(tooOld, "B2").cells.north.state === "unmet", pick(tooOld, "B2").cells.north.why);
 		const newerFail = deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z"), b2("2026-12-15T10:00:00Z", "fail")] }));
@@ -5152,6 +5197,22 @@ function runSelfTest() {
 		ok("beta fixture: a record outside its directory is an integrity failure", misfiled.failures.some((f) => /outside its directory/.test(f)) && misfiled.recordCount === 0);
 		const invalid = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b8/2026-12-14-hosted.md", text: rec({ predicate: "B8", cloud: "all", date: '"2026-12-14T10:00:00Z"', verdict: "pass" }) }] }));
 		ok("beta fixture: a record the schema refuses (B8 with no edition) is an integrity failure", invalid.failures.some((f) => /edition/.test(f)), invalid.failures.join("; "));
+		// B8 hosted is derived from B2 and B7 (founder ruling 2026-12-15), never read from a record.
+		ok("beta: the README says hosted takes no B8 record and is B2 plus B7", /\*\*`hosted`\*\* has no B8 record/.test(readme) && /`hosted`: B2 is met and B7 is met/.test(readme));
+		const hostedRec = parseFrontMatter(rec({ predicate: "B8", cloud: "all", edition: "hosted", date: '"2026-12-14T10:00:00Z"', verdict: "pass" })).data;
+		ok("beta: the real schema refuses a B8 record with edition hosted", validateAgainstSchema(hostedRec, schema).some((e) => /edition/.test(e)), validateAgainstSchema(hostedRec, schema).join("; "));
+		const hp = (label, state) => ({ label, state, why: "", evidence: [{ kind: "file", path: `${label}.md` }] });
+		const b2met = { state: "met", parts: [hp("north", "met"), hp("south", "met")] };
+		const b7met = { state: "met", parts: [hp("off-box backup", "met"), hp("restore drill", "met"), hp("public hosts", "met")] };
+		const bothMet = deriveHostedEdition(b2met, b7met);
+		ok("beta: hosted is met when B2 and B7 are both met", bothMet.state === "met" && bothMet.evidence.length === 5, JSON.stringify(bothMet));
+		const noDrill = deriveHostedEdition(b2met, { state: "unmet", parts: [hp("off-box backup", "met"), hp("restore drill", "unmet"), hp("public hosts", "met")] });
+		ok("beta: hosted is not met when a B7 part is not, and names only that part", noDrill.state === "unmet" && /B7 not met \(parts: restore drill unmet\)/.test(noDrill.why) && !/B2/.test(noDrill.why.replace("from B2 and B7", "")), noDrill.why);
+		const oneCloud = deriveHostedEdition({ state: "unmeasured", parts: [hp("north", "met"), hp("south", "unmeasured")] }, b7met);
+		ok("beta: hosted is unmeasured when a B2 cloud is unmeasured, and names the cloud", oneCloud.state === "unmeasured" && /B2 not met \(clouds: south unmeasured\)/.test(oneCloud.why), oneCloud.why);
+		const hostedClean = pick(clean, "B8").parts.find((p) => p.label === "hosted");
+		ok("beta fixture: B8's hosted part needs no record and follows B2 and B7", hostedClean !== undefined && hostedClean.state === foldStates([pick(clean, "B2"), pick(clean, "B7")]) && /derived from B2 and B7/.test(hostedClean.why), JSON.stringify(hostedClean));
+		ok("beta fixture: B8 still has the three editions, hosted first", JSON.stringify(pick(clean, "B8").parts.map((p) => p.label)) === JSON.stringify(["hosted", "enterprise", "self-hosted"]), JSON.stringify(pick(clean, "B8").parts.map((p) => p.label)));
 		const stray = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b7/notes.md", text: "# notes\n" }] }));
 		ok("beta fixture: a file with no front matter in a records-only directory is an integrity failure", stray.failures.some((f) => /no front matter/.test(f)));
 

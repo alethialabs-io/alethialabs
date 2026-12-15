@@ -42,7 +42,7 @@ export default function ConsumerRightsPage() {
 	const sellsToConsumers = PAID_MARKETS.some((c) => c.capacity === "consumer");
 
 	return (
-		<LegalShell title="Consumer rights" lastUpdated="December 3, 2026">
+		<LegalShell title="Consumer rights" lastUpdated="December 15, 2026">
 			<p>
 				This page is for people buying Alethia as an individual, outside a trade,
 				business or profession. If you are buying on behalf of a company, these
@@ -199,11 +199,36 @@ export default function ConsumerRightsPage() {
 				))}
 			</ul>
 			<p>
-				We are not obliged to use, and do not commit to, any particular
-				alternative dispute resolution body; the ones above are named so you know
-				where to go. The European Commission’s online dispute resolution platform
-				is not listed because it was shut down in July 2025 — you may still see it
-				cited on other traders’ sites.
+				The General Conciliation Commission in Sofia hears disputes with traders
+				established in Bulgaria, including disputes brought by consumers who live
+				in another EU country. We are not obliged to use, and do not commit in
+				advance to, any particular alternative dispute resolution body; the ones
+				above are named so you know where to go. If your complaint to us is not
+				resolved, we tell you in writing whether we agree to take it to the
+				commission.
+			</p>
+			<p>
+				If you live in another EU country, the European Consumer Centre in your
+				country gives free help with a dispute against a trader in another EU
+				country, such as us. In Bulgaria it is the 
+				<a href="https://ecc.bg/" rel="noopener noreferrer" target="_blank">
+					European Consumer Centre Bulgaria
+				</a>
+				; the European Commission lists the centre for every other country on its 
+				<a
+					href="https://commission.europa.eu/topics/consumers/consumer-rights-and-complaints/resolve-your-consumer-complaint/european-consumer-centres-network-ecc-net_en"
+					rel="noopener noreferrer"
+					target="_blank"
+				>
+					European Consumer Centres Network
+				</a> 
+				page. These centres are not dispute resolution bodies, which is why they
+				are not in the list above.
+			</p>
+			<p>
+				The European Commission’s online dispute resolution platform is not
+				listed: it stopped accepting complaints on 20 March 2025 and was closed on
+				20 July 2025. You may still see it cited on other traders’ sites.
 			</p>
 
 			<h2>Who you are contracting with</h2>
@@ -388,12 +413,40 @@ export default function ConsumerRightsPage() {
 					))}
 				</ul>
 				<p>
-					Не сме задължени да използваме и не поемаме ангажимент да използваме
-					конкретен орган за алтернативно решаване на спорове; посочените по-горе
-					са изброени, за да знаете къде да се обърнете. Платформата за онлайн
-					решаване на спорове на Европейската комисия не е посочена, защото беше
-					закрита през юли 2025 г. — възможно е все още да я виждате цитирана на
-					сайтовете на други търговци.
+					Общата помирителна комисия в София разглежда спорове с търговци,
+					установени в България, включително спорове на потребители, които живеят
+					в друга държава от Европейския съюз. Не сме задължени да използваме и не
+					поемаме предварително ангажимент да използваме конкретен орган за
+					алтернативно решаване на спорове; посочените по-горе са изброени, за да
+					знаете къде да се обърнете. Ако жалбата Ви към нас не бъде решена, ще Ви
+					уведомим писмено дали сме съгласни спорът да бъде отнесен до
+					помирителната комисия.
+				</p>
+				<p>
+					Ако живеете в друга държава от Европейския съюз, Европейският
+					потребителски център във Вашата държава помага безплатно при спор с
+					търговец от друга държава от Европейския съюз, какъвто сме ние. В
+					България това е 
+					<a href="https://ecc.bg/" rel="noopener noreferrer" target="_blank">
+						Европейският потребителски център – България
+					</a>
+					; центровете в останалите държави са посочени на страницата на
+					Европейската комисия за 
+					<a
+						href="https://commission.europa.eu/topics/consumers/consumer-rights-and-complaints/resolve-your-consumer-complaint/european-consumer-centres-network-ecc-net_en"
+						rel="noopener noreferrer"
+						target="_blank"
+					>
+						Мрежата на европейските потребителски центрове
+					</a>
+					. Тези центрове не са органи за алтернативно решаване на спорове и
+					затова не са в списъка по-горе.
+				</p>
+				<p>
+					Платформата за онлайн решаване на спорове на Европейската комисия не е
+					посочена: тя спря да приема жалби на 20 март 2025 г. и беше закрита на
+					20 юли 2025 г. Възможно е все още да я виждате цитирана на сайтовете на
+					други търговци.
 				</p>
 
 				<h3>С кого сключвате договора</h3>

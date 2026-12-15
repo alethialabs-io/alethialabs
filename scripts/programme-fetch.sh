@@ -501,6 +501,52 @@ else
 	echo "programme-fetch: could not list deploy-console.yml runs; carrying the previous smoke observation forward." >&2
 fi
 
+# ── B2's "buildSha is on `main`" reading. ──
+#
+# docs/beta/README.md §B2 requires the build a B2 record names to be on `main`. That is a question
+# about git history, which the rollup never asks (history depth differs between CI and a laptop, so
+# the render would differ). It is asked HERE, of the GitHub compare API, and written into the
+# snapshot as `b2_builds_on_main: {"<full sha>": true|false}` for every `buildSha` in a B2 record's
+# front matter (the B2 rows of the rollup's EVIDENCE_DIRS).
+#
+# `compare/<sha>...main` reads `main` as the head: `ahead` (main is ahead of the sha) or `identical`
+# means the sha is an ancestor of main → true; `behind` or `diverged` → false. Any other answer, or a
+# failed call (a 404 for an unknown sha included — that is also what a token without access sees),
+# records NOTHING for that sha, so the rollup keeps it unmeasured and never meets it by silence.
+#
+# A previous `true` is carried when the lookup fails: `main` is never rewritten, so a commit that was
+# once an ancestor of it stays one. A previous `false` is never carried — the sha may have landed since.
+prev_b2_on_main="$(jq -c '.b2_builds_on_main // {}' "$OUT" 2>/dev/null || echo '{}')"
+b2_builds_on_main='{}'
+b2_shas="$(for d in apps/console/docs/qa/prod-runs docs/beta/evidence/managed-runner; do
+	[ -d "$d" ] || continue
+	for f in "$d"/*.md; do
+		[ -f "$f" ] || continue
+		[ "$(basename "$f")" != README.md ] || continue # the rollup reads no README as a record
+		# Front matter only: the lines between the first two `---` lines.
+		awk '/^---[[:space:]]*$/ { n++; next } n == 1' "$f" |
+			awk '/^predicate:[[:space:]]*"?B2"?[[:space:]]*$/ { b2 = 1 }
+				/^buildSha:/ { s = $2; gsub(/"/, "", s) }
+				END { if (b2 && s ~ /^[0-9a-f]{40}$/) print s }'
+	done
+done | sort -u)"
+for b2_sha in $b2_shas; do
+	b2_status="$(gh api "repos/$REPO/compare/$b2_sha...main" --jq '.status' 2>/dev/null)" || b2_status=''
+	case "$b2_status" in
+	ahead | identical) b2_on=true ;;
+	behind | diverged) b2_on=false ;;
+	*)
+		if [ "$(printf '%s' "$prev_b2_on_main" | jq -r --arg s "$b2_sha" '.[$s] // empty')" = "true" ]; then
+			b2_on=true
+		else
+			echo "programme-fetch: could not compare $b2_sha with main; B2 leaves it unmeasured." >&2
+			continue
+		fi
+		;;
+	esac
+	b2_builds_on_main="$(printf '%s' "$b2_builds_on_main" | jq -c --arg s "$b2_sha" --argjson v "$b2_on" '.[$s] = $v')"
+done
+
 # ── B9's nightly reading (#9249). ──
 #
 # B9 counts the last 7 SCHEDULED e2e-nightly.yml runs and needs each one's per-cloud leg status. That
@@ -641,6 +687,7 @@ jq -n \
 	--arg inventory_observed_at "$inventory_observed_at" \
 	--argjson backup_status_observation "$backup_status_observation" \
 	--argjson post_deploy_smoke_observation "$post_deploy_smoke_observation" \
+	--argjson b2_builds_on_main "$b2_builds_on_main" \
 	--slurpfile nightly_observations "$(arg_file nightly_observations "$nightly_observations" 'null')" \
 	--arg nightly_observed_at "$nightly_observed_at" \
 	'{
@@ -659,6 +706,7 @@ jq -n \
     orphan_reaper_observations: $orphan_reaper_observations[0],
     backup_status_observation: $backup_status_observation,
     post_deploy_smoke_observation: $post_deploy_smoke_observation,
+    b2_builds_on_main: $b2_builds_on_main,
     nightly_observations: $nightly_observations[0],
     nightly_observed_at: (if $nightly_observed_at == "" then null else $nightly_observed_at end)
   }' >"$OUT"

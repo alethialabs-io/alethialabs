@@ -11,7 +11,7 @@
 			"sealed": true,
 			"version": "2026-12-07",
 			"displayedDate": "2026-12-07",
-			"contentHash": "2b6e811c8f7fb6c22f97b52f58087723bcbc671dceb74e82a0a803847e2e8796",
+			"contentHash": "308437172ec938b5b5b61646c13ca07ba33b847cdac30fbdbea5463517cb2dcf",
 			"betaTerms": {
 				"version": "2026-12-07",
 				"beta": [
@@ -217,9 +217,9 @@
 			"source": "packages/legal/src/pages/consumer-rights.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-03",
-			"displayedDate": "2026-12-03",
-			"contentHash": "e1b363730e76dc20924f4d8a9837b64cba21f729a5dee509e5c3d4b810c90580",
+			"version": "2026-12-15",
+			"displayedDate": "2026-12-15",
+			"contentHash": "46b39ac3b749f6da2b56e0c3b8af92ea9bf22fe9a41ec05b1df321928d543d93",
 			"owner": "LEG-L1"
 		},
 		{
@@ -299,6 +299,19 @@
 			"displayedDate": "2026-11-24",
 			"contentHash": null,
 			"owner": "REL-L4"
+		},
+		{
+			"id": "consumer-complaint-reply",
+			"title": "Consumer complaint not resolved: the reply that names the dispute body",
+			"kind": "internal-record",
+			"route": null,
+			"source": "docs/legal/CONSUMER_COMPLAINT_REPLY.md",
+			"status": "current",
+			"sealed": false,
+			"version": "2026-12-15",
+			"displayedDate": "2026-12-15",
+			"contentHash": null,
+			"owner": "LEG-L1"
 		},
 		{
 			"id": "nra-file-formats",
@@ -2963,6 +2976,92 @@
 			],
 			"owner": "LEG-L2",
 			"verifiedOn": "2026-12-04"
+		},
+		{
+			"id": "terms.adr-body-named",
+			"document": "terms",
+			"kind": "other",
+			"status": "tied",
+			"quote": "A consumer dispute with us can be taken to the General Conciliation Commission, Sofia, at the Commission for Consumer Protection (",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "url: \"https://kzp\\.bg/bg/pomiritelna-komisiya\",",
+					"shows": "CONSUMER_ADR, which the Consumer rights page renders, lists the General Conciliation Commission at this address."
+				},
+				{
+					"path": "packages/legal/src/pages/terms.tsx",
+					"pattern": "href=\"https://kzp\\.bg/bg/pomiritelna-komisiya\"",
+					"shows": "Section 13 links the same address CONSUMER_ADR lists."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
+		},
+		{
+			"id": "terms.bg.adr-body-named",
+			"document": "terms",
+			"kind": "other",
+			"status": "tied",
+			"quote": "Потребителски спор с нас може да бъде отнесен до Общата помирителна комисия в София към Комисията за защита на потребителите (",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "url: \"https://kzp\\.bg/bg/pomiritelna-komisiya\",",
+					"shows": "CONSUMER_ADR, which the Consumer rights page renders, lists the General Conciliation Commission at this address."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
+		},
+		{
+			"id": "consumer-rights.adr-cross-border",
+			"document": "consumer-rights",
+			"kind": "other",
+			"status": "outside-repo",
+			"quote": "including disputes brought by consumers who live in another EU country",
+			"evidence": [],
+			"requires": "ЗЗП чл. 182, ал. 2 (the general conciliation commissions hear national and cross-border disputes) and чл. 181а, ал. 1 / чл. 181в, ал. 4, read in the ЗЗП as amended by ДВ бр. 87/2026 on 2026-12-15. A statute, held outside the repository.",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
+		},
+		{
+			"id": "consumer-rights.bg.adr-cross-border",
+			"document": "consumer-rights",
+			"kind": "other",
+			"status": "outside-repo",
+			"quote": "включително спорове на потребители, които живеят в друга държава от Европейския съюз",
+			"evidence": [],
+			"requires": "ЗЗП чл. 182, ал. 2 (the general conciliation commissions hear national and cross-border disputes) and чл. 181а, ал. 1 / чл. 181в, ал. 4, read in the ЗЗП as amended by ДВ бр. 87/2026 on 2026-12-15. A statute, held outside the repository.",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
+		},
+		{
+			"id": "consumer-rights.adr-reply-in-writing",
+			"document": "consumer-rights",
+			"kind": "other",
+			"status": "tied",
+			"quote": "we tell you in writing whether we agree to take it to the commission",
+			"evidence": [
+				{
+					"path": "docs/legal/CONSUMER_COMPLAINT_REPLY.md",
+					"pattern": "We agree to take part in a procedure before the commission for this dispute\\.",
+					"shows": "The support reply template (ЗЗП чл. 181н, ал. 3) states in writing whether we agree; it is a template support sends, not code that sends it."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
+		},
+		{
+			"id": "consumer-rights.odr-dates",
+			"document": "consumer-rights",
+			"kind": "other",
+			"status": "outside-repo",
+			"quote": "it stopped accepting complaints on 20 March 2025 and was closed on 20 July 2025",
+			"evidence": [],
+			"requires": "Regulation (EU) 2024/3228, Art. 1 (Regulation (EU) No 524/2013 repealed with effect from 20 July 2025) and Art. 2(2) (no complaints to the ODR platform from 20 March 2025), read on 2026-12-15.",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-15"
 		}
 	],
 	"findings": [

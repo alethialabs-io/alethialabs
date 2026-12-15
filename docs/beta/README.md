@@ -185,10 +185,18 @@ B7 has three parts. All three must pass.
 - **Measured:** the hosted, enterprise and self-hosted editions each meet the predicates of the
   editions spec for the 2027-01-31 beta (management repository). This file does not restate them. A
   copy here would go stale, and nothing would report it.
-- **Instrument:** one evidence record per edition, with `predicate: B8` and `edition` set, citing the
-  editions spec's verification legs that produced it.
-- **Pass:** for each of `hosted`, `enterprise` and `self-hosted`, the newest B8 record has
-  `verdict: pass`, and its `evidence` points at the runs that the editions spec names.
+- **Instrument:**
+  - **`hosted`** has no B8 record. By the founder's ruling of 2026-12-15, the hosted edition's
+    predicates are this file's B2 and B7. These are the production golden path on all five clouds,
+    the off-box backup, the restore drill and the public hosts. B8 reads their results and takes no
+    record of its own. The schema refuses a B8 record with `edition: hosted`.
+  - **`enterprise` and `self-hosted`** each have one evidence record, with `predicate: B8` and
+    `edition` set, citing the editions spec's verification legs that produced it.
+- **Pass:**
+  - `hosted`: B2 is met and B7 is met. When either is not, the hosted part names the clouds or the
+    B7 parts that are not met.
+  - `enterprise` and `self-hosted`: the newest B8 record for that edition has `verdict: pass`, and
+    its `evidence` points at the runs that the editions spec names.
 
 ### B9 — nothing left standing
 
@@ -249,7 +257,7 @@ The schema refuses each of these on any other predicate.
 | B7 | `check` | `restore-drill` | always required |
 | B7 | `tombstonesReplayed` | `true` or `false` | `true` |
 | B7 | `durationSeconds` | whole seconds from an empty box to a serving console | required |
-| B8 | `edition` | `hosted`, `enterprise` or `self-hosted` | always required |
+| B8 | `edition` | `enterprise` or `self-hosted` (`hosted` is derived from B2 and B7) | always required |
 
 The cloud list in the schema is B1's offered set. If B1's set changes, the schema changes in the same
 pull request.

@@ -96,8 +96,8 @@
 			"type": "boolean"
 		},
 		"edition": {
-			"description": "B8: the edition whose own predicates this record reports.",
-			"enum": ["hosted", "enterprise", "self-hosted"]
+			"description": "B8: the edition whose own predicates this record reports. There is no hosted record: B8 derives the hosted edition from B2 and B7 (founder ruling 2026-12-15, docs/beta/README.md).",
+			"enum": ["enterprise", "self-hosted"]
 		}
 	},
 	"allOf": [
