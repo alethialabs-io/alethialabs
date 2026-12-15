@@ -14,6 +14,7 @@ layout in `deploy/prod/`; nothing here inherits from it.
 | `Caddyfile` | The ingress the overlay mounts: automatic TLS for `ALETHIA_DOMAIN`, `/docs` routing, and the client IP the console sees (`ALETHIA_TRUSTED_PROXIES`, empty by default) |
 | `secrets.manifest` | Every secret the instance generates for itself: name, generator, presence, consumers |
 | `secrets.sh` | POSIX `sh` helpers that read the manifest: list, generate, fill missing, recognise a template placeholder |
+| `origin.sh` | POSIX `sh` helper install.sh sources: `ALETHIA_TLS_MODE` for the given `DOMAIN` (`public-ip` for a public IPv4 address, else `auto`) |
 | `preflight.sh` | The check the `preflight` service runs before `migrate`: every instance secret set and not a placeholder |
 | `rotate-secret.sh` | Rotates one instance secret on a box, with only a shell, `openssl` and `docker compose` |
 | `README.md` | This page: the layout, `ALETHIA_VERSION`, the manifest format and how the pieces change |
@@ -50,7 +51,9 @@ What the overlay sets, relative to the base bundle:
   bundle, so neither runs here, and the self-host Caddyfile has no `/news` or `/blog` route, so
   both reach the console and answer not-found.
 - Caddy serves `ALETHIA_DOMAIN` with automatic TLS, using `deploy/selfhost/Caddyfile`. With
-  `ALETHIA_DOMAIN` empty it serves plain HTTP on port 80.
+  `ALETHIA_DOMAIN` empty it serves plain HTTP on port 80. With a public IPv4 address there and
+  `ALETHIA_TLS_MODE=public-ip` (install.sh sets it, `origin.sh` decides), it orders a Let's Encrypt
+  IP-address certificate under the `shortlived` profile.
 - A one-shot `preflight` service runs `preflight.sh` in the `console-migrate` image before
   `migrate`. It exits non-zero, naming each variable, when a `required` secret is empty or any
   manifest secret holds a template placeholder or a published sample value. Nothing after it starts.
