@@ -121,7 +121,8 @@ Established for English and Bulgarian:
 - Clickwrap acceptance recorded per user, per document, per version, with the content hash and
   request evidence (`legal_acceptance`).
 
-- Consumer rights **v2026-12-03**, in `en` and `bg-BG`, sealed the same way.
+- Consumer rights **v2026-12-15**, in `en` and `bg-BG`, sealed the same way (#9362, which names
+  the dispute body for consumers in every member state).
   `LEGAL_DOCUMENTS[].locales` declares both languages for the Terms and the consumer-rights page.
 
 ### 4. Commercial rights
@@ -145,12 +146,14 @@ where the consumer lives (Directive 2013/11/EU Art. 5(1); ЗЗП чл. 181а, а
 чл. 182, ал. 2, as amended by ДВ бр. 87/2026). So the same General Conciliation Commission,
 Sofia, serves a consumer in every member state. The EU ODR platform is correctly not linked:
 Regulation (EU) 2024/3228 repealed Regulation (EU) No 524/2013 from 2025-07-20 and stopped
-complaints to the platform from 2025-03-20. What the sealed pages could say better for a
-cross-border consumer is a re-seal question, recorded on the go-live PR (#9359).
+complaints to the platform from 2025-03-20. The Consumer rights page (v2026-12-15) and Terms §13
+say this to a cross-border consumer directly (#9362).
 
-**NOT ESTABLISHED — the case-by-case notice of ЗЗП чл. 181н, ал. 3.** When a consumer's complaint
-to us is not resolved, we must give, on paper or another durable medium, the ADR body's details
-and whether we will use it. Nothing in the repository sends that; support has to.
+**Covered by a support reply — the case-by-case notice of ЗЗП чл. 181н, ал. 3.** When a consumer's
+complaint to us is not resolved, we must give, on a durable medium, the ADR body's details and
+whether we will use it. Support sends `docs/legal/CONSUMER_COMPLAINT_REPLY.md` (English and
+Bulgarian; by default we agree to take part), added by #9362. It is a template a person sends, not
+code that sends it.
 
 **To be confirmed on the first sale day — the durable confirmation is sent and its content
 matches CRD art. 8(7).** The order record captures everything the confirmation must contain;

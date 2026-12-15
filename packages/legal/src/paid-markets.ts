@@ -29,7 +29,7 @@ const SHARED =
 const EU_CONSUMER =
 	`${SHARED} Cell: EU consumer, Bulgarian VAT at 20% while cross-border B2C sales stay under the ` +
 	"EUR 10,000 threshold, counted by the purchase gate (thresholds.ts; TAX_MARKET_PRECONDITIONS.md " +
-	"§2.2, §3.5, §10). Consumer rights 2026-12-03, en and bg-BG, sealed; withdrawal accounting, the " +
+	"§2.2, §3.5, §10). Consumer rights 2026-12-15, en and bg-BG, sealed; withdrawal accounting, the " +
 	"payment-obligation button and the order confirmation implemented (commerce.ts); ADR bodies in CONSUMER_ADR.";
 
 /** A business in Bulgaria, with or without a VAT number: a domestic supply. */
