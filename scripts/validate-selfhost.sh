@@ -229,6 +229,14 @@ check_selfhost_wiring() {
 	else
 		fail "self-host: caddy does not mount ${SELFHOST_CADDYFILE}"
 	fi
+	# The certificate mode (an IP-address DOMAIN gets Let's Encrypt's shortlived profile): the overlay
+	# must default it, because the Caddyfile refuses an empty mode. scripts/ci/selfhost-caddy-tls-test.sh
+	# proves what each mode adapts to.
+	if [ "$(selfhost_jq '.services.caddy.environment.ALETHIA_TLS_MODE')" = "auto" ]; then
+		green "self-host: caddy gets ALETHIA_TLS_MODE, defaulting to auto"
+	else
+		fail "self-host: the rendered caddy service does not pass ALETHIA_TLS_MODE=auto by default"
+	fi
 	if grep -q 'deploy/selfhost/docker-compose.selfhost.yml' "${INSTALL_SH}" && ! grep -q 'deploy/prod/docker-compose.prod.yml' "${INSTALL_SH}"; then
 		green "${INSTALL_SH} layers the self-host overlay, not the hosted one"
 	else

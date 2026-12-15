@@ -10,7 +10,8 @@
 #   - every image comes prebuilt from GHCR at ONE pinned tag, ALETHIA_VERSION (no on-box builds);
 #   - the bundled runner is self-operated (ALETHIA_RUNNER_OPERATOR: self);
 #   - the marketing, blog (News) and admin services are hosted-only and never start here;
-#   - Caddy serves ALETHIA_DOMAIN with automatic TLS; Postgres and the object store are not
+#   - Caddy serves ALETHIA_DOMAIN with automatic TLS (a domain, or a public IPv4 address with
+#     ALETHIA_TLS_MODE=public-ip); Postgres and the object store are not
 #     published to the host;
 #   - every `required` entry of deploy/selfhost/secrets.manifest is referenced as `${NAME:?…}`.
 #     A missing or empty secret stops compose before any container starts, naming the variable.
@@ -118,6 +119,10 @@ services:
       # site block with no address and it refused the file. Compose's `:-` covers empty and unset.
       ALETHIA_DOMAIN: "${ALETHIA_DOMAIN:-:80}"
       ALETHIA_ACME_EMAIL: "${ALETHIA_ACME_EMAIL:-}"
+      # `auto` (the default): Caddy's automatic HTTPS. `public-ip`: a Let's Encrypt certificate for an
+      # IP-address ALETHIA_DOMAIN, under the `shortlived` profile (deploy/selfhost/Caddyfile). Defaulted
+      # here for the same reason as ALETHIA_DOMAIN: an empty value would reach Caddy as `tls-`.
+      ALETHIA_TLS_MODE: "${ALETHIA_TLS_MODE:-auto}"
       # Empty (the default) trusts no proxy: the client IP is always the connection's own address.
       # infra/selfhost's cloudflare_tunnel bootstrap sets it to the bridge gateway the host cloudflared
       # connects from (deploy/selfhost/Caddyfile, "Client IP").
