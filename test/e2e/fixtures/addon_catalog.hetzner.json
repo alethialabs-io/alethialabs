@@ -41,7 +41,7 @@
 		"mode": "managed",
 		"chartRepo": "https://falcosecurity.github.io/charts",
 		"chart": "falco",
-		"version": "9.1.0",
+		"version": "9.2.2",
 		"namespace": "falco",
 		"values": {
 			"driver": {

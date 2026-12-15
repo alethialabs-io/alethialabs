@@ -50,6 +50,14 @@ Each entry has these fields.
 | `displayedDate` | The date the document shows its reader: `lastUpdated` on a page, `Effective:` in a record |
 | `contentHash` | For a sealed document, the registry's hash. Otherwise `null` |
 | `owner` | The board unit that audits it, or `null` with an `ownerNote` saying why no unit does |
+| `betaTerms` | Only on `terms`. The version that carries the beta and no-SLA wording, with quotes of each half (`beta`, `noServiceLevel`). Beta predicate B6 reads it |
+
+`betaTerms` is not a copy and `--sync` leaves it alone. The check fails when it is on any entry
+other than `terms`, when the entry is not current and sealed, when its `version` is not the entry's
+`version`, or when a quote is not in the source. So a new Terms version fails the check until its
+author restates `betaTerms.version` (the wording survived) or removes the field (it did not, and B6
+reads not met). The check proves the quoted words are on the page; that they are the right words is
+the founder's sign-off on the Terms.
 
 `version`, `displayedDate` and `contentHash` are copies. The check fails when one differs from its
 source, and this command rewrites them:

@@ -295,9 +295,9 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**2 of 9 beta predicates are met.** 6 not met · 1 not measured. Evaluated on this tree at the snapshot instant **2026-12-11T02:02:56Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**2 of 9 beta predicates are met.** 7 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-15T05:44:10Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **5**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **7**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -306,8 +306,8 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | B3 | Same path from the CLI and through an outside agent | ❌ not met |
 | B4 | A full-bar real-apply proof | ❌ not met |
 | B5 | Paid plans are open, with live evidence | ❌ not met |
-| B6 | Legal set published at sealed versions, including beta terms | ? not measured |
-| B7 | Operations: backup, restore drill, public hosts | ✅ met |
+| B6 | Legal set published at sealed versions, including beta terms | ✅ met |
+| B7 | Operations: backup, restore drill, public hosts | ❌ not met |
 | B8 | Editions meet their own predicates | ❌ not met |
 | B9 | Nothing left standing; nightly green | ❌ not met |
 
@@ -316,7 +316,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | **aws** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **azure** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
-| **hetzner** | ❌ not met | ✅ met | ❌ not met | ❌ not met |
+| **hetzner** | ? not measured | ✅ met | ❌ not met | ❌ not met |
 | **alibaba** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 
 <details><summary>Why, per predicate</summary>
@@ -327,7 +327,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - aws: ❌ not met — no B2 record
   - gcp: ❌ not met — no B2 record
   - azure: ❌ not met — no B2 record
-  - hetzner: ❌ not met — no B2 record
+  - hetzner: ? not measured — `apps/console/docs/qa/prod-runs/2026-12-11-2212.md` (2026-12-11T22:12:00Z) passed inside the window; whether `e5f803a711e6` is on `main` is not checked — the snapshot carries no `main` history
   - alibaba: ❌ not met — no B2 record
 - **B3** ❌ not met
   - aws CLI: ✅ met — `demos/proofs/aws/20260930T061330Z`
@@ -335,9 +335,9 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - gcp CLI: ✅ met — `demos/proofs/gcp/20260930T065516Z`
   - gcp agent: ❌ not met — no agent-path record
   - azure CLI: ✅ met — `demos/proofs/azure/20260930T095658Z`
-  - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by maintainer
+  - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
-  - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by maintainer
+  - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
   - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
   - alibaba agent: ❌ not met — no agent-path record
 - **B4** ❌ not met
@@ -349,24 +349,24 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 - **B5** ❌ not met
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
-- **B6** ? not measured
+- **B6** ✅ met
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
-  - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
-- **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261210T023748Z` finished 2026-12-10T02:37:52Z, 23.4 h before 2026-12-11T02:02:56Z (backup-status.yml run 48669199200 at 2026-12-10T23:07:33Z)
-  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-07-restore-drill.md` (2026-12-07T20:13:19Z) · 216s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-10T15:58:53.835Z, 0.4 d before 2026-12-11T02:02:56Z (deploy-console.yml run 48582769708 at 2026-12-10T15:59:01Z, c78c048)
+  - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
+- **B7** ❌ not met
+  - off-box backup: ❌ not met — newest complete copy `20261214T023248Z` finished 2026-12-14T02:32:52Z, 27.1 h before 2026-12-15T05:44:10Z — not less than 26 h (backup-status.yml run 49444591115 at 2026-12-15T02:11:28Z)
+  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-15-restore-drill.md` (2026-12-15T02:38:36Z) · 176s · tombstones replayed
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-11T17:50:24.106Z, 3.4 d before 2026-12-15T05:44:10Z (deploy-console.yml run 48836252758 at 2026-12-11T17:50:28Z, e5f803a)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
   - enterprise: ❌ not met — no B8 record
   - self-hosted: ❌ not met — no B8 record
 - **B9** ❌ not met
-  - aws reaper: ✅ met — run 48679020944 at 2026-12-11T00:21:28Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean
-  - hetzner reaper: ✅ met — run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean
-  - alibaba reaper: ? not measured — run 48679020944 at 2026-12-11T00:21:28Z could not verify 1 check(s)
-  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 48611810251 (2026-12-10) alibaba FAIL; 48351474014 (2026-12-09) alibaba SKIP; 48080418500 (2026-12-08) alibaba SKIP; 47829090611 (2026-12-07) alibaba SKIP; 47645949719 (2026-12-06) alibaba SKIP; 47516777892 (2026-12-05) alibaba SKIP; 47264896839 (2026-12-04) alibaba SKIP
+  - aws reaper: ✅ met — run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean
+  - gcp reaper: ✅ met — run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean
+  - hetzner reaper: ✅ met — run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean
+  - alibaba reaper: ? not measured — run 49456240166 at 2026-12-15T03:36:58Z could not verify 1 check(s)
+  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 49368659809 (2026-12-14) alibaba SKIP; 49141327650 (2026-12-13) alibaba SKIP; 49007828304 (2026-12-12) alibaba FAIL; 48858571950 (2026-12-11) gcp FAIL, alibaba FAIL; 48611810251 (2026-12-10) alibaba FAIL; 48351474014 (2026-12-09) alibaba SKIP; 48080418500 (2026-12-08) alibaba SKIP
 
 </details>
 
@@ -477,11 +477,11 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 48611810251 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 48611810251 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 48647165838 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 48611810251 |
-| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 48611810251 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 49368659809 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 49368659809 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 49368659809 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 49368659809 |
+| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 49368659809 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -510,11 +510,11 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 48679020944 at 2026-12-11T00:21:28Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean |
-| **hetzner** | ✅ clean | run 48679020944 at 2026-12-11T00:21:28Z found no orphan runs and verified clean |
-| **alibaba** | ? indeterminate | run 48679020944 at 2026-12-11T00:21:28Z could not verify 1 check(s) |
+| **aws** | ✅ clean | run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean |
+| **gcp** | ✅ clean | run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean |
+| **hetzner** | ✅ clean | run 49456240166 at 2026-12-15T03:36:58Z found no orphan runs and verified clean |
+| **alibaba** | ? indeterminate | run 49456240166 at 2026-12-15T03:36:58Z could not verify 1 check(s) |
 
 ### Blocked on a human
 
@@ -527,7 +527,7 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 - #8779 — Entra app gallery: list Alethia for SSO now (SCIM added later)
 - #8778 — Microsoft ISV Success: apply now that Partner Center is verified
 - #8653 — EDN-E7c Entra gallery listing: tutorial page and submission
-- #8275 — DMARC ramp: step 1 to p=quarantine on/after 2026-12-14 (MAIL FROM live 2026-11-30)
+- #8275 — DMARC ramp: step 2 to p=reject on/after 2026-12-28 (quarantine live since 2026-12-14)
 - #8072 — delete the hosted deploy from public: deploy/prod, deploy/analytics, infra/cp-hetzner, the assemble-env script, the key check and the fallback deploy job
 - #8069 — publish-images: rename deploy-console, dispatch the ops deploy with the CI App token, keep the public deploy job dispatch-only as a two-week fallback
 - #8066 — delete the in-tree фактура/NRA copy, the setup and operator scripts, packages/nra and @react-pdf/renderer; prune the ledger
@@ -573,7 +573,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-11T02:02:56Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-15T05:44:10Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 

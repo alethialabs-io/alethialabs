@@ -95,6 +95,10 @@ The B2 run is also where the managed-runner records of board unit REL-L18 are ta
     `outcome` equal to `success`, which `demos/proofs/check-proof-integrity.sh` accepts.
   - **Agent:** the newest agent-path record for that cloud has `verdict: pass` and names who approved
     (`approvedBy`).
+  - **Ruled by the maintainer (2026-12-12):** `approvedBy: operator-on-instruction` counts. It records
+    that the operating Claude session clicked the approvals in the maintainer's own signed-in console,
+    on their explicit instruction. The value exists so a record never says a person decided when none
+    did. The agent driving the MCP path still cannot approve through MCP.
   - **Changed by decision M35 (2026-11-17):** the agent path is real on Hetzner and stubbed on the other
     clouds, and is stated as such. So a passing Hetzner agent record must have
     `substrate: real`. For `aws`, `gcp`, `azure` and `alibaba`, `substrate: stub` is accepted, and the status
@@ -144,8 +148,9 @@ cell by cell, and its tests hold it to that.
 - **Pass:**
   - both checks exit 0 on commit *C*;
   - every entry in `LEGAL_DOCUMENTS` has a `contentHash` that matches its `source`;
-  - the `terms` entry is at a version sealed with the beta and no-SLA wording. Writing that text is
-    board unit LEG-L2. Until LEG-L2 merges, B6 is false.
+  - the `terms` entry is at a version sealed with the beta and no-SLA wording: its `betaTerms.version`
+    is its own `version`. `pnpm check:legal-set` holds each `betaTerms` quote to the sealed source.
+    Board unit LEG-L2 wrote the text (Terms 2026-12-07). With no `betaTerms`, B6 is false.
 
 ### B7 — operations
 
@@ -239,7 +244,7 @@ The schema refuses each of these on any other predicate.
 | B2 | `aspect` | `managed-runner` for a REL-L18 record; such a record skips the two fields above | — |
 | B3 | `path` | `cli` or `agent` | always required |
 | B3 | `substrate` | `real` or `stub` (agent path only, where it is required) | `real` on `hetzner` |
-| B3 | `approvedBy` | `maintainer` or `cohort` (agent path only) | required on the agent path |
+| B3 | `approvedBy` | `maintainer`, `cohort` or `operator-on-instruction` (agent path only) | required on the agent path |
 | B5 | `events` | from `purchase`, `failed-renewal`, `cancel`, `refund`, `tax-invoice` | all five |
 | B7 | `check` | `restore-drill` | always required |
 | B7 | `tombstonesReplayed` | `true` or `false` | `true` |

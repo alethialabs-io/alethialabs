@@ -167,7 +167,7 @@ func mintGCPToken(ctx context.Context) (string, time.Time, error) {
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("find GCP credentials: %w", err)
 	}
-	tok, err := creds.TokenSource.Token()
+	tok, err := gcpAccessToken(ctx, creds.TokenSource)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("obtain GCP access token: %w", err)
 	}

@@ -343,7 +343,7 @@
       "why": "The deployer's grant would reach every vault in the resource group.",
       "file": "main.tf",
       "find": "scope                = azurerm_key_vault.alethia[0].id\n  role_definition_name = \"Key Vault Secrets Officer\"",
-      "replace": "scope                = azurerm_resource_group.alethia.id\n  role_definition_name = \"Key Vault Secrets Officer\"",
+      "replace": "scope                = local.rg_id\n  role_definition_name = \"Key Vault Secrets Officer\"",
       "kills": [
         "every role assignment must be scoped to the tunnel token's vault, nothing broader."
       ]
@@ -365,6 +365,26 @@
       "delete": true,
       "kills": [
         "the source scan must see this stack's files."
+      ]
+    },
+    {
+      "id": "extra-tags-dropped",
+      "why": "A CI run's tag would never reach its resources, so a teardown by tag would leave them behind.",
+      "file": "main.tf",
+      "find": "tags = merge(var.extra_tags, {",
+      "replace": "tags = merge({}, {",
+      "kills": [
+        "extra_tags reach the VM, and the stack's own tags win on a clash."
+      ]
+    },
+    {
+      "id": "existing-resource-group-ignored",
+      "why": "The stack would still create its own group, which a CI identity scoped to one group cannot do.",
+      "file": "main.tf",
+      "find": "count    = var.existing_resource_group == null ? 1 : 0",
+      "replace": "count    = 1",
+      "kills": [
+        "with existing_resource_group set, the stack creates no group and deploys into that one."
       ]
     }
   ]

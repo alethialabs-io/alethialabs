@@ -22,12 +22,12 @@ locals {
   # Named from var.name alone, so the boot script knows it at plan time.
   tunnel_token_parameter = "/${var.name}/cloudflare-tunnel-token"
 
-  tags = {
+  tags = merge(var.extra_tags, {
     project = "alethia"
     role    = "selfhost-aws"
     managed = "opentofu"
     Name    = var.name
-  }
+  })
 
   # Direct mode only: Caddy needs 80 for the ACME HTTP challenge and the redirect, and 443 to serve.
   web_ingress = var.ingress_mode == "cloudflare_tunnel" ? {} : {
@@ -159,6 +159,7 @@ data "aws_iam_policy_document" "ec2_assume" {
 
 resource "aws_iam_role" "instance" {
   name               = var.name
+  path               = var.iam_path
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 
@@ -169,6 +170,7 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
 
 resource "aws_iam_instance_profile" "instance" {
   name = var.name
+  path = var.iam_path
   role = aws_iam_role.instance.name
 }
 

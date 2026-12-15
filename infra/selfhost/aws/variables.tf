@@ -88,3 +88,24 @@ variable "root_volume_size" {
     error_message = "root_volume_size must be at least 30 GiB."
   }
 }
+
+variable "extra_tags" {
+  # For a CI run (or an operator's own conventions): a scoped CI role can require its tag on every
+  # create, and a teardown can sweep by it. The stack's own tags win on a clash.
+  description = "Extra tags for every resource this stack creates. The stack's own tags (project, role, managed) win on a clash."
+  type        = map(string)
+  default     = {}
+}
+
+variable "iam_path" {
+  # For a CI run under a role that may create IAM only on one path (the one-click CI role holds
+  # /alethia-oneclick/). The default is IAM's own default.
+  description = "IAM path for the instance role and instance profile, for example /alethia-oneclick/. Must start and end with /."
+  type        = string
+  default     = "/"
+
+  validation {
+    condition     = can(regex("^/([\\x21-\\x7e]*/)?$", var.iam_path))
+    error_message = "iam_path must start and end with / (for example / or /alethia-oneclick/)."
+  }
+}

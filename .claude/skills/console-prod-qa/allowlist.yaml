@@ -38,7 +38,7 @@ org_slug_sha256: "b7564f6a4bdb5011fd92062da60ad56d3688f62146f6e1f1d3a90331d191a8
 #
 # Ships EMPTY on purpose, for the reason the header gives: only the maintainer knows the mailbox, and
 # the golden path refuses on empty (SKILL.md §7, G·0 step 4). The sweep modes do not read it.
-golden_path_mailbox_sha256: ""
+golden_path_mailbox_sha256: "da10784ddabffa6858858603542489bc6e107d67e3d82f699ab2eb57dd240db5"
 
 # Optional. When set, the pass refuses any host but this one, so a copied session cookie on a
 # staging or branch host cannot be mistaken for production. Plaintext is fine here: the hostname

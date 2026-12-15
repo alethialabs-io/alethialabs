@@ -253,6 +253,65 @@ function quotePresent(quote, content) {
 }
 
 /**
+ * The halves of the beta wording that `betaTerms` must quote (docs/beta/README.md, B6): that the
+ * Service is in beta, and that there is no service level.
+ */
+const BETA_TERMS_HALVES = ["beta", "noServiceLevel"];
+
+/**
+ * Checks a document's `betaTerms` field: the record of which `terms` version carries the beta and
+ * no-SLA wording, which the programme rollup reads for beta predicate B6. Only the `terms` entry
+ * may carry it; it must name the entry's own version, on a current, sealed entry; and each half
+ * must quote at least one sentence that is in the source. A new Terms version therefore fails
+ * until its author restates the field (the wording survived) or removes it (it did not).
+ */
+function checkBetaTerms(entry, label, fs, report) {
+	const beta = entry.betaTerms;
+	if (beta === undefined) return;
+	if (entry.id !== "terms") {
+		report("beta-terms", `${label}: only the "terms" entry may carry betaTerms.`);
+		return;
+	}
+	if (!beta || typeof beta !== "object" || Array.isArray(beta)) {
+		report("beta-terms", `${label}: betaTerms must be an object with a version and quotes.`);
+		return;
+	}
+	if (entry.status !== "current" || entry.sealed !== true) {
+		report("beta-terms", `${label}: betaTerms needs a current, sealed Terms entry.`);
+	}
+	if (beta.version !== entry.version) {
+		report(
+			"beta-terms",
+			`${label}: betaTerms.version is ${JSON.stringify(beta.version)} but the entry is at ` +
+				`${JSON.stringify(entry.version)}. Restate it if the new version keeps the beta and ` +
+				`no-SLA wording, or remove it if not.`,
+		);
+	}
+	const extra = Object.keys(beta).filter((k) => k !== "version" && !BETA_TERMS_HALVES.includes(k));
+	if (extra.length > 0) {
+		report("beta-terms", `${label}: betaTerms has unknown field(s) ${extra.join(", ")}.`);
+	}
+	const content = fs.read(entry.source) ?? "";
+	for (const half of BETA_TERMS_HALVES) {
+		const quotes = beta[half];
+		if (!Array.isArray(quotes) || quotes.length === 0) {
+			report("beta-terms", `${label}: betaTerms.${half} needs at least one quote from ${entry.source}.`);
+			continue;
+		}
+		for (const quote of quotes) {
+			if (typeof quote !== "string" || squash(quote).length < MIN_PATTERN_LENGTH) {
+				report("beta-terms", `${label}: betaTerms.${half} has an empty or too-short quote.`);
+			} else if (!quotePresent(quote, content)) {
+				report(
+					"beta-terms",
+					`${label}: betaTerms.${half} quotes text that is not in ${entry.source}: "${squash(quote)}".`,
+				);
+			}
+		}
+	}
+}
+
+/**
  * Runs every check and returns the problems found, each as `{ code, message }`.
  *
  * `fs` is `{ read(path) -> string | null, list(dir) -> string[] }` with repo-relative paths, so the
@@ -343,6 +402,7 @@ export function checkLegalSet(fs) {
 		} else if (typeof entry.owner !== "string" || !UNIT.test(entry.owner)) {
 			report("document-owner", `${label}: owner must be a board unit id such as LEG-L1, or null.`);
 		}
+		checkBetaTerms(entry, label, fs, report);
 
 		const exists = fs.read(entry.source) !== null;
 		if (entry.status === "current" && !exists) {
@@ -642,7 +702,7 @@ function print() {
 
 /** A small, consistent tree: two pages (one sealed), one internal record, one claim, one finding. */
 function fixtureTree() {
-	const terms = `<LegalShell title="Terms" lastUpdated="August 24, 2026">\n<p>The company is not\n registered for VAT.</p>`;
+	const terms = `<LegalShell title="Terms" lastUpdated="August 24, 2026">\n<p>The company is not\n registered for VAT.</p>\n<p>Alethia is in public beta until we\n announce it.</p>\n<p>We do not promise any uptime.</p>`;
 	const privacy = `<LegalShell title="Privacy" lastUpdated="August 12, 2026">\n<li>Job logs: 30 days by default.</li>\n<p>You can change replay consent here.</p>`;
 	const register = {
 		schemaVersion: 1,
@@ -658,6 +718,11 @@ function fixtureTree() {
 				version: "2026-08-24",
 				displayedDate: "2026-08-24",
 				contentHash: "a".repeat(64),
+				betaTerms: {
+					version: "2026-08-24",
+					beta: ["Alethia is in public beta until we announce it."],
+					noServiceLevel: ["We do not promise any uptime."],
+				},
 				owner: "LEG-L2",
 			},
 			{
@@ -776,6 +841,43 @@ function editRegister(tree, edit) {
  * A case that reports nothing is the failure this self-test exists to catch.
  */
 const SELF_TEST_CASES = [
+	{
+		name: "betaTerms on a document that is not the Terms",
+		code: "beta-terms",
+		mutate: (t) => {
+			editRegister(t, (r) => {
+				r.documents[1].betaTerms = { version: r.documents[1].version, beta: ["x"], noServiceLevel: ["x"] };
+			});
+		},
+	},
+	{
+		name: "betaTerms naming a Terms version other than the entry's",
+		code: "beta-terms",
+		mutate: (t) => {
+			editRegister(t, (r) => {
+				r.documents[0].betaTerms.version = "2026-01-01";
+			});
+		},
+	},
+	{
+		name: "betaTerms quoting beta wording that has left the Terms",
+		code: "beta-terms",
+		mutate: (t) => {
+			t["packages/legal/src/pages/terms.tsx"] = t["packages/legal/src/pages/terms.tsx"].replace(
+				"public beta",
+				"general availability",
+			);
+		},
+	},
+	{
+		name: "betaTerms with no no-SLA quote",
+		code: "beta-terms",
+		mutate: (t) => {
+			editRegister(t, (r) => {
+				r.documents[0].betaTerms.noServiceLevel = [];
+			});
+		},
+	},
 	{
 		name: "a page in the package that is not registered",
 		code: "unregistered",
