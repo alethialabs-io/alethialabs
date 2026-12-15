@@ -20,8 +20,14 @@ name: Release chart
 #
 # WHEN. After release-platform.yml finishes green for a `v*` tag (workflow_run), so every `:<version>`
 # image exists and its digest is final (that workflow never moves a released tag). A dispatch re-runs
-# it for an existing release, e.g. once an image is rebuilt past a CVE the gate refused. A release-
-# platform run that was itself dispatched carries no tag to read here; dispatch this workflow for it.
+# it for an existing release after a failure that is not the release's own: a registry or network
+# hiccup, a mirror that did not finish. It CANNOT recover a release the vulnerability gate refused:
+# the job checks out the tag's tree, so it scans with the ignore list as it was at the tag, and it
+# scans the `:<version>` images, which are never rebuilt or moved, so the same findings refuse it
+# again. A refused release is fixed in the NEXT platform release: fix or review the findings on dev
+# (scripts/release/chart-trivy-ignore.yaml), then cut a new version (docs/releases/README.md). A
+# release-platform run that was itself dispatched carries no tag to read here; dispatch this workflow
+# for it.
 #
 # ON A PULL REQUEST it is a dry run of the same path that pushes NOTHING to GHCR: the script's hermetic
 # self-test, then resolve -> scan (report only) -> mirror -> stamp -> package -> push -> read back by

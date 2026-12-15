@@ -22,18 +22,22 @@
 # fails the gate if it shows up in code we build. Each group shares one statement (a YAML anchor).
 # None covers an Alethia-built binary or the console images.
 vulnerabilities:
-  # runner-tofu: 6 advisories
+  # runner-tofu: 7 advisories. Scoped to the BAKED engine path: since #9196 the binary lives at
+  # /opt/alethia/engines/tofu/<v>/tofu (/usr/local/bin/tofu is only a symlink, which Trivy does not
+  # report), so a path naming the symlink matched nothing and every entry here stopped applying.
+  # Pinned to the version, so a new baked version is reviewed rather than inheriting these.
   - id: CVE-2026-116587
-    paths: ["usr/local/bin/tofu"]
+    paths: ["opt/alethia/engines/tofu/1.13.11/tofu"]
     statement: &runner-tofu >-
       runner: the OpenTofu binary, already at the newest release (1.13.11); the fix needs an OpenTofu release built against the patched module. Re-review when OpenTofu ships one.
     expired_at: 2027-03-01
-  - {id: CVE-2026-56864, paths: ["usr/local/bin/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
-  - {id: CVE-2026-56865, paths: ["usr/local/bin/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
-  - {id: CVE-2026-78661, paths: ["usr/local/bin/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
-  - {id: CVE-2026-78669, paths: ["usr/local/bin/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
-  - {id: CVE-2026-84445, paths: ["usr/local/bin/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
-  # runner-providers: 61 advisories
+  - {id: CVE-2026-56864, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  - {id: CVE-2026-56865, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  - {id: CVE-2026-78661, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  - {id: CVE-2026-78669, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  - {id: CVE-2026-84445, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  - {id: CVE-2026-116591, paths: ["opt/alethia/engines/tofu/1.13.11/tofu"], statement: *runner-tofu, expired_at: 2027-03-01}
+  # runner-providers: 62 advisories
   - id: CVE-2025-30153
     paths: ["home/runner/.terraform.d/plugin-cache/**"]
     statement: &runner-providers >-
@@ -99,6 +103,13 @@ vulnerabilities:
   - {id: CVE-2026-97031, paths: ["home/runner/.terraform.d/plugin-cache/**"], statement: *runner-providers, expired_at: 2027-03-01}
   - {id: GHSA-hrxh-6v49-42gf, paths: ["home/runner/.terraform.d/plugin-cache/**"], statement: *runner-providers, expired_at: 2027-03-01}
   - {id: GHSA-r277-6w6q-xmqw, paths: ["home/runner/.terraform.d/plugin-cache/**"], statement: *runner-providers, expired_at: 2027-03-01}
+  - {id: CVE-2026-116591, paths: ["home/runner/.terraform.d/plugin-cache/**"], statement: *runner-providers, expired_at: 2027-03-01}
+  # runner-cosign: 1 advisory
+  - id: CVE-2026-116591
+    paths: ["usr/local/lib/alethia/cosign"]
+    statement: &runner-cosign >-
+      runner: the upstream sigstore cosign binary (3.1.6, the newest release), shipped only to verify OpenTofu release signatures (Dockerfile.base); the fix needs a cosign release built against the patched module, which its main branch has but no release does yet. Re-review when cosign ships one.
+    expired_at: 2027-03-01
   # postgres-gosu: 26 advisories
   - id: CVE-2025-61726
     paths: ["usr/local/bin/gosu"]
