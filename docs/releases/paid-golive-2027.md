@@ -39,7 +39,7 @@ Every gate is read at runtime. None of them is a code flag that is flipped on th
 | `NRA_ESHOP_NUMBER` has the right shape (1–10 letters, digits or `-`) | same file (`nraEshopNumber`) | `RF0008781`, already in the vault |
 | `NRA_ESHOP_NUMBER` equals `LEGAL_ENTITY.eShopRegistrationNumber` (the number the imprint shows) | same file (`nra_eshop_number_unpublished`) | equal |
 | `STRIPE_TAX_ENABLED` is exactly `true` | `apps/console/lib/billing/stripe-tax-switch.ts` | set after the Stripe live check (step 1) |
-| The buyer's market cell is open for a Stripe sale | `packages/legal/src/commerce.ts` (`directSaleCell`), asked by `apps/console/lib/billing/eligibility.ts` (`marketOpen`) only when every gate above passes | EU consumers, Bulgarian organizations, EU organizations with a VAT number, and organizations outside the EU |
+| The buyer's market cell is open for a Stripe sale | `packages/legal/src/commerce.ts` (`directSaleCell`), asked by `apps/console/lib/billing/eligibility.ts` (`marketOpen`) only when every gate above passes | EU consumers, Bulgarian organizations, EU organizations with a VAT number, and organizations outside the EU except Canada (`DIRECT_SALE_CLOSED_COUNTRIES`) |
 | The sales provider is Stripe | `BILLING_PROVIDER`, which defaults to `stripe` in `scripts/ci/deploy-console-assemble-env.sh` | `stripe` |
 | Sales are made as a VAT-registered supplier | `apps/console/lib/billing/seller-vat.ts` (`sellerVatRegistered`): the registration date (01.12.2026) has passed **and** a live sale is configured (the keys **and** the first sale day) | false, so an EU business with a VAT number is offered complimentary Early Access |
 

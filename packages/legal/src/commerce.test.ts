@@ -6,6 +6,7 @@ import {
 	BG_STANDARD_VAT_RATE_PERCENT,
 	type CommerceProvider,
 	CONSUMER_ADR,
+	DIRECT_SALE_CLOSED_COUNTRIES,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL_BG,
 	EU_MEMBER_STATES,
@@ -528,6 +529,31 @@ describe("directSaleCell — organizations outside the EU", () => {
 				});
 			}
 		}
+	});
+});
+
+describe("directSaleCell — countries not open (Canada)", () => {
+	// Founder ruling 2026-12-15: the live direct sale refuses Canada until it is decided, so the rule
+	// the checkout applies agrees with PAID_MARKETS and the launch state, which keep Canada closed.
+	it("refuses Canada in either capacity, whatever the VAT-number status", () => {
+		expect(DIRECT_SALE_CLOSED_COUNTRIES).toEqual(["CA"]);
+		for (const country of ["CA", " ca "]) {
+			for (const vatIdGiven of [true, false, null]) {
+				expect(directSaleCell(country, "organization", vatIdGiven)).toEqual({
+					open: false,
+					reason: "country_not_open",
+				});
+				expect(directSaleCell(country, "consumer", vatIdGiven)).toEqual({
+					open: false,
+					reason: "country_not_open",
+				});
+			}
+			expect(marketOpenFor("stripe", country, "organization", true)).toBe(false);
+		}
+	});
+
+	it("still asks for the capacity first", () => {
+		expect(directSaleCell("CA", null)).toEqual({ open: false, reason: "capacity_not_declared" });
 	});
 });
 

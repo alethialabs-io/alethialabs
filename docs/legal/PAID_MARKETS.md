@@ -19,7 +19,8 @@ holds the direct-sale cells inside the decided markets, less Canada:
 Not open: individuals outside the EU, Canada in either capacity (section 3.7 of
 `TAX_MARKET_PRECONDITIONS.md` records its provincial thresholds as blocking), and businesses in
 another member state without a VAT number. `packages/legal/src/commerce.test.ts` holds the list
-to exactly this shape.
+to exactly this shape. The live direct-sale rule refuses Canada too (`DIRECT_SALE_CLOSED_COUNTRIES`
+in `commerce.ts`, founder ruling 2026-12-15), so the checkout and this list agree.
 
 **A cell is not a running checkout.** The console's purchase gate reads `PAID_MARKETS` only while
 a live direct card sale is configured: `STRIPE_CARD_CHECKOUT=1`, an `NRA_ESHOP_NUMBER` equal to
@@ -137,11 +138,19 @@ Implemented, and tested against the accounting rather than against a real sale:
 - ADR bodies named for Bulgaria (KZP and the General Conciliation Commission). The repealed EU
   ODR platform is **deliberately not linked**, and a test enforces that.
 
-**NOT ESTABLISHED — requires, per country being opened for `consumer`, confirmation that the
-ADR body named in `CONSUMER_ADR` is the correct one for a consumer resident there.** The
-current list is correct for a Bulgarian trader; it is not a per-country list. The go-live
-list opens the consumer cells of the other 26 member states with this item still open: the
-maintainer accepts or closes it before the go-live PR leaves draft.
+**Established on 2026-12-15 — the ADR body in `CONSUMER_ADR` is the correct one for a consumer
+resident in any member state.** An ADR body is competent by where the trader is established, not
+where the consumer lives (Directive 2013/11/EU Art. 5(1); ЗЗП чл. 181а, ал. 1 and чл. 181в,
+ал. 4), and the general conciliation commissions handle national and cross-border disputes (ЗЗП
+чл. 182, ал. 2, as amended by ДВ бр. 87/2026). So the same General Conciliation Commission,
+Sofia, serves a consumer in every member state. The EU ODR platform is correctly not linked:
+Regulation (EU) 2024/3228 repealed Regulation (EU) No 524/2013 from 2025-07-20 and stopped
+complaints to the platform from 2025-03-20. What the sealed pages could say better for a
+cross-border consumer is a re-seal question, recorded on the go-live PR (#9359).
+
+**NOT ESTABLISHED — the case-by-case notice of ЗЗП чл. 181н, ал. 3.** When a consumer's complaint
+to us is not resolved, we must give, on paper or another durable medium, the ADR body's details
+and whether we will use it. Nothing in the repository sends that; support has to.
 
 **To be confirmed on the first sale day — the durable confirmation is sent and its content
 matches CRD art. 8(7).** The order record captures everything the confirmation must contain;
