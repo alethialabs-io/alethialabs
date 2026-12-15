@@ -202,6 +202,7 @@ jobs:
             { echo "PUBLIC_DOMAIN="; echo "BASE_URL=http://localhost"; } >> "$GITHUB_ENV"
           fi
       - name: Install with curl | sh at the tag
+        id: install
         run: >-
           bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "ALETHIA_VERSION=$VERSION" "PUBLIC_DOMAIN=$PUBLIC_DOMAIN"
           -- scripts/ci/selfhost-install.sh tag "$TAG"
@@ -211,6 +212,7 @@ jobs:
           IP: ${{ steps.origin.outputs.ip }}
         run: bash scripts/ci/selfhost-public-origin.sh "$IP"
       - name: Assert health, runner online, MCP discovery, at most one restart
+        id: assert
         run: >-
           bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "BASE_URL=$BASE_URL"
           -- scripts/ci/selfhost-assert.sh --max-restarts 1
@@ -239,22 +241,45 @@ jobs:
         env:
           IP: ${{ steps.origin.outputs.ip }}
         run: bash scripts/ci/selfhost-cluster.sh "$IP"
+      # The backstop for the cluster, on success, failure and cancellation: whatever the product's
+      # destroy left. Scoped to the run's own cluster=<name> label (and the CCM load balancer on its
+      # network); a no-op when the destroy was clean or no cluster was made. Straight after the round
+      # trip, so a cluster the destroy left is not billed through the backup and restore.
+      - name: Tear the cluster down (always, label-scoped)
+        if: always() && env.SELFHOST_PUBLIC_ORIGIN == '1'
+        env:
+          # Object Storage has no hcloud label and no Cloud API listing, so hcloud-cleanup.sh can only
+          # verify that no bucket of the cluster is left with these keys; without them it reports the
+          # teardown UNVERIFIED (exit 4; run 49605013947). The same secrets e2e-nightly.yml passes.
+          # Only this teardown step sees them: no pull_request trigger reaches this workflow.
+          HETZNER_S3_ACCESS_KEY: ${{ secrets.HETZNER_S3_ACCESS_KEY }}
+          HETZNER_S3_SECRET_KEY: ${{ secrets.HETZNER_S3_SECRET_KEY }}
+          # selfhost-cluster.sh's REGION: Object Storage endpoints are per location.
+          HETZNER_S3_REGION: nbg1
+        run: bash scripts/e2e/hcloud-cleanup.sh "$CLUSTER_NAME"
       - name: No public origin, so no cluster round trip
         if: env.SELFHOST_PUBLIC_ORIGIN != '1'
         run: echo "::notice::$TAG's installer predates the IP-address origin, so sign-in, the Hetzner connector and the cluster were not exercised. A release cut after deploy/selfhost/origin.sh landed runs them."
+      # Independent of the cluster round trip: it needs a healthy instance, not a cluster, and a red
+      # round trip must not hide whether backup and restore work (run 49605013947 skipped it). So it
+      # runs whenever the install and its assert passed, whatever the cluster steps did — but not on
+      # cancellation, which only the teardowns below should outlive.
       - name: Backup and restore onto a fresh clone of the tag
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.assert.outcome == 'success' }}
         run: >-
           bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia RESTORE_DIR=/opt/alethia-restored MAX_RESTARTS=1 "BASE_URL=$BASE_URL"
           -- scripts/ci/selfhost-backup-restore.sh "https://github.com/$GITHUB_REPOSITORY.git" "$TAG"
-      # The backstop for the cluster, on success, failure and cancellation: whatever the product's
-      # destroy left. Scoped to the run's own cluster=<name> label (and the CCM load balancer on its
-      # network); a no-op when the destroy was clean or no cluster was made. Before the VM's teardown,
-      # so no cluster resource is left behind a deleted instance.
-      - name: Tear the cluster down (always, label-scoped)
-        if: always() && env.SELFHOST_PUBLIC_ORIGIN == '1'
-        run: bash scripts/e2e/hcloud-cleanup.sh "$CLUSTER_NAME"
       - name: Tear the VM down (always)
         if: always()
+        env:
+          # Object Storage has no hcloud label and no Cloud API listing, so hcloud-cleanup.sh can only
+          # verify that no bucket of a stale cluster it sweeps is left with these keys; without them it reports the
+          # teardown UNVERIFIED (exit 4; run 49605013947). The same secrets e2e-nightly.yml passes.
+          # Only the teardown steps see them: no pull_request trigger reaches this workflow.
+          HETZNER_S3_ACCESS_KEY: ${{ secrets.HETZNER_S3_ACCESS_KEY }}
+          HETZNER_S3_SECRET_KEY: ${{ secrets.HETZNER_S3_SECRET_KEY }}
+          # selfhost-cluster.sh's REGION: Object Storage endpoints are per location.
+          HETZNER_S3_REGION: nbg1
         run: bash scripts/ci/selfhost-hcloud-vm.sh down
 
   upgrade:
@@ -290,6 +315,15 @@ jobs:
           -- scripts/ci/selfhost-upgrade.sh "$PREV_TAG" "$PREV_VERSION" "$TAG" "$VERSION"
       - name: Tear the VM down (always)
         if: always() && needs.versions.outputs.previous != ''
+        env:
+          # Object Storage has no hcloud label and no Cloud API listing, so hcloud-cleanup.sh can only
+          # verify that no bucket of a stale cluster it sweeps is left with these keys; without them it reports the
+          # teardown UNVERIFIED (exit 4; run 49605013947). The same secrets e2e-nightly.yml passes.
+          # Only the teardown steps see them: no pull_request trigger reaches this workflow.
+          HETZNER_S3_ACCESS_KEY: ${{ secrets.HETZNER_S3_ACCESS_KEY }}
+          HETZNER_S3_SECRET_KEY: ${{ secrets.HETZNER_S3_SECRET_KEY }}
+          # selfhost-cluster.sh's REGION: Object Storage endpoints are per location.
+          HETZNER_S3_REGION: nbg1
         run: bash scripts/ci/selfhost-hcloud-vm.sh down
 
   report:
