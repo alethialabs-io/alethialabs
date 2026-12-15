@@ -86,6 +86,7 @@
 		{ "name": "wave:beta-git", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: repo scan to canvas, GitHub App, pull-request loop" },
 		{ "name": "wave:beta-editions", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: enterprise and self-hosted editions" },
 		{ "name": "wave:beta-release", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: release readiness, billing go-live, operations" },
+		{ "name": "wave:beta-exercise", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: the product exercise (PX) — every surface and state machine exercised and measured" },
 		{ "name": "wave:beta-legal", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: legal set — terms, privacy, data export, records of processing" },
 
 		{ "name": "lane:schema", "kind": "lane", "color": "5319e7", "description": "file-ownership lane: schema" },
@@ -110,6 +111,7 @@
 		{ "name": "release-gate:run", "kind": "board", "color": "0e8a16", "description": "run the browser release gate on this dev PR (release-gate.yml); never on a proposed unit" },
 		{ "name": "release-gate:all", "kind": "board", "color": "0e8a16", "description": "run EVERY release-gate leg on this dev PR, overriding path selection; never on a proposed unit" },
 		{ "name": "qa:prod", "kind": "board", "color": "5319e7", "description": "a defect or report from the /console-prod-qa pass on alethialabs.io; never on a proposed unit" },
+		{ "name": "qa:exercise", "kind": "board", "color": "5319e7", "description": "a finding from the product exercise (PX) run; never on a proposed unit" },
 		{ "name": "epic", "kind": "board", "color": "8b5cf6", "description": "umbrella/tracking issue — decomposed into sub-issues, never directly built/claimed" }
 	]
 }
