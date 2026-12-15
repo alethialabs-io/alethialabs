@@ -2973,6 +2973,28 @@ function foldStates(parts) {
 }
 
 /**
+ * B8's hosted part, derived from B2 and B7 rather than read from a record (docs/beta/README.md §B8,
+ * founder ruling 2026-12-15). Met only when both are met. Otherwise the state is the fold of the two,
+ * and `why` names each B2 cloud and each B7 part that is not met, with its state, so the reader sees
+ * what is missing without opening the other predicates.
+ *
+ * @param {{state: string, parts: {label: string, state: string, evidence?: unknown[]}[]}} b2
+ * @param {{state: string, parts: {label: string, state: string, evidence?: unknown[]}[]}} b7
+ * @returns {{state: string, why: string, evidence: unknown[]}}
+ */
+export function deriveHostedEdition(b2, b7) {
+	const evidence = [...b2.parts, ...b7.parts].flatMap((p) => p.evidence ?? []);
+	const state = foldStates([{ state: b2.state }, { state: b7.state }]);
+	if (state === "met") return met("B2 met on every cloud and B7 met (off-box backup, restore drill, public hosts)", evidence);
+	const missing = (id, parts, noun) => {
+		const not = parts.filter((p) => p.state !== "met").map((p) => `${p.label} ${p.state}`);
+		return not.length === 0 ? null : `${id} not met (${noun}: ${not.join(", ")})`;
+	};
+	const why = [missing("B2", b2.parts, "clouds"), missing("B7", b7.parts, "parts")].filter((x) => x !== null).join("; ");
+	return { state, why: `derived from B2 and B7: ${why}`, evidence };
+}
+
+/**
  * Evaluate B1–B9. Pure: every input is passed in, so `--self-test` drives it with fixtures.
  *
  * @param {{
@@ -3221,13 +3243,16 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		out.B7 = { state: foldStates(parts), parts };
 	}
 
-	// ── B8: one record per edition ──
+	// ── B8: hosted derived from B2 and B7; one record per other edition ──
 	{
+		// The schema's edition enum lists only the editions that take a record; hosted never does
+		// (docs/beta/README.md §B8, founder ruling 2026-12-15).
 		const editions = enumOf("edition") ?? [];
-		const parts = editions.map((edition) => {
+		const hosted = part("hosted", deriveHostedEdition(out.B2, out.B7));
+		const parts = [hosted, ...editions.map((edition) => {
 			const r = newest((x) => x.predicate === "B8" && x.edition === edition);
 			return part(edition, r === null ? unmet("no B8 record") : r.verdict !== "pass" ? unmet(`newest record ${recordRef(r)} says \`${r.verdict}\``, recordEvidence(r)) : met(recordRef(r), recordEvidence(r)));
-		});
+		})];
 		out.B8 = { state: foldStates(parts), parts };
 	}
 
@@ -5172,6 +5197,22 @@ function runSelfTest() {
 		ok("beta fixture: a record outside its directory is an integrity failure", misfiled.failures.some((f) => /outside its directory/.test(f)) && misfiled.recordCount === 0);
 		const invalid = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b8/2026-12-14-hosted.md", text: rec({ predicate: "B8", cloud: "all", date: '"2026-12-14T10:00:00Z"', verdict: "pass" }) }] }));
 		ok("beta fixture: a record the schema refuses (B8 with no edition) is an integrity failure", invalid.failures.some((f) => /edition/.test(f)), invalid.failures.join("; "));
+		// B8 hosted is derived from B2 and B7 (founder ruling 2026-12-15), never read from a record.
+		ok("beta: the README says hosted takes no B8 record and is B2 plus B7", /\*\*`hosted`\*\* has no B8 record/.test(readme) && /`hosted`: B2 is met and B7 is met/.test(readme));
+		const hostedRec = parseFrontMatter(rec({ predicate: "B8", cloud: "all", edition: "hosted", date: '"2026-12-14T10:00:00Z"', verdict: "pass" })).data;
+		ok("beta: the real schema refuses a B8 record with edition hosted", validateAgainstSchema(hostedRec, schema).some((e) => /edition/.test(e)), validateAgainstSchema(hostedRec, schema).join("; "));
+		const hp = (label, state) => ({ label, state, why: "", evidence: [{ kind: "file", path: `${label}.md` }] });
+		const b2met = { state: "met", parts: [hp("north", "met"), hp("south", "met")] };
+		const b7met = { state: "met", parts: [hp("off-box backup", "met"), hp("restore drill", "met"), hp("public hosts", "met")] };
+		const bothMet = deriveHostedEdition(b2met, b7met);
+		ok("beta: hosted is met when B2 and B7 are both met", bothMet.state === "met" && bothMet.evidence.length === 5, JSON.stringify(bothMet));
+		const noDrill = deriveHostedEdition(b2met, { state: "unmet", parts: [hp("off-box backup", "met"), hp("restore drill", "unmet"), hp("public hosts", "met")] });
+		ok("beta: hosted is not met when a B7 part is not, and names only that part", noDrill.state === "unmet" && /B7 not met \(parts: restore drill unmet\)/.test(noDrill.why) && !/B2/.test(noDrill.why.replace("from B2 and B7", "")), noDrill.why);
+		const oneCloud = deriveHostedEdition({ state: "unmeasured", parts: [hp("north", "met"), hp("south", "unmeasured")] }, b7met);
+		ok("beta: hosted is unmeasured when a B2 cloud is unmeasured, and names the cloud", oneCloud.state === "unmeasured" && /B2 not met \(clouds: south unmeasured\)/.test(oneCloud.why), oneCloud.why);
+		const hostedClean = pick(clean, "B8").parts.find((p) => p.label === "hosted");
+		ok("beta fixture: B8's hosted part needs no record and follows B2 and B7", hostedClean !== undefined && hostedClean.state === foldStates([pick(clean, "B2"), pick(clean, "B7")]) && /derived from B2 and B7/.test(hostedClean.why), JSON.stringify(hostedClean));
+		ok("beta fixture: B8 still has the three editions, hosted first", JSON.stringify(pick(clean, "B8").parts.map((p) => p.label)) === JSON.stringify(["hosted", "enterprise", "self-hosted"]), JSON.stringify(pick(clean, "B8").parts.map((p) => p.label)));
 		const stray = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b7/notes.md", text: "# notes\n" }] }));
 		ok("beta fixture: a file with no front matter in a records-only directory is an integrity failure", stray.failures.some((f) => /no front matter/.test(f)));
 

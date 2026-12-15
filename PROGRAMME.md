@@ -357,7 +357,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-15-restore-drill.md` (2026-12-15T02:38:36Z) · 176s · tombstones replayed
   - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-11T17:50:24.106Z, 3.4 d before 2026-12-15T05:44:10Z (deploy-console.yml run 48836252758 at 2026-12-11T17:50:28Z, e5f803a)
 - **B8** ❌ not met
-  - hosted: ❌ not met — no B8 record
+  - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet, hetzner unmeasured, alibaba unmet); B7 not met (parts: off-box backup unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
   - self-hosted: ❌ not met — no B8 record
 - **B9** ❌ not met
