@@ -17,7 +17,8 @@ docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.
 
 | Key | What it does |
 | --- | --- |
-| `ALETHIA_DOMAIN` | The domain Caddy gets a TLS certificate for. Empty: plain HTTP on port 80. |
+| `ALETHIA_DOMAIN` | The domain Caddy gets a TLS certificate for. It can also be the server's public IPv4 address. Empty: plain HTTP on port 80. |
+| `ALETHIA_TLS_MODE` | `auto` (default): Caddy's automatic HTTPS. `public-ip`: a Let's Encrypt certificate for the IP address in `ALETHIA_DOMAIN`. The installer sets `public-ip` when `DOMAIN` is a public IPv4 address. |
 | `ALETHIA_ACME_EMAIL` | The contact address for Let's Encrypt. |
 | `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL` | The public origin, for example `https://alethia.example.com`. Set both when the domain changes. |
 | `ALETHIA_TRUSTED_IP_HEADER` | The header that carries the client's IP address. Default: `cf-connecting-ip`. |
@@ -35,6 +36,15 @@ request comes from that proxy's address. Set `ALETHIA_TRUSTED_PROXIES` to that a
 CIDR range or several separated by spaces. Caddy then takes the client IP from `CF-Connecting-IP`,
 but only on connections from those addresses. The `cloudflare_tunnel` mode of the cloud stacks sets it
 to the Docker bridge gateway. List only addresses that nothing else can connect from.
+
+### An instance with no domain name
+
+Pass the server's public IPv4 address as `DOMAIN` to the installer. Caddy then gets a Let's Encrypt
+certificate for that address, and browsers trust it. Let's Encrypt issues IP-address certificates only
+as short-lived certificates, valid for about six days, and Caddy renews them. Ports 80 and 443 must be
+reachable from the internet, because Let's Encrypt checks the address over them. If the address
+changes, set the new address in `ALETHIA_DOMAIN`, `NEXT_PUBLIC_APP_URL` and `BETTER_AUTH_URL`, then
+apply the change.
 
 ## Sign-in providers
 

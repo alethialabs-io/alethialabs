@@ -9,6 +9,11 @@
 # With a domain (gets automatic HTTPS):
 #   curl -fsSL https://get.alethialabs.io/self-host | DOMAIN=alethia.example.com ACME_EMAIL=you@example.com sh
 #
+# With no domain, the server's public IPv4 address as DOMAIN also gets a browser-trusted certificate:
+# a Let's Encrypt IP-address certificate (`shortlived` profile, about six days, renewed by Caddy;
+# deploy/selfhost/Caddyfile). Ports 80 and 443 must be reachable from the internet.
+#   curl -fsSL https://get.alethialabs.io/self-host | DOMAIN=203.0.113.7 sh
+#
 # Env overrides: DOMAIN, ACME_EMAIL, ALETHIA_DIR (=/opt/alethia), REF (=main),
 #                REPO_URL, ALETHIA_VERSION (the image tag every Alethia service runs; a first
 #                install records it in .env, a re-run keeps the recorded one unless this is set).
@@ -70,6 +75,8 @@ cd "$ALETHIA_DIR"
 # later release) and never rewrites a value that is set.
 # shellcheck source=SCRIPTDIR/selfhost/secrets.sh
 . deploy/selfhost/secrets.sh
+# shellcheck source=SCRIPTDIR/selfhost/origin.sh
+. deploy/selfhost/origin.sh
 
 # explain_placeholder KEY — how to replace KEY's value on an install that already has data.
 explain_placeholder() {
@@ -103,9 +110,13 @@ if [ ! -f .env ]; then
 		env_set NEXT_PUBLIC_APP_URL "https://$DOMAIN" .env
 		env_set BETTER_AUTH_URL "https://$DOMAIN" .env
 	fi
-	# Domain + ACME email drive Caddy (not in .env.example by default).
+	# Domain + ACME email drive Caddy (not in .env.example by default). A public IPv4 address as the
+	# domain selects Let's Encrypt's IP-address certificate (deploy/selfhost/origin.sh).
 	env_set ALETHIA_DOMAIN "$DOMAIN" .env
 	env_set ALETHIA_ACME_EMAIL "$ACME_EMAIL" .env
+	tls_mode="$(tls_mode_for "$DOMAIN")"
+	env_set ALETHIA_TLS_MODE "$tls_mode" .env
+	[ "$tls_mode" = auto ] || log "DOMAIN is a public IP address: Caddy will get a Let's Encrypt IP-address certificate (ALETHIA_TLS_MODE=$tls_mode)."
 else
 	log ".env already present — keeping every value it has."
 	# A re-run with a different DOMAIN silently keeps the old one — warn so it isn't mistaken

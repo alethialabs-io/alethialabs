@@ -6,6 +6,20 @@
 # Domain and ACME email come from .env:
 #   ALETHIA_DOMAIN=app.example.com  ALETHIA_ACME_EMAIL=you@example.com
 # With ALETHIA_DOMAIN unset it serves ":80" (plain HTTP, no TLS) — for a first look by IP.
+#
+# Certificate for an IP address. ALETHIA_DOMAIN may also be a public IPv4 address, for an instance
+# with no DNS name. Caddy's default for an IP address is a certificate from its own local CA, which no
+# browser trusts. With ALETHIA_TLS_MODE=public-ip (deploy/install.sh sets it when DOMAIN is a public
+# IPv4 address), the site instead orders from Let's Encrypt with the `shortlived` ACME profile: the only
+# profile under which Let's Encrypt issues for an IP address, about six days valid, renewed by Caddy.
+# It needs ports 80 and 443 reachable from the internet (HTTP-01 / TLS-ALPN-01; there is no DNS
+# challenge for an IP address) and a Caddy that knows Let's Encrypt issues IP certificates (2.10.1 or
+# later; the `caddy:2-alpine` image the stack runs is newer).
+#   ALETHIA_TLS_MODE=auto       (default) Caddy's automatic HTTPS, unchanged
+#   ALETHIA_TLS_MODE=public-ip  Let's Encrypt, `shortlived` profile, for an IP-address ALETHIA_DOMAIN
+# The value names one of the two snippets below; any other value, empty included, stops Caddy at
+# start-up ("File to import not found: tls-…"), so a typo cannot fall through to another certificate.
+# The compose overlay applies the `auto` default, because compose always sets the variable.
 # ALETHIA_ACME_EMAIL is optional. It is quoted so that an empty value is one empty argument, which
 # Caddy reads as "no ACME account email"; unquoted, an empty value leaves `email` with no argument
 # and Caddy refuses the whole file, so an install without ACME_EMAIL never served.
@@ -23,13 +37,32 @@
 # host is the only thing that can connect from the addresses you list.
 {
 	email "{$ALETHIA_ACME_EMAIL}"
+	# The certificate a client that sends no SNI gets. A client connecting to an IP address sends none
+	# (RFC 6066 forbids an IP there), and Caddy's fallback — the connection's local address — is the
+	# container's bridge address under Docker, never the public one. Naming the site here is what
+	# makes `https://<ip>` answer with the IP-address certificate; for a domain it only gives a
+	# client without SNI the domain's certificate instead of a failed handshake. With ALETHIA_DOMAIN
+	# empty (":80") no site has TLS and this is never read.
+	default_sni {$ALETHIA_DOMAIN::80}
 	servers {
 		trusted_proxies static {$ALETHIA_TRUSTED_PROXIES}
 		client_ip_headers CF-Connecting-IP
 	}
 }
 
+(tls-auto) {
+}
+
+(tls-public-ip) {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+}
+
 {$ALETHIA_DOMAIN::80} {
+	import tls-{$ALETHIA_TLS_MODE:auto}
 	encode zstd gzip
 	handle /docs* {
 		reverse_proxy docs:3000
