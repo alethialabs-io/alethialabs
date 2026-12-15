@@ -95,7 +95,7 @@ const BOARD_LABELS = namesOfKind("board");
 // Exactly one line in this file may carry the marker; a second — in prose, say — is itself a
 // failure rather than a tie-break, because two censuses are no census.
 //
-// BOARD-LABEL-CENSUS: 4 — epic, qa:prod, release-gate:all, release-gate:run
+// BOARD-LABEL-CENSUS: 5 — epic, qa:exercise, qa:prod, release-gate:all, release-gate:run
 
 /**
  * The marker for the single header line that states the board-label census.

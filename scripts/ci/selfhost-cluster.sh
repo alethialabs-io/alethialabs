@@ -119,7 +119,17 @@ ci_pass "a session for $EMAIL over $ORIGIN"
 
 ci_log "2. CLI device login approved with that session, then one service token"
 device_code="$(cat /proc/sys/kernel/random/uuid)"
-user_code="$(LC_ALL=C tr -dc 'BCDFGHJKMNPQRSTVWXZ' </dev/urandom | head -c 8 | sed 's/^\(....\)/\1-/')"
+# The user code: eight letters of the server's alphabet, XXXX-XXXX. Exactly eight bytes are read
+# first (od -N8 stops by itself); no stage of a pipeline is cut off by a reader that exits early,
+# which under `set -o pipefail` turns the writer's SIGPIPE into a failed step (run 49605013947:
+# `tr … </dev/urandom | head -c 8` died with "tr: write error: Broken pipe").
+alphabet="BCDFGHJKMNPQRSTVWXZ"
+user_code=""
+for b in $(od -An -tu1 -N8 /dev/urandom); do
+	[ "${#user_code}" -ne 4 ] || user_code+="-"
+	user_code+="${alphabet:$((b % ${#alphabet})):1}"
+done
+[[ "$user_code" =~ ^[BCDFGHJKMNPQRSTVWXZ]{4}-[BCDFGHJKMNPQRSTVWXZ]{4}$ ]] || ci_fail "could not make a device user code"
 device="$(jq -nc --arg d "$device_code" --arg u "$user_code" '{device_code: $d, user_code: $u, client_name: "selfhost-l3 CI"}')"
 api -X POST "$ORIGIN/api/auth/cli/start" -d "$device" >/dev/null
 api -b "$JAR" -X POST "$ORIGIN/api/auth/cli/generate" -d "$device" >/dev/null
@@ -147,7 +157,9 @@ ci_pass "Hetzner connected"
 ci_log "4. project $PROJECT, one cluster, plan, deploy, Ready"
 out="$(cli project create "$PROJECT" --region "$REGION" --stage "$ENV_NAME" --cloud-account HETZNER --output json)"
 PID="$(printf '%s' "$out" | sed -n '/^{/,$p' | jq -r '.id // .project.id // empty' 2>/dev/null || true)"
-[ -n "$PID" ] || PID="$(printf '%s' "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -n 1)"
+if [ -z "$PID" ] && [[ "$out" =~ [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} ]]; then
+	PID="${BASH_REMATCH[0]}"
+fi
 [ -n "$PID" ] || ci_fail "no project id in \`project create\` output"
 echo "  project $PID; the cluster will be $CLUSTER"
 cli classification assign project "$PID" ci selfhost-l3
@@ -166,7 +178,8 @@ ci_pass "cluster $CLUSTER is Ready, its servers labelled alethia_ci=selfhost-l3"
 ci_log "5. destroy (a person approves it), DESTROYED, nothing left"
 rc=0
 out="$(cli project destroy --project-id "$PID" --env "$ENV_NAME" --yes --no-wait --output json 2>&1)" || rc=$?
-approval="$(printf '%s\n' "$out" | jq -rR 'fromjson? | .error.operation.id // empty' | head -n 1)"
+# jq reads every line and picks the first id itself: no `| head`, which could cut jq off mid-write.
+approval="$(printf '%s\n' "$out" | jq -rRn '[inputs | fromjson? | .error.operation.id // empty] | first // empty')"
 [ "$rc" -eq 9 ] && [ -n "$approval" ] || ci_fail "the destroy did not stop for an approval (exit $rc): $out"
 vm_ops approval approve --approval "$approval" --confirm-env "$ENV_NAME"
 timeout "$DESTROY_TIMEOUT" "$ALETHIA_BIN" --no-input project destroy --project-id "$PID" --env "$ENV_NAME" --yes --wait
