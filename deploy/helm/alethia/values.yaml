@@ -22,7 +22,9 @@ edition: community
 # Images. Every image the chart runs is declared here, and every template renders one only through
 # the `alethia.image` helper (deploy/helm/check.sh fails on any other image string). A reference is
 # registry/repository:tag, or registry/repository@digest when digest is set (the tag is then
-# ignored). A platform release stamps every digest (EDN-H9c).
+# ignored). The digests here stay empty: release-chart.yml stamps every digest into the PUBLISHED
+# copy of the chart (oci://ghcr.io/alethialabs-io/charts/alethia), never into this file, and only
+# once its vulnerability gate passes. A release whose gate refuses publishes no chart (EDN-H9c).
 #
 # An empty tag means image.tag, else the chart's appVersion: the platform release this chart was cut
 # with (deploy/releases.json). `latest` is refused for every image, so an instance always runs a
