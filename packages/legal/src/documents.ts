@@ -77,13 +77,19 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// encrypted; section 10 says a beta label reduces neither care nor consumer rights; section 15
 		// names the re-acceptance prompt. That changes what a reader agrees to, so it is a NEW version
 		// and every user re-accepts through the console gate.
+		// Re-sealed under the SAME version on 2026-12-15 (founder ruling 2026-12-15), in both languages:
+		// section 13 names the dispute body directly — the General Conciliation Commission, Sofia, at
+		// the КЗП, with its website — and says it also hears consumers living in another EU country
+		// (ЗЗП чл. 181н, ал. 2; чл. 182, ал. 2). It names the body the Consumer rights page already named,
+		// which the Terms already pointed to, and changes no right or obligation, so, like the VAT-number
+		// re-seal of 2026-12-01, no re-acceptance is asked for.
 		version: "2026-12-07",
 		effectiveDate: "2026-12-07",
 		path: "/terms",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"2b6e811c8f7fb6c22f97b52f58087723bcbc671dceb74e82a0a803847e2e8796",
+			"308437172ec938b5b5b61646c13ca07ba33b847cdac30fbdbea5463517cb2dcf",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -167,13 +173,21 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// languages add the model withdrawal form (Directive 2011/83/EU Annex I(B)) with our details
 		// filled in, the VAT-inclusive consumer price shown beside each list price, that plans, usage
 		// and AI credit packs are services, and that the credit note is emailed.
-		version: "2026-12-03",
-		effectiveDate: "2026-12-03",
+		// Bumped on 2026-12-15 (founder ruling 2026-12-15), in both languages, for consumers in other
+		// EU countries: "If something goes wrong" says the General Conciliation Commission, Sofia, also
+		// hears consumers living in another EU country (ЗЗП чл. 182, ал. 2), that we say in writing
+		// whether we agree to use it when a complaint is not resolved (ЗЗП чл. 181н, ал. 3), names the
+		// European Consumer Centres (ECC Bulgaria and the ECC-Net list) as free help that is not an ADR
+		// body, and gives the ODR platform's dates (Regulation (EU) 2024/3228). New information on a
+		// published page is a new version: the 2026-12-03 bytes stay pinned to their version. The page
+		// takes no acceptance, so nobody is asked to re-accept.
+		version: "2026-12-15",
+		effectiveDate: "2026-12-15",
 		path: "/consumer-rights",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"e1b363730e76dc20924f4d8a9837b64cba21f729a5dee509e5c3d4b810c90580",
+			"46b39ac3b749f6da2b56e0c3b8af92ea9bf22fe9a41ec05b1df321928d543d93",
 		source: "packages/legal/src/pages/consumer-rights.tsx",
 	},
 ];
