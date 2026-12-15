@@ -13,6 +13,9 @@
 #   - restore.sh's refusals, hermetically (scripts/ci/selfhost-restore-refusals-test.sh): a damaged
 #     or tampered archive, and a non-empty target without --force, are refused before anything
 #     changes.
+#   - which certificate the ingress asks for (scripts/ci/selfhost-caddy-tls-test.sh): install.sh's
+#     DOMAIN classification, and the Caddyfile adapted by the stack's Caddy image — a public IPv4
+#     address is ordered from Let's Encrypt under the `shortlived` profile, a domain is unchanged.
 #   - who may supply the client IP (scripts/ci/selfhost-caddy-client-ip-test.sh): the self-host
 #     Caddyfile in front of a header-echo stand-in, never the app. Direct mode overwrites a supplied
 #     CF-Connecting-IP; tunnel mode honours it only from the Docker bridge gateway.
@@ -72,6 +75,8 @@ jobs:
         run: bash scripts/ci/selfhost-restore-refusals-test.sh
       - name: Caddy client IP (direct ignores a supplied header; tunnel trusts only the bridge gateway)
         run: bash scripts/ci/selfhost-caddy-client-ip-test.sh
+      - name: Caddy certificate mode (a public IP gets Let's Encrypt's shortlived profile; a domain is unchanged)
+        run: bash scripts/ci/selfhost-caddy-tls-test.sh
       - name: helm lint and helm template
         # The chart requires these two values; placeholders are enough to render it. Nothing installs.
         run: |

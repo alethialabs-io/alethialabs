@@ -9,9 +9,14 @@
 # server at Hetzner with nothing on it, the installer `curl | sh` at the release tag (it installs
 # Docker itself), and the published images pulled anonymously from GHCR. Never the branch build.
 #
-#   install   VM 1: install the release; health, runner online, MCP discovery, at most one restart
-#             per container; then backup, the refusals, the VM lost, a fresh clone of the tag,
-#             restore, the data back (scripts/ci/selfhost-backup-restore.sh)
+#   install   VM 1: install the release with the VM's public IPv4 address as its origin,
+#             https://<ip>, under a real Let's Encrypt IP-address certificate (no DNS zone; see
+#             PUBLIC ORIGIN below); the certificate checked from outside; health, runner online, MCP
+#             discovery, at most one restart per container; then the spec's cluster round trip from
+#             outside, over that origin — sign in, connect Hetzner from the instance, one small
+#             cluster to Ready, destroy (scripts/ci/selfhost-cluster.sh); then backup, the refusals,
+#             the VM lost, a fresh clone of the tag, restore, the data back
+#             (scripts/ci/selfhost-backup-restore.sh)
 #   upgrade   VM 2: install the previous release, write data, re-run the installer at this tag;
 #             healthy, every image at the new version, the data kept (selfhost-upgrade.sh). With no
 #             earlier release whose images are published, the job says so and creates nothing.
@@ -20,7 +25,9 @@
 #
 # Each VM job tears its VM down in an `always()` step (scripts/ci/selfhost-hcloud-vm.sh down), which
 # also sweeps any selfhost-l3 resource older than four hours, and goes red if anything it created is
-# still standing or could not be listed.
+# still standing or could not be listed. The install job's cluster has its own `always()` backstop
+# before that (scripts/e2e/hcloud-cleanup.sh, scoped to the run's cluster=<name> label), so a cluster
+# whose product destroy failed or never ran is still deleted on failure and on cancellation.
 #
 # WHEN IT RUNS, AND WHY WEEKLY. The issue's title says nightly; the founder's ruling of 2026-12-04
 # approved about EUR 12 a month of Hetzner spend for a WEEKLY install run plus one run per release
@@ -42,20 +49,32 @@
 # repo file reads.
 #
 # COST. Two VMs (cx33: 4 vCPU, 8 GB, EUR 0.0136 an hour; cpx32 as the capacity fallback, EUR 0.0569)
-# for one to two hours each: under EUR 0.10 a run on cx33, under EUR 0.25 on the fallback. About six
-# runs a month (four or five weekly, plus releases) is under EUR 2, inside the approved EUR 12.
-# ../harness/hooks/guard-spend.sh prices an agent's dispatch at EUR 1.00 (C-SELFHOST), above it on
-# purpose. Scheduled runs are real spend the maintainer owns, not charged to the agent ledger.
+# for one to three hours each, plus, on the install job, one cluster (the Hetzner template's smallest:
+# one control plane and one worker, both cpx22, and the CCM's load balancer) for about 30 to 60
+# minutes: an estimate of under EUR 0.20 a run on cx33 and under EUR 0.45 on the fallback, not a
+# measurement — the first run measures it. About six runs a month is under EUR 3, inside the approved
+# EUR 12. ../harness/hooks/guard-spend.sh prices an agent's dispatch at EUR 1.00 (C-SELFHOST), still
+# above it. Scheduled runs are real spend the maintainer owns, not charged to the agent ledger.
 #
 # CREDENTIALS. HCLOUD_TOKEN, the same scoped token e2e-nightly.yml uses, for the alethia-e2e
 # project. That account is shared with production, so every resource carries alethia-ci=selfhost-l3
 # and ci-vm=<this job's name>, and every delete is scoped to those labels. Without the secret the run
 # green-skips with a warning, never a false red. No pull_request trigger reaches this credential.
 #
-# WHAT THIS DOES NOT DO YET. The spec's L3 also signs in, connects Hetzner from the instance, brings
-# one small cluster to Ready and destroys it. That needs a DNS zone for test instances and a public
-# origin (spec section 11, maintainer actions); until then the instance's origin is http://localhost
-# on the VM, as on the GitHub-hosted legs, and its ports other than SSH are closed by a firewall.
+# PUBLIC ORIGIN, WITHOUT A DNS ZONE (founder decision 2026-12-15: no test domain). The installer is run
+# with DOMAIN=<the VM's IPv4 address>; deploy/selfhost/origin.sh classifies a public IPv4 address and
+# the self-host Caddyfile then orders a Let's Encrypt certificate for the ADDRESS, under the
+# `shortlived` profile, the only one Let's Encrypt issues IP-address certificates under (about six
+# days; https://letsencrypt.org/docs/profiles/). The VM's firewall opens 80 (HTTP-01, the redirect)
+# and 443 (TLS-ALPN-01, the origin) for the run. Let's Encrypt allows 5 certificates for the same set
+# of identifiers per 7 days, and an IPv4 address counts as its own registered domain
+# (https://letsencrypt.org/docs/rate-limits/): a run orders two for its address (the install, and the
+# restore after the VM is "lost"), so only an address Hetzner hands out to three runs in one week
+# could hit it.
+#   The installer that does this ships with the release. A tag whose installer predates it (no
+# deploy/selfhost/origin.sh at the tag) is installed as before, with http://localhost as its origin
+# and only SSH open, and the cluster round trip is skipped with a notice: it needs a public origin,
+# and this leg never installs a branch build in place of the release.
 #
 # The legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 selfhost-release.yml (GitHub-hosted)
 # and this file (Hetzner) · L4 selfhost-helm.yml.
@@ -103,6 +122,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       previous: ${{ steps.v.outputs.previous }}
       previous_version: ${{ steps.v.outputs.previous_version }}
+      public_origin: ${{ steps.origin.outputs.public_origin }}
     steps:
       - id: gate
         env:
@@ -129,17 +149,38 @@ jobs:
           else
             bash scripts/ci/selfhost-release-versions.sh latest | tee -a "$GITHUB_OUTPUT"
           fi
+      # Whether the release's installer can give the instance a public IP-address origin (see PUBLIC
+      # ORIGIN above): it ships deploy/selfhost/origin.sh. Read from the tag itself, the tree an
+      # operator's `curl | sh` clones.
+      - id: origin
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if curl -fsSL -o /dev/null "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/deploy/selfhost/origin.sh"; then
+            echo "public_origin=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG's installer predates the IP-address origin (no deploy/selfhost/origin.sh at the tag): installed with http://localhost as before, and the cluster round trip is skipped."
+            echo "public_origin=false" >> "$GITHUB_OUTPUT"
+          fi
 
   install:
-    name: Release install, backup and restore on Hetzner (${{ needs.versions.outputs.tag }})
+    name: Release install, cluster round trip, backup and restore on Hetzner (${{ needs.versions.outputs.tag }})
     needs: versions
     # A skipped `versions` (not a release) skips this too: nothing to install.
     if: success() && (needs.versions.outputs.run == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The install and the backup round trip took up to 90; the cluster adds a deploy (bounded at 45
+    # minutes by selfhost-cluster.sh) and a destroy (30).
+    timeout-minutes: 180
     env:
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       SELFHOST_VM_NAME: selfhost-l3-${{ github.run_id }}-${{ github.run_attempt }}-install
+      # 1: the firewall opens 80 and 443 and the instance is installed at https://<ip>.
+      SELFHOST_PUBLIC_ORIGIN: ${{ needs.versions.outputs.public_origin == 'true' && '1' || '0' }}
+      # The cluster selfhost-cluster.sh creates: its project is sl3-<run id>-<attempt>, its stage
+      # development, and the Hetzner template labels every resource cluster=<project>-<stage>.
+      CLUSTER_NAME: sl3-${{ github.run_id }}-${{ github.run_attempt }}-development
       TAG: ${{ needs.versions.outputs.tag }}
       VERSION: ${{ needs.versions.outputs.version }}
     steps:
@@ -148,18 +189,70 @@ jobs:
         run: bash scripts/ci/selfhost-hcloud-vm.sh install-cli
       - name: Create the VM
         run: bash scripts/ci/selfhost-hcloud-vm.sh up
+      - name: The instance's origin
+        id: origin
+        run: |
+          set -euo pipefail
+          ip="$(bash scripts/ci/selfhost-hcloud-vm.sh ip)"
+          echo "ip=$ip" >> "$GITHUB_OUTPUT"
+          if [ "$SELFHOST_PUBLIC_ORIGIN" = 1 ]; then
+            { echo "PUBLIC_DOMAIN=$ip"; echo "BASE_URL=https://$ip"; } >> "$GITHUB_ENV"
+            echo "::notice::the instance's origin is https://$ip (Let's Encrypt IP-address certificate)"
+          else
+            { echo "PUBLIC_DOMAIN="; echo "BASE_URL=http://localhost"; } >> "$GITHUB_ENV"
+          fi
       - name: Install with curl | sh at the tag
         run: >-
-          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "ALETHIA_VERSION=$VERSION"
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "ALETHIA_VERSION=$VERSION" "PUBLIC_DOMAIN=$PUBLIC_DOMAIN"
           -- scripts/ci/selfhost-install.sh tag "$TAG"
+      - name: The public origin from outside (trusted certificate, Let's Encrypt production, shortlived)
+        if: env.SELFHOST_PUBLIC_ORIGIN == '1'
+        env:
+          IP: ${{ steps.origin.outputs.ip }}
+        run: bash scripts/ci/selfhost-public-origin.sh "$IP"
       - name: Assert health, runner online, MCP discovery, at most one restart
         run: >-
-          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "BASE_URL=$BASE_URL"
           -- scripts/ci/selfhost-assert.sh --max-restarts 1
+      # The CLI an operator of this release uses: built from the tag's own apps/cli, so it speaks the
+      # instance's API. Free (the GitHub runner), and only when the cluster step will run.
+      - name: Check out the release's CLI source
+        if: env.SELFHOST_PUBLIC_ORIGIN == '1'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.versions.outputs.tag }}
+          path: release-src
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        if: env.SELFHOST_PUBLIC_ORIGIN == '1'
+        with:
+          go-version-file: release-src/apps/cli/go.mod
+          cache: false
+      - name: Build the release's CLI
+        if: env.SELFHOST_PUBLIC_ORIGIN == '1'
+        run: |
+          set -euo pipefail
+          GOWORK=off go build -C release-src/apps/cli -o "$RUNNER_TEMP/alethia" .
+          echo "ALETHIA_BIN=$RUNNER_TEMP/alethia" >> "$GITHUB_ENV"
+      - name: Sign in, connect Hetzner, one cluster to Ready, destroy (over https://<ip>)
+        if: env.SELFHOST_PUBLIC_ORIGIN == '1'
+        env:
+          IP: ${{ steps.origin.outputs.ip }}
+        run: bash scripts/ci/selfhost-cluster.sh "$IP"
+      - name: No public origin, so no cluster round trip
+        if: env.SELFHOST_PUBLIC_ORIGIN != '1'
+        run: echo "::notice::$TAG's installer predates the IP-address origin, so sign-in, the Hetzner connector and the cluster were not exercised. A release cut after deploy/selfhost/origin.sh landed runs them."
       - name: Backup and restore onto a fresh clone of the tag
         run: >-
-          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia RESTORE_DIR=/opt/alethia-restored MAX_RESTARTS=1
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia RESTORE_DIR=/opt/alethia-restored MAX_RESTARTS=1 "BASE_URL=$BASE_URL"
           -- scripts/ci/selfhost-backup-restore.sh "https://github.com/$GITHUB_REPOSITORY.git" "$TAG"
+      # The backstop for the cluster, on success, failure and cancellation: whatever the product's
+      # destroy left. Scoped to the run's own cluster=<name> label (and the CCM load balancer on its
+      # network); a no-op when the destroy was clean or no cluster was made. Before the VM's teardown,
+      # so no cluster resource is left behind a deleted instance.
+      - name: Tear the cluster down (always, label-scoped)
+        if: always() && env.SELFHOST_PUBLIC_ORIGIN == '1'
+        run: bash scripts/e2e/hcloud-cleanup.sh "$CLUSTER_NAME"
       - name: Tear the VM down (always)
         if: always()
         run: bash scripts/ci/selfhost-hcloud-vm.sh down
@@ -246,7 +339,7 @@ jobs:
             echo "| job | result |"
             echo "|---|---|"
             echo "| which release | \`$VERSIONS\` (${TAG:-none resolved}) |"
-            echo "| install, backup and restore | \`$INSTALL\` |"
+            echo "| install, cluster round trip, backup and restore | \`$INSTALL\` |"
             echo "| upgrade from ${PREV_TAG:-the previous release} | \`$UPGRADE\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -264,12 +357,12 @@ jobs:
           | job | result |
           |---|---|
           | which release | \`$VERSIONS\` (${TAG:-none resolved}) |
-          | install, backup and restore | \`$INSTALL\` |
+          | install, cluster round trip, backup and restore | \`$INSTALL\` |
           | upgrade from ${PREV_TAG:-the previous release} | \`$UPGRADE\` |
 
           Run: $RUN_URL
 
-          An operator following the docs at this release would hit the same failure, unless the run's own teardown is what failed: then the Hetzner project may still hold resources labelled \`alethia-ci=selfhost-l3\` (the next run's sweep deletes any older than four hours).
+          An operator following the docs at this release would hit the same failure, unless the run's own teardown is what failed: then the Hetzner project may still hold resources labelled \`alethia-ci=selfhost-l3\` or, for the instance's cluster, \`alethia_ci=selfhost-l3\` (the next run's sweep deletes any older than four hours).
 
           _Refreshed by \`.github/workflows/selfhost-nightly.yml\` on $now. It closes itself on the next green run, and this same issue is reopened if the leg goes red again._
           EOF

@@ -9,6 +9,7 @@
 #   scripts/ci/selfhost-hcloud-vm.sh install-cli          # the pinned hcloud CLI, checksum-verified
 #   scripts/ci/selfhost-hcloud-vm.sh up                   # create the VM, wait for it, push the scripts
 #   scripts/ci/selfhost-hcloud-vm.sh run [KEY=VALUE…] -- scripts/ci/selfhost-<x>.sh [args…]
+#   scripts/ci/selfhost-hcloud-vm.sh ip                   # the VM's public IPv4 address (after `up`)
 #   scripts/ci/selfhost-hcloud-vm.sh down                 # delete this VM, sweep stale ones, verify
 #
 # Env: HCLOUD_TOKEN         the Hetzner Cloud API token (never printed; the hcloud CLI reads it)
@@ -16,6 +17,9 @@
 #      SELFHOST_VM_TYPES    server types to try in order (default "cx33 cpx32": 4 vCPU, 8 GB — an
 #                           instance needs 5–7 GB)
 #      SELFHOST_VM_LOCATIONS  locations to try for each type (default "nbg1 fsn1 hel1")
+#      SELFHOST_PUBLIC_ORIGIN 1: the firewall also opens inbound TCP 80 and 443 from anywhere, so the
+#                           instance can serve its public HTTPS origin and Let's Encrypt can validate
+#                           its IP address (HTTP-01 on 80, TLS-ALPN-01 on 443). Default: SSH only.
 #
 # WHAT RUNS ON THE VM. `up` copies this checkout's scripts/ci/selfhost-*.sh and
 # scripts/check-mcp-discovery.sh to /root/ci, and `run` executes one of them there as root over
@@ -26,11 +30,15 @@
 # runner reads workflow commands — the same masking a GitHub-hosted leg gets.
 #
 # SAFETY. The Hetzner account is shared with production (e2e-nightly.yml's header). Every resource
-# this creates — one server, one firewall (inbound TCP 22 only), one SSH key — carries the labels
-# alethia-ci=selfhost-l3 and ci-vm=<SELFHOST_VM_NAME>, and every delete is scoped to them: `down`
-# deletes what carries THIS job's ci-vm label, then anything carrying alethia-ci=selfhost-l3 that is
-# older than four hours (a job whose runner died before its own `down`), and never lists or deletes
-# anything else. It refuses to run with a name that does not look like this job's.
+# this creates — one server, one firewall (inbound TCP 22, plus 80 and 443 with SELFHOST_PUBLIC_ORIGIN=1),
+# one SSH key — carries the labels alethia-ci=selfhost-l3 and ci-vm=<SELFHOST_VM_NAME>, and every
+# delete is scoped to them: `down` deletes what carries THIS job's ci-vm label, then anything carrying
+# alethia-ci=selfhost-l3 that is older than four hours (a job whose runner died before its own
+# `down`). The one other thing it touches is a stale cluster the INSTANCE created
+# (selfhost-cluster.sh): a server carrying alethia_ci=selfhost-l3, older than four hours, whose
+# cluster label has this leg's shape sl3-<run>-<attempt>-development, handed to
+# scripts/e2e/hcloud-cleanup.sh, which deletes only what carries that cluster label. It lists or
+# deletes nothing else, and refuses to run with a name that does not look like this job's.
 #
 # COST. cx33 is EUR 0.0136 an hour gross (hcloud server-type describe, 2026-12-07; cpx32, the
 # fallback, EUR 0.0569 in nbg1/fsn1), plus a primary IPv4. A job holds its VM for one to two hours,
@@ -44,6 +52,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 HCLOUD_CLI_VERSION="v1.67.0"
 SUITE_LABEL="alethia-ci=selfhost-l3"
+# The label every cluster the INSTANCE creates carries (the org's `ci` classification, selfhost-cluster.sh).
+CLUSTER_SUITE_LABEL="alethia_ci=selfhost-l3"
 STATE_DIR="${RUNNER_TEMP:-/tmp}/selfhost-vm"
 VM_TYPES="${SELFHOST_VM_TYPES:-cx33 cpx32}"
 VM_LOCATIONS="${SELFHOST_VM_LOCATIONS:-nbg1 fsn1 hel1}"
@@ -100,9 +110,16 @@ cmd_up() {
 	rm -f "$STATE_DIR/id_ed25519" "$STATE_DIR/id_ed25519.pub" "$STATE_DIR/known_hosts"
 	ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$STATE_DIR/id_ed25519"
 
-	ci_log "creating $name: ssh key, firewall (inbound TCP 22 only), server"
+	local rules='{"direction":"in","protocol":"tcp","port":"22","source_ips":["0.0.0.0/0","::/0"],"description":"ssh from the CI runner"}'
+	local opened="inbound TCP 22 only"
+	if [ "${SELFHOST_PUBLIC_ORIGIN:-0}" = 1 ]; then
+		rules+=',{"direction":"in","protocol":"tcp","port":"80","source_ips":["0.0.0.0/0","::/0"],"description":"http: ACME HTTP-01 and the redirect to https"}'
+		rules+=',{"direction":"in","protocol":"tcp","port":"443","source_ips":["0.0.0.0/0","::/0"],"description":"https: the public origin and ACME TLS-ALPN-01"}'
+		opened="inbound TCP 22, 80 and 443"
+	fi
+	ci_log "creating $name: ssh key, firewall ($opened), server"
 	hcloud ssh-key create --name "$name" --public-key-from-file "$STATE_DIR/id_ed25519.pub" "${labels[@]}" >/dev/null
-	printf '%s\n' '[{"direction":"in","protocol":"tcp","port":"22","source_ips":["0.0.0.0/0","::/0"],"description":"ssh from the CI runner"}]' >"$STATE_DIR/rules.json"
+	printf '[%s]\n' "$rules" >"$STATE_DIR/rules.json"
 	hcloud firewall create --name "$name" --rules-file "$STATE_DIR/rules.json" "${labels[@]}" >/dev/null
 	# jq for the scripts' JSON checks. The apt timers are stopped so a first-boot unattended upgrade
 	# cannot hold the dpkg lock while install.sh installs Docker — an operator would wait it out; a
@@ -242,6 +259,23 @@ cmd_down() {
 		done
 	done
 
+	# A cluster the instance created (selfhost-cluster.sh) carries the template's cluster=<name> and the
+	# run's classification label alethia_ci=selfhost-l3, never alethia-ci (that label is this script's,
+	# on the VM, its firewall and its key). A run whose runner died before its own always() cleanup
+	# leaves one; the e2e cleanup script deletes it by its cluster label, never by anything wider.
+	ci_log "sweeping instance-created clusters (alethia_ci=selfhost-l3) older than ${STALE_HOURS}h"
+	if ! stale="$(hcloud server list --selector "$CLUSTER_SUITE_LABEL" -o json |
+		jq -r --argjson cutoff "$cutoff" '.[] | select((.created | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) < $cutoff) | .labels["cluster"] // empty')"; then
+		echo "  ✗ could not list servers carrying $CLUSTER_SUITE_LABEL"
+		rc=1
+	else
+		for left in $(printf '%s\n' "$stale" | sort -u); do
+			[[ "$left" =~ ^sl3-[0-9]+-[0-9]+-development$ ]] || continue
+			echo "  stale cluster: $left"
+			bash "$ROOT/scripts/e2e/hcloud-cleanup.sh" "$left" || rc=1
+		done
+	fi
+
 	ci_log "verifying nothing of $name is left"
 	for ty in server firewall ssh-key; do
 		if ! left="$(ids_by "$own" "$ty")"; then
@@ -260,10 +294,11 @@ cmd_down() {
 case "${1:-}" in
 	install-cli) cmd_install_cli ;;
 	up) cmd_up ;;
+	ip) cat "$STATE_DIR/ip" ;;
 	run) shift; cmd_run "$@" ;;
 	down) cmd_down ;;
 	*)
-		echo "usage: $0 install-cli | up | run [KEY=VALUE…] -- <script> [args…] | down" >&2
+		echo "usage: $0 install-cli | up | ip | run [KEY=VALUE…] -- <script> [args…] | down" >&2
 		exit 64
 		;;
 esac

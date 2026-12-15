@@ -20,8 +20,9 @@
 #
 # ON A REAL VM. The same install, backup/restore and upgrade on disposable Hetzner VMs, weekly and
 # per release, is selfhost-nightly.yml (EDN-H12, #6946); this file stays free on GitHub-hosted
-# runners. Neither yet signs in, connects Hetzner and brings one small cluster to Ready: that needs a
-# DNS zone for test instances and a public origin (spec section 11, maintainer actions).
+# runners. The Hetzner leg is also where the spec's cluster round trip runs (sign in, connect Hetzner,
+# one small cluster to Ready, destroy): it gives the instance a public origin, https://<the VM's IP>,
+# with a Let's Encrypt IP-address certificate. This file has no public address and does not.
 #
 # The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 this file and
 # selfhost-nightly.yml (Hetzner) · L4 selfhost-helm.yml.
