@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-alpha.7](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.6...v1.0.0-alpha.7) (2026-12-15)
+
+
+### Features
+
+* **programme:** publish the beta B1–B9 evaluation as live JSON, hourly, without a commit ([#9251](https://github.com/alethialabs-io/alethialabs/issues/9251)) ([908352c](https://github.com/alethialabs-io/alethialabs/commit/908352c8045eaa7723a3445ccaf6b45b702ca838))
+* **selfhost:** L3 on Hetzner gets a public IP-address origin and runs the cluster round trip ([#9374](https://github.com/alethialabs-io/alethialabs/issues/9374)) ([a6208ca](https://github.com/alethialabs-io/alethialabs/commit/a6208ca2085013c800da91a4cdd01886fc82ad93))
+
+
+### Bug Fixes
+
+* **install:** an upgrade checks out the ref it just fetched, so re-running the installer at a new tag works ([#9328](https://github.com/alethialabs-io/alethialabs/issues/9328)) ([cfb85c0](https://github.com/alethialabs-io/alethialabs/commit/cfb85c0266c727b3876571598204913d736e14e0)), refs [#9126](https://github.com/alethialabs-io/alethialabs/issues/9126)
+
 ## [1.0.0-alpha.6](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.5...v1.0.0-alpha.6) (2026-12-09)
 
 
