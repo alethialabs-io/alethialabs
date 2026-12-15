@@ -297,7 +297,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-14T00:12:11Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **6**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **7**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -354,7 +354,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
   - off-box backup: ✅ met — newest complete copy `20261213T023908Z` finished 2026-12-13T02:39:12Z, 21.5 h before 2026-12-14T00:12:11Z (backup-status.yml run 49169148928 at 2026-12-13T21:56:29Z)
-  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-07-restore-drill.md` (2026-12-07T20:13:19Z) · 216s · tombstones replayed
+  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-15-restore-drill.md` (2026-12-15T02:38:36Z) · 176s · tombstones replayed
   - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-11T17:50:24.106Z, 2.2 d before 2026-12-14T00:12:11Z (deploy-console.yml run 48836252758 at 2026-12-11T17:50:28Z, e5f803a)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
