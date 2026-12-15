@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.8](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.7...v1.0.0-alpha.8) (2026-12-15)
+
+
+### Bug Fixes
+
+* **release:** cut platform 1.0.0-alpha.8 and correct how a refused chart is recovered ([#9399](https://github.com/alethialabs-io/alethialabs/issues/9399)) ([8ef5679](https://github.com/alethialabs-io/alethialabs/commit/8ef567992adab2f42913aa828f138e4c94db184e))
+
 ## [1.0.0-alpha.7](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.6...v1.0.0-alpha.7) (2026-12-15)
 
 
