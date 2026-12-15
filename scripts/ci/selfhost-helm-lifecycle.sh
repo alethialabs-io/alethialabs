@@ -204,6 +204,22 @@ upgrade() {
 		--wait --timeout "$HELM_TIMEOUT"
 	k get pods -o wide
 
+	# `helm upgrade --wait` returns once the NEW pods are ready, not once the old revision's are gone,
+	# and a terminating pod keeps phase=Running until it is deleted. So the image comparison below
+	# would count the previous release's pods that are still shutting down (#9365). Wait for them to
+	# go first. The limit is above the pods' default 30 s grace period, and a pod still terminating at
+	# the limit is a failure that names it, never a pod the check skips.
+	ci_log "b2a. the previous revision's pods have terminated"
+	local terminating waited=0
+	while :; do
+		terminating="$(k get pods -l "app.kubernetes.io/instance=$RELEASE" -o jsonpath='{range .items[?(@.metadata.deletionTimestamp)]}{.metadata.name}{"\n"}{end}')"
+		[ -n "$terminating" ] || break
+		[ "$waited" -lt 180 ] || ci_fail "pods still terminating 180s after the upgrade: $(tr '\n' ' ' <<<"$terminating")"
+		sleep 5
+		waited=$((waited + 5))
+	done
+	ci_pass "no pod of the previous revision is still terminating (waited ${waited}s)"
+
 	ci_log "b3. every running container is at an image the new revision names"
 	local want got stray
 	want="$(helm get manifest "$RELEASE" --namespace "$NAMESPACE" | sed -n 's/^[[:space:]]*image:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' | sort -u)"
