@@ -142,6 +142,76 @@ describe("the launch state as the repository holds it today", () => {
 	});
 });
 
+// The go-live (2027-01-01): beta predicate B5's first half is `paidLaunchState().paid.status ===
+// "open"` (docs/beta/README.md §B5). These read the REAL inputs, so they go red the day a cell is
+// removed or the registration flag is turned back.
+describe("the launch state with the go-live cells", () => {
+	const goLive = paidLaunchState(currentPaidLaunchInputs(new Date("2027-01-01T00:00:00Z")));
+
+	it("is open for paid and for the trial", () => {
+		expect(goLive.paid).toEqual({ status: "open" });
+		expect(goLive.trial).toEqual({ status: "open" });
+	});
+
+	it("covers part of the decided market, not all of it", () => {
+		expect(goLive.coverage).toBe("partial");
+		expect(goLive.cells).toHaveLength(DECIDED_CELLS);
+	});
+
+	it("leaves Canada, US individuals and EU businesses without a VAT number closed, for a stated reason", () => {
+		const find = (country: string, capacity: "consumer" | "organization", vatId: VatIdStatus | null) =>
+			goLive.cells.find(
+				(entry) => entry.country === country && entry.capacity === capacity && entry.vatId === vatId,
+			);
+		for (const vatId of [null, "given", "not_given"] as const) {
+			const capacity = vatId === null ? "consumer" : "organization";
+			expect(find("CA", capacity, vatId)?.paid).toEqual({
+				status: "closed",
+				reason: "subnational_thresholds_unresolved",
+			});
+		}
+		expect(find("US", "consumer", null)?.paid).toEqual({
+			status: "closed",
+			reason: "evidence_not_recorded",
+		});
+		expect(find("DE", "organization", "not_given")?.paid).toEqual({
+			status: "closed",
+			reason: "evidence_not_recorded",
+		});
+		expect(find("DE", "organization", "given")?.paid.status).toBe("open");
+		expect(find("BG", "consumer", null)?.paid.status).toBe("open");
+		expect(find("US", "organization", "not_given")?.paid.status).toBe("open");
+	});
+
+	// The seller is registered, so no cell is closed for want of a registration, and the
+	// complimentary grant takes no one.
+	it("names no registration as missing", () => {
+		expect(LEGAL_ENTITY.vatRegistered).toBe(true);
+		for (const entry of goLive.cells) {
+			if (entry.paid.status !== "open") {
+				expect(entry.paid.reason).not.toBe("seller_registration_required");
+			}
+			expect(
+				complimentaryGrantEligible(
+					entry.country,
+					entry.capacity,
+					vatIdGivenOf(entry.vatId),
+					LEGAL_ENTITY.vatRegistered,
+				),
+			).toBe(false);
+		}
+	});
+
+	it("says who can buy, derived from the cells", () => {
+		expect(openMarketSummary()).toBe(
+			"businesses in Bulgaria and the US, EU businesses with a VAT number, and individuals in the EU",
+		);
+		expect(openMarketSummary(PAID_MARKETS, "bg")).toBe(
+			"фирми в България и САЩ, фирми от ЕС с ДДС номер и физически лица в ЕС",
+		);
+	});
+});
+
 describe("why a closed cell is closed", () => {
 	it("names every decided cell in country × capacity × VAT-status order", () => {
 		const state = paidLaunchState(shut);

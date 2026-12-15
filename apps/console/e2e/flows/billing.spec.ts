@@ -59,7 +59,8 @@
 //     `PayerDeclarationForm` step now, so every test that needs the pay view walks it first —
 //     `declareOrganizationPayer` below. /start has no form; its test records the declaration on
 //     the `team` org directly (`declareTeamPayer`).
-//   · the MARKET must be open, and `PAID_MARKETS` is empty on purpose. The release gate's console
+//   · the MARKET must be open, and `PAID_MARKETS` opens nothing without a live direct sale
+//     configured (lib/billing/eligibility.ts · marketOpen). The release gate's console
 //     carries `ALETHIA_BILLING_TEST_MARKET=1` beside its `sk_test_` key, the one configuration in
 //     which `lib/billing/eligibility.ts · testModeMarketOpen` waives the market check (#5412,
 //     maintainer ruling 2026-10-03). A live key with the flag still refuses; a test key without it

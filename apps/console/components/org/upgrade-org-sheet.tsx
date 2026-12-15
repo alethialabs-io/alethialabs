@@ -18,9 +18,9 @@
 // which blamed the operator for a rule the product enforces. The intent is not opened until the
 // payer has been declared and the gate has been asked, in that order.
 //
-// AND IT IS NOT ASKED AT ALL WHILE NOTHING IS ON SALE (#6132, F030). `PAID_MARKETS` is empty by
-// design, so the declaration ended in "not yet able to sell … in this country" for every customer —
-// after three fields. The sheet now asks the server once, as it opens, whether Pro is on sale
+// AND IT IS NOT ASKED AT ALL WHILE NOTHING IS ON SALE (#6132, F030). While no cell was open (and
+// still, on a console with no live direct sale configured) the declaration ended in "not yet able to
+// sell … in this country" for every customer — after three fields. The sheet now asks the server once, as it opens, whether Pro is on sale
 // anywhere (`billing.salesOpen`, which honours the release gate's test-mode waiver), and opens on
 // "Pro isn't on sale yet" when it is not. A failed answer falls through to the declaration: the
 // gate behind it is still the authority, so the worst case is today's refusal, never a sale.

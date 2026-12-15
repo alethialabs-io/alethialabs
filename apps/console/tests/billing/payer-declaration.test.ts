@@ -19,12 +19,12 @@
 //   · BEHAVIOURALLY — the attestation rule holds in both directions at the writer, so the UI is not
 //     the only thing enforcing it.
 //
-// WHAT THIS TEST DOES NOT SAY. It does not say a paid conversion now COMPLETES. `PAID_MARKETS` in
-// packages/legal/src/commerce.ts is empty and deliberately so, which refuses every country ×
-// capacity cell at the LAST of the gate's four checks. Declaring the payer moves the refusal from
-// `capacity_not_declared` to `market_closed`; opening a cell is a compliance decision with four
-// recorded conditions (docs/legal/PAID_MARKETS.md), not a code change, and `commerce.test.ts` pins
-// the empty set on purpose. Read any green here as "the product can now ask, record and forward the
+// WHAT THIS TEST DOES NOT SAY. It does not say a paid conversion now COMPLETES. With no live direct
+// sale configured (as here) the gate refuses every country × capacity cell at the LAST of its
+// checks, `PAID_MARKETS` included (lib/billing/eligibility.ts · marketOpen). Declaring the payer moves
+// the refusal from `capacity_not_declared` to `market_closed`; opening a cell is a compliance decision
+// with four recorded conditions (docs/legal/PAID_MARKETS.md), and `commerce.test.ts` pins which
+// cells are open. Read any green here as "the product can now ask, record and forward the
 // declaration", never as "money can be taken".
 
 import { readFileSync } from "node:fs";
@@ -313,7 +313,7 @@ describe("payerConversionStatus answers instead of throwing", () => {
 			authorityAttestation: null,
 		});
 		expect(verdict.allowed).toBe(false);
-		if (verdict.allowed) throw new Error("expected a refusal while PAID_MARKETS is empty");
+		if (verdict.allowed) throw new Error("expected a refusal with no live direct sale configured");
 		// Not `capacity_not_declared`: the declaration is supplied here, and this is the measurement
 		// that says which door is now the closed one.
 		expect(verdict.reason).toBe("market_closed");

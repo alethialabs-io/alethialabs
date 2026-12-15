@@ -3,8 +3,8 @@
 
 // THE TEST-MODE SEAM in the paid-conversion gate (#5412, maintainer ruling 2026-10-03).
 //
-// `PAID_MARKETS` is empty, so `assertPaidConversionAllowed` refuses every sale with
-// `market_closed` — which also meant the release gate could never reach Stripe Elements, the order
+// Before the go-live `PAID_MARKETS` was empty, so `assertPaidConversionAllowed` refused every sale
+// with `market_closed` — which also meant the release gate could never reach Stripe Elements, the order
 // summary, the currency toggle or a hosted Checkout session. The ruling opens the market check for
 // ONE configuration: a Stripe TEST secret key AND the gate-only flag. This file pins all four
 // flag × key-mode cells through the gate itself, not through the helper alone, so the cells
@@ -34,7 +34,7 @@ vi.mock("@/lib/billing/turnover", () => ({
 	crossedThresholds: vi.fn(async () => crossed.value),
 }));
 
-import { PAID_MARKETS } from "@repo/legal/commerce";
+import { paidMarketEnabled } from "@repo/legal/commerce";
 import {
 	assertPaidConversionAllowed,
 	type PaidConversionContext,
@@ -89,11 +89,13 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
-describe("the premise: no market is open", () => {
-	// If a cell were ever opened, every "refused" below would still be refused for DE/organization
-	// only by coincidence. Pin the premise so the four cells keep meaning what they say.
-	it("PAID_MARKETS is still empty", () => {
-		expect(PAID_MARKETS).toHaveLength(0);
+describe("the premise: the buyer's market is closed", () => {
+	// The buyer below, a German business without a VAT number, is in no PAID_MARKETS cell and in no
+	// direct-sale cell (there is no reverse charge without a VAT number), so every "refused" below is
+	// the market check refusing, never a cell that happens to be open. Pin it so the four cells keep
+	// meaning what they say.
+	it("a German business without a VAT number is in no PAID_MARKETS cell", () => {
+		expect(paidMarketEnabled("DE", "organization", false)).toBe(false);
 	});
 });
 

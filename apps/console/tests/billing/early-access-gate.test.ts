@@ -5,8 +5,10 @@
 //
 // Each new door is measured through `assertPaidConversionAllowed` itself, with the earlier doors
 // satisfied, so a verdict here is about the door it names and not about a check that ran first. The
-// premise is today's: no cell is open, so a buyer who passes every Early Access door is refused
-// `market_closed` — which is how "this door let them through" reads while PAID_MARKETS is empty.
+// premise is a console with no live direct sale configured: PAID_MARKETS holds the go-live cells, but
+// the gate reads them only once a live direct sale is configured (lib/billing/eligibility.ts), so a
+// buyer who passes every Early Access door is refused `market_closed` — which is how "this door let
+// them through" reads here.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -34,7 +36,8 @@ vi.mock("@/lib/billing/turnover", () => ({
 }));
 
 import { PAID_MARKETS } from "@repo/legal/commerce";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
+import { directCardCheckoutConfigured } from "@/lib/billing/provider/direct-card";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import {
 	assertOrgPaidConversionAllowed,
 	assertPaidConversionAllowed,
@@ -72,9 +75,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the premise", () => {
-	it("no cell is open, and the seller is not VAT-registered", () => {
-		expect(PAID_MARKETS).toHaveLength(0);
-		expect(LEGAL_ENTITY.vatRegistered).toBe(false);
+	it("cells are listed, but no live direct sale is configured, so none opens and no sale is registered", () => {
+		expect(PAID_MARKETS.length).toBeGreaterThan(0);
+		expect(directCardCheckoutConfigured()).toBe(false);
+		expect(sellerVatRegistered()).toBe(false);
 	});
 });
 

@@ -429,7 +429,9 @@ function decidedCellsFor(country: string, inputs: PaidLaunchInputs): PaidLaunchC
  *     `paidMarketEnabled` uses. No date, flag or reason opens one.
  *  2. The trial's state equals the paid state, cell for cell and overall, because it is the same
  *     value from the same rule.
- *  3. With today's inputs everything is `closed` — which is what a visitor can buy today.
+ *  3. With the repository's inputs it is `open` from the 2027-01-01 go-live cells (paid-markets.ts).
+ *     It describes the cells, not a running console: the console sells into them only while a live
+ *     direct card sale is configured (apps/console/lib/billing/eligibility.ts `marketOpen`).
  */
 export function paidLaunchState(
 	inputs: PaidLaunchInputs = currentPaidLaunchInputs(),

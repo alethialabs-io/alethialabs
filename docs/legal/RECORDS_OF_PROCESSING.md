@@ -80,9 +80,9 @@ recording of how people in the customer's organization use the product. `DPIA.md
 | Transfers | `processing.ts` gives Stripe's region as "Ireland (EEA), with global card-network processing". **Open: maintainer to confirm** the transfer mechanism (`GDPR_ACCOUNTABILITY.md`, "Stripe DPA and transfer mechanism"). |
 | Retention | `RETENTION_SCHEDULE.md` §2. The statutory period is **not established** |
 
-No paid market is open: `PAID_MARKETS` in `packages/legal/src/commerce.ts` is empty (claim
-`gdpr-accountability.no-paid-market`). The activity exists in the code, and it records Early Access
-grant requests (`early_access_request`, with the VIES result) today.
+Paid markets open on 2027-01-01: `PAID_MARKETS` in `packages/legal/src/paid-markets.ts` lists the
+cells, and the console sells into them only once a live direct card sale is configured (`docs/legal/PAID_MARKETS.md`). Until then the activity records
+Early Access grant requests (`early_access_request`, with the VIES result).
 
 ### A4. Support, privacy requests and correspondence
 

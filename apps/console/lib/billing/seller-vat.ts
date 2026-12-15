@@ -24,10 +24,10 @@
 // also switches these answers, at the same instant (the first sale day's Sofia midnight, or the deploy
 // that completes the keys, whichever is later), never one without the other.
 //
-// `LEGAL_ENTITY.vatRegistered` stays in @repo/legal (`false`) for the package's own readers — the
-// PAID_MARKETS-era launch status (launch.ts) and vat-treatment.ts's fallback for an entity record with
-// no registration date — and the console no longer reads it for a commerce decision
-// (tests/lib/billing/seller-vat.test.ts fails if it does).
+// `LEGAL_ENTITY.vatRegistered` in @repo/legal (`true` from the 2027-01-01 go-live PR) is for the
+// package's own readers — the PAID_MARKETS launch status (launch.ts) and vat-treatment.ts's fallback
+// for an entity record with no registration date — and the console does not read it for a commerce
+// decision (tests/lib/billing/seller-vat.test.ts fails if it does). Flipping it opened nothing here.
 
 import { registeredOn, supplierVatProfile } from "@/lib/billing/factura/vat-treatment";
 import { directCardCheckoutConfigured } from "@/lib/billing/provider/direct-card";

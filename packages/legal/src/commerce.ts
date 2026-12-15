@@ -185,7 +185,9 @@ export function matchPaidMarketCell(
 }
 
 /**
- * Whether the product may take money from this buyer today.
+ * Whether this buyer is in a `PAID_MARKETS` cell. The console's purchase gate reads it only while a
+ * live direct card sale is configured (apps/console/lib/billing/eligibility.ts `marketOpen`), so a
+ * cell is where money MAY be taken, not proof that a checkout is running.
  *
  * FAIL-CLOSED by construction: an empty PAID_MARKETS refuses everything, an unknown country refuses,
  * and a missing country refuses rather than defaulting to the seller's own jurisdiction. An EU

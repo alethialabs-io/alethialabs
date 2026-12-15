@@ -46,9 +46,17 @@ Every gate is read at runtime. None of them is a code flag that is flipped on th
 The card-less Pro trial opens at the same moment as paid checkout. `trialSalesOpen` is
 `paidSalesOpen` (`apps/console/lib/billing/trial/index.ts`).
 
-`LEGAL_ENTITY.vatRegistered` in `packages/legal/src/entity.ts` stays `false`. It is not flipped for
-go-live, and the console's commerce code does not read it
-(`apps/console/tests/lib/billing/seller-vat.test.ts` fails if it does).
+`LEGAL_ENTITY.vatRegistered` in `packages/legal/src/entity.ts` is `true` from the go-live PR, which
+also fills `PAID_MARKETS` (`packages/legal/src/paid-markets.ts`) with the cells in the table's market
+row inside the decided markets: EU consumers, Bulgarian businesses, EU businesses with a VAT number,
+and US businesses (Canada stays closed). Neither opens a sale: the console's commerce code does not read the flag
+(`apps/console/tests/lib/billing/seller-vat.test.ts` fails if it does), and the purchase gate reads
+`PAID_MARKETS` only while the gates above pass (`marketOpen` in
+`apps/console/lib/billing/eligibility.ts`). What the cells change is the launch state:
+`paidLaunchState()` (`packages/legal/src/launch.ts`) reads `open`, which is the first half of beta
+predicate B5 (`docs/beta/README.md`), and the public pages that read the list (refunds, consumer
+rights, the open-market sentence) stop saying nothing is on sale once the build that carries them
+is deployed.
 
 A vault key reaches the console only through the emit list in
 `scripts/ci/deploy-console-assemble-env.sh`. A changed vault value takes effect only on the next
