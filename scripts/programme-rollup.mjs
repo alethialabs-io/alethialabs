@@ -773,6 +773,7 @@ export function deriveBoard(snapshot) {
 			reaperObservation: () => null,
 			backupStatusObservation: null,
 			smokeObservation: null,
+			b2BuildsOnMain: null,
 			nightlyObservations: null,
 			nightlyObservedAt: null,
 			derivedAt: null,
@@ -936,6 +937,8 @@ export function deriveBoard(snapshot) {
 		backupStatusObservation: snapshot.backup_status_observation ?? null,
 		/** The newest deploy-console.yml run on `main` whose smoke job ran (B7's public hosts), or null. */
 		smokeObservation: snapshot.post_deploy_smoke_observation ?? null,
+		/** `{<full buildSha>: true|false}` — whether `main` contains each B2 record's build (programme-fetch.sh asks the compare API), or null. */
+		b2BuildsOnMain: snapshot.b2_builds_on_main ?? null,
 		/** The newest scheduled e2e-nightly.yml runs with their per-cloud verdicts (B9's nightly), or null. */
 		nightlyObservations: snapshot.nightly_observations ?? null,
 		/** When programme-fetch.sh last read that run list, or null. */
@@ -1901,7 +1904,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	if (smokeStatus.integrityFailure !== null) {
 		console.error(`::notice::${smokeStatus.integrityFailure} — B7's public-hosts part is not measured until a later deploy's smoke replaces it.`);
 	}
-	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
+	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, buildsOnMain: board.b2BuildsOnMain, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
 	if (betaView !== null) failures.push(...betaView.failures);
 
 	// Snapshot freshness. A broken cron produces NO signal, so staleness has to be an error eventually
@@ -2986,7 +2989,7 @@ function foldStates(parts) {
  *   at: string | null,
  * }} input
  */
-export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, nightly = null, at }) {
+export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, buildsOnMain = null, nightly = null, at }) {
 	const failures = [];
 	const clouds = spine.clouds;
 	const atMs = at === null ? null : instantMs(at);
@@ -3069,9 +3072,16 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 			else if (ageDays(instantMs(r0.date)) > BETA_WINDOW_DAYS.B2) r = unmet(`newest pass ${recordRef(r0)} is more than ${BETA_WINDOW_DAYS.B2} days before ${atRef}`, ev);
 			// The README requires `buildSha` to be on `main`. That is a question about git history, which
 			// this file never asks: the answer would depend on how much history the checkout fetched,
-			// so CI and a laptop would render different bytes. Until the snapshot carries it, a pass
-			// inside the window is reported as exactly that, and is not met.
-			else r = unmeasured(`${recordRef(r0)} passed inside the window; whether \`${String(r0.buildSha).slice(0, 12)}\` is on \`main\` is not checked — the snapshot carries no \`main\` history`, ev);
+			// so CI and a laptop would render different bytes. programme-fetch.sh asks the GitHub compare
+			// API instead and writes the answer into the snapshot (`b2_builds_on_main`); a sha it could
+			// not look up is absent, and a pass inside the window is then reported as exactly that, not met.
+			else {
+				const short = `\`${String(r0.buildSha).slice(0, 12)}\``;
+				const onMain = buildsOnMain !== null && typeof buildsOnMain === "object" ? buildsOnMain[String(r0.buildSha)] : undefined;
+				if (onMain === true) r = met(`${recordRef(r0)} passed inside the window; build ${short} is on \`main\``, ev);
+				else if (onMain === false) r = unmet(`${recordRef(r0)} passed inside the window, but build ${short} is not on \`main\``, ev);
+				else r = unmeasured(`${recordRef(r0)} passed inside the window; whether ${short} is on \`main\` is not checked — the snapshot carries no \`main\` history`, ev);
+			}
 			perCloud[cloud] = r;
 		}
 		const parts = clouds.map((c) => part(c, perCloud[c]));
@@ -5142,6 +5152,16 @@ function runSelfTest() {
 		const inWindow = deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")] }));
 		ok("beta fixture: a B2 pass inside the window is read", inWindow.recordCount === 1 && inWindow.failures.length === 0, inWindow.failures.join("; "));
 		ok("beta fixture: ...and is NOT met, because on-main is not checked", pick(inWindow, "B2").cells.north.state === "unmeasured", pick(inWindow, "B2").cells.north.why);
+		const A40 = "a".repeat(40);
+		const onMainYes = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { [A40]: true } })), "B2").cells.north;
+		ok("beta fixture: a B2 pass inside the window whose build the snapshot says is on main is met", onMainYes.state === "met" && /is on `main`/.test(onMainYes.why), onMainYes.why);
+		const onMainNo = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { [A40]: false } })), "B2").cells.north;
+		ok("beta fixture: ...and is unmet when the snapshot says the build is not on main", onMainNo.state === "unmet" && /not on `main`/.test(onMainNo.why), onMainNo.why);
+		const onMainOther = pick(deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], buildsOnMain: { ["b".repeat(40)]: true } })), "B2").cells.north;
+		ok("beta fixture: ...and stays unmeasured when the snapshot has no answer for that build, never met by silence", onMainOther.state === "unmeasured" && /not checked/.test(onMainOther.why), onMainOther.why);
+		const onMainStale = pick(deriveBeta(fx({ records: [b2("2026-11-01T10:00:00Z")], buildsOnMain: { [A40]: true } })), "B2").cells.north;
+		ok("beta fixture: being on main does not rescue a pass outside the window", onMainStale.state === "unmet", onMainStale.why);
+		ok("board: b2_builds_on_main is read from the snapshot", deriveBoard({ derived_at: "2026-12-20T00:00:00Z", b2_builds_on_main: { [A40]: true } }).b2BuildsOnMain?.[A40] === true && deriveBoard(null).b2BuildsOnMain === null);
 		const tooOld = deriveBeta(fx({ records: [b2("2026-11-01T10:00:00Z")] }));
 		ok("beta fixture: a B2 pass older than 31 days is not met", pick(tooOld, "B2").cells.north.state === "unmet", pick(tooOld, "B2").cells.north.why);
 		const newerFail = deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z"), b2("2026-12-15T10:00:00Z", "fail")] }));
