@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.21.0...runner-v0.21.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** retry a transient Google 5xx when minting a GCP token ([#9331](https://github.com/alethialabs-io/alethialabs/issues/9331)) ([5afd1dc](https://github.com/alethialabs-io/alethialabs/commit/5afd1dcdffe102fe3a157f1a627e359790896036)), refs [#9305](https://github.com/alethialabs-io/alethialabs/issues/9305)
+
 ## [0.21.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.20.0...runner-v0.21.0) (2026-12-10)
 
 
