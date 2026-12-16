@@ -139,15 +139,16 @@ echo "::add-mask::$jwt"
 minted="$(api -H "Authorization: Bearer $jwt" -X POST "$ORIGIN/api/cli/tokens" \
 	-d "$(jq -nc --arg n "selfhost-l3 $RUN" '{name: $n, expires_in_days: 1}')")"
 sat="$(printf '%s' "$minted" | jq -r '.token // empty')"
-prefix="$(printf '%s' "$minted" | jq -r '.token_prefix // empty')"
-[ -n "$sat" ] && [ -n "$prefix" ] || ci_fail "minting the service token returned no token"
+[ -n "$sat" ] || ci_fail "minting the service token returned no token"
 echo "::add-mask::$sat"
 unset jwt minted
 export ALETHIA_TOKEN="$sat"
-printf '%s' "$sat" | vm_ops creds "$prefix"
+# The VM finds the token's row by its SHA-256, as the console does; no part of the token (not even
+# its display prefix) is passed in argv or printed.
+printf '%s' "$sat" | vm_ops creds
 vm_ops classify "$SELFHOST_VM_NAME"
 cli whoami
-ci_pass "the CLI acts for $EMAIL with service token $prefix…"
+ci_pass "the CLI acts for $EMAIL with a service token (alethia_sat_…)"
 
 ci_log "3. connect Hetzner from the instance"
 printf '%s' "$HCLOUD_TOKEN" | cli connector hetzner --token-stdin
