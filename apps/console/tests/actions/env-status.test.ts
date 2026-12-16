@@ -19,10 +19,12 @@ import type { ProjectStatus } from "@/lib/db/schema/enums";
 import {
 	ENV_TRANSITIONS,
 	type EnvTransitionContext,
+	envFootprint,
 	planSuccessContext,
 	setEnvStatus,
 	transitionEnv,
 } from "@/lib/db/env-status";
+import { mayHoldResources } from "@/components/environments/environment-status";
 
 /** A fake db whose `execute` returns the CAS result `[{ updated }]`. */
 function fakeDb(updated: boolean) {
@@ -107,6 +109,7 @@ describe("ENV_TRANSITIONS table", () => {
 		"deployFailed",
 		"planSuccess",
 		"planSuccessDeployed",
+		"planSuccessPartial",
 		"planFailed",
 		"destroyStart",
 		"destroySuccess",
@@ -136,6 +139,7 @@ describe("ENV_TRANSITIONS table", () => {
 		expect(ENV_TRANSITIONS.deployStart.from).not.toContain("DESTROYED");
 		expect(ENV_TRANSITIONS.planSuccess.from).not.toContain("DESTROYED");
 		expect(ENV_TRANSITIONS.planSuccessDeployed.from).not.toContain("DESTROYED");
+		expect(ENV_TRANSITIONS.planSuccessPartial.from).not.toContain("DESTROYED");
 		// A DESTROYED env is terminal — a destroy can't re-start on it either.
 		expect(ENV_TRANSITIONS.destroyStart.from).not.toContain("DESTROYED");
 	});
@@ -164,22 +168,40 @@ describe("ENV_TRANSITIONS table", () => {
 	});
 });
 
-describe("a successful plan settles where the environment was (#9424)", () => {
+describe("a successful plan settles where the environment was (#9424, #9449)", () => {
 	// A plan applies nothing. It used to move every environment to DRAFT, so a deployed one whose cluster
 	// kept running and billing read "Draft" with nothing said to exist.
 	it("returns a deployed environment to ACTIVE", () => {
-		const ctx = planSuccessContext(true);
+		const ctx = planSuccessContext("deployed");
 		expect(ctx).toBe("planSuccessDeployed");
 		expect(ENV_TRANSITIONS[ctx].to).toBe("ACTIVE");
 	});
 
 	it("keeps DRAFT for an environment that was never deployed or was torn down", () => {
-		const ctx = planSuccessContext(false);
+		const ctx = planSuccessContext("none");
 		expect(ctx).toBe("planSuccess");
 		expect(ENV_TRANSITIONS[ctx].to).toBe("DRAFT");
 	});
 
-	it("both settle only off the in-flight states a plan leaves the environment in", () => {
+	it("returns an environment a failed first deploy may have left resources in to FAILED, not DRAFT (#9449)", () => {
+		// The repro: the first DEPLOY began applying and failed (no deploy stamp), then a plan succeeded.
+		// DRAFT is idle and `mayHoldResources` is false for it; FAILED is the status that says resources
+		// may exist.
+		const ctx = planSuccessContext(envFootprint(false, true));
+		expect(ctx).toBe("planSuccessPartial");
+		expect(ENV_TRANSITIONS[ctx].to).toBe("FAILED");
+		expect(mayHoldResources(ENV_TRANSITIONS[ctx].to)).toBe(true);
+		expect(mayHoldResources(ENV_TRANSITIONS[planSuccessContext("none")].to)).toBe(false);
+	});
+
+	it("lets the deploy stamp win over a partial apply", () => {
+		expect(envFootprint(true, true)).toBe("deployed");
+		expect(envFootprint(true, false)).toBe("deployed");
+		expect(envFootprint(false, false)).toBe("none");
+	});
+
+	it("all three settle only off the in-flight states a plan leaves the environment in", () => {
 		expect(ENV_TRANSITIONS.planSuccessDeployed.from).toEqual(ENV_TRANSITIONS.planSuccess.from);
+		expect(ENV_TRANSITIONS.planSuccessPartial.from).toEqual(ENV_TRANSITIONS.planSuccess.from);
 	});
 });
