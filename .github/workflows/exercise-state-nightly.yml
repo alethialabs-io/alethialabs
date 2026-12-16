@@ -209,6 +209,10 @@ jobs:
       # BASE64 of 32 bytes; a fixed throwaway value, as the cli-demo console uses.
       ALETHIA_CRED_ENCRYPTION_KEY: YWxldGhpYS1lMmUtY2xpLWRlbW8tdGhyb3dhd2F5ISE=
       ALETHIA_CONSOLE_ORIGIN: http://localhost:3000
+      # The env-convergence backstop (lib/reconcile/converge.ts) settles an environment a cancelled job
+      # left in flight once the job is this old; 5 minutes in production. One minute here, so the
+      # driver's wait for it (BACKSTOP_WAIT_MS) fits a sequence. The knob is the product's own.
+      ALETHIA_CONVERGE_MIN_AGE_MINUTES: "1"
     steps:
       - uses: actions/checkout@v7
         id: checkout

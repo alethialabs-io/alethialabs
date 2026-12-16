@@ -116,9 +116,13 @@ interface Coverage {
 	i6Unmeasured: number;
 	i6Skipped: number;
 	kills: number;
+	/** Sequences that ended with the environment in flight and no job (a cancel's leftover). */
+	stranded: number;
+	/** For each, how long the convergence backstop took to settle it. */
+	strandedSettledSeconds: number[];
 }
 
-const coverage: Coverage = { actions: {}, answers: {}, jobStatuses: {}, envStatuses: {}, harnessErrors: [], i6Measured: 0, i6Unmeasured: 0, i6Skipped: 0, kills: 0 };
+const coverage: Coverage = { actions: {}, answers: {}, jobStatuses: {}, envStatuses: {}, harnessErrors: [], i6Measured: 0, i6Unmeasured: 0, i6Skipped: 0, kills: 0, stranded: 0, strandedSettledSeconds: [] };
 
 /** Adds one to a counter. */
 function bump(counter: Record<string, number>, key: string): void {
@@ -478,23 +482,40 @@ async function drain(w: World, s: RunState, rounds: number): Promise<Violation[]
 /** The environment statuses that mean a job is working on it. */
 const ENV_BUSY = ["QUEUED", "PROVISIONING", "DESTROYING"];
 
+/** How long a stranded environment may wait for the convergence backstop (min age + two ticks). */
+const BACKSTOP_WAIT_MS = 200_000;
+
 /**
- * [I5] at the environment's level, read once the queue is drained: an environment that still reads
- * as worked on while no job is in flight is stranded — every later enqueue is refused as a conflict
- * with a job that does not exist, and nothing (recovery reads only in-flight jobs) settles it.
+ * [I5] at the environment's level, read once the queue is drained. A cancelled job leaves its
+ * environment in flight: neither the cancel (lib/jobs/cancel.ts) nor the runner's CANCELLED report
+ * (the status route) moves it, and every later enqueue is refused as a conflict. What settles it is
+ * the env-convergence backstop (lib/reconcile/converge.ts), once the job has been terminal for
+ * ALETHIA_CONVERGE_MIN_AGE_MINUTES. So the invariant is that the environment SETTLES — within that
+ * window plus two ticks of the loop — and the time it took is reported, because every second of it
+ * is a person refused.
  */
 async function stranded(w: World): Promise<Violation[]> {
-	const env = await readEnv(w);
-	if (!ENV_BUSY.includes(env.status)) return [];
-	const jobs = await readJobs(w);
-	if (jobs.some((j) => IN_FLIGHT.includes(j.status))) return [];
-	const last = jobs[jobs.length - 1];
-	return [
-		{
-			invariant: "I5",
-			detail: `the environment is stranded in ${env.status} with no job in flight (last job: ${last ? `${last.job_type} ${last.id.slice(0, 8)} ${last.status}${last.orphan_risk ? ", orphan_risk" : ""}` : "none"})`,
-		},
-	];
+	const isStranded = async (): Promise<string | null> => {
+		const env = await readEnv(w);
+		if (!ENV_BUSY.includes(env.status)) return null;
+		const jobs = await readJobs(w);
+		if (jobs.some((j) => IN_FLIGHT.includes(j.status))) return null;
+		const last = jobs[jobs.length - 1];
+		return `${env.status} with no job in flight (last job: ${last ? `${last.job_type} ${last.id.slice(0, 8)} ${last.status}${last.orphan_risk ? ", orphan_risk" : ""}` : "none"})`;
+	};
+	const first = await isStranded();
+	if (first === null) return [];
+	const since = Date.now();
+	coverage.stranded++;
+	while (Date.now() - since < BACKSTOP_WAIT_MS) {
+		await new Promise((r) => setTimeout(r, 5000));
+		if ((await isStranded()) === null) {
+			const waited = Math.round((Date.now() - since) / 1000);
+			coverage.strandedSettledSeconds.push(waited);
+			return [];
+		}
+	}
+	return [{ invariant: "I5", detail: `the environment stayed stranded in ${first} for ${BACKSTOP_WAIT_MS / 1000}s; the convergence backstop did not settle it` }];
 }
 
 /** The result of one sequence on one world. */
