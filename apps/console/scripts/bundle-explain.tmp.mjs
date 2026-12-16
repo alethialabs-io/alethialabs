@@ -4,7 +4,7 @@
 // TEMPORARY (#9475): attributes the chunks a route adds over a parent route to their SOURCE files,
 // through the build's source maps (productionBrowserSourceMaps, also temporary). Removed before merge.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -74,6 +74,11 @@ function bucket(src) {
 
 /** Print the chunks each route adds over a parent route, attributed to sources. */
 export function explain(rows, consoleDir) {
+	const chunkDir = path.join(consoleDir, ".next", "static", "chunks");
+	const listing = existsSync(chunkDir) ? readdirSync(chunkDir) : [];
+	console.log(`EXPLAIN maps on disk: ${listing.filter((n) => n.endsWith(".map")).length} of ${listing.length} files in .next/static/chunks; e.g. ${listing.filter((n) => n.endsWith(".map")).slice(0, 3).join(" ")}`);
+	const first = rows.find((r) => r.route === "/_not-found")?.firstLoadChunkPaths?.[0];
+	if (first && existsSync(path.join(consoleDir, first))) console.log(`EXPLAIN tail of ${first}: ${readFileSync(path.join(consoleDir, first), "utf8").slice(-200).replace(/\s+/g, " ")}`);
 	const by = new Map(rows.map((r) => [r.route, new Set((r.firstLoadChunkPaths ?? []).filter((c) => c.endsWith(".js")))]));
 	const pairs = [
 		["/_not-found", null],
@@ -97,7 +102,8 @@ export function explain(rows, consoleDir) {
 			const code = readFileSync(f, "utf8");
 			const gz = gzipSync(code).length;
 			total += gz;
-			const mapFile = `${f}.map`;
+			const url = /\/\/# sourceMappingURL=(\S+)\s*$/.exec(code.slice(-500))?.[1];
+			const mapFile = url && !url.startsWith("data:") ? path.resolve(path.dirname(f), decodeURIComponent(url)) : `${f}.map`;
 			if (!existsSync(mapFile)) {
 				unmapped += gz;
 				continue;

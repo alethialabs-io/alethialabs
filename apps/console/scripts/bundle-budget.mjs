@@ -23,9 +23,21 @@
 //
 // ── WHICH CEILING ────────────────────────────────────────────────────────────────────────────
 //
+// A route with a row in `route_bundle_ceilings` is held to THAT ceiling, and it is enforced (#9475):
+// the route's own measured size × 1.2 at the first recording, only ever lowered after. Every route
+// carries one since #9475; a route added later has none until its first CI measurement is recorded,
+// and until then it falls back to its class row and is reported, not failed, like any PROPOSED row.
+//
 // A route's class comes from `route_classes` in the ceilings file. The `canvas` class is held to
 // `bundle-first-load-canvas`; every other route, public or private, to `bundle-first-load-shell`. The
-// number is the row's committed `ceiling` once it is MEASURED and its `target` before.
+// number is the row's committed `ceiling` once it is MEASURED and its `target` before. Those two
+// targets (250 kB, 500 kB) are the LONG-TERM goal, not a beta gate (maintainer ruling 2026-12-16).
+//
+// ── RECORDING ────────────────────────────────────────────────────────────────────────────────
+//
+// `--check` prints one `R10-MEASURED {"<route>": kB, …}` line. Save the JSON and run
+//   node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>
+// which commits a ceiling for a route that has none and lowers (never raises) one that has.
 //
 // ── WHAT FAILS THE JOB ───────────────────────────────────────────────────────────────────────
 //
@@ -34,9 +46,8 @@
 // job. The first CI measurement (#9441) put every console route over the 250 kB shell target — 345 kB
 // for the root layout alone, 1341 kB at the worst — so enforcing a target today would make every
 // console PR red at once, and `--record` cannot help: the ratchet commits min(target, 1.2 × measured),
-// which is the target itself. Meeting it or waiving it (status WAIVED, `waived_by`) is a decision for
-// a person, filed as a finding; once the row is MEASURED this job fails a route over its ceiling, and a
-// planted 1 MB import fails it (`--self-test` proves both).
+// which is the target itself. That is why the enforced number is the per-route ceiling above: a route
+// over ITS ceiling fails the job, and a planted 1 MB import fails it (`--self-test` proves both).
 // Next's framework routes (`/_not-found`, `/_global-error`) are not console pages and carry no class;
 // they are held to the shell row too, because a visitor downloads them all the same.
 //
@@ -87,6 +98,7 @@ export function effectiveCeiling(row) {
  * @param {Record<string, unknown>} args.budgets  the parsed ceilings file
  * @param {string[]} args.consoleRoutes  every console route, both surfaces
  * @returns {{problems: string[], results: Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean, enforced: boolean}>}}
+ *   `row` is the class row, or `route` when the route's own ceiling applies.
  */
 export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 	/** @type {string[]} */
@@ -104,6 +116,12 @@ export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 	const budgetRows = new Map(
 		(Array.isArray(budgets.budgets) ? budgets.budgets : []).map((r) => [String(r.id), r]),
 	);
+	const routeCeilings = new Map(
+		(Array.isArray(budgets.route_bundle_ceilings) ? budgets.route_bundle_ceilings : []).map((r) => [String(r.route), Number(r.ceiling)]),
+	);
+	for (const route of routeCeilings.keys()) {
+		if (!known.has(route) && !route.startsWith("/_")) problems.push(`perf-budgets.yaml route_bundle_ceilings names ${route}, which is not a console route any more — delete the row.`);
+	}
 	if (rows.length === 0) problems.push(`${STATS} has no routes — a build that measured nothing is not a build within budget.`);
 	/** @type {Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean, enforced: boolean}>} */
 	const results = [];
@@ -131,6 +149,11 @@ export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 			bytes += size;
 		}
 		const kB = Math.round(bytes / 100) / 10;
+		const own = routeCeilings.get(r.route);
+		if (own !== undefined) {
+			results.push({ route: r.route, cls, kB, ceiling: own, row: "route", status: "MEASURED", over: kB > own, enforced: true });
+			continue;
+		}
 		const ceiling = effectiveCeiling(row);
 		results.push({ route: r.route, cls, kB, ceiling, row: id, status: String(row.status), over: kB > ceiling, enforced: row.status === "MEASURED" });
 	}
@@ -142,13 +165,14 @@ export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 export function renderSummary(results) {
 	const L = ["### R10 — first-load JS per route (gzip)", "", "| route | class | kB | ceiling | row |", "|---|---|---:|---:|---|"];
 	for (const r of results) L.push(`| \`${r.route}\` | ${r.cls} | ${r.over ? `**${r.kB}**` : r.kB} | ${r.ceiling} | ${r.row} (${r.status}) |`);
-	const max = new Map();
-	for (const r of results) max.set(r.row, Math.max(max.get(r.row) ?? 0, r.kB));
 	L.push("");
-	L.push("The largest route per row — what `node scripts/exercise/lib/perf-budgets.mjs --record <row> <kB>` records:");
-	L.push("");
-	for (const [row, kB] of [...max].sort()) L.push(`- \`${row}\`: ${kB} kB`);
+	L.push("A `route` row is the route's own ceiling (`route_bundle_ceilings`), enforced. Every route's size, for `node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>`, is the `R10-MEASURED` line in the job log.");
 	return `${L.join("\n")}\n`;
+}
+
+/** The measurements as one JSON object of route → kB, the input of `perf-budgets.mjs --record-routes`. */
+export function measuredLine(results) {
+	return `R10-MEASURED ${JSON.stringify(Object.fromEntries(results.map((r) => [r.route, r.kB])))}`;
 }
 
 /** A chunk sizer over a real build directory, cached. */
@@ -189,11 +213,12 @@ function check() {
 	const { problems, results } = evaluate({ rows: parsed, gzipBytes: sizerFor(CONSOLE_DIR), budgets: loadBudgets(REPO_ROOT), consoleRoutes });
 	const summary = renderSummary(results);
 	console.log(summary);
+	console.log(measuredLine(results));
 	explain(parsed, CONSOLE_DIR);
 	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 	const over = results.filter((r) => r.over && r.enforced);
 	const overTarget = results.filter((r) => r.over && !r.enforced);
-	for (const r of over) console.error(`::error::R10 ${r.route}: ${r.kB} kB of first-load JS (gzip), over the ${r.row} ceiling of ${r.ceiling} kB`);
+	for (const r of over) console.error(`::error::R10 ${r.route}: ${r.kB} kB of first-load JS (gzip), over ${r.row === "route" ? "its own" : `the ${r.row}`} ceiling of ${r.ceiling} kB`);
 	if (overTarget.length > 0) {
 		// One annotation, not one per route: the list is in the job summary.
 		console.log(
@@ -301,6 +326,20 @@ function selfTest() {
 			evaluate({ rows: [{ route: "/ghost", firstLoadChunkPaths: [] }], gzipBytes: sizer, budgets, consoleRoutes: ["/a", "/b", "/c"] }).problems.some((p) => p.includes("/ghost")),
 		);
 		ok("the summary names the planted route's size in bold", renderSummary(planted.results).includes("**"));
+		// #9475: a route's own MEASURED ceiling — enforced, and above the class target.
+		const perRoute = { ...budgets, route_bundle_ceilings: [{ route: "/a", first_measurement: 400, ceiling: 480 }] };
+		const withinOwn = evaluate({ rows: [{ route: "/a", firstLoadChunkPaths: chunks("framework.js", "page.js") }], gzipBytes: () => 200_000, budgets: perRoute, consoleRoutes: ["/a", "/b", "/c"] });
+		ok("a route within its own ceiling passes though it is over the class target", withinOwn.results[0].ceiling === 480 && withinOwn.results[0].over === false && withinOwn.results[0].enforced === true);
+		const plantedOwn = evaluate({ rows: [{ route: "/a", firstLoadChunkPaths: chunks("framework.js", "page.js", "planted.js") }, { route: "/b", firstLoadChunkPaths: chunks("framework.js") }], gzipBytes: sizer, budgets: { ...perRoute, route_bundle_ceilings: [{ route: "/a", first_measurement: 10, ceiling: 12 }] }, consoleRoutes: ["/a", "/b", "/c"] });
+		ok(
+			"R10 FAILS a route whose planted 1 MB import crosses its OWN ceiling, while the class row is still PROPOSED",
+			plantedOwn.results.filter((r) => r.over && r.enforced).map((r) => r.route).join(",") === "/a",
+		);
+		ok(
+			"a route ceiling for a route that is gone is a refusal",
+			evaluate({ rows: [{ route: "/a", firstLoadChunkPaths: [] }], gzipBytes: sizer, budgets: { ...budgets, route_bundle_ceilings: [{ route: "/gone", first_measurement: 1, ceiling: 1 }] }, consoleRoutes: ["/a", "/b", "/c"] }).problems.some((p) => p.includes("/gone")),
+		);
+		ok("the measured line is the JSON --record-routes reads", JSON.parse(measuredLine(base.results).replace(/^R10-MEASURED /, ""))["/b"] === base.results.find((r) => r.route === "/b")?.kB);
 		// The real ceilings file must classify every route the seam knows, today.
 		const real = loadBudgets(REPO_ROOT);
 		const realRoutes = [
