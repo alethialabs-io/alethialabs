@@ -70,6 +70,7 @@ jobs:
 
       # `|| code=$?`: a `run:` step is `bash -e`, and the exit code here MEANS something.
       - name: Measure the console
+        id: measure
         env:
           TARGET_URL: ${{ inputs.url || vars.EXERCISE_MCP_URL || '' }}
         run: |
@@ -78,6 +79,7 @@ jobs:
             echo "## MCP matrix over HTTP: NOT MEASURED — no target (set the url input or EXERCISE_MCP_URL)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "measured=true" >> "$GITHUB_OUTPUT"
           code=0
           node scripts/exercise/mcp-matrix.mjs --url "$TARGET_URL" --delay-ms 100 \
             --report mcp-matrix-report.json --ledger mcp-matrix-findings.jsonl || code=$?
@@ -94,13 +96,22 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
-      - name: Upload the report and the findings ledger
-        if: ${{ !cancelled() }}
+      # Uploaded only when a target was measured, and then both files are mandatory: the driver writes
+      # them on every measured run (the ledger empty when nothing failed), so a missing one is a defect.
+      - name: Upload the report
+        if: ${{ !cancelled() && steps.measure.outputs.measured == 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: exercise-mcp-matrix
-          path: |
-            mcp-matrix-report.json
-            mcp-matrix-findings.jsonl
-          if-no-files-found: warn
+          name: exercise-mcp-matrix-report
+          path: mcp-matrix-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the findings ledger
+        if: ${{ !cancelled() && steps.measure.outputs.measured == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-mcp-matrix-findings
+          path: mcp-matrix-findings.jsonl
+          if-no-files-found: error
           retention-days: 30
