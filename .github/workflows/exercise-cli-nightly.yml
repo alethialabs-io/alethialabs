@@ -138,9 +138,14 @@ jobs:
           E2E_RUN: e2e-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           # Each token and its organization travel in a 0600 file; only the values are exported, masked.
+          # The seed adds the same demo people (fixed e-mail addresses) to every organization it makes,
+          # and an e-mail address is unique across the database, so the first organization's people
+          # are renamed before the second is seeded. Without it the second seed fails on its members.
           for side in a b; do
             pnpm -F console exec tsx scripts/seed-cli-demo-token.mts --out "$RUNNER_TEMP/matrix-$side.json" \
               --email "cli-matrix-$side@e2e.alethialabs.io" --slug "cli-matrix-$side" --e2e-run "$E2E_RUN"
+            psql "$ALETHIA_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c \
+              "UPDATE \"user\" SET email = 'matrix-$side.' || email WHERE email LIKE '%@acme.example'"
           done
           a_token="$(jq -r .token "$RUNNER_TEMP/matrix-a.json")"
           b_token="$(jq -r .token "$RUNNER_TEMP/matrix-b.json")"

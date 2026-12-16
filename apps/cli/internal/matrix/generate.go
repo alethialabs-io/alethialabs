@@ -289,7 +289,14 @@ func (g *generator) command(cmd Command) {
 	for _, line := range cmd.Examples {
 		ex, err := ParseExample(g.tree.Root, cmd, g.tree.Globals, line)
 		if err != nil {
-			g.census.BadExamples = append(g.census.BadExamples, Gap{Command: cmd.Rel(), Class: ClassValid, Reason: fmt.Sprintf("%q %v", line, err)})
+			gap := Gap{Command: cmd.Rel(), Class: ClassValid, Reason: fmt.Sprintf("%q %v", line, err)}
+			if cmd.Hidden {
+				// A hidden command is an old name kept for scripts; its registry entry carries the
+				// new name's examples, which are not lines of this command.
+				g.census.Inapplicable = append(g.census.Inapplicable, gap)
+			} else {
+				g.census.BadExamples = append(g.census.BadExamples, gap)
+			}
 			continue
 		}
 		examples = append(examples, ex)
@@ -339,10 +346,10 @@ func (g *generator) command(cmd Command) {
 	// canary check reads.
 	g.add(cmd, Case{
 		Class:  ClassForbidden,
-		Args:   append(base.WithoutFlag("token"), "--token", SecondOrgToken, "--debug"),
+		Args:   g.confirmed(cmd, base, append(base.WithoutFlag("token"), "--token", SecondOrgToken, "--debug")),
 		Stdin:  stdinFor(base),
 		Fake:   FakeForbidden,
-		Expect: g.realOr(Expect{Exits: []int{5}, OnlyIfRequested: true}),
+		Expect: g.realOr(answered(cmd, Expect{Exits: []int{5}, OnlyIfRequested: true})),
 		Note:   "a token of another organization, --debug",
 	})
 
@@ -471,6 +478,39 @@ func clip(s string) string {
 	return s
 }
 
+// answerOptional names the commands whose request is a refinement they may do without, each with
+// where that is decided. For them a failed answer is not the command's answer, so the cases that
+// fail the control plane hold them to the contract but not to a particular exit.
+var answerOptional = map[string]string{
+	"open": "cmd/open.go: the org's page when the org can be read, the console origin when it cannot",
+}
+
+// answered returns e, or e without its exit expectation for a command in answerOptional.
+func answered(cmd Command, e Expect) Expect {
+	if _, ok := answerOptional[cmd.Rel()]; ok {
+		return Expect{}
+	}
+	return e
+}
+
+// noInputExits are the answers a destructive command may give under --no-input without --yes. 9 is
+// the refusal itself. A command resolves its subject before it asks, so a subject that does not
+// exist ends it first with 6 (the fake holds nothing; substrate 2 holds no such subject), and an
+// input file the example names but the case directory lacks ends it with 8. What none of them may
+// do is succeed, or wait for an answer.
+var noInputExits = []int{9, 6, 8}
+
+// confirmed returns words with --yes added when cmd is destructive, takes --yes and ex lacks it. A
+// case about something other than the confirmation must get past it, or every such case would end
+// in the refusal no_input already covers. Only in substrate 1: against the real console a confirmed
+// destructive command would delete what the seed made, and change the answer of every case after it.
+func (g *generator) confirmed(cmd Command, ex Example, words []string) []string {
+	if _, ok := cmd.Flag("yes"); !ok || !cmd.Destructive || ex.HasFlag("yes") || g.substrate == SubstrateReal {
+		return words
+	}
+	return append(append([]string{}, words...), "--yes")
+}
+
 // noInput runs the command with --no-input. A destructive command with a --yes flag, given its
 // example without --yes, has a confirmation absent and nothing that can ask for it: exit 9.
 // Any other command runs bare, and must answer without waiting.
@@ -490,7 +530,7 @@ func (g *generator) noInput(cmd Command, examples []Example) {
 		args := append(ex.WithoutFlag("yes"), "--no-input")
 		g.add(cmd, Case{
 			Class: ClassNoInput, Args: withJSON(cmd, args), Stdin: stdinFor(ex),
-			Expect: Expect{Exits: []int{9}},
+			Expect: Expect{Exits: noInputExits},
 			Note:   "destructive, --yes absent, --no-input",
 		})
 		return
@@ -504,7 +544,7 @@ func (g *generator) jsonCases(cmd Command, base Example) {
 		g.gap(cmd, ClassJSON, "declares its own --output, so the root's -o json cannot be given")
 		return
 	}
-	args := withJSON(cmd, base.WithoutFlag(outputFlag))
+	args := withJSON(cmd, g.confirmed(cmd, base, base.WithoutFlag(outputFlag)))
 	if g.substrate == SubstrateReal && cmd.LongRunning {
 		g.gap(cmd, ClassJSON, "queues a job: the success half needs the hermetic runner in substrate 2")
 	} else {
@@ -520,7 +560,7 @@ func (g *generator) jsonCases(cmd Command, base Example) {
 	}
 	g.add(cmd, Case{
 		Class: ClassJSON, Args: args, Stdin: stdinFor(base), Fake: FakeUnavailable,
-		Expect: Expect{Exits: []int{11}, OnlyIfRequested: true, Code: "service_unavailable"},
+		Expect: answered(cmd, Expect{Exits: []int{11}, OnlyIfRequested: true, Code: "service_unavailable"}),
 		Note:   "-o json, the control plane fails",
 	})
 }
@@ -536,8 +576,8 @@ func (g *generator) notFound(cmd Command, base Example) {
 	}
 	if g.substrate == SubstrateFake {
 		g.add(cmd, Case{
-			Class: ClassNotFound, Args: withJSON(cmd, base.Words()), Stdin: stdinFor(base), Fake: FakeNotFound,
-			Expect: Expect{Exits: exits, OnlyIfRequested: true},
+			Class: ClassNotFound, Args: withJSON(cmd, g.confirmed(cmd, base, base.Words())), Stdin: stdinFor(base), Fake: FakeNotFound,
+			Expect: answered(cmd, Expect{Exits: exits, OnlyIfRequested: true}),
 			Note:   "every request answers 404",
 		})
 		return
