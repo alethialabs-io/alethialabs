@@ -47,6 +47,9 @@ type addOnStageResult struct {
 	// GitopsStatus.AddonDrift. Each entry's Warning is also in Warnings; see
 	// argocd.AddonDriftStatus.Warning for why both are sent.
 	AddonDrift []argocd.AddonDriftStatus
+	// ByoCredentialedRepos are the BYO git chart repos whose repository Secret this deploy wrote
+	// (byoConfigured.CredentialedRepos), for the ArgoCD git credential refresher (#9446).
+	ByoCredentialedRepos []string
 }
 
 // runAddOnStage is the add-on stage of a dedicated deploy, up to — NOT including — the health wait,
@@ -129,6 +132,7 @@ func runAddOnStage(ctx context.Context, in addOnStageInput, stdout, stderr io.Wr
 		out.Warnings = append(out.Warnings, c.warning())
 	}
 	out.ByoAdmission = byo.AdmissionStatus
+	out.ByoCredentialedRepos = byo.CredentialedRepos
 
 	// Seed each add-on's secret-knob Secret (W4.5 #640) BEFORE any Application syncs — managed or
 	// gitops mode. The values were fetched by the runner over the authenticated job channel and exist

@@ -320,19 +320,18 @@ func runVClusterDeploy(ctx context.Context, params DeployParams) (_ *PlanResult,
 
 	// Register the tenant apps-repo credential on the host ArgoCD so it can clone the repo (public repos
 	// need none). Mirrors the namespace/dedicated switch.
+	appsSecret := ""
 	if gitopsRequested {
 		switch {
 		case params.GitAccessToken != "":
 			// The Secret is per environment (argocd.RepoSecretName): this ArgoCD is the Fabric's, shared
 			// with other placements, and each keeps its own credential.
-			appsSecret, err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), vc.EnvironmentID, stdout, stderr)
+			name, err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), vc.EnvironmentID, stdout, stderr)
 			if err != nil {
 				result.GitopsStatus = gitopsFailed(argocd.GitopsStepRepoCredentials, err)
 				return &result, fmt.Errorf("failed to connect ArgoCD to apps repo %s: %w", vc.Repositories.AppsDestinationRepo, err)
 			}
-			// Keep it fresh past the GitHub token's hour (#9423). A placement has no BYO chart repos.
-			result.GitRefresher = wireGitRepoRefresher(ctx, params.GitRefresher,
-				refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret, nil), stdout, stderr)
+			appsSecret = name
 		case argocd.IsRepoAnonymouslyCloneable(ctx, vc.Repositories.AppsDestinationRepo):
 			fmt.Fprintf(stdout, "Apps repo %s is publicly cloneable — ArgoCD will clone it anonymously; no git token required.\n", vc.Repositories.AppsDestinationRepo)
 		default:
@@ -341,6 +340,11 @@ func runVClusterDeploy(ctx context.Context, params DeployParams) (_ *PlanResult,
 			return &result, err
 		}
 	}
+	// Keep the apps repo's Secret fresh past the GitHub token's hour (#9423), or remove this
+	// environment's refresher when there is no such Secret (#9446). A placement renews the apps repo
+	// only: it runs no add-on stage, so it writes no BYO chart repo Secret (see git_refresher.go).
+	result.GitRefresher = syncGitRepoRefresher(ctx, params.GitRefresher, params.GitRefresherHold, vc.EnvironmentID,
+		refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret, nil), stdout, stderr)
 
 	// Render the AppProject + app Application targeting the registered vcluster (destination.name).
 	manifests, renderErr := argocd.RenderVClusterApp(vclusterAppInput(vc, spec.Name, ns))
