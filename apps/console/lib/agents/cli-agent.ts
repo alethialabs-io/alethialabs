@@ -111,6 +111,8 @@ const defaultCliAgentGateDeps: CliAgentGateDeps = {
 				credential: call.credential,
 				// Recorded before the route runs, where how long it will take is not known yet.
 				latency_ms: 0,
+				// The gate only lets a request through or refuses it; it never runs one.
+				outcome: call.errorClass === null ? "ok" : "refused",
 				error_class: call.errorClass,
 			}),
 		);

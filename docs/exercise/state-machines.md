@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 253 write sites · 2802 files scanned.
+27 machines · 44 machine-typed columns · 253 write sites · 2803 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -246,7 +246,7 @@ Declared table: none — implicit (the sites below are its table).
 | Site | Column | Kind | To | From | Guard |
 |---|---|---|---|---|---|
 | `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — |
-| `apps/console/lib/ai/mcp/server.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — |
+| `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — |
 | `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` |
 | `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | dynamic: `status` | `pending` | `and(eq(applyApprovals.id, id), eq(applyApprovals.status, "pending"))` |
 | `apps/console/lib/approvals/gate.ts › consumeApproval` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approvalId), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |

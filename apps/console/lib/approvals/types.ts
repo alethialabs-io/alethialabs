@@ -54,6 +54,17 @@ export const APPROVAL_STATUSES = [
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 /**
+ * How one agent tool call ended, as `agent_tool_calls.outcome` records it. `ok` — it ran and
+ * answered; `refused` — it was turned away before or instead of running (a tool the connection is
+ * not listed, arguments its schema refuses, a refusal the tool itself answers), with the reason in
+ * `error_class`; `error` — it ran and failed, with the failure's class in `error_class`.
+ */
+export const TOOL_CALL_OUTCOMES = ["ok", "refused", "error"] as const;
+
+/** One of {@link TOOL_CALL_OUTCOMES}. */
+export type ToolCallOutcome = (typeof TOOL_CALL_OUTCOMES)[number];
+
+/**
  * The paths that queue an apply or a destroy with no actor behind the request: the job is a
  * consequence of something already decided, or of a rule the org switched on.
  *
