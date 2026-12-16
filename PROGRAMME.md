@@ -295,7 +295,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-16T03:58:53Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-16T19:11:02Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **9**.
 
@@ -353,9 +353,9 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261215T023848Z` finished 2026-12-15T02:38:52Z, 25.3 h before 2026-12-16T03:58:53Z (backup-status.yml run 49505351982 at 2026-12-15T09:14:00Z)
+  - off-box backup: ✅ met — newest complete copy `20261216T023648Z` finished 2026-12-16T02:36:52Z, 16.5 h before 2026-12-16T19:11:02Z (backup-status.yml run 49858983489 at 2026-12-16T17:26:34Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-15-restore-drill.md` (2026-12-15T02:38:36Z) · 176s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-15T21:57:05.787Z, 0.2 d before 2026-12-16T03:58:53Z (deploy-console.yml run 49654897964 at 2026-12-15T21:57:09Z, 915cc18)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-15T21:57:05.787Z, 0.8 d before 2026-12-16T19:11:02Z (deploy-console.yml run 49654897964 at 2026-12-15T21:57:09Z, 915cc18)
 - **B8** ❌ not met
   - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet, alibaba unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
@@ -366,7 +366,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - azure reaper: ✅ met — run 49705726175 at 2026-12-16T03:07:59Z found no orphan runs and verified clean
   - hetzner reaper: ✅ met — run 49705726175 at 2026-12-16T03:07:59Z found no orphan runs and verified clean
   - alibaba reaper: ? not measured — run 49705726175 at 2026-12-16T03:07:59Z could not verify 1 check(s)
-  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 49669095765 (2026-12-15) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP; 49368659809 (2026-12-14) alibaba SKIP; 49141327650 (2026-12-13) alibaba SKIP; 49007828304 (2026-12-12) alibaba FAIL; 48858571950 (2026-12-11) gcp FAIL, alibaba FAIL; 48611810251 (2026-12-10) alibaba FAIL; 48351474014 (2026-12-09) alibaba SKIP
+  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 49817960773 (2026-12-16) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP; 49669095765 (2026-12-15) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP; 49368659809 (2026-12-14) alibaba SKIP; 49141327650 (2026-12-13) alibaba SKIP; 49007828304 (2026-12-12) alibaba FAIL; 48858571950 (2026-12-11) gcp FAIL, alibaba FAIL; 48611810251 (2026-12-10) alibaba FAIL
 
 </details>
 
@@ -480,11 +480,11 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 49669095765 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 49669095765 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 49669095765 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 49669095765 |
-| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 49669095765 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 49817960773 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 49817960773 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 49817960773 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 49817960773 |
+| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 49817960773 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -593,7 +593,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-16T03:58:53Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-16T19:11:02Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
