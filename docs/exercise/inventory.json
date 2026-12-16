@@ -39,8 +39,8 @@
     "gated_knobs": 17,
     "job_types": 16,
     "state_machines": 27,
-    "state_machines_explicit_table": 6,
-    "state_machines_model_tested": 2,
+    "state_machines_explicit_table": 7,
+    "state_machines_model_tested": 3,
     "private_routes_with_flow_spec": 38,
     "public_routes_with_flow_spec": 7
   },
@@ -1035,8 +1035,8 @@
   "state_machines": [
     {"name":"access change request","enum":"access_change_status","source":"apps/console/lib/db/schema/access-change.ts","states":["pending","approved","rejected","expired","applied","failed"],"table":"implicit: apps/console/lib/approvals/access-change/","terminal":["rejected","expired","applied","failed"],"tests":"tests/integration/access-change-requests*.test.ts","covered_by":{"explicit_table":false,"model_based":false}},
     {"name":"alert delivery","enum":"alert_delivery_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","sent","failed","dead"],"table":"implicit","terminal":["sent","dead"],"tests":"unit","covered_by":{"explicit_table":false,"model_based":false}},
-    {"name":"apply approval (agent/CLI deploy, destroy, release, delete)","enum":"apply_approval_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","approved","rejected","expired","superseded","consumed"],"table":"implicit: apps/console/lib/approvals/*, apps/console/lib/deletion/*-request.ts","terminal":["rejected","expired","superseded","consumed"],"tests":"tests/integration/approval-idempotency.test.ts","covered_by":{"explicit_table":false,"model_based":false}},
-    {"name":"approval (approval_status)","enum":"approval_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","approved","rejected"],"table":"implicit: the UPDATE statements that write approval_status","terminal":[],"tests":"unit","covered_by":{"explicit_table":false,"model_based":false}},
+    {"name":"apply approval (agent/CLI deploy, destroy, release, delete)","enum":"apply_approval_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","approved","rejected","expired","superseded","consumed"],"table":"implicit: apps/console/lib/approvals/*, apps/console/lib/deletion/*-request.ts","terminal":["rejected","expired","superseded","consumed"],"tests":"tests/integration/approval-idempotency.test.ts","covered_by":{"explicit_table":true,"model_based":false}},
+    {"name":"approval (approval_status)","enum":"approval_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","approved","rejected"],"table":"implicit: the UPDATE statements that write approval_status","terminal":[],"tests":"unit","covered_by":{"explicit_table":false,"model_based":true}},
     {"name":"billing subscription","enum":"billing_status","source":"apps/console/lib/db/schema/enums.ts","states":["none","trialing","active","past_due","canceled"],"table":"provider webhooks (Stripe, Paddle)","terminal":[],"tests":"tests/integration/billing-sync*.test.ts","covered_by":{"explicit_table":false,"model_based":false}},
     {"name":"cloud identity (connector)","enum":"cloud_identity_status","source":"apps/console/lib/db/schema/enums.ts","states":["pending","testing","connected","degraded","disconnected","failed"],"table":"implicit: apps/console/lib/cloud-providers/connections.ts, health/*.ts","terminal":[],"tests":"unit","covered_by":{"explicit_table":false,"model_based":false}},
     {"name":"commerce order","enum":"commerce_order_state","source":"apps/console/lib/db/schema/enums.ts","states":["placed","active","cancelled","withdrawn","refunded"],"table":"implicit","terminal":["cancelled","withdrawn","refunded"],"tests":"tests/integration/purchase-lock*.test.ts","covered_by":{"explicit_table":false,"model_based":false}},

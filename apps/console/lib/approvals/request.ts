@@ -10,6 +10,7 @@ import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals, jobs } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
+import { APPLY_APPROVAL_EVENTS, APPLY_APPROVAL_LIVE } from "@/lib/state-machines/apply-approval";
 import { bindingStaleReason, type Executor, staleMessage } from "./binding";
 import { readAgentPolicy, readEnvironment } from "./context";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
@@ -131,21 +132,29 @@ export async function requestApproval(
 		eq(applyApprovals.requester_credential, actor.credential),
 		sql`coalesce(${applyApprovals.requester_credential_ref}, '') = ${credentialRef ?? ""}`,
 	);
-	// A live row past its expiry is expired: it no longer holds the idempotency slot.
+	// A live row past its expiry is expired (the machine's `expire`): it no longer holds the
+	// idempotency slot.
 	await db
 		.update(applyApprovals)
-		.set({ status: "expired", updated_at: sql`now()` })
-		.where(and(sameRequester, inArray(applyApprovals.status, ["pending", "approved"]), lte(applyApprovals.expires_at, sql`now()`)));
-	// An older plan's live approval for this environment and operation is void now (§4.3).
-	await db
-		.update(applyApprovals)
-		.set({ status: "superseded", updated_at: sql`now()` })
+		.set({ status: APPLY_APPROVAL_EVENTS.expire.to, updated_at: sql`now()` })
 		.where(
 			and(
+				sameRequester,
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
+				lte(applyApprovals.expires_at, sql`now()`),
+			),
+		);
+	// An older plan's live approval for this environment and operation is void now (§4.3): the
+	// machine's `supersede`.
+	await db
+		.update(applyApprovals)
+		.set({ status: APPLY_APPROVAL_EVENTS.supersede.to, updated_at: sql`now()` })
+		.where(
+			and(
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from]),
 				eq(applyApprovals.environment_id, environmentId),
 				eq(applyApprovals.operation, input.operation),
 				ne(applyApprovals.plan_job_id, plan.id),
-				inArray(applyApprovals.status, ["pending", "approved"]),
 			),
 		);
 
@@ -170,7 +179,7 @@ export async function requestApproval(
 	const [live] = await db
 		.select()
 		.from(applyApprovals)
-		.where(and(sameRequester, inArray(applyApprovals.status, ["pending", "approved"])))
+		.where(and(sameRequester, inArray(applyApprovals.status, [...APPLY_APPROVAL_LIVE])))
 		.limit(1);
 	if (!live) throw new Error("apply_approvals: the requested approval was not readable after insert");
 	return live;
