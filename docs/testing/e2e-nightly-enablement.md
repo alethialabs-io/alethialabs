@@ -124,7 +124,8 @@ These are not per-cloud gates, but legs depend on them:
 
 | name | kind | purpose |
 | --- | --- | --- |
-| `E2E_GIT_TOKEN` | secret | the git token the provisioned ArgoCD uses to read the apps repo. The keyless-DB rider also needs it to **push** to its three `alethia-e2e-keyless-apps-*` repos (see below) |
+| `E2E_GIT_APP_CLIENT_ID`, `E2E_GIT_APP_PRIVATE_KEY` | secrets | the dedicated e2e GitHub App the run mints its git token from: the token the provisioned ArgoCD reads the fixture repos with, and the keyless-DB rider **pushes** with. See [The e2e git credential](#the-e2e-git-credential) |
+| `E2E_GIT_TOKEN` | secret | **legacy, being removed.** The long-lived PAT the App replaces. Used only while the two App secrets are unset, with a `::warning::`; delete it once the App is live |
 | `INFRACOST_API_KEY` | secret | cost estimation during the run |
 | `E2E_AWS_COST_CEILING_USD` / `_FULL_USD` | vars | abort thresholds — floor vs full-bar dimension |
 | `E2E_ARGO_APPS_REPO`, `E2E_ARGO_BYO_CHART_*` | vars | the A0.6 BYO-IaC + services proof. Which repository each var points at, and the line that binds it: [e2e-fixture-repos.md](./e2e-fixture-repos.md) |
@@ -133,6 +134,47 @@ These are not per-cloud gates, but legs depend on them:
 | `E2E_NAMESPACE_TENANT`, `E2E_SOAK` | vars | opt-in namespace-placement and soak scenarios |
 | `E2E_VCLUSTER`, `E2E_DAY2_ACCESS` | vars | opt-in vcluster-placement and day-2-access scenarios (their harnesses existed but were never referenced by the workflow, so they could not run at all until #1268 wired them) |
 | `E2E_SECRETS_XACCT*` | vars | opt-in cross-account keyless secret-manager read — see below |
+
+### The e2e git credential
+
+The nightly reads and writes five private fixture repositories
+([e2e-fixture-repos.md](./e2e-fixture-repos.md)). It reaches them with a GitHub App installation
+token that it mints for each run. Until 2026-12-16 it used a long-lived PAT in `E2E_GIT_TOKEN`. That
+PAT expired and turned every cloud's floor red at once (#9404–#9407).
+
+**Create the App** (one App for this one purpose, under `alethialabs-io`):
+
+- Repository permissions: **Contents: Read and write**, **Metadata: Read-only**. Nothing else, and no
+  webhook. Contents needs write because the product pushes rendered manifests to the apps repo, and
+  the keyless-DB rider force-pushes a reset commit to its three repos.
+- Install it on **only** these repositories: `alethia-e2e-apps`, `alethia-e2e-chart`,
+  `alethia-e2e-keyless-apps-aws`, `alethia-e2e-keyless-apps-gcp`, `alethia-e2e-keyless-apps-azure`.
+- If a branch rule blocks force-pushes to a keyless repo's default branch, add the App as a bypass
+  actor on that rule.
+- Store its **client ID** as the repo secret `E2E_GIT_APP_CLIENT_ID` and a generated **private key**
+  (the whole PEM) as `E2E_GIT_APP_PRIVATE_KEY`.
+
+**What a run does with it.** Directly before T2, `actions/create-github-app-token` mints a token
+scoped to those five repositories with `contents: write` and `metadata: read`. A step then starts a
+refresher that mints a new token every 10 minutes into `$RUNNER_TEMP/e2e-git-token`. That step also
+mints one token immediately, so a broken refresh fails the run before any spend. T2 receives the
+first token as `ALETHIA_E2E_GIT_TOKEN` and the file path as `ALETHIA_E2E_GIT_TOKEN_FILE`. The
+stand-in control plane reads the file on every `POST /jobs/{id}/git-token`. The App private key
+stays in the refresher's environment. The T2 step and the processes it starts see only one-hour
+tokens. Every token minted is appended to a ledger that the proof-bundle and runner-log scrubs
+redact (`E2E_GIT_TOKEN_LEDGER`, `demos/proofs/scrub.sh`).
+
+**Lifetime.** An installation token lasts one hour, and a T2 step can run for up to 335 minutes. The
+runner fetches a token at the start of every job and writes it into the cluster's ArgoCD repository
+Secret. It writes it again on every deploy. Because the served token is never more than 10 minutes
+old, each job's token is valid for at least 50 more minutes. A floor T2 step takes 15–45 minutes.
+The limit that remains: ArgoCD can pull from git for about 50 minutes after a job starts. After
+that, the next deploy job must refresh the credential. Production has the same limit for every
+customer whose console mints installation tokens.
+
+**Fallback (temporary).** While either App secret is unset, the run uses the `E2E_GIT_TOKEN` PAT and
+shows a `::warning::`. When both App secrets are set, the run never uses the PAT. After the App has
+run green, remove the fallback from `e2e-nightly.yml` and delete the `E2E_GIT_TOKEN` secret.
 
 ## Dimensions and cost
 
@@ -288,8 +330,9 @@ README-only commit over the default branch. It then checks from a fresh clone th
 write into the repo. The reset refuses any repo whose name does not contain `keyless` and end in
 `-<cloud>`, and refuses any repo configured as the A0.6 apps repo.
 
-So the `E2E_GIT_TOKEN` secret must be able to **push** (`Contents: write`) to all three repos, and no
-branch rule may block a force-push to their default branch. A token that can only read fails in the
+So the run's git token (the e2e GitHub App's installation token) must be able to **push**
+(`Contents: write`) to all three repos, and no branch rule may block a force-push to their default
+branch (if one does, add the App as a bypass actor). A token that can only read fails in the
 first seconds, not after the cluster is bought.
 
 On **gcp** it also needs `E2E_KEYLESS_DB_GCP_APP_SA`: the `e2e_gcp_keyless_app_db_sa_email` output of
