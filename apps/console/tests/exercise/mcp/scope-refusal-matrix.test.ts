@@ -13,30 +13,36 @@
 //
 // ASSERTED, per cell:
 //   · a refused token is refused at HTTP — 401 or 403, with a reason — for the listing and for every
-//     call, and nothing is reached or recorded;
+//     call, and nothing is reached or recorded (no actor, so no row);
 //   · a valid token's listing is exactly the tools its scopes and the URL allow (oracle: each tool's
 //     declared kind, group and scope, read from the contract);
 //   · the listing and the call agree: a listed tool, called with valid arguments, reaches its handler;
 //     a tool NOT listed is refused when called anyway, by name, and reaches nothing;
-//   · each reached call is recorded once in agent_tool_calls, under its tool name, without arguments.
+//   · every call is recorded once in agent_tool_calls by the REAL recorder (lib/ai/mcp/call-log.ts,
+//     #9453): a reached one as `refused` with the handler's code, an unlisted one as `refused` with
+//     why it was not listed (read_only_connection, feature_not_selected, insufficient_scope) — and
+//     no row carries an argument;
+//   · refusals are recorded under a per-credential budget: past it, ONE `refusals_capped` row.
 //
 // WHAT IS REAL. The route, the actor resolution (lib/ai/mcp/actor.ts) over stood-in grant, membership
 // and kill-switch reads, the SDK, buildMcpServer and the declared contract. WHAT IS STOOD IN. The
 // OAuth library's own token check (no token / expired: the nightly measures the real one), and the tool
 // handlers (tests/exercise/mcp/stand-ins.ts), which refuse with `px_reached` once a call gets past
-// every check.
+// every check; the database the recorder inserts into, and the rate-limit store (an in-memory count).
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentGrant, GrantBinding } from "@/lib/agents/grant-binding";
-import type { ToolCallRecord } from "@/lib/ai/mcp/server";
 
 const state = vi.hoisted(() => {
 	/** Bearer → verified claims. A bearer not in the map is an expired or forged token. */
 	const tokens = new Map<string, Record<string, unknown>>();
 	/** OAuth client id → the person's grant binding to it. */
 	const grants = new Map<string, GrantBinding>();
-	const records: ToolCallRecord[] = [];
-	return { tokens, grants, records };
+	/** Every agent_tool_calls row the real recorder inserted. */
+	const records: Array<{ [key: string]: unknown }> = [];
+	/** Hits per rate-limit key; reset per test. */
+	const hits = new Map<string, number>();
+	return { tokens, grants, records, hits };
 });
 
 /** The 401 the OAuth library answers a missing or unverifiable bearer with (stood in; see header). */
@@ -82,23 +88,34 @@ vi.mock("@/lib/approvals/context", () => ({ readAgentPolicy: vi.fn(async () => (
 vi.mock("@/lib/db", () => ({
 	getServiceDb: vi.fn(),
 	withScope: vi.fn(async (_scope: unknown, fn: (tx: unknown) => unknown) => fn({})),
-	withActorScope: vi.fn(),
+	// recordToolCall's insert, captured.
+	withActorScope: vi.fn(async (_actor: unknown, fn: (tx: unknown) => unknown) =>
+		fn({
+			insert: () => ({
+				values: async (row: { [key: string]: unknown }) => {
+					state.records.push(row);
+				},
+			}),
+		}),
+	),
+}));
+vi.mock("@/lib/rate-limit", () => ({
+	checkRateLimit: vi.fn(async (key: string, limit: number) => {
+		const hits = (state.hits.get(key) ?? 0) + 1;
+		if (hits > limit) return { ok: false, remaining: 0 };
+		state.hits.set(key, hits);
+		return { ok: true, remaining: limit - hits };
+	}),
 }));
 
-// The real server, with stand-in handlers and a captured call record.
+// The real server, with stand-in handlers; calls are recorded by the real recorder.
 vi.mock("@/lib/ai/mcp/server", async () => {
 	const actual = await vi.importActual<typeof import("@/lib/ai/mcp/server")>("@/lib/ai/mcp/server");
 	const { matrixHandlers } = await import("./stand-ins");
 	return {
 		...actual,
 		buildMcpServer: (ctx: Parameters<typeof actual.buildMcpServer>[0]) =>
-			actual.buildMcpServer({
-				...ctx,
-				handlers: matrixHandlers("refuse"),
-				record: async (_actor, call) => {
-					state.records.push(call);
-				},
-			}),
+			actual.buildMcpServer({ ...ctx, handlers: matrixHandlers("refuse") }),
 	};
 });
 
@@ -147,11 +164,42 @@ const SURFACES: readonly Surface[] = [
 	{ label: "readonly+features=operations,access", query: "?readonly&features=operations,access", readonly: true, features: ["operations", "access"] },
 ];
 
-/** The listing oracle, from each tool's declared kind, group and scope. */
+/** The listing oracle, from each tool's declared kind, group and scope: null when listed, else why not. */
+function whyUnlisted(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): string | null {
+	if (surface.readonly && tool.kind === "write") return "read_only_connection";
+	if (surface.features !== null && !surface.features.includes(tool.group)) return "feature_not_selected";
+	return tool.scope === null || scopes.includes(tool.scope) ? null : "insufficient_scope";
+}
+
+/** Whether `tool` is listed to `scopes` under `surface`. */
 function shouldList(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): boolean {
-	if (surface.readonly && tool.kind === "write") return false;
-	if (surface.features !== null && !surface.features.includes(tool.group)) return false;
-	return tool.scope === null || scopes.includes(tool.scope);
+	return whyUnlisted(tool, scopes, surface) === null;
+}
+
+/** The columns an agent_tool_calls row may carry (lib/ai/mcp/call-log.ts). None is an argument. */
+const RECORD_COLUMNS = [
+	"approval_id",
+	"approval_status",
+	"client_id",
+	"credential",
+	"error_class",
+	"latency_ms",
+	"org_id",
+	"outcome",
+	"tool",
+	"user_id",
+];
+
+/** Asserts `rows` is exactly one refused row for `tool` with `reason`, carrying no argument. */
+function expectOneRefusedRow(rows: ReadonlyArray<{ [key: string]: unknown }>, tool: string, reason: string): void {
+	expect(rows, `${tool}: rows recorded`).toHaveLength(1);
+	const row = rows[0] ?? {};
+	expect(Object.keys(row).sort(), `${tool}: record columns`).toEqual(RECORD_COLUMNS);
+	expect(row.tool, `${tool}: recorded tool`).toBe(tool);
+	expect(row.outcome, `${tool}: recorded outcome`).toBe("refused");
+	expect(row.error_class, `${tool}: recorded reason`).toBe(reason);
+	expect(row.org_id, `${tool}: recorded org`).toBe("org-granted");
+	expect(JSON.stringify(row), `${tool}: an argument was recorded`).not.toContain(ARGUMENT_SENTINEL);
 }
 
 let mintCounter = 0;
@@ -195,6 +243,7 @@ beforeAll(async () => {
 beforeEach(() => {
 	reached.length = 0;
 	state.records.length = 0;
+	state.hits.clear();
 });
 
 describe("refusal matrix — the denominator", () => {
@@ -325,24 +374,21 @@ describe("refusal matrix — valid tokens: the listing and the call agree", () =
 				);
 				const reachedNow = reached.slice(before);
 				const recordsNow = state.records.slice(recordsBefore);
+				const unlisted = whyUnlisted(tool, set.scopes, surface);
 				if (listed.includes(tool.name)) {
 					expect(outcome.kind, `${tool.name} listed, not reached: ${refusalReason(outcome)}`).toBe("tool_error");
 					expect(refusalReason(outcome), `${tool.name}`).toContain(REACHED_CODE);
 					expect(reachedNow.map((call) => call.tool), `${tool.name}`).toEqual([tool.name]);
-					expect(recordsNow, `${tool.name}`).toHaveLength(1);
-					const record = recordsNow[0];
-					expect(record?.tool).toBe(tool.name);
-					expect(record?.errorClass).toBe(REACHED_CODE);
-					expect(Object.keys(record ?? {}).sort()).toEqual(["approvalId", "approvalStatus", "errorClass", "latencyMs", "tool"]);
-					expect(JSON.stringify(record)).not.toContain(ARGUMENT_SENTINEL);
+					// The stand-in refuses once reached, so the real recorder writes a refusal with its code.
+					expectOneRefusedRow(recordsNow, tool.name, REACHED_CODE);
 				} else {
 					// Not listed, called anyway: refused with a reason (by name, when the server has any tool),
-					// before anything runs, and nothing recorded.
+					// before anything runs, and recorded once with why it was not listed.
 					expect(["rpc_error", "http_error"], `${tool.name} unlisted, not refused`).toContain(outcome.kind);
 					expect(refusalReason(outcome).length, `${tool.name} refused without a reason`).toBeGreaterThan(0);
 					if (expected.length > 0) expect(refusalReason(outcome), `${tool.name}`).toContain(tool.name);
 					expect(reachedNow, `${tool.name} unlisted, reached`).toEqual([]);
-					expect(recordsNow, `${tool.name} unlisted, recorded`).toEqual([]);
+					expectOneRefusedRow(recordsNow, tool.name, unlisted ?? "listing oracle disagrees");
 				}
 			}
 		},
@@ -353,6 +399,35 @@ describe("refusal matrix — valid tokens: the listing and the call agree", () =
 		const list = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?project=proj-a`, authorization });
 		expect(list.status).toBe(200);
 		expect((listedTools(list) ?? []).map((tool) => tool.name)).toEqual(DECLARED.map((tool) => tool.name));
+	});
+});
+
+describe("refusal matrix — the refusal record is bounded", () => {
+	it("past 60 refusals a minute, one credential gets ONE refusals_capped row and then none, while every call is still refused", async () => {
+		const authorization = `Bearer ${mint("openid read", live(["read"]))}`;
+		for (let i = 0; i < 75; i++) {
+			const outcome = outcomeOf(
+				await rpc(i + 1, "tools/call", { name: "request_apply", arguments: validArgs.get("request_apply") ?? {} }, { authorization }),
+			);
+			expect(outcome.kind, `call ${i}`).toBe("rpc_error");
+		}
+		expect(reached).toEqual([]);
+		const reasons = state.records.map((row) => row.error_class);
+		expect(reasons.filter((reason) => reason === "insufficient_scope")).toHaveLength(60);
+		expect(reasons.filter((reason) => reason === "refusals_capped")).toHaveLength(1);
+		expect(state.records).toHaveLength(61);
+		expect(state.records.every((row) => row.outcome === "refused" && row.tool === "request_apply")).toBe(true);
+	});
+
+	it("an unreadable tool name is recorded as <unreadable>, never as sent", async () => {
+		const authorization = `Bearer ${mint("openid read", live(["read"]))}`;
+		const name = `<script>${ARGUMENT_SENTINEL}</script>`;
+		const outcome = outcomeOf(await rpc(1, "tools/call", { name, arguments: {} }, { authorization }));
+		expect(outcome.kind).toBe("rpc_error");
+		expect(state.records).toHaveLength(1);
+		expect(state.records[0]?.tool).toBe("<unreadable>");
+		expect(state.records[0]?.error_class).toBe("unknown_tool");
+		expect(JSON.stringify(state.records)).not.toContain(ARGUMENT_SENTINEL);
 	});
 });
 

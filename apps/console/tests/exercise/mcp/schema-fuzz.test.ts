@@ -19,17 +19,21 @@
 //     it advertises;
 //   · every mutation the ADVERTISED schema forbids is refused, so the advertised schema and the
 //     validator do not drift apart;
-//   · the agent_tool_calls row the REAL recordToolCall writes never carries an argument.
+//   · every call that reaches the server writes one agent_tool_calls row through the REAL recorder
+//     (lib/ai/mcp/call-log.ts, #9453): `ok` for a call that ran, `refused` with `invalid_arguments`
+//     for one the validator turned away — and no row ever carries an argument.
 //
 // WHAT IS STOOD IN: OAuth and the actor (a full-scope token), and the tool handlers (stand-ins that
 // record being reached — tests/exercise/mcp/stand-ins.ts). The route, the SDK, buildMcpServer, the
 // advertised schemas and recordToolCall are the real ones. A red case prints its seed.
 
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
 	const inserted: unknown[] = [];
-	return { inserted };
+	/** Hits per rate-limit key, reset per test: the refusal budget is per minute, a test is not. */
+	const hits = new Map<string, number>();
+	return { inserted, hits };
 });
 
 vi.mock("@better-auth/mcp", () => ({
@@ -79,6 +83,17 @@ vi.mock("@/lib/db", () => ({
 	),
 }));
 
+// The refusal budget's limiter (lib/rate-limit.ts) over an in-memory count, so the cap is the real
+// arithmetic and no database is needed.
+vi.mock("@/lib/rate-limit", () => ({
+	checkRateLimit: vi.fn(async (key: string, limit: number) => {
+		const hits = (db.hits.get(key) ?? 0) + 1;
+		if (hits > limit) return { ok: false, remaining: 0 };
+		db.hits.set(key, hits);
+		return { ok: true, remaining: limit - hits };
+	}),
+}));
+
 // What the real server module imports and nothing here reaches.
 vi.mock("@/lib/ai/mcp/read-deps", () => ({ defaultReadDeps: {} }));
 vi.mock("@/lib/ai/mcp/design-deps", () => ({ defaultDesignDeps: {} }));
@@ -116,7 +131,7 @@ const VALID_SAMPLES = 24;
 /** Seeds tried to synthesise one valid output per tool. */
 const OUTPUT_SEEDS = 200;
 
-/** The columns an agent_tool_calls row may carry (lib/ai/mcp/server.ts, recordToolCall). None is an argument. */
+/** The columns an agent_tool_calls row may carry (lib/ai/mcp/call-log.ts, recordToolCall). None is an argument. */
 const RECORD_COLUMNS: ReadonlySet<string> = new Set([
 	"org_id",
 	"user_id",
@@ -124,6 +139,7 @@ const RECORD_COLUMNS: ReadonlySet<string> = new Set([
 	"client_id",
 	"credential",
 	"latency_ms",
+	"outcome",
 	"error_class",
 	"approval_id",
 	"approval_status",
@@ -161,6 +177,10 @@ beforeAll(async () => {
 	}
 });
 
+beforeEach(() => {
+	db.hits.clear();
+});
+
 /** True when the outcome is a refusal that says why. */
 function refusedWithReason(outcome: CallOutcome): boolean {
 	return outcome.kind !== "result" && refusalReason(outcome).trim().length > 0;
@@ -186,9 +206,35 @@ async function callAndCheck(tool: NamedExternalTool, args: JsonValue, label: str
 		expect(serialised.includes(ARGUMENT_SENTINEL), `${label}: agent_tool_calls recorded an argument`).toBe(false);
 		expect(argumentStrings.filter((s) => serialised.includes(s)), `${label}: agent_tool_calls recorded an argument`).toEqual([]);
 	}
-	// A call that reached the handler is recorded exactly once.
-	expect(rows.length, `${label}: rows recorded for ${reachedNow.length} reached call(s)`).toBe(reachedNow.length);
-	return { outcome, reachedNow };
+	return { outcome, reachedNow, rows: rows.filter(isRecord) };
+}
+
+/** The one row a call that ran writes: `ok`, under its tool, no error. */
+function expectRanRow(rows: ReadonlyArray<{ [key: string]: unknown }>, tool: string, label: string): void {
+	expect(rows, `${label}: a call that ran is recorded exactly once`).toHaveLength(1);
+	expect(rows[0]?.tool, label).toBe(tool);
+	expect(rows[0]?.outcome, label).toBe("ok");
+	expect(rows[0]?.error_class, label).toBeNull();
+}
+
+/**
+ * The row a call the validator refused writes: `refused`, `invalid_arguments`. An object the schema
+ * refuses always gets one; a non-object `arguments` may be turned away by the protocol layer before
+ * the schema is asked, which records nothing — but never anything else.
+ */
+function expectRefusedRow(
+	rows: ReadonlyArray<{ [key: string]: unknown }>,
+	tool: string,
+	args: JsonValue,
+	label: string,
+): void {
+	if (isJsonObject(args)) expect(rows, `${label}: a refused call is recorded exactly once`).toHaveLength(1);
+	else expect(rows.length, `${label}: a refused call is recorded at most once`).toBeLessThanOrEqual(1);
+	for (const row of rows) {
+		expect(row.tool, label).toBe(tool);
+		expect(row.outcome, label).toBe("refused");
+		expect(row.error_class, label).toBe("invalid_arguments");
+	}
 }
 
 describe("schema fuzz — the denominator", () => {
@@ -218,9 +264,10 @@ describe("schema fuzz — every declared tool", () => {
 			const args = generateValid(schema, schema, seededRandom(seed));
 			const label = `${name} valid seed=${seed}`;
 			const verdict = tool.inputSchema.safeParse(args);
-			const { outcome, reachedNow } = await callAndCheck(tool, args, label);
+			const { outcome, reachedNow, rows } = await callAndCheck(tool, args, label);
 			if (verdict.success) {
 				accepted++;
+				expectRanRow(rows, name, label);
 				if (base === null && isJsonObject(args)) base = args;
 				expect(outcome.kind, `${label}: accepted by the validator, refused by the route: ${refusalReason(outcome)}`).toBe("result");
 				expect(reachedNow, `${label}: the handler was not reached exactly once`).toHaveLength(1);
@@ -231,6 +278,7 @@ describe("schema fuzz — every declared tool", () => {
 			} else {
 				expect(refusedWithReason(outcome), `${label}: refused by the validator, not refused with a reason by the route`).toBe(true);
 				expect(reachedNow, `${label}: a refused call reached the handler`).toHaveLength(0);
+				expectRefusedRow(rows, name, args, label);
 			}
 		}
 		expect(accepted, `${name}: none of ${VALID_SAMPLES} advertised-valid samples was accepted`).toBeGreaterThan(0);
@@ -241,14 +289,16 @@ describe("schema fuzz — every declared tool", () => {
 		for (const mutation of mutationsOf(base, schema)) {
 			const label = `${name} ${mutation.label}`;
 			const verdict = tool.inputSchema.safeParse(mutation.args);
-			const { outcome, reachedNow } = await callAndCheck(tool, mutation.args, label);
+			const { outcome, reachedNow, rows } = await callAndCheck(tool, mutation.args, label);
 			if (mutation.advertisedForbids && verdict.success) drift.push(mutation.label);
 			if (verdict.success && isRecord(mutation.args)) {
 				expect(outcome.kind, `${label}: accepted by the validator, refused by the route: ${refusalReason(outcome)}`).toBe("result");
 				expect(reachedNow, `${label}: the handler was not reached exactly once`).toHaveLength(1);
+				expectRanRow(rows, name, label);
 			} else {
 				expect(refusedWithReason(outcome), `${label}: not refused with a reason`).toBe(true);
 				expect(reachedNow, `${label}: a refused call reached the handler`).toHaveLength(0);
+				expectRefusedRow(rows, name, mutation.args, label);
 			}
 		}
 		expect(drift, `${name}: the advertised schema forbids these, the validator accepts them`).toEqual([]);
