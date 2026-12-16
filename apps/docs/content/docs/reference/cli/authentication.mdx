@@ -221,7 +221,7 @@ Then set `ALETHIA_TOKEN` in your job and use the CLI normally. Nothing is writte
   env:
     ALETHIA_TOKEN: ${{ secrets.ALETHIA_TOKEN }}
   run: |
-    alethia project apply --env staging --wait --no-input
+    alethia project deploy --project boutique --env staging --wait --yes --no-input
 ```
 
 Pair it with `--no-input`, which makes the CLI fail rather than prompt — together they mean a job

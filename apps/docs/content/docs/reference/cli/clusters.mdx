@@ -226,7 +226,7 @@ from the control plane, and what the CLI prints:
 | `402` | `10` | A usage limit of the organization's plan. The mint runs on a runner and uses runner minutes. | The server's reason, and a pointer to `alethia usage`. |
 | `403` | `5` | Your role does not hold the tier's permission. | Which roles can mint that tier. For `--admin`, a hint to drop it. |
 | `404` | `6` | No such cluster in the active organization. | A pointer to `alethia org switch` and `--org`. |
-| `409` | `7` | The environment is a draft, is being destroyed, or has no successful deploy. | The server's reason, and a pointer to `alethia project apply`. |
+| `409` | `7` | The environment is a draft, is being destroyed, or has no successful deploy. | The server's reason, and a pointer to `alethia project deploy`. |
 | `422` | `8` | The cluster's cloud cannot mint a kubeconfig (it is not AWS, GCP, Azure, Alibaba Cloud or Hetzner, or it has no cloud identity). | The server's reason. |
 | `429` | `10` | More than 20 requests in 10 minutes, per person, per organization. | How long to wait, from the `Retry-After` header. |
 | `5xx`, or no answer | `11` | The control plane is unavailable. | The failure. A retry can help. |
