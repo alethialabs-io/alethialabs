@@ -131,14 +131,26 @@ export function portableJsonSchema(schema: SchemaNode): SchemaNode {
 /**
  * What the SDK is handed for one tool schema: validation is the zod schema's own `~standard.validate`,
  * untouched; the JSON Schema it advertises is the zod one passed through {@link portableJsonSchema}.
+ *
+ * `onInvalid`, when given, is awaited each time a value fails validation, before the failure is
+ * returned. It is told nothing about the value: the server uses it to record that a call's arguments
+ * were refused (call-log.ts), which the SDK answers before the tool's callback runs. The SDK awaits
+ * `validate`, so the record is written before the refusal is answered.
  */
-export function advertisedSchema(schema: z.ZodObject): StandardSchemaWithJSON {
+export function advertisedSchema(schema: z.ZodObject, onInvalid?: () => Promise<void>): StandardSchemaWithJSON {
 	const std = schema["~standard"];
 	return {
 		"~standard": {
 			version: 1,
 			vendor: std.vendor,
-			validate: (value, options) => std.validate(value, options),
+			validate: (value, options) => {
+				const result = std.validate(value, options);
+				if (onInvalid === undefined) return result;
+				return Promise.resolve(result).then(async (settled) => {
+					if (settled.issues !== undefined) await onInvalid();
+					return settled;
+				});
+			},
 			jsonSchema: {
 				input: (options) => portableJsonSchema(std.jsonSchema.input(options)),
 				output: (options) => portableJsonSchema(std.jsonSchema.output(options)),

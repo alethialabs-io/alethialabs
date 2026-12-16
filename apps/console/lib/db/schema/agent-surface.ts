@@ -39,6 +39,7 @@ import {
 	agentScope,
 	applyApprovalStatus,
 	approvalOperation,
+	toolCallOutcome,
 } from "./enums";
 import { jobs } from "./jobs";
 import { oauthClient, oauthConsent } from "./oauth";
@@ -260,7 +261,17 @@ export const agentToolCalls = pgTable(
 		client_id: text(),
 		credential: actorCredential().notNull(),
 		latency_ms: integer().notNull(),
-		/** A coarse error class; NULL when the call succeeded. Never an error message. */
+		/**
+		 * How the call ended. A refused call is recorded too — a tool the connection is not listed,
+		 * arguments its schema refuses — so the log shows what an agent asked for, not only what ran.
+		 * The default exists only to add the column to a table that already had rows; every writer
+		 * states the outcome, and programmables.sql reclassifies the rows written before it existed.
+		 */
+		outcome: toolCallOutcome().default("ok").notNull(),
+		/**
+		 * A coarse class; NULL exactly when `outcome` is `ok`. The refusal's reason code, or the error's
+		 * class. Never an error message.
+		 */
 		error_class: text(),
 		approval_id: uuid().references(() => applyApprovals.id, {
 			onDelete: "set null",
