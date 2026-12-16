@@ -46,7 +46,8 @@
 // function the table drives, or an insert of an initial state — or be named in ESCAPES with its
 // reason. Anything else is UNDECLARED and fails `--check`: "a write site that does not match a
 // declared event fails it once a machine is declared" (spec §4.4). The four D6 declarations (job,
-// component, promotion, apply approval; PX-L5a–d) add their row to DECLARED when they land.
+// component, promotion, apply approval; PX-L5a–d) add their row to DECLARED when they land; the
+// component machine (PX-L5b) has.
 //
 // It is DETERMINISTIC: no clock, no git, no line numbers (a site is named by file › function and an
 // ordinal), so the page only moves when a write moves. An empty scan, or one under the floors, is
@@ -156,6 +157,35 @@ export const DECLARED = [
 		checks: [],
 		tableModule: "apps/console/lib/state-machines/job.ts",
 	},
+	{
+		// PX-L5b (#9388). Every column typed `component_status`; the model test holds this list to the
+		// census's own reading of the schema, so a new component table cannot fall outside it.
+		enum: "component_status",
+		columns: [
+			"project_addons.status",
+			"project_caches.status",
+			"project_cluster.status",
+			"project_container_registries.status",
+			"project_databases.status",
+			"project_dns.status",
+			"project_helm_registries.status",
+			"project_iac_sources.status",
+			"project_network.status",
+			"project_nosql_tables.status",
+			"project_observability.status",
+			"project_queues.status",
+			"project_secrets.status",
+			"project_services.status",
+			"project_storage_buckets.status",
+			"project_topics.status",
+		],
+		table: { file: "apps/console/lib/state-machines/component.ts", marker: "COMPONENT_EVENTS" },
+		initial: ["PENDING"],
+		writers: [],
+		casFunctions: [],
+		checks: ["componentTarget"],
+		tableModule: "apps/console/lib/state-machines/component.ts",
+	},
 ];
 
 /**
@@ -171,6 +201,16 @@ export const ESCAPES = {
 			"the CAS entry point itself: it forwards its caller's from-set and target, so its callers are the write sites",
 		"apps/console/lib/db/env-status.ts › transitionEnv":
 			"the table entry point itself: it forwards its caller's event, so its callers are the write sites",
+	},
+	component_status: {
+		"apps/console/app/server/actions/projects.ts › writeComponents":
+			"a design's component rows, built from the form data, whose schemas omit `status` (componentAutoFields, lib/validations/project-form.schema.ts): the column default PENDING, the initial state, is what is inserted",
+		"apps/console/app/server/actions/projects.ts › subRows":
+			"a design's component rows, built from the form data, whose schemas omit `status` (componentAutoFields, lib/validations/project-form.schema.ts): the column default PENDING, the initial state, is what is inserted",
+		"apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth":
+			"an ArgoCD health read-back: addonComponentStatus yields only ACTIVE, FAILED or CREATING, the targets of applySucceeded, applyFailed and applyStart, which fire from any state (not gated on the environment: a drift read settling after a teardown, digest #9419)",
+		"apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus":
+			"forwards its caller's target, typed CREATING | DESTROYING | FAILED: the applyStart, destroyStart and applyFailed events, each from any state (callers: the jobs status route, recordJobFailed)",
 	},
 };
 
@@ -500,7 +540,7 @@ export function passThroughProblems(tree) {
 	return out;
 }
 
-const CHECK_CALLS = ["assertTransition", "assertCaseTransition", "nextStatusAfterCustomerReply", "nextStatusAfterStaffReply"];
+const CHECK_CALLS = ["assertTransition", "assertCaseTransition", "nextStatusAfterCustomerReply", "nextStatusAfterStaffReply", "componentTarget"];
 
 // ── sites ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -1327,8 +1367,14 @@ function verdictOf(s, d, table, escapes) {
 	const checked = s.checkedBy.filter((f) => d.checks.includes(f));
 	if (s.dynamic !== null && checked.length > 0) return `checked by ${checked.join(", ")}`;
 	if (s.to.length > 0 && s.dynamic === null) {
-		const events = Object.entries(table).filter(([, t]) => s.to.includes(t.to) && (s.from === null ? false : s.from.every((f) => t.from.includes(f))));
-		if (events.length > 0) return `event ${events.map(([k]) => k).join("|")}`;
+		// An UNGUARDED write moves the row from any state, so it is an event only when that event fires
+		// from every state the table knows (the component machine's events do: its guard is the
+		// environment's CAS, not its own column). Every target the write names must be some event's.
+		const every = [...new Set(Object.values(table).flatMap((t) => [...t.from, t.to]))];
+		const events = Object.entries(table).filter(
+			([, t]) => s.to.includes(t.to) && (s.from === null ? every.every((x) => t.from.includes(x)) : s.from.every((f) => t.from.includes(f))),
+		);
+		if (events.length > 0 && s.to.every((x) => events.some(([, t]) => t.to === x))) return `event ${events.map(([k]) => k).join("|")}`;
 	}
 	return "UNDECLARED";
 }

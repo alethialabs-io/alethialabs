@@ -92,7 +92,11 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I8",
 		statement: "No component is ACTIVE under an environment that is DESTROYED.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I8]" }],
+		checks: [
+			{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I8]" },
+			{ tier: "pure", file: "tests/exercise/state/component-model.test.ts", contains: "[I8]" },
+			{ tier: "db", file: "tests/integration/exercise-state-component.test.ts", contains: "[I8]" },
+		],
 	},
 	{
 		id: "I9",
