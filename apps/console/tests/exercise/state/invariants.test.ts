@@ -16,7 +16,8 @@
 //
 // What each tier means: `pure` runs on every PR (unit job), `db` runs against real Postgres in the
 // integration job and nightly (.github/workflows/exercise-state-nightly.yml), `api` is the nightly
-// API tier (follow-up #9427).
+// API tier (test/exercise/state/api/, #9427): seeded user-action sequences against the ephemeral
+// console, read back after every step. An `api` file is named relative to apps/console.
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -49,7 +50,11 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I1",
 		statement: "A terminal job status (SUCCESS FAILED CANCELLED) never changes.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I1]" }],
+		checks: [
+			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I1]" },
+			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I1]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I1]" },
+		],
 	},
 	{
 		id: "I2",
@@ -58,6 +63,7 @@ const INVARIANTS: readonly Invariant[] = [
 			{ tier: "pure", file: "tests/exercise/state/environment-model.test.ts", contains: "I2:" },
 			{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I2]" },
 			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I2]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I2]" },
 		],
 	},
 	{
@@ -66,23 +72,34 @@ const INVARIANTS: readonly Invariant[] = [
 		checks: [
 			{ tier: "pure", file: "tests/exercise/state/environment-model.test.ts", contains: "I3:" },
 			{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I3]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I3]" },
 		],
 	},
 	{
 		id: "I4",
 		statement: "No apply or destroy job starts without a consumed approval bound to that plan digest.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-approval.test.ts", contains: "[I4]" }],
+		checks: [
+			{ tier: "db", file: "tests/integration/exercise-state-approval.test.ts", contains: "[I4]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I4]" },
+		],
 	},
 	{
 		id: "I5",
 		statement: "Every in-flight job eventually reaches a terminal status within its ceiling, including after its runner is killed.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I5]" }],
+		checks: [
+			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I5]" },
+			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I5]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I5]" },
+		],
 	},
 	{
 		id: "I6",
 		statement: "What the console, the CLI and MCP each report for one environment at one instant agrees.",
-		checks: [],
-		followUp: "https://github.com/alethialabs-io/alethialabs/issues/9427",
+		// The console's read (`environments.overview`) and the CLI's wire against the database. The MCP
+		// leg (`get_resource`) needs an OAuth access token no harness mints yet; see the driver's header.
+		checks: [
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I6]" },
+		],
 	},
 	{
 		id: "I7",
@@ -92,12 +109,21 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I8",
 		statement: "No component is ACTIVE under an environment that is DESTROYED.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I8]" }],
+		checks: [
+			{ tier: "pure", file: "tests/exercise/state/component-model.test.ts", contains: "[I8]" },
+			{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I8]" },
+			{ tier: "db", file: "tests/integration/exercise-state-component.test.ts", contains: "[I8]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I8]" },
+		],
 	},
 	{
 		id: "I9",
 		statement: "A cancelled job the runner nonetheless finished is flagged as orphan risk, never silently SUCCESS.",
-		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I9]" }],
+		checks: [
+			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I9]" },
+			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I9]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I9]" },
+		],
 	},
 	{
 		id: "I10",
@@ -106,6 +132,9 @@ const INVARIANTS: readonly Invariant[] = [
 			{ tier: "pure", file: "tests/exercise/state/invariants-i10.test.ts", contains: "[I10]" },
 			{ tier: "pure", file: "tests/api/jobs/status-route.test.ts", contains: "answers 409 when the RPC refuses the post for ownership" },
 			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "JOB_NOT_OWNED_SQLSTATE" },
+			// #9468: an event that ends a job its runner still holds is one the heartbeat tells it to stop.
+			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I10]" },
+			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I10]" },
 		],
 	},
 ];
