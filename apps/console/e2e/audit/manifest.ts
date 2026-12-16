@@ -55,6 +55,9 @@ export interface RouteRecord {
 	layoutChain: string[];
 }
 
+/** Which side of the private route group a manifest covers (#9379). */
+export type RouteSurface = "private" | "public";
+
 export interface RouteManifest {
 	version: number;
 	scope: string;
@@ -70,7 +73,8 @@ export function repoRoot(): string {
 	return path.resolve(__dirname, "..", "..", "..", "..");
 }
 
-let cached: RouteManifest | null = null;
+/** One manifest per surface, produced once per process. */
+const cached = new Map<RouteSurface, RouteManifest>();
 
 /** The stderr of a failed child process, if it carried one — narrowed, never cast. */
 function describeSpawnFailure(err: unknown): string {
@@ -108,17 +112,22 @@ function isRouteManifest(value: unknown): value is RouteManifest {
 }
 
 /**
- * Every private console route, straight from `scripts/lib/console-routes.mjs`.
+ * Every console route on one surface, straight from `scripts/lib/console-routes.mjs` — the private
+ * routes by default, or with `{ scope: "public" }` every page outside the private group (the
+ * signed-out pass, #9379). The seam's `--scope` flag, not a filter here: the two sets are its
+ * complement over one walk, and a second definition of either is the failure this module prevents.
  *
  * Raises — never returns an empty list — when the seam raises, when its output is not the manifest
  * shape, or when it reports a record version this module has not been read against.
  */
-export function consoleRoutes(): RouteManifest {
-	if (cached) return cached;
+export function consoleRoutes(opts: { scope?: RouteSurface } = {}): RouteManifest {
+	const scope: RouteSurface = opts.scope ?? "private";
+	const hit = cached.get(scope);
+	if (hit) return hit;
 	const seam = path.join(repoRoot(), "scripts", "lib", "console-routes.mjs");
 	let raw: string;
 	try {
-		raw = execFileSync(process.execPath, [seam, "--json"], {
+		raw = execFileSync(process.execPath, [seam, "--json", "--scope", scope], {
 			encoding: "utf8",
 			maxBuffer: 32 * 1024 * 1024,
 		});
@@ -146,6 +155,6 @@ export function consoleRoutes(): RouteManifest {
 		// here would make every predicate vacuously satisfied over nothing.
 		throw new Error(`${seam} --json produced no routes — a broken scan, not an empty app.`);
 	}
-	cached = manifest;
+	cached.set(scope, manifest);
 	return manifest;
 }

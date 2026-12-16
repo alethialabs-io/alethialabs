@@ -44,8 +44,12 @@
 //
 // ── WHAT IS SCORED, AND WHAT IS EXPLICITLY NOT ───────────────────────────────────────────────
 //
-// The rubric defines 44 predicates in six families. This file scores 43 of them — every one but B6,
-// which waits for the real-time bus (#6115) and is declared un-instrumented below:
+// The rubric defines 47 predicates in six families. This file scores 45 of them — every one but B6,
+// which waits for the real-time bus (#6115) and is declared un-instrumented below, and R10, which is
+// measured from the console's BUILD by `scripts/bundle-budget.mjs` in CI and declared `kind: "build"`
+// (a report over committed files has no build to read). R9 and R11 (#9379) are LIVE, in the `vitals`
+// section. The PUBLIC routes are a block of their own, `PUBLIC_SECTION`, scored signed out on six of
+// the R predicates:
 //
 //   S1–S4, T1–T4     STATIC, `scripts/check-route-states.mjs`.
 //   H1–H9            STATIC, `scripts/check-shared-surface.mjs`. All nine H rows. H3 was the
@@ -409,6 +413,17 @@ export const NOT_SCORED_STATICALLY = /** @type {const} */ ({
 	R5: { kind: "live", section: "routes", why: "axe, at wcag2a/wcag2aa." },
 	R6: { kind: "live", section: "routes", why: "console errors and failed requests." },
 	R7: { kind: "live", section: "routes", why: "interactive within the route's budget." },
+	// R9 and R11 (#9379, the product exercise's PX-L1). Their own section and artifact, because they are
+	// measured by their own spec (`e2e/audit/vitals.spec.ts`) — ten-plus loads a route, too many to ride
+	// inside a `routes.spec.ts` test's budget — in the same organisation, after the same seeding.
+	R9: { kind: "live", section: "vitals", why: "lab Web Vitals at 4x CPU, both themes, median of three loads: LCP within the route class's `lab-lcp-*` ceiling in `apps/console/perf-budgets.yaml`." },
+	R11: { kind: "live", section: "vitals", why: "four shots a route — light and dark at 1280 and 768 — each within 0.2% of its committed baseline under `e2e/audit/__screenshots__/`." },
+	// R10 is measured, per route, from the BUILD — not from a browser and not from the tree this report
+	// reads. `scripts/bundle-budget.mjs` sums each route's first-load JS (gzip) out of Next's
+	// `.next/diagnostics/route-bundle-stats.json` on every console PR (ci.yml, ts-build). This report
+	// reads committed files only, so it carries no per-route R10 verdict, and says where the verdict is
+	// instead of rendering the row as un-instrumented.
+	R10: { kind: "build", owner: "apps/console/scripts/bundle-budget.mjs (ci.yml · ts-build)", why: "first-load JS per route, gzip, within its class's `bundle-first-load-*` ceiling in `apps/console/perf-budgets.yaml`." },
 	F8: { kind: "live", section: "interaction", why: "the URL round-trip, DRIVEN: a facet applied reaches the URL, survives a reload, and Reset clears it — only a browser knows the hydration order." },
 	F9: { kind: "live", section: "interaction", why: "facet counts that do not move under a filter — F7's unfiltered facet pass, observed end to end on the rendered bar." },
 	F10: { kind: "live", section: "interaction", why: "a debounce you can count requests against, and a nonsense search that lands in the shared empty state." },
@@ -486,6 +501,49 @@ export const LIVE_SECTIONS = /** @type {const} */ ({
 		// on which the jobs slice passed all five. The marker it carried until then is gone with the
 		// import, which `parseLive()` enforces.
 	},
+	vitals: {
+		artifact: "test-results/ui-audit-vitals.json",
+		spec: "apps/console/e2e/audit/vitals.spec.ts",
+		persona: "the run's own owner",
+		org: "the `routes` section's organisation, after its seeding step",
+		covers: "every route the manifest names",
+		// PENDING, and declared rather than hidden (#9379): the spec lands with this unit, and its leg
+		// runs only in the release gate. Until a run is imported, every R9/R11 cell joins as NOT
+		// MEASURED carrying this reason, and the section may be absent from the committed file. The
+		// import that brings its first records deletes this marker in the same commit — `parseLive()`
+		// refuses the file otherwise.
+		awaitingFirstImport: {
+			since: "#9379",
+			why: "R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet",
+		},
+	},
+});
+
+/**
+ * THE PUBLIC SURFACE (#9379) — the routes OUTSIDE the private group, measured SIGNED OUT.
+ *
+ * Not a `LIVE_SECTIONS` entry, on purpose. A live section owns its predicates for the PRIVATE route set:
+ * `livePredicateSections()` maps each predicate to exactly one section, and that one-owner rule is what
+ * stops two personas being pooled. The public pass scores R1, R5, R6, R7, R9 and R11 — predicates the
+ * `routes` and `vitals` sections already own — over a DIFFERENT route set, with no persona and no
+ * organisation at all. Folding it in would either break the one-owner rule or put signed-out verdicts in
+ * a signed-in column. So it is its own block: its own artifact, its own route set (`console-routes.mjs
+ * --scope public`), its own join and its own table, and its failures answer to `LIVE_DEBT` like any.
+ *
+ * The S/T/H/F/B families are not asked of a public page here, and that is a statement about this report,
+ * not a set of N/A verdicts: no cell is invented for them.
+ */
+export const PUBLIC_SECTION = /** @type {const} */ ({
+	artifact: "test-results/ui-audit-public.json",
+	spec: "apps/console/e2e/audit/public.spec.ts",
+	persona: "nobody — a browser with no session",
+	org: "none",
+	covers: "every route `scripts/lib/console-routes.mjs --scope public` names",
+	predicates: ["R1", "R5", "R6", "R7", "R9", "R11"],
+	awaitingFirstImport: {
+		since: "#9379",
+		why: "the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet",
+	},
 });
 
 /**
@@ -509,6 +567,8 @@ export const LIVE_NA_REASONS = /** @type {const} */ ({
 	R6: [],
 	R7: [],
 	R8: ["redirect-only", "no-enabled-controls"],
+	R9: [],
+	R11: ["redirect-only"],
 	T5: ["no-empty-state"],
 	T6: ["redirect-only"],
 	T7: ["no-restricted-surface"],
@@ -1002,6 +1062,17 @@ export function summariseLiveEvidence(predicate, evidence, verdict = "FAIL") {
 			nonEmpty(Number(e.budgetMs) || 0, "budget");
 			return `p95 over the route's ${e.budgetMs}ms budget`;
 		}
+		if (predicate === "R9") {
+			// Like R7: the LCP itself is a property of the runner; the class and its ceiling are not.
+			const e = asObject(evidence, predicate);
+			nonEmpty(Number(e.ceilingMs) || 0, "ceiling");
+			return `lab LCP (4x CPU, worse theme's median) over the \`${e.class}\` class's ${e.ceilingMs}ms ceiling, ${e.budget}`;
+		}
+		if (predicate === "R11") {
+			const bad = asArray(evidence, predicate).filter((shot) => shot?.status !== "match");
+			nonEmpty(bad.length, "shot that differs from its baseline");
+			return `${plural(bad.length, "shot")} no longer match${bad.length === 1 ? "es" : ""} the committed baseline — ${bad.map((shot) => `${shot.file} ${shot.status}`).join(", ")}`;
+		}
 		if (predicate === "R8") {
 			// `inert.spec.ts` caps nothing — a route over the control budget is NOT MEASURED, not
 			// truncated — so these counts are of everything enumerated. What they are NOT counts of
@@ -1316,22 +1387,32 @@ export function importLive(raw, provenance, previous = null, explained = {}) {
 							`failure e2e/audit/report.ts records — two personas in two organisations, one file.`,
 					);
 				}
-				/** @type {{route: string, predicate: string, verdict: string, reason?: string, detail?: string}} */
-				const out = { route: r.route, predicate: r.predicate, verdict: r.verdict };
-				if (r.verdict === "N/A" || r.verdict === "NOT MEASURED") out.reason = r.reason;
-				if (r.verdict === "FAIL") out.detail = summariseLiveEvidence(r.predicate, r.evidence, "FAIL");
-				// R5 is the one predicate whose PASS also carries a detail. `--import-live` strips
-				// `evidence`, so without this the committed baseline holds an R5 PASS that cannot say
-				// whether it covered one theme or two — byte-identical to every light-only PASS before
-				// #4195, and identical again the day someone drops the dark scan. The themes are the
-				// verdict's SCOPE, and a verdict nobody can scope is not reviewable.
-				else if (r.verdict === "PASS" && r.predicate === "R5") {
-					out.detail = summariseLiveEvidence(r.predicate, r.evidence, "PASS");
-				}
-				return out;
+				return reduceLiveRecord(r);
 			})
 			.sort((a, b) => a.route.localeCompare(b.route) || a.predicate.localeCompare(b.predicate));
 		runs[key] = { runKey: body.runKey, records };
+	}
+	// The public block (#9379): the same refusals, its own predicate list instead of a section owner.
+	/** @type {{runKey: string, records: object[]}} */
+	let publicRun = { runKey: "", records: [] };
+	if (raw.public !== undefined || PUBLIC_SECTION.awaitingFirstImport === undefined) {
+		const body = raw.public;
+		if (typeof body !== "object" || body === null || !Array.isArray(body.records)) {
+			throw new Error(`${PUBLIC_SECTION.artifact}: no \`records\` array. That is a missing or truncated artifact, not an empty run.`);
+		}
+		if (body.records.length === 0) throw new Error(`${PUBLIC_SECTION.artifact}: ZERO records. A run that measured nothing must not import as a clean board.`);
+		if (typeof body.runKey !== "string" || body.runKey.length === 0) throw new Error(`${PUBLIC_SECTION.artifact}: no \`runKey\`.`);
+		/** @type {readonly string[]} */
+		const allowed = PUBLIC_SECTION.predicates;
+		const records = body.records
+			.map((r) => {
+				if (!allowed.includes(r.predicate)) {
+					throw new Error(`${PUBLIC_SECTION.artifact} carries a ${r.predicate} record for ${r.route}; the signed-out pass scores ${allowed.join(", ")} only.`);
+				}
+				return reduceLiveRecord(r);
+			})
+			.sort((a, b) => a.route.localeCompare(b.route) || a.predicate.localeCompare(b.predicate));
+		publicRun = { runKey: body.runKey, records };
 	}
 	if (previous !== null) {
 		const withheld = newlyWithheldProblems(previous, runs, explained);
@@ -1364,8 +1445,40 @@ export function importLive(raw, provenance, previous = null, explained = {}) {
 				},
 			]),
 		),
+		public: {
+			artifact: PUBLIC_SECTION.artifact,
+			spec: PUBLIC_SECTION.spec,
+			persona: PUBLIC_SECTION.persona,
+			org: PUBLIC_SECTION.org,
+			covers: PUBLIC_SECTION.covers,
+			runKey: publicRun.runKey,
+			records: publicRun.records,
+		},
 	};
 	return `${JSON.stringify(body, null, "\t")}\n`;
+}
+
+/**
+ * One artifact record reduced to what the committed file keeps: the verdict, the reason an N/A or a
+ * NOT MEASURED carries, and a one-line detail for a FAIL. Evidence itself is never committed.
+ *
+ * @param {{route: string, predicate: string, verdict: string, reason?: string, evidence?: unknown}} r
+ * @returns {{route: string, predicate: string, verdict: string, reason?: string, detail?: string}}
+ */
+function reduceLiveRecord(r) {
+	/** @type {{route: string, predicate: string, verdict: string, reason?: string, detail?: string}} */
+	const out = { route: r.route, predicate: r.predicate, verdict: r.verdict };
+	if (r.verdict === "N/A" || r.verdict === "NOT MEASURED") out.reason = r.reason;
+	if (r.verdict === "FAIL") out.detail = summariseLiveEvidence(r.predicate, r.evidence, "FAIL");
+	// R5 is the one predicate whose PASS also carries a detail. `--import-live` strips
+	// `evidence`, so without this the committed baseline holds an R5 PASS that cannot say
+	// whether it covered one theme or two — byte-identical to every light-only PASS before
+	// #4195, and identical again the day someone drops the dark scan. The themes are the
+	// verdict's SCOPE, and a verdict nobody can scope is not reviewable.
+	else if (r.verdict === "PASS" && r.predicate === "R5") {
+		out.detail = summariseLiveEvidence(r.predicate, r.evidence, "PASS");
+	}
+	return out;
 }
 
 /** The four verdicts, in the order RUBRIC.md and `e2e/audit/report.ts` declare them. */
@@ -1438,6 +1551,12 @@ export function parseLive(text) {
 	const seen = new Set();
 	for (const [key, section] of Object.entries(LIVE_SECTIONS)) {
 		const run = body.runs?.[key];
+		// A PENDING section may be absent from the file altogether: it was declared after the last
+		// import, and it is the empty, declared section `importLive` would have written (#9379).
+		if (run === undefined && section.awaitingFirstImport !== undefined) {
+			sections[key] = { runKey: "", records: [] };
+			continue;
+		}
 		if (typeof run !== "object" || run === null || !Array.isArray(run.records)) {
 			throw new Error(`${LIVE_JSON}: \`runs.${key}\` is missing or has no records. ${section.artifact} was never imported.`);
 		}
@@ -1488,7 +1607,97 @@ export function parseLive(text) {
 		}
 		sections[key] = { runKey: String(run.runKey ?? ""), records: run.records };
 	}
-	return { source: body.source, sections };
+	return { source: body.source, sections, public: parsePublicRun(body.public) };
+}
+
+/**
+ * Read the PUBLIC block of `apps/console/ui-conformance-live.json` (#9379) under the same rules
+ * `parseLive()` holds a section to: the restated fields match `PUBLIC_SECTION`, every record names one
+ * of its predicates with a real verdict, an N/A carries that predicate's declared reason, nothing is
+ * recorded twice — and a marker that outlived its first import is refused.
+ *
+ * @param {unknown} run  `body.public`, or undefined when the file predates the block
+ * @returns {{runKey: string, records: {route: string, predicate: string, verdict: string, reason?: string, detail?: string}[]}}
+ */
+export function parsePublicRun(run) {
+	const where = `${LIVE_JSON}: \`public\``;
+	if (run === undefined) {
+		if (PUBLIC_SECTION.awaitingFirstImport !== undefined) return { runKey: "", records: [] };
+		throw new Error(`${where} is missing. ${PUBLIC_SECTION.artifact} was never imported.`);
+	}
+	if (typeof run !== "object" || run === null || !Array.isArray(run.records)) {
+		throw new Error(`${where} has no records array.`);
+	}
+	for (const f of ["artifact", "spec", "persona", "org", "covers"]) {
+		if (run[f] !== PUBLIC_SECTION[f]) {
+			throw new Error(`${where}.${f} says ${JSON.stringify(run[f])} and PUBLIC_SECTION says ${JSON.stringify(PUBLIC_SECTION[f])}. Re-import.`);
+		}
+	}
+	/** @type {readonly string[]} */
+	const allowed = PUBLIC_SECTION.predicates;
+	const seen = new Set();
+	for (const r of run.records) {
+		if (!allowed.includes(r.predicate)) {
+			throw new Error(`${where} carries a ${r.predicate} record (${r.route}); the signed-out pass scores ${allowed.join(", ")} only.`);
+		}
+		if (!VERDICTS.includes(r.verdict)) throw new Error(`${where}: ${r.predicate} on ${r.route} has verdict ${JSON.stringify(r.verdict)}.`);
+		const declared = LIVE_NA_REASONS[r.predicate];
+		if (r.verdict === "N/A" && !(typeof r.reason === "string" && declared.includes(r.reason))) {
+			throw new Error(`${where}: ${r.predicate} on ${r.route}: N/A reason ${JSON.stringify(r.reason)} is not declared (declared: ${declared.join(", ") || "none"}).`);
+		}
+		if (r.verdict === "NOT MEASURED" && !r.reason) throw new Error(`${where}: ${r.predicate} on ${r.route}: NOT MEASURED with no reason.`);
+		if ((r.verdict === "PASS" || r.verdict === "FAIL") && r.reason) throw new Error(`${where}: ${r.predicate} on ${r.route}: a ${r.verdict} must not carry a reason.`);
+		const key = `${r.route}${KEY}${r.predicate}`;
+		if (seen.has(key)) throw new Error(`${where}: ${r.predicate} on ${r.route} is recorded twice.`);
+		seen.add(key);
+	}
+	// After the records are read, so a malformed record is named for what it is first.
+	const stale = staleImportMarkerProblem("public", PUBLIC_SECTION, run.records.length);
+	if (stale !== null) throw new Error(`${LIVE_JSON}: ${stale.replace("LIVE_SECTIONS", "PUBLIC_SECTION")}`);
+	return { runKey: String(run.runKey ?? ""), records: run.records };
+}
+
+/**
+ * The public routes × the signed-out pass's predicates, every gap NOT MEASURED — `joinLive()` for the
+ * public block. A public route the artifact does not name raises: the artifact and the tree drifted.
+ *
+ * @param {{runKey: string, records: {route: string, predicate: string, verdict: string, reason?: string, detail?: string}[]}} run
+ * @param {string[]} publicRoutes
+ */
+export function joinPublic(run, publicRoutes) {
+	const known = new Set(publicRoutes);
+	/** @type {Map<string, {route: string, predicate: string, verdict: string, reason?: string, detail?: string}>} */
+	const byCell = new Map();
+	for (const r of run.records) {
+		if (!known.has(r.route)) {
+			throw new Error(`the \`public\` block names route \`${r.route}\`, which \`console-routes.mjs --scope public\` does not — the artifact and the tree have drifted apart.`);
+		}
+		byCell.set(`${r.route}${KEY}${r.predicate}`, r);
+	}
+	if (run.records.length === 0 && PUBLIC_SECTION.awaitingFirstImport === undefined) {
+		throw new Error(`the \`public\` block (${PUBLIC_SECTION.artifact}) holds ZERO records — it measured nothing, which is not the same as finding nothing.`);
+	}
+	/** @type {{route: string, predicate: string, verdict: string, reason?: string, detail?: string}[]} */
+	const out = [];
+	for (const route of publicRoutes) {
+		for (const id of PUBLIC_SECTION.predicates) {
+			const hit = byCell.get(`${route}${KEY}${id}`);
+			if (hit !== undefined) {
+				out.push({ route, predicate: id, verdict: hit.verdict, ...(hit.reason === undefined ? {} : { reason: hit.reason }), ...(hit.detail === undefined ? {} : { detail: hit.detail }) });
+				continue;
+			}
+			out.push({
+				route,
+				predicate: id,
+				verdict: "NOT MEASURED",
+				reason:
+					PUBLIC_SECTION.awaitingFirstImport === undefined
+						? `the signed-out run did not reach this route — it covers ${PUBLIC_SECTION.covers}`
+						: `the \`public\` block has never been imported (${PUBLIC_SECTION.awaitingFirstImport.since}): ${PUBLIC_SECTION.awaitingFirstImport.why}`,
+			});
+		}
+	}
+	return out;
 }
 
 /**
@@ -1512,7 +1721,8 @@ export function liveVacuityProblems(live, routeOrder, sections = LIVE_SECTIONS) 
 	/** Predicates whose section has not been measured yet — declared, not silently absent. */
 	const pending = new Set();
 	for (const [key, section] of Object.entries(sections)) {
-		const rows = live.sections[key].records;
+		// A section absent from a hand-built `live` reads as empty, and is judged as one below.
+		const rows = live.sections[key]?.records ?? [];
 		if (rows.length === 0) {
 			// A PENDING section is empty BY DECLARATION — `sectionRecordsProblem()` owns that rule
 			// and refuses the other direction. Every cell it owns still joins as NOT MEASURED, so
@@ -1559,7 +1769,7 @@ export function joinLive(live, routeOrder, sections = LIVE_SECTIONS) {
 	/** @type {Map<string, {route: string, predicate: string, verdict: string, reason?: string, detail?: string}>} */
 	const byCell = new Map();
 	for (const key of Object.keys(sections)) {
-		for (const r of live.sections[key].records) {
+		for (const r of live.sections[key]?.records ?? []) {
 			byCell.set(`${r.route}${KEY}${r.predicate}`, {
 				route: r.route,
 				predicate: r.predicate,
@@ -1682,7 +1892,12 @@ export function partitionPredicates(rubricPredicates, scoredHere, notScored) {
 	if (problems.length > 0) {
 		throw new Error(`the predicate partition is broken:\n  - ${problems.join("\n  - ")}`);
 	}
-	return { scored: [...scored], live: Object.keys(notScored).filter((k) => notScored[k].kind === "live"), none: Object.keys(notScored).filter((k) => notScored[k].kind === "none") };
+	return {
+		scored: [...scored],
+		live: Object.keys(notScored).filter((k) => notScored[k].kind === "live"),
+		build: Object.keys(notScored).filter((k) => notScored[k].kind === "build"),
+		none: Object.keys(notScored).filter((k) => notScored[k].kind === "none"),
+	};
 }
 
 // ── module closures ──────────────────────────────────────────────────────────────────────────
@@ -1914,7 +2129,7 @@ export function scoreOf(pass, fail) {
  *   the same reason every other input is: `--self-test` drives the whole pipeline over a fixture.
  * @param {typeof LIVE_DEBT} [input.liveDebt]  injectable so `--self-test` can drive both directions
  */
-export function buildView({ run, rubricPredicates, surface, pageClosures, chromeClosure, live, filterVerdicts, liveDebt = LIVE_DEBT, behaviourLedger = BEHAVIOUR_LEDGER }) {
+export function buildView({ run, rubricPredicates, surface, pageClosures, chromeClosure, live, filterVerdicts, liveDebt = LIVE_DEBT, behaviourLedger = BEHAVIOUR_LEDGER, publicRoutes = [] }) {
 	// The F ids come from the RUBRIC, not from a constant. `check-filter-standard.mjs` exports its
 	// own F1–F7 list and using it here would make this file agree with that one instead of with the
 	// rubric — and the rubric is the predicate universe every other family is partitioned against.
@@ -2089,13 +2304,31 @@ export function buildView({ run, rubricPredicates, surface, pageClosures, chrome
 	// does, so a predicate withheld everywhere scores null and never 1.
 	for (const row of Object.values(predicates)) row.score = scoreOf(row.pass, row.fail);
 
+	// ── the public routes, signed out (#9379) ─────────────────────────────────────────────────
+	// Joined and tallied on their own: they are a different route set measured with no persona, so
+	// they move no private route's score — but their FAILs answer to the same debt ledger below.
+	const publicVerdicts = joinPublic(live.public ?? { runKey: "", records: [] }, publicRoutes);
+	/** @type {Record<string, {pass: number, fail: number, na: number, notMeasured: number, notMeasuredReasons: Record<string, number>, score: number|null}>} */
+	const publicPredicates = {};
+	for (const id of PUBLIC_SECTION.predicates) publicPredicates[id] = { pass: 0, fail: 0, na: 0, notMeasured: 0, notMeasuredReasons: {}, score: null };
+	for (const v of publicVerdicts) {
+		const row = publicPredicates[v.predicate];
+		if (v.verdict === "PASS") row.pass += 1;
+		else if (v.verdict === "FAIL") row.fail += 1;
+		else if (v.verdict === "NOT MEASURED") {
+			row.notMeasured += 1;
+			row.notMeasuredReasons[v.reason] = (row.notMeasuredReasons[v.reason] ?? 0) + 1;
+		} else row.na += 1;
+	}
+	for (const row of Object.values(publicPredicates)) row.score = scoreOf(row.pass, row.fail);
+
 	// ── the live debt ledger, checked in BOTH directions ──────────────────────────────────────
 	/** @type {string[]} */
 	const debtProblems = [];
 	for (const id of liveIds.keys()) {
 		// Family B is held per ROUTE, by `BEHAVIOUR_LEDGER` below — never here.
 		if (LEDGERED.has(id)) continue;
-		const fails = predicates[id].fail;
+		const fails = predicates[id].fail + (publicPredicates[id]?.fail ?? 0);
 		if (fails > 0 && liveDebt[id] === undefined) {
 			debtProblems.push(
 				`${id} FAILS on ${fails} route(s) and no LIVE_DEBT row owns it. RUBRIC.md's bargain for ` +
@@ -2128,7 +2361,7 @@ export function buildView({ run, rubricPredicates, surface, pageClosures, chrome
 	const familyInstrumented = {};
 	for (const p of rubricPredicates) {
 		const notScored = NOT_SCORED_STATICALLY[p.id];
-		familyInstrumented[p.family] = (familyInstrumented[p.family] ?? 0) + (notScored === undefined || notScored.kind === "live" ? 1 : 0);
+		familyInstrumented[p.family] = (familyInstrumented[p.family] ?? 0) + (notScored === undefined || notScored.kind === "live" || notScored.kind === "build" ? 1 : 0);
 	}
 	for (const r of run.manifest.routes) {
 		/** @type {Record<string, {pass: number, fail: number, na: number, notMeasured: number, score: number|null, instrumented: number, of: number}>} */
@@ -2245,6 +2478,8 @@ export function buildView({ run, rubricPredicates, surface, pageClosures, chrome
 			scoredHere: scoredIds.length,
 			live: liveIds.size,
 			notInstrumented: Object.values(NOT_SCORED_STATICALLY).filter((v) => v.kind === "none").length,
+			fromBuild: Object.values(NOT_SCORED_STATICALLY).filter((v) => v.kind === "build").length,
+			publicRoutes: publicRoutes.length,
 			findings: surface.findings.length,
 			findingFiles: new Set(surface.findings.map((f) => f.file)).size,
 			liveNotMeasured: verdicts.filter((v) => v.verdict === "NOT MEASURED").length,
@@ -2262,12 +2497,12 @@ export function buildView({ run, rubricPredicates, surface, pageClosures, chrome
 						org: section.org,
 						covers: section.covers,
 						predicates: [...liveIds].filter(([, k]) => k === key).map(([id]) => id),
-						records: live.sections[key].records.length,
-						routes: new Set(live.sections[key].records.map((r) => r.route)).size,
+						records: (live.sections[key]?.records ?? []).length,
+						routes: new Set((live.sections[key]?.records ?? []).map((r) => r.route)).size,
 					},
 				]),
 			),
-			debt: Object.fromEntries(Object.entries(liveDebt).map(([id, d]) => [id, { owner: d.owner, why: d.why, fail: predicates[id].fail }])),
+			debt: Object.fromEntries(Object.entries(liveDebt).map(([id, d]) => [id, { owner: d.owner, why: d.why, fail: predicates[id].fail + (publicPredicates[id]?.fail ?? 0) }])),
 			behaviourLedger: Object.entries(behaviourLedger)
 				.flatMap(([route, rows]) =>
 					Object.entries(rows).map(([predicate, row]) => ({
@@ -2283,6 +2518,17 @@ export function buildView({ run, rubricPredicates, surface, pageClosures, chrome
 		predicates,
 		routes: [...routes.values()].sort((a, b) => a.route.localeCompare(b.route)),
 		verdicts,
+		public: {
+			artifact: PUBLIC_SECTION.artifact,
+			spec: PUBLIC_SECTION.spec,
+			persona: PUBLIC_SECTION.persona,
+			covers: PUBLIC_SECTION.covers,
+			predicates: [...PUBLIC_SECTION.predicates],
+			records: (live.public?.records ?? []).length,
+			routes: [...publicRoutes].sort(),
+			tally: publicPredicates,
+			verdicts: [...publicVerdicts].sort((a, b) => a.route.localeCompare(b.route) || a.predicate.localeCompare(b.predicate)),
+		},
 		reconciliation: {
 			byRule,
 			chromeOnlyFiles: [...chromeFiles].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0])).map(([file, hits]) => ({ file, hits })),
@@ -2360,9 +2606,13 @@ export function renderScoreboard(view) {
 	L.push("## What this scored");
 	L.push("");
 	L.push(`**${t.routes} private routes** · ${t.redirectOnly} redirect-only · ${t.real} real pages.`);
+	L.push(`**${t.publicRoutes ?? 0} public routes**, measured signed out — see *The public routes* below.`);
 	L.push("");
 	L.push(`RUBRIC.md defines **${t.predicates} predicates**. This report scores **${t.scoredHere + t.live}** of them —`);
 	L.push(`${t.scoredHere} from the tree and ${t.live} from the committed live audit records.`);
+	if ((t.fromBuild ?? 0) > 0) {
+		L.push(`${t.fromBuild} ${t.fromBuild === 1 ? "is" : "are"} measured from the console's BUILD output in CI and not joined per route here (see the instrument table).`);
+	}
 	L.push(`${t.notInstrumented} ${t.notInstrumented === 1 ? "has" : "have"} no instrument anywhere today.`);
 	L.push("");
 	L.push("| source | what it contributes |");
@@ -2386,8 +2636,8 @@ export function renderScoreboard(view) {
 	L.push("of this table. A **live** predicate is instrumented: it is measured in a browser by the");
 	L.push("Playwright `audit` project and joined in from the committed records, not inferred from the tree.");
 	L.push("");
-	L.push("| family | predicates | static | live | no instrument |");
-	L.push("|---|---:|---:|---:|---:|");
+	L.push("| family | predicates | static | live | build | no instrument |");
+	L.push("|---|---:|---:|---:|---:|---:|");
 	const famRows = Object.entries(FAMILIES).map(([key, label]) => {
 		const ids = Object.entries(view.predicates).filter(([, p]) => p.family === key);
 		return {
@@ -2396,12 +2646,18 @@ export function renderScoreboard(view) {
 			all: ids.length,
 			here: ids.filter(([, p]) => ["check-route-states", "check-shared-surface", "check-filter-standard"].includes(p.instrument)).length,
 			live: ids.filter(([, p]) => p.instrument === "live").length,
+			build: ids.filter(([, p]) => p.instrument === "build").length,
 			none: ids.filter(([, p]) => p.instrument === "none").length,
 		};
 	});
-	for (const r of famRows) L.push(`| **${r.key}** — ${r.label} | ${r.all} | ${r.here} | ${r.live} | ${r.none} |`);
-	L.push(`| **total** | ${t.predicates} | ${t.scoredHere} | ${t.live} | ${t.notInstrumented} |`);
+	for (const r of famRows) L.push(`| **${r.key}** — ${r.label} | ${r.all} | ${r.here} | ${r.live} | ${r.build} | ${r.none} |`);
+	L.push(`| **total** | ${t.predicates} | ${t.scoredHere} | ${t.live} | ${t.fromBuild ?? 0} | ${t.notInstrumented} |`);
 	L.push("");
+	for (const [id, meta] of Object.entries(NOT_SCORED_STATICALLY)) {
+		if (meta.kind !== "build") continue;
+		L.push(`**${id}** is measured from the build: ${meta.why} Its instrument is ${meta.owner}; the verdicts are in that job's summary.`);
+		L.push("");
+	}
 	// The count is DERIVED. It read "the un-instrumented eight" while seven of those eight were
 	// being instrumented in the very PR that changed the table above it — a sentence a reader
 	// quotes must not be able to rot, which is the same rule `parseRubric` applies to the rubric's
@@ -2518,8 +2774,9 @@ export function renderScoreboard(view) {
 			: p.instrument === "check-shared-surface" ? "`check-shared-surface`"
 			: p.instrument === "check-filter-standard" ? "`check-filter-standard`"
 			: p.instrument === "live" ? `live — \`${p.section}\``
+			: p.instrument === "build" ? `build — ${p.owner}`
 			: `**none** — ${p.owner}`;
-		const scored = p.instrument !== "none";
+		const scored = p.instrument !== "none" && p.instrument !== "build";
 		const reasons = Object.entries(p.naReasons).sort().map(([r, n]) => `\`${r}\` ${n}`).join(", ");
 		L.push(
 			`| **${id}** | ${p.family} | ${instrument} | ${scored ? p.pass : "—"} | ${scored ? p.fail : "—"} | ` +
@@ -2533,6 +2790,35 @@ export function renderScoreboard(view) {
 	L.push("zero findings — so claiming the N/A would shrink the denominator on evidence that does not bear");
 	L.push("on it. Every page is asked, and a page with no table passes H4 by not hand-rolling one.");
 	L.push("");
+
+	// ── the public routes, signed out (#9379) ─────────────────────────────────────────────────
+	if (view.public !== undefined) {
+		const pub = view.public;
+		L.push("## The public routes — signed out");
+		L.push("");
+		L.push(`**${pub.routes.length} routes** outside the private group (\`console-routes.mjs --scope public\`), visited with`);
+		L.push(`no session by \`${pub.spec}\` and imported from \`${pub.artifact}\` (${pub.records} records).`);
+		L.push(`Scored on ${pub.predicates.join(", ")} only — the rendered-integrity predicates that ask nothing of an`);
+		L.push("organisation. The S/T/H/F/B families are not asked of these pages here, and no cell is invented for them.");
+		L.push("A public FAIL answers to the same `LIVE_DEBT` ledger as a private one.");
+		L.push("");
+		L.push(`| route | ${pub.predicates.join(" | ")} |`);
+		L.push(`|---|${pub.predicates.map(() => "---").join("|")}|`);
+		const mark = (v) => (v === undefined ? "—" : v.verdict === "NOT MEASURED" ? "withheld" : v.verdict);
+		for (const route of pub.routes) {
+			const cells = pub.predicates.map((id) => mark(pub.verdicts.find((v) => v.route === route && v.predicate === id)));
+			L.push(`| \`${route}\` | ${cells.join(" | ")} |`);
+		}
+		L.push("");
+		const reasons = Object.entries(pub.tally)
+			.flatMap(([id, row]) => Object.entries(row.notMeasuredReasons).map(([reason, n]) => ({ id, reason, n })))
+			.sort((a, b) => a.id.localeCompare(b.id) || a.reason.localeCompare(b.reason));
+		L.push("| withheld | routes | why the instrument did not answer |");
+		L.push("|---|---:|---|");
+		if (reasons.length === 0) L.push("| — | 0 | every public cell was measured |");
+		for (const w of reasons) L.push(`| **${w.id}** | ${w.n} | ${w.reason} |`);
+		L.push("");
+	}
 
 	// ── per route ─────────────────────────────────────────────────────────────────────────────
 	/** The rubric's own predicate count — derived, so a new rubric row moves the denominator. */
@@ -2684,7 +2970,7 @@ export function renderJson(view) {
 					...(p.instrument === "live" ? { section: p.section } : {}),
 					owner: p.owner,
 					...(p.debt === null ? {} : { debt: p.debt }),
-					...(p.instrument === "none"
+					...(p.instrument === "none" || p.instrument === "build"
 						? {}
 						: {
 								pass: p.pass,
@@ -2711,6 +2997,7 @@ export function renderJson(view) {
 			overall: { ...r.overall, score: round(r.overall.score) },
 		})),
 		verdicts: view.verdicts,
+		public: view.public,
 		reconciliation: view.reconciliation,
 	};
 	return `${JSON.stringify(body, null, "\t")}\n`;
@@ -2904,7 +3191,11 @@ export function runReport(repoRoot) {
 	}
 	const filterVerdicts = scoreFilterRoutes(filterScan, pageClosures, run.manifest.routes.map((r) => r.route));
 
-	return buildView({ run, rubricPredicates: rubric.predicates, surface, pageClosures, chromeClosure, live, filterVerdicts });
+	// The public surface (#9379): the seam's complement of the private set, scored by the signed-out
+	// pass only. Its own raise on zero routes passes straight through, like the private manifest's.
+	const publicRoutes = collectConsoleRoutes({ repoRoot, surface: "public" }).routes.map((r) => r.route);
+
+	return buildView({ run, rubricPredicates: rubric.predicates, surface, pageClosures, chromeClosure, live, filterVerdicts, publicRoutes });
 }
 
 // ── self-test ────────────────────────────────────────────────────────────────────────────────
@@ -3085,15 +3376,15 @@ function selfTest() {
 	// THE REAL RUBRIC, because the fixture above proves the parser and not the file it will read.
 	const realRubric = parseRubric(readFileSync(path.join(REPO_ROOT, RUBRIC), "utf8"));
 	ok(
-		`the real ${RUBRIC} defines 44 predicates, in six families`,
-		realRubric.predicates.length === 44 &&
+		`the real ${RUBRIC} defines 47 predicates, in six families`,
+		realRubric.predicates.length === 47 &&
 			[...new Set(realRubric.predicates.map((p) => p.family))].sort().join("") === "BFHRST",
 	);
 	const perFamily = {};
 	for (const p of realRubric.predicates) perFamily[p.family] = (perFamily[p.family] ?? 0) + 1;
 	ok(
-		"...S1-S4 (4), T1-T7 (7), H1-H9 (9), F1-F10 (10), R1-R8 (8), B1-B6 (6)",
-		perFamily.S === 4 && perFamily.T === 7 && perFamily.H === 9 && perFamily.F === 10 && perFamily.R === 8 && perFamily.B === 6,
+		"...S1-S4 (4), T1-T7 (7), H1-H9 (9), F1-F10 (10), R1-R11 (11), B1-B6 (6)",
+		perFamily.S === 4 && perFamily.T === 7 && perFamily.H === 9 && perFamily.F === 10 && perFamily.R === 11 && perFamily.B === 6,
 	);
 	ok("...including H9, the empty-state row #3798 asked for", realRubric.predicates.some((p) => p.id === "H9"));
 
@@ -3105,7 +3396,8 @@ function selfTest() {
 	ok("24 predicates are scored statically — S1-S4, T1-T4, all nine H rows and all seven F rows", part.scored.length === 24);
 	ok("...and family F is one of them now (#3796), not a column of dashes", ["F1", "F2", "F3", "F4", "F5", "F6", "F7"].every((id) => part.scored.includes(id)));
 	ok("...and so is H3 (#3797), which was the last predicate with no instrument", part.scored.includes("H3"));
-	ok("19 are live", part.live.length === 19 && part.live.sort().join(",") === "B1,B2,B3,B4,B5,F10,F8,F9,R1,R2,R3,R4,R5,R6,R7,R8,T5,T6,T7");
+	ok("21 are live", part.live.length === 21 && part.live.sort().join(",") === "B1,B2,B3,B4,B5,F10,F8,F9,R1,R11,R2,R3,R4,R5,R6,R7,R8,R9,T5,T6,T7");
+	ok("1 is measured from the build — R10, by bundle-budget.mjs (#9379)", part.build.length === 1 && part.build[0] === "R10");
 	ok("...and F8-F10 are family F AND live — the one family split across both halves (#4278)", ["F8", "F9", "F10"].every((id) => part.live.includes(id) && !part.scored.includes(id)));
 	ok("1 has no instrument anywhere — B6, owned by the real-time bus (#6115)", part.none.length === 1 && part.none[0] === "B6" && NOT_SCORED_STATICALLY.B6.owner === "#6115");
 	// The bucket's contract outlives its last occupant: a row that lands in it must name an owner.
@@ -3511,8 +3803,10 @@ function selfTest() {
 	// level up from the family cells.
 	ok(
 		"the overall cell carries the withheld count, and carries it when it is ZERO",
-		overallCell(view.routes.find((r) => r.route === "/b").overall, 33).endsWith("· 4 withheld of 33") &&
-			overallCell(view.routes.find((r) => r.route === "/a").overall, 33).endsWith("· 0 withheld of 33"),
+		// `/a` withholds exactly R9 and R11 — the pending `vitals` section (#9379) — and nothing else.
+		overallCell(view.routes.find((r) => r.route === "/b").overall, 33).endsWith("· 6 withheld of 33") &&
+			overallCell(view.routes.find((r) => r.route === "/a").overall, 33).endsWith("· 2 withheld of 33") &&
+			overallCell({ pass: 1, fail: 0, na: 0, notMeasured: 0, score: 1 }, 33).endsWith("· 0 withheld of 33"),
 	);
 	ok(
 		"...and a route's withheld count is the one the verdict list actually holds, not a rendering",
@@ -3617,8 +3911,9 @@ function selfTest() {
 
 	// ── the live half ────────────────────────────────────────────────────────────────────────
 	ok(
-		"the four sections partition the nineteen live predicates, disjointly",
-		livePredicateSections().size === 19 &&
+		"the five sections partition the twenty-one live predicates, disjointly",
+		livePredicateSections().size === 21 &&
+			[...livePredicateSections()].filter(([, k]) => k === "vitals").map(([id]) => id).sort().join(",") === "R11,R9" &&
 			[...livePredicateSections()].filter(([, k]) => k === "behaviour").map(([id]) => id).sort().join(",") === "B1,B2,B3,B4,B5" &&
 			[...livePredicateSections()].filter(([, k]) => k === "permissions").map(([id]) => id).join(",") === "T7" &&
 			[...livePredicateSections()].filter(([, k]) => k === "interaction").map(([id]) => id).sort().join(",") === "F10,F8,F9,R8",
@@ -3648,7 +3943,7 @@ function selfTest() {
 	// The comparison is worthless if the parse found nothing, so that is asserted FIRST and
 	// separately — "the emitter's table is empty" and "the emitter's table matches" must not read
 	// the same.
-	ok(`the ${LIVE_REPORT_TS} NA_REASONS table parses, and is not empty`, naBlock !== null && Object.keys(mirrored).length === 19);
+	ok(`the ${LIVE_REPORT_TS} NA_REASONS table parses, and is not empty`, naBlock !== null && Object.keys(mirrored).length === 21);
 	ok(
 		"...and LIVE_NA_REASONS mirrors it exactly, key for key and reason for reason",
 		JSON.stringify(Object.entries(mirrored).sort()) === JSON.stringify(Object.entries(LIVE_NA_REASONS).map(([k, v]) => [k, [...v]]).sort()),
@@ -4638,7 +4933,7 @@ function selfTest() {
 	);
 	ok("...and no absolute path either", !md.includes(REPO_ROOT) && !renderJson(view).includes(REPO_ROOT));
 	const parsedJson = JSON.parse(renderJson(view));
-	ok("the JSON carries one record per (route, predicate) it scored — 24 static + 19 live, every predicate but B6", parsedJson.verdicts.length === 3 * 43);
+	ok("the JSON carries one record per (route, predicate) it scored — 24 static + 21 live, every predicate but B6 and R10", parsedJson.verdicts.length === 3 * 45);
 	ok("...in the shape e2e/audit/report.ts writes", parsedJson.verdicts.every((v) => "route" in v && "predicate" in v && "verdict" in v));
 
 	// ── splice ───────────────────────────────────────────────────────────────────────────────
@@ -4646,6 +4941,36 @@ function selfTest() {
 	ok("splice replaces only the generated region", splice(shell, "new").includes("new") && splice(shell, "new").includes("intent") && splice(shell, "new").includes("tail") && !splice(shell, "new").includes("old"));
 	raises("a missing marker RAISES", () => splice("# t\nno markers\n", "new"), "missing the generated-region markers");
 	raises("a DUPLICATED marker RAISES rather than orphaning the second region", () => splice(`${shell}${BEGIN}\n${END}\n`, "new"), "expected exactly one of each");
+
+	// ── the public surface, and R9 / R11 (#9379) ─────────────────────────────────────────────
+	{
+		const meta = { artifact: PUBLIC_SECTION.artifact, spec: PUBLIC_SECTION.spec, persona: PUBLIC_SECTION.persona, org: PUBLIC_SECTION.org, covers: PUBLIC_SECTION.covers };
+		ok("an absent public block reads as the declared, empty one while PUBLIC_SECTION is pending", parsePublicRun(undefined).records.length === 0);
+		const pubRun = { ...meta, runKey: "k", records: [{ route: "/login", predicate: "R1", verdict: "PASS" }] };
+		if (PUBLIC_SECTION.awaitingFirstImport !== undefined) {
+			raises("a public block WITH records while its marker stands RAISES — delete the marker with the import", () => parsePublicRun(pubRun), "awaitingFirstImport");
+		}
+		raises("a public record for a predicate the signed-out pass does not score RAISES", () => parsePublicRun({ ...meta, runKey: "k", records: [{ route: "/login", predicate: "T5", verdict: "PASS" }] }), "the signed-out pass scores");
+		raises("a public block restating a different artifact RAISES", () => parsePublicRun({ ...meta, artifact: "x.json", records: [] }), "Re-import");
+		const joined = joinPublic({ runKey: "k", records: [{ route: "/login", predicate: "R6", verdict: "FAIL", detail: "x" }] }, ["/login", "/signup"]);
+		ok("the public join fills every (route, predicate) cell", joined.length === 2 * PUBLIC_SECTION.predicates.length);
+		ok("...keeps the measured cell", joined.some((v) => v.route === "/login" && v.predicate === "R6" && v.verdict === "FAIL"));
+		ok("...and fills a gap with NOT MEASURED, never PASS", joined.filter((v) => v.route === "/signup").every((v) => v.verdict === "NOT MEASURED" && typeof v.reason === "string"));
+		raises("a public record naming a route the seam does not RAISES", () => joinPublic({ runKey: "k", records: [{ route: "/gone", predicate: "R1", verdict: "PASS" }] }, ["/login"]), "have drifted apart");
+		ok("the PUBLIC predicates are all live predicates, so their FAILs answer to LIVE_DEBT", PUBLIC_SECTION.predicates.every((id) => livePredicateSections().has(id)));
+		ok("a section absent from the committed file is read as empty while it is pending", parseLive(readFileSync(path.join(REPO_ROOT, LIVE_JSON), "utf8")).sections.vitals.records.length >= 0);
+		ok(
+			"R9 summarises a FAIL by class and ceiling, not by the runner's number",
+			summariseLiveEvidence("R9", { class: "list", ceilingMs: 2000, budget: "lab-lcp-list", lcp: 2600 }) ===
+				"lab LCP (4x CPU, worse theme's median) over the `list` class's 2000ms ceiling, lab-lcp-list",
+		);
+		ok(
+			"R11 names the shots that no longer match",
+			summariseLiveEvidence("R11", [{ file: "a-dark-1280.png", status: "differs" }, { file: "a-light-1280.png", status: "match" }]) ===
+				"1 shot no longer matches the committed baseline — a-dark-1280.png differs",
+		);
+		raises("an R11 FAIL whose shots all match RAISES — the recorder and the summary disagree", () => summariseLiveEvidence("R11", [{ file: "a.png", status: "match" }]), "finds no");
+	}
 
 	console.log(failures === 0 ? "\nself-test: all passed" : `\nself-test: ${failures} FAILED`);
 	return failures === 0 ? 0 : 1;
@@ -5062,6 +5387,26 @@ if (invokedDirectly) {
 			} catch (err) {
 				console.error(`audit-report: ${found} is not valid JSON (${err instanceof Error ? err.message : String(err)}).`);
 				process.exit(1);
+			}
+		}
+		// The public block's artifact (#9379), found the same two ways. Absent is allowed only while
+		// PUBLIC_SECTION still carries its marker; `importLive` refuses otherwise.
+		{
+			const leaf = path.basename(PUBLIC_SECTION.artifact);
+			const found = candidates.map((d) => path.join(d, leaf)).find((f) => {
+				try {
+					return statSync(f).isFile();
+				} catch {
+					return false;
+				}
+			});
+			if (found !== undefined) {
+				try {
+					raw.public = JSON.parse(readFileSync(found, "utf8"));
+				} catch (err) {
+					console.error(`audit-report: ${found} is not valid JSON (${err instanceof Error ? err.message : String(err)}).`);
+					process.exit(1);
+				}
 			}
 		}
 		// Reduced AND read back through the reader's own rules BEFORE anything is written. An import

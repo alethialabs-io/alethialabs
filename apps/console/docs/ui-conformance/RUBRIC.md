@@ -3,8 +3,9 @@
 
 # The console UI conformance rubric
 
-**44 predicates** over every **private** console route — S1–S4 (4), T1–T7 (7), H1–H9 (9), F1–F10
-(10), R1–R8 (8), B1–B6 (6). This file is the contract: the static checks, the live Playwright `audit` project
+**47 predicates** over every **private** console route — S1–S4 (4), T1–T7 (7), H1–H9 (9), F1–F10
+(10), R1–R11 (11), B1–B6 (6) — and six of them (R1, R5, R6, R7, R9, R11) over every **public** route
+too, signed out. This file is the contract: the static checks, the live Playwright `audit` project
 and the scoreboard generator all implement predicates defined *here*, and none of them may invent
 one.
 
@@ -18,8 +19,15 @@ The route set is not in this file. It is **derived** by `scripts/lib/console-rou
 raises rather than returning an empty list — a route the audit never visited and a route that scored
 zero are indistinguishable in a report whose denominator came from somewhere else.
 
-> Run `node scripts/lib/console-routes.mjs --summary` to see the current route set. Today: **40
-> private routes, 4 of them redirect-only, 36 real pages.**
+> Run `node scripts/lib/console-routes.mjs --summary` to see the current route set. Today: **47
+> private routes, 4 of them redirect-only, 43 real pages.**
+>
+> `--scope public` prints the other side of the same walk — every page outside `(private)`: **15
+> public routes** today (`/`, `/start` and the thirteen under `(public)`). They are audited **signed
+> out** by `e2e/audit/public.spec.ts` (#9379) on the rendered-integrity predicates that ask nothing of
+> an organisation — R1, R5, R6, R7, R9 and R11 — and the scoreboard gives them a table of their own.
+> The S, T, H, F and B families are about the signed-in shell, its lists and its reads; they are not
+> asked of a public page, and no N/A is invented to say so.
 
 ## Why a rubric rather than a list of fixes
 
@@ -326,8 +334,11 @@ H2: it hand-writes its own `<h2>`.
 | **R4** | no two interactive elements overlap | no pair of focusable elements with intersecting layout boxes | `redirect-only` |
 | **R5** | axe reports zero serious or critical violations, **in both themes** | `scanRouteThemes()` returns none at `wcag2a`/`wcag2aa` in **light and dark**, each violation naming its theme, and both themes applied and painted differently | never |
 | **R6** | zero console errors, zero failed requests | nothing on `console.error`, no response ≥ 400 | never |
-| **R7** | interactive within budget | p95 under the route's recorded budget | never |
+| **R7** | interactive within budget | p95 of the load-to-`load` times (warm-up excluded) under **3 000 ms** — the `lab-interactive` row of `apps/console/perf-budgets.yaml` (#9379; it was 8 000 ms). `AUDIT_R7_BUDGET_MS` overrides it for a slow machine | never |
 | **R8** | every enabled control does something | every enabled `button`, same-origin `a[href]` and depth-1 `menuitem` in `main` — plus the shell chrome, measured once under `/[org]` — produces, within **1 000 ms** of activation, a navigation, a new overlay, a DOM mutation in `main`, an `aria-expanded\|pressed\|selected\|checked` flip, a network request, a download, a new tab or a toast (`role=status`, `role=alert`, or sonner's role-less `[data-sonner-toast]`, which renders outside `main`) | `redirect-only`, `no-enabled-controls` |
+| **R9** | lab Web Vitals within the route class's budget | in **both themes**, at **4× CPU** (CDP), `web-vitals` with attribution in the page: the worse theme's median LCP over three loads is within the route class's `lab-lcp-<class>` ceiling in `apps/console/perf-budgets.yaml` (the committed `ceiling` once the row is MEASURED, its `target` until then). CLS, INP (one `Tab` keypress — an interaction that changes nothing), FCP and TTFB are recorded beside it | never |
+| **R10** | first-load JS within budget | per route, the gzip size of every JS chunk Next's build lists for it (`.next/diagnostics/route-bundle-stats.json`) is within its class's `bundle-first-load-*` ceiling — `canvas` for the canvas class, `shell` for every other route. Measured from the build by `apps/console/scripts/bundle-budget.mjs` on every console PR, not in a browser. Like R9, it fails the job only against a MEASURED row; over a PROPOSED target it is reported | never |
+| **R11** | the page looks as committed | four shots — light and dark at 1280 and 768, viewport-sized, timestamps, images and every run-generated string masked — each within **0.2%** of its baseline in `e2e/audit/__screenshots__/<stem>-<theme>-<width>.png`. A shot with no committed baseline is NOT MEASURED, never PASS; baselines are Linux CI renders and land only by a labelled PR | `redirect-only` |
 
 **R8 IS MEASURED WITHOUT EVER PRESSING A CONFIRM.** `e2e/audit/inert.ts`'s `activate()` refuses to
 click while a dialog or an alertdialog is open, and a confirm button exists nowhere else — so the

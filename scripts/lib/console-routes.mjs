@@ -15,6 +15,7 @@
 //   node scripts/lib/console-routes.mjs              # print the manifest as JSON
 //   node scripts/lib/console-routes.mjs --json       # the same, said out loud
 //   node scripts/lib/console-routes.mjs --summary    # one line per route, for eyeballing
+//   node scripts/lib/console-routes.mjs --scope public   # the PUBLIC routes instead (#9379)
 //   node scripts/lib/console-routes.mjs --self-test
 //   node scripts/lib/console-routes.mjs --help
 //
@@ -30,6 +31,15 @@
 //
 // Do NOT pipe it. `node scripts/lib/console-routes.mjs | tail` reports TAIL's exit code, which is
 // always 0, and every raise below becomes invisible.
+//
+// ── THE PUBLIC SURFACE (#9379) ───────────────────────────────────────────────────────────────
+//
+// `--scope public` (and `collectConsoleRoutes({ surface: "public" })`) returns every page OUTSIDE the
+// private route group: `app/(public)/**`, `/` and `/start` today. It is the complement of the private
+// set over the same walk, not a second list, so a page is in exactly one of the two and the product
+// exercise's 62 = private + public holds by construction. It still REQUIRES the private group to
+// exist: a renamed `(private)` would otherwise make every private page "public", and the public pass
+// would quietly audit the signed-in console signed out.
 //
 // ── WHY IT RAISES INSTEAD OF RETURNING [] ────────────────────────────────────────────────────
 //
@@ -470,13 +480,19 @@ function declaresTitle(src) {
  *
  * @param {object} [opts]
  * @param {string} [opts.repoRoot]  repository root; defaults to two levels above this file
- * @param {string} [opts.scope]     app subdirectory to walk, relative to `apps/console/app`
- * @returns {{version: number, appDir: string, scope: string, routes: object[], shells: object[]}}
+ * @param {string} [opts.scope]     the private route group, relative to `apps/console/app`
+ * @param {"private"|"public"} [opts.surface]  which side of that group to return: the pages inside it
+ *   (default) or every page outside it — the public surface the signed-out audit pass reads (#9379)
+ * @returns {{version: number, appDir: string, scope: string, surface: string, routes: object[], shells: object[]}}
  */
 export function collectConsoleRoutes(opts = {}) {
 	const here = path.dirname(fileURLToPath(import.meta.url));
 	const repoRoot = opts.repoRoot ?? path.resolve(here, "..", "..");
 	const scope = opts.scope ?? "(private)";
+	const surface = opts.surface ?? "private";
+	if (surface !== "private" && surface !== "public") {
+		throw new Error(`surface must be "private" or "public", got ${JSON.stringify(surface)}`);
+	}
 	const appDir = path.join(repoRoot, "apps", "console", "app");
 	const scopeDir = path.join(appDir, scope);
 	const componentsDir = path.join(repoRoot, "apps", "console", "components");
@@ -515,7 +531,8 @@ export function collectConsoleRoutes(opts = {}) {
 			const base = routeFileBase(entry.name);
 			if (base === null) continue;
 			if (base === "page") {
-				if (inScope) pageFiles.push(full);
+				// The public surface is the COMPLEMENT of the private group over the same walk.
+				if (surface === "private" ? inScope : !inScope) pageFiles.push(full);
 				continue;
 			}
 			if (!BOUNDARY_FILES.includes(base)) continue;
@@ -537,7 +554,7 @@ export function collectConsoleRoutes(opts = {}) {
 
 	if (pageFiles.length === 0) {
 		throw new Error(
-			`no page.{${PAGE_EXTENSIONS.join(",")}} found under ${scopeDir} — this is a broken scan, ` +
+			`no ${surface} page.{${PAGE_EXTENSIONS.join(",")}} found ${surface === "private" ? "under" : "outside"} ${scopeDir} — this is a broken scan, ` +
 				`not an empty app. Refusing to hand every downstream check a zero-route manifest it ` +
 				`would report green over.`,
 		);
@@ -545,7 +562,7 @@ export function collectConsoleRoutes(opts = {}) {
 
 	const routes = pageFiles
 		.sort()
-		.map((pageFile) => toRecord({ appDir, pageFile, boundaries, shells, repoRoot }));
+		.map((pageFile) => ({ ...toRecord({ appDir, pageFile, boundaries, shells, repoRoot }), surface }));
 
 	// Two routes resolving to one URL means the resolver dropped a distinguishing segment.
 	const seen = new Map();
@@ -562,7 +579,8 @@ export function collectConsoleRoutes(opts = {}) {
 	return {
 		version: RECORD_VERSION,
 		appDir: path.relative(repoRoot, appDir),
-		scope,
+		scope: surface === "public" ? "public" : scope,
+		surface,
 		routes,
 		shells: shells.map((s) => ({ name: s.name, file: path.relative(repoRoot, s.file) })),
 	};
@@ -572,11 +590,12 @@ export function collectConsoleRoutes(opts = {}) {
 
 /** What the CLI was asked to do, or why the arguments were refused. */
 export const USAGE = [
-	"Usage: node scripts/lib/console-routes.mjs [--json|--summary|--self-test|--help]",
+	"Usage: node scripts/lib/console-routes.mjs [--json|--summary|--self-test|--help] [--scope private|public]",
 	"",
 	"  (no argument)  print the private-route manifest as JSON",
 	"  --json         the same, said out loud",
 	"  --summary      one line per route, for eyeballing",
+	"  --scope public every page OUTSIDE the private group instead (default: --scope private)",
 	"  --self-test    run the fixture suite; exit 1 on any failure",
 	"  --help, -h     this text",
 ].join("\n");
@@ -590,11 +609,44 @@ export const USAGE = [
  * wave is driven by. Exactly one mode may be named, because `--summary --json` has no honest
  * answer and picking one silently is the same defect wearing a different hat.
  *
+ * `--scope` takes a value (`--scope public` or `--scope=public`) and is not a mode: it says WHICH
+ * manifest the mode prints. A value outside `private`/`public`, or a second `--scope`, is an error.
+ *
  * @param {string[]} argv  arguments after the script name (`process.argv.slice(2)`)
- * @returns {{mode: "json"|"summary"|"self-test"|"help", error: null} |
+ * @returns {{mode: "json"|"summary"|"self-test"|"help", error: null, scope: "private"|"public"} |
  *           {mode: null, error: string}}
  */
 export function parseCliArgs(argv) {
+	/** @type {string[]} */
+	const rest = [];
+	/** @type {string|null} */
+	let scope = null;
+	for (let i = 0; i < argv.length; i++) {
+		const a = argv[i];
+		const eq = a.startsWith("--scope=");
+		if (a !== "--scope" && !eq) {
+			rest.push(a);
+			continue;
+		}
+		const value = eq ? a.slice("--scope=".length) : argv[++i];
+		if (scope !== null) return { mode: null, error: "--scope was given twice" };
+		if (value !== "private" && value !== "public") {
+			return { mode: null, error: `--scope needs private or public, got ${value === undefined ? "nothing" : JSON.stringify(value)}` };
+		}
+		scope = value;
+	}
+	const parsed = parseModes(rest);
+	if (parsed.error !== null) return parsed;
+	return { ...parsed, scope: scope ?? "private" };
+}
+
+/**
+ * The mode half of {@link parseCliArgs}: exactly one of the mode flags, or an error.
+ *
+ * @param {string[]} argv
+ * @returns {{mode: "json"|"summary"|"self-test"|"help", error: null} | {mode: null, error: string}}
+ */
+function parseModes(argv) {
 	/** @type {Record<string, "json"|"summary"|"self-test"|"help">} */
 	const MODES = {
 		"--json": "json",
@@ -892,7 +944,34 @@ function selfTest() {
 	);
 	ok("--help wins over a second mode", parseCliArgs(["--summary", "--help"]).mode === "help");
 	ok("the same mode twice is not a conflict", parseCliArgs(["--json", "--json"]).mode === "json");
-	ok("USAGE names every flag the parser accepts", ["--json", "--summary", "--self-test", "--help"].every((f) => USAGE.includes(f)));
+	ok("USAGE names every flag the parser accepts", ["--json", "--summary", "--self-test", "--help", "--scope"].every((f) => USAGE.includes(f)));
+	ok("no --scope means the private manifest", parseCliArgs(["--json"]).scope === "private");
+	ok("--scope public is read, space form", parseCliArgs(["--summary", "--scope", "public"]).scope === "public");
+	ok("--scope=public is read, = form", parseCliArgs(["--scope=public"]).scope === "public" && parseCliArgs(["--scope=public"]).mode === "json");
+	ok("--scope with a bad value is an ERROR", parseCliArgs(["--scope", "everything"]).mode === null);
+	ok("--scope with no value is an ERROR", parseCliArgs(["--scope"]).mode === null);
+	ok("--scope twice is an ERROR", parseCliArgs(["--scope", "public", "--scope=private"]).mode === null);
+
+	// ── the public surface is the private set's complement over the same walk (#9379) ─────────
+	put("apps/console/app/page.tsx", "export default function Home() { return <div />; }");
+	put("apps/console/app/(public)/login/page.tsx", "export default function Login() { return <div />; }");
+	put("apps/console/app/(public)/gift/[code]/page.tsx", "export default function Gift() { return <div />; }");
+	{
+		const priv = collectConsoleRoutes({ repoRoot: root });
+		const pub = collectConsoleRoutes({ repoRoot: root, surface: "public" });
+		const pubRoutes = pub.routes.map((r) => r.route).sort();
+		ok("the public surface holds exactly the pages outside (private)", JSON.stringify(pubRoutes) === JSON.stringify(["/", "/gift/[code]", "/login"]));
+		ok("no route is in both surfaces", !priv.routes.some((r) => pubRoutes.includes(r.route)));
+		ok("every record names its surface", priv.routes.every((r) => r.surface === "private") && pub.routes.every((r) => r.surface === "public"));
+		ok("the public manifest says scope public", pub.scope === "public" && pub.surface === "public");
+		ok("a public parameter is still a parameter", pub.routes.find((r) => r.route === "/gift/[code]")?.params[0]?.name === "code");
+	}
+	raises("an unknown surface RAISES", () => collectConsoleRoutes({ repoRoot: root, surface: "both" }), "surface must be");
+	raises(
+		"a public scan with the private group gone RAISES rather than calling every page public",
+		() => collectConsoleRoutes({ repoRoot: root, surface: "public", scope: "(missing)" }),
+		"does not exist",
+	);
 
 	for (const d of [root, empty, noShellNeeded, badComment, dup, dupExt, dupBoundary])
 		rmSync(d, { recursive: true, force: true });
@@ -929,9 +1008,9 @@ if (invokedDirectly) {
 			process.exit(1);
 		}
 	}
-	const manifest = collectConsoleRoutes();
+	const manifest = collectConsoleRoutes({ surface: parsed.scope });
 	if (parsed.mode === "summary") {
-		console.log(`${manifest.routes.length} private routes · shells: ${manifest.shells.map((s) => s.name).join(", ")}\n`);
+		console.log(`${manifest.routes.length} ${parsed.scope} routes · shells: ${manifest.shells.map((s) => s.name).join(", ")}\n`);
 		for (const r of manifest.routes) {
 			const ld = r.boundaries.loading;
 			const loading = ld.file === null ? "no-loading" : ld.own ? "own" : `inherited+${ld.distance}`;
