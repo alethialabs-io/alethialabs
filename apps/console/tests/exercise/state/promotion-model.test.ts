@@ -109,6 +109,10 @@ function intended(status: PromotionStatus, event: PromotionEvent): PromotionStat
 		case "jobFailed":
 			// either phase's job can fail while the promotion has not ended
 			return OPEN.includes(status) ? "FAILED" : null;
+		case "jobCancelled":
+			// a cancelled PLAN or DEPLOY ends the promotion that waited on it, which releases its target's
+			// slot (#9492); one that already ended keeps its ending
+			return OPEN.includes(status) ? "CANCELLED" : null;
 		case "reject":
 			// an approver decides only what waits for a decision
 			return status === "PENDING_APPROVAL" ? "CANCELLED" : null;
@@ -233,7 +237,7 @@ describe("the promotion machine (declared: PROMOTION_EVENTS)", () => {
 		// The writes that used to overwrite an ending: a DEPLOY success onto a cancelled promotion, a
 		// cancel or a reject onto a finished one, a late gate evaluation onto any ending.
 		for (const s of TERMINAL) {
-			for (const e of ["deploySucceeded", "cancel", "reject", "jobFailed", ...GATE_EVENTS] satisfies PromotionEvent[]) {
+			for (const e of ["deploySucceeded", "cancel", "reject", "jobFailed", "jobCancelled", ...GATE_EVENTS] satisfies PromotionEvent[]) {
 				expect(step(PROMOTION_MACHINE, s, e).ok, `${e} from ${s}`).toBe(false);
 			}
 		}
