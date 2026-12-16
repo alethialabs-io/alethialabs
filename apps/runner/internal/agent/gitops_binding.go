@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -17,7 +18,9 @@ import (
 //  1. before the stage: register the GitHub App repos ArgoCD reads; the console answers the binding id,
 //     audience and ServiceAccount the stage renders the refresher with;
 //  2. after the stage: register the cluster's ServiceAccount issuer and PUBLIC keys the stage read, so
-//     the console can verify the refresher's projected token.
+//     the console can verify the refresher's projected token — with the repos the stage actually wired,
+//     so the binding names no repo the refresher has no Secret for (#9446). When the stage instead
+//     REMOVED the environment's refresher (it wired none), delete the binding (#9446).
 //
 // Neither call can fail the deploy. Without the binding the deploy works exactly as before (the token
 // it wrote expires in an hour); a failure is a warning in the job log.
@@ -65,26 +68,57 @@ func refresherConsoleURL(audience, runnerURL string) string {
 	return strings.TrimRight(runnerURL, "/")
 }
 
-// completeGitopsBinding is step 2: it reads what the stage's wiring did from result.json and, when the
-// refresher was applied, registers the cluster's issuer and public keys. A wiring warning is already
-// in the job log (the stage printed it).
+// gitopsBindingRemover deletes the job environment's binding. RunnerAPIClient implements it; a JobAPI
+// that does not (a test double) removes nothing.
+type gitopsBindingRemover interface {
+	DeleteGitopsBinding(jobID string) error
+}
+
+// completeGitopsBinding is step 2: it reads what the stage's wiring did from result.json. When the
+// refresher was applied, it registers the cluster's issuer and public keys with the repos it renews;
+// when the stage removed the environment's refresher, it deletes the binding. A wiring warning is
+// already in the job log (the stage printed it).
 func (w *Runner) completeGitopsBinding(jobID string, binding *provisioner.GitCredentialRefresher, workDir string, stderr io.Writer) {
-	if binding == nil {
+	result, err := readPlanResult(workDir)
+	if err != nil || result == nil || result.GitRefresher == nil {
 		return
 	}
-	result, err := readPlanResult(workDir)
-	if err != nil || result == nil || result.GitRefresher == nil || !result.GitRefresher.Applied {
+	report := result.GitRefresher
+	if report.Removed {
+		w.deleteGitopsBinding(jobID, stderr)
+		return
+	}
+	if binding == nil || !report.Applied {
 		return
 	}
 	reg, ok := w.api.(gitopsBindingRegistrar)
 	if !ok {
 		return
 	}
+	// The wired repos — a subset of what step 1 registered. A stage that reports none (it cannot apply
+	// a refresher without one) keeps step 1's list rather than send an empty one the console refuses.
+	repos := report.Repos
+	if len(repos) == 0 {
+		repos = binding.Repos
+	}
 	if _, err := reg.RegisterGitopsBinding(jobID, GitopsBindingRequest{
-		Repos:  binding.Repos,
-		Issuer: result.GitRefresher.Issuer,
-		JWKS:   result.GitRefresher.JWKS,
+		Repos:  repos,
+		Issuer: report.Issuer,
+		JWKS:   report.JWKS,
 	}); err != nil {
 		fmt.Fprintf(stderr, "Warning: the cluster's ServiceAccount keys were not registered (%v); the ArgoCD git credential refresher cannot renew until the next deploy\n", err)
+	}
+}
+
+// deleteGitopsBinding deletes the environment's binding after the stage removed its refresher, so the
+// console mints no further token for that ServiceAccount. A console without the call is not reported
+// (there is nothing it could do); any other failure is a warning — the refresher is already gone.
+func (w *Runner) deleteGitopsBinding(jobID string, stderr io.Writer) {
+	rm, ok := w.api.(gitopsBindingRemover)
+	if !ok {
+		return
+	}
+	if err := rm.DeleteGitopsBinding(jobID); err != nil && !errors.Is(err, errGitopsBindingDeleteUnsupported) {
+		fmt.Fprintf(stderr, "Warning: the GitOps credential binding was not deleted (%v); it is deleted by the next deploy\n", err)
 	}
 }

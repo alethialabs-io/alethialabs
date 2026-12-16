@@ -15,8 +15,9 @@
 //
 // LIFECYCLE. The deploy job registers the row in two steps through `POST /api/jobs/:id/gitops-binding`:
 // first the repos (the row exists, the refresher can be rendered with its id), then the cluster's
-// issuer and keys once the deploy has read them. Until the second step — and after the environment is
-// deleted, which deletes the row (cascade) — the token route answers the same retryable 401
+// issuer and keys once the deploy has read them. A deploy that wires no refresher removes it from the
+// cluster and deletes the row through `DELETE` on the same route (#9446). Until the second step — and
+// after the environment is deleted, which deletes the row (cascade) — the token route answers the same retryable 401
 // `unauthorized` it gives a token that does not verify, so a binding's state is not observable from
 // outside.
 //
