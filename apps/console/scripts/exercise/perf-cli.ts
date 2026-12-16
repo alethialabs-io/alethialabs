@@ -125,6 +125,17 @@ export function readWallRow(runs: readonly CaseRun[], readOnly: ReadonlyMap<stri
 	return measured("cli-read-wall", "ms", p95, all.length, detail);
 }
 
+/**
+ * The environment the binary runs in: this process's, with a fresh HOME, the update check off, and
+ * every other ALETHIA_* variable removed so no token, origin or agent switch leaks into the timing.
+ */
+export function cliEnv(home: string): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
+	for (const key of Object.keys(env)) if (key.startsWith("ALETHIA_")) delete env[key];
+	env.ALETHIA_NO_UPDATE_CHECK = "1";
+	return env;
+}
+
 /** Time `--help` cold starts: `samples` runs per round, each in a fresh HOME. */
 function helpTimings(binary: string, samples: number, rounds: number): number[][] {
 	const perRound: number[][] = [];
@@ -134,7 +145,7 @@ function helpTimings(binary: string, samples: number, rounds: number): number[][
 			const home = mkdtempSync(path.join(tmpdir(), "perf-cli-"));
 			try {
 				const started = performance.now();
-				const res = spawnSync(binary, ["--help"], { env: { PATH: process.env.PATH ?? "", HOME: home, ALETHIA_NO_UPDATE_CHECK: "1" }, stdio: "ignore" });
+				const res = spawnSync(binary, ["--help"], { env: cliEnv(home), stdio: "ignore" });
 				const ms = performance.now() - started;
 				if (res.status !== 0) throw new Error(`\`${path.basename(binary)} --help\` exited ${String(res.status)}`);
 				these.push(ms);
@@ -191,6 +202,8 @@ function selfTest(): number {
 		threw = true;
 	}
 	failures += check("refuses a report of another schema", threw);
+	const env = cliEnv("/tmp/x");
+	failures += check("the binary's environment keeps no ALETHIA_* but the update switch", env.HOME === "/tmp/x" && env.ALETHIA_NO_UPDATE_CHECK === "1" && Object.keys(env).filter((k) => k.startsWith("ALETHIA_")).length === 1);
 	const help = helpRow([[10, 12, 30], [11, 11, 11], [50, 9, 9]]);
 	failures += check("help: median of round p95s [30, 11, 50] = 30", help.value === 30 && help.samples === 9);
 	return failures;
@@ -219,7 +232,7 @@ function main(argv: string[]): number {
 		} else {
 			const home = mkdtempSync(path.join(tmpdir(), "perf-cli-"));
 			try {
-				const res = spawnSync(binary, ["mcp", "--tools", "destructive", "-o", "json"], { env: { PATH: process.env.PATH ?? "", HOME: home, ALETHIA_NO_UPDATE_CHECK: "1" }, encoding: "utf8" });
+				const res = spawnSync(binary, ["mcp", "--tools", "destructive", "-o", "json"], { env: cliEnv(home), encoding: "utf8" });
 				if (res.status !== 0) throw new Error(`\`alethia mcp --tools destructive -o json\` exited ${String(res.status)}`);
 				catalogText = res.stdout;
 			} finally {
