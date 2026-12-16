@@ -236,6 +236,13 @@ export const NOT_A_MEASUREMENT = {
 			"in the tree derives a verdict from it.",
 		issue: "#4397",
 	},
+	"exercise-cli-nightly.yml": {
+		why:
+			"The CLI matrix (spec 4.2). Its verdict is the job's own red or green: a contract violation no " +
+			"finding lists fails the run in place. Its two uploads are per-case reports a person reads when a " +
+			"run is red; no repo file consumes them and nothing is derived from them later.",
+		issue: "#9381",
+	},
 	"catalog-drift.yml": {
 		why: "Drift detector: it fails in place or opens an issue, and uploads no artifact any repo file reads.",
 		issue: "#4397",
