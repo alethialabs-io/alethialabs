@@ -16,8 +16,8 @@ vi.mock("@/lib/addons/iac-scan-finalize", () => ({ finalizeIacScan: vi.fn() }));
 const transitionEnv = vi.fn().mockResolvedValue(true);
 vi.mock("@/lib/db/env-status", () => ({ transitionEnv: (...a: unknown[]) => transitionEnv(...a) }));
 vi.mock("@/lib/jobs/finalize-deployment", () => ({ setIacSourceStatus: vi.fn().mockResolvedValue(undefined) }));
-const failPromotionForJob = vi.fn().mockResolvedValue(undefined);
-vi.mock("@/lib/promotions/lifecycle", () => ({ failPromotionForJob: (...a: unknown[]) => failPromotionForJob(...a) }));
+const settlePromotionForJob = vi.fn().mockResolvedValue(false);
+vi.mock("@/lib/promotions/settle", () => ({ settlePromotionForJob: (...a: unknown[]) => settlePromotionForJob(...a) }));
 const recordPullRequestPlanOutcome = vi.fn().mockResolvedValue(true);
 vi.mock("@/lib/git/pr-loop/plan-outcome", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/git/pr-loop/plan-outcome")>();
@@ -60,7 +60,7 @@ describe("recordJobFailed — a pull-request loop job refused at claim (#8417)",
 			advanceAfterLoopJobEnded.mock.invocationCallOrder[0],
 		);
 		expect(transitionEnv).not.toHaveBeenCalled();
-		expect(failPromotionForJob).not.toHaveBeenCalled();
+		expect(settlePromotionForJob).not.toHaveBeenCalled();
 	});
 
 	it("advances the check of a DESIGN_FILE job", async () => {
@@ -78,5 +78,17 @@ describe("recordJobFailed — a pull-request loop job refused at claim (#8417)",
 		advanceAfterLoopJobEnded.mockRejectedValueOnce(new Error("GitHub 502"));
 		await expect(refuse(failed("DESIGN_FILE", designFileJobKey(PR, HEAD), null))).resolves.toBeUndefined();
 		expect(jlogError).toHaveBeenCalledWith("advance pull request check error", expect.anything());
+	});
+});
+
+describe("recordJobFailed — the promotion a failed PLAN or DEPLOY backs (#9492)", () => {
+	it.each(["PLAN", "DEPLOY"] as const)("settles the promotion of a failed %s as FAILED", async (type) => {
+		await refuse(failed(type, null));
+		expect(settlePromotionForJob).toHaveBeenCalledWith("job-1", "FAILED");
+	});
+
+	it("touches no promotion for a job type a promotion never waits on", async () => {
+		await refuse(failed("DESTROY", null));
+		expect(settlePromotionForJob).not.toHaveBeenCalled();
 	});
 });

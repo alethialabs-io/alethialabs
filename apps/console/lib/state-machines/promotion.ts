@@ -39,6 +39,7 @@ export type PromotionEvent =
 	| "deploy"
 	| "deploySucceeded"
 	| "jobFailed"
+	| "jobCancelled"
 	| "reject"
 	| "cancel";
 
@@ -59,8 +60,13 @@ export const PROMOTION_EVENTS = {
 	deploy: { from: ["PENDING_PLAN", "PENDING_APPROVAL"], to: "DEPLOYING" },
 	// finalizePromotionOnDeploy: the DEPLOY job succeeded.
 	deploySucceeded: { from: ["DEPLOYING"], to: "SUCCEEDED" },
-	// failPromotionForJob: the promotion's PLAN or DEPLOY job failed.
+	// settlePromotionForJob: the promotion's PLAN or DEPLOY job failed — the runner reported it, the claim
+	// refused it, or the stale-job sweep failed it terminally (#9492).
 	jobFailed: { from: ["PENDING_PLAN", "PENDING_APPROVAL", "DEPLOYING"], to: "FAILED" },
+	// settlePromotionForJob: the promotion's PLAN or DEPLOY job was cancelled — by a person (Jobs page,
+	// `alethia job cancel`) or reported CANCELLED by its runner. Before #9492 nothing fired this, and the
+	// promotion stayed in flight holding its target's slot.
+	jobCancelled: { from: ["PENDING_PLAN", "PENDING_APPROVAL", "DEPLOYING"], to: "CANCELLED" },
 	// reject: an approver turns it down while it waits for approval.
 	reject: { from: ["PENDING_APPROVAL"], to: "CANCELLED" },
 	// cancel: a person stops a promotion that has not ended.
@@ -100,7 +106,8 @@ export const PROMOTION_EVENT_WRITERS = {
 	block: ["applyGateDecision"],
 	deploy: ["applyGateDecision"],
 	deploySucceeded: ["finalizePromotionOnDeploy"],
-	jobFailed: ["failPromotionForJob"],
+	jobFailed: ["settlePromotionForJob"],
+	jobCancelled: ["settlePromotionForJob"],
 	reject: ["reject"],
 	cancel: ["cancel"],
 } as const satisfies { readonly [K in PromotionEvent]: readonly string[] };

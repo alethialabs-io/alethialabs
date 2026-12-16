@@ -16,6 +16,8 @@
 //   4. The runner is signalled from what the flip ACTUALLY changed: a row that had been claimed by a
 //      runner (its `runner_id` is set) is torn down mid-flight; one still QUEUED needs no signal.
 //      The signal goes after the write commits, and a failed delivery never fails the cancel.
+//   5. The promotion a cancelled PLAN or DEPLOY backs is settled CANCELLED through the promotion
+//      machine (lib/promotions/settle.ts), so it stops holding its target's slot (#9492).
 
 import "server-only";
 
@@ -25,6 +27,7 @@ import type { ResolvedScope } from "@/lib/authz/types";
 import type { Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { permissionToCancel } from "@/lib/jobs/operation";
+import { canBackPromotion, settlePromotionForJob } from "@/lib/promotions/settle";
 import { notifyRunnerCancel } from "@/lib/runners/cancel-signal";
 import { JOB_EVENTS } from "@/lib/state-machines/job";
 
@@ -85,6 +88,13 @@ export async function cancelJobAs(
 			tx.select({ status: jobs.status }).from(jobs).where(and(eq(jobs.id, jobId), where)).limit(1),
 		);
 		return { kind: "not-cancellable", status: now?.status ?? job.status };
+	}
+
+	// The promotion this PLAN or DEPLOY backs ends with it, releasing its target's slot (#9492). Before
+	// the runner signal, so a runner that reports CANCELLED finds it settled (its report settling it
+	// again is a no-op). Never fails the cancel.
+	if (canBackPromotion(job.job_type)) {
+		await settlePromotionForJob(jobId, "CANCELLED").catch(() => {});
 	}
 
 	// What the flip changed decides the signal: a runner had claimed it iff its runner_id is set.
