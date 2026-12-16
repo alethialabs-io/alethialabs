@@ -220,34 +220,49 @@ export async function finalizeDeployment(jobId: string) {
 	}
 
 	// A successful DESTROY tore the environment's infrastructure down: record that on the rows that say
-	// whether a cluster runs (#6122). The environment's deploy stamp is cleared and its cluster row is
-	// marked DESTROYED, so "a cluster under management" (lib/queries/usage-counts.ts) stops counting it —
-	// including after a later plan moves the environment back to DRAFT, which a status alone cannot tell
-	// apart from a live environment's re-plan. Gated on the environment still being in the teardown the
-	// status route is about to finish (destroySuccess's from-set): a straggler arriving after a redeploy
-	// must not erase the stamp of infrastructure that exists again.
+	// whether anything runs (#6122, #9425). The environment's deploy stamp is cleared and its cluster,
+	// database, cache and queue rows are marked DESTROYED, so "a cluster under management"
+	// (lib/queries/usage-counts.ts) stops counting it — including after a later plan moves the
+	// environment back to DRAFT, which a status alone cannot tell apart from a live environment's
+	// re-plan — and the canvas, which reads each node's state from its row (lib/canvas/node-status.ts
+	// resolveNodeStatus), stops showing a torn-down database, cache or queue as live. Before #9425 only
+	// the cluster row was marked, so those rows stayed ACTIVE under a DESTROYED environment.
+	// Gated on the environment still being in the teardown the status route is about to finish
+	// (destroySuccess's from-set): a straggler arriving after a redeploy must not erase the stamp of
+	// infrastructure that exists again. One transaction, so the rows never disagree with the stamp.
 	if (job.job_type === "DESTROY") {
-		const torn = await db
-			.update(projectEnvironments)
-			.set({ last_deployed_at: null, updated_at: new Date() })
-			.where(
-				and(
-					eq(projectEnvironments.id, job.environment_id),
-					inArray(projectEnvironments.status, ["DESTROYING", "QUEUED"]),
-				),
-			)
-			.returning({ id: projectEnvironments.id });
-		if (torn.length > 0) {
-			await db
-				.update(projectCluster)
-				.set({ status: "DESTROYED", updated_at: new Date() })
+		const projectId = job.project_id;
+		const environmentId = job.environment_id;
+		await db.transaction(async (tx) => {
+			const torn = await tx
+				.update(projectEnvironments)
+				.set({ last_deployed_at: null, updated_at: new Date() })
 				.where(
 					and(
-						eq(projectCluster.project_id, job.project_id),
-						eq(projectCluster.environment_id, job.environment_id),
+						eq(projectEnvironments.id, environmentId),
+						inArray(projectEnvironments.status, ["DESTROYING", "QUEUED"]),
 					),
-				);
-		}
+				)
+				.returning({ id: projectEnvironments.id });
+			if (torn.length === 0) return;
+			const now = new Date();
+			await tx
+				.update(projectCluster)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId)));
+			await tx
+				.update(projectDatabases)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectDatabases.project_id, projectId), eq(projectDatabases.environment_id, environmentId)));
+			await tx
+				.update(projectCaches)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectCaches.project_id, projectId), eq(projectCaches.environment_id, environmentId)));
+			await tx
+				.update(projectQueues)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectQueues.project_id, projectId), eq(projectQueues.environment_id, environmentId)));
+		});
 		return;
 	}
 
