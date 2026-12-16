@@ -140,7 +140,9 @@ function mockScope(envs: EnvRow[], projectOrg: string | null = "org-1") {
 		update: () => ({
 			set: (v: Record<string, unknown>) => {
 				updates.push(v);
-				return { where: async () => undefined };
+				// Awaited directly (the plan-job write), or through `.returning()` by transitionPromotion,
+				// which answers whether the compare-and-set moved the row.
+				return { where: () => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: "promo-1" }] }) };
 			},
 		}),
 	};
