@@ -222,11 +222,24 @@ export async function verifyServiceAccountJwt(
 }
 
 /**
+ * The part of a response {@link readCappedText} reads. Structural, so both the platform `Response` and
+ * undici's (what safeFetch returns) satisfy it.
+ */
+export interface StreamingResponse {
+	body: {
+		getReader(): {
+			read(): Promise<{ done: boolean; value?: Uint8Array }>;
+			cancel(reason?: unknown): Promise<void>;
+		};
+	} | null;
+}
+
+/**
  * Reads `response`'s body as UTF-8, aborting as soon as it passes `maxBytes` or `signal` fires — so an
  * oversized or slow answer is cut off while it streams, never buffered whole first. Null on either.
  */
 export async function readCappedText(
-	response: Response,
+	response: StreamingResponse,
 	maxBytes: number,
 	signal: AbortSignal,
 ): Promise<string | null> {
@@ -245,6 +258,7 @@ export async function readCappedText(
 			const { done, value } = await reader.read();
 			if (signal.aborted) return null;
 			if (done) break;
+			if (value === undefined) continue;
 			total += value.byteLength;
 			if (total > maxBytes) {
 				await reader.cancel().catch(() => {});
