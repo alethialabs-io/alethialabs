@@ -9,10 +9,16 @@
 //   node scripts/exercise/rum-read.mjs --out <file.json> [--days 28] [--min-views 50]
 //   node scripts/exercise/rum-read.mjs --self-test
 //
-// THE SOURCE. The console reports Core Web Vitals from the browser as `web_vitals` events
-// (apps/console/components/analytics/web-vitals.tsx): `metric` (LCP, INP, CLS, FCP, TTFB), `value`
-// (ms; CLS a unitless score) and `route` (window.location.pathname). They land in PostHog. This
-// reads them back with one HogQL query through PostHog's query API.
+// THE SOURCE. The console's browsers report Core Web Vitals into PostHog in one of two shapes, and
+// this reads both (apps/console/components/providers/analytics-provider.tsx decides which):
+//   - with PostHog on (production), PostHog's own capture (`capture_performance: { web_vitals }`):
+//     `$web_vitals` events carrying `$web_vitals_<LCP|INP|CLS|FCP>_value` and the page's `$pathname`.
+//     posthog-js measures LCP, CLS, FCP and INP only, so production has NO TTFB sample, and field-ttfb
+//     reads NOT MEASURED with that reason rather than borrowing another metric's number;
+//   - the console's own reporter (components/analytics/web-vitals.tsx, mounted only on the Umami path,
+//     so a self-host that also points it at PostHog): `web_vitals` events with `metric`, `value` (ms;
+//     CLS a unitless score) and `route` (the pathname), TTFB included.
+// The spec's §1.1 names only the second shape; production sends the first.
 //
 // READ-ONLY. The only call is POST /api/projects/<id>/query/ with a SELECT. It writes nothing to
 // PostHog, files nothing and stores nothing but the measurement file.
@@ -186,35 +192,96 @@ export function fieldRows(samples, routes, minViews) {
 }
 
 /**
- * The HogQL query: every field-metric sample of the window, newest first.
+ * A host filter clause, keeping only characters a host can contain.
+ * @param {string} host  "" for every host
+ * @returns {string}
+ */
+function hostClause(host) {
+	return host === "" ? "" : ` AND properties.$host = '${host.replace(/[^a-zA-Z0-9.:-]/g, "")}'`;
+}
+
+/**
+ * The HogQL query over PostHog's own `$web_vitals` events: one row per event, a column per metric.
  * @param {number} days
  * @param {string} host  "" for every host
  * @returns {string}
  */
-export function hogql(days, host) {
-	const hostFilter = host === "" ? "" : ` AND properties.$host = '${host.replace(/[^a-zA-Z0-9.:-]/g, "")}'`;
+export function hogqlNative(days, host) {
 	return (
-		"SELECT properties.route, properties.metric, toFloat(properties.value), properties.$host FROM events " +
-		`WHERE event = 'web_vitals' AND timestamp > now() - INTERVAL ${Math.trunc(days)} DAY ` +
-		`AND properties.metric IN ('LCP', 'INP', 'CLS', 'TTFB')${hostFilter} ` +
+		"SELECT coalesce(properties.$pathname, path(properties.$current_url)), properties.$host, " +
+		"toFloat(properties.$web_vitals_LCP_value), toFloat(properties.$web_vitals_INP_value), toFloat(properties.$web_vitals_CLS_value) " +
+		`FROM events WHERE event = '$web_vitals' AND timestamp > now() - INTERVAL ${Math.trunc(days)} DAY${hostClause(host)} ` +
 		`ORDER BY timestamp DESC LIMIT ${ROW_LIMIT}`
 	);
 }
 
 /**
- * Read the query's result rows into samples, dropping malformed ones.
+ * The HogQL query over the console's own `web_vitals` events: one row per sample.
+ * @param {number} days
+ * @param {string} host  "" for every host
+ * @returns {string}
+ */
+export function hogql(days, host) {
+	return (
+		"SELECT properties.route, properties.metric, toFloat(properties.value), properties.$host FROM events " +
+		`WHERE event = 'web_vitals' AND timestamp > now() - INTERVAL ${Math.trunc(days)} DAY ` +
+		`AND properties.metric IN ('LCP', 'INP', 'CLS', 'TTFB')${hostClause(host)} ` +
+		`ORDER BY timestamp DESC LIMIT ${ROW_LIMIT}`
+	);
+}
+
+/**
+ * The result rows of a query answer.
+ * @param {unknown} body
+ * @returns {unknown[]}
+ */
+function resultsOf(body) {
+	if (typeof body !== "object" || body === null || !("results" in body) || !Array.isArray(body.results)) throw new Error("PostHog answered without a results list");
+	return body.results;
+}
+
+/**
+ * Is `v` a usable measurement?
+ * @param {unknown} v
+ * @returns {v is number}
+ */
+function isValue(v) {
+	return typeof v === "number" && Number.isFinite(v) && v >= 0;
+}
+
+/**
+ * Read the console reporter's rows into samples, dropping malformed ones.
  * @param {unknown} body
  * @returns {Sample[]}
  */
 export function samplesOf(body) {
-	if (typeof body !== "object" || body === null || !("results" in body) || !Array.isArray(body.results)) throw new Error("PostHog answered without a results list");
 	/** @type {Sample[]} */
 	const out = [];
-	for (const r of body.results) {
+	for (const r of resultsOf(body)) {
 		if (!Array.isArray(r)) continue;
 		const [route, metric, value, host] = r;
-		if (typeof route !== "string" || typeof metric !== "string" || typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
+		if (typeof route !== "string" || typeof metric !== "string" || !isValue(value)) continue;
 		out.push({ route, metric, value, host: typeof host === "string" ? host : "" });
+	}
+	return out;
+}
+
+/**
+ * Read PostHog's `$web_vitals` rows into samples: each event gives up to three (LCP, INP, CLS).
+ * @param {unknown} body
+ * @returns {Sample[]}
+ */
+export function nativeSamplesOf(body) {
+	/** @type {Sample[]} */
+	const out = [];
+	for (const r of resultsOf(body)) {
+		if (!Array.isArray(r)) continue;
+		const [route, host, lcp, inp, cls] = r;
+		if (typeof route !== "string") continue;
+		const h = typeof host === "string" ? host : "";
+		if (isValue(lcp)) out.push({ route, metric: "LCP", value: lcp, host: h });
+		if (isValue(inp)) out.push({ route, metric: "INP", value: inp, host: h });
+		if (isValue(cls)) out.push({ route, metric: "CLS", value: cls, host: h });
 	}
 	return out;
 }
@@ -274,6 +341,9 @@ function selfTest() {
 	check("a pathname no route matches is counted", unmatched === 1);
 	check("no INP samples is NOT_MEASURED", rows.find((r) => r.id === "field-inp")?.status === "NOT_MEASURED");
 	check("the host filter strips anything but a host", hogql(28, "app.example.io'; DROP").includes("properties.$host = 'app.example.ioDROP'"));
+	const native = nativeSamplesOf({ results: [["/acme", "h", 1200, null, 0.02], ["/acme", "h", null, 80, null], [null, "h", 1, 1, 1]] });
+	check("a native event gives one sample per metric it carries", native.length === 3 && native.filter((x) => x.metric === "LCP").length === 1 && native.some((x) => x.metric === "INP" && x.value === 80));
+	check("the native query reads $web_vitals and its value properties", hogqlNative(28, "").includes("event = '$web_vitals'") && hogqlNative(28, "").includes("$web_vitals_INP_value"));
 	check("malformed rows are dropped", samplesOf({ results: [["/a", "LCP", 1, "h"], ["/a", "LCP", "x", "h"], ["/a", "LCP", -1, "h"]] }).length === 1);
 	return failures;
 }
@@ -300,24 +370,45 @@ async function main(argv) {
 		write(out, context, FIELD_ROWS.map((r) => notMeasured(r, `not configured: ${missing} unset`)));
 		return 0;
 	}
-	const res = await fetch(`${host}/api/projects/${encodeURIComponent(project)}/query/`, {
-		method: "POST",
-		headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-		body: JSON.stringify({ query: { kind: "HogQLQuery", query: hogql(days, rumHost) } }),
-	});
-	if (!res.ok) {
-		const why = res.status === 401 || res.status === 403 ? `PostHog refused the key (HTTP ${res.status}): rotate POSTHOG_PERSONAL_API_KEY with the query:read scope` : `PostHog query failed (HTTP ${res.status})`;
+	/**
+	 * Run one HogQL query; a refusal is returned as the reason, never thrown.
+	 * @param {string} query
+	 * @returns {Promise<{ body: unknown, why: null } | { body: null, why: string }>}
+	 */
+	const run = async (query) => {
+		const res = await fetch(`${host}/api/projects/${encodeURIComponent(project)}/query/`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ query: { kind: "HogQLQuery", query } }),
+		});
+		if (res.ok) return { body: await res.json(), why: null };
+		await res.body?.cancel();
+		return { body: null, why: res.status === 401 || res.status === 403 ? `PostHog refused the key (HTTP ${res.status}): rotate POSTHOG_PERSONAL_API_KEY with the query:read scope` : `PostHog query failed (HTTP ${res.status})` };
+	};
+	const native = await run(hogqlNative(days, rumHost));
+	const custom = native.why === null ? await run(hogql(days, rumHost)) : native;
+	if (native.why !== null || custom.why !== null) {
+		const why = native.why ?? custom.why ?? "PostHog query failed";
 		console.log(`::warning::rum-read: ${why}`);
 		write(out, context, FIELD_ROWS.map((r) => notMeasured(r, why)));
 		return 0;
 	}
-	const samples = samplesOf(await res.json());
+	const nativeSamples = nativeSamplesOf(native.body);
+	const customSamples = samplesOf(custom.body);
+	const samples = [...nativeSamples, ...customSamples];
+	context.native_samples = nativeSamples.length;
+	context.reporter_samples = customSamples.length;
 	const routes = /** @type {Array<Record<string, unknown>>} */ (loadBudgets().route_classes ?? []).map((r) => String(r.route));
-	const { rows, unmatched } = fieldRows(samples, routes, minViews);
+	const { rows: measuredRows, unmatched } = fieldRows(samples, routes, minViews);
+	const rows = measuredRows.map((r) =>
+		r.id === "field-ttfb" && r.status === "NOT_MEASURED" && !samples.some((s) => s.metric === "TTFB")
+			? { ...r, reason: "no TTFB samples: production reports through PostHog's own web-vitals capture, which measures LCP, INP, CLS and FCP only" }
+			: r,
+	);
 	const hosts = new Map();
 	for (const s of samples) hosts.set(s.host, (hosts.get(s.host) ?? 0) + 1);
 	context.samples = samples.length;
-	context.truncated = samples.length >= ROW_LIMIT;
+	context.truncated = nativeSamples.length >= ROW_LIMIT || customSamples.length >= ROW_LIMIT;
 	context.unmatched_pathnames = unmatched;
 	context.hosts = [...hosts.entries()].sort((a, b) => b[1] - a[1]).map(([h, n]) => `${h || "(none)"}:${n}`).join(", ");
 	write(out, context, rows);
