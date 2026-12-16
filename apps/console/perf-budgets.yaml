@@ -24,6 +24,14 @@
 # and every other route to bundle-first-load-shell. A route has a Web Vitals budget in
 # docs/exercise/inventory.json once its class's lab-lcp row is MEASURED.
 #
+# `route_bundle_ceilings` holds R10's ENFORCED number, one row per route (#9475, maintainer ruling
+# 2026-12-16): no console route met the 250 kB / 500 kB targets at the first measurement, the targets
+# stay the long-term goal and are not a beta gate, and each route instead carries its own MEASURED
+# ceiling — 1.2 × its first CI measurement, only ever lowered after — so its first-load JS can only
+# shrink. Recorded from the `R10-MEASURED` line of the ts-build job with
+#   node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>
+# A route with no row (a route added later) is held to its class row's target and reported, not failed.
+#
 # The format is a strict YAML subset (scripts/exercise/lib/perf-budgets.mjs says which); comments
 # live only in this header — a row's remark goes in `note:`.
 
