@@ -22,6 +22,7 @@ import {
 } from "@/lib/runners/lifecycle-token";
 import { verifySnapshot } from "@/lib/runners/snapshot-sig";
 import { designFileBundleForClaim } from "@/lib/storage/design-file-bundle";
+import { failClaimedJob } from "@/lib/jobs/fail-at-claim";
 import { recordJobFailed } from "@/lib/jobs/job-failed";
 import { log } from "@/lib/observability/log";
 import {
@@ -66,6 +67,16 @@ function referencedConnectorSlugs(snapshot: unknown): string[] {
 /** The logger for one claimed job. */
 function claimLog(jobId: string) {
 	return log.child({ component: "job-claim", job_id: jobId });
+}
+
+/**
+ * The answer when a claim-time refusal found the job no longer CLAIMED by this runner — a person
+ * cancelled it in between (lib/jobs/fail-at-claim.ts). The job already ended, so nothing is failed,
+ * no failure side effect runs, and the runner is handed no job.
+ */
+function leftClaimed(jobId: string): NextResponse {
+	claimLog(jobId).info("Job left CLAIMED before the claim could fail it; leaving its status as it is");
+	return NextResponse.json({ job: null });
 }
 
 /**
@@ -137,10 +148,7 @@ export async function POST(req: Request) {
 		if (!verifySnapshot(job.config_snapshot, job.config_snapshot_sig)) {
 			const reason =
 				"config_snapshot signature verification failed — the snapshot was modified after enqueue";
-			await db
-				.update(jobs)
-				.set({ status: "FAILED", error_message: reason, completed_at: new Date() })
-				.where(eq(jobs.id, job.id));
+			if (!(await failClaimedJob(db, job.id, runnerId, reason))) return leftClaimed(job.id);
 			// The rest of a failure (env, promotion, alert, scan row), as a runner-reported one gets.
 			await recordJobFailed(db, job.id, job, reason, claimLog(job.id));
 			console.error(
@@ -161,10 +169,7 @@ export async function POST(req: Request) {
 		// (job_required_capabilities) ever disagrees with this one — the defence this check is kept for.
 		const capabilityRefusal = refusalForRunner(job.job_type, job.config_snapshot, capabilities);
 		if (capabilityRefusal) {
-			await db
-				.update(jobs)
-				.set({ status: "FAILED", error_message: capabilityRefusal, completed_at: new Date() })
-				.where(eq(jobs.id, job.id));
+			if (!(await failClaimedJob(db, job.id, runnerId, capabilityRefusal))) return leftClaimed(job.id);
 			await recordJobFailed(db, job.id, job, capabilityRefusal, claimLog(job.id));
 			return NextResponse.json({ error: capabilityRefusal }, { status: 409 });
 		}
@@ -186,25 +191,10 @@ export async function POST(req: Request) {
 		// response (lib/runners/lifecycle-token.ts) — the stored snapshot never carries it.
 		const tokenIssue = await issueLifecycleRunnerToken(db, job, runnerId);
 		if (tokenIssue.kind === "refused") {
-			await db
-				.update(jobs)
-				.set({
-					status: "FAILED",
-					error_message: `Runner token handoff refused: ${tokenIssue.reason}`,
-					completed_at: new Date(),
-				})
-				.where(eq(jobs.id, job.id));
-			await recordJobFailed(
-				db,
-				job.id,
-				job,
-				`Runner token handoff refused: ${tokenIssue.reason}`,
-				claimLog(job.id),
-			);
-			return NextResponse.json(
-				{ error: `Runner token handoff refused: ${tokenIssue.reason}` },
-				{ status: 409 },
-			);
+			const reason = `Runner token handoff refused: ${tokenIssue.reason}`;
+			if (!(await failClaimedJob(db, job.id, runnerId, reason))) return leftClaimed(job.id);
+			await recordJobFailed(db, job.id, job, reason, claimLog(job.id));
+			return NextResponse.json({ error: reason }, { status: 409 });
 		}
 		const issuedSnapshot =
 			tokenIssue.kind === "issued"
@@ -395,10 +385,7 @@ export async function POST(req: Request) {
 			} catch (bundleErr) {
 				const reason = `Design file bundle handoff failed: ${bundleErr instanceof Error ? bundleErr.message : "unreadable"}`;
 				claimLog(job.id).error("Design file bundle handoff failed", { err: bundleErr });
-				await db
-					.update(jobs)
-					.set({ status: "FAILED", error_message: reason, completed_at: new Date() })
-					.where(eq(jobs.id, job.id));
+				if (!(await failClaimedJob(db, job.id, runnerId, reason))) return leftClaimed(job.id);
 				await recordJobFailed(db, job.id, job, reason, claimLog(job.id));
 				return NextResponse.json({ error: reason }, { status: 409 });
 			}
