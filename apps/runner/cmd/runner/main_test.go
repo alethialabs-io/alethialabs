@@ -148,7 +148,7 @@ func TestRunnerProviders(t *testing.T) {
 // see the note there for why a list was not enough.
 func TestSubcommandTableCoversEveryLongRunningMode(t *testing.T) {
 	for _, name := range []string{
-		"kube-token", "db-token", "db-authproxy", "registry-token", "helm-repo-token",
+		"kube-token", "db-token", "db-authproxy", "registry-token", "helm-repo-token", "git-repo-token",
 	} {
 		if subcommands[name] == nil {
 			t.Errorf("subcommand %q is not dispatched — its sidecar would boot the agent instead", name)
