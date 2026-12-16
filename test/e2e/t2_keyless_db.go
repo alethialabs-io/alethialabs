@@ -368,7 +368,7 @@ func (c keylessDBConfig) decide() (bool, string, error) {
 	need(envKeylessDBVersion, c.engineVersion)
 	need(envKeylessDBClass, c.instanceClass)
 	// The token the product pushes the dedicated apps repo with (and the harness resets it with).
-	need(envArgoGitToken, os.Getenv(envArgoGitToken))
+	need(envArgoGitToken, e2eGitToken())
 	// GCP only: the adopted app identity. See envKeylessDBGCPAppSA.
 	if c.provider == "gcp" {
 		need(envKeylessDBGCPAppSA, c.gcpAppSA)
