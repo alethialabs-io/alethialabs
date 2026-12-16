@@ -243,7 +243,7 @@ async function settleQueued(projectId: string, script: StubRunnerScript): Promis
 					.select({ last_deployed_at: projectEnvironments.last_deployed_at })
 					.from(projectEnvironments)
 					.where(eq(projectEnvironments.id, job.environment_id));
-				const to = ENV_TRANSITIONS[planSuccessContext(env?.last_deployed_at != null)].to;
+				const to = ENV_TRANSITIONS[planSuccessContext(env?.last_deployed_at != null ? "deployed" : "none")].to;
 				await db.update(projectEnvironments).set({ status: to }).where(eq(projectEnvironments.id, job.environment_id));
 			}
 		} else {
