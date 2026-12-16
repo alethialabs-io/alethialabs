@@ -280,9 +280,21 @@ func newCLIDemoScriptAdmin(credsPath string, getenv func(string) string) (CLIDem
 		exec: func(ctx context.Context, dir string, argv []string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, "pnpm", argv...)
 			cmd.Dir = dir
+			// decideApproval reaches modules that `import "server-only"` (lib/authz → lib/enterprise →
+			// lib/billing/…). That package is a Next.js build-time marker in no package.json, so a plain
+			// tsx process cannot resolve it. NODE_PATH points at the committed no-op stubs, exactly as
+			// runFinalizeDeploymentShim and the B6 promotion shim do; React stays on its normal build
+			// (a react-server condition would break next-runtime-env, which lib/db loads).
+			cmd.Env = append(os.Environ(), cliDemoNodeStubsEnv(root))
 			return cmd.CombinedOutput()
 		},
 	}, nil
+}
+
+// cliDemoNodeStubsEnv is the NODE_PATH entry that lets the owner-side script load the console's
+// server modules under plain Node: the committed server-only/client-only no-op stubs.
+func cliDemoNodeStubsEnv(root string) string {
+	return "NODE_PATH=" + filepath.Join(root, "apps", "console", "scripts", "e2e", "node-stubs")
 }
 
 // cliDemoRepoRoot is the repository root, two levels above this file (test/e2e/<file>).
