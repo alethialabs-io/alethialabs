@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DB_ACTORS } from "./invariants-db";
 
 const CONSOLE = path.resolve(__dirname, "../../..");
 
@@ -135,11 +136,21 @@ describe("the state-machine invariants I1–I10", () => {
 		}
 	});
 
+	it("holds the database tier to the spec's ceiling of 16 concurrent actors", () => {
+		// Spec §4.4: "the database tier must hold under 16 concurrent actors". Every db-tier check races
+		// through the shared DB_ACTORS, so lowering the number in one place cannot quietly weaken a file.
+		expect(DB_ACTORS).toBe(16);
+		const dbFiles = new Set(INVARIANTS.flatMap((i) => i.checks.filter((c) => c.tier === "db").map((c) => c.file)));
+		for (const file of dbFiles) {
+			expect(readFileSync(path.join(CONSOLE, file), "utf8"), `${file} does not race through DB_ACTORS`).toContain("DB_ACTORS");
+		}
+	});
+
 	it("keeps the never-dropped four (I1–I4) on the pure or database tier", () => {
 		// Spec §8: I1–I4 are never cut. They may not live only in the nightly API tier.
 		for (const id of ["I1", "I2", "I3", "I4"]) {
 			const inv = INVARIANTS.find((i) => i.id === id);
-			expect(inv?.checks.some((c) => c.tier !== "api"), id).toBe(true);
+			expect(inv?.checks.some((c) => c.tier !== "api"), `${id}`).toBe(true);
 		}
 	});
 });

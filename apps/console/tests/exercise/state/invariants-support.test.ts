@@ -82,7 +82,7 @@ describe("the support-case machine (declared: SUPPORT_CASE_EVENTS)", () => {
 				return [];
 			},
 		});
-		expect(report.failures, report.failures.slice(0, 3).map(describeFailure).join("\n\n")).toEqual([]);
+		expect(report.failures, `${report.failures.slice(0, 3).map(describeFailure).join("\n\n")}`).toEqual([]);
 		expect(Object.entries(report.applied).filter(([, n]) => n === 0)).toEqual([]);
 	});
 });

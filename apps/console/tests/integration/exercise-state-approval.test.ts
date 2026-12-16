@@ -45,8 +45,11 @@ let projectId: string;
 let envId: string;
 let planId: string;
 
-/** A pending deploy approval of the seeded plan, requested by an agent; returns its id. */
-async function requestApproval(): Promise<string> {
+/**
+ * A pending deploy approval of the seeded plan, requested by an agent; returns its id. A request stays
+ * live (uq_apply_approvals_live_request) while pending or approved, so each round names its own requester.
+ */
+async function requestApproval(requester: string): Promise<string> {
 	const [row] = await db()
 		.insert(applyApprovals)
 		.values({
@@ -56,7 +59,7 @@ async function requestApproval(): Promise<string> {
 			plan_job_id: planId,
 			operation: "deploy",
 			plan_sha256: DIGEST,
-			requester_user_id: REQUESTER,
+			requester_user_id: requester,
 			requester_credential: "agent_oauth",
 			expires_at: new Date(Date.now() + 60 * 60_000),
 		})
@@ -109,7 +112,7 @@ describeIfDb("exercise · the apply-approval machine under concurrent actors (I4
 		const { sequences } = runSettings(10);
 		const problems: string[] = [];
 		for (let round = 0; round < sequences; round++) {
-			const id = await requestApproval();
+			const id = await requestApproval(randomUUID());
 			const deciders: { userId: string; decision: "approve" | "reject" }[] = Array.from({ length: DB_ACTORS }, (_, i) => ({
 				userId: randomUUID(),
 				decision: i % 2 === 0 ? "approve" : "reject",
@@ -139,7 +142,7 @@ describeIfDb("exercise · the apply-approval machine under concurrent actors (I4
 	});
 
 	it(`[I4] ${DB_ACTORS} deploys racing for one approval: exactly one job stands, bound to the consumed approval and its digest`, async () => {
-		const approvalId = await requestApproval();
+		const approvalId = await requestApproval(REQUESTER);
 		await db()
 			.update(applyApprovals)
 			.set({ status: "approved", approver_user_id: randomUUID(), decided_at: new Date() })
