@@ -336,6 +336,7 @@ describe("finalizeDeployment — BYO IaC deployed-commit tracking", () => {
 			projectDatabases,
 			projectCaches,
 			projectQueues,
+			projectAddons,
 		]);
 		expect(writeFor(projectIacSources)?.set).toMatchObject({ deployed_commit_sha: null });
 	});
