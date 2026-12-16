@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { collectConsoleRoutes } from "../../../scripts/lib/console-routes.mjs";
 import { loadBudgets } from "../../../scripts/exercise/lib/perf-budgets.mjs";
+import { explain } from "./bundle-explain.tmp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONSOLE_DIR = path.resolve(HERE, "..");
@@ -188,6 +189,7 @@ function check() {
 	const { problems, results } = evaluate({ rows: parsed, gzipBytes: sizerFor(CONSOLE_DIR), budgets: loadBudgets(REPO_ROOT), consoleRoutes });
 	const summary = renderSummary(results);
 	console.log(summary);
+	explain(parsed, CONSOLE_DIR);
 	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 	const over = results.filter((r) => r.over && r.enforced);
 	const overTarget = results.filter((r) => r.over && !r.enforced);

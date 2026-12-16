@@ -8,6 +8,7 @@ import { env } from "next-runtime-env";
 import type { AiTier } from "@/lib/billing/ai-plan";
 import { isAiMock, mockLanguageModel } from "./ai-mock";
 import { providerGate } from "@/lib/ai/transparency";
+import { AI_MODELS, type ProviderId } from "./ai-models";
 
 // Direct multi-provider model registry (no Vercel AI Gateway). A model is addressed by a
 // canonical **key** `"provider/native-id"` (e.g. `anthropic/claude-haiku-4-5`); `resolveModel`
@@ -16,47 +17,10 @@ import { providerGate } from "@/lib/ai/transparency";
 // as the ledger / cost / analytics key). Each role is env-overridable in `provider/native-id`
 // form, so swapping the executor (or an advisor tier) is a config flip, not a rebuild.
 
-/** The providers wired directly (own API keys, no gateway). */
-export type ProviderId = "anthropic" | "openai";
-
-export interface AiModel {
-	/** Canonical `provider/native-id` key (also the ledger/cost/analytics key). */
-	id: string;
-	/** The product name (used for metering/analytics; NOT shown in the composer picker). */
-	name: string;
-	provider: ProviderId;
-	/** Intent label shown in the picker instead of the product name ("Fast" / "Thinking"). */
-	label: string;
-	/** One-line description of the intent, shown under the label. */
-	blurb: string;
-}
-
 /** Default role keys (native provider ids), each overridable via env. */
 const DEFAULT_EXECUTOR = "anthropic/claude-haiku-4-5";
 const DEFAULT_ADVISOR_PLUS = "anthropic/claude-sonnet-4-6";
 const DEFAULT_ADVISOR_MAX = "anthropic/claude-opus-4-8";
-
-/**
- * Curated, user-selectable models (the agent model picker). An allowlist so a
- * client-supplied `model` can't inject an arbitrary key. Index 0 is the default.
- * Native ids (Haiku 4.5 = cheapest tool-capable model; Sonnet 4.6 = opt-in upgrade).
- */
-export const AI_MODELS: AiModel[] = [
-	{
-		id: "anthropic/claude-haiku-4-5",
-		name: "Claude Haiku 4.5",
-		provider: "anthropic",
-		label: "Fast",
-		blurb: "Quick answers for everyday questions",
-	},
-	{
-		id: "anthropic/claude-sonnet-4-6",
-		name: "Claude Sonnet 4.6",
-		provider: "anthropic",
-		label: "Thinking",
-		blurb: "Deeper reasoning for complex work",
-	},
-];
 
 const ALLOWED_MODELS = new Set(AI_MODELS.map((m) => m.id));
 
