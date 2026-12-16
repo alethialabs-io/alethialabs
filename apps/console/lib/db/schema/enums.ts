@@ -750,6 +750,12 @@ export const applyApprovalStatus = pgEnum("apply_approval_status", [
 	"consumed",
 ]);
 
+/**
+ * How one agent tool call ended: it ran (`ok`), it was turned away (`refused`), or it ran and failed
+ * (`error`). `TOOL_CALL_OUTCOMES` in lib/approvals/types.ts.
+ */
+export const toolCallOutcome = pgEnum("tool_call_outcome", ["ok", "refused", "error"]);
+
 
 // ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ───────────────────────────────────
 

@@ -6,15 +6,23 @@
 // (design.ts) and the operations (handlers.ts) — filtered by the URL's scoping (`?readonly`,
 // `?features=`) and by the scopes the token carries. The in-app read tools are no longer listed under
 // their own names: each declared read answers through the in-app tools it `replaces`.
+//
+// Every call that reaches a tool is recorded in `agent_tool_calls` (call-log.ts): one that ran, one the
+// tool refused, one that failed, and one whose arguments the tool's schema refused before it ran. A
+// call to a tool the connection is not listed never reaches this server's code; the route records it.
 
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/server";
-import { AGENT_SCOPES, APPROVAL_STATUSES, type ApprovalStatus } from "@/lib/approvals/types";
-import { isEnumMember } from "@/lib/coerce";
-import { log } from "@/lib/observability/log";
 import type { Actor } from "@/lib/authz/types";
-import { withActorScope } from "@/lib/db";
-import { agentToolCalls } from "@/lib/db/schema";
+import {
+	connectionScopes,
+	defaultRefusalLimiter,
+	INVALID_ARGUMENTS,
+	type RefusalLimiter,
+	recordRefusal,
+	recordToolCall,
+	type ToolCallRecorder,
+} from "./call-log";
 import { createDesignHandlers } from "./design";
 import { defaultDesignDeps } from "./design-deps";
 import { createHandlers, type HandledToolName, isHandledToolName } from "./handlers";
@@ -129,15 +137,6 @@ export const MCP_SERVER_INSTRUCTIONS = serverInstructions(
 	new Set(listExternalTools().map((tool) => tool.name)),
 );
 
-/** One finished tool call, as `agent_tool_calls` records it: never its arguments or its message. */
-export interface ToolCallRecord {
-	tool: string;
-	latencyMs: number;
-	errorClass: string | null;
-	approvalId: string | null;
-	approvalStatus: string | null;
-}
-
 /** What one request's server is built from. */
 export interface McpServerContext {
 	actor: Actor;
@@ -147,33 +146,9 @@ export interface McpServerContext {
 	/** The served handlers; the default ones unless a test stands them in. */
 	handlers?: Partial<Record<HandledToolName, HandledTool>>;
 	/** Where each call is recorded; `agent_tool_calls` unless a test stands it in. */
-	record?: (actor: Actor, call: ToolCallRecord) => Promise<void>;
-}
-
-/** Records a call in `agent_tool_calls`. A failure to record never fails the call it describes. */
-export async function recordToolCall(actor: Actor, call: ToolCallRecord): Promise<void> {
-	try {
-		await withActorScope(actor, (tx) =>
-			tx.insert(agentToolCalls).values({
-				org_id: actor.orgId,
-				user_id: actor.userId,
-				tool: call.tool,
-				client_id: actor.credential === "agent_oauth" ? (actor.credentialRef ?? null) : null,
-				credential: actor.credential,
-				latency_ms: Math.max(0, Math.round(call.latencyMs)),
-				error_class: call.errorClass,
-				approval_id: call.approvalId,
-				approval_status: isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null,
-			}),
-		);
-	} catch (err) {
-		log.error("[mcp] could not record a tool call", { err });
-	}
-}
-
-/** True when `value` is one of the approval statuses `agent_tool_calls.approval_status` holds. */
-function isApprovalStatus(value: string | null): value is ApprovalStatus {
-	return value !== null && isEnumMember(value, APPROVAL_STATUSES);
+	record?: ToolCallRecorder;
+	/** The budget refused calls are recorded under; the shared rate limiter unless a test stands it in. */
+	limitRefusals?: RefusalLimiter;
 }
 
 /** The coarse class of a refusal or failure: a refusal's code, else the error's class name. */
@@ -214,7 +189,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 	const { actor, query, appOrigin } = ctx;
 	const handlers = ctx.handlers ?? defaultServedTools();
 	const record = ctx.record ?? recordToolCall;
-	const scopes = actor.ceiling?.scopes ?? AGENT_SCOPES;
+	const refusalLog = { record, limit: ctx.limitRefusals ?? defaultRefusalLimiter };
+	const scopes = connectionScopes(actor);
 	const selected = selectExternalTools({ query, scopes });
 
 	// The instructions name only the tools this connection is listed (#9419).
@@ -233,7 +209,11 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 				description: tool.description,
 				// Validated by the contract's zod schemas as before; advertised without recursive
 				// `$defs`, which the Gemini API refuses (portable-schema.ts).
-				inputSchema: advertisedSchema(tool.inputSchema),
+				// A refusal of the arguments is answered by the SDK before the callback runs, so it is
+				// recorded here, from the schema; the arguments themselves are not passed on.
+				inputSchema: advertisedSchema(tool.inputSchema, async () => {
+					await recordRefusal(actor, { tool: toolName, reason: INVALID_ARGUMENTS, latencyMs: 0 }, refusalLog);
+				}),
 				outputSchema: advertisedSchema(tool.outputSchema),
 				annotations: tool.annotations,
 			},
@@ -251,6 +231,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 					const result = await handler.call(args ?? {}, { actor, appOrigin });
 					await record(actor, {
 						tool: toolName,
+						outcome: "ok",
 						latencyMs: Date.now() - started,
 						errorClass: null,
 						approvalId: stringField(result, "approval_id"),
@@ -262,13 +243,21 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 					};
 				} catch (err) {
 					const errorClass = errorClassOf(err);
-					await record(actor, {
-						tool: toolName,
-						latencyMs: Date.now() - started,
-						errorClass,
-						approvalId: null,
-						approvalStatus: null,
-					});
+					const latencyMs = Date.now() - started;
+					// A refusal costs the caller nothing, so it is recorded under the refusal budget; a
+					// failure did the work it failed in, and is recorded as it always was.
+					if (err instanceof McpToolRefusal) {
+						await recordRefusal(actor, { tool: toolName, reason: errorClass, latencyMs }, refusalLog);
+					} else {
+						await record(actor, {
+							tool: toolName,
+							outcome: "error",
+							latencyMs,
+							errorClass,
+							approvalId: null,
+							approvalStatus: null,
+						});
+					}
 					return {
 						isError: true,
 						content: [

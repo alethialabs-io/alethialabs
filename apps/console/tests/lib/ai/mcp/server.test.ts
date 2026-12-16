@@ -4,13 +4,25 @@
 // The MCP server one request is answered by (lib/ai/mcp/server.ts), with the SDK's McpServer stood
 // in by a recorder: what it lists for a token's scopes and the URL's scoping, how a call's result and
 // refusal come back, that each call is recorded without its arguments, and that the scope is checked
-// again when a tool is called.
+// again when a tool is called. Every call that reaches the server is recorded with its outcome: one
+// that ran, one the tool refused, one that failed, and one whose arguments the schema refused.
 
 import { describe, expect, it, vi } from "vitest";
 
+/** The slice of a Standard Schema the tests call: the SDK's input validation. */
+interface ValidatingSchema {
+	"~standard": { validate: (value: unknown) => unknown };
+}
+
 interface Registered {
 	name: string;
-	config: { title?: string; description?: string; annotations?: unknown; outputSchema?: unknown };
+	config: {
+		title?: string;
+		description?: string;
+		annotations?: unknown;
+		inputSchema?: ValidatingSchema;
+		outputSchema?: unknown;
+	};
 	cb: (args: unknown) => Promise<{ isError?: boolean; structuredContent?: unknown; content: { text: string }[] }>;
 }
 const registered: Registered[] = [];
@@ -61,13 +73,12 @@ vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
 import { HANDLED_TOOL_NAMES } from "@/lib/ai/mcp/handlers";
 import { type HandledTool, McpToolRefusal } from "@/lib/ai/mcp/served";
+import { REFUSALS_CAPPED, type RefusalLimiter, recordToolCall, type ToolCallRecord } from "@/lib/ai/mcp/call-log";
 import {
 	buildMcpServer,
 	defaultServedTools,
 	MCP_SERVER_INSTRUCTIONS,
-	recordToolCall,
 	serverInstructions,
-	type ToolCallRecord,
 } from "@/lib/ai/mcp/server";
 import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
 import { type AgentScope, EXTERNAL_TOOLS, listExternalTools, type SurfaceQuery } from "@/lib/ai/mcp/surface";
@@ -102,8 +113,16 @@ function handlersAnswering(result: Record<string, unknown>): Record<string, Hand
 	);
 }
 
+/** A refusal budget that is never spent. */
+const UNLIMITED: RefusalLimiter = async () => ({ ok: true });
+
 /** Builds a server and returns the names it registered and the calls it recorded. */
-function build(scopes: AgentScope[], query: SurfaceQuery = UNSCOPED, handlers = handlersAnswering({})) {
+function build(
+	scopes: AgentScope[],
+	query: SurfaceQuery = UNSCOPED,
+	handlers = handlersAnswering({}),
+	limitRefusals: RefusalLimiter = UNLIMITED,
+) {
 	registered.length = 0;
 	const records: ToolCallRecord[] = [];
 	buildMcpServer({
@@ -114,6 +133,7 @@ function build(scopes: AgentScope[], query: SurfaceQuery = UNSCOPED, handlers = 
 		record: async (_actor, call) => {
 			records.push(call);
 		},
+		limitRefusals,
 	});
 	return { names: registered.map((r) => r.name), records };
 }
@@ -280,7 +300,13 @@ describe("buildMcpServer — calls", () => {
 		expect(answer.structuredContent).toEqual(result);
 		expect(JSON.parse(answer.content[0].text)).toEqual(result);
 		expect(records).toHaveLength(1);
-		expect(records[0]).toMatchObject({ tool: "request_apply", errorClass: null, approvalId: "apr-1", approvalStatus: "pending" });
+		expect(records[0]).toMatchObject({
+			tool: "request_apply",
+			outcome: "ok",
+			errorClass: null,
+			approvalId: "apr-1",
+			approvalStatus: "pending",
+		});
 		expect(JSON.stringify(records[0])).not.toContain("secret-looking-input");
 	});
 
@@ -299,7 +325,7 @@ describe("buildMcpServer — calls", () => {
 			error: "approval_required",
 			message: "A person must approve this.",
 		});
-		expect(records[0]).toMatchObject({ tool: "request_apply", errorClass: "approval_required" });
+		expect(records[0]).toMatchObject({ tool: "request_apply", outcome: "refused", errorClass: "approval_required" });
 	});
 
 	it("checks the scope again at call time and refuses a tool whose scope the token lacks", async () => {
@@ -307,11 +333,14 @@ describe("buildMcpServer — calls", () => {
 		const handlers = handlersAnswering({});
 		// A handler that needs `apply`, under a name the read-only token is listed.
 		handlers.wait_for_job = { scope: "apply", call };
-		build(["read"], UNSCOPED, handlers);
+		const { records } = build(["read"], UNSCOPED, handlers);
 		const answer = await tool("wait_for_job").cb({ job_id: "j1" });
 		expect(answer.isError).toBe(true);
 		expect(JSON.parse(answer.content[0].text).error).toBe("insufficient_scope");
 		expect(call).not.toHaveBeenCalled();
+		expect(records).toEqual([
+			expect.objectContaining({ tool: "wait_for_job", outcome: "refused", errorClass: "insufficient_scope" }),
+		]);
 	});
 
 	it("hides a database error's message behind a generic sentence", async () => {
@@ -328,7 +357,7 @@ describe("buildMcpServer — calls", () => {
 		const { records } = build(["read"]);
 		await tool("list_resources").cb({ kind: "project" });
 		expect(records).toEqual([
-			expect.objectContaining({ tool: "list_resources", errorClass: null, approvalId: null, approvalStatus: null }),
+			expect.objectContaining({ tool: "list_resources", outcome: "ok", errorClass: null, approvalId: null, approvalStatus: null }),
 		]);
 	});
 
@@ -346,7 +375,7 @@ describe("buildMcpServer — error classes and missing handlers", () => {
 		handlers.cancel_job = { scope: "plan", call: vi.fn(async () => Promise.reject(coded)) };
 		const { records } = build(["read", "plan"], UNSCOPED, handlers);
 		await tool("cancel_job").cb({ job_id: "j1" });
-		expect(records[0]).toMatchObject({ tool: "cancel_job", errorClass: "stale_revision" });
+		expect(records[0]).toMatchObject({ tool: "cancel_job", outcome: "error", errorClass: "stale_revision" });
 	});
 
 	it("records a thrown non-Error as unknown", async () => {
@@ -355,7 +384,7 @@ describe("buildMcpServer — error classes and missing handlers", () => {
 		const { records } = build(["read", "plan"], UNSCOPED, handlers);
 		const answer = await tool("cancel_job").cb({ job_id: "j1" });
 		expect(answer.isError).toBe(true);
-		expect(records[0]).toMatchObject({ tool: "cancel_job", errorClass: "unknown" });
+		expect(records[0]).toMatchObject({ tool: "cancel_job", outcome: "error", errorClass: "unknown" });
 	});
 
 	it("does not list a declared tool that has no handler", () => {
@@ -365,9 +394,87 @@ describe("buildMcpServer — error classes and missing handlers", () => {
 	});
 });
 
+describe("buildMcpServer — refused arguments and the refusal budget", () => {
+	/** A value the arguments carry, which no record may contain. */
+	const SENTINEL = "sentinel-argument-7f3a";
+
+	it("records a call whose arguments the schema refuses, before the SDK answers it, without the arguments", async () => {
+		const handlers = handlersAnswering({});
+		const { records } = build(["read", "plan"], UNSCOPED, handlers);
+		const schema = tool("cancel_job").config.inputSchema;
+		if (!schema) throw new Error("cancel_job has no input schema");
+		// What the SDK does with a call's arguments before the callback: validate them, awaited.
+		const result = await schema["~standard"].validate({ job_id: 42, note: SENTINEL });
+		expect(result).toMatchObject({ issues: expect.any(Array) });
+		expect(records).toEqual([
+			{
+				tool: "cancel_job",
+				outcome: "refused",
+				latencyMs: 0,
+				errorClass: "invalid_arguments",
+				approvalId: null,
+				approvalStatus: null,
+			},
+		]);
+		expect(JSON.stringify(records)).not.toContain(SENTINEL);
+		expect(handlers.cancel_job?.call).not.toHaveBeenCalled();
+	});
+
+	it("records nothing from the schema when the arguments are valid", async () => {
+		const { records } = build(["read", "plan"]);
+		const schema = tool("cancel_job").config.inputSchema;
+		if (!schema) throw new Error("cancel_job has no input schema");
+		const result = await schema["~standard"].validate({ job_id: "j1" });
+		expect(result).not.toHaveProperty("issues", expect.any(Array));
+		expect(records).toEqual([]);
+	});
+
+	it("records refusals one by one within the budget, then one capped row, then none", async () => {
+		const handlers = handlersAnswering({});
+		handlers.cancel_job = {
+			scope: "plan",
+			call: vi.fn(async () => {
+				throw new McpToolRefusal("not_found", "No such job.");
+			}),
+		};
+		const spent = new Map<string, number>();
+		// Two refusals fit in the budget; the capped marker fits once.
+		const limiter: RefusalLimiter = async (key, limit) => {
+			const hits = spent.get(key) ?? 0;
+			if (hits >= Math.min(limit, 2)) return { ok: false };
+			spent.set(key, hits + 1);
+			return { ok: true };
+		};
+		const { records } = build(["read", "plan"], UNSCOPED, handlers, limiter);
+		for (let i = 0; i < 5; i++) await tool("cancel_job").cb({ job_id: "j1" });
+		expect(records.map((r) => r.errorClass)).toEqual(["not_found", "not_found", REFUSALS_CAPPED]);
+		expect(records.every((r) => r.outcome === "refused")).toBe(true);
+		expect([...spent.keys()]).toEqual(["mcp-refused:org-1:user-1:client-1", "mcp-refused:org-1:user-1:client-1:capped"]);
+	});
+
+	it("does not hold a call that ran, or one that failed, to the refusal budget", async () => {
+		const handlers = handlersAnswering({});
+		handlers.cancel_job = { scope: "plan", call: vi.fn(async () => Promise.reject(new TypeError("boom"))) };
+		const { records } = build(["read", "plan"], UNSCOPED, handlers, async () => ({ ok: false }));
+		await tool("cancel_job").cb({ job_id: "j1" });
+		await tool("catalog").cb({});
+		expect(records.map((r) => [r.tool, r.outcome, r.errorClass])).toEqual([
+			["cancel_job", "error", "TypeError"],
+			["catalog", "ok", null],
+		]);
+	});
+});
+
 describe("recordToolCall", () => {
 	const actor = actorWith(["read", "apply"]);
-	const call: ToolCallRecord = { tool: "request_apply", latencyMs: 12.6, errorClass: null, approvalId: "apr-1", approvalStatus: "pending" };
+	const call: ToolCallRecord = {
+		tool: "request_apply",
+		outcome: "ok",
+		latencyMs: 12.6,
+		errorClass: null,
+		approvalId: "apr-1",
+		approvalStatus: "pending",
+	};
 
 	/** Runs `withActorScope` against a transaction that captures the inserted row. */
 	function capture() {
@@ -388,6 +495,7 @@ describe("recordToolCall", () => {
 				client_id: "client-1",
 				credential: "agent_oauth",
 				latency_ms: 13,
+				outcome: "ok",
 				error_class: null,
 				approval_id: "apr-1",
 				approval_status: "pending",
@@ -402,6 +510,18 @@ describe("recordToolCall", () => {
 
 		await recordToolCall({ ...actor, credentialRef: undefined }, { ...call, approvalStatus: null });
 		expect(inserted[1]).toMatchObject({ client_id: null, approval_status: null });
+	});
+
+	it("writes a refusal's reason, and never an error class on a call that ran", async () => {
+		const inserted = capture();
+		await recordToolCall(actor, { ...call, outcome: "refused", errorClass: "unknown_tool", approvalId: null, approvalStatus: null });
+		await recordToolCall(actor, { ...call, outcome: "ok", errorClass: "stray" });
+		await recordToolCall(actor, { ...call, outcome: "error", errorClass: null });
+		expect(inserted.map((row) => (typeof row === "object" && row !== null && "error_class" in row ? row.error_class : "?"))).toEqual([
+			"unknown_tool",
+			null,
+			"unknown",
+		]);
 	});
 
 	it("never fails the call when the record cannot be written", async () => {

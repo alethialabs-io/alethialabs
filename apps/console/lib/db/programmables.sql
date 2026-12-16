@@ -2315,6 +2315,19 @@ BEGIN
   END LOOP;
 END $$;
 
+-- agent_tool_calls.outcome: rows written before the column existed took its default, 'ok', whatever
+-- they recorded. Every writer since states the outcome and writes error_class NULL exactly when it is
+-- 'ok', so a row that is 'ok' WITH an error_class is one of those and is reclassified here; once
+-- they are reclassified this matches nothing. The rule is the one the old writers followed: a CLI
+-- gate row (tool 'cli:…') only ever recorded a refusal; a remote MCP row recorded a refusal's code,
+-- which is lower snake_case (McpToolRefusal), or an error's class name or driver code, which is not.
+UPDATE public.agent_tool_calls
+   SET outcome = CASE
+         WHEN tool LIKE 'cli:%' OR error_class ~ '^[a-z][a-z0-9_]*$' THEN 'refused'::public.tool_call_outcome
+         ELSE 'error'::public.tool_call_outcome
+       END
+ WHERE outcome = 'ok' AND error_class IS NOT NULL;
+
 -- access_change_requests (EDN-P1, #8737): ORG-BOUNDED, the apply_approvals shape above. An access
 -- change an agent asked for is decided by any person in the org the PDP lets manage members (the
 -- access settings' bar, lib/approvals/access-change/decide.ts), not only by its requester, so the row
