@@ -221,7 +221,7 @@ describe("the job machine (declared: JOB_EVENTS)", () => {
 	it(`answers ${SEQUENCES} seeded sequences of up to ${MAX_LENGTH} events with no violation (seed ${SEED})`, () => {
 		const report = run(SEQUENCES, SEED);
 		const message = report.failures.slice(0, 3).map(describeFailure).join("\n\n");
-		expect(report.failures, message).toEqual([]);
+		expect(report.failures, `${message}`).toEqual([]);
 		// Every event was applied somewhere: an event the generator never fired was never tested.
 		const never = Object.entries(report.applied).filter(([, n]) => n === 0).map(([e]) => e);
 		expect(never).toEqual([]);
@@ -267,7 +267,7 @@ describe("the job machine (declared: JOB_EVENTS)", () => {
 	it("[I9] a runner's late SUCCESS or FAILED into a CANCELLED job is refused, and so flagged, never SUCCESS", () => {
 		for (const e of OUTCOME_REPORTS) {
 			const r = step(JOB_MACHINE, "CANCELLED", e);
-			expect(r.ok, e).toBe(false);
+			expect(r.ok, `${e}`).toBe(false);
 			const after = applyStep({ ...FRESH, status: "CANCELLED" }, r);
 			expect(after).toMatchObject({ status: "CANCELLED", orphanRisk: true });
 		}
@@ -282,7 +282,7 @@ describe("the job machine (declared: JOB_EVENTS)", () => {
 			expect(JOB_EVENTS[RUNNER_REPORT_EVENTS[s]].to).toBe(s);
 			expect(JOB_EVENT_WRITERS[RUNNER_REPORT_EVENTS[s]]).toEqual(["update_job_status"]);
 		}
-		for (const bad of ["QUEUED", "CLAIMED", "success", "", null, 1]) expect(isRunnerReportStatus(bad), String(bad)).toBe(false);
+		for (const bad of ["QUEUED", "CLAIMED", "success", "", null, 1]) expect(isRunnerReportStatus(bad), `${String(bad)}`).toBe(false);
 	});
 });
 

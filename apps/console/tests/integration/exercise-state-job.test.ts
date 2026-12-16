@@ -214,7 +214,7 @@ describeIfDb("exercise · the job machine against real Postgres (I1 I2 I5 I9)", 
 			const results = await race(DB_ACTORS, (i) => report(seededRunners[i], jobId, pick(seededRandom(i), REPORTS)));
 			const answers = fulfilled(results);
 			expect(answers.length).toBe(DB_ACTORS);
-			expect(answers.every((a) => a === JOB_NOT_OWNED_SQLSTATE), answers.join(",")).toBe(true);
+			expect(answers.every((a) => a === JOB_NOT_OWNED_SQLSTATE), `${answers.join(",")}`).toBe(true);
 			expect((await read(jobId)).status).toBe("QUEUED");
 		}
 		await db().update(jobs).set({ status: "CANCELLED" }).where(inArray(jobs.id, [never, requeued]));
