@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	assembleGitopsDeployStatus,
+	gitopsCredentialStatus,
 	gitopsStatusReportSchema,
 	splitDeployWarnings,
 	type GitopsAssemblyInputs,
@@ -385,5 +386,47 @@ describe("assembleGitopsDeployStatus — BYO admission (#6541)", () => {
 		});
 		expect(s.byoAdmission).toHaveLength(1);
 		expect(s.byoAdmissionReportAt).toBe("2026-07-16T10:00:00.000Z");
+	});
+});
+
+describe("gitopsCredentialStatus (#9423)", () => {
+	const at = new Date("2026-12-16T10:00:00Z");
+
+	it("says nothing in direct mode", () => {
+		expect(gitopsCredentialStatus("direct", "gitlab", null)).toBeNull();
+	});
+
+	it("a GitLab or Bitbucket apps repo expires, even when a binding exists for a GitHub chart repo", () => {
+		for (const provider of ["gitlab", "bitbucket"]) {
+			expect(gitopsCredentialStatus("gitops", provider, { lastRefreshAt: at, lastRefreshError: null })).toEqual({
+				state: "expires",
+				lastRefreshAt: null,
+				reason: null,
+			});
+		}
+	});
+
+	it("a GitHub apps repo with no binding has nothing to show", () => {
+		expect(gitopsCredentialStatus("gitops", "github", null)).toBeNull();
+	});
+
+	it("reads a binding's last refresh: pending, refreshing, needs attention", () => {
+		expect(gitopsCredentialStatus("gitops", "github", { lastRefreshAt: null, lastRefreshError: null })?.state).toBe(
+			"pending",
+		);
+		expect(gitopsCredentialStatus("gitops", "github", { lastRefreshAt: at, lastRefreshError: null })).toEqual({
+			state: "refreshing",
+			lastRefreshAt: "2026-12-16T10:00:00.000Z",
+			reason: null,
+		});
+		expect(
+			gitopsCredentialStatus("gitops", "github", { lastRefreshAt: at, lastRefreshError: "repo_not_installed" }),
+		).toEqual({ state: "needs_attention", lastRefreshAt: "2026-12-16T10:00:00.000Z", reason: "repo_not_installed" });
+	});
+
+	it("is wired through assembleGitopsDeployStatus", () => {
+		const s = assembleGitopsDeployStatus({ ...BASE, appsRepo: "https://gitlab.com/a/b", appsRepoProvider: "gitlab" });
+		expect(s.credential?.state).toBe("expires");
+		expect(assembleGitopsDeployStatus(BASE).credential).toBeNull();
 	});
 });
