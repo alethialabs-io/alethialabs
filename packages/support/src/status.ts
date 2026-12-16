@@ -7,6 +7,19 @@
 import type { SupportCaseStatus } from "./enums";
 
 /**
+ * Display labels for the case `status` badge. Here rather than in ./validations, whose drizzle-zod
+ * schemas would come along: the console's notifications bell renders these on every signed-in page
+ * (#9475).
+ */
+export const SUPPORT_STATUS_LABELS: Record<SupportCaseStatus, string> = {
+	open: "Open",
+	pending_support: "Awaiting support",
+	pending_customer: "Awaiting your reply",
+	resolved: "Resolved",
+	closed: "Closed",
+};
+
+/**
  * Legal status transitions. Each key lists the statuses a case may move to from that
  * state (self-transitions included so idempotent updates pass). Enforced by
  * {@link assertTransition}; illegal jumps throw. `pending_customer` is reachable from the

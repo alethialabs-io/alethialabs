@@ -42,8 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
-import { AccountSettingsDialog } from "./account-settings-dialog";
-import { FeedbackDialog } from "./feedback-dialog";
+import { LazyAccountSettingsDialog, LazyFeedbackDialog } from "./lazy-dialogs";
 import { hardNavigate } from "./hard-navigate";
 import { instanceLinks } from "./instance-links";
 import { NotificationsPopover } from "./notifications-popover";
@@ -352,9 +351,9 @@ export function SidebarProfile() {
       <NotificationsPopover />
 
       {isHosted && (
-        <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+        <LazyFeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
       )}
-      <AccountSettingsDialog
+      <LazyAccountSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
       />

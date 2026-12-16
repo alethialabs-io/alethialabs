@@ -174,7 +174,8 @@ describe("the switches, as E5-UI's rows", () => {
 		await userEvent.click(within(dialog).getByRole("button", { name: "Save and apply" }));
 		expect(await screen.findByText("Add a passkey or security key to your own account before you require one.")).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
-		expect(screen.getByTestId("account-dialog")).toHaveAttribute("data-focus", "sign-in-security");
+		// The dialog is loaded on its first open (components/shell/lazy-dialogs.tsx), so it arrives a tick later.
+		expect(await screen.findByTestId("account-dialog")).toHaveAttribute("data-focus", "sign-in-security");
 	});
 
 	it("turning off asks once and saves only that switch", async () => {

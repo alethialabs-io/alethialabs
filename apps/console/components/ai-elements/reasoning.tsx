@@ -6,9 +6,6 @@ import {
   CollapsibleTrigger,
 } from "@repo/ui/collapsible";
 import { cn } from "@repo/ui/utils";
-import { cjk } from "@streamdown/cjk";
-import { math } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
 import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -21,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
+import { LazyMarkdown } from "./lazy-markdown";
 
 import { Shimmer } from "./shimmer";
 
@@ -232,8 +229,6 @@ export type ReasoningContentProps = ComponentProps<
   children: string;
 };
 
-const streamdownPlugins = { cjk, math, mermaid };
-
 export const ReasoningContent = memo(
   ({ className, children, ...props }: ReasoningContentProps) => (
     <CollapsibleContent
@@ -244,7 +239,7 @@ export const ReasoningContent = memo(
       )}
       {...props}
     >
-      <Streamdown plugins={streamdownPlugins}>{children}</Streamdown>
+      <LazyMarkdown>{children}</LazyMarkdown>
     </CollapsibleContent>
   ),
 );
