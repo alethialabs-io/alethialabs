@@ -19,6 +19,7 @@ import type { ProjectStatus } from "@/lib/db/schema/enums";
 import {
 	ENV_TRANSITIONS,
 	type EnvTransitionContext,
+	planSuccessContext,
 	setEnvStatus,
 	transitionEnv,
 } from "@/lib/db/env-status";
@@ -105,6 +106,7 @@ describe("ENV_TRANSITIONS table", () => {
 		"deploySuccess",
 		"deployFailed",
 		"planSuccess",
+		"planSuccessDeployed",
 		"planFailed",
 		"destroyStart",
 		"destroySuccess",
@@ -133,6 +135,7 @@ describe("ENV_TRANSITIONS table", () => {
 		expect(ENV_TRANSITIONS.deploySuccess.from).not.toContain("DESTROYED");
 		expect(ENV_TRANSITIONS.deployStart.from).not.toContain("DESTROYED");
 		expect(ENV_TRANSITIONS.planSuccess.from).not.toContain("DESTROYED");
+		expect(ENV_TRANSITIONS.planSuccessDeployed.from).not.toContain("DESTROYED");
 		// A DESTROYED env is terminal — a destroy can't re-start on it either.
 		expect(ENV_TRANSITIONS.destroyStart.from).not.toContain("DESTROYED");
 	});
@@ -158,5 +161,29 @@ describe("ENV_TRANSITIONS table", () => {
 		// after the destroy tears its infra down.
 		expect(ENV_TRANSITIONS.destroyStart.from).toContain("ACTIVE");
 		expect(ENV_TRANSITIONS.destroyStart.to).toBe("DESTROYING");
+	});
+});
+
+describe("a successful plan settles where the environment was (#9424)", () => {
+	// A plan applies nothing. It used to move every environment to DRAFT, so a deployed one whose cluster
+	// kept running and billing read "Draft" with nothing said to exist.
+	it("returns a deployed environment to ACTIVE", () => {
+		const ctx = planSuccessContext(new Date("2026-12-01T00:00:00Z"));
+		expect(ctx).toBe("planSuccessDeployed");
+		expect(ENV_TRANSITIONS[ctx].to).toBe("ACTIVE");
+		// A timestamp read raw from SQL is a string; it counts the same.
+		expect(planSuccessContext("2026-12-01T00:00:00Z")).toBe("planSuccessDeployed");
+	});
+
+	it("keeps DRAFT for an environment that was never deployed or was torn down", () => {
+		for (const stamp of [null, undefined]) {
+			const ctx = planSuccessContext(stamp);
+			expect(ctx).toBe("planSuccess");
+			expect(ENV_TRANSITIONS[ctx].to).toBe("DRAFT");
+		}
+	});
+
+	it("both settle only off the in-flight states a plan leaves the environment in", () => {
+		expect(ENV_TRANSITIONS.planSuccessDeployed.from).toEqual(ENV_TRANSITIONS.planSuccess.from);
 	});
 });

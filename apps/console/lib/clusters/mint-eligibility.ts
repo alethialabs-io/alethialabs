@@ -54,8 +54,8 @@ export function isSharedClusterPlacement(mode: unknown): boolean {
 
 /**
  * Environment statuses the mint refuses as "not provisioned" (lib/kubeconfig-mint/request.ts): a
- * DRAFT environment — which a plan leaves behind even over a live cluster — and one being or already
- * torn down. Here, beside the other eligibility rules, so the cluster card can say so instead of
+ * DRAFT environment — never deployed, or (for rows settled before #9424, when a plan moved a deployed
+ * environment back to DRAFT) one over a live cluster — and one being or already torn down. Here, beside the other eligibility rules, so the cluster card can say so instead of
  * offering a download the request will refuse.
  */
 export const MINT_UNPROVISIONED_ENV_STATUSES: ReadonlySet<string> = new Set([
