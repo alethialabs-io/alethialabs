@@ -38,6 +38,10 @@ vi.mock("@/lib/promotions/lifecycle", () => ({
 	advancePromotionOnPlan: (...a: unknown[]) => advancePromotionOnPlan(...a),
 	finalizePromotionOnDeploy: vi.fn().mockResolvedValue(undefined),
 }));
+const settleEnvForCancelledJob = vi.fn().mockResolvedValue(true);
+vi.mock("@/lib/jobs/settle-env", () => ({
+	settleEnvForCancelledJob: (...a: unknown[]) => settleEnvForCancelledJob(...a),
+}));
 const settlePromotionForJob = vi.fn().mockResolvedValue(false);
 vi.mock("@/lib/promotions/settle", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/promotions/settle")>();
@@ -193,6 +197,8 @@ describe("PUT /api/jobs/[id]/status — a CANCELLED report and the promotion it 
 		const res = await put({ status: "CANCELLED", error_message: "cancelled by the runner" });
 		expect(res.status).toBe(200);
 		expect(settlePromotionForJob).toHaveBeenCalledWith("job-1", "CANCELLED");
+		// …and the environment leaves the in-flight status the plan's enqueue set (#9519).
+		expect(settleEnvForCancelledJob).toHaveBeenCalledWith(expect.anything(), "job-1", "runnerCancelled");
 	});
 
 	it("leaves promotions alone for a pull request's candidate PLAN, which backs none", async () => {
