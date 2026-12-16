@@ -222,7 +222,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: The driver type-checks against the console it imports
         run: pnpm -C apps/console exec tsc --noEmit -p ../../test/exercise/state/api/tsconfig.json
+      # The driver loads console modules that `import "server-only"`, a Next.js build-time marker no
+      # package.json provides; NODE_PATH points at the committed no-op stubs, as the cli-demo approval
+      # step and the B6 promotion shim do (test/e2e/t2_cli_demo_approval.go).
       - name: The generator and the shrinker pass their self-test (planted failure shrinks to two actions)
+        env:
+          NODE_PATH: ${{ github.workspace }}/apps/console/scripts/e2e/node-stubs
         run: pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts --self-test
       - name: Migrate the database (schema + programmables/RLS + app role)
         run: pnpm -C apps/console run db:migrate
@@ -265,6 +270,7 @@ jobs:
       - name: User-action sequences, invariants read back after every step (replay a red with the seed above)
         env:
           EXERCISE_STATE_API_REPORT: ${{ runner.temp }}/state-api-report.json
+          NODE_PATH: ${{ github.workspace }}/apps/console/scripts/e2e/node-stubs
         run: pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts
       - name: Summarise the report
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}

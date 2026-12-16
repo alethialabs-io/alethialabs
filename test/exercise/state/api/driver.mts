@@ -40,8 +40,9 @@
 // EXERCISE_STATE_API_SHRINK_RUNS (default 20), EXERCISE_STATE_API_SHRINK_SECONDS (default 900),
 // EXERCISE_STATE_API_REPORT (a JSON report path). `--self-test` runs model.mts's self-test only.
 //
-// Run from apps/console, so the console's tsconfig paths resolve:
-//   pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts
+// Run from apps/console, so the console's tsconfig paths resolve, with NODE_PATH at the committed
+// `server-only` stubs (the console modules it loads import that Next.js marker):
+//   NODE_PATH=$PWD/apps/console/scripts/e2e/node-stubs pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts
 
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
