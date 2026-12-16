@@ -233,9 +233,9 @@ budgets:
     target: 300
     measured_where: CLI matrix substrate 2, request-id logs
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 10.646
+    ceiling: 12.775
   - id: api-cli-write
     layer: b
     what: /api/cli writes
@@ -246,9 +246,9 @@ budgets:
     target: 800
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 11.915
+    ceiling: 14.298
   - id: api-mcp-tools-list
     layer: c
     what: /api/mcp
@@ -285,9 +285,9 @@ budgets:
     target: 150
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 7.802
+    ceiling: 9.362
   - id: cli-read-wall
     layer: b
     what: CLI
@@ -298,9 +298,9 @@ budgets:
     target: 1500
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 63
+    ceiling: 75.6
   - id: queue-claim-warm
     layer: g
     what: Job queue

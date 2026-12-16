@@ -22,7 +22,8 @@
     "@stryker-mutator/api"
   ],
   "ignoreBinaries": [
-    "helm"
+    "helm",
+    "psql"
   ],
   "ignoreIssues": {
     "app/server/actions/privacy/cases.ts": [
