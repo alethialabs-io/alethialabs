@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.13.1
+
+### Patch Changes
+
+- Updated dependencies [f012672]
+  - @repo/privacy@0.1.4
+
 ## 0.13.0
 
 ### Minor Changes
