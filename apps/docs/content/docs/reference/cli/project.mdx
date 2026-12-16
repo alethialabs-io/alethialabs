@@ -444,7 +444,7 @@ tables.
 
 ```bash
 # The document, as it is now
-alethia config export -p shop --out shop.json
+alethia export shop --env dev --format console-json --out shop.json
 
 # See what would change — writes NOTHING
 alethia project design apply -p shop -e dev -f shop.json --dry-run
