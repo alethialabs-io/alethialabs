@@ -221,23 +221,72 @@ export async function verifyServiceAccountJwt(
 	};
 }
 
-/** GETs `url` through the SSRF guard and parses at most {@link DISCOVERY_MAX_BYTES} of JSON, or null. */
+/**
+ * Reads `response`'s body as UTF-8, aborting as soon as it passes `maxBytes` or `signal` fires — so an
+ * oversized or slow answer is cut off while it streams, never buffered whole first. Null on either.
+ */
+export async function readCappedText(
+	response: Response,
+	maxBytes: number,
+	signal: AbortSignal,
+): Promise<string | null> {
+	const body = response.body;
+	if (body === null) return "";
+	const reader = body.getReader();
+	const onAbort = () => {
+		void reader.cancel().catch(() => {});
+	};
+	if (signal.aborted) onAbort();
+	signal.addEventListener("abort", onAbort, { once: true });
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (signal.aborted) return null;
+			if (done) break;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel().catch(() => {});
+				return null;
+			}
+			chunks.push(value);
+		}
+	} catch {
+		return null;
+	} finally {
+		signal.removeEventListener("abort", onAbort);
+	}
+	const joined = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		joined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder().decode(joined);
+}
+
+/**
+ * GETs `url` through the SSRF guard and parses at most {@link DISCOVERY_MAX_BYTES} of JSON, or null.
+ * A redirect is refused (the discovery document and the key set must be answered where they are
+ * named), the body is capped while it streams, and the whole exchange — headers and body — shares
+ * one {@link DISCOVERY_TIMEOUT_MS} deadline.
+ */
 async function getJson(url: string): Promise<unknown> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
 	try {
-		const response = await safeFetch(url, {
-			method: "GET",
-			headers: { accept: "application/json" },
-			signal: controller.signal,
-		});
+		const response = await safeFetch(
+			url,
+			{ method: "GET", headers: { accept: "application/json" }, signal: controller.signal },
+			{ refuseRedirects: true },
+		);
 		if (response.status < 200 || response.status >= 300) {
 			await response.body?.cancel().catch(() => {});
 			return null;
 		}
-		const text = await response.text();
-		if (text.length > DISCOVERY_MAX_BYTES) return null;
-		return JSON.parse(text);
+		const text = await readCappedText(response, DISCOVERY_MAX_BYTES, controller.signal);
+		return text === null ? null : JSON.parse(text);
 	} catch {
 		return null;
 	} finally {
