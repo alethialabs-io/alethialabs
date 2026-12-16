@@ -111,22 +111,19 @@ cmd_approval() {
 	#
 	# `server-only`. decideApproval reaches modules that `import "server-only"` (lib/authz → lib/enterprise
 	# → lib/billing/…). That package is a marker Next.js resolves at build time; it is in no
-	# package.json or lockfile here, so the image has no copy and a plain tsx run died with "Cannot find
-	# module 'server-only'" (L3 run 49690609645). Outside Next the console aliases it to an empty module
-	# (apps/console/vitest.config.ts → tests/integration/server-only-stub.ts); this does the same for
-	# the one tsx process, by mounting an empty package where Node resolves it. Nothing in the image
-	# changes, and the instance's own containers never see it.
-	local stub="${RUNNER_TEMP:-/tmp}/server-only-stub"
-	mkdir -p "$stub"
-	printf '%s\n' '{"name":"server-only","version":"0.0.0-ci-stub","main":"index.js"}' >"$stub/package.json"
-	printf '%s\n' '// Empty: server-only is a Next.js build-time marker (selfhost-instance-ops.sh approval).' >"$stub/index.js"
+	# package.json or lockfile, so a plain tsx process died with "Cannot find module 'server-only'" (L3
+	# run 49690609645). NODE_PATH points at the console's committed no-op stubs
+	# (apps/console/scripts/e2e/node-stubs, shipped in the image with the rest of /app), the way the e2e
+	# T2 shims already run server code (test/e2e/t2_console_active.go, t2_b6_promotion.go). Not
+	# `--conditions=react-server`: that switches React and next-runtime-env, which lib/db's config chain
+	# loads, to their server builds and breaks them (apps/console/scripts/e2e/finalize-deployment.ts).
 	ALETHIA_DATABASE_URL="postgres://${user:-alethia}:${pass}@localhost:5432/${db:-alethia}" \
 		ALETHIA_APP_DATABASE_URL="postgres://alethia_app:${app_pass}@localhost:5432/${db:-alethia}" \
 		sudo --preserve-env=ALETHIA_DATABASE_URL,ALETHIA_APP_DATABASE_URL docker run --rm -i \
 		--network "container:$pg" --user 0:0 \
 		--env-file "$ALETHIA_DIR/.env" -e ALETHIA_DATABASE_URL -e ALETHIA_APP_DATABASE_URL \
 		-v "$CREDS:/tmp/owner-creds.json:ro" \
-		-v "$stub:/app/apps/console/node_modules/server-only:ro" \
+		-e NODE_PATH=/app/apps/console/scripts/e2e/node-stubs \
 		--entrypoint node_modules/.bin/tsx \
 		"ghcr.io/alethialabs-io/console-migrate:$version" \
 		scripts/cli-demo-approval.mts "$@" --creds /tmp/owner-creds.json
