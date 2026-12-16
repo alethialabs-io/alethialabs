@@ -322,8 +322,12 @@ export function p95(samples: number[]): number {
  * lands, tightens from real numbers rather than from a guess made today.
  *
  * `AUDIT_R7_BUDGET_MS` overrides it for a slow or contended machine.
+ *
+ * 3 000 ms since #9379 — the product exercise's `lab-interactive` row (spec §4.7, ruling D4), down
+ * from the 8 000 ms catch-a-pathology ceiling it replaced. The ceilings file holds that row's target and,
+ * once measured, its committed ceiling; this default is the target, and only falls from here.
  */
-export const R7_BUDGET_MS = Number(process.env.AUDIT_R7_BUDGET_MS ?? 8_000);
+export const R7_BUDGET_MS = Number(process.env.AUDIT_R7_BUDGET_MS ?? 3_000);
 
 /** Navigation records perf.ts collected for one path — the request-level evidence behind R7. */
 export function navigationsFor(perf: PerfCollector, sincePathPrefix: string): PerfRecord[] {
