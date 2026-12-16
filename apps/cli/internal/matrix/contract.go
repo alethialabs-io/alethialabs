@@ -75,10 +75,11 @@ func (v Violation) String() string {
 }
 
 // commandExits are the exit codes two commands own (cmd/plan_exit.go). Every other command uses the
-// exit table only.
+// exit table only. Both document 1 for "the file could not be read or validated" (a pipeline gates
+// on it next to 2 and 3), so for them 1 is a stated answer, not the unclassified failure.
 var commandExits = map[string][]int{
-	"plan":  {2, 3},
-	"apply": {2},
+	"plan":  {1, 2, 3},
+	"apply": {1, 2},
 }
 
 // interruptExit is the code an interrupted command exits with: 128 + SIGINT.
@@ -206,7 +207,10 @@ func checkRun(c Case, o Outcome, canaries []string, say func(Rule, string, ...an
 		say(RuleInjection, "%s exists after the run: a flag value was evaluated by a shell", PwnedFile)
 	}
 	if panicked(o.Stderr) {
+		// A panic is the defect; its exit code, its empty error object and the test harness's own
+		// line on stdout are what a panic looks like, not further findings.
 		say(RulePanic, "the process panicked: %s", snippet(o.Stderr))
+		return
 	}
 
 	exit := o.Exit
@@ -221,11 +225,13 @@ func checkRun(c Case, o Outcome, canaries []string, say func(Rule, string, ...an
 	if !inTable(exit) && !own {
 		say(RuleExitTable, "exit %d is not in the exit table: %s", exit, snippet(o.Stderr))
 	}
-	if exit == clierr.ExitUnclassified {
+	if exit == clierr.ExitUnclassified && !own {
 		say(RuleUnclassified, "exit 1, the unclassified failure: %s", snippet(o.Stderr))
 	}
 
-	failed := exit != clierr.ExitOK && !own && o.Signal == ""
+	// A command's own 2 and 3 carry a computed plan on stdout; its own 1 is still an error, held to
+	// everything an error is held to.
+	failed := exit != clierr.ExitOK && (!own || exit == clierr.ExitUnclassified) && o.Signal == ""
 	var env []envelope
 	if c.JSON {
 		env = envelopes(o.Stderr)

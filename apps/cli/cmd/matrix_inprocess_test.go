@@ -102,12 +102,16 @@ func matrixTree() matrix.Tree {
 // TestMatrix_EveryRunnableCommandIsInTheDenominator holds denominator.json and the live tree to
 // the same set of commands, in both directions, and every one of them to at least one case. The
 // file is what the inventory reads to mark a command covered (docs/exercise/README.md), so a
-// command added without a line there would be counted as covered by nothing.
+// command added without a line there would be counted as covered by nothing. The denominator is the
+// listed surface, as the inventory counts it: a hidden command (an old name kept for scripts) still
+// gets its cases, but is not one of the runnable commands the inventory counts.
 func TestMatrix_EveryRunnableCommandIsInTheDenominator(t *testing.T) {
 	tree := matrixTree()
 	var live []string
 	for _, c := range tree.Commands {
-		live = append(live, c.Path)
+		if !c.Hidden {
+			live = append(live, c.Path)
+		}
 	}
 	want, err := matrix.Denominator()
 	if err != nil {
@@ -122,8 +126,8 @@ func TestMatrix_EveryRunnableCommandIsInTheDenominator(t *testing.T) {
 	}
 	for _, sub := range []matrix.Substrate{matrix.SubstrateFake, matrix.SubstrateReal} {
 		cases, census := matrix.Generate(tree, sub)
-		if census.Commands != len(want) || census.CommandsWithCases != len(want) {
-			t.Errorf("%s: cases for %d of %d commands (%d read)", sub, census.CommandsWithCases, len(want), census.Commands)
+		if census.Commands != len(tree.Commands) || census.CommandsWithCases != len(tree.Commands) {
+			t.Errorf("%s: cases for %d of %d commands (%d read)", sub, census.CommandsWithCases, len(tree.Commands), census.Commands)
 		}
 		covered := matrix.Commands(tree.Root, cases)
 		if missing, _ := matrix.Diff(want, covered); len(missing) > 0 {

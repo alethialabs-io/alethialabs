@@ -26,7 +26,7 @@ func TestSplitWords_QuotesPipesAndEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"printf", "%s", "$KEY", "|", "alethia", "channels", "create", "Ops Slack", "--url", "https://x/y z", "a b"}
+	want := []string{"printf", "%s", "$KEY", "|", "alethia", "gadgets", "create", "Ops Slack", "--url", "https://x/y z", "a b"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("splitWords = %q, want %q", got, want)
 	}
@@ -225,13 +225,21 @@ func TestGenerate_DerivesEachClassFromTheTree(t *testing.T) {
 	}
 	// no_input on a destructive command with --yes: the example with --yes, without it.
 	ni := casesOf(cases, "widget delete", ClassNoInput)
-	if len(ni) != 1 || !reflect.DeepEqual(ni[0].Expect.Exits, []int{9}) || slices.Contains(ni[0].Args, "--yes") || !slices.Contains(ni[0].Args, "--no-input") {
+	if len(ni) != 1 || !reflect.DeepEqual(ni[0].Expect.Exits, []int{9, 6, 8}) || slices.Contains(ni[0].Args, "--yes") || !slices.Contains(ni[0].Args, "--no-input") {
 		t.Errorf("widget delete no_input = %+v", ni)
 	}
 	// not_found on an idempotent delete may succeed: the subject is already gone.
 	nf := casesOf(cases, "widget delete", ClassNotFound)
 	if len(nf) != 1 || !reflect.DeepEqual(nf[0].Expect.Exits, []int{6, 0}) || nf[0].Fake != FakeNotFound {
 		t.Errorf("widget delete not_found = %+v", nf)
+	}
+	// a case about something other than the confirmation gets past it: --yes is added once.
+	for _, class := range []Class{ClassNotFound, ClassForbidden, ClassJSON} {
+		for _, c := range casesOf(cases, "widget delete", class) {
+			if n := len(slices.DeleteFunc(slices.Clone(c.Args), func(a string) bool { return a != "--yes" && a != "-y" })); n != 1 {
+				t.Errorf("%s carries %d confirmations, want 1: %v", c.ID, n, c.Args)
+			}
+		}
 	}
 	// interrupt only where a job is queued, with --wait added.
 	in := casesOf(cases, "widget create", ClassInterrupt)
@@ -338,7 +346,8 @@ func TestCheck_EachClause(t *testing.T) {
 	}{
 		{"hang", jsonCase, []Outcome{{TimedOut: true, Exit: -1, Signal: "killed"}}, RuleHang},
 		{"exit outside the table", jsonCase, []Outcome{{Exit: 42, Stderr: errLine("x", "unclassified", 42)}}, RuleExitTable},
-		{"exit 2 outside plan", jsonCase, []Outcome{{Exit: 2, Stderr: "panic: boom\n\ngoroutine 1 [running]:\n"}}, RuleExitTable},
+		{"exit 2 outside plan", jsonCase, []Outcome{{Exit: 2, Stderr: "✗ boom\n"}}, RuleExitTable},
+		{"plan's own exit 1 with output on stdout", Case{ID: "plan#valid-1", Command: "plan", Class: ClassValid}, []Outcome{{Exit: 1, Stdout: "x", Stderr: "✗ boom\n"}}, RuleStdoutOnFailure},
 		{"panic", jsonCase, []Outcome{{Exit: 2, Stderr: "panic: boom\n\ngoroutine 1 [running]:\n"}}, RulePanic},
 		{"token on stderr", jsonCase, []Outcome{{Exit: 0, Stdout: "{}", Stderr: "Authorization: Bearer " + TokenCanary}}, RuleCanary},
 		{"injection", jsonCase, []Outcome{{Exit: 0, Stdout: "{}", Injected: true}}, RuleInjection},
@@ -370,6 +379,7 @@ func TestCheck_WhatTheContractAllows(t *testing.T) {
 		o    Outcome
 	}{
 		{"plan's own exit 2 with the plan on stdout", Case{ID: "plan#valid-1", Command: "plan", Class: ClassValid}, Outcome{Exit: 2, Stdout: "plan", Stderr: "refused"}},
+		{"plan's own exit 1 for a file it cannot read", Case{ID: "plan#json-1", Command: "plan", Class: ClassJSON, JSON: true}, Outcome{Exit: 1, Stderr: errLine("manifest_not_found", "unclassified", 1)}},
 		{"SIGINT ending an interrupt case", Case{ID: "x#interrupt-1", Command: "x", Class: ClassInterrupt, Interrupt: true, Expect: Expect{Exits: []int{130}}}, Outcome{Exit: -1, Signal: "interrupt"}},
 		{"a handled SIGINT", Case{ID: "x#interrupt-1", Command: "x", Class: ClassInterrupt, Interrupt: true, Expect: Expect{Exits: []int{130}}}, Outcome{Exit: 130, Stderr: "interrupted"}},
 		{"a local command meeting no 404", Case{ID: "x#not_found-1", Command: "x", Class: ClassNotFound, Expect: Expect{Exits: []int{6}, OnlyIfRequested: true}}, Outcome{Exit: 0}},
