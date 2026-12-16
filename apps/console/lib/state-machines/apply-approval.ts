@@ -14,7 +14,7 @@
 //     column and fails a write whose from → to is no event here, or one that names an event's `to`
 //     without the same event's `from` in its guard;
 //   * `APPLY_APPROVAL_EVENT_WRITERS` below names the function that performs each event, and the pure
-//     model test (tests/exercise/state/approval-model.test.ts) holds it to the census both ways;
+//     model test (tests/exercise/state/apply-approval-model.test.ts) holds it to the census both ways;
 //   * the database tier (tests/integration/exercise-state-approval.test.ts) drives the real decide and
 //     gate code under 16 concurrent actors and checks each observed move against this table (I4).
 //
