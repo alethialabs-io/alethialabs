@@ -25,14 +25,14 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 268 write sites · 2814 files scanned.
+27 machines · 44 machine-typed columns · 269 write sites · 2816 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
 | job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
-| promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
+| promotion | `promotion_status` | 1 | 12 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
 | access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
@@ -257,23 +257,35 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 
 ## promotion
 
-Enum `promotion_status`: `PENDING_PLAN` `PENDING_APPROVAL` `APPROVED` `DEPLOYING` `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`. Terminal: `SUCCEEDED` `FAILED` `CANCELLED`.
+Enum `promotion_status`: `PENDING_PLAN` `PENDING_APPROVAL` `APPROVED` `DEPLOYING` `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`. Terminal: `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`.
 Columns: `environment_promotions.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/app/server/actions/promotions.ts › promote` | `environment_promotions.status` | insert | `PENDING_PLAN` | — | — |
-| `apps/console/app/server/actions/promotions.ts › promote #2` | `environment_promotions.status` | update | `FAILED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/app/server/actions/promotions.ts › reject` | `environment_promotions.status` | update | `CANCELLED` | unguarded | `eq(environmentPromotions.id, promotionId)` |
-| `apps/console/app/server/actions/promotions.ts › cancel` | `environment_promotions.status` | update | `CANCELLED` | unguarded | `eq(environmentPromotions.id, promotionId)` |
-| `apps/console/lib/promotions/lifecycle.ts › finalizePromotionOnDeploy` | `environment_promotions.status` | update | `SUCCEEDED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › failPromotionForJob` | `environment_promotions.status` | update | `FAILED` | unguarded | `and( eq(environmentPromotions.project_id, job.project_id), or( eq(environmentPromotions.plan_job_id, jobId), eq(environmentPromotions.deploy_job_id, jobId), ), inArray(environment…` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #2` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `environment_promotions.status` | update | `DEPLOYING` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › approvalPending` | `environment_promotions.status` | update | `PENDING_APPROVAL` | `PENDING_APPROVAL` `PENDING_PLAN` | `and( eq(environmentPromotions.id, promotion.id), inArray(environmentPromotions.status, ["PENDING_PLAN", "PENDING_APPROVAL"]), ),` |
-| `apps/console/lib/promotions/lifecycle.ts › failing` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
+| Event | From | To |
+|---|---|---|
+| `planRefused` | `PENDING_PLAN` | `FAILED` |
+| `park` | `PENDING_PLAN` `PENDING_APPROVAL` | `PENDING_APPROVAL` |
+| `block` | `PENDING_PLAN` `PENDING_APPROVAL` | `BLOCKED` |
+| `deploy` | `PENDING_PLAN` `PENDING_APPROVAL` | `DEPLOYING` |
+| `deploySucceeded` | `DEPLOYING` | `SUCCEEDED` |
+| `jobFailed` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `FAILED` |
+| `reject` | `PENDING_APPROVAL` | `CANCELLED` |
+| `cancel` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `CANCELLED` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/app/server/actions/promotions.ts › promote` | `environment_promotions.status` | insert | `PENDING_PLAN` | — | — | initial |
+| `apps/console/app/server/actions/promotions.ts › promote #2` | `(transitionPromotion)` | call:transitionPromotion | event `planRefused` | — | — | event planRefused |
+| `apps/console/app/server/actions/promotions.ts › reject` | `(transitionPromotion)` | call:transitionPromotion | event `reject` | — | — | event reject |
+| `apps/console/app/server/actions/promotions.ts › cancel` | `(transitionPromotion)` | call:transitionPromotion | event `cancel` | — | — | event cancel |
+| `apps/console/lib/promotions/lifecycle.ts › finalizePromotionOnDeploy` | `(transitionPromotion)` | call:transitionPromotion | event `deploySucceeded` | — | — | event deploySucceeded |
+| `apps/console/lib/promotions/lifecycle.ts › failPromotionForJob` | `(transitionPromotion)` | call:transitionPromotion | event `jobFailed` | — | — | event jobFailed |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #2` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `(transitionPromotion)` | call:transitionPromotion | event `deploy` | — | — | event deploy |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #4` | `(transitionPromotion)` | call:transitionPromotion | event `park` | — | — | event park |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #5` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/transition.ts › transitionPromotion` | `environment_promotions.status` | update | dynamic: `t.to` | (status tested, no literal) | `and(where, inArray(environmentPromotions.status, [...t.from]))` | ESCAPE |
 
 ## apply approval (agent/CLI deploy, destroy, release, delete)
 
@@ -312,7 +324,7 @@ Declared table: none — implicit (the sites below are its table).
 |---|---|---|---|---|---|
 | `apps/console/app/server/actions/promotions.ts › reject` | `promotion_approvals.status` | update | `rejected` | unguarded | `eq(promotionApprovals.id, open.id)` |
 | `apps/console/lib/promotions/approve.ts › claimApprovalSlot` | `promotion_approvals.status` | update | `approved` | `pending` | `and( eq(promotionApprovals.id, target.id), eq(promotionApprovals.status, "pending"), ),` |
-| `apps/console/lib/promotions/lifecycle.ts › approvalPending` | `promotion_approvals.status` | insert | `pending` | — | — |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `promotion_approvals.status` | insert | `pending` | — | — |
 
 ## access change request
 
