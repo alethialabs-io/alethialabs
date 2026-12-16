@@ -175,9 +175,12 @@ export const STATE_MACHINES = {
 	},
 	component_status: {
 		name: "component (project components)",
-		table: "implicit: apps/console/lib/jobs/finalize-deployment.ts",
-		terminal: ["DESTROYED"],
-		tests: "unit",
+		// PX-L5b (#9388): declared. No terminal state — a redeploy brings a DESTROYED component back.
+		table: "explicit: COMPONENT_EVENTS (6 events); gated by the environment's CAS, held by I8",
+		declared: { file: "apps/console/lib/state-machines/component.ts", marker: "COMPONENT_EVENTS" },
+		terminal: [],
+		tests: "tests/exercise/state/component-model.test.ts, tests/integration/exercise-state-component.test.ts",
+		model_tests: ["apps/console/tests/exercise/state/component-model.test.ts"],
 	},
 	promotion_status: {
 		name: "promotion",
