@@ -42,6 +42,7 @@ function base(overrides: Partial<GitopsDeployStatus> = {}): GitopsDeployStatus {
 		addonDrift: [],
 		byoAdmission: [],
 		byoAdmissionReportAt: null,
+		credential: null,
 		...overrides,
 	};
 }

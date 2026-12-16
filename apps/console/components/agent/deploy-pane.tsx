@@ -15,6 +15,7 @@ import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import type {
 	AddonDriftRow,
 	GitopsComponentRow,
+	GitopsCredentialStatus,
 	GitopsDeployStatus,
 } from "@/lib/gitops/deploy-status";
 import type { ByoAdmissionNamespaceReport } from "@/types/jsonb.types";
@@ -117,6 +118,59 @@ function AddonDriftItem({ drift }: { drift: AddonDriftRow }) {
 					</div>
 				)}
 			</div>
+		</div>
+	);
+}
+
+/** Why a refresher's last mint was refused, as the person reading the Deploy tab needs it (#9423). */
+const CREDENTIAL_REASONS: Record<string, string> = {
+	repo_not_installed:
+		"The Alethia GitHub App no longer lists this repository. Add it to the App's installation, then re-run the deploy.",
+	installation_refused:
+		"GitHub refused the Alethia GitHub App's installation (suspended or removed). Reinstall the App, then re-run the deploy.",
+	repo_not_bound: "The refresher asked for a repository this environment does not use. Re-run the deploy.",
+	mint_unavailable: "GitHub did not answer. The refresher retries on its own.",
+	mint_failed: "GitHub issued no token. Re-run the deploy; if it repeats, contact support.",
+};
+
+/** The badge text of each credential state. */
+const CREDENTIAL_LABELS: Record<GitopsCredentialStatus["state"], string> = {
+	refreshing: "Renewed",
+	pending: "Waiting for first renewal",
+	needs_attention: "Needs attention",
+	expires: "Expires",
+};
+
+/** The badge tier of each credential state. */
+const CREDENTIAL_TIERS: Record<GitopsCredentialStatus["state"], StatusTier> = {
+	refreshing: "active",
+	pending: "pending",
+	needs_attention: "failed",
+	expires: "caution",
+};
+
+/**
+ * The git credential row of the GitOps wiring section (#9423): whether ArgoCD's token for the apps repo
+ * is renewed in-cluster, and what to do when it is not.
+ */
+function CredentialRow({ credential }: { credential: GitopsCredentialStatus }) {
+	const label = CREDENTIAL_LABELS[credential.state];
+	const tier = CREDENTIAL_TIERS[credential.state];
+	const detail =
+		credential.state === "expires"
+			? "For a private GitLab or Bitbucket repository, ArgoCD's token expires a few hours after each deploy and is not renewed yet. Re-run the deploy to restore syncing."
+			: credential.state === "needs_attention"
+				? (CREDENTIAL_REASONS[credential.reason ?? ""] ?? "The last renewal was refused. Re-run the deploy.")
+				: credential.lastRefreshAt
+					? `Last renewed ${formatRelative(credential.lastRefreshAt)}.`
+					: null;
+	return (
+		<div className="border-b border-border py-2 last:border-0">
+			<div className="flex items-center justify-between gap-3 font-mono text-ui-xs">
+				<span className="text-muted-foreground">git credential</span>
+				<StatusBadge status={credential.state} tier={tier} label={label} />
+			</div>
+			{detail && <p className="mt-1 text-ui-xs leading-snug text-muted-foreground">{detail}</p>}
 		</div>
 	);
 }
@@ -344,6 +398,7 @@ export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
 					/>
 				)}
 				{gitops && <Row k="revision" v={status.revision?.slice(0, 7) ?? "—"} />}
+				{gitops && status.credential && <CredentialRow credential={status.credential} />}
 				<Row
 					k="last deploy"
 					v={
