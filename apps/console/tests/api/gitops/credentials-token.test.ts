@@ -103,6 +103,18 @@ beforeEach(() => {
 	});
 });
 
+/** The uniform pre-authentication refusal, as {@link answer} reads it. */
+const UNAUTHORIZED = {
+	status: 401,
+	body: { code: "unauthorized", retryable: true, retry_after: 300 },
+	retryAfter: "300",
+};
+
+/** The observable parts of a response: status, body and Retry-After. */
+async function answer(res: Response): Promise<{ status: number; body: unknown; retryAfter: string | null }> {
+	return { status: res.status, body: await res.json(), retryAfter: res.headers.get("retry-after") };
+}
+
 describe("POST /api/gitops/credentials/token", () => {
 	it("mints a read token for the bound repo, under the binding's org, and records the refresh", async () => {
 		const res = await post();
@@ -116,10 +128,9 @@ describe("POST /api/gitops/credentials/token", () => {
 		expect(updates).toContainEqual(expect.objectContaining({ last_refresh_error: null }));
 	});
 
-	it("refuses a request with no bearer as jwt_invalid, reading nothing", async () => {
+	it("refuses a request with no bearer as unauthorized, reading nothing", async () => {
 		const res = await post(undefined, null);
-		expect(res.status).toBe(401);
-		expect(await res.json()).toMatchObject({ code: "jwt_invalid", retryable: false });
+		expect(await answer(res)).toEqual(UNAUTHORIZED);
 		expect(verifyServiceAccountJwt).not.toHaveBeenCalled();
 	});
 
@@ -128,31 +139,40 @@ describe("POST /api/gitops/credentials/token", () => {
 		expect(res.status).toBe(400);
 	});
 
-	it("answers 410 binding_gone for a binding that does not exist (environment deleted)", async () => {
-		bindingRow = null;
-		const res = await post();
-		expect(res.status).toBe(410);
-		expect(await res.json()).toMatchObject({ code: "binding_gone", retryable: false });
-	});
-
-	it("answers 503 binding_pending, retryable, while the deploy has not recorded the keys", async () => {
-		seedBinding({ issuer: null, jwks: null });
-		const res = await post();
-		expect(res.status).toBe(503);
-		expect(await res.json()).toMatchObject({ code: "binding_pending", retryable: true });
-		expect(verifyServiceAccountJwt).not.toHaveBeenCalled();
-	});
-
+	// Before the caller is authenticated, the binding's state must not be observable: an unknown id, a
+	// binding still waiting for the cluster's keys, and a token that does not verify all get the same
+	// status, body and Retry-After — and each runs exactly one verification, so the work done does
+	// not depend on the state either.
 	it.each([
-		["jwt_invalid", false],
-		["jwks_stale", true],
-	])("refuses a %s token with 401, mints nothing, and writes nothing on the binding", async (code, retryable) => {
-		verifyServiceAccountJwt.mockResolvedValue({ ok: false, code, message: "m", refreshedJwks: null });
+		["an unknown or deleted binding", () => {
+			bindingRow = null;
+		}],
+		["a binding still waiting for the cluster's keys", () => {
+			seedBinding({ issuer: null, jwks: null });
+		}],
+		["a token that does not verify", () => {
+			verifyServiceAccountJwt.mockResolvedValue({ ok: false, code: "jwt_invalid", message: "m", refreshedJwks: null });
+		}],
+		["a token whose key cannot be found", () => {
+			verifyServiceAccountJwt.mockResolvedValue({ ok: false, code: "jwks_stale", message: "m", refreshedJwks: null });
+		}],
+	])("answers %s with the one uniform refusal, minting and writing nothing", async (_label, arrange) => {
+		arrange();
 		const res = await post();
-		expect(res.status).toBe(401);
-		expect(await res.json()).toMatchObject({ code, retryable });
+		expect(await answer(res)).toEqual(UNAUTHORIZED);
+		expect(verifyServiceAccountJwt).toHaveBeenCalledTimes(1);
 		expect(githubReadTokenForOrg).not.toHaveBeenCalled();
 		expect(updates).toEqual([]);
+	});
+
+	it("verifies an unusable binding id against a decoy that never reaches the network", async () => {
+		bindingRow = null;
+		await post();
+		const [, binding, fetchJwks] = verifyServiceAccountJwt.mock.calls[0] ?? [];
+		expect(binding).toMatchObject({ issuer: "https://decoy.invalid/gitops" });
+		expect(fetchJwks).toBeTypeOf("function");
+		const { fetchIssuerJwks } = await import("@/lib/gitops/sa-jwt");
+		expect(fetchIssuerJwks).not.toHaveBeenCalled();
 	});
 
 	it("checks the JWT before it says whether a repo is bound", async () => {
