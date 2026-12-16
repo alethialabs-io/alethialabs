@@ -342,6 +342,7 @@ jobs:
               - 'packages/core/**'
               - 'go.work*'
               - '.github/workflows/ci.yml'
+              - '.github/actions/dockerhub-mirror/**'
             # `t1_images` — what decides T1's image archive (#7698): the ArgoCD chart pin and values
             # (packages/core/argocd), the renderer and loader (test/e2e), the scripts that pull and
             # archive, and this workflow. A PR touching them runs `t1-kind-images`, which builds the
@@ -352,6 +353,7 @@ jobs:
               - 'scripts/e2e/t1-kind-images.sh'
               - 'scripts/ci/docker-pull-retry.sh'
               - '.github/workflows/ci.yml'
+              - '.github/actions/dockerhub-mirror/**'
             # `qa_leg` — what release-gate.yml's `qa` leg measures, for `e2e-qa-leg` (#7647). The
             # console's UI and server code (the leg boots `next build` + `next start` from it and
             # drives the browser through it), its e2e specs and harness, its build scripts and
@@ -470,6 +472,7 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - '.github/workflows/ci.yml'
+              - '.github/actions/dockerhub-mirror/**'
       # CONFINEMENT — "is there a changed file OUTSIDE this set". With `predicate-quantifier: every`
       # a file matches a filter only when it matches EVERY pattern, so `'**'` plus negations reads
       # "some changed file is none of these". `false` therefore means the whole diff is confined to
@@ -1316,9 +1319,14 @@ jobs:
     # A throwaway Postgres mirroring the dev stack (compose uses postgres:17-alpine with the
     # same superuser/db). db:migrate then creates the least-priv `alethia_app` role + RLS, so
     # the suite exercises the real SQL query builders and the multi-tenant isolation boundary.
+    # NO `services:` IMAGE IN THIS FILE COMES FROM DOCKER HUB (#9508): each names
+    # public.ecr.aws/docker/library/ (one old MySQL tag, mirror.gcr.io/library/) — the same Docker
+    # official images, without anonymous Docker Hub, which rate-limits the shared hosted-runner
+    # addresses. A service is pulled in `Initialize containers`, before any step — so the daemon
+    # mirror that .github/actions/dockerhub-mirror sets cannot reach it, and the name must.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1377,7 +1385,7 @@ jobs:
       - name: Start OpenFGA (in-memory) for PDP parity
         run: |
           docker run -d --name openfga -p 8082:8080 \
-            -e OPENFGA_DATASTORE_ENGINE=memory openfga/openfga:v1.8.4 run
+            -e OPENFGA_DATASTORE_ENGINE=memory ghcr.io/openfga/openfga:v1.8.4 run
           for i in $(seq 1 40); do
             curl -sf http://localhost:8082/healthz && { echo "openfga up"; break; }
             [ "$i" = "40" ] && { echo "::error::OpenFGA did not become healthy"; docker logs openfga; exit 1; }
@@ -1469,7 +1477,7 @@ jobs:
     # db:migrate as the Integration job above.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1607,7 +1615,7 @@ jobs:
     # cloud credentials — this costs CI minutes, not an environment slot.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1774,7 +1782,7 @@ jobs:
     # the separate (non-gating) e2e-ai-nightly workflow.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -4134,8 +4142,10 @@ jobs:
       # so this leg cannot drift onto rootful docker unnoticed.
       #
       # The image is pulled up front, fully qualified, under a retry, so a registry blip is not
-      # mistaken for a sandbox failure and the pull does not eat into each canary's 60s budget. The
-      # test's short name `alpine:3.20` then resolves to this local docker.io/library image.
+      # mistaken for a sandbox failure and the pull does not eat into each canary's 60s budget. It
+      # comes from ECR Public's copy of the official image, not anonymous Docker Hub (#9508), and is
+      # re-tagged docker.io/library/alpine:3.20 — so the test's short name `alpine:3.20` still
+      # resolves to a local image and nothing is pulled from Hub.
       - name: Rootless podman as the canaries' `docker`, and the canary image
         if: matrix.engine == 'rootless-podman'
         run: |
@@ -4154,10 +4164,13 @@ jobs:
           fi
           echo "podman rootless: $rootless"
           for attempt in 1 2 3; do
-            if podman pull --quiet docker.io/library/alpine:3.20; then exit 0; fi
+            if podman pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
+              podman tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
+              exit 0
+            fi
             echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
           done
-          echo "::error::could not pull docker.io/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
       # ROOTFUL DOCKER, AS A SELF-HOSTED OPERATOR MAY RUN IT. The runner image's docker daemon runs
       # as root and the CI user reaches it through the docker group. Refuse unless the daemon
       # reports neither `name=rootless` nor `name=userns` — this leg exists to prove the rootful
@@ -4175,10 +4188,13 @@ jobs:
             exit 1
           fi
           for attempt in 1 2 3; do
-            if docker pull --quiet docker.io/library/alpine:3.20; then exit 0; fi
+            if docker pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
+              docker tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
+              exit 0
+            fi
             echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
           done
-          echo "::error::could not pull docker.io/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
       - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
         working-directory: packages/core
         env:
@@ -4231,7 +4247,7 @@ jobs:
         postgres: ["17-alpine", "14-alpine"]
     services:
       postgres:
-        image: postgres:${{ matrix.postgres }}
+        image: public.ecr.aws/docker/library/postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres-ci
@@ -4368,9 +4384,15 @@ jobs:
       fail-fast: false
       matrix:
         mysql: ["8.4", "8.0", "8.0.20"]
+        # The official image, never anonymous Docker Hub (#9508): ECR Public's docker/library mirror
+        # for 8.4 and 8.0. It does not carry the old 8.0.20 tag, so that one comes from Google's
+        # Docker Hub mirror — the same official image, by name.
+        include:
+          - mysql: "8.0.20"
+            image: mirror.gcr.io/library/mysql:8.0.20
     services:
       mysql:
-        image: mysql:${{ matrix.mysql }}
+        image: ${{ matrix.image || format('public.ecr.aws/docker/library/mysql:{0}', matrix.mysql) }}
         env:
           MYSQL_ROOT_PASSWORD: root-ci
         ports:
@@ -4566,11 +4588,11 @@ jobs:
       - name: Start MySQL 8.4 and Postgres 16 with that certificate
         run: |
           set -euo pipefail
-          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root-ci -v "$CERTS:/certs:ro" mysql:8.4 \
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root-ci -v "$CERTS:/certs:ro" public.ecr.aws/docker/library/mysql:8.4 \
             --ssl-ca=/certs/ca.pem --ssl-cert=/certs/server.pem --ssl-key=/certs/server-key.pem --require-secure-transport=ON
           # Postgres refuses a key file it does not own, so the entrypoint copies the pair first.
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=pg-ci -v "$CERTS:/certs:ro" \
-            --entrypoint sh postgres:16 -c 'install -o postgres -m 0600 /certs/server-key.pem /tmp/server-key.pem && install -o postgres -m 0644 /certs/server.pem /tmp/server.pem && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server-key.pem'
+            --entrypoint sh public.ecr.aws/docker/library/postgres:16 -c 'install -o postgres -m 0600 /certs/server-key.pem /tmp/server-key.pem && install -o postgres -m 0644 /certs/server.pem /tmp/server.pem && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server-key.pem'
           for _ in $(seq 1 60); do
             if MYSQL_PWD=root-ci mysql --protocol=TCP -h 127.0.0.1 -uroot --ssl-mode=REQUIRED -N -B -e 'SELECT 1' >/dev/null 2>&1 &&
                PGPASSWORD=pg-ci psql "host=127.0.0.1 user=postgres sslmode=require" -tAc 'SELECT 1' >/dev/null 2>&1; then
@@ -4928,7 +4950,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      # setup-buildx through the Docker Hub mirror: FROM golang/alpine and the `# syntax=` frontend
+      # are Docker Hub images (#9508).
+      - uses: ./.github/actions/dockerhub-mirror
+        with:
+          setup-buildx: "true"
       - name: Build runner-base for linux/amd64
         uses: docker/build-push-action@v7
         with:
@@ -4996,7 +5022,7 @@ jobs:
       # the real control-plane schema + programmables (claim_next_job / update_job_status
       # / insert_job_log) the runner's claim + callbacks + log-shipping exercise.
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -5018,6 +5044,9 @@ jobs:
       ALETHIA_E2E_T1_REQUIRE: "1"
     steps:
       - uses: actions/checkout@v7
+      # kind's node image (kindest/node) and anything the daemon pulls by a Docker Hub name go
+      # through mirror.gcr.io (#9508).
+      - uses: ./.github/actions/dockerhub-mirror
       - uses: pnpm/action-setup@v6
         with:
           version: 9.15.0
@@ -5129,6 +5158,9 @@ jobs:
       KIND_CLUSTER: t1-images-smoke
     steps:
       - uses: actions/checkout@v7
+      # kind's node image (kindest/node) and anything the daemon pulls by a Docker Hub name go
+      # through mirror.gcr.io (#9508).
+      - uses: ./.github/actions/dockerhub-mirror
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
@@ -5599,7 +5631,7 @@ jobs:
     # whether or not the steps run, so a PR that touches no image path pays for one idle container.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -5619,8 +5651,13 @@ jobs:
       - uses: actions/checkout@v7
         if: needs.detect-changes.outputs.console_images != 'false'
 
-      - uses: docker/setup-buildx-action@v4
+      # setup-buildx through the Docker Hub mirror (#9508): the `# syntax=docker/dockerfile:1`
+      # frontend and every FROM here are Docker Hub images, and anonymous Hub pulls are rate-limited
+      # on hosted runners. The images built are byte-for-byte what they were: FROM is digest-pinned.
+      - uses: ./.github/actions/dockerhub-mirror
         if: needs.detect-changes.outputs.console_images != 'false'
+        with:
+          setup-buildx: "true"
 
       # The console image is built for BOTH targets. They share the Dockerfile's `build` stage,
       # which is where the failure actually lives, but deploy-console.yml builds them as separate
