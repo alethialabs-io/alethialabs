@@ -1,0 +1,251 @@
+{
+  "schema": "alethia.cli-matrix-known/v1",
+  "known": [
+    {
+      "command": "agent get",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-agent-get-no-input-exit-1"
+    },
+    {
+      "command": "agent list",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-agent-list-class-lost"
+    },
+    {
+      "command": "agent list",
+      "class": "*",
+      "rule": "wrong-exit",
+      "finding": "px-l3-agent-list-class-lost"
+    },
+    {
+      "command": "approve",
+      "class": "*",
+      "rule": "json-stdout",
+      "finding": "px-l3-approve-json-url"
+    },
+    {
+      "command": "audit-stream create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "audit-stream status",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "billing",
+      "class": "*",
+      "rule": "panic",
+      "finding": "px-l3-panic-sparse-answer"
+    },
+    {
+      "command": "channels create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "chart scan",
+      "class": "interrupt",
+      "rule": "hang",
+      "finding": "px-l3-sigint-pending-request"
+    },
+    {
+      "command": "fleet set",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "iac scan",
+      "class": "interrupt",
+      "rule": "hang",
+      "finding": "px-l3-sigint-pending-request"
+    },
+    {
+      "command": "init",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-enum-flag-exit-1"
+    },
+    {
+      "command": "license status",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "members add",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "ops state-surgery",
+      "class": "interrupt",
+      "rule": "hang",
+      "finding": "px-l3-sigint-pending-request"
+    },
+    {
+      "command": "project component add",
+      "class": "*",
+      "rule": "panic",
+      "finding": "px-l3-panic-sparse-answer"
+    },
+    {
+      "command": "project component kinds",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "project create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-enum-flag-exit-1"
+    },
+    {
+      "command": "project delete",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "project env add",
+      "class": "*",
+      "rule": "panic",
+      "finding": "px-l3-panic-sparse-answer"
+    },
+    {
+      "command": "project env release",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "roles create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "runner deploy",
+      "class": "interrupt",
+      "rule": "hang",
+      "finding": "px-l3-sigint-pending-request"
+    },
+    {
+      "command": "runner destroy",
+      "class": "interrupt",
+      "rule": "hang",
+      "finding": "px-l3-sigint-pending-request"
+    },
+    {
+      "command": "runner register",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "scim connect",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "scim status",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sign-in-policy get",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sign-in-policy set",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso groups create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso groups reconcile",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso groups set-source",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso groups settings",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso policy get",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "sso policy on",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "teams create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "token create",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
+      "command": "up",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-enum-flag-exit-1"
+    },
+    {
+      "command": "usage",
+      "class": "*",
+      "rule": "panic",
+      "finding": "px-l3-panic-sparse-answer"
+    },
+    {
+      "command": "whoami",
+      "class": "bad_flag_value",
+      "rule": "error-envelope",
+      "finding": "px-l3-root-bool-flag-text"
+    }
+  ]
+}
