@@ -50,6 +50,16 @@ The generator checks each one against the tree in both directions:
 - `DIMENSION_SHAPES`: which project shapes each real-cloud e2e dimension builds. Every dimension in
   `scripts/e2e/resolve-dimension.sh` must have a row.
 
+### CLI flags
+
+`cli.commands[].flags` lists the flags the command declares itself; `*--name` marks a persistent
+one. `cli.commands[].inherited_flags` lists the persistent flags of its ancestors below the root
+(`--project` and `--env` of `addon`, for example), so a command accepts both lists.
+`cli.global_flags` lists the root's persistent flags (`--output`, `--org`, …) once, rather than on
+every command. The scan is `scripts/exercise/lib/go-flags.mjs`. A declaration whose receiver or name
+it cannot resolve is counted in `cli.flag_declarations_with_computed_names`, so the lists are a
+floor.
+
 ### How a layer flips its `covered_by` fact
 
 A layer flips a fact by landing the file the generator looks for. The conventions:
@@ -93,8 +103,11 @@ At the commit that introduced this generator, these differ:
 - `state_machines` is 27, not 23. The method is "every `pgEnum` named `*status*` or `*state*`", and
   the snapshot left out four enums: `connector_status`, `connector_health_status`, `invoice_status`
   and `approval_status`.
-- `cli_flag_declarations` is 240, not 216. This scan also reads the `Flag:` fields of the
-  `spec.Spec` tables passed to `spec.RegisterFlags` (`apply`, `plan`, `init`, `project create`, `up`).
+- `cli_flag_declarations` is larger than 216. This scan also reads the `Flag:` fields of the
+  `spec.Spec` tables passed to `spec.RegisterFlags` (`apply`, `plan`, `init`, `project create`, `up`),
+  and, since #9420, the flags a same-package helper registers on the command it is given
+  (`addYesFlag`, `addJobSelectorFlags`, `registerOpsVerb`, …), the names those helpers take from
+  spec tables and constants, and the `--dry-run` the command registry adds.
 - `cli_real_binary_covered` is 23, not 13. Every runnable command that a `Reach: CLIDriven` beat of
   `CLIDemoSteps` names is counted. The snapshot listed only 13 of them.
 - `public_routes_with_flow_spec` is 7, not 6. This count is a heuristic: a substring match.
