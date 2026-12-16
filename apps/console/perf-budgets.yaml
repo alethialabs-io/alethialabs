@@ -16,8 +16,13 @@
 # or a row that disappeared.
 #
 # `route_classes` maps a console route to its budget class (list, detail, canvas, shell). PX-L1
-# fills it; a route has a Web Vitals budget in docs/exercise/inventory.json once its class's
-# lab-lcp row is MEASURED.
+# (#9379) filled it for all 62 routes, private and public: `list` is a page that owns a filter-standard
+# surface (`node apps/console/scripts/audit-report.mjs --filter-surfaces`), `canvas` the React Flow
+# design canvas, `detail` every other page. `apps/console/scripts/bundle-budget.mjs` refuses a console
+# route with no class and a class for a route that is gone, so the list cannot silently fall behind.
+# R9 holds a route to its class's lab-lcp row; R10 holds the canvas class to bundle-first-load-canvas
+# and every other route to bundle-first-load-shell. A route has a Web Vitals budget in
+# docs/exercise/inventory.json once its class's lab-lcp row is MEASURED.
 #
 # The format is a strict YAML subset (scripts/exercise/lib/perf-budgets.mjs says which); comments
 # live only in this header — a row's remark goes in `note:`.
@@ -470,4 +475,128 @@ budgets:
     status: PROPOSED
     first_measurement: null
     ceiling: null
-route_classes: []
+route_classes:
+  - route: /
+    class: detail
+  - route: /[org]
+    class: detail
+  - route: /[org]/[project]
+    class: detail
+  - route: /[org]/[project]/architecture
+    class: canvas
+  - route: /[org]/[project]/clusters
+    class: list
+  - route: /[org]/[project]/environments
+    class: list
+  - route: /[org]/[project]/jobs
+    class: list
+  - route: /[org]/[project]/settings
+    class: detail
+  - route: /[org]/[project]/settings/access
+    class: list
+  - route: /[org]/[project]/settings/activity
+    class: list
+  - route: /[org]/[project]/settings/general
+    class: detail
+  - route: /[org]/[project]/settings/preview
+    class: detail
+  - route: /[org]/[project]/usage
+    class: detail
+  - route: /[org]/~/alerts
+    class: list
+  - route: /[org]/~/approvals
+    class: list
+  - route: /[org]/~/clusters
+    class: list
+  - route: /[org]/~/connectors
+    class: list
+  - route: /[org]/~/evidence
+    class: list
+  - route: /[org]/~/jobs
+    class: list
+  - route: /[org]/~/jobs/[id]
+    class: detail
+  - route: /[org]/~/new
+    class: detail
+  - route: /[org]/~/runners
+    class: list
+  - route: /[org]/~/settings
+    class: detail
+  - route: /[org]/~/settings/access
+    class: list
+  - route: /[org]/~/settings/activity
+    class: list
+  - route: /[org]/~/settings/agents
+    class: detail
+  - route: /[org]/~/settings/billing
+    class: detail
+  - route: /[org]/~/settings/billing/early-access
+    class: detail
+  - route: /[org]/~/settings/billing/invoices
+    class: list
+  - route: /[org]/~/settings/classification
+    class: detail
+  - route: /[org]/~/settings/connected
+    class: detail
+  - route: /[org]/~/settings/general
+    class: detail
+  - route: /[org]/~/settings/license
+    class: detail
+  - route: /[org]/~/settings/members
+    class: list
+  - route: /[org]/~/settings/roles
+    class: list
+  - route: /[org]/~/settings/sso
+    class: list
+  - route: /[org]/~/settings/teams
+    class: list
+  - route: /[org]/~/settings/tokens
+    class: list
+  - route: /[org]/~/support
+    class: detail
+  - route: /[org]/~/support/abuse
+    class: detail
+  - route: /[org]/~/support/ask
+    class: detail
+  - route: /[org]/~/support/cases/[id]
+    class: detail
+  - route: /[org]/~/support/my-cases
+    class: list
+  - route: /[org]/~/support/submit
+    class: detail
+  - route: /[org]/~/usage
+    class: detail
+  - route: /accept-terms
+    class: detail
+  - route: /auth/oauth/consent
+    class: detail
+  - route: /checkout/return
+    class: detail
+  - route: /cli/login
+    class: detail
+  - route: /dashboard/[[...rest]]
+    class: detail
+  - route: /gift/[code]
+    class: detail
+  - route: /invites/accept
+    class: detail
+  - route: /login
+    class: detail
+  - route: /onboarding
+    class: detail
+  - route: /pass/[code]
+    class: detail
+  - route: /redeem
+    class: detail
+  - route: /signup
+    class: detail
+  - route: /start
+    class: detail
+  - route: /step-up/enrol
+    class: detail
+  - route: /step-up/reauthenticate
+    class: detail
+  - route: /step-up/second-factor
+    class: detail
+  - route: /step-up/sso
+    class: detail
