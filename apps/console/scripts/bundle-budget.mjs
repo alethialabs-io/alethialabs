@@ -25,7 +25,18 @@
 //
 // A route's class comes from `route_classes` in the ceilings file. The `canvas` class is held to
 // `bundle-first-load-canvas`; every other route, public or private, to `bundle-first-load-shell`. The
-// number is the row's committed `ceiling` once it is MEASURED and its `target` before (ruling D4).
+// number is the row's committed `ceiling` once it is MEASURED and its `target` before.
+//
+// ── WHAT FAILS THE JOB ───────────────────────────────────────────────────────────────────────
+//
+// Ruling D4: a ceiling is ENFORCED only once its row is MEASURED. Against a PROPOSED row a route over
+// the target is reported (a `::warning::` and a bold cell in the job summary) and does not fail the
+// job. The first CI measurement (#9441) put every console route over the 250 kB shell target — 345 kB
+// for the root layout alone, 1341 kB at the worst — so enforcing a target today would make every
+// console PR red at once, and `--record` cannot help: the ratchet commits min(target, 1.2 × measured),
+// which is the target itself. Meeting it or waiving it (status WAIVED, `waived_by`) is a decision for
+// a person, filed as a finding; once the row is MEASURED this job fails a route over its ceiling, and a
+// planted 1 MB import fails it (`--self-test` proves both).
 // Next's framework routes (`/_not-found`, `/_global-error`) are not console pages and carry no class;
 // they are held to the shell row too, because a visitor downloads them all the same.
 //
@@ -74,7 +85,7 @@ export function effectiveCeiling(row) {
  * @param {(chunk: string) => number|null} args.gzipBytes  gzip size of a chunk, or null when it is missing
  * @param {Record<string, unknown>} args.budgets  the parsed ceilings file
  * @param {string[]} args.consoleRoutes  every console route, both surfaces
- * @returns {{problems: string[], results: Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean}>}}
+ * @returns {{problems: string[], results: Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean, enforced: boolean}>}}
  */
 export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 	/** @type {string[]} */
@@ -93,7 +104,7 @@ export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 		(Array.isArray(budgets.budgets) ? budgets.budgets : []).map((r) => [String(r.id), r]),
 	);
 	if (rows.length === 0) problems.push(`${STATS} has no routes — a build that measured nothing is not a build within budget.`);
-	/** @type {Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean}>} */
+	/** @type {Array<{route: string, cls: string, kB: number, ceiling: number, row: string, status: string, over: boolean, enforced: boolean}>} */
 	const results = [];
 	for (const r of rows) {
 		const framework = r.route.startsWith("/_");
@@ -120,7 +131,7 @@ export function evaluate({ rows, gzipBytes, budgets, consoleRoutes }) {
 		}
 		const kB = Math.round(bytes / 100) / 10;
 		const ceiling = effectiveCeiling(row);
-		results.push({ route: r.route, cls, kB, ceiling, row: id, status: String(row.status), over: kB > ceiling });
+		results.push({ route: r.route, cls, kB, ceiling, row: id, status: String(row.status), over: kB > ceiling, enforced: row.status === "MEASURED" });
 	}
 	results.sort((a, b) => b.kB - a.kB || a.route.localeCompare(b.route));
 	return { problems, results };
@@ -178,14 +189,21 @@ function check() {
 	const summary = renderSummary(results);
 	console.log(summary);
 	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-	const over = results.filter((r) => r.over);
+	const over = results.filter((r) => r.over && r.enforced);
+	const overTarget = results.filter((r) => r.over && !r.enforced);
 	for (const r of over) console.error(`::error::R10 ${r.route}: ${r.kB} kB of first-load JS (gzip), over the ${r.row} ceiling of ${r.ceiling} kB`);
+	if (overTarget.length > 0) {
+		// One annotation, not one per route: the list is in the job summary.
+		console.log(
+			`::warning::R10: ${overTarget.length} of ${results.length} routes are over a PROPOSED first-load JS target (largest ${overTarget[0].kB} kB, ${overTarget[0].route}). Not enforced until the row is MEASURED (ruling D4).`,
+		);
+	}
 	for (const p of problems) console.error(`::error::bundle-budget: ${p}`);
 	if (problems.length > 0 || over.length > 0) {
-		console.error(`\nbundle-budget: ${over.length} route(s) over budget, ${problems.length} refusal(s).`);
+		console.error(`\nbundle-budget: ${over.length} route(s) over an enforced ceiling, ${problems.length} refusal(s).`);
 		return 1;
 	}
-	console.log(`bundle-budget: ${results.length} routes within their first-load JS ceilings.`);
+	console.log(`bundle-budget: ${results.length} routes measured; none over an enforced ceiling (${overTarget.length} over a PROPOSED target).`);
 	return 0;
 }
 
@@ -238,7 +256,18 @@ function selfTest() {
 			budgets,
 			consoleRoutes: ["/a", "/b", "/c"],
 		});
-		ok("R10 FAILS a shell route carrying a planted 1 MB import", planted.results.find((r) => r.route === "/a")?.over === true);
+		ok("a planted 1 MB import puts a shell route over its target", planted.results.find((r) => r.route === "/a")?.over === true);
+		ok("...which is reported, not enforced, while the row is PROPOSED (ruling D4)", planted.results.find((r) => r.route === "/a")?.enforced === false);
+		const plantedMeasured = evaluate({
+			rows: [{ route: "/a", firstLoadChunkPaths: chunks("framework.js", "page.js", "planted.js") }, { route: "/b", firstLoadChunkPaths: chunks("framework.js") }],
+			gzipBytes: sizer,
+			budgets: { ...budgets, budgets: [{ id: "bundle-first-load-shell", status: "MEASURED", target: 250, ceiling: 250 }, budgets.budgets[1]] },
+			consoleRoutes: ["/a", "/b", "/c"],
+		});
+		ok(
+			"R10 FAILS the route carrying a planted 1 MB import once the row is MEASURED, and only that route",
+			plantedMeasured.results.filter((r) => r.over && r.enforced).map((r) => r.route).join(",") === "/a",
+		);
 		ok("...and a canvas route too, against the canvas row", planted.results.find((r) => r.route === "/c")?.over === true && planted.results.find((r) => r.route === "/c")?.row === "bundle-first-load-canvas");
 		const measured = {
 			...budgets,
