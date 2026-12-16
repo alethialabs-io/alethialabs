@@ -88,13 +88,11 @@ const INVARIANTS: readonly Invariant[] = [
 		id: "I7",
 		statement: "A status the UI renders as not deployed has no live cluster behind it.",
 		checks: [{ tier: "pure", file: "tests/exercise/state/environment-model.test.ts", contains: "I7" }],
-		expectedFail: "https://github.com/alethialabs-io/alethialabs/issues/9424",
 	},
 	{
 		id: "I8",
 		statement: "No component is ACTIVE under an environment that is DESTROYED.",
 		checks: [{ tier: "db", file: "tests/integration/exercise-state-environment.test.ts", contains: "[I8]" }],
-		expectedFail: "https://github.com/alethialabs-io/alethialabs/issues/9425",
 	},
 	{
 		id: "I9",
@@ -109,8 +107,6 @@ const INVARIANTS: readonly Invariant[] = [
 			{ tier: "pure", file: "tests/api/jobs/status-route.test.ts", contains: "answers 409 when the RPC refuses the post for ownership" },
 			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "JOB_NOT_OWNED_SQLSTATE" },
 		],
-		// The 409 holds; the context half is the expected failure (digest finding).
-		expectedFail: "#9419",
 	},
 ];
 

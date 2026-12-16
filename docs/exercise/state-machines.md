@@ -25,13 +25,13 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 253 write sites · 2795 files scanned.
+27 machines · 44 machine-typed columns · 253 write sites · 2802 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 44 | 6 | 27 | implicit |
-| component (project components) | `component_status` | 16 | 30 | 13 | 18 | implicit |
+| job (jobs.status) | `provision_job_status` | 1 | 41 | 3 | 27 | implicit |
+| component (project components) | `component_status` | 16 | 33 | 16 | 18 | implicit |
 | promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 2 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
@@ -84,6 +84,7 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `deploySuccess` | `PROVISIONING` `QUEUED` | `ACTIVE` |
 | `deployFailed` | `QUEUED` `PROVISIONING` | `FAILED` |
 | `planSuccess` | `QUEUED` `PROVISIONING` | `DRAFT` |
+| `planSuccessDeployed` | `QUEUED` `PROVISIONING` | `ACTIVE` |
 | `planFailed` | `QUEUED` `PROVISIONING` | `FAILED` |
 | `destroyStart` | `QUEUED` `PROVISIONING` `ACTIVE` | `DESTROYING` |
 | `destroySuccess` | `DESTROYING` `QUEUED` | `DESTROYED` |
@@ -134,10 +135,6 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/app/api/cli/runners/deploy/route.ts › handlePost` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, clo…)` | — | — |
 | `apps/console/app/api/jobs/[id]/status/route.ts › PUT` | `jobs.status` | rpc:update_job_status | — | — | — |
 | `apps/console/app/api/jobs/claim/route.ts › POST` | `jobs.status` | rpc:claim_next_job | — | — | — |
-| `apps/console/app/api/jobs/claim/route.ts › POST #2` | `jobs.status` | update | `FAILED` | unguarded | `eq(jobs.id, job.id)` |
-| `apps/console/app/api/jobs/claim/route.ts › POST #3` | `jobs.status` | update | `FAILED` | unguarded | `eq(jobs.id, job.id)` |
-| `apps/console/app/api/jobs/claim/route.ts › POST #4` | `jobs.status` | update | `FAILED` | unguarded | `eq(jobs.id, job.id)` |
-| `apps/console/app/api/jobs/claim/route.ts › POST #5` | `jobs.status` | update | `FAILED` | unguarded | `eq(jobs.id, job.id)` |
 | `apps/console/app/api/platform/queue/route.ts › POST` | `jobs.status` | rpc:recover_stale_jobs | — | — | — |
 | `apps/console/app/server/actions/audit.ts › queueAudit` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, ...(projectId ? { projec…)` | — | — |
 | `apps/console/app/server/actions/byo-charts.ts › scanByoChart` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, job…)` | — | — |
@@ -164,6 +161,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: src.user_id, project_id: src.project_i…)` | — | — |
 | `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, pro…)` | — | — |
 | `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | `CANCELLED` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...CANCELLABLE]))` |
+| `apps/console/lib/jobs/fail-at-claim.ts › failClaimedJob` | `jobs.status` | update | `FAILED` | unguarded | `stillClaimedBy(jobId, runnerId)` |
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: buildJob.user_id, org_id: buildJob.org…)` | — | — |
 | `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: job.user_id, org_id: job.org_id ?? und…)` | — | — |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — |
@@ -207,13 +205,16 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/cli/create-cluster-shape.ts › insertCreateTimeClusters` | `project_cluster.status` | insert | `PENDING` | — | — |
 | `apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus` | `project_iac_sources.status` | update | dynamic: `status` | unguarded | `and( eq(projectIacSources.project_id, projectId), iacSourceFabricScope(environmentId), ),` |
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment` | `project_iac_sources.status` | update | `ACTIVE` `DESTROYED` | unguarded | `and( eq(projectIacSources.project_id, job.project_id), iacSourceFabricScope(job.environment_id), ),` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #2` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and( eq(projectCluster.project_id, job.project_id), eq(projectCluster.environment_id, job.environment_id), ),` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #3` | `project_cluster.status` | update | `ACTIVE` | unguarded | `inEnv(projectCluster)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #4` | `project_databases.status` | update | dynamic: `s` | unguarded | `eq(projectDatabases.id, d.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #5` | `project_caches.status` | update | dynamic: `s` | unguarded | `eq(projectCaches.id, c.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #6` | `project_queues.status` | update | dynamic: `s` | unguarded | `eq(projectQueues.id, q.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #7` | `project_databases.status` | update | `ACTIVE` | unguarded | `inEnv(projectDatabases)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #8` | `project_caches.status` | update | `ACTIVE` | unguarded | `inEnv(projectCaches)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #2` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #3` | `project_databases.status` | update | `DESTROYED` | unguarded | `and(eq(projectDatabases.project_id, projectId), eq(projectDatabases.environment_id, environmentId))` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #4` | `project_caches.status` | update | `DESTROYED` | unguarded | `and(eq(projectCaches.project_id, projectId), eq(projectCaches.environment_id, environmentId))` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #5` | `project_queues.status` | update | `DESTROYED` | unguarded | `and(eq(projectQueues.project_id, projectId), eq(projectQueues.environment_id, environmentId))` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #6` | `project_cluster.status` | update | `ACTIVE` | unguarded | `inEnv(projectCluster)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #7` | `project_databases.status` | update | dynamic: `s` | unguarded | `eq(projectDatabases.id, d.id)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #8` | `project_caches.status` | update | dynamic: `s` | unguarded | `eq(projectCaches.id, c.id)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #9` | `project_queues.status` | update | dynamic: `s` | unguarded | `eq(projectQueues.id, q.id)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #10` | `project_databases.status` | update | `ACTIVE` | unguarded | `inEnv(projectDatabases)` |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #11` | `project_caches.status` | update | `ACTIVE` | unguarded | `inEnv(projectCaches)` |
 
 ## promotion
 

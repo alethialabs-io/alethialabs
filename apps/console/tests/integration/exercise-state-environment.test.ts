@@ -14,9 +14,8 @@
 //
 //   I2  sixteen concurrent enqueues on one settled environment queue exactly one job;
 //   I3  RELEASED accepts nothing, under contention too; DESTROYED leaves only through an enqueue;
-//   I8  no component is ACTIVE under a DESTROYED environment — EXPECTED TO FAIL, tracked by #9425: the
-//       destroy finalizer marks only the cluster DESTROYED. The test asserts the violation it sees, so
-//       it goes red (and says to flip it) the day the finalizer is fixed.
+//   I8  no component is ACTIVE under a DESTROYED environment: the destroy finalizer marks the cluster
+//       and the environment's databases, caches and queues DESTROYED (#9425, fixed by #9436).
 
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
@@ -32,7 +31,6 @@ import { actorDatabase, DB_ACTORS, pick, race, runSettings, seededRandom } from 
 import { describeIfDb } from "./db";
 
 const ORG = randomUUID();
-const I8_FINDING = "https://github.com/alethialabs-io/alethialabs/issues/9425";
 const actors = actorDatabase();
 const db = () => getServiceDb();
 let projectId: string;
@@ -135,7 +133,7 @@ describeIfDb("exercise · the environment machine under concurrent actors (I2 I3
 		}
 	});
 
-	it(`[I8] no component is ACTIVE under a DESTROYED environment — EXPECTED TO FAIL, tracked by ${I8_FINDING}`, async () => {
+	it("[I8] no component is ACTIVE under a DESTROYED environment", async () => {
 		await setRaw("ACTIVE");
 		// What a successful deploy leaves behind: the cluster and a database ACTIVE in this environment.
 		await db().insert(projectCluster).values({ project_id: projectId, environment_id: envId, status: "ACTIVE" });
@@ -153,21 +151,18 @@ describeIfDb("exercise · the environment machine under concurrent actors (I2 I3
 		expect(await transitionEnv(db(), envId, "destroySuccess", destroy.id)).toBe(true);
 		expect(await statusNow()).toBe("DESTROYED");
 
-		// What holds: the cluster row says DESTROYED.
+		// The cluster row says DESTROYED.
 		const [cluster] = await db()
 			.select({ status: projectCluster.status })
 			.from(projectCluster)
 			.where(and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, envId)));
 		expect(cluster.status).toBe("DESTROYED");
 
-		// What does not: the database row is still ACTIVE under a DESTROYED environment. When this
-		// assertion fails, #9425 is fixed — make it `toEqual([])` and drop "EXPECTED TO FAIL" above.
+		// And so does every database: nothing is left ACTIVE under a DESTROYED environment (#9425).
 		const activeUnderDestroyed = await db()
 			.select({ name: projectDatabases.name, status: projectDatabases.status })
 			.from(projectDatabases)
 			.where(and(eq(projectDatabases.environment_id, envId), eq(projectDatabases.status, "ACTIVE")));
-		expect(activeUnderDestroyed, `I8 is tracked by ${I8_FINDING}; if this is empty, the defect is fixed`).toEqual([
-			{ name: "orders", status: "ACTIVE" },
-		]);
+		expect(activeUnderDestroyed).toEqual([]);
 	});
 });

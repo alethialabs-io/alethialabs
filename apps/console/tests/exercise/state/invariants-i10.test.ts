@@ -12,9 +12,9 @@
 //
 // Two halves, kept apart on purpose:
 //   * the status: 409, never 500 — HOLDS today (#5090 fixed it);
-//   * the context in the body — EXPECTED TO FAIL, tracked by the digest finding in #9419: the body is
-//     `{ error: <sentence> }` and the sentence is the same for every event, so a client cannot tell a
-//     plan in flight from a destroy in flight. When the body names the event, flip `expectedMissing`.
+//   * the context in the body — HOLDS since #9431 (the #9419 digest finding): the body names the refused
+//     event, the environment and the job in flight, so a client can tell a plan in flight from a destroy
+//     in flight.
 //
 // The runner side of I10 (a report from a runner that does not own the job is a 409, not a 500) is
 // pinned by tests/api/jobs/status-route.test.ts ("answers 409 when the RPC refuses the post for
@@ -85,7 +85,7 @@ describe("[I10] a refused enqueue answers 409 with its transition context", () =
 		expect(res.status).toBe(409);
 	});
 
-	it("names the refused event in the body — EXPECTED TO FAIL, tracked by #9419 (digest)", async () => {
+	it("names the refused event in the body (#9419)", async () => {
 		const missing: string[] = [];
 		for (const event of routed) {
 			const route = ROUTES[event];
@@ -94,8 +94,7 @@ describe("[I10] a refused enqueue answers 409 with its transition context", () =
 			const text = await (await post(route.jobType)).text();
 			if (!text.includes(event)) missing.push(event);
 		}
-		// When the body carries the context, this is []: make it the expectation and drop the label.
-		const expectedMissing = ["enqueueDeploy", "enqueuePlan", "enqueueDestroy"];
-		expect(missing.sort()).toEqual(expectedMissing.sort());
+		const expectedMissing: string[] = [];
+		expect(missing.sort()).toEqual(expectedMissing);
 	});
 });

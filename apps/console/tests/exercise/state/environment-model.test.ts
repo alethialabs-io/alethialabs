@@ -13,16 +13,16 @@
 //     environment", "a runner's outcome only while a job is in flight", "nothing leaves RELEASED"),
 //     independently of the table. A table edit the rules do not also make fails here, with its seed.
 //
-// A shadow of the infrastructure (none / maybe / live) follows each applied event, so the invariants
-// that are about what EXISTS can be asked of a status: I3 (RELEASED accepts nothing; DESTROYED
-// accepts no deploy without a fresh enqueue) and I7 (a status the UI renders as "not deployed" has no
-// live cluster behind it).
+// A shadow of the infrastructure (none / maybe / live) and of the deploy stamp (`last_deployed_at`)
+// follows each applied event, so the invariants that are about what EXISTS can be asked of a status:
+// I3 (RELEASED accepts nothing; DESTROYED accepts no deploy without a fresh enqueue) and I7 (a status
+// the UI renders as "not deployed" has no live cluster behind it).
 //
-// I7 IS AN EXPECTED FAILURE, tracked by #9424 (spec finding P1): a successful plan moves a deployed
-// environment back to DRAFT, and the Environments page shows DRAFT as an idle "Draft" with no
-// resources. The run partitions violations: anything that is NOT that known class fails the test,
-// and the known class MUST still be observed — when #9424 is fixed this test goes red and says to
-// delete the expectation, so the tracking cannot outlive the defect.
+// A plan's success is settled the way the system settles it: the generator may fire `planSuccess` or
+// `planSuccessDeployed` (their from-sets are equal), and the world moves as `planSuccessContext`
+// chooses from the deploy stamp — ACTIVE for a deployed environment, DRAFT otherwise (#9424, fixed by
+// #9433). Before that fix every plan returned a deployed environment to DRAFT, and I7 was this file's
+// tracked expected failure.
 //
 // Every failure prints its seed and a shrunk sequence. Replay one with EXERCISE_STATE_SEED=<seed>
 // EXERCISE_STATE_SEQUENCES=1. The nightly (.github/workflows/exercise-state-nightly.yml) runs a
@@ -33,7 +33,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 
 import { envLifecycleBadge, mayHoldResources } from "@/components/environments/environment-status";
-import { ENV_TRANSITIONS } from "@/lib/db/env-status";
+import { ENV_TRANSITIONS, planSuccessContext } from "@/lib/db/env-status";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { ENVIRONMENT_ENQUEUE_EVENTS, ENVIRONMENT_IN_FLIGHT, ENVIRONMENT_MACHINE, type EnvironmentEvent } from "@/lib/state-machines/environment";
 import {
@@ -44,6 +44,7 @@ import {
 	reachableStates,
 	runModel,
 	type StepResult,
+	step,
 } from "@/lib/state-machines/table";
 
 /** How many sequences, and from which seed: fixed on a PR, rotated by the nightly. */
@@ -51,15 +52,14 @@ const SEQUENCES = Number(process.env.EXERCISE_STATE_SEQUENCES ?? "1000");
 const SEED = Number(process.env.EXERCISE_STATE_SEED ?? "20261216");
 const MAX_LENGTH = 50;
 
-/** The finding that tracks I7's expected failure. */
-const I7_FINDING = "https://github.com/alethialabs-io/alethialabs/issues/9424";
-
 type Infra = "none" | "maybe" | "live";
 
-/** The model's world: the environment's status and what the cloud holds behind it. */
+/** The model's world: the environment's status, what the cloud holds behind it, and its deploy stamp. */
 interface World {
 	readonly status: ProjectStatus;
 	readonly infra: Infra;
+	/** `last_deployed_at` is set: a DEPLOY success stamps it, a DESTROY success and markDestroyed clear it. */
+	readonly deployed: boolean;
 }
 
 const SETTLED: readonly ProjectStatus[] = ["DRAFT", "ACTIVE", "FAILED"];
@@ -91,6 +91,9 @@ function intended(status: ProjectStatus, event: EnvironmentEvent): ProjectStatus
 			return RUNNING.includes(status) ? "FAILED" : null;
 		case "planSuccess":
 			return RUNNING.includes(status) ? "DRAFT" : null;
+		case "planSuccessDeployed":
+			// a plan applies nothing: a deployed environment returns to ACTIVE
+			return RUNNING.includes(status) ? "ACTIVE" : null;
 		case "destroyStart":
 			// ACTIVE: a straggler deploy-success resurrected it while the destroy was already in flight
 			return RUNNING.includes(status) || status === "ACTIVE" ? "DESTROYING" : null;
@@ -133,22 +136,33 @@ function rendersNotDeployed(status: ProjectStatus): boolean {
 	return (badge.tier === "idle" || badge.tier === "disabled") && !mayHoldResources(status) && status !== "RELEASED";
 }
 
-/** The known, tracked violation class: DRAFT over infrastructure that may exist (#9424). */
-function isKnownI7(world: World): boolean {
-	return world.status === "DRAFT" && world.infra !== "none";
+/** The deploy stamp after an applied event. */
+function deployedAfter(deployed: boolean, event: EnvironmentEvent): boolean {
+	if (event === "deploySuccess") return true;
+	if (event === "destroySuccess" || event === "markDestroyed") return false;
+	return deployed;
 }
 
-/** Runs the model and returns its report plus the tracked violations it observed. */
+/**
+ * The world after an applied step. A plan's success moves the world as the system settles it —
+ * `planSuccessContext(deployed)` picks the event — whichever of the two the generator fired.
+ */
+function applyStep(w: World, r: StepResult<ProjectStatus, EnvironmentEvent>): World {
+	if (!r.ok) return w;
+	const event = r.event === "planSuccess" || r.event === "planSuccessDeployed" ? planSuccessContext(w.deployed) : r.event;
+	return { status: ENV_TRANSITIONS[event].to, infra: infraAfter(w.infra, event), deployed: deployedAfter(w.deployed, event) };
+}
+
+/** Runs the model and returns its report. */
 function run(sequences: number, seed: number) {
-	let knownI7 = 0;
 	const report = runModel<ProjectStatus, EnvironmentEvent, World>({
 		machine: ENVIRONMENT_MACHINE,
 		sequences,
 		maxLength: MAX_LENGTH,
 		seed,
-		start: () => ({ status: "DRAFT", infra: "none" }),
+		start: () => ({ status: "DRAFT", infra: "none", deployed: false }),
 		stateOf: (w) => w.status,
-		apply: (w, r) => (r.ok ? { status: r.to, infra: infraAfter(w.infra, r.event) } : w),
+		apply: applyStep,
 		invariants: (w, r: StepResult<ProjectStatus, EnvironmentEvent>) => {
 			const v: string[] = [];
 			const want = intended(r.from, r.event);
@@ -163,15 +177,14 @@ function run(sequences: number, seed: number) {
 			if (r.ok && ENVIRONMENT_ENQUEUE_EVENTS.includes(r.event) && ENVIRONMENT_IN_FLIGHT.includes(r.from) && r.from !== "PROVISIONING") {
 				v.push(`I2: ${r.event} enqueued a second job on a ${r.from} environment`);
 			}
-			// I7
-			if (rendersNotDeployed(w.status) && w.infra !== "none") {
-				if (isKnownI7(w)) knownI7++;
-				else v.push(`I7: ${w.status} renders as not deployed over ${w.infra} infrastructure`);
+			// I7: a live cluster (a deploy that succeeded and was not torn down) is never shown as not deployed
+			if (rendersNotDeployed(w.status) && w.infra === "live") {
+				v.push(`I7: ${w.status} renders as not deployed over a live cluster`);
 			}
 			return v;
 		},
 	});
-	return { report, knownI7 };
+	return { report };
 }
 
 describe("the environment machine (declared: ENV_TRANSITIONS)", () => {
@@ -204,21 +217,17 @@ describe("the environment machine (declared: ENV_TRANSITIONS)", () => {
 		expect(report.refused).toBeGreaterThan(0);
 	});
 
-	it(`I7 is EXPECTED to fail (DRAFT over a live cluster after a plan), tracked by ${I7_FINDING}`, () => {
-		const { knownI7 } = run(SEQUENCES, SEED);
-		// When this goes red the defect is fixed (or the UI now says resources may exist under DRAFT):
-		// delete isKnownI7 and this test, and I7 becomes an ordinary invariant above.
-		expect(knownI7, `I7's tracked violation was not observed: if ${I7_FINDING} is fixed, remove the expectation`).toBeGreaterThan(0);
-		// The witness, spelled out: deploy, then a plan that succeeds.
+	it("I7: a plan on a deployed environment returns it to ACTIVE, not to an idle Draft", () => {
+		// The #9424 witness, spelled out: deploy, then a plan that succeeds.
 		const witness: EnvironmentEvent[] = ["enqueueDeploy", "deployStart", "deploySuccess", "enqueuePlan", "planSuccess"];
-		let world: World = { status: "DRAFT", infra: "none" };
+		let world: World = { status: "DRAFT", infra: "none", deployed: false };
 		for (const e of witness) {
-			const t = ENV_TRANSITIONS[e];
-			expect(t.from, `${e} from ${world.status}`).toContain(world.status);
-			world = { status: t.to, infra: infraAfter(world.infra, e) };
+			const r = step(ENVIRONMENT_MACHINE, world.status, e);
+			expect(r.ok, `${e} from ${world.status}`).toBe(true);
+			world = applyStep(world, r);
 		}
-		expect(world).toEqual({ status: "DRAFT", infra: "live" });
-		expect(rendersNotDeployed(world.status)).toBe(true);
+		expect(world).toEqual({ status: "ACTIVE", infra: "live", deployed: true });
+		expect(rendersNotDeployed(world.status)).toBe(false);
 	});
 
 	it("I3: RELEASED accepts no event and DESTROYED leaves only through a fresh enqueue", () => {
