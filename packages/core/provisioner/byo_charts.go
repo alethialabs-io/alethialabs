@@ -890,6 +890,7 @@ func configureByoCharts(vc *types.ProjectConfig, token string, repoTokens map[st
 	// to the chart repo's host. Without a token the chart is treated as public: no credential is
 	// registered, a private one fails to sync, and the deploy does not fail.
 	seen := map[string]bool{}
+	var credentialed []string
 	for _, repo := range gitRepos {
 		if repo == "" || seen[repo] {
 			continue
@@ -902,10 +903,12 @@ func configureByoCharts(vc *types.ProjectConfig, token string, repoTokens map[st
 		}
 		if err := argocd.ConfigureRepoCredentialsNamed(repo, repoToken, gitUsernameFor(vc, repo), argocd.ByoRepoSecretName(repo), stdout, stderr); err != nil {
 			fmt.Fprintf(stderr, "Warning: could not configure credentials for BYO repo on host %s: %s\n", RepoHostForLog(repo), argocd.RedactTokens(err.Error(), allTokens...))
+			continue
 		}
+		credentialed = append(credentialed, repo)
 	}
 	return byoConfigured{Configured: len(repos) > 0, Refused: refused, Moved: moved, ProjectChanges: leftProject, PreviewOverlaps: previewOverlaps, NewlyReserved: newlyReserved, Admission: admission, PlacementOverlaps: placementOverlaps, HeldMoves: heldMoves,
-		AdmissionChanges: admissionChanges, AdmissionStatus: admissionStatus}
+		AdmissionChanges: admissionChanges, AdmissionStatus: admissionStatus, CredentialedRepos: credentialed}
 }
 
 // UnparsedRepoHost is what a log line says in place of a host that could not be read from a repo
@@ -999,6 +1002,11 @@ type byoConfigured struct {
 	AdmissionChanges []byoAdmissionChange
 	// AdmissionStatus is every decided BYO namespace for the Deploy tab (#6541).
 	AdmissionStatus []argocd.ByoAdmissionNamespaceStatus
+	// CredentialedRepos are the ACCEPTED git chart repos whose repository Secret
+	// (argocd.ByoRepoSecretName) this deploy wrote. A refused chart's repo, a repo with no token and a
+	// repo whose Secret failed to apply are not in it: the ArgoCD git credential refresher renews
+	// exactly these (#9446), because patching a Secret that does not exist fails every renewal.
+	CredentialedRepos []string
 }
 
 // byoPreviewOverlap is one BYO chart stored in a namespace the project's preview environments use

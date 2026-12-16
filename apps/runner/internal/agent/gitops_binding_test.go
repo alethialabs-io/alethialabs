@@ -6,6 +6,8 @@ package agent
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,11 +16,19 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 )
 
-// bindingAPI is a JobAPI that also registers GitOps bindings, recording each request.
+// bindingAPI is a JobAPI that also registers and deletes GitOps bindings, recording each request.
 type bindingAPI struct {
 	*mockAPI
-	requests []GitopsBindingRequest
-	err      error
+	requests  []GitopsBindingRequest
+	err       error
+	deletes   int
+	deleteErr error
+}
+
+// DeleteGitopsBinding counts the call and answers the configured error.
+func (b *bindingAPI) DeleteGitopsBinding(string) error {
+	b.deletes++
+	return b.deleteErr
 }
 
 // RegisterGitopsBinding records the request and answers a fixed binding (or the configured error).
@@ -106,5 +116,93 @@ func TestCompleteGitopsBinding_Phase2(t *testing.T) {
 	w.completeGitopsBinding("job-1", binding, applied, &stderr)
 	if !strings.Contains(stderr.String(), "keys were not registered") {
 		t.Errorf("a failed phase 2 must warn: %q", stderr.String())
+	}
+}
+
+// writePlanResult writes a result.json carrying planResult into a fresh work dir.
+func writePlanResult(t *testing.T, planResult string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "result.json"), []byte(`{"plan_result":`+planResult+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestCompleteGitopsBinding_RegistersOnlyTheWiredRepos (#9446): the keys are registered with the repos
+// the stage wired, so the console mints tokens for no repo the refresher has no Secret for — a chart
+// repo a placement registered, or one refused at admission.
+func TestCompleteGitopsBinding_RegistersOnlyTheWiredRepos(t *testing.T) {
+	binding := &provisioner.GitCredentialRefresher{BindingID: "bind-1", Repos: []string{"https://github.com/acme/apps", "https://github.com/acme/charts"}}
+	dir := writePlanResult(t, `{"GitRefresher":{"issuer":"https://oidc.example","jwks":{"keys":[{"kty":"RSA"}]},"applied":true,"repos":["https://github.com/acme/apps"]}}`)
+	api := &bindingAPI{mockAPI: &mockAPI{}}
+	w := NewWithAPI(Config{AlethiaURL: "https://c.example"}, api)
+	w.completeGitopsBinding("job-1", binding, dir, &bytes.Buffer{})
+	if len(api.requests) != 1 || len(api.requests[0].Repos) != 1 || api.requests[0].Repos[0] != "https://github.com/acme/apps" {
+		t.Fatalf("phase 2 = %+v, want only the wired apps repo", api.requests)
+	}
+}
+
+// TestCompleteGitopsBinding_DeletesTheBindingWhenTheRefresherWasRemoved (#9446): a stage that removed
+// the environment's refresher has the binding deleted, with or without one registered this deploy; a
+// failed delete warns, and a console without the call is not reported.
+func TestCompleteGitopsBinding_DeletesTheBindingWhenTheRefresherWasRemoved(t *testing.T) {
+	removed := writePlanResult(t, `{"GitRefresher":{"applied":false,"removed":true}}`)
+	api := &bindingAPI{mockAPI: &mockAPI{}}
+	w := NewWithAPI(Config{AlethiaURL: "https://c.example"}, api)
+	var stderr bytes.Buffer
+
+	w.completeGitopsBinding("job-1", nil, removed, &stderr)
+	w.completeGitopsBinding("job-1", &provisioner.GitCredentialRefresher{BindingID: "bind-1", Repos: []string{"r"}}, removed, &stderr)
+	if api.deletes != 2 || len(api.requests) != 0 {
+		t.Fatalf("deletes %d, registrations %+v; want two deletes and no registration", api.deletes, api.requests)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("a successful delete must say nothing: %q", stderr.String())
+	}
+
+	api.deleteErr = errGitopsBindingDeleteUnsupported
+	w.completeGitopsBinding("job-1", nil, removed, &stderr)
+	if stderr.Len() != 0 {
+		t.Errorf("a console without the call must not be reported: %q", stderr.String())
+	}
+	api.deleteErr = errors.New("409 job_not_running")
+	w.completeGitopsBinding("job-1", nil, removed, &stderr)
+	if !strings.Contains(stderr.String(), "was not deleted") {
+		t.Errorf("a failed delete must warn: %q", stderr.String())
+	}
+
+	// A stage that neither applied nor removed (it never reached the wiring) deletes nothing.
+	before := api.deletes
+	w.completeGitopsBinding("job-1", nil, writePlanResult(t, `{}`), &stderr)
+	if api.deletes != before {
+		t.Error("deleted a binding the stage did not remove the refresher for")
+	}
+}
+
+// TestRunnerAPIClient_DeleteGitopsBinding: 200 succeeds, a 404/405 with no typed code is a console
+// without the route, and a typed refusal is an error naming its code.
+func TestRunnerAPIClient_DeleteGitopsBinding(t *testing.T) {
+	status, body := http.StatusOK, `{"deleted":true}`
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/api/jobs/job-1/gitops-binding" {
+			t.Errorf("got %s %s", r.Method, r.URL.Path)
+		}
+		rw.WriteHeader(status)
+		_, _ = rw.Write([]byte(body))
+	}))
+	defer server.Close()
+	client := NewRunnerAPIClient(server.URL, "w1", "tok1")
+
+	if err := client.DeleteGitopsBinding("job-1"); err != nil {
+		t.Fatalf("200: %v", err)
+	}
+	status, body = http.StatusMethodNotAllowed, ``
+	if err := client.DeleteGitopsBinding("job-1"); !errors.Is(err, errGitopsBindingDeleteUnsupported) {
+		t.Fatalf("405: %v", err)
+	}
+	status, body = http.StatusConflict, `{"code":"job_not_running"}`
+	if err := client.DeleteGitopsBinding("job-1"); err == nil || !strings.Contains(err.Error(), "job_not_running") {
+		t.Fatalf("409: %v", err)
 	}
 }

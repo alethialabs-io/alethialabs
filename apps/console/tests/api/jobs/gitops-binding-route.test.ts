@@ -4,7 +4,8 @@
 
 // Pins POST /api/jobs/[id]/gitops-binding (#9423): only the runner that owns a RUNNING DEPLOY job may
 // register its environment's binding, only for github.com repos the job references, the key set must
-// be public, and a call without keys never clears keys already recorded.
+// be public, and a call without keys never clears keys already recorded. And DELETE (#9446): the same
+// runner deletes its environment's binding after the deploy removed the refresher, and nobody else.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gitopsCredentialBindings, jobs, projectAddons, projectRepositories } from "@/lib/db/schema";
@@ -32,6 +33,9 @@ vi.mock("@/lib/config/auth", () => ({
 let rowsByTable = new Map<unknown, unknown[]>();
 /** What the upsert was called with. */
 let inserted: { values: Record<string, unknown>; set: Record<string, unknown> } | null = null;
+/** How many DELETEs ran, and how many rows the next one finds. */
+let deletes = 0;
+let deletableRows = 1;
 
 const fakeDb = {
 	select: () => ({
@@ -42,6 +46,17 @@ const fakeDb = {
 			};
 		},
 	}),
+	delete: (table: unknown) => {
+		expect(table).toBe(gitopsCredentialBindings);
+		return {
+			where: () => ({
+				returning: () => {
+					deletes += 1;
+					return Promise.resolve(Array.from({ length: deletableRows }, () => ({ id: "binding-1" })));
+				},
+			}),
+		};
+	},
 	insert: (table: unknown) => {
 		expect(table).toBe(gitopsCredentialBindings);
 		return {
@@ -94,9 +109,19 @@ async function post(body: unknown) {
 	);
 }
 
+/** Calls the route's DELETE. */
+async function del() {
+	const { DELETE } = await import("@/app/api/jobs/[id]/gitops-binding/route");
+	return DELETE(new Request("https://console.example.com/api/jobs/job-1/gitops-binding", { method: "DELETE" }), {
+		params: Promise.resolve({ id: "job-1" }),
+	});
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	inserted = null;
+	deletes = 0;
+	deletableRows = 1;
 	process.env.NEXT_PUBLIC_APP_URL = "https://console.example.com";
 	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
 	seed();
@@ -185,5 +210,40 @@ describe("POST /api/jobs/[id]/gitops-binding", () => {
 		const res = await post({ repos: [APPS] });
 		expect(res.status).toBe(409);
 		expect(await res.json()).toMatchObject({ code: "console_url_unset" });
+	});
+});
+
+describe("DELETE /api/jobs/[id]/gitops-binding", () => {
+	it("deletes the environment's binding and says so", async () => {
+		const res = await del();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ deleted: true });
+		expect(deletes).toBe(1);
+	});
+
+	it("answers deleted: false when there was no binding", async () => {
+		deletableRows = 0;
+		const res = await del();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ deleted: false });
+	});
+
+	it("refuses another runner's job and deletes nothing", async () => {
+		verifyRunnerToken.mockResolvedValue({ runnerId: "33333333-3333-3333-3333-333333333333", tokenHash: "h" });
+		const res = await del();
+		expect(res.status).toBe(403);
+		expect(deletes).toBe(0);
+	});
+
+	it.each([
+		["a PLAN job", { job_type: "PLAN" }, "not_a_deploy_job"],
+		["a finished deploy", { status: "SUCCESS" }, "job_not_running"],
+		["a job with no environment", { environment_id: null }, "job_not_scoped"],
+	])("refuses %s and deletes nothing", async (_name, overrides, code) => {
+		seed(overrides);
+		const res = await del();
+		expect(res.status).toBe(409);
+		expect(await res.json()).toMatchObject({ code });
+		expect(deletes).toBe(0);
 	});
 });
