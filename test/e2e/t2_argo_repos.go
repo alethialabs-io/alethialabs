@@ -70,7 +70,7 @@ import (
 )
 
 // The A0.6 configuration env vars. Repo URLs are non-secret CI vars; the token is a CI secret
-// consumed only via the git-token API (envArgoGitToken is read by controlplane.go handleGitToken).
+// consumed only via the git-token API (read through e2eGitToken by controlplane.go handleGitToken).
 //
 // Per-cloud overrides (P2-D, #1066): every repo input is ALSO resolvable per provider via a
 // "<base>_<PROVIDER>" sibling (e.g. ALETHIA_E2E_ARGO_BYO_CHART_REPO_GCP), so a leg whose chart /
@@ -140,7 +140,7 @@ func t2ArgoReposFromEnv() t2ArgoRepos {
 		byoNamespace: t2ArgoEnvForProvider(envArgoByoNamespace, provider, argocd.ByoChartNamespace(byoAddonID)),
 		// The token is a single shared secret (crosses via the API; the handler reads only the flat
 		// var), so it is NOT resolved per provider — presence is enough here.
-		tokenPresent: t2Env(envArgoGitToken, "") != "",
+		tokenPresent: e2eGitToken() != "",
 		require:      t2Truthy(t2Env(envArgoReposRequire, "")),
 	}
 }
