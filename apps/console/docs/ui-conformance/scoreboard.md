@@ -83,9 +83,11 @@ as its code.
 ## What this scored
 
 **47 private routes** · 4 redirect-only · 43 real pages.
+**15 public routes**, measured signed out — see *The public routes* below.
 
-RUBRIC.md defines **44 predicates**. This report scores **43** of them —
-24 from the tree and 19 from the committed live audit records.
+RUBRIC.md defines **47 predicates**. This report scores **45** of them —
+24 from the tree and 21 from the committed live audit records.
+1 is measured from the console's BUILD output in CI and not joined per route here (see the instrument table).
 1 has no instrument anywhere today.
 
 | source | what it contributes |
@@ -107,15 +109,17 @@ omitted. The generator refuses to run unless every rubric predicate lands in exa
 of this table. A **live** predicate is instrumented: it is measured in a browser by the
 Playwright `audit` project and joined in from the committed records, not inferred from the tree.
 
-| family | predicates | static | live | no instrument |
-|---|---:|---:|---:|---:|
-| **S** — shell & width | 4 | 4 | 0 | 0 |
-| **T** — states | 7 | 4 | 3 | 0 |
-| **H** — shared surface | 9 | 9 | 0 | 0 |
-| **F** — filter standard | 10 | 7 | 3 | 0 |
-| **R** — rendered integrity | 8 | 0 | 8 | 0 |
-| **B** — behaviour | 6 | 0 | 5 | 1 |
-| **total** | 44 | 24 | 19 | 1 |
+| family | predicates | static | live | build | no instrument |
+|---|---:|---:|---:|---:|---:|
+| **S** — shell & width | 4 | 4 | 0 | 0 | 0 |
+| **T** — states | 7 | 4 | 3 | 0 | 0 |
+| **H** — shared surface | 9 | 9 | 0 | 0 | 0 |
+| **F** — filter standard | 10 | 7 | 3 | 0 | 0 |
+| **R** — rendered integrity | 11 | 0 | 10 | 1 | 0 |
+| **B** — behaviour | 6 | 0 | 5 | 0 | 1 |
+| **total** | 47 | 24 | 21 | 1 | 1 |
+
+**R10** is measured from the build: first-load JS per route, gzip, within its class's `bundle-first-load-*` ceiling in `apps/console/perf-budgets.yaml`. Its instrument is apps/console/scripts/bundle-budget.mjs (ci.yml · ts-build); the verdicts are in that job's summary.
 
 The un-instrumented one, with the issue that owns it:
 
@@ -123,11 +127,11 @@ The un-instrumented one, with the issue that owns it:
 |---|---|---|
 | **B6** | #6115 | live by default — a change made elsewhere appears without reload, and no data poll remains; the instrument is the real-time bus and `check:no-polling`. |
 
-## The live half — 4 artifacts, 4 questions, never pooled
+## The live half — 5 artifacts, 5 questions, never pooled
 
 T5–T7, R1–R8, F8–F10 and B1–B5 are measured in a browser, not read off the tree. The records below were
 imported from **https://github.com/alethialabs-io/alethialabs/actions/runs/41638462487** at commit `8ba2824543570da0f62c0dd9f4dce13d56deda3b` and committed to
-`apps/console/ui-conformance-live.json`; refresh them with `--import-live`. They come from **4 files, joined and never
+`apps/console/ui-conformance-live.json`; refresh them with `--import-live`. They come from **5 files, joined and never
 pooled** — `e2e/audit/report.ts` records what pooling them cost, and the split is checked here:
 each section declares the predicates it may carry, and a record in the wrong one refuses to parse.
 
@@ -137,6 +141,7 @@ each section declares the predicates it may carry, and a record in the wrong one
 | `permissions` | `test-results/ui-audit-permissions.json` | the `member` persona, compared against the owner of the same org | a SECOND organisation, created by that spec and never touched by the primary run | T7 | 27 | 27 |
 | `interaction` | `test-results/ui-audit-interaction.json` | the run's own owner, in the `audit-interaction` project — which ACTIVATES controls and never presses a confirm | a fresh, empty organisation created for the run | F8, F9, F10, R8 | 160 | 40 |
 | `behaviour` | `test-results/ui-audit-behaviour.json` | the owner of an organisation the spec signs up itself | a THIRD organisation, on the default plan, seeded with two rows in every list `seedFilterFixtures` reaches | B1, B2, B3, B4, B5 | 200 | 40 |
+| `vitals` | `test-results/ui-audit-vitals.json` | the run's own owner | the `routes` section's organisation, after its seeding step | R9, R11 | 0 | 0 |
 
 **A cell no artifact carries is `NOT MEASURED`, never N/A and never a pass.** An N/A is a claim
 about the page — RUBRIC.md's rule 2 requires it to be derivable from the route record — and
@@ -164,6 +169,7 @@ leaves the denominator and a predicate withheld everywhere scores `—`, never `
 | **F8** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
 | **F9** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
 | **R1** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R11** | 47 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
 | **R2** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **R3** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **R4** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
@@ -171,6 +177,7 @@ leaves the denominator and a predicate withheld everywhere scores `—`, never `
 | **R6** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **R7** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **R8** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
+| **R9** | 47 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
 | **T5** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **T6** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
 | **T7** | 20 | the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given |
@@ -239,6 +246,9 @@ has a column of its own for the same reason — it is a fact about the instrumen
 | **R6** | R | live — `routes` | 40 | 0 | 0 | 7 | 1.00 | — |
 | **R7** | R | live — `routes` | 40 | 0 | 0 | 7 | 1.00 | — |
 | **R8** | R | live — `interaction` | 35 | 0 | 5 | 7 | 1.00 | `no-enabled-controls` 1, `redirect-only` 4 |
+| **R9** | R | live — `vitals` | 0 | 0 | 0 | 47 | — | — |
+| **R10** | R | build — apps/console/scripts/bundle-budget.mjs (ci.yml · ts-build) | — | — | — | — | — | — |
+| **R11** | R | live — `vitals` | 0 | 0 | 0 | 47 | — | — |
 | **B1** | B | live — `behaviour` | 27 | 0 | 4 | 16 | 1.00 | `redirect-only` 4 |
 | **B2** | B | live — `behaviour` | 30 | 0 | 4 | 13 | 1.00 | `redirect-only` 4 |
 | **B3** | B | live — `behaviour` | 5 | 0 | 4 | 38 | 1.00 | `redirect-only` 4 |
@@ -252,10 +262,45 @@ A matcher cannot tell "this page has no table" from "this page's table is correc
 zero findings — so claiming the N/A would shrink the denominator on evidence that does not bear
 on it. Every page is asked, and a page with no table passes H4 by not hand-rolling one.
 
+## The public routes — signed out
+
+**15 routes** outside the private group (`console-routes.mjs --scope public`), visited with
+no session by `apps/console/e2e/audit/public.spec.ts` and imported from `test-results/ui-audit-public.json` (0 records).
+Scored on R1, R5, R6, R7, R9, R11 only — the rendered-integrity predicates that ask nothing of an
+organisation. The S/T/H/F/B families are not asked of these pages here, and no cell is invented for them.
+A public FAIL answers to the same `LIVE_DEBT` ledger as a private one.
+
+| route | R1 | R5 | R6 | R7 | R9 | R11 |
+|---|---|---|---|---|---|---|
+| `/` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/accept-terms` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/auth/oauth/consent` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/gift/[code]` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/invites/accept` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/login` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/onboarding` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/pass/[code]` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/redeem` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/signup` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/start` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/step-up/enrol` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/step-up/reauthenticate` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/step-up/second-factor` | withheld | withheld | withheld | withheld | withheld | withheld |
+| `/step-up/sso` | withheld | withheld | withheld | withheld | withheld | withheld |
+
+| withheld | routes | why the instrument did not answer |
+|---|---:|---|
+| **R1** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R11** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R5** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R6** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R7** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R9** | 15 | the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+
 ## Per route
 
 Each cell is `PASS/scored · score` over that family's instrumented predicates —
-S 4/4, T 7/7, H 9/9, F 10/10, R 8/8, B 5/6.
+S 4/4, T 7/7, H 9/9, F 10/10, R 10/11, B 5/6.
 
 **The size of each page's module closure is deliberately not in this file.** It is the set the H
 column was measured over, but it is not a predicate and scores nothing, and it moves by one on
@@ -268,59 +313,59 @@ score is over the rest, and the cell says so rather than letting a narrower meas
 
 **The overall column carries its withheld count ALWAYS, including when it is zero.** A score is
 not comparable to another score until you know how many predicates each one is an answer to, and
-`0.97 · 4 withheld of 44` is a different claim from `0.97 · 0 withheld of 44` — the first is an
-answer about 40 predicates wearing the shape of an answer about 44. The zero is printed rather than
+`0.97 · 4 withheld of 47` is a different claim from `0.97 · 0 withheld of 47` — the first is an
+answer about 43 predicates wearing the shape of an answer about 47. The zero is printed rather than
 implied by a missing suffix, because a suffix that is usually absent is read as decoration.
 
 | route | S | T | H | F | R | B | overall |
 |---|---|---|---|---|---|---|---|
-| `/[org]/~/jobs/[id]` | 3/4 · 0.75 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **0.97** · 3 withheld of 44 |
-| `/[org]/~/settings/sso` | 4/4 · 1.00 | 6/6 · 1.00 | 9/9 · 1.00 | 9/10 · 0.90 | 8/8 · 1.00 | all withheld (5) | **0.97** · 5 withheld of 44 |
-| `/[org]` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/[project]` · | all N/A | 3/3 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 | all N/A | **1.00** · 1 withheld of 44 |
-| `/[org]/[project]/architecture` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 4 withheld of 44 |
-| `/[org]/[project]/clusters` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 5 withheld of 44 |
-| `/[org]/[project]/environments` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/[project]/jobs` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 5/5 · 1.00 | **1.00** · 1 withheld of 44 |
-| `/[org]/[project]/settings` · | all N/A | 2/2 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 | all N/A | **1.00** · 1 withheld of 44 |
-| `/[org]/[project]/settings/access` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 5 withheld of 44 |
-| `/[org]/[project]/settings/activity` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/[project]/settings/general` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/[project]/settings/preview` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/[project]/usage` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 5 withheld of 44 |
-| `/[org]/~/alerts` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | all withheld (5) | **1.00** · 5 withheld of 44 |
-| `/[org]/~/approvals` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/clusters` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 4 withheld of 44 |
-| `/[org]/~/connectors` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/evidence` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 4 withheld of 44 |
-| `/[org]/~/jobs` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 5/5 · 1.00 | **1.00** · 0 withheld of 44 |
-| `/[org]/~/new` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/runners` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/settings` · | all N/A | 2/2 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 | all N/A | **1.00** · 0 withheld of 44 |
-| `/[org]/~/settings/access` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 1/1 · 1.00 · 4 withheld | **1.00** · 4 withheld of 44 |
-| `/[org]/~/settings/activity` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/settings/agents` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/settings/billing` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/settings/billing/early-access` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/settings/billing/invoices` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 9/9 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/settings/classification` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/settings/connected` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/settings/general` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/settings/license` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/settings/members` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 5/5 · 1.00 | **1.00** · 0 withheld of 44 |
-| `/[org]/~/settings/roles` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 5/5 · 1.00 | **1.00** · 0 withheld of 44 |
-| `/[org]/~/settings/teams` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/settings/tokens` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/[org]/~/support` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/support/abuse` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/support/ask` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/support/cases/[id]` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 5/5 · 1.00 | **1.00** · 1 withheld of 44 |
-| `/[org]/~/support/my-cases` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/[org]/~/support/submit` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/[org]/~/usage` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 | 3/3 · 1.00 · 2 withheld | **1.00** · 2 withheld of 44 |
-| `/checkout/return` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (8) | all withheld (5) | **1.00** · 19 withheld of 44 |
-| `/cli/login` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 6/6 · 1.00 | 2/2 · 1.00 · 3 withheld | **1.00** · 3 withheld of 44 |
-| `/dashboard/[[...rest]]` · | all N/A | 3/3 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 | all N/A | **1.00** · 0 withheld of 44 |
+| `/[org]/~/jobs/[id]` | 3/4 · 0.75 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **0.97** · 5 withheld of 47 |
+| `/[org]/~/settings/sso` | 4/4 · 1.00 | 6/6 · 1.00 | 9/9 · 1.00 | 9/10 · 0.90 | 8/8 · 1.00 · 2 withheld | all withheld (5) | **0.97** · 7 withheld of 47 |
+| `/[org]` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/[project]` · | all N/A | 3/3 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 3 withheld of 47 |
+| `/[org]/[project]/architecture` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 6 withheld of 47 |
+| `/[org]/[project]/clusters` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 7 withheld of 47 |
+| `/[org]/[project]/environments` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/[project]/jobs` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 3 withheld of 47 |
+| `/[org]/[project]/settings` · | all N/A | 2/2 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 3 withheld of 47 |
+| `/[org]/[project]/settings/access` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 7 withheld of 47 |
+| `/[org]/[project]/settings/activity` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/[project]/settings/general` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/[project]/settings/preview` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/[project]/usage` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 7 withheld of 47 |
+| `/[org]/~/alerts` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | all withheld (5) | **1.00** · 7 withheld of 47 |
+| `/[org]/~/approvals` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/clusters` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |
+| `/[org]/~/connectors` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/evidence` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |
+| `/[org]/~/jobs` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
+| `/[org]/~/new` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/runners` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings` · | all N/A | 2/2 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 2 withheld of 47 |
+| `/[org]/~/settings/access` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |
+| `/[org]/~/settings/activity` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings/agents` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/settings/billing` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/settings/billing/early-access` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/settings/billing/invoices` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 9/9 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings/classification` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings/connected` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/settings/general` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings/license` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/settings/members` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
+| `/[org]/~/settings/roles` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
+| `/[org]/~/settings/teams` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/settings/tokens` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/support` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/support/abuse` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/support/ask` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/support/cases/[id]` | 4/4 · 1.00 | 5/5 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 3 withheld of 47 |
+| `/[org]/~/support/my-cases` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/support/submit` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/[org]/~/usage` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/checkout/return` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/cli/login` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 6/6 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
+| `/dashboard/[[...rest]]` · | all N/A | 3/3 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 2 withheld of 47 |
 
 `·` marks a redirect-only route: no JSX, a `redirect()` call. It is N/A for six of the eight
 route-state predicates and passes the H rows on a closure of one file that renders nothing. It is
