@@ -34,6 +34,7 @@ import { decideApproval } from "../../../../apps/console/lib/approvals/decide";
 import { ApprovalError } from "../../../../apps/console/lib/approvals/refusal";
 import { getActiveScope } from "../../../../apps/console/lib/auth/scope";
 import { actorWithCredential } from "../../../../apps/console/lib/authz/actor-credential";
+import { BUILTIN_ROLE_IDS } from "../../../../apps/console/lib/authz/registry";
 import { seedAuthz } from "../../../../apps/console/lib/authz/seed";
 import { mintServiceToken } from "../../../../apps/console/lib/cli/service-token";
 import { type Db, getServiceDb, withActorScope } from "../../../../apps/console/lib/db";
@@ -150,8 +151,16 @@ export async function seedWorld(label: string, origin: string): Promise<World> {
 	await db.insert(profiles).values({ id: ownerId, email, full_name: "PX API tier", avatar_url: null }).onConflictDoNothing();
 	// The owner's org-wide grant. The product writes it in the user-create hook and backfills it at
 	// boot (lib/authz/seed.ts); this user was made after the console booted, by the seed, so the
-	// backfill is run again here. Without it every read and write is refused (no_grant).
+	// grant is written here exactly as that backfill writes it. `seedAuthz` itself runs once per
+	// process (it syncs the registry first, which the first world needs), so it cannot be the
+	// per-world step. Without the grant every read and write is refused (no_grant).
 	await seedAuthz();
+	await db.execute(
+		`INSERT INTO grants (org_id, principal_type, principal_id, role_id, resource_type)
+		 SELECT '${uuid(orgId)}', 'user', '${uuid(ownerId)}', '${uuid(BUILTIN_ROLE_IDS.owner)}', 'org'
+		  WHERE NOT EXISTS (SELECT 1 FROM grants g WHERE g.org_id = '${uuid(orgId)}' AND g.principal_id = '${uuid(ownerId)}'
+		                      AND g.role_id = '${uuid(BUILTIN_ROLE_IDS.owner)}' AND g.resource_type = 'org')`,
+	);
 	const connectors = await seedConnectors(ctx);
 	const seeded = await seedProjects(ctx, connectors);
 	const project = seeded.find((p) => p.project.key === PROJECT_KEY);
@@ -225,10 +234,10 @@ export function asUser(w: World, method: "GET" | "POST", path: string, body?: un
 	});
 }
 
-/** A request as the runner sends it, with its id, token and capabilities. */
-export function asRunner(w: World, path: string, body: unknown): Promise<Answer> {
+/** A request as the runner sends it, with its id, token and capabilities (status reports are PUT). */
+export function asRunner(w: World, path: string, body: unknown, method: "POST" | "PUT" = "POST"): Promise<Answer> {
 	return send(`${w.origin}${path}`, {
-		method: "POST",
+		method,
 		headers: {
 			"X-Runner-ID": w.runnerId,
 			"X-Runner-Token": w.runnerToken,

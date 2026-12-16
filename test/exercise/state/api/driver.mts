@@ -110,13 +110,15 @@ interface Coverage {
 	answers: Record<string, number>;
 	jobStatuses: Record<string, number>;
 	envStatuses: Record<string, number>;
+	/** Answers that mean the HARNESS is wrong, not the product: an unauthenticated call or a wrong method. */
+	harnessErrors: string[];
 	i6Measured: number;
 	i6Unmeasured: number;
 	i6Skipped: number;
 	kills: number;
 }
 
-const coverage: Coverage = { actions: {}, answers: {}, jobStatuses: {}, envStatuses: {}, i6Measured: 0, i6Unmeasured: 0, i6Skipped: 0, kills: 0 };
+const coverage: Coverage = { actions: {}, answers: {}, jobStatuses: {}, envStatuses: {}, harnessErrors: [], i6Measured: 0, i6Unmeasured: 0, i6Skipped: 0, kills: 0 };
 
 /** Adds one to a counter. */
 function bump(counter: Record<string, number>, key: string): void {
@@ -180,12 +182,19 @@ async function report(w: World, s: RunState, jobId: string, status: "PROCESSING"
 			? { plan_file_sha256: planDigest(jobId) }
 			: { verify_receipt: { receipt: { plan_sha256: planDigest(jobId) } }, plan_file_sha256: planDigest(jobId) };
 	}
-	const a = await asRunner(w, `/api/jobs/${uuid(jobId)}/status`, {
-		status,
-		error_message: status === "FAILED" ? "px-api tier: the generated sequence failed this job" : undefined,
-		execution_metadata: metadata,
-	});
-	if ((status === "SUCCESS" || status === "FAILED") && before === "CANCELLED") s.finishedAfterCancel.set(jobId, status);
+	const a = await asRunner(
+		w,
+		`/api/jobs/${uuid(jobId)}/status`,
+		{
+			status,
+			error_message: status === "FAILED" ? "px-api tier: the generated sequence failed this job" : undefined,
+			execution_metadata: metadata,
+		},
+		"PUT",
+	);
+	// Only a report the route served (applied, or refused as a conflict) reached update_job_status.
+	const served = a.status === 200 || a.status === 409;
+	if (served && (status === "SUCCESS" || status === "FAILED") && before === "CANCELLED") s.finishedAfterCancel.set(jobId, status);
 	return a;
 }
 
@@ -343,6 +352,9 @@ async function check(w: World, s: RunState, outcomes: readonly Outcome[]): Promi
 		bump(coverage.answers, `${o.kind}:${String(o.status)}`);
 		if (typeof o.status === "number" && o.status >= 500) v.push({ invariant: "I10", detail: `${o.kind} (${o.what}) answered ${o.status}: ${o.detail ?? ""}` });
 		if (o.status === "threw") v.push({ invariant: "I10", detail: `${o.kind} (${o.what}) threw instead of refusing: ${o.detail ?? ""}` });
+		if ((o.status === 401 || o.status === 405) && coverage.harnessErrors.length < 10) {
+			coverage.harnessErrors.push(`${o.kind} (${o.what}) answered ${o.status}: ${o.detail ?? ""}`);
+		}
 	}
 	for (const id of s.killTimeouts.splice(0)) {
 		v.push({ invariant: "I5", detail: `job ${id.slice(0, 8)} was still held by the killed runner after the recovery window` });
@@ -533,6 +545,7 @@ async function main(): Promise<number> {
 	const reached = (key: string) => (coverage.jobStatuses[key] ?? 0) > 0;
 	if (!reached("PLAN:SUCCESS")) vacuous.push("no PLAN succeeded");
 	if (!Object.keys(coverage.jobStatuses).some((k) => k.startsWith("DEPLOY:"))) vacuous.push("no DEPLOY was ever queued (approve → deploy never happened)");
+	if (coverage.harnessErrors.length > 0) vacuous.push(`the harness sent requests the console could not serve: ${coverage.harnessErrors.join(" / ")}`);
 	if (coverage.i6Measured === 0) vacuous.push(`I6 was never measured (${[...i6Reasons].join(" / ") || "no reads"})`);
 
 	const summary = {
