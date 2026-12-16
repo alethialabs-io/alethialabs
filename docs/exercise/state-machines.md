@@ -25,17 +25,17 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 253 write sites · 2803 files scanned.
+27 machines · 44 machine-typed columns · 259 write sites · 2804 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 41 | 3 | 27 | implicit |
-| component (project components) | `component_status` | 16 | 33 | 16 | 18 | implicit |
+| job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
+| component (project components) | `component_status` | 16 | 33 | 16 | 16 | implicit |
 | promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
-| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 2 | 3 | implicit |
+| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
-| access change request | `access_change_status` | 1 | 5 | 1 | 0 | implicit |
+| access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
 | runner | `runner_status` | 1 | 19 | 4 | 0 | implicit |
 | cloud identity (connector) | `cloud_identity_status` | 1 | 11 | 9 | 2 | implicit |
 | connector catalog status | `connector_status` | 1 | 0 | 0 | 0 | implicit |
@@ -45,7 +45,7 @@ scripts, migrations, seed data or type declarations.
 | PR plan | `git_pr_plan_status` | 1 | 5 | 1 | 3 | implicit |
 | git pull request | `git_pull_request_state` | 1 | 2 | 1 | 2 | implicit |
 | kubeconfig mint | `kubeconfig_mint_status` | 1 | 2 | 0 | 0 | implicit |
-| billing subscription | `billing_status` | 2 | 27 | 7 | 8 | implicit |
+| billing subscription | `billing_status` | 2 | 27 | 7 | 18 | implicit |
 | invoice | `invoice_status` | 3 | 8 | 2 | 7 | implicit |
 | commerce order | `commerce_order_state` | 1 | 4 | 2 | 0 | implicit |
 | privacy case | `privacy_case_state` | 1 | 7 | 5 | 1 | implicit |
@@ -129,51 +129,71 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 
 Enum `provision_job_status`: `QUEUED` `CLAIMED` `PROCESSING` `SUCCESS` `FAILED` `CANCELLED`. Terminal: `SUCCESS` `FAILED` `CANCELLED`.
 Columns: `jobs.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/app/api/cli/runners/deploy/route.ts › handlePost` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, clo…)` | — | — |
-| `apps/console/app/api/jobs/[id]/status/route.ts › PUT` | `jobs.status` | rpc:update_job_status | — | — | — |
-| `apps/console/app/api/jobs/claim/route.ts › POST` | `jobs.status` | rpc:claim_next_job | — | — | — |
-| `apps/console/app/api/platform/queue/route.ts › POST` | `jobs.status` | rpc:recover_stale_jobs | — | — | — |
-| `apps/console/app/server/actions/audit.ts › queueAudit` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, ...(projectId ? { projec…)` | — | — |
-| `apps/console/app/server/actions/byo-charts.ts › scanByoChart` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, job…)` | — | — |
-| `apps/console/app/server/actions/byo-iac.ts › scanIacSource` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, job…)` | — | — |
-| `apps/console/app/server/actions/canvas-jobs.ts › queueClusterProbe` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: src.user_id, project_id: projectId, en…)` | — | — |
-| `apps/console/app/server/actions/canvas-jobs.ts › queueEnvironmentAudit` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, project_id: projectId, i…)` | — | — |
-| `apps/console/app/server/actions/jobs.ts › rerun` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, job…)` | — | — |
-| `apps/console/app/server/actions/projects.ts › insertJobOnce` | `jobs.status` | insert | dynamic: ``values` passed in (see via:<fn> sites)` | — | — |
-| `apps/console/app/server/actions/projects.ts › insertJobOnce #2` | `jobs.status` | insert | `QUEUED` | — | — |
-| `apps/console/app/server/actions/projects.ts › buildProject` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, project_id…)` | — | — |
-| `apps/console/app/server/actions/projects.ts › queueDriftDetection` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, project_id…)` | — | — |
-| `apps/console/app/server/actions/projects.ts › destroyProject` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, project_id…)` | — | — |
-| `apps/console/app/server/actions/runners.ts › deployRunner` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, cloud_iden…)` | — | — |
-| `apps/console/app/server/actions/runners.ts › destroyRunner` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, cloud_iden…)` | — | — |
-| `apps/console/app/server/actions/runners.ts › updateRunner` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: owner, org_id: actor.orgId, cloud_iden…)` | — | — |
-| `apps/console/app/server/actions/scanner.ts › queueRepoScan` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, job_type: "ANALYZE_REPO"…)` | — | — |
-| `apps/console/lib/breakglass/actions.ts › retryJob` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: orig.user_id, org_id: orig.org_id, job…)` | — | — |
-| `apps/console/lib/breakglass/actions.ts › cancelJobBg` | `jobs.status` | update | `CANCELLED` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), inArray(jobs.status, ["QUEUED", "CLAIMED", "PROCESSING"]))` |
-| `apps/console/lib/breakglass/actions.ts › enqueueStateSurgery` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: operator.userId, org_id: project.org_i…)` | — | — |
-| `apps/console/lib/db/programmables.sql › claim_next_job` | `jobs.status` | sql-update | `FAILED` | unguarded | `id = v_job_id` |
-| `apps/console/lib/db/programmables.sql › claim_next_job #2` | `jobs.status` | sql-update | `CLAIMED` | unguarded | `id = v_job_id` |
-| `apps/console/lib/db/programmables.sql › recover_stale_jobs` | `jobs.status` | sql-update | `FAILED` `QUEUED` | `CLAIMED` `PROCESSING` | `j.status IN ('CLAIMED', 'PROCESSING') AND ( ( j.claimed_at < now() - INTERVAL '15 minutes' AND (j.runner_id IS NULL OR NOT EXISTS ( SELECT 1 FROM public.runners r WHERE r.id = j.r…` |
-| `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR status = p_status::public.provision_job_status)` |
-| `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: src.user_id, project_id: src.project_i…)` | — | — |
-| `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, pro…)` | — | — |
-| `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | `CANCELLED` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...CANCELLABLE]))` |
-| `apps/console/lib/jobs/fail-at-claim.ts › failClaimedJob` | `jobs.status` | update | `FAILED` | unguarded | `stillClaimedBy(jobId, runnerId)` |
-| `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: buildJob.user_id, org_id: buildJob.org…)` | — | — |
-| `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: job.user_id, org_id: job.org_id ?? und…)` | — | — |
-| `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — |
-| `apps/console/lib/kubeconfig-mint/request.ts › requestKubeconfigMint` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: actor.userId, org_id: actor.orgId, pro…)` | — | — |
-| `apps/console/lib/kubeconfig-mint/runner.ts › recordMintResult` | `jobs.status` | rpc:update_job_status | — | — | — |
-| `apps/console/lib/kubeconfig-mint/sweep.ts › sweepExpiredKubeconfigMints` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and( inArray(jobs.id, jobIds), eq(jobs.job_type, "MINT_KUBECONFIG"), eq(jobs.status, "QUEUED"), ),` |
-| `apps/console/lib/probes/dispatch.ts › sweepProbeSchedule` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: src.user_id, project_id: src.project_i…)` | — | — |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: promotion.user_id, org_id: promotion.o…)` | — | — |
-| `apps/console/lib/reconcile/auto-heal.ts › maybeAutoHeal` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: env.user_id, org_id: env.org_id ?? und…)` | — | — |
-| `apps/console/lib/reconcile/converge.ts › expireUnclaimedLifecycleJobs` | `jobs.status` | sql-update | `CANCELLED` | `QUEUED` | `e.id = j.environment_id AND e.status IN ('QUEUED', 'PROVISIONING', 'DESTROYING') AND j.status = 'QUEUED' AND j.job_type IN ('DEPLOY', 'DESTROY', 'PLAN') AND j.updated_at < now() -…` |
-| `apps/console/lib/reconcile/reap.ts › envIds` | `jobs.status` | insert | dynamic: `values built elsewhere (signedJob({ user_id: env.user_id, org_id: env.org_id ?? und…)` | — | — |
+| Event | From | To |
+|---|---|---|
+| `claim` | `QUEUED` | `CLAIMED` |
+| `refuseAtClaim` | `QUEUED` | `FAILED` |
+| `failAtClaim` | `CLAIMED` | `FAILED` |
+| `reportProcessing` | `CLAIMED` `PROCESSING` | `PROCESSING` |
+| `reportSuccess` | `CLAIMED` `PROCESSING` `SUCCESS` | `SUCCESS` |
+| `reportFailed` | `CLAIMED` `PROCESSING` `FAILED` | `FAILED` |
+| `reportCancelled` | `CLAIMED` `PROCESSING` `CANCELLED` | `CANCELLED` |
+| `cancel` | `QUEUED` `CLAIMED` `PROCESSING` | `CANCELLED` |
+| `expire` | `QUEUED` | `CANCELLED` |
+| `recoverRequeue` | `CLAIMED` `PROCESSING` | `QUEUED` |
+| `recoverFail` | `CLAIMED` `PROCESSING` | `FAILED` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/app/api/cli/runners/deploy/route.ts › handlePost` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/api/jobs/[id]/status/route.ts › PUT` | `jobs.status` | rpc:update_job_status | — | — | — | CAS entry |
+| `apps/console/app/api/jobs/claim/route.ts › POST` | `jobs.status` | rpc:claim_next_job | — | — | — | CAS entry |
+| `apps/console/app/api/platform/queue/route.ts › POST` | `jobs.status` | rpc:recover_stale_jobs | — | — | — | CAS entry |
+| `apps/console/app/server/actions/audit.ts › queueAudit` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/byo-charts.ts › scanByoChart` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/byo-iac.ts › scanIacSource` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/canvas-jobs.ts › queueClusterProbe` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/canvas-jobs.ts › queueEnvironmentAudit` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/jobs.ts › rerun` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › insertJobOnce` | `jobs.status` | insert | dynamic: ``values` passed in (see via:<fn> sites)` | — | — | wrapper (its callers are the sites) |
+| `apps/console/app/server/actions/projects.ts › insertJobOnce #2` | `jobs.status` | insert | dynamic: ``values` passed in (see via:<fn> sites)` | — | — | wrapper (its callers are the sites) |
+| `apps/console/app/server/actions/projects.ts › planProject` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › planProject #2` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › planPullRequestCandidate` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › planPullRequestCandidate #2` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › buildProject` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › provisionProject` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › provisionProject #2` | `jobs.status` | via-insert:insertJobOnce | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › queueDriftDetection` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/projects.ts › destroyProject` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/runners.ts › deployRunner` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/runners.ts › destroyRunner` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/runners.ts › updateRunner` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/app/server/actions/scanner.ts › queueRepoScan` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/breakglass/actions.ts › retryJob` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/breakglass/actions.ts › cancelJobBg` | `jobs.status` | update | `CANCELLED` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), inArray(jobs.status, ["QUEUED", "CLAIMED", "PROCESSING"]))` | event cancel |
+| `apps/console/lib/breakglass/actions.ts › enqueueStateSurgery` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/db/programmables.sql › claim_next_job` | `jobs.status` | sql-update | `FAILED` | unguarded | `id = v_job_id` | CAS |
+| `apps/console/lib/db/programmables.sql › claim_next_job #2` | `jobs.status` | sql-update | `CLAIMED` | unguarded | `id = v_job_id` | CAS |
+| `apps/console/lib/db/programmables.sql › recover_stale_jobs` | `jobs.status` | sql-update | `FAILED` `QUEUED` | `CLAIMED` `PROCESSING` | `j.status IN ('CLAIMED', 'PROCESSING') AND ( ( j.claimed_at < now() - INTERVAL '15 minutes' AND (j.runner_id IS NULL OR NOT EXISTS ( SELECT 1 FROM public.runners r WHERE r.id = j.r…` | CAS |
+| `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR status = p_status::public.provision_job_status)` | CAS |
+| `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | event `cancel` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...JOB_EVENTS.cancel.from]))` | event cancel |
+| `apps/console/lib/jobs/fail-at-claim.ts › failClaimedJob` | `jobs.status` | update | `FAILED` | `CLAIMED` | `stillClaimedBy(jobId, runnerId)` | event failAtClaim\|reportFailed\|recoverFail |
+| `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — | CAS entry |
+| `apps/console/lib/kubeconfig-mint/request.ts › requestKubeconfigMint` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/kubeconfig-mint/runner.ts › recordMintResult` | `jobs.status` | rpc:update_job_status | — | — | — | CAS entry |
+| `apps/console/lib/kubeconfig-mint/sweep.ts › sweepExpiredKubeconfigMints` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and( inArray(jobs.id, jobIds), eq(jobs.job_type, "MINT_KUBECONFIG"), eq(jobs.status, "QUEUED"), ),` | event cancel\|expire |
+| `apps/console/lib/probes/dispatch.ts › sweepProbeSchedule` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/reconcile/auto-heal.ts › maybeAutoHeal` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/reconcile/converge.ts › expireUnclaimedLifecycleJobs` | `jobs.status` | sql-update | `CANCELLED` | `QUEUED` | `e.id = j.environment_id AND e.status IN ('QUEUED', 'PROVISIONING', 'DESTROYING') AND j.status = 'QUEUED' AND j.job_type IN ('DEPLOY', 'DESTROY', 'PLAN') AND j.updated_at < now() -…` | event cancel\|expire |
+| `apps/console/lib/reconcile/reap.ts › envIds` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 
 ## component (project components)
 
@@ -189,9 +209,9 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/app/server/actions/byo-charts.ts › attachByoChart #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — |
 | `apps/console/app/server/actions/byo-iac.ts › attachIacSource` | `project_iac_sources.status` | insert | `PENDING` | — | — |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` |
-| `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | dynamic: `values built elsewhere ({ ...base, ...data.network })` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: `values built elsewhere ({ ...clusterBase, ...data.cluster })` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | dynamic: `values built elsewhere ({ ...base, ...data.dns })` | — | — |
+| `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — |
+| `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — |
+| `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — |
 | `apps/console/app/server/actions/projects.ts › writeComponents #4` | `project_databases.status` | insert | dynamic: `values built elsewhere (data.databases.map((db) => ({ ...base, ...db })))` | — | — |
 | `apps/console/app/server/actions/projects.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — |
 | `apps/console/app/server/actions/projects.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — |
@@ -253,11 +273,11 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/approvals/request.ts › requestApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(sameRequester, inArray(applyApprovals.status, ["pending", "approved"]), lte(applyApprovals.expires_at, sql`now()`))` |
 | `apps/console/lib/approvals/request.ts › requestApproval #2` | `apply_approvals.status` | update | `superseded` | (status tested, no literal) | `and( eq(applyApprovals.environment_id, environmentId), eq(applyApprovals.operation, input.operation), ne(applyApprovals.plan_job_id, plan.id), inArray(applyApprovals.status, ["pen…` |
 | `apps/console/lib/approvals/request.ts › requestApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | unguarded | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` |
 | `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.project_id, subject.projectId), eq(applyApprovals.operation, "delete_project"), inArray(applyApprovals.status, ["pending", "approved"]), ne(applyApprovals.p…` |
 | `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
 | `apps/console/lib/deletion/project-delete-request.ts › consumeAndDelete` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | unguarded | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` |
 | `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.environment_id, subject.environmentId), eq(applyApprovals.operation, "release"), inArray(applyApprovals.status, ["pending", "approved"]), or(ne(applyApprova…` |
 | `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
 | `apps/console/lib/deletion/release-request.ts › consumeAndRelease` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
@@ -288,7 +308,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/approvals/access-change/decide.ts › decideAccessChange #2` | `access_change_requests.status` | update | `approved` `rejected` | `pending` | `and(eq(accessChangeRequests.id, request.id), eq(accessChangeRequests.status, "pending"))` |
 | `apps/console/lib/approvals/access-change/request.ts › requestAccessChange` | `access_change_requests.status` | update | `expired` | `pending` | `and( eq(accessChangeRequests.org_id, actor.orgId), eq(accessChangeRequests.status, "pending"), lte(accessChangeRequests.expires_at, sql`now()`), ),` |
 | `apps/console/lib/approvals/access-change/request.ts › requestAccessChange #2` | `access_change_requests.status` | insert | `pending` | — | — |
-| `apps/console/lib/approvals/access-change/sweep.ts › finishInterruptedAccessChanges` | `access_change_requests.status` | update | `failed` | unguarded | `interruptedWhere(interruptedCutoff(now))` |
+| `apps/console/lib/approvals/access-change/sweep.ts › finishInterruptedAccessChanges` | `access_change_requests.status` | update | `failed` | `approved` | `interruptedWhere(interruptedCutoff(now))` |
 
 ## runner
 
@@ -382,7 +402,7 @@ Declared table: none — implicit (the sites below are its table).
 | Site | Column | Kind | To | From | Guard |
 |---|---|---|---|---|---|
 | `apps/console/lib/git/github-app/binding.ts › bindInstallation` | `git_installations.status` | update | dynamic: `status` | unguarded | `eq(gitInstallations.id, existing.id)` |
-| `apps/console/lib/git/github-app/binding.ts › bindInstallation #2` | `git_installations.status` | insert | dynamic: `no value and no default` | — | — |
+| `apps/console/lib/git/github-app/binding.ts › bindInstallation #2` | `git_installations.status` | insert | dynamic: `status` | — | — |
 | `apps/console/lib/git/webhooks/installation-events.ts › setStatus` | `git_installations.status` | update | dynamic: `status` | unguarded | `eq(gitInstallations.id, gitInstallationId)` |
 
 ## PR plan
@@ -431,30 +451,30 @@ Declared table: none — implicit (the sites below are its table).
 |---|---|---|---|---|---|
 | `apps/console/app/server/actions/legal.ts › declarePayer` | `organization_billing.ai_subscription_status` | update | dynamic: ``vatFacts` passed in (see via:<fn> sites)` | unguarded | `eq(organizationBilling.id, existing.id)` |
 | `apps/console/app/server/actions/legal.ts › declarePayer #2` | `organization_billing.status` | update | dynamic: ``vatFacts` passed in (see via:<fn> sites)` | unguarded | `eq(organizationBilling.id, existing.id)` |
-| `apps/console/app/server/actions/legal.ts › declarePayer #3` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
-| `apps/console/app/server/actions/legal.ts › declarePayer #4` | `organization_billing.status` | insert | `none` | — | — |
+| `apps/console/app/server/actions/legal.ts › declarePayer #3` | `organization_billing.ai_subscription_status` | insert | dynamic: ``vatFacts` passed in (see via:<fn> sites)` | — | — |
+| `apps/console/app/server/actions/legal.ts › declarePayer #4` | `organization_billing.status` | insert | dynamic: ``vatFacts` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/lib/billing/events/store.ts › withLockedRow` | `organization_billing.ai_subscription_status` | update | dynamic: ``patch` passed in (see via:<fn> sites)` | unguarded | `eq(organizationBilling.organizationId, orgId)` |
 | `apps/console/lib/billing/events/store.ts › withLockedRow #2` | `organization_billing.status` | update | dynamic: ``patch` passed in (see via:<fn> sites)` | unguarded | `eq(organizationBilling.organizationId, orgId)` |
-| `apps/console/lib/billing/events/store.ts › withLockedRow #3` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
-| `apps/console/lib/billing/events/store.ts › withLockedRow #4` | `organization_billing.status` | insert | `none` | — | — |
+| `apps/console/lib/billing/events/store.ts › withLockedRow #3` | `organization_billing.ai_subscription_status` | insert | dynamic: ``patch` passed in (see via:<fn> sites)` | — | — |
+| `apps/console/lib/billing/events/store.ts › withLockedRow #4` | `organization_billing.status` | insert | dynamic: ``patch` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling #2` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling #3` | `organization_billing.status` | upsert | dynamic: `values.status` | unguarded | — |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling` | `organization_billing.status` | update | dynamic: `input.status` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(PLAN_SLOT, incoming), ),` |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #2` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
-| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #3` | `organization_billing.status` | insert | `none` | — | — |
+| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #3` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #4` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
-| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #5` | `organization_billing.status` | insert | `none` | — | — |
+| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #5` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
 | `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling` | `organization_billing.ai_subscription_status` | update | dynamic: `input.aiSubscriptionStatus` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(AI_SLOT, incoming), ),` |
-| `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling #2` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
+| `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling #2` | `organization_billing.ai_subscription_status` | insert | dynamic: `input.aiSubscriptionStatus` | — | — |
 | `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling #3` | `organization_billing.status` | insert | `none` | — | — |
-| `apps/console/lib/billing/trial/local.ts › grantLocalTrial` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
-| `apps/console/lib/billing/trial/local.ts › grantLocalTrial #2` | `organization_billing.status` | insert | `none` | — | — |
+| `apps/console/lib/billing/trial/local.ts › grantLocalTrial` | `organization_billing.ai_subscription_status` | insert | dynamic: ``grant` passed in (see via:<fn> sites)` | — | — |
+| `apps/console/lib/billing/trial/local.ts › grantLocalTrial #2` | `organization_billing.status` | insert | dynamic: ``grant` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/lib/gifts/apply.ts › lockBillingRow` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/gifts/apply.ts › lockBillingRow #2` | `organization_billing.status` | insert | `none` | — | — |
 | `apps/console/lib/platform/paddle-customer.ts › write` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/platform/paddle-customer.ts › write #2` | `organization_billing.status` | insert | `none` | — | — |
-| `apps/console/lib/platform/provision.ts › writeOffStripeAiTier` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
+| `apps/console/lib/platform/provision.ts › writeOffStripeAiTier` | `organization_billing.ai_subscription_status` | insert | dynamic: `ai.status` | — | — |
 | `apps/console/lib/platform/provision.ts › writeOffStripeAiTier #2` | `organization_billing.status` | insert | `none` | — | — |
 
 ## invoice
