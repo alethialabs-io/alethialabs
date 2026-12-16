@@ -33,6 +33,7 @@ import {
 	ReasoningContent,
 	ReasoningTrigger,
 } from "@/components/ai-elements/reasoning";
+import { preloadMarkdown } from "@/components/ai-elements/lazy-markdown";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -163,6 +164,11 @@ export function AgentChat({
 	const [copyFailedId, setCopyFailedId] = useState<string | null>(null);
 	const [feedback, setFeedback] =
 		useState<Record<string, "up" | "down">>(initialFeedback ?? {});
+	// The markdown renderer is not in the page's first load (components/ai-elements/lazy-markdown.tsx);
+	// fetch it as the conversation mounts, so the first answer does not wait for it.
+	useEffect(() => {
+		preloadMarkdown();
+	}, []);
 	// Re-seed when the hydrated map arrives / the active thread changes (the consumer passes a
 	// stable object per thread, so this doesn't clobber optimistic clicks mid-conversation).
 	useEffect(() => {

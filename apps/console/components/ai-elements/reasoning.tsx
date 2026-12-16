@@ -18,8 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
-import { streamdownPlugins } from "./streamdown-plugins";
+import { LazyMarkdown } from "./lazy-markdown";
 
 import { Shimmer } from "./shimmer";
 
@@ -240,7 +239,7 @@ export const ReasoningContent = memo(
       )}
       {...props}
     >
-      <Streamdown plugins={streamdownPlugins}>{children}</Streamdown>
+      <LazyMarkdown>{children}</LazyMarkdown>
     </CollapsibleContent>
   ),
 );

@@ -29,34 +29,39 @@ function vlq(seg) {
 	return out;
 }
 
-/** Bytes of generated code per source file, for one chunk and its map. */
+/** Bytes of generated code per source file, for one chunk and its map (sections merged in order). */
 function attribute(code, map) {
 	const sections = map.sections ? map.sections.map((s) => ({ off: s.offset, map: s.map })) : [{ off: { line: 0, column: 0 }, map }];
 	const lines = code.split("\n");
-	const bytes = new Map();
-	for (let si = 0; si < sections.length; si++) {
-		const { off, map: m } = sections[si];
+	/** every mapping point, in generated order: [line, col, source name or null] */
+	const points = [];
+	for (const { off, map: m } of sections) {
+		// A section start is a boundary: whatever came before it ends here.
+		points.push([off.line, off.column, null]);
 		const sources = m.sources ?? [];
 		let src = 0;
 		const mlines = (m.mappings ?? "").split(";");
 		for (let li = 0; li < mlines.length; li++) {
-			const genLine = off.line + li;
-			const text = lines[genLine] ?? "";
-			const segs = mlines[li].split(",").filter(Boolean);
-			let col = li === 0 ? off.column : 0;
-			const points = [];
-			for (const s of segs) {
-				const f = vlq(s);
+			let col = 0;
+			for (const seg of mlines[li].split(",")) {
+				if (!seg) continue;
+				const f = vlq(seg);
 				col += f[0];
 				if (f.length >= 4) src += f[1];
-				points.push({ col, src: f.length >= 4 ? src : -1 });
-			}
-			for (let p = 0; p < points.length; p++) {
-				const end = p + 1 < points.length ? points[p + 1].col : text.length;
-				const name = points[p].src >= 0 ? sources[points[p].src] ?? "?" : "(unmapped)";
-				bytes.set(name, (bytes.get(name) ?? 0) + Math.max(0, end - points[p].col));
+				const line = off.line + li;
+				const c = li === 0 ? off.column + col : col;
+				points.push([line, c, f.length >= 4 ? sources[src] ?? "?" : null]);
 			}
 		}
+	}
+	points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const bytes = new Map();
+	for (let i = 0; i < points.length; i++) {
+		const [line, col, name] = points[i];
+		const next = points[i + 1];
+		const end = next && next[0] === line ? next[1] : (lines[line] ?? "").length;
+		const key = name ?? "(unmapped)";
+		bytes.set(key, (bytes.get(key) ?? 0) + Math.max(0, end - col));
 	}
 	return bytes;
 }

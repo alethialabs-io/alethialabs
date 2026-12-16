@@ -21,8 +21,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
-import { streamdownPlugins } from "./streamdown-plugins";
+import type { Streamdown } from "streamdown";
+import { LazyMarkdown } from "./lazy-markdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -317,13 +317,12 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
-    <Streamdown
+    <LazyMarkdown
       className={cn(
         "size-full min-w-0 break-words [overflow-wrap:anywhere]",
         "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className,
       )}
-      plugins={streamdownPlugins}
       {...props}
     />
   ),
