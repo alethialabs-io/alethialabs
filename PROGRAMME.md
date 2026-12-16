@@ -297,7 +297,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-16T03:58:53Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **8**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **9**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -359,7 +359,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 - **B8** ❌ not met
   - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet, alibaba unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
-  - self-hosted: ❌ not met — no B8 record
+  - self-hosted: ✅ met — `docs/beta/evidence/b8/2026-12-16-self-hosted.md` (2026-12-16T13:12:00Z)
 - **B9** ❌ not met
   - aws reaper: ✅ met — run 49705726175 at 2026-12-16T03:07:59Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
   - gcp reaper: ✅ met — run 49705726175 at 2026-12-16T03:07:59Z found no orphan runs and verified clean
