@@ -41,7 +41,7 @@ import { z } from "zod";
 import { updateSignInPolicy } from "@/app/server/actions/sign-in-policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
-import { AccountSettingsDialog } from "@/components/shell/account-settings-dialog";
+import { LazyAccountSettingsDialog } from "@/components/shell/lazy-dialogs";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
@@ -516,7 +516,7 @@ export function SignInRequirementsEditor({
 				mutation={save}
 				variables={lifetimeIntent}
 			/>
-			<AccountSettingsDialog open={accountOpen} onOpenChange={setAccountOpen} focus="sign-in-security" />
+			<LazyAccountSettingsDialog open={accountOpen} onOpenChange={setAccountOpen} focus="sign-in-security" />
 			<TalkToSalesSheet open={salesOpen} onOpenChange={setSalesOpen} />
 		</div>
 	);

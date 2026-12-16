@@ -25,7 +25,7 @@ import {
   TooltipTrigger,
 } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
-import { AccountSettingsDialog } from "./account-settings-dialog";
+import { LazyAccountSettingsDialog } from "./lazy-dialogs";
 import {
   buildProjectSidebarNav,
   buildSidebarNav,
@@ -107,7 +107,7 @@ function RailAccount() {
         />
         <TooltipContent side="right">{displayName(user)}</TooltipContent>
       </Tooltip>
-      <AccountSettingsDialog
+      <LazyAccountSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
       />
