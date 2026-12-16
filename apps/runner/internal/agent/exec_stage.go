@@ -98,6 +98,12 @@ func RunExecStage(parent context.Context) error {
 			return fmt.Errorf("parse iac-scan payload: %w", err)
 		}
 		return runIacScanStage(ctx, p, workDir, os.Stdout, os.Stderr)
+	case sandbox.StageClusterKeys:
+		var p stageClusterKeysPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse cluster-keys payload: %w", err)
+		}
+		return runClusterKeysStage(ctx, p, workDir, os.Stdout, os.Stderr)
 	default:
 		return fmt.Errorf("unknown stage kind %q", st.Kind)
 	}

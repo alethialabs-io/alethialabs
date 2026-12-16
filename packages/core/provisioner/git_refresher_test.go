@@ -21,6 +21,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 const (
@@ -330,5 +331,48 @@ func TestConfigureByoCharts_CredentialedReposAreTheSecretsWritten(t *testing.T) 
 	got = configureByoCharts(legacyByoConfig("kube-system"), "tok", tokens, nil, io.Discard, io.Discard)
 	if len(got.CredentialedRepos) != 0 {
 		t.Errorf("credentialed %v; a Secret that failed to apply does not exist", got.CredentialedRepos)
+	}
+}
+
+// TestReadClusterServiceAccountKeysByName (#9522): the keys are read only after kube access to the
+// named cluster was minted by name; a missing name, a missing config, hetzner or a failed mint read
+// nothing.
+func TestReadClusterServiceAccountKeysByName(t *testing.T) {
+	stubRefresherSeams(t, nil)
+	prevMint := mintClusterKubeAccessByName
+	t.Cleanup(func() { mintClusterKubeAccessByName = prevMint })
+	var minted []string
+	mintErr := error(nil)
+	mintClusterKubeAccessByName = func(_ context.Context, p ClusterKeysParams) error {
+		minted = append(minted, p.Provider+"/"+p.ClusterName)
+		return mintErr
+	}
+	vc := &types.ProjectConfig{CloudAccountID: "123456789012", Region: "eu-west-1"}
+
+	issuer, jwks, err := ReadClusterServiceAccountKeysByName(context.Background(), ClusterKeysParams{ProjectConfig: vc, Provider: "aws", ClusterName: "prod"})
+	if err != nil || issuer != "https://oidc.eks.eu-west-1.amazonaws.com/id/X" || !strings.Contains(string(jwks), `"kid":"k"`) {
+		t.Fatalf("got %q %s %v", issuer, jwks, err)
+	}
+	if !slices.Equal(minted, []string{"aws/prod"}) {
+		t.Fatalf("minted %v, want the named cluster once", minted)
+	}
+
+	refused := []ClusterKeysParams{
+		{ProjectConfig: vc, Provider: "aws", ClusterName: " "},
+		{Provider: "aws", ClusterName: "prod"},
+		{ProjectConfig: vc, Provider: "hetzner", ClusterName: "prod"},
+	}
+	for _, p := range refused {
+		if _, _, err := ReadClusterServiceAccountKeysByName(context.Background(), p); err == nil {
+			t.Errorf("%+v: want a refusal", p)
+		}
+	}
+	if len(minted) != 1 {
+		t.Fatalf("a refused read minted kube access: %v", minted)
+	}
+
+	mintErr = errors.New("cluster not found")
+	if _, _, err := ReadClusterServiceAccountKeysByName(context.Background(), ClusterKeysParams{ProjectConfig: vc, Provider: "gcp", ClusterName: "other"}); err == nil || !strings.Contains(err.Error(), "cluster not found") {
+		t.Fatalf("a failed mint must fail the read: %v", err)
 	}
 }
