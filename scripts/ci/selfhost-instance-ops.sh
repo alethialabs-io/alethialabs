@@ -7,7 +7,7 @@
 # `selfhost-hcloud-vm.sh run`. CI only.
 #
 #   selfhost-instance-ops.sh otp <email>              the newest sign-in code the console logged for <email>
-#   selfhost-instance-ops.sh creds <token prefix>     (token on stdin) write the owner-steps file
+#   selfhost-instance-ops.sh creds                    (token on stdin) write the owner-steps file
 #   selfhost-instance-ops.sh classify <vm name>       define the `ci` and `ci-vm` classification dimensions
 #   selfhost-instance-ops.sh approval <args…>         apps/console/scripts/cli-demo-approval.mts <args…>
 #
@@ -57,13 +57,16 @@ cmd_otp() {
 }
 
 cmd_creds() {
-	local prefix="${1:?usage: creds <token prefix>}" token row org owner
-	[[ "$prefix" =~ ^alethia_sat_[A-Za-z0-9_-]+$ ]] || ci_fail "creds: not a token prefix: $prefix"
+	local token hash row org owner
 	token="$(cat)"
 	[ -n "$token" ] || ci_fail "creds: no token on stdin"
-	row="$(psql_query "$ALETHIA_DIR" "SELECT organization_id || ' ' || created_by FROM cli_service_tokens WHERE token_prefix = '$prefix' AND revoked_at IS NULL")"
+	# The row is found by the token's SHA-256 (hex), which is all the console stores
+	# (apps/console/lib/cli/service-token.ts hashToken), so nothing of the token is logged or in argv.
+	hash="$(printf '%s' "$token" | sha256sum | cut -d' ' -f1)"
+	[[ "$hash" =~ ^[0-9a-f]{64}$ ]] || ci_fail "creds: could not hash the token"
+	row="$(psql_query "$ALETHIA_DIR" "SELECT organization_id || ' ' || created_by FROM cli_service_tokens WHERE token_hash = '$hash' AND revoked_at IS NULL")"
 	read -r org owner <<<"$row"
-	[[ "${org:-}" =~ $UUID_RE ]] && [[ "${owner:-}" =~ $UUID_RE ]] || ci_fail "creds: no live service token with prefix $prefix"
+	[[ "${org:-}" =~ $UUID_RE ]] && [[ "${owner:-}" =~ $UUID_RE ]] || ci_fail "creds: the token on stdin is not a live service token of this instance"
 	(umask 077 && jq -n --arg o "$org" --arg w "$owner" --arg t "$token" '{orgId: $o, ownerId: $w, token: $t}' >"$CREDS")
 	echo "owner-steps file written for org $org" >&2
 }
@@ -105,12 +108,25 @@ cmd_approval() {
 	# network namespace (the .env's copies name the host's published port, which this overlay closes).
 	# The values travel as environment variables of `docker run`, never in its argv. Root inside the
 	# container, because the owner-steps file is root's and mode 600.
+	#
+	# `server-only`. decideApproval reaches modules that `import "server-only"` (lib/authz → lib/enterprise
+	# → lib/billing/…). That package is a marker Next.js resolves at build time; it is in no
+	# package.json or lockfile here, so the image has no copy and a plain tsx run died with "Cannot find
+	# module 'server-only'" (L3 run 49690609645). Outside Next the console aliases it to an empty module
+	# (apps/console/vitest.config.ts → tests/integration/server-only-stub.ts); this does the same for
+	# the one tsx process, by mounting an empty package where Node resolves it. Nothing in the image
+	# changes, and the instance's own containers never see it.
+	local stub="${RUNNER_TEMP:-/tmp}/server-only-stub"
+	mkdir -p "$stub"
+	printf '%s\n' '{"name":"server-only","version":"0.0.0-ci-stub","main":"index.js"}' >"$stub/package.json"
+	printf '%s\n' '// Empty: server-only is a Next.js build-time marker (selfhost-instance-ops.sh approval).' >"$stub/index.js"
 	ALETHIA_DATABASE_URL="postgres://${user:-alethia}:${pass}@localhost:5432/${db:-alethia}" \
 		ALETHIA_APP_DATABASE_URL="postgres://alethia_app:${app_pass}@localhost:5432/${db:-alethia}" \
 		sudo --preserve-env=ALETHIA_DATABASE_URL,ALETHIA_APP_DATABASE_URL docker run --rm -i \
 		--network "container:$pg" --user 0:0 \
 		--env-file "$ALETHIA_DIR/.env" -e ALETHIA_DATABASE_URL -e ALETHIA_APP_DATABASE_URL \
 		-v "$CREDS:/tmp/owner-creds.json:ro" \
+		-v "$stub:/app/apps/console/node_modules/server-only:ro" \
 		--entrypoint node_modules/.bin/tsx \
 		"ghcr.io/alethialabs-io/console-migrate:$version" \
 		scripts/cli-demo-approval.mts "$@" --creds /tmp/owner-creds.json
@@ -118,11 +134,11 @@ cmd_approval() {
 
 case "${1:-}" in
 	otp) shift; cmd_otp "$@" ;;
-	creds) shift; cmd_creds "$@" ;;
+	creds) shift; cmd_creds ;;
 	classify) shift; cmd_classify "$@" ;;
 	approval) shift; cmd_approval "$@" ;;
 	*)
-		echo "usage: $0 otp <email> | creds <token prefix> | classify <vm name> | approval <args…>" >&2
+		echo "usage: $0 otp <email> | creds | classify <vm name> | approval <args…>" >&2
 		exit 64
 		;;
 esac
