@@ -291,14 +291,6 @@ export const NOT_A_MEASUREMENT = {
 			"reading its result, it moves to SCHEDULED_MEASUREMENTS with the artifact it then publishes.",
 		issue: "#6946",
 	},
-	"exercise-mcp-nightly.yml": {
-		why:
-			"The PX-L4 MCP refusal matrix over HTTP against a console named by the url input or EXERCISE_MCP_URL " +
-			"(no target, no measurement: it says NOT MEASURED and exits 0). It fails in place and uploads its " +
-			"report and findings ledger for a person to read or file; no repo file reads them back, so there " +
-			"is no producer/consumer pair for S3. It holds no credentials and runs the DEFAULT branch's tree.",
-		issue: "#9382",
-	},
 	"template-proof-currency.yml": {
 		why:
 			"A currency check that reports in place: it reds, and upserts one issue, when a starter repo's HEAD has " +
