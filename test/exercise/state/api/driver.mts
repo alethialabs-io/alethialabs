@@ -170,12 +170,21 @@ function answered(kind: ActionKind, what: string, a: Answer): Outcome {
 	return { kind, what, status: a.status, detail: a.status >= 300 ? excerpt(a.body) : undefined };
 }
 
-/** The runner's heartbeat; it obeys the stop list when `obey` (a real runner does), else ignores it. */
+/**
+ * The runner's heartbeat. When `obey` it does what the real runner does with the stop list
+ * (`cancelIfRunning`): tears the job down and reports CANCELLED, which is what settles the
+ * environment. Otherwise it ignores the list, as a runner that is wedged or about to die does.
+ */
 async function heartbeat(w: World, s: RunState, obey: boolean): Promise<Answer> {
 	const a = await asRunner(w, "/api/runners/heartbeat", { version: "px-api-stub", providers: [] });
 	const stop = field(a.body, "cancelled_job_ids");
 	if (obey && Array.isArray(stop)) {
-		for (const id of stop) if (typeof id === "string") s.held.delete(id);
+		for (const id of stop) {
+			if (typeof id !== "string" || !s.held.has(id)) continue;
+			await asRunner(w, `/api/jobs/${uuid(id)}/status`, { status: "CANCELLED", error_message: "Cancelled by user" }, "PUT");
+			s.held.delete(id);
+			s.started.delete(id);
+		}
 	}
 	return a;
 }
@@ -466,6 +475,28 @@ async function drain(w: World, s: RunState, rounds: number): Promise<Violation[]
 	return live.map((j) => ({ invariant: "I5", detail: `${j.job_type} ${j.id.slice(0, 8)} is still ${j.status} after ${rounds} rounds of a live runner working the queue` }));
 }
 
+/** The environment statuses that mean a job is working on it. */
+const ENV_BUSY = ["QUEUED", "PROVISIONING", "DESTROYING"];
+
+/**
+ * [I5] at the environment's level, read once the queue is drained: an environment that still reads
+ * as worked on while no job is in flight is stranded — every later enqueue is refused as a conflict
+ * with a job that does not exist, and nothing (recovery reads only in-flight jobs) settles it.
+ */
+async function stranded(w: World): Promise<Violation[]> {
+	const env = await readEnv(w);
+	if (!ENV_BUSY.includes(env.status)) return [];
+	const jobs = await readJobs(w);
+	if (jobs.some((j) => IN_FLIGHT.includes(j.status))) return [];
+	const last = jobs[jobs.length - 1];
+	return [
+		{
+			invariant: "I5",
+			detail: `the environment is stranded in ${env.status} with no job in flight (last job: ${last ? `${last.job_type} ${last.id.slice(0, 8)} ${last.status}${last.orphan_risk ? ", orphan_risk" : ""}` : "none"})`,
+		},
+	];
+}
+
 /** The result of one sequence on one world. */
 interface SequenceResult {
 	readonly violations: { step: number; violation: Violation }[];
@@ -485,7 +516,7 @@ async function runSequence(label: string, origin: string, steps: readonly Step[]
 		if (v.length > 0) return { violations: v.map((violation) => ({ step: i + 1, violation })), trail, i6Failures: s.i6Failures };
 	}
 	const drained = await drain(w, s, 12);
-	const finalV = [...drained, ...(await check(w, s, []))];
+	const finalV = [...drained, ...(await stranded(w)), ...(await check(w, s, []))];
 	trail.push(`end: drained the queue with a live runner`);
 	return { violations: finalV.map((violation) => ({ step: steps.length + 1, violation })), trail, i6Failures: s.i6Failures };
 }
