@@ -100,6 +100,8 @@ const nextConfig: NextConfig = withNextIntl({
 	// Next trailing-slash redirect before the rewrite runs, adding a hop to every captured
 	// event. Recommended by PostHog's Next.js reverse-proxy guide.
 	skipTrailingSlashRedirect: true,
+	// TEMPORARY (#9475): source maps for the bundle attribution in scripts/bundle-explain.tmp.mjs. Removed before merge.
+	productionBrowserSourceMaps: true,
 	// Allow the tunnel host to make cross-origin dev requests (server actions, /_next/*).
 	allowedDevOrigins: PUBLIC_DEV_ORIGINS,
 	// Also allow the Server Action Origin check behind the proxy (production-mode renders).

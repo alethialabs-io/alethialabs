@@ -1,87 +1,128 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// TEMPORARY (#9475): prints which chunks each heavy route adds over its parent and which known
-// libraries each chunk carries (by strings that survive minification). Removed before merge.
+// TEMPORARY (#9475): attributes the chunks a route adds over a parent route to their SOURCE files,
+// through the build's source maps (productionBrowserSourceMaps, also temporary). Removed before merge.
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
-const SIGS = {
-	mermaid: /mermaid/i,
-	katex: /katex/,
-	shiki: /shiki|tm-grammar|textmate/i,
-	streamdown: /streamdown/,
-	xyflow: /react-flow__|xyflow/,
-	elkjs: /org\.eclipse\.elk|elkjs/,
-	lexical: /lexical/i,
-	posthog: /posthog/i,
-	zod: /ZodError|\$ZodType/,
-	"drizzle": /drizzle|pgEnum|PgColumn/,
-	"better-auth": /better-auth/,
-	stripe: /js\.stripe\.com|stripe/i,
-	"phone-flags": /react-phone-number-input|flag-icons|purecatamphetamine/,
-	"ai-sdk": /@ai-sdk|ai-sdk|AI_APICallError|UIMessageStream/,
-	"orpc": /orpc/i,
-	"react-query": /tanstack|QueryClient/,
-	"react-hook-form": /react-hook-form|useFormContext/,
-	"base-ui": /base-ui|data-base-ui/i,
-	"date-fns": /date-fns|formatDistance/,
-	"next-intl": /next-intl|IntlError/,
-	"lucide": /lucide/,
-	"dnd-kit": /dnd-kit|DndContext/i,
-	"tanstack-table": /getCoreRowModel|getSortedRowModel/,
-	"uqr": /uqr|QrCode/i,
-	"sonner": /sonner/,
-	"cmdk": /cmdk/,
-	"day-picker": /rdp-|react-day-picker/,
-	"input-otp": /input-otp/,
-	"remark/rehype/micromark": /micromark|remark|rehype|mdast|hast/,
-	"d3": /d3-|d3\./,
-	"cytoscape": /cytoscape/,
-	"dagre": /dagre/,
-	"next-runtime": /__NEXT_|next-router|turbopack/i,
-	"react-dom": /react-dom|__REACT_DEVTOOLS/,
-	"zustand": /zustand/,
-	"messages/i18n": /"[a-z]+\.[a-zA-Z]+\.[a-zA-Z]+":/,
-};
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const DEC = new Map([...B64].map((c, i) => [c, i]));
 
-/** Print the chunks each route adds over a parent route, with library signatures. */
+/** Decode one VLQ segment into numbers. */
+function vlq(seg) {
+	const out = [];
+	let v = 0;
+	let shift = 0;
+	for (const ch of seg) {
+		const d = DEC.get(ch);
+		v += (d & 31) << shift;
+		if (d & 32) shift += 5;
+		else {
+			out.push(v & 1 ? -(v >>> 1) : v >>> 1);
+			v = 0;
+			shift = 0;
+		}
+	}
+	return out;
+}
+
+/** Bytes of generated code per source file, for one chunk and its map. */
+function attribute(code, map) {
+	const sections = map.sections ? map.sections.map((s) => ({ off: s.offset, map: s.map })) : [{ off: { line: 0, column: 0 }, map }];
+	const lines = code.split("\n");
+	const bytes = new Map();
+	for (let si = 0; si < sections.length; si++) {
+		const { off, map: m } = sections[si];
+		const sources = m.sources ?? [];
+		let src = 0;
+		const mlines = (m.mappings ?? "").split(";");
+		for (let li = 0; li < mlines.length; li++) {
+			const genLine = off.line + li;
+			const text = lines[genLine] ?? "";
+			const segs = mlines[li].split(",").filter(Boolean);
+			let col = li === 0 ? off.column : 0;
+			const points = [];
+			for (const s of segs) {
+				const f = vlq(s);
+				col += f[0];
+				if (f.length >= 4) src += f[1];
+				points.push({ col, src: f.length >= 4 ? src : -1 });
+			}
+			for (let p = 0; p < points.length; p++) {
+				const end = p + 1 < points.length ? points[p + 1].col : text.length;
+				const name = points[p].src >= 0 ? sources[points[p].src] ?? "?" : "(unmapped)";
+				bytes.set(name, (bytes.get(name) ?? 0) + Math.max(0, end - points[p].col));
+			}
+		}
+	}
+	return bytes;
+}
+
+/** A source path folded to a package or an app directory. */
+function bucket(src) {
+	const s = src.replace(/^.*?\[project\]\//, "").replace(/^turbopack:\/\/\/?/, "");
+	const nm = s.lastIndexOf("node_modules/");
+	if (nm !== -1) {
+		const rest = s.slice(nm + 13).split("/");
+		return `npm:${rest[0].startsWith("@") ? `${rest[0]}/${rest[1]}` : rest[0]}`;
+	}
+	return s.replace(/\s.*$/, "");
+}
+
+/** Print the chunks each route adds over a parent route, attributed to sources. */
 export function explain(rows, consoleDir) {
 	const by = new Map(rows.map((r) => [r.route, new Set((r.firstLoadChunkPaths ?? []).filter((c) => c.endsWith(".js")))]));
-	const size = (c) => {
-		const f = path.join(consoleDir, c);
-		return existsSync(f) ? gzipSync(readFileSync(f)).length : 0;
-	};
 	const pairs = [
 		["/_not-found", null],
-		["/login", "/_not-found"],
 		["/[org]/~/support", "/_not-found"],
 		["/[org]/~/support/ask", "/[org]/~/support"],
 		["/[org]/~/support/cases/[id]", "/[org]/~/support"],
 		["/[org]/[project]/architecture", "/[org]/~/support"],
 		["/[org]/~/settings/sso", "/[org]/~/support"],
-		["/[org]/~/new", "/[org]/~/support"],
-		["/onboarding", "/_not-found"],
-		["/gift/[code]", "/_not-found"],
 	];
 	for (const [route, parent] of pairs) {
 		const mine = by.get(route);
 		if (!mine) continue;
 		const base = parent ? by.get(parent) ?? new Set() : new Set();
-		const extra = [...mine].filter((c) => !base.has(c)).map((c) => ({ c, kB: size(c) / 1000 })).sort((a, b) => b.kB - a.kB);
-		const total = extra.reduce((s, x) => s + x.kB, 0);
-		console.log(`\n#### EXPLAIN ${route} over ${parent ?? "(nothing)"}: +${total.toFixed(1)} kB in ${extra.length} chunks`);
-		for (const { c, kB } of extra.slice(0, 25)) {
-			if (kB < 3) continue;
-			const src = readFileSync(path.join(consoleDir, c), "utf8");
-			const hits = Object.entries(SIGS).filter(([, re]) => re.test(src)).map(([k]) => k);
-			const sample = (src.match(/"(?:use client|[@a-z][\w./-]{6,60})"/g) ?? []).slice(0, 0);
-			console.log(`EXPLAIN ${kB.toFixed(1).padStart(7)} kB ${path.basename(c)}  [${hits.join(", ")}] ${sample.join(" ")}`);
-			const paths = [...new Set(src.match(/\[project\][^"'\s]{0,120}|node_modules\/[^"'\s]{0,80}/g) ?? [])].slice(0, 12);
-			if (paths.length) console.log(`EXPLAIN     paths: ${paths.join(" | ")}`);
-			if (route === "/_not-found" && kB > 20) console.log(`EXPLAIN     head: ${src.slice(0, 300).replace(/\s+/g, " ")}`);
+		const files = new Map();
+		const pkgs = new Map();
+		let total = 0;
+		let unmapped = 0;
+		for (const c of [...mine].filter((x) => !base.has(x))) {
+			const f = path.join(consoleDir, c);
+			if (!existsSync(f)) continue;
+			const code = readFileSync(f, "utf8");
+			const gz = gzipSync(code).length;
+			total += gz;
+			const mapFile = `${f}.map`;
+			if (!existsSync(mapFile)) {
+				unmapped += gz;
+				continue;
+			}
+			const attr = attribute(code, JSON.parse(readFileSync(mapFile, "utf8")));
+			const raw = [...attr.values()].reduce((a, b) => a + b, 0) || 1;
+			for (const [src, b] of attr) {
+				const est = (b / raw) * gz;
+				const s = src.replace(/^.*?\[project\]\//, "");
+				files.set(s, (files.get(s) ?? 0) + est);
+				const k = bucket(src);
+				pkgs.set(k, (pkgs.get(k) ?? 0) + est);
+			}
 		}
+		console.log(`\n#### EXPLAIN ${route} over ${parent ?? "(nothing)"}: +${(total / 1000).toFixed(1)} kB gzip (${(unmapped / 1000).toFixed(1)} kB without a map)`);
+		const npm = [...pkgs].filter(([k]) => k.startsWith("npm:")).sort((a, b) => b[1] - a[1]).slice(0, 30);
+		console.log(`EXPLAIN packages: ${npm.map(([k, v]) => `${k.slice(4)} ${(v / 1000).toFixed(1)}`).join(" · ")}`);
+		const own = [...files].filter(([k]) => !k.includes("node_modules/")).sort((a, b) => b[1] - a[1]).slice(0, 40);
+		console.log(`EXPLAIN own files: ${own.map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}`).join(" · ")}`);
+		const dirs = new Map();
+		for (const [k, v] of files) {
+			if (k.includes("node_modules/")) continue;
+			const d = k.split("/").slice(0, 3).join("/");
+			dirs.set(d, (dirs.get(d) ?? 0) + v);
+		}
+		console.log(`EXPLAIN own dirs: ${[...dirs].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}`).join(" · ")}`);
 	}
 }
