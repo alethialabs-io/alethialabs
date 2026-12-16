@@ -198,6 +198,16 @@ export const DECLARED = [
 		checks: [],
 		tableModule: "apps/console/lib/state-machines/promotion.ts",
 	},
+	{
+		enum: "apply_approval_status",
+		columns: ["apply_approvals.status"],
+		table: { file: "apps/console/lib/state-machines/apply-approval.ts", marker: "APPLY_APPROVAL_EVENTS" },
+		initial: ["pending"],
+		writers: [],
+		casFunctions: [],
+		checks: [],
+		tableModule: "apps/console/lib/state-machines/apply-approval.ts",
+	},
 ];
 
 /**
