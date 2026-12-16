@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 260 write sites · 2805 files scanned.
+27 machines · 44 machine-typed columns · 260 write sites · 2806 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -178,7 +178,7 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/db/programmables.sql › claim_next_job` | `jobs.status` | sql-update | `FAILED` | unguarded | `id = v_job_id` | CAS |
 | `apps/console/lib/db/programmables.sql › claim_next_job #2` | `jobs.status` | sql-update | `CLAIMED` | unguarded | `id = v_job_id` | CAS |
 | `apps/console/lib/db/programmables.sql › recover_stale_jobs` | `jobs.status` | sql-update | `FAILED` `QUEUED` | `CLAIMED` `PROCESSING` | `j.status IN ('CLAIMED', 'PROCESSING') AND ( ( j.claimed_at < now() - INTERVAL '15 minutes' AND (j.runner_id IS NULL OR NOT EXISTS ( SELECT 1 FROM public.runners r WHERE r.id = j.r…` | CAS |
-| `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR status = p_status::public.provision_job_status)` | CAS |
+| `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR (status = p_status::public.provision_job_status AND execution_metadata->>'recove…` | CAS |
 | `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | event `cancel` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...JOB_EVENTS.cancel.from]))` | event cancel |

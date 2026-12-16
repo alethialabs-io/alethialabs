@@ -3,6 +3,7 @@
 
 import { getServiceDb } from "@/lib/db";
 import { cloudProvider } from "@/lib/db/schema";
+import { jobsRunnerMustStop } from "@/lib/jobs/runner-stop";
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import {
 	RUNNER_CAPABILITIES_HEADER,
@@ -56,20 +57,14 @@ export async function POST(req: Request) {
 		await db.execute(
 			sql`select runner_heartbeat(${runnerId}::uuid, ${tokenHash}, ${runnerVersion}, ${providersLiteral}::cloud_provider[], string_to_array(${capabilityList}::text, ','))`,
 		);
-		// Fallback cancel delivery: the primary path is a pushed wake-stream cancel event, but that
-		// pg_notify is dropped if the runner's SSE was disconnected at notify time. Return this
-		// runner's recently-CANCELLED jobs so the heartbeat loop can tear down any it's still running
-		// (cancelIfRunning is a no-op for jobs it isn't running). The 30-minute window bounds the set;
-		// a longer-running apply is covered because it's still in-flight and re-reported each tick.
-		const cancelled = await db.execute<{ id: string }>(
-			sql`select id from jobs
-			    where runner_id = ${runnerId}::uuid
-			      and status = 'CANCELLED'
-			      and updated_at > now() - interval '30 minutes'`,
-		);
+		// The jobs this runner must stop (lib/jobs/runner-stop.ts): its jobs the console cancelled — the
+		// fallback for a wake-stream cancel event dropped while its SSE was disconnected — and its jobs
+		// recover_stale_jobs failed while it was still alive, which no other path tells it about (#9468).
+		// The runner stops each one it is still running (cancelIfRunning is a no-op for the rest).
+		const stop = await jobsRunnerMustStop(db, runnerId);
 		return NextResponse.json({
 			success: true,
-			cancelled_job_ids: cancelled.map((r) => r.id),
+			cancelled_job_ids: stop,
 		});
 	} catch (err) {
 		log.error("Heartbeat error", { err });

@@ -153,8 +153,10 @@ func (c *RunnerAPIClient) Heartbeat() ([]string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("heartbeat returned status %d", resp.StatusCode)
 	}
-	// The body carries the runner's server-side-cancelled job ids (fallback cancel delivery). An
-	// older console omits the field → empty slice → no fallback cancels, which is fine.
+	// The body carries the ids of the jobs this runner must stop: the ones the console cancelled
+	// (fallback cancel delivery) and the ones stale-job recovery failed while this runner still held
+	// them (#9468, the only path that tells it). An older console omits the field → empty slice → no
+	// fallback cancels, which is fine.
 	var body struct {
 		CancelledJobIDs []string `json:"cancelled_job_ids"`
 	}
