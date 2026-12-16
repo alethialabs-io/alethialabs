@@ -214,6 +214,9 @@ type stageResult struct {
 	// extracted from the same rendered manifests the verify report runs over. Carried beside the
 	// verify report and posted to execution_metadata.chart_workloads.
 	ChartWorkloads json.RawMessage `json:"chart_workloads,omitempty"`
+	// ClusterKeys is a cluster_keys stage's read of the cluster's ServiceAccount issuer and public
+	// keys (#9522).
+	ClusterKeys json.RawMessage `json:"cluster_keys,omitempty"`
 	// EngineNeeded is the OpenTofu version a sandboxed stage resolved but does not have
 	// (tofu.EngineNeededError). The container backend verifies it into the runner's engine cache
 	// and restarts the stage with that version mounted read-only (sandbox.EngineCache).

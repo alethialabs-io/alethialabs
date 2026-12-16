@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
+	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 // The ArgoCD git credential refresher's deploy-side wiring (#9423). A GitHub App installation token
@@ -98,6 +100,53 @@ var readClusterServiceAccountKeys = func(ctx context.Context) (string, json.RawM
 		return "", nil, fmt.Errorf("the cluster's key set is empty or unreadable")
 	}
 	return discovery.Issuer, json.RawMessage(keys), nil
+}
+
+// ClusterKeysParams names the cluster whose ServiceAccount keys ReadClusterServiceAccountKeysByName reads.
+type ClusterKeysParams struct {
+	// ProjectConfig carries the cloud account and region the cluster is looked up in.
+	ProjectConfig *types.ProjectConfig
+	// Provider is the provider slug ("aws", "gcp", "azure", "alibaba").
+	Provider string
+	// ClusterName is the cluster's name in that account.
+	ClusterName string
+	// KubeConn resolves a gcp/azure cluster's endpoint and CA from the cloud API (the runner's resolver).
+	KubeConn KubeConnResolver
+	// Stdout receives the kubeconfig step's progress lines.
+	Stdout io.Writer
+}
+
+// mintClusterKubeAccessByName gets kube access to an existing cluster by name from the cloud API,
+// without tofu outputs: the path namespace placements use. A var so a test drives the read without a
+// cloud.
+var mintClusterKubeAccessByName = func(ctx context.Context, p ClusterKeysParams) error {
+	provider, err := cloud.NewCloudProvider(p.Provider)
+	if err != nil {
+		return err
+	}
+	return mintNamespaceKubeAccess(ctx, provider, p.KubeConn, nil, p.ProjectConfig, p.Provider, p.ClusterName, p.Stdout)
+}
+
+// ReadClusterServiceAccountKeysByName reads the ServiceAccount issuer and public keys of the cluster
+// named in p, reaching it by name through the cloud API rather than through a deploy's outputs (#9522).
+// A bring-your-own IaC deploy runs the customer's module in its deploy stage, so the GitOps credential
+// binding takes the keys from this read, made in a separate stage where no customer code has run.
+// The cluster is any the job's cloud credentials can see by that name in the configured account and
+// region. hetzner has no cloud API that reaches its cluster, so it is refused.
+func ReadClusterServiceAccountKeysByName(ctx context.Context, p ClusterKeysParams) (string, json.RawMessage, error) {
+	if strings.TrimSpace(p.ClusterName) == "" {
+		return "", nil, fmt.Errorf("the deploy reported no cluster name to read the ServiceAccount keys of")
+	}
+	if p.ProjectConfig == nil {
+		return "", nil, fmt.Errorf("no project configuration to look the cluster up in")
+	}
+	if p.Provider == "hetzner" {
+		return "", nil, fmt.Errorf("hetzner has no cloud API that reaches the cluster by name, so its ServiceAccount keys are not read outside the deploy stage")
+	}
+	if err := mintClusterKubeAccessByName(ctx, p); err != nil {
+		return "", nil, fmt.Errorf("reach cluster %q by name: %w", p.ClusterName, err)
+	}
+	return readClusterServiceAccountKeys(ctx)
 }
 
 // applyGitRefresherManifest applies a rendered refresher. A var so a test captures what is applied.

@@ -187,6 +187,7 @@ func TestContainerRun_StageRoundTripsThroughWorkDir(t *testing.T) {
 		{"deploy payload", Stage{Kind: StageDeploy, Payload: json.RawMessage(`{"provider":"aws","dry_run":false}`)}},
 		{"chart scan payload", Stage{Kind: StageChartScan, Payload: json.RawMessage(`{"chart_dir":"/w/chart","values":{"a":1}}`)}},
 		{"iac scan payload", Stage{Kind: StageIacScan, Payload: json.RawMessage(`{"module_dir":"/w/mod","commit_sha":"deadbeef"}`)}},
+		{"cluster keys payload", Stage{Kind: StageClusterKeys, Payload: json.RawMessage(`{"provider":"aws","cluster_name":"c1"}`)}},
 		{"empty payload", Stage{Kind: StageDrift, Payload: json.RawMessage(`{}`)}},
 	}
 	for _, tc := range cases {
