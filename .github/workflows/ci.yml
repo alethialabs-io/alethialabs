@@ -1129,6 +1129,18 @@ jobs:
           ALETHIA_STORAGE_ENDPOINT: http://localhost:8333
           ALETHIA_STORAGE_ACCESS_KEY_ID: build
           ALETHIA_STORAGE_SECRET_ACCESS_KEY: build
+      # R10 (#9379, product-exercise spec §4.1): first-load JS per console route, gzip, against
+      # apps/console/perf-budgets.yaml — read from the build the step above just made, so it costs no
+      # second build. The console is built only when this PR affects it; a run that did not build it
+      # says so and measures nothing, and a build WITHOUT Next's route-bundle-stats.json is refused by
+      # the script rather than passed.
+      - name: R10 — first-load JS per console route within its budget
+        run: |
+          if [ ! -f apps/console/.next/BUILD_ID ]; then
+            echo "::notice::R10 not measured in this run: the console was not built (this change does not affect it)."
+            exit 0
+          fi
+          node apps/console/scripts/bundle-budget.mjs --check
 
   # THE TYPESCRIPT VERDICT, as one of the `needs:` of `CI required` (the context the rulesets and the
   # queue require). Its `name:` was itself required until 2026-11-22, and a LIVE ruleset may still
@@ -2115,6 +2127,12 @@ jobs:
       - name: ...and that ratchet is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/exercise/lib/perf-budgets.mjs --self-test
+      # R10's fixture suite (#9379): a planted 1 MB import fails, a route the ceilings file does not
+      # classify is refused, and the committed route_classes cover every console route on both surfaces.
+      # The measurement itself runs in ts-build, after the console's `next build`.
+      - name: R10 first-load JS budget — the instrument fires (planted 1 MB import, classification complete)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node apps/console/scripts/bundle-budget.mjs --self-test
       # The findings filer (spec §4.5): schema, fingerprint dedupe, the weekly digest, and the rule
       # that a security finding never reaches this public repository. A fixture suite only: filing
       # is never done from CI.
