@@ -212,9 +212,9 @@ async function callAndCheck(tool: NamedExternalTool, args: JsonValue, label: str
 /** The one row a call that ran writes: `ok`, under its tool, no error. */
 function expectRanRow(rows: ReadonlyArray<{ [key: string]: unknown }>, tool: string, label: string): void {
 	expect(rows, `${label}: a call that ran is recorded exactly once`).toHaveLength(1);
-	expect(rows[0]?.tool, label).toBe(tool);
-	expect(rows[0]?.outcome, label).toBe("ok");
-	expect(rows[0]?.error_class, label).toBeNull();
+	expect(rows[0]?.tool, `${label}`).toBe(tool);
+	expect(rows[0]?.outcome, `${label}`).toBe("ok");
+	expect(rows[0]?.error_class, `${label}`).toBeNull();
 }
 
 /**
@@ -231,9 +231,9 @@ function expectRefusedRow(
 	if (isJsonObject(args)) expect(rows, `${label}: a refused call is recorded exactly once`).toHaveLength(1);
 	else expect(rows.length, `${label}: a refused call is recorded at most once`).toBeLessThanOrEqual(1);
 	for (const row of rows) {
-		expect(row.tool, label).toBe(tool);
-		expect(row.outcome, label).toBe("refused");
-		expect(row.error_class, label).toBe("invalid_arguments");
+		expect(row.tool, `${label}`).toBe(tool);
+		expect(row.outcome, `${label}`).toBe("refused");
+		expect(row.error_class, `${label}`).toBe("invalid_arguments");
 	}
 }
 
