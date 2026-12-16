@@ -477,9 +477,15 @@ func runProjectEnvAdd(c apiClient, p *Printer, params api.AddEnvironmentParams, 
 	if err != nil {
 		return err
 	}
-	return p.Result(MutationResult{ID: env.ID, Kind: "environment", Action: ResultCreated, Object: env},
+	if env == nil {
+		// The write may have landed; the list is what says so.
+		return errAnswerLacks("environment it added", "alethia project env list --project "+params.Project)
+	}
+	// A record with fields left out is rendered from the request rather than as blanks.
+	name, stage := orElse(env.Name, params.Name), orElse(env.Stage, params.Stage)
+	return p.Result(MutationResult{ID: orElse(env.ID, name), Kind: "environment", Action: ResultCreated, Object: env},
 		func(w io.Writer) {
-			fmt.Fprintln(w, ui.FormatSuccess(fmt.Sprintf("Added environment %s (%s, %s placement)", env.Name, env.Stage, placement)))
+			fmt.Fprintln(w, ui.FormatSuccess(fmt.Sprintf("Added environment %s (%s, %s placement)", name, stage, placement)))
 		})
 }
 
