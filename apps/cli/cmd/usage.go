@@ -79,11 +79,16 @@ func usageRows(u *api.Usage, outFmt string) [][]string {
 }
 
 // runUsage fetches the usage counters and renders them as a Field/Value card (table/csv)
-// or the typed object (json). Seats and AI credits show as "used / cap" ratios.
+// or the typed object (json). Seats and AI credits show as "used / cap" ratios. An answer without
+// the usage record is refused as unavailable rather than read as all zeroes: a zero count is a
+// claim, and nobody made it.
 func runUsage(c apiClient, out io.Writer, outFmt string) error {
 	usage, err := c.GetUsage()
 	if err != nil {
 		return err
+	}
+	if usage == nil {
+		return errAnswerLacks("usage record", "")
 	}
 	return ui.RenderCard(out, outFmt, "alethia · usage", usageRows(usage, outFmt), usage)
 }
