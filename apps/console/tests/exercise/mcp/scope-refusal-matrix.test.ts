@@ -1,0 +1,365 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// The token and scope refusal matrix of the remote MCP route (product exercise PX-L4, #9382; wave spec
+// §4.3, "Refusal matrix"), in process. The nightly asks the token half again over real HTTP against a
+// running console (scripts/exercise/mcp-matrix.mjs).
+//
+// THE MATRIX. {no token, expired, revoked, another org's, project-scoped to another project, valid} ×
+// {each scope set: read, design, plan, apply, destroy, all of them; and the two a token can carry that
+// grant nothing: `access` alone, and OIDC scopes alone} × {no narrowing, `?readonly`, each
+// `?features=` group, both together} × every declared tool, listed and then called.
+//
+// ASSERTED, per cell:
+//   · a refused token is refused at HTTP — 401 or 403, with a reason — for the listing and for every
+//     call, and nothing is reached or recorded;
+//   · a valid token's listing is exactly the tools its scopes and the URL allow (oracle: each tool's
+//     declared kind, group and scope, read from the contract);
+//   · the listing and the call agree: a listed tool, called with valid arguments, reaches its handler;
+//     a tool NOT listed is refused when called anyway, by name, and reaches nothing;
+//   · each reached call is recorded once in agent_tool_calls, under its tool name, without arguments.
+//
+// WHAT IS REAL. The route, the actor resolution (lib/ai/mcp/actor.ts) over stood-in grant, membership
+// and kill-switch reads, the SDK, buildMcpServer and the declared contract. WHAT IS STOOD IN. The
+// OAuth library's own token check (no token / expired: the nightly measures the real one), and the tool
+// handlers (tests/exercise/mcp/stand-ins.ts), which refuse with `px_reached` once a call gets past
+// every check.
+
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentGrant, GrantBinding } from "@/lib/agents/grant-binding";
+import type { ToolCallRecord } from "@/lib/ai/mcp/server";
+
+const state = vi.hoisted(() => {
+	/** Bearer → verified claims. A bearer not in the map is an expired or forged token. */
+	const tokens = new Map<string, Record<string, unknown>>();
+	/** OAuth client id → the person's grant binding to it. */
+	const grants = new Map<string, GrantBinding>();
+	const records: ToolCallRecord[] = [];
+	return { tokens, grants, records };
+});
+
+/** The 401 the OAuth library answers a missing or unverifiable bearer with (stood in; see header). */
+function libraryUnauthorized(error: string): Response {
+	return new Response(JSON.stringify({ error }), {
+		status: 401,
+		headers: {
+			"content-type": "application/json",
+			"www-authenticate": `Bearer error="invalid_token", resource_metadata="https://alethialabs.io/.well-known/oauth-protected-resource/api/mcp"`,
+		},
+	});
+}
+
+vi.mock("@better-auth/mcp", () => ({
+	mcp: vi.fn(() => ({ id: "mcp" })),
+	requireMcpAuth:
+		(_auth: unknown, handler: (req: Request, claims: Record<string, unknown>) => Promise<Response>) =>
+		async (req: Request) => {
+			const header = req.headers.get("authorization");
+			if (header === null || !header.startsWith("Bearer ")) return libraryUnauthorized("A bearer token is required.");
+			const claims = state.tokens.get(header.slice("Bearer ".length));
+			if (claims === undefined) return libraryUnauthorized("The access token is expired or invalid.");
+			return handler(req, claims);
+		},
+}));
+vi.mock("@/lib/auth", () => ({ auth: {}, mcpResourceUrl: "https://alethialabs.io/api/mcp" }));
+vi.mock("@/lib/billing/ai-guard", () => ({ isAiSurfaceEnabled: vi.fn(async () => true) }));
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
+
+// The reads behind the REAL resolveMcpActor: the grant, the person's membership, the kill switch.
+vi.mock("@/lib/agents/grant-binding", () => ({
+	readGrantBinding: vi.fn(async (_userId: string, clientId: string) => state.grants.get(clientId) ?? { kind: "none" }),
+	releaseUngrantedConsent: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/auth/scope", () => ({
+	// The person is an active member of org-granted only; any other org falls back to their personal one.
+	getActiveScope: vi.fn(async (userId: string, orgId?: string) => ({
+		userId,
+		orgId: orgId === "org-granted" ? orgId : "org-personal",
+	})),
+}));
+vi.mock("@/lib/approvals/context", () => ({ readAgentPolicy: vi.fn(async () => ({ agentAccessEnabled: true })) }));
+vi.mock("@/lib/db", () => ({
+	getServiceDb: vi.fn(),
+	withScope: vi.fn(async (_scope: unknown, fn: (tx: unknown) => unknown) => fn({})),
+	withActorScope: vi.fn(),
+}));
+
+// The real server, with stand-in handlers and a captured call record.
+vi.mock("@/lib/ai/mcp/server", async () => {
+	const actual = await vi.importActual<typeof import("@/lib/ai/mcp/server")>("@/lib/ai/mcp/server");
+	const { matrixHandlers } = await import("./stand-ins");
+	return {
+		...actual,
+		buildMcpServer: (ctx: Parameters<typeof actual.buildMcpServer>[0]) =>
+			actual.buildMcpServer({
+				...ctx,
+				handlers: matrixHandlers("refuse"),
+				record: async (_actor, call) => {
+					state.records.push(call);
+				},
+			}),
+	};
+});
+
+// What the real server module imports and nothing here reaches.
+vi.mock("@/lib/ai/mcp/read-deps", () => ({ defaultReadDeps: {} }));
+vi.mock("@/lib/ai/mcp/design-deps", () => ({ defaultDesignDeps: {} }));
+vi.mock("@/lib/ai/mcp/feedback", () => ({ sendAgentFeedback: vi.fn() }));
+vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisionProject: vi.fn(), destroyProject: vi.fn() }));
+vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
+vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/approval-store", () => ({
+	findOwnApproval: vi.fn(),
+	requestOwnApproval: vi.fn(),
+	readOwnOrgApproval: vi.fn(),
+	destroyPlanFor: vi.fn(),
+}));
+vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
+
+import { AGENT_SCOPES, type AgentScope, listExternalTools, type NamedExternalTool, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
+import { MCP_URL, listedTools, outcomeOf, refusalReason, rpc } from "./route-client";
+import { ARGUMENT_SENTINEL, generateValid, isJsonObject, type JsonValue, seededRandom } from "./schema-gen";
+import { REACHED_CODE, reached } from "./stand-ins";
+
+const DECLARED = listExternalTools();
+
+/** The scope sets a token is minted with. Each grant gives the same scopes the token carries. */
+const SCOPE_SETS: ReadonlyArray<{ label: string; scopes: readonly AgentScope[] }> = [
+	...AGENT_SCOPES.map((scope) => ({ label: scope, scopes: [scope] })),
+	{ label: "all", scopes: AGENT_SCOPES },
+];
+
+/** One URL narrowing. */
+interface Surface {
+	label: string;
+	query: string;
+	readonly: boolean;
+	features: readonly string[] | null;
+}
+
+/** Every narrowing a valid token is listed and called under. */
+const SURFACES: readonly Surface[] = [
+	{ label: "plain", query: "", readonly: false, features: null },
+	{ label: "readonly", query: "?readonly", readonly: true, features: null },
+	...TOOL_GROUPS.map((group) => ({ label: `features=${group}`, query: `?features=${group}`, readonly: false, features: [group] })),
+	{ label: "readonly+features=operations,access", query: "?readonly&features=operations,access", readonly: true, features: ["operations", "access"] },
+];
+
+/** The listing oracle, from each tool's declared kind, group and scope. */
+function shouldList(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): boolean {
+	if (surface.readonly && tool.kind === "write") return false;
+	if (surface.features !== null && !surface.features.includes(tool.group)) return false;
+	return tool.scope === null || scopes.includes(tool.scope);
+}
+
+let mintCounter = 0;
+
+/** Mints a token: its claims, and the grant its client holds. Returns the bearer. */
+function mint(scopeClaim: string, grant: GrantBinding): string {
+	mintCounter++;
+	const clientId = `client-${mintCounter}`;
+	const bearer = `px-token-${mintCounter}`;
+	state.tokens.set(bearer, { sub: "user-1", azp: clientId, scope: scopeClaim });
+	state.grants.set(clientId, grant);
+	return bearer;
+}
+
+/** A live grant in org-granted with `scopes`, over `projectIds` (null: every project). */
+function live(scopes: readonly AgentScope[], projectIds: readonly string[] | null = null): GrantBinding {
+	const grant: AgentGrant = { orgId: "org-granted", scopes, projectIds };
+	return { kind: "live", grant };
+}
+
+/** One valid argument object per tool, found by seed against the tool's own validator. */
+const validArgs = new Map<string, { [key: string]: JsonValue }>();
+
+beforeAll(async () => {
+	const bearer = mint(`openid ${AGENT_SCOPES.join(" ")}`, live(AGENT_SCOPES));
+	const tools = listedTools(await rpc(1, "tools/list", {}, { authorization: `Bearer ${bearer}` }));
+	if (tools === null) throw new Error("a full-scope token was not answered a tool list");
+	for (const listed of tools) {
+		const tool = DECLARED.find((t) => t.name === listed.name);
+		if (!tool) continue;
+		for (let seed = 1; seed <= 200; seed++) {
+			const args = generateValid(listed.inputSchema, listed.inputSchema, seededRandom(seed));
+			if (isJsonObject(args) && tool.inputSchema.safeParse(args).success) {
+				validArgs.set(tool.name, args);
+				break;
+			}
+		}
+	}
+});
+
+beforeEach(() => {
+	reached.length = 0;
+	state.records.length = 0;
+});
+
+describe("refusal matrix — the denominator", () => {
+	it("has valid arguments for every declared tool", () => {
+		expect(DECLARED.length).toBeGreaterThanOrEqual(46);
+		expect(DECLARED.filter((tool) => !validArgs.has(tool.name)).map((tool) => tool.name)).toEqual([]);
+	});
+});
+
+/** One token that must be refused at HTTP, with the status and the words its refusal carries. */
+interface RefusedToken {
+	label: string;
+	authorization: (scopes: readonly AgentScope[]) => string | undefined;
+	query: string;
+	status: number;
+	reason: RegExp;
+}
+
+const REFUSED_TOKENS: readonly RefusedToken[] = [
+	{ label: "no token", authorization: () => undefined, query: "", status: 401, reason: /bearer token is required/i },
+	{ label: "expired", authorization: () => "Bearer px-expired-token", query: "", status: 401, reason: /expired or invalid/i },
+	{
+		label: "revoked",
+		authorization: (scopes) => `Bearer ${mint(`openid ${scopes.join(" ")}`, { kind: "revoked" })}`,
+		query: "",
+		status: 401,
+		reason: /disconnected/i,
+	},
+	{
+		label: "another org's",
+		authorization: (scopes) =>
+			`Bearer ${mint(`openid ${scopes.join(" ")}`, { kind: "live", grant: { orgId: "org-foreign", scopes, projectIds: null } })}`,
+		query: "",
+		status: 403,
+		reason: /not one you are an active member of/i,
+	},
+	{
+		label: "project-scoped to another project",
+		authorization: (scopes) => `Bearer ${mint(`openid ${scopes.join(" ")}`, live(scopes, ["proj-a"]))}`,
+		query: "?project=proj-b",
+		status: 403,
+		reason: /not granted the project/i,
+	},
+];
+
+describe("refusal matrix — tokens that are refused at HTTP", () => {
+	const cells = REFUSED_TOKENS.flatMap((token) =>
+		SCOPE_SETS.flatMap((set) =>
+			[SURFACES[0], SURFACES[1]].flatMap((surface) => (surface ? [{ token, set, surface }] : [])),
+		),
+	);
+	it.each(cells.map((cell): [string, (typeof cells)[number]] => [`${cell.token.label} × ${cell.set.label} × ${cell.surface.label}`, cell]))(
+		"%s: the listing and every call are refused with a reason; nothing is reached or recorded",
+		async (_label, { token, set, surface }) => {
+			const authorization = token.authorization(set.scopes);
+			const query = token.query === "" ? surface.query : surface.query === "" ? token.query : `${surface.query}&${token.query.slice(1)}`;
+			const url = `${MCP_URL}${query}`;
+			const list = await rpc(1, "tools/list", {}, { url, authorization });
+			expect(list.status).toBe(token.status);
+			expect(refusalReason(outcomeOf(list))).toMatch(token.reason);
+			if (list.status === 401) expect(list.headers.get("www-authenticate")).toMatch(/^Bearer /);
+			for (const tool of DECLARED) {
+				const call = await rpc(2, "tools/call", { name: tool.name, arguments: validArgs.get(tool.name) ?? {} }, { url, authorization });
+				expect(call.status, tool.name).toBe(token.status);
+				expect(refusalReason(outcomeOf(call)), tool.name).toMatch(token.reason);
+			}
+			expect(reached).toEqual([]);
+			expect(state.records).toEqual([]);
+		},
+	);
+});
+
+describe("refusal matrix — tokens whose scopes grant no tool", () => {
+	it.each([
+		["access alone (not an agent scope)", "openid access"],
+		["OIDC scopes alone", "openid profile email"],
+	])("%s: 403 insufficient_scope, naming every scope to grant, for the listing and every call", async (_label, claim) => {
+		const authorization = `Bearer ${mint(claim, live(AGENT_SCOPES))}`;
+		for (const [i, tool] of [null, ...DECLARED].entries()) {
+			const answer =
+				tool === null
+					? await rpc(1, "tools/list", {}, { authorization })
+					: await rpc(i, "tools/call", { name: tool.name, arguments: validArgs.get(tool.name) ?? {} }, { authorization });
+			expect(answer.status).toBe(403);
+			expect(answer.headers.get("www-authenticate")).toMatch(/error="insufficient_scope"/);
+			expect(refusalReason(outcomeOf(answer))).toContain(AGENT_SCOPES.join(", "));
+		}
+		expect(reached).toEqual([]);
+		expect(state.records).toEqual([]);
+	});
+
+	it("a grant that leaves none of the token's scopes is refused 403 the same way", async () => {
+		const authorization = `Bearer ${mint("openid apply destroy", live(["read"]))}`;
+		const answer = await rpc(1, "tools/list", {}, { authorization });
+		expect(answer.status).toBe(403);
+		expect(answer.headers.get("www-authenticate")).toMatch(/error="insufficient_scope"/);
+	});
+
+	it("an unknown ?features= group is refused 400 naming the groups, not silently widened", async () => {
+		const authorization = `Bearer ${mint(`openid ${AGENT_SCOPES.join(" ")}`, live(AGENT_SCOPES))}`;
+		const answer = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?features=resources,not_a_group`, authorization });
+		expect(answer.status).toBe(400);
+		expect(refusalReason(outcomeOf(answer))).toContain(TOOL_GROUPS.join(", "));
+	});
+});
+
+describe("refusal matrix — valid tokens: the listing and the call agree", () => {
+	const cells = SCOPE_SETS.flatMap((set) => SURFACES.map((surface) => ({ set, surface })));
+	it.each(cells.map((cell): [string, (typeof cells)[number]] => [`${cell.set.label} × ${cell.surface.label}`, cell]))(
+		"%s",
+		async (_label, { set, surface }) => {
+			const authorization = `Bearer ${mint(`openid ${set.scopes.join(" ")}`, live(set.scopes))}`;
+			const url = `${MCP_URL}${surface.query}`;
+			const expected = DECLARED.filter((tool) => shouldList(tool, set.scopes, surface)).map((tool) => tool.name);
+			const list = await rpc(1, "tools/list", {}, { url, authorization });
+			expect(list.status).toBe(200);
+			const listed = (listedTools(list) ?? []).map((tool) => tool.name);
+			expect(listed).toEqual(expected);
+
+			for (const [i, tool] of DECLARED.entries()) {
+				const before = reached.length;
+				const recordsBefore = state.records.length;
+				const outcome = outcomeOf(
+					await rpc(i + 2, "tools/call", { name: tool.name, arguments: validArgs.get(tool.name) ?? {} }, { url, authorization }),
+				);
+				const reachedNow = reached.slice(before);
+				const recordsNow = state.records.slice(recordsBefore);
+				if (listed.includes(tool.name)) {
+					expect(outcome.kind, `${tool.name} listed, not reached: ${refusalReason(outcome)}`).toBe("tool_error");
+					expect(refusalReason(outcome), tool.name).toContain(REACHED_CODE);
+					expect(reachedNow.map((call) => call.tool), tool.name).toEqual([tool.name]);
+					expect(recordsNow, tool.name).toHaveLength(1);
+					const record = recordsNow[0];
+					expect(record?.tool).toBe(tool.name);
+					expect(record?.errorClass).toBe(REACHED_CODE);
+					expect(Object.keys(record ?? {}).sort()).toEqual(["approvalId", "approvalStatus", "errorClass", "latencyMs", "tool"]);
+					expect(JSON.stringify(record)).not.toContain(ARGUMENT_SENTINEL);
+				} else {
+					// Not listed, called anyway: refused by name, before anything runs.
+					expect(outcome.kind, `${tool.name} unlisted, not refused`).toBe("rpc_error");
+					expect(refusalReason(outcome), tool.name).toContain(tool.name);
+					expect(reachedNow, `${tool.name} unlisted, reached`).toEqual([]);
+				}
+			}
+		},
+	);
+
+	it("a token pinned to its own granted project is served", async () => {
+		const authorization = `Bearer ${mint(`openid ${AGENT_SCOPES.join(" ")}`, live(AGENT_SCOPES, ["proj-a"]))}`;
+		const list = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?project=proj-a`, authorization });
+		expect(list.status).toBe(200);
+		expect((listedTools(list) ?? []).map((tool) => tool.name)).toEqual(DECLARED.map((tool) => tool.name));
+	});
+});
+
+describe("refusal matrix — what a refused unlisted call tells the agent", () => {
+	// FINDING (filed through scripts/exercise/file-findings.mjs; see the PR): a tool left out of the list
+	// for want of a scope is answered "Tool <name> not found", not "this needs the <scope> scope". The
+	// server's own scope sentence (lib/ai/mcp/server.ts, `insufficient_scope`) is unreachable, because
+	// the tool is never registered for that token. Expected to fail until the refusal names the scope.
+	it.fails("an unlisted tool called anyway names the scope it needs", async () => {
+		const authorization = `Bearer ${mint("openid read", live(["read"]))}`;
+		const outcome = outcomeOf(
+			await rpc(1, "tools/call", { name: "request_apply", arguments: validArgs.get("request_apply") ?? {} }, { authorization }),
+		);
+		expect(refusalReason(outcome)).toMatch(/apply scope/i);
+	});
+});
