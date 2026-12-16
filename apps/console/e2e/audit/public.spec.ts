@@ -15,10 +15,11 @@
 // THE PARAMETERISED PUBLIC ROUTES. `/gift/[code]` and `/pass/[code]` are visited with a code that does
 // not exist — the refusal screen is the page a visitor with a stale link meets, and seeding a real
 // code would not change what the release gate sees: `loadRedeemView` answers not found on any
-// deployment that is not hosted, which the gate's console is not. A PARAMETERISED route whose document
-// answers 404 is therefore NOT MEASURED, with that as its reason: every predicate would otherwise be
-// measured against the not-found page, which is not the page anybody asked about. Any other failed
-// document is measured, and fails R6. The query-driven routes (`/invites/accept`, `/auth/oauth/consent`, the four `step-up` pages) are visited bare, as a
+// deployment that is not hosted, which the gate's console is not. `/redeem` is the same: its page calls
+// `notFound()` unless `deploymentMode()` is hosted (#8003). Those three are `HOSTED_ONLY`, and a 404 on
+// one of them is NOT MEASURED, with that as its reason: every predicate would otherwise be measured
+// against the not-found page, which is not the page anybody asked about. Any other failed document —
+// a 404 on any other route included — is measured, and fails R6. The query-driven routes (`/invites/accept`, `/auth/oauth/consent`, the four `step-up` pages) are visited bare, as a
 // signed-out person following an expired or hand-typed link would; where one redirects, the evidence
 // names where it landed.
 
@@ -65,6 +66,9 @@ test.afterAll(() => {
 	console.log(`ui-audit: ${report.write(RUN_KEY, ARTIFACT)}`);
 });
 
+/** Public pages that exist only on a hosted deployment: each answers 404 on a self-managed console. */
+const HOSTED_ONLY: ReadonlySet<string> = new Set(["/gift/[code]", "/pass/[code]", "/redeem"]);
+
 /** The concrete path for a public route; raises on a parameter this pass does not know. */
 function materializePublic(route: RouteRecord): string {
 	let url = route.route;
@@ -102,12 +106,13 @@ async function auditPublicRoute(page: Page, route: RouteRecord): Promise<void> {
 	const { status, measurements, interactiveMs } = await loadWidths(page, url);
 	const landedOn = new URL(page.url()).pathname;
 
-	// ONLY a 404 on a PARAMETERISED route is withheld: that is the link page answering "no such code"
-	// or "not on this deployment", a fact about the fixture. Any other failed document — a 500 on
-	// `/login` — is measured like every load, and R6 FAILS on it: withholding it would hide the one
-	// failure a visitor is guaranteed to see.
-	if (status === 404 && route.params.length > 0) {
-		const reason = "the document answered 404 — a hosted-only link page (/gift, /pass) is not found on a self-hosted console like the gate's";
+	// ONLY a 404 on a HOSTED_ONLY route is withheld: that is the page answering "not on this
+	// deployment", a fact about the gate's console. Any other failed document — a 500 on `/login`, a
+	// 404 on `/start` — is measured like every load, and R6 FAILS on it: withholding it would hide the
+	// one failure a visitor is guaranteed to see. (#9441's first run found `/redeem` as an R6 FAIL —
+	// a correct 404 on a self-managed console, which is what put it on this list.)
+	if (status === 404 && HOSTED_ONLY.has(route.route)) {
+		const reason = "the document answered 404 — a hosted-only page (/gift, /pass, /redeem) is not found on a self-managed console like the gate's";
 		for (const predicate of PUBLIC_PREDICATES) report.notMeasured({ route: route.route, url, predicate, reason, evidence: { landedOn, status } });
 		return;
 	}
