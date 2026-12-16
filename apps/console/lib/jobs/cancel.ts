@@ -10,8 +10,8 @@
 //      them is "not found".
 //   2. Cancelling takes the permission its operation takes on its target (lib/jobs/operation.ts),
 //      enforced through the PDP, beyond the `edit` on the job the caller already checked.
-//   3. The flip is CONDITIONAL — only from QUEUED, CLAIMED or PROCESSING — and stamps
-//      `completed_at`. A job that reached a terminal status between the read and the write is not
+//   3. The flip is the job machine's `cancel` event (lib/state-machines/job.ts): CONDITIONAL on the
+//      event's from-set — QUEUED, CLAIMED or PROCESSING — and it stamps `completed_at`. A job that reached a terminal status between the read and the write is not
 //      rewritten: nothing flips, and the caller is told it can no longer be cancelled.
 //   4. The runner is signalled from what the flip ACTUALLY changed: a row that had been claimed by a
 //      runner (its `runner_id` is set) is torn down mid-flight; one still QUEUED needs no signal.
@@ -26,9 +26,7 @@ import type { Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { permissionToCancel } from "@/lib/jobs/operation";
 import { notifyRunnerCancel } from "@/lib/runners/cancel-signal";
-
-/** The statuses a job can be cancelled from. */
-const CANCELLABLE = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
+import { JOB_EVENTS } from "@/lib/state-machines/job";
 
 /** Runs one unit of work against the database the caller reads through. */
 export type RunInScope = <T>(work: (tx: Tx) => Promise<T>) => Promise<T>;
@@ -78,8 +76,8 @@ export async function cancelJobAs(
 	const [flipped] = await run((tx) =>
 		tx
 			.update(jobs)
-			.set({ status: "CANCELLED", error_message: message, completed_at: new Date() })
-			.where(and(eq(jobs.id, jobId), where, inArray(jobs.status, [...CANCELLABLE])))
+			.set({ status: JOB_EVENTS.cancel.to, error_message: message, completed_at: new Date() })
+			.where(and(eq(jobs.id, jobId), where, inArray(jobs.status, [...JOB_EVENTS.cancel.from])))
 			.returning({ runner_id: jobs.runner_id }),
 	);
 	if (!flipped) {

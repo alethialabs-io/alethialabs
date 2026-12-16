@@ -14,6 +14,7 @@ import {
 	superviseLoop,
 } from "@/lib/observability/heartbeats";
 import { log } from "@/lib/observability/log";
+import { JOB_EVENTS } from "@/lib/state-machines/job";
 
 const rlog = log.child({ component: "job-recovery" });
 
@@ -70,6 +71,13 @@ function envFailContextFor(
 }
 
 /**
+ * The status a job recover_stale_jobs failed terminally is in: the job machine's `recoverFail` event
+ * (lib/state-machines/job.ts). Its requeue is the `recoverRequeue` event; both are the SQL function's,
+ * and only the failed rows come back to this caller.
+ */
+const RECOVERED_FAILED = JOB_EVENTS.recoverFail.to;
+
+/**
  * Requeue stale jobs (dead-runner or stalled-but-alive) and, for any failed TERMINAL — by the
  * poison-job cap, or because the apply had already started (never requeued, #5162) — reconcile
  * downstream state: route the env to FAILED through the env-status CAS
@@ -88,7 +96,7 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 		const loop =
 			j.job_type === "PLAN" || j.job_type === "DESIGN_FILE"
 				? await import("@/lib/git/pr-loop/job-ended")
-						.then((m) => m.settleLoopJobById(j.job_id, "FAILED"))
+						.then((m) => m.settleLoopJobById(j.job_id, RECOVERED_FAILED))
 						.catch((err) => {
 							rlog.error("settle pull request loop job error", { err, job_id: j.job_id });
 							return { pullRequestPlan: false };
@@ -98,7 +106,7 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 		// report its end, so it is settled here (GIT-G12). Never throws; loaded on demand like the loop.
 		if (j.job_type === "DEPLOY") {
 			await import("@/lib/git/deployments/record")
-				.then((m) => m.settleGitHubDeploymentById(j.job_id, "FAILED"))
+				.then((m) => m.settleGitHubDeploymentById(j.job_id, RECOVERED_FAILED))
 				.catch((err) => rlog.error("settle github deployment error", { err, job_id: j.job_id }));
 		}
 		const ctx = loop.pullRequestPlan ? null : envFailContextFor(j.job_type);

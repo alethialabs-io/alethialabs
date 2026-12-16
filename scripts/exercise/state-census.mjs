@@ -29,6 +29,13 @@
 //               `transitionEnv(…, "<event>")` and `setEnvStatus(…, [from], "to")` (environment) —
 //               and every TypeScript call of a SQL function that contains a write site.
 //
+// An insert's values wrapped in a pass-through builder (`signedJob({ … })`, PASS_THROUGH_BUILDERS) are
+// read as the object inside, and a spread in an inserted object (`{ ...values, k: v }`) is read as the
+// object it names when this file builds it, else as values its caller passes. A guard built by a
+// same-file helper (`.where(stillClaimedBy(id, runner))`) is read through the helper's drizzle predicate.
+// A write of a declared machine that names its event through the table (`JOB_EVENTS.cancel.to` under a
+// guard on `JOB_EVENTS.cancel.from`) is read as that event.
+//
 // For each site it records the target state(s) (string literals of the enum in the value; anything
 // else is DYNAMIC and quoted), the guard (the `.where(…)`/`WHERE` text) and, when the guard tests
 // the status column, the from-states it names. That from → to pair, read site by site, IS the
@@ -138,6 +145,16 @@ export const DECLARED = [
 		casFunctions: [],
 		checks: ["assertTransition", "assertCaseTransition"],
 		tableModule: "apps/console/lib/state-machines/support.ts",
+	},
+	{
+		enum: "provision_job_status",
+		columns: ["jobs.status"],
+		table: { file: "apps/console/lib/state-machines/job.ts", marker: "JOB_EVENTS" },
+		initial: ["QUEUED"],
+		writers: [],
+		casFunctions: ["claim_next_job", "update_job_status", "recover_stale_jobs"],
+		checks: [],
+		tableModule: "apps/console/lib/state-machines/job.ts",
 	},
 ];
 
@@ -433,6 +450,56 @@ function literalsIn(text) {
  * preceded by one of these in its function is checked against the machine even though its value is
  * dynamic.
  */
+/**
+ * Builders an insert's values are wrapped in that return their argument with other keys added and
+ * none of the machines' columns: the census reads the object literal inside. Each is held to that at
+ * scan time (`passThroughProblems`): a builder whose body names a `status` or `state` key stops being
+ * read through, and the scan refuses.
+ */
+export const PASS_THROUGH_BUILDERS = { signedJob: "apps/console/lib/db/signed-job.ts" };
+
+/**
+ * The offset, within `arg`, of the object literal a pass-through builder call wraps — `arg` being
+ * exactly `signedJob({ … })` — or -1.
+ * @param {string} arg
+ * @returns {number}
+ */
+function passThroughObject(arg) {
+	const m = /^([A-Za-z_$][A-Za-z0-9_$]*)\(\s*\{/.exec(arg);
+	if (!m || !Object.hasOwn(PASS_THROUGH_BUILDERS, m[1])) return -1;
+	const open = m[0].length - 1;
+	const close = matchClose(arg, open);
+	if (close === -1 || !/^\s*,?\s*\)\s*,?\s*$/.test(arg.slice(close + 1))) return -1;
+	return open;
+}
+
+/**
+ * Why a pass-through builder can no longer be read through: missing, or its body names a column a
+ * machine is keyed on. [] when each is what PASS_THROUGH_BUILDERS says it is.
+ * @param {import("./lib/tree.mjs").Tree} tree
+ * @returns {string[]}
+ */
+export function passThroughProblems(tree) {
+	const out = [];
+	for (const [name, file] of Object.entries(PASS_THROUGH_BUILDERS)) {
+		if (!tree.exists(file)) {
+			out.push(`pass-through builder ${name}: ${file} is missing`);
+			continue;
+		}
+		const src = stripComments(tree.read(file), false);
+		const decl = new RegExp(`\\bfunction\\s+${name}\\s*\\(`).exec(src);
+		if (!decl) {
+			out.push(`pass-through builder ${name}: ${file} no longer declares it`);
+			continue;
+		}
+		const params = matchClose(src, decl.index + decl[0].length - 1);
+		const open = params === -1 ? -1 : src.indexOf("{", params);
+		const body = open === -1 ? "" : src.slice(open, matchClose(src, open) + 1);
+		if (/\b(?:status|state)\s*:/.test(body)) out.push(`pass-through builder ${name} (${file}) writes a status/state key: it is no longer a pass-through`);
+	}
+	return out;
+}
+
 const CHECK_CALLS = ["assertTransition", "assertCaseTransition", "nextStatusAfterCustomerReply", "nextStatusAfterStaffReply"];
 
 // ── sites ───────────────────────────────────────────────────────────────────────────────────────
@@ -473,6 +540,35 @@ function readValue(value, states) {
 }
 
 /**
+ * A guard with the body of every same-file function it calls appended, when that body is a drizzle
+ * predicate on the column: a predicate built by a local helper (`.where(stillClaimedBy(jobId,
+ * runnerId))`, lib/jobs/fail-at-claim.ts) tests the status in the helper, not in the `.where(…)`
+ * text. One level, the same file only: a helper imported from elsewhere still reads as unguarded.
+ * @param {string} guard
+ * @param {string} src
+ * @param {string} column  the column's key, as drizzle names it
+ * @returns {string}
+ */
+function withLocalGuards(guard, src, column) {
+	let out = guard;
+	const drizzleTest = new RegExp(`\\b(?:eq|ne|inArray|notInArray)\\(\\s*[A-Za-z0-9_$]+\\.${column}\\b`);
+	for (const m of guard.matchAll(/\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)) {
+		const decl = new RegExp(`\\bfunction\\s+${m[1].replace(/\$/g, "\\$")}\\s*\\(`).exec(src);
+		if (!decl) continue;
+		const params = matchClose(src, decl.index + decl[0].length - 1);
+		if (params === -1) continue;
+		const open = src.indexOf("{", params);
+		const close = open === -1 ? -1 : matchClose(src, open);
+		if (close === -1) continue;
+		// Only a drizzle predicate on the column itself: a helper that builds raw SQL around the column
+		// (`sql\`${slot.status} <> 'canceled'\``) is not read, because its literals are not a from-set.
+		const body = src.slice(open + 1, close);
+		if (drizzleTest.test(body)) out += ` ${body}`;
+	}
+	return out;
+}
+
+/**
  * From-states a guard names on the status column, or null when the guard does not test it.
  * @param {string} guard
  * @param {RegExp} colRef   matches a reference to the column in the guard
@@ -480,6 +576,7 @@ function readValue(value, states) {
  * @returns {string[]|null}
  */
 function readFrom(guard, colRef, states, src = "", column = "status") {
+	guard = withLocalGuards(guard, src, column);
 	if (!colRef.test(guard)) return null;
 	const lits = literalsIn(guard).filter((v) => states.includes(v));
 	// A constant array the guard names (`inArray(jobs.status, [...CANCELLABLE])`), declared in the file.
@@ -652,7 +749,32 @@ function sitesInFile(file, raw, ctx) {
 			let opaque = false;
 			/** @type {string|null} */
 			let passedIn = null;
-			if (arg.startsWith("{") || arg.startsWith("[")) {
+			/** @type {string[]} identifier spreads of the inserted object (`{ ...values, k: v }`) */
+			let spreadIdents = [];
+			/** @type {string[]} other spread text (`...(cond ? { k: v } : {})`) */
+			let spreadText = [];
+			const through = passThroughObject(arg);
+			if (through !== -1 || (arg.startsWith("{") && matchClose(arg, 0) === arg.length - 1)) {
+				// One object literal, bare or inside a pass-through builder (`signedJob({ … })`).
+				const abs = values.open + 1 + values.args.indexOf(arg) + (through === -1 ? 0 : through);
+				try {
+					for (const e of objectEntries(src, abs)) {
+						if (e.key !== null) entries.push({ key: e.key, value: e.value });
+						else if (e.spread !== null) spreadIdents.push(e.spread);
+						else spreadText.push(e.value);
+					}
+				} catch {
+					opaque = true;
+				}
+				// A spread of an object built in this file is read as that object.
+				for (const sp of [...spreadIdents]) {
+					const resolved = objectOfIdent(src, sp, m.index ?? 0);
+					if (resolved.length > 0) {
+						entries.push(...resolved);
+						spreadIdents = spreadIdents.filter((x) => x !== sp);
+					}
+				}
+			} else if (arg.startsWith("{") || arg.startsWith("[")) {
 				for (const om of arg.matchAll(/\{/g)) {
 					// only the top-level object literals of the argument
 					const abs = values.open + 1 + values.args.indexOf(arg) + (om.index ?? 0);
@@ -690,11 +812,17 @@ function sitesInFile(file, raw, ctx) {
 			for (const c of cols) {
 				const states = statesOf(c.enum);
 				const mine = entries.filter((x) => x.key === c.key);
+				const spreadNames = spreadText.some((t) => new RegExp(`\\b${c.key}\\b`).test(t));
 				if (mine.length > 0) {
 					const vals = mine.map((x) => readValue(x.value, states));
 					const to = [...new Set(vals.flatMap((v) => v.to))].sort(byCodeUnit);
 					const dyn = vals.find((v) => v.dynamic !== null)?.dynamic ?? null;
 					push(c, { kind: "insert", to, dynamic: dyn }, m.index ?? 0);
+				} else if (spreadIdents.length === 1 && !spreadNames) {
+					// `{ ...values, k: v }`: the column comes from the spread object, which the caller passes.
+					push(c, { kind: "insert", to: [], dynamic: `\`${spreadIdents[0]}\` passed in (see via:<fn> sites)`, wrapperOf: spreadIdents[0] }, m.index ?? 0);
+				} else if (spreadIdents.length > 1 || spreadNames) {
+					push(c, { kind: "insert", to: [], dynamic: `values built elsewhere (${squash(arg, 60)})` }, m.index ?? 0);
 				} else if (passedIn !== null) {
 					push(c, { kind: "insert", to: [], dynamic: `\`${passedIn}\` passed in (see via:<fn> sites)`, wrapperOf: passedIn }, m.index ?? 0);
 				} else if (opaque || hasSpread) {
@@ -945,6 +1073,11 @@ export function buildCensus(tree, opts = {}) {
 		return null;
 	};
 	const files = SCAN_DIRS.flatMap((d) => tree.list(d, scannable));
+	// A pass-through builder is read through only while it is one; a tree that never calls it (the
+	// fixtures) has nothing to read through.
+	const called = Object.keys(PASS_THROUGH_BUILDERS).filter((name) => files.some((f) => !f.endsWith(".sql") && tree.read(f).includes(`${name}(`)));
+	const through = passThroughProblems(tree).filter((p) => called.some((name) => p.startsWith(`pass-through builder ${name}`)));
+	if (through.length > 0) throw new Refusal(through.join("\n"));
 	if (files.length < floors.files) throw new Refusal(`scanned ${files.length} source files, under the floor of ${floors.files}: the scan read too little to be a census`);
 	const machineCols = columns.filter((c) => enumKey(c.enum) !== null);
 	if (machineCols.length < floors.columns) throw new Refusal(`found ${machineCols.length} machine-typed columns, under the floor of ${floors.columns}: the schema parse is broken`);
@@ -997,7 +1130,13 @@ export function buildCensus(tree, opts = {}) {
 		for (const [fn, inner] of wrappers) {
 			if (!src.includes(`${fn}(`)) continue;
 			for (const call of callsOf(src, fn)) {
-				const objects = call.args.filter((a) => a.trim().startsWith("{"));
+				// Object literals passed, bare or inside a pass-through builder (`signedJob({ … })`).
+				const objects = call.args.flatMap((a) => {
+					const t = a.trim();
+					if (t.startsWith("{")) return [t];
+					const off = passThroughObject(t);
+					return off === -1 ? [] : [t.slice(off, matchClose(t, off) + 1)];
+				});
 				for (const w of inner) {
 					const col = machineCols.find((c) => `${c.table}.${c.column}` === w.column);
 					if (!col) continue;
@@ -1068,8 +1207,9 @@ export function buildCensus(tree, opts = {}) {
 			const base = `${s.file} › ${s.fn}`;
 			const n = (ordinals.get(base) ?? 0) + 1;
 			ordinals.set(base, n);
-			const verdict = d && table ? verdictOf(s, d, table, escapes[key] ?? {}) : "—";
-			return { ...s, id: n === 1 ? base : `${base} #${n}`, verdict };
+			const r = d && table ? resolveTableRef(s, d, table) : s;
+			const verdict = d && table ? verdictOf(r, d, table, escapes[key] ?? {}) : "—";
+			return { ...r, id: n === 1 ? base : `${base} #${n}`, verdict };
 		});
 		outMachines.push({
 			key,
@@ -1135,6 +1275,27 @@ export function readDeclaredTable(tree, d) {
 }
 
 /**
+ * A drizzle write that names its event through the declared table — `.set({ status: JOB_EVENTS.cancel.to })`
+ * under `.where(… inArray(jobs.status, [...JOB_EVENTS.cancel.from]))` — read as that event, with the
+ * event's from-set and target. A write that names one event's `to` without the SAME event's `from` in
+ * its guard is marked (`tableRef`) and is UNDECLARED: the target alone does not say where it may move from.
+ * @param {Site & {wrapperOf?: string}} s
+ * @param {DeclaredMachine} d
+ * @param {Record<string, {from: string[], to: string}>} table
+ * @returns {Site & {wrapperOf?: string, tableRef?: string}}
+ */
+function resolveTableRef(s, d, table) {
+	if (s.kind.startsWith("call:") || s.dynamic === null) return s;
+	const m = new RegExp(`^${d.table.marker}\\.([A-Za-z0-9_$]+)\\.to$`).exec(s.dynamic);
+	if (!m) return s;
+	const ev = m[1];
+	const t = table[ev];
+	if (!t) return { ...s, tableRef: `no event ${ev}` };
+	if (!s.guard.includes(`${d.table.marker}.${ev}.from`)) return { ...s, tableRef: `${ev}'s target without its from-set in the guard` };
+	return { ...s, event: ev, to: [t.to], from: [...t.from].sort(byCodeUnit), dynamic: null };
+}
+
+/**
  * Whether a site of a declared machine is one of its events.
  * @param {Site} s
  * @param {DeclaredMachine} d
@@ -1145,6 +1306,9 @@ export function readDeclaredTable(tree, d) {
 function verdictOf(s, d, table, escapes) {
 	const reason = escapes[`${s.file} › ${s.fn}`];
 	if (reason) return "ESCAPE";
+	if (!s.kind.startsWith("call:") && s.event !== null) return s.event in table ? `event ${s.event}` : `UNDECLARED (no event ${s.event})`;
+	if (s.tableRef) return `UNDECLARED (${s.tableRef})`;
+	if (s.wrapperOf && d.columns.includes(s.column)) return "wrapper (its callers are the sites)";
 	if (s.kind.startsWith("call:")) {
 		if (s.event !== null) return s.event in table ? `event ${s.event}` : `UNDECLARED (no event ${s.event})`;
 		if (s.dynamic !== null && s.dynamic.startsWith("event ")) return "event (dynamic: checked by the type)";
@@ -1405,6 +1569,52 @@ function selfTest() {
 		expect("PLANTED a writer call with an unknown event is UNDECLARED", u.some((x) => x.includes("typo.ts › go")), u.join("\n") || "(none)");
 	} catch (err) {
 		expect("PLANTED a writer call with an unknown event is UNDECLARED", false, String(err));
+	}
+	// 3b. A machine declared in the table module: writes that name its events through the table, a
+	//     write that names a target without the same event's from-set, an insert read through signedJob,
+	//     and a guard built by a same-file helper.
+	try {
+		const jobTable = { ...DECLARED[0], enum: "provision_job_status", columns: ["jobs.status"], table: { file: "apps/console/lib/jobs/table.ts", marker: "JOB_EVENTS" }, initial: ["QUEUED"], writers: [], casFunctions: ["fail_job"], tableModule: "apps/console/lib/jobs/table.ts" };
+		const root = fixtureTree({
+			"apps/console/lib/jobs/table.ts": `export const JOB_EVENTS = {\n\tclaim: { from: ["QUEUED"], to: "CLAIMED" },\n\tsettle: { from: ["CLAIMED"], to: "FAILED" },\n} as const;\n`,
+			"apps/console/lib/db/signed-job.ts": `export function signedJob(values) {\n\treturn { ...values, config_snapshot_sig: "x" };\n}\n`,
+			"apps/console/lib/jobs/flows.ts": [
+				`export async function viaTable(db, id) {\n\treturn db.update(jobs).set({ status: JOB_EVENTS.claim.to }).where(and(eq(jobs.id, id), inArray(jobs.status, [...JOB_EVENTS.claim.from])));\n}`,
+				`export async function targetOnly(db, id) {\n\treturn db.update(jobs).set({ status: JOB_EVENTS.claim.to }).where(eq(jobs.id, id));\n}`,
+				`export async function signedSuccess(db) {\n\treturn db.insert(jobs).values(signedJob({ id: "j", status: "SUCCESS" }));\n}`,
+				`export async function signedDefault(db) {\n\treturn db.insert(jobs).values(signedJob({ id: "j" }));\n}`,
+				`function stillClaimed(id) {\n\treturn and(eq(jobs.id, id), eq(jobs.status, "CLAIMED"));\n}`,
+				`export async function viaHelper(db, id) {\n\treturn db.update(jobs).set({ status: "FAILED" }).where(stillClaimed(id));\n}`,
+			].join("\n"),
+		});
+		roots.push(root);
+		const census = buildCensus(makeTree(root), { ...opts, declared: [...FIXTURE_DECLARED, jobTable] });
+		const sites = census.machines.find((m) => m.key === "provision_job_status")?.sites ?? [];
+		const verdict = (/** @type {string} */ fn) => sites.find((x) => x.fn === fn)?.verdict ?? "(no site)";
+		expect("a write naming its event through the table is that event", verdict("viaTable") === "event claim", verdict("viaTable"));
+		expect("PLANTED a table target without its event's from-set is UNDECLARED", verdict("targetOnly").startsWith("UNDECLARED"), verdict("targetOnly"));
+		expect("PLANTED a non-initial insert inside signedJob is UNDECLARED", verdict("signedSuccess").startsWith("UNDECLARED"), verdict("signedSuccess"));
+		expect("an insert inside signedJob without the column writes its default", verdict("signedDefault") === "initial", verdict("signedDefault"));
+		expect("a guard built by a same-file helper is read for its from-set", verdict("viaHelper") === "event settle", verdict("viaHelper"));
+	} catch (err) {
+		expect("the declared-table fixture builds", false, String(err));
+	}
+	// 3c. PLANTED: a pass-through builder that writes a status is refused, not read through
+	try {
+		const root = fixtureTree({
+			"apps/console/lib/db/signed-job.ts": `export function signedJob(values) {\n\treturn { ...values, status: "SUCCESS" };\n}\n`,
+			"apps/console/lib/jobs/flows.ts": `export async function f(db) {\n\treturn db.insert(jobs).values(signedJob({ id: "j" }));\n}\n`,
+		});
+		roots.push(root);
+		let refused = false;
+		try {
+			buildCensus(makeTree(root), opts);
+		} catch (err) {
+			refused = err instanceof Refusal && /no longer a pass-through/.test(err.message);
+		}
+		expect("PLANTED a pass-through builder that writes a status is REFUSED", refused);
+	} catch (err) {
+		expect("PLANTED a pass-through builder that writes a status is REFUSED", false, String(err));
 	}
 	// 4. PLANTED: an empty scan is a refusal
 	try {
