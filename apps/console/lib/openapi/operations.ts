@@ -217,7 +217,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			{
 				status: 409,
 				description:
-					"The environment already has a job in flight; or — for a DESTROY without `cascade` — its Fabric still hosts live environments, which the body lists in `tenants`; or — for a PLAN or DEPLOY — the project's cloud account is on a cloud this deployment does not offer, with `code` `cloud_not_offered`. A destroy and a destroy plan are never refused for the cloud.",
+					"The environment already has a job in flight, or its status does not allow this verb: `code` is `env_state_conflict`, `event` names the refused transition (`enqueuePlan`, `enqueueDeploy` or `enqueueDestroy`), and `in_flight` names the job holding the environment (`job_id`, `job_type`, `status`), or is null; or — for a DESTROY without `cascade` — its Fabric still hosts live environments, which the body lists in `tenants`; or — for a PLAN or DEPLOY — the project's cloud account is on a cloud this deployment does not offer, with `code` `cloud_not_offered`. A destroy and a destroy plan are never refused for the cloud.",
 			},
 			serverError,
 		],

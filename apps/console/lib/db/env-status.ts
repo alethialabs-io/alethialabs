@@ -115,14 +115,18 @@ export function planSuccessContext(deployed: boolean): "planSuccess" | "planSucc
 export class EnvStateConflictError extends Error {
 	/** The transition-table context that was refused, e.g. "enqueueDeploy". */
 	readonly context: EnvTransitionContext;
+	/** The environment whose state refused it, when the throw site knows it. POST /api/jobs reads
+	 *  it to name the job in flight there in its 409 (#9419). */
+	readonly environmentId: string | null;
 
-	/** Builds the conflict for the refused transition `context`. */
-	constructor(context: EnvTransitionContext) {
+	/** Builds the conflict for the refused transition `context` on `environmentId`. */
+	constructor(context: EnvTransitionContext, environmentId: string | null = null) {
 		super(
 			"Environment is not in a valid state for this operation — a job may already be in progress.",
 		);
 		this.name = "EnvStateConflictError";
 		this.context = context;
+		this.environmentId = environmentId;
 	}
 }
 

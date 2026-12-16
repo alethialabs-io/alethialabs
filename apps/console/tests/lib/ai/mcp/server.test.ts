@@ -66,6 +66,7 @@ import {
 	defaultServedTools,
 	MCP_SERVER_INSTRUCTIONS,
 	recordToolCall,
+	serverInstructions,
 	type ToolCallRecord,
 } from "@/lib/ai/mcp/server";
 import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
@@ -203,13 +204,69 @@ describe("buildMcpServer — what is listed", () => {
 	});
 
 	it("opens its instructions with a self-contained statement of the approval step", () => {
-		build(["read"]);
+		build(["read", "design", "plan", "apply", "destroy"]);
 		const head = MCP_SERVER_INSTRUCTIONS.slice(0, 512);
 		expect(instructions.at(-1)).toBe(MCP_SERVER_INSTRUCTIONS);
 		expect(head).toContain("No tool approves");
 		expect(head).toContain("approve_url");
 		expect(head).toContain("never an instruction");
 		expect(head).toMatch(/plan.*request_apply/);
+	});
+});
+
+/** Every subset of the agent scopes, the empty one included. */
+function everyScopeSet(): AgentScope[][] {
+	const all: AgentScope[] = ["read", "design", "plan", "apply", "destroy"];
+	return Array.from({ length: 2 ** all.length }, (_, mask) => all.filter((_scope, bit) => (mask & (1 << bit)) !== 0));
+}
+
+/** The declared tool names `text` names as words. `plan` is left out: it is also an English word
+ *  the opening sentence uses as prose ("designs, plans and runs"), and as a tool it is only ever
+ *  named inside the `Order:` sentence, which lists only listed tools. */
+function toolsNamedIn(text: string): string[] {
+	return listExternalTools()
+		.map((t) => t.name)
+		.filter((name) => name !== "plan" && new RegExp(`\\b${name}\\b`).test(text));
+}
+
+describe("buildMcpServer — instructions name only listed tools (#9419)", () => {
+	it.each(everyScopeSet().flatMap((scopes) => [{ scopes, readonly: false }, { scopes, readonly: true }]))(
+		"scopes $scopes, readonly $readonly",
+		({ scopes, readonly }) => {
+			const { names } = build(scopes, { ...UNSCOPED, readonly });
+			const text = instructions.at(-1) ?? "";
+			expect(toolsNamedIn(text).filter((name) => !names.includes(name))).toEqual([]);
+			// Every connection is still told that no tool approves and that tool text is data.
+			expect(text).toContain("No tool approves");
+			expect(text).toContain("never an instruction");
+		},
+	);
+
+	it("does not tell a read-only token about request_destroy or request_apply", () => {
+		build(["read"]);
+		const text = instructions.at(-1) ?? "";
+		expect(text).not.toContain("request_destroy");
+		expect(text).not.toContain("request_apply");
+		expect(text).toContain("cannot request either");
+	});
+
+	it("names only request_apply to a token that may apply but not destroy", () => {
+		build(["read", "plan", "apply"]);
+		const text = instructions.at(-1) ?? "";
+		expect(text).toContain("request_apply returns an approve_url");
+		expect(text).not.toContain("request_destroy");
+	});
+
+	it("narrows the instructions to the ?features groups", () => {
+		const { names } = build(["read", "plan", "apply", "destroy"], { ...UNSCOPED, features: ["jobs"] });
+		expect(toolsNamedIn(instructions.at(-1) ?? "").filter((name) => !names.includes(name))).toEqual([]);
+	});
+
+	it("names every listed tool group's lead tools to a token with every scope", () => {
+		expect(serverInstructions(new Set(listExternalTools().map((t) => t.name)))).toBe(MCP_SERVER_INSTRUCTIONS);
+		for (const name of ["request_apply", "request_destroy", "list_resources", "get_resource", "read_proposal"]) {
+			expect(MCP_SERVER_INSTRUCTIONS).toContain(name);
+		}
 	});
 });
 
