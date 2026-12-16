@@ -40,6 +40,10 @@ on:
       - "apps/cli/cmd/matrix_*_test.go"
       - "test/exercise/cli/**"
       - ".github/workflows/exercise-cli-nightly.yml"
+      # PX-L8's performance collectors (#9386), which run in this workflow.
+      - "apps/console/scripts/exercise/**"
+      - "scripts/exercise/rum-read.mjs"
+      - "scripts/exercise/job-latency.sql"
 
 permissions:
   contents: read
@@ -189,6 +193,42 @@ jobs:
           ALETHIA_MATRIX_ORIGIN: http://localhost:3000
           ALETHIA_MATRIX_REPORT: ${{ runner.temp }}/cli-matrix-substrate-2.json
         run: go test -count=1 -timeout 45m -run '^TestRealBinary$' ./internal/matrix/
+      # PX-L8 (#9386): the performance rows this console and this binary can answer, measured while
+      # both are up. Each collector writes an alethia.perf-measure/v1 file; perf-report below turns
+      # them into the ceilings report. They run whether or not the matrix found violations: a red
+      # case is the matrix's finding, not a reason to skip the timings.
+      - name: Performance — collector self-tests
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          for f in perf-api perf-cli perf-jobs perf-report; do
+            pnpm -F console exec tsx "scripts/exercise/$f.ts" --self-test >"$RUNNER_TEMP/selftest-$f.log" || { cat "$RUNNER_TEMP/selftest-$f.log"; exit 1; }
+          done
+          node scripts/exercise/rum-read.mjs --self-test >"$RUNNER_TEMP/selftest-rum-read.log" || { cat "$RUNNER_TEMP/selftest-rum-read.log"; exit 1; }
+      - name: Performance — /api/cli server time
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        env:
+          ALETHIA_MATRIX_ORIGIN: http://localhost:3000
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf"
+          pnpm -F console exec tsx scripts/exercise/perf-api.ts --out "$RUNNER_TEMP/perf/perf-api.json"
+      - name: Performance — CLI cold start and read wall time
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf"
+          pnpm -F console exec tsx scripts/exercise/perf-cli.ts --binary "$RUNNER_TEMP/alethia" \
+            --report "$RUNNER_TEMP/cli-matrix-substrate-2.json" --out "$RUNNER_TEMP/perf/perf-cli.json"
+      - name: Performance — job-latency.sql answers in shape (this database has no runner; nothing recorded)
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        run: pnpm -F console exec tsx scripts/exercise/perf-jobs.ts --check-sql
+      # Gated like the collectors: when they ran, each wrote its file, so an empty directory is a
+      # collector that crashed before writing, and that is red.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        with:
+          name: perf-measure-substrate-2
+          path: ${{ runner.temp }}/perf/
+          if-no-files-found: error
+          retention-days: 14
       - name: Summarise the report
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
@@ -211,3 +251,78 @@ jobs:
           path: ${{ runner.temp }}/console.log
           if-no-files-found: error
           retention-days: 14
+
+  # PX-L8 (#9386): THE CEILINGS REPORT. Every §4.7 row of apps/console/perf-budgets.yaml, each a number
+  # or NOT MEASURED with its source (apps/console/scripts/exercise/perf-report.ts). Inputs: the
+  # timings substrate 2 just took, the production RUM read, the production job-latency read and the
+  # latest real-cloud floor runs' job latency. It reports and never fails on a ceiling (ruling D2);
+  # recording a ceiling is a commit made from these numbers, never a CI write.
+  #
+  # Reads only. RUM: PostHog's query API with POSTHOG_PERSONAL_API_KEY / POSTHOG_PROJECT_ID, the
+  # secrets the error filer already uses (query:read). Jobs: ALETHIA_PERF_JOBS_DATABASE_URL, a
+  # read-only production connection that does not exist yet, so those rows read "not configured".
+  # Floor runs: the artifacts e2e-nightly.yml uploads, through this workflow's own token. Spend: EUR 0.
+  perf-report:
+    name: Performance ceilings report
+    needs: real-binary
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: perf-measure-substrate-2
+          path: ${{ runner.temp }}/perf
+      - name: Production RUM (PostHog web_vitals, read-only)
+        env:
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://eu.posthog.com' }}
+          ALETHIA_RUM_HOST: ${{ vars.ALETHIA_RUM_HOST }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf"
+          node scripts/exercise/rum-read.mjs --out "$RUNNER_TEMP/perf/rum-read.json"
+      - name: Production job latency (read-only)
+        env:
+          ALETHIA_PERF_JOBS_DATABASE_URL: ${{ secrets.ALETHIA_PERF_JOBS_DATABASE_URL }}
+        run: pnpm -F console exec tsx scripts/exercise/perf-jobs.ts --source prod --out "$RUNNER_TEMP/perf/perf-jobs-prod.json"
+      - name: Real-cloud floor job latency (latest e2e nightly runs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          floor="$RUNNER_TEMP/floor"
+          mkdir -p "$floor"
+          ids="$(gh run list -R "$GITHUB_REPOSITORY" --workflow e2e-nightly.yml --limit 15 --json databaseId,status \
+            -q '.[] | select(.status == "completed") | .databaseId')"
+          for id in $ids; do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'exercise-job-latency-*' -D "$floor/$id" >/dev/null 2>&1 || true
+          done
+          pnpm -F console exec tsx scripts/exercise/perf-jobs.ts --source floor --floor-dir "$floor" --out "$RUNNER_TEMP/perf/perf-jobs-floor.json"
+      - name: Write the report
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          pnpm -F console exec tsx scripts/exercise/perf-report.ts --in-dir "$RUNNER_TEMP/perf" \
+            --md "$RUNNER_TEMP/report/perf-report.md" --json "$RUNNER_TEMP/report/perf-report.json"
+          cat "$RUNNER_TEMP/report/perf-report.md" >> "$GITHUB_STEP_SUMMARY"
+          # The inputs travel with the report, under one path, so the artifact says what it was built from.
+          cp -R "$RUNNER_TEMP/perf" "$RUNNER_TEMP/report/inputs"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-ceilings-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: error
+          retention-days: 30

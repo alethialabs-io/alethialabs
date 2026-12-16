@@ -2809,6 +2809,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # PX-L8 (#9386): the DEPLOY and DESTROY floor rows of apps/console/perf-budgets.yaml come from
+      # this run's own control-plane database, the throwaway Postgres above that the runner claimed
+      # its jobs through. scripts/exercise/job-latency.sql is read-only (a READ ONLY transaction
+      # that rolls back, and the session is opened read-only too) and prints aggregates only:
+      # counts and durations in seconds, no id, no name, no config. It runs after the cloud work
+      # and spends nothing. The nightly performance report (exercise-cli-nightly.yml, job
+      # perf-report) downloads these and keeps the `floor` ones (perf-jobs.ts --source floor).
+      - name: Exercise — job latency from this run's own jobs (read-only, no spend)
+        id: job_latency
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          DIMENSION: ${{ env.E2E_DIMENSION }}
+          RUN_ID: ${{ github.run_id }}
+          PGOPTIONS: -c default_transaction_read_only=on
+        run: |
+          out="$RUNNER_TEMP/exercise-job-latency"
+          mkdir -p "$out"
+          if ! latency="$(psql "$ALETHIA_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -v window_days=2 -f scripts/exercise/job-latency.sql)"; then
+            echo "::warning::job-latency.sql did not answer; the floor rows stay NOT MEASURED for this run"
+            exit 0
+          fi
+          jq -n --arg provider "$PROVIDER" --arg dimension "${DIMENSION:-unknown}" --arg run_id "$RUN_ID" --argjson latency "$latency" \
+            '{schema: "alethia.job-latency-run/v1", provider: $provider, dimension: $dimension, run_id: ($run_id | tonumber), latency: $latency}' \
+            >"$out/job-latency-${PROVIDER}.json"
+          echo "wrote=true" >>"$GITHUB_OUTPUT"
+      - name: Upload the job latency
+        if: always() && steps.job_latency.outputs.wrote == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-job-latency-${{ matrix.provider }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/exercise-job-latency/
+          if-no-files-found: error
+          retention-days: 30
+
       # The raw runner log carries a `tofu show -json` plan, and OpenTofu emits the root
       # module's `variables` map with RAW values — so uploading it verbatim published a live
       # HCLOUD_TOKEN on this public repo (#1854). Scrub it through the SAME library the proof
