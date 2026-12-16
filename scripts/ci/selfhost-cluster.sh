@@ -101,7 +101,9 @@ wait_env() {
 hcloud_left() {
 	local ty
 	for ty in server network firewall primary-ip; do
-		hcloud "$ty" list --selector "cluster=$CLUSTER" -o noheader -o columns=name | sed "s/^/$ty /"
+		# hcloud prints one blank line for an empty list; drop blank lines before prefixing, or an
+		# empty list reads as a leftover (run 49781161505 failed on exactly that, with nothing left).
+		hcloud "$ty" list --selector "cluster=$CLUSTER" -o noheader -o columns=name | sed -e '/^[[:space:]]*$/d' -e "s/^/$ty /"
 	done
 }
 
