@@ -1,0 +1,25 @@
+{
+  "extends": "../../../../apps/console/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../../../../apps/console",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "typeRoots": [
+      "../../../../apps/console/node_modules/@types"
+    ],
+    "types": [
+      "node"
+    ],
+    "allowImportingTsExtensions": true,
+    "incremental": false,
+    "plugins": []
+  },
+  "include": [
+    "./*.mts",
+    "../../../../apps/console/i18n/next-intl.d.ts"
+  ],
+  "exclude": []
+}
