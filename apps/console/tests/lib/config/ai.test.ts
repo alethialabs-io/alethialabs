@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AI_MODELS } from "@/lib/config/ai-models";
 import {
-	AI_MODELS,
 	aiDisabledReason,
 	getAdvisorModel,
 	getAiModel,

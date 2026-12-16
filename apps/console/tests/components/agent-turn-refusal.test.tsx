@@ -542,7 +542,7 @@ describe("Retry resends what is last", () => {
 		});
 		await userEvent.click(screen.getByRole("button", { name: "Resolve card" }));
 		expect(await screen.findByText(ERROR_CARD)).toBeTruthy();
-		expect(screen.getByText("The plan is queued and")).toBeTruthy();
+		expect(await screen.findByText("The plan is queued and")).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Regenerate response" })).toBeNull();
 
 		answers.push({ chunks: answered("a1", " it is done.", 5) });

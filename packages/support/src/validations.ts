@@ -13,7 +13,6 @@ import {
 	type SupportAbuseCategory,
 	type SupportCaseCategory,
 	type SupportCaseSeverity,
-	type SupportCaseStatus,
 	type SupportCaseType,
 } from "./enums";
 import { supportCases } from "./schema";
@@ -121,14 +120,8 @@ export const SUPPORT_SEVERITY_LABELS: Record<SupportCaseSeverity, string> = {
 	urgent: "Urgent",
 };
 
-/** Display labels for the case `status` badge. */
-export const SUPPORT_STATUS_LABELS: Record<SupportCaseStatus, string> = {
-	open: "Open",
-	pending_support: "Awaiting support",
-	pending_customer: "Awaiting your reply",
-	resolved: "Resolved",
-	closed: "Closed",
-};
+/** Display labels for the case `status` badge — kept in ./status, which loads without drizzle. */
+export { SUPPORT_STATUS_LABELS } from "./status";
 
 /** One-line expected-response guidance shown beside each severity option. */
 export const SUPPORT_SEVERITY_GUIDANCE: Record<SupportCaseSeverity, string> = {

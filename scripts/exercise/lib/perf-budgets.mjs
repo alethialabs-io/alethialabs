@@ -6,6 +6,7 @@
 //
 //   node scripts/exercise/lib/perf-budgets.mjs --check [--base <file>|--base-ref <git ref>]
 //   node scripts/exercise/lib/perf-budgets.mjs --record <id> <measured p-value>
+//   node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>   (R10, per route)
 //   node scripts/exercise/lib/perf-budgets.mjs --self-test
 //
 // THE RULE (D4). Every row starts PROPOSED: a target and nothing measured, and the target is what a
@@ -16,6 +17,17 @@
 // waived by the founder by name"). `--check --base…` holds the tighten-only half against the copy
 // this tree goes into: a ceiling or a target that rose, a measured row that went back to PROPOSED,
 // or a row that disappeared, is refused.
+//
+// PER-ROUTE R10 CEILINGS (#9475). The two bundle rows hold every route to a long-term TARGET (250 kB
+// shell, 500 kB canvas) that no console route met at the first measurement, and D4's ratchet commits
+// min(target, 1.2 × measured) — the target itself — so recording a row would have made every console
+// PR red at once. The maintainer ruled (2026-12-16) that the target stays the long-term goal and is
+// not a beta gate, and that each route gets a MEASURED ceiling that can only fall. Those live
+// in `route_bundle_ceilings`, one row per route: the first measurement commits 1.2 × it, a later one
+// may only lower it (min(ceiling, 1.2 × measured)) — D4's rule without the target cap, the target
+// staying on its row. `--record-routes` writes them from the `R10-MEASURED` line that
+// apps/console/scripts/bundle-budget.mjs prints in CI. `--check --base…` refuses a route ceiling that
+// rose, a changed first measurement, and a row dropped while its route is still classified.
 //
 // THE FORMAT is a strict subset of YAML, parsed here without a dependency: top-level `key: scalar`
 // lines, and top-level lists of flat mappings (`  - k: v` / `    k: v`). Comments are whole lines.
@@ -252,6 +264,22 @@ export function ratchet(row, measured) {
 }
 
 /**
+ * One route's R10 ceiling after a measurement (#9475): the first commits 1.2 × it, a later one may
+ * only lower it. D4's ratchet without the target cap — the class row keeps the long-term target.
+ * @param {Record<string, unknown>|undefined} row  the route's current row, if it has one
+ * @param {string} route
+ * @param {number} measured  kB, gzip
+ * @returns {Record<string, unknown>}
+ */
+export function routeRatchet(row, route, measured) {
+	if (typeof measured !== "number" || !Number.isFinite(measured) || measured <= 0) {
+		throw new Error(`${route}: a bundle measurement must be a positive number, got ${measured}`);
+	}
+	if (row === undefined) return { route, first_measurement: measured, ceiling: round(1.2 * measured) };
+	return { ...row, ceiling: round(Math.min(/** @type {number} */ (row.ceiling), 1.2 * measured)) };
+}
+
+/**
  * Every rule a budgets document must satisfy on its own.
  * @param {Record<string, unknown>} doc
  * @returns {string[]} errors; empty when valid
@@ -298,6 +326,23 @@ export function validate(doc) {
 			seen.add(c.route);
 		}
 	}
+	const ceilings = doc.route_bundle_ceilings;
+	if (ceilings !== undefined && !Array.isArray(ceilings)) errors.push("route_bundle_ceilings: must be a list");
+	else if (Array.isArray(ceilings)) {
+		const classified = new Set(Array.isArray(classes) ? classes.map((c) => c.route) : []);
+		const seen = new Set();
+		for (const c of ceilings) {
+			const where = `route_bundle_ceilings ${c.route}`;
+			if (typeof c.route !== "string" || !c.route.startsWith("/")) errors.push(`route_bundle_ceilings: bad route ${c.route}`);
+			if (seen.has(c.route)) errors.push(`${where}: twice`);
+			seen.add(c.route);
+			if (!classified.has(c.route) && !String(c.route).startsWith("/_")) errors.push(`${where}: not in route_classes`);
+			for (const f of Object.keys(c)) if (!["route", "first_measurement", "ceiling"].includes(f)) errors.push(`${where}: unknown field ${f}`);
+			if (typeof c.first_measurement !== "number" || c.first_measurement <= 0) errors.push(`${where}: first_measurement must be a positive number`);
+			else if (typeof c.ceiling !== "number") errors.push(`${where}: ceiling must be a number`);
+			else if (c.ceiling > round(1.2 * c.first_measurement)) errors.push(`${where}: ceiling ${c.ceiling} is above 1.2 × first_measurement = ${round(1.2 * c.first_measurement)}`);
+		}
+	}
 	return errors;
 }
 
@@ -323,6 +368,19 @@ export function tightenOnly(base, head) {
 			else if (typeof h.ceiling === "number" && h.ceiling > b.ceiling) errors.push(`${b.id}: ceiling rose from ${b.ceiling} to ${h.ceiling} (tighten-only)`);
 		}
 		if (typeof b.first_measurement === "number" && h.first_measurement !== b.first_measurement) errors.push(`${b.id}: first_measurement changed from ${b.first_measurement} to ${h.first_measurement}`);
+	}
+	// R10's per-route ceilings: only fall, and a row goes only with its route (#9475).
+	const headCeilings = new Map((/** @type {Array<Record<string, unknown>>} */ (head.route_bundle_ceilings ?? [])).map((r) => [r.route, r]));
+	const headClassified = new Set((/** @type {Array<Record<string, unknown>>} */ (head.route_classes ?? [])).map((c) => c.route));
+	for (const b of /** @type {Array<Record<string, unknown>>} */ (base.route_bundle_ceilings ?? [])) {
+		const where = `route_bundle_ceilings ${b.route}`;
+		const h = headCeilings.get(b.route);
+		if (h === undefined) {
+			if (headClassified.has(b.route) || String(b.route).startsWith("/_")) errors.push(`${where}: the row was removed while the route still exists`);
+			continue;
+		}
+		if (typeof b.ceiling === "number" && typeof h.ceiling === "number" && h.ceiling > b.ceiling) errors.push(`${where}: ceiling rose from ${b.ceiling} to ${h.ceiling} (tighten-only)`);
+		if (h.first_measurement !== b.first_measurement) errors.push(`${where}: first_measurement changed from ${b.first_measurement} to ${h.first_measurement}`);
 	}
 	return errors;
 }
@@ -420,6 +478,34 @@ function selfTest() {
 	targetUp.budgets[0].target = real.budgets[0].target + 1;
 	ok("a target that rose is refused", tightenOnly(real, targetUp).length > 0);
 
+	const r1 = routeRatchet(undefined, "/a", 800);
+	ok("a route's first bundle measurement commits 1.2 × it, over the class target", r1.ceiling === 960 && r1.first_measurement === 800);
+	ok("a later, smaller bundle lowers the route ceiling", routeRatchet(r1, "/a", 600).ceiling === 720);
+	ok("a later, larger bundle never raises it", routeRatchet(r1, "/a", 900).ceiling === 960);
+	ok("a zero bundle measurement is refused", throws(() => routeRatchet(undefined, "/a", 0)));
+	const withRoutes = clone();
+	const aRoute = /** @type {string} */ (withRoutes.route_classes[0].route);
+	withRoutes.route_bundle_ceilings = [{ route: aRoute, first_measurement: 800, ceiling: 960 }];
+	ok("a route ceiling at 1.2 × its first measurement validates", validate(withRoutes).length === 0);
+	const looseRoute = JSON.parse(JSON.stringify(withRoutes));
+	looseRoute.route_bundle_ceilings[0].ceiling = 961;
+	ok("a route ceiling above 1.2 × its first measurement is refused", validate(looseRoute).length > 0);
+	const ghostRoute = JSON.parse(JSON.stringify(withRoutes));
+	ghostRoute.route_bundle_ceilings.push({ route: "/no-such-route", first_measurement: 1, ceiling: 1 });
+	ok("a route ceiling for an unclassified route is refused", validate(ghostRoute).length > 0);
+	const roseRoute = JSON.parse(JSON.stringify(withRoutes));
+	roseRoute.route_bundle_ceilings[0].ceiling = 950;
+	ok("a route ceiling that fell against the base passes", tightenOnly(withRoutes, roseRoute).length === 0);
+	ok("a route ceiling that rose against the base is refused", tightenOnly(roseRoute, withRoutes).length > 0);
+	const droppedRoute = JSON.parse(JSON.stringify(withRoutes));
+	droppedRoute.route_bundle_ceilings = [];
+	ok("a route ceiling dropped while its route exists is refused", tightenOnly(withRoutes, droppedRoute).length > 0);
+	droppedRoute.route_classes = droppedRoute.route_classes.filter((c) => c.route !== aRoute);
+	ok("...and allowed once the route itself is gone", tightenOnly(withRoutes, droppedRoute).length === 0);
+	const remeasured = JSON.parse(JSON.stringify(withRoutes));
+	remeasured.route_bundle_ceilings[0].first_measurement = 900;
+	ok("a route's first_measurement that changed is refused", tightenOnly(withRoutes, remeasured).length > 0);
+
 	ok("a flow mapping is outside the subset", throws(() => parseSubset("a: {b: 1}\n")));
 	ok("an unquoted ' #' is refused rather than read as a comment", throws(() => parseSubset("a: x #y\n")));
 	ok("an indented stray line is refused", throws(() => parseSubset("budgets:\n  - id: x\n   bad: 1\n")));
@@ -435,6 +521,7 @@ function selfTest() {
 const USAGE = [
 	"Usage: node scripts/exercise/lib/perf-budgets.mjs --check [--base <file>|--base-ref <ref>]",
 	"       node scripts/exercise/lib/perf-budgets.mjs --record <id> <measured>",
+	"       node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>   ({\"<route>\": <kB>, …}, R10's CI line)",
 	"       node scripts/exercise/lib/perf-budgets.mjs --self-test",
 ].join("\n");
 
@@ -494,6 +581,21 @@ if (isMain) {
 			if (errors.length > 0) throw new Error(errors.join("; "));
 			writeFileSync(file, writeSubset(doc, leadingComment(text)));
 			console.log(`perf-budgets: ${id} → ceiling ${rows[at].ceiling} ${rows[at].unit}`);
+			process.exit(0);
+		}
+		if (mode === "--record-routes") {
+			const measured = JSON.parse(readFileSync(argv[1], "utf8"));
+			if (measured === null || typeof measured !== "object" || Array.isArray(measured)) throw new Error("--record-routes takes a JSON object of route → kB");
+			const file = path.join(ROOT, BUDGETS_PATH);
+			const text = readFileSync(file, "utf8");
+			const doc = parseSubset(text);
+			const rows = new Map((/** @type {Array<Record<string, unknown>>} */ (doc.route_bundle_ceilings ?? [])).map((r) => [String(r.route), r]));
+			for (const [route, kB] of Object.entries(measured)) rows.set(route, routeRatchet(rows.get(route), route, Number(kB)));
+			doc.route_bundle_ceilings = [...rows.values()].sort((a, b) => String(a.route).localeCompare(String(b.route)));
+			const errors = validate(doc);
+			if (errors.length > 0) throw new Error(errors.join("; "));
+			writeFileSync(file, writeSubset(doc, leadingComment(text)));
+			console.log(`perf-budgets: ${Object.keys(measured).length} route ceiling(s) recorded; ${rows.size} routes carry one.`);
 			process.exit(0);
 		}
 		console.error(USAGE);

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { z } from "zod";
+import * as z from "zod/mini";
+
+// zod/mini, not zod (#9475): this module runs on every console page, from the root layout's
+// providers, and classic zod is one object no bundler can tree-shake: with it (and the locale setup
+// in apps/console/components/i18n/locale-runtime.tsx) the root layout shipped 94 kB of gzip zod. Mini builds the same schemas from the same core
+// (same parsing, same stripping of unknown keys), importing only what these three fields use.
 
 /**
  * Consent v2 — necessary storage, and ONE optional choice.
@@ -44,9 +49,9 @@ export const consentPreferencesSchema = z.object({
 	analytics: z.boolean(),
 });
 
-export const consentRecordSchema = consentPreferencesSchema.extend({
+export const consentRecordSchema = z.extend(consentPreferencesSchema, {
 	version: z.literal(CONSENT_VERSION),
-	decidedAt: z.string().datetime(),
+	decidedAt: z.iso.datetime(),
 });
 
 export type ConsentPreferences = z.infer<typeof consentPreferencesSchema>;

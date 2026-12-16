@@ -10,7 +10,7 @@ import {
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import type { AgentMode } from "@/lib/ai/tools";
-import { AI_MODELS } from "@/lib/config/ai";
+import { AI_MODELS } from "@/lib/config/ai-models";
 import { cn } from "@repo/ui/utils";
 
 interface ChatTopBarProps {

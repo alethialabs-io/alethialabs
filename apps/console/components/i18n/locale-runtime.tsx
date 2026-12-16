@@ -4,7 +4,7 @@
 
 import { useLocale } from "next-intl";
 import { type ReactNode, useCallback, useEffect } from "react";
-import { z } from "zod";
+import { config } from "zod/v4/core";
 import zodBulgarian from "zod/v4/locales/bg.js";
 import zodEnglish from "zod/v4/locales/en.js";
 import { DateLocaleProvider } from "@repo/ui/date-locale";
@@ -16,7 +16,9 @@ import { translateValidationMessage } from "@/i18n/validation-messages";
  * The parts of the interface language that are not catalogue messages, set once for the whole app:
  *
  * - Zod's own messages ("Too small: expected string to have >=3 characters") in the browser, so a
- *   form field's generic error is in the page's language. Set in an effect, never during render:
+ *   form field's generic error is in the page's language. Through zod's core `config` — the same
+ *   global `z.config` writes — because importing `z` put all of classic zod into the root layout's
+ *   first load (#9475). Set in an effect, never during render:
  *   `z.config` is process-global, and on the server one process renders for every visitor at once,
  *   so a Bulgarian render must not change what an English request's server-side parse says. Forms
  *   validate in the browser, after the effect has run.
@@ -29,7 +31,7 @@ export function LocaleRuntime({ children }: { children: ReactNode }) {
 	const locale = useLocale();
 
 	useEffect(() => {
-		z.config(locale === "bg" ? zodBulgarian() : zodEnglish());
+		config(locale === "bg" ? zodBulgarian() : zodEnglish());
 	}, [locale]);
 
 	const translate = useCallback((message: string) => translateValidationMessage(locale, message), [locale]);

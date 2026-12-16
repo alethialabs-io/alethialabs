@@ -12,9 +12,10 @@
 // EXCEPT while a card is being dragged: a drag changes `positions` on every frame, and the slot is
 // written once, when the drag ends.
 
-import { applyNodeChanges, type NodeChange, type XYPosition } from "@xyflow/react";
+import type { NodeChange, XYPosition } from "@xyflow/react";
 import type { CanvasNode, NodeKind } from "@/components/design-project/canvas/graph/types";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { applyNodeChanges } from "./apply-node-changes";
 import { isDesignNode } from "./derive";
 import {
 	createDocumentStore,
