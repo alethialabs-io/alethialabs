@@ -31,7 +31,7 @@ import { addEnvironment, duplicateEnvironment } from "@/app/server/actions/proje
 import type { SwitcherEnv } from "@/app/server/actions/resolve";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { ENVIRONMENT_STAGES } from "@/lib/queries/environments";
+import { ENVIRONMENT_STAGES } from "@/lib/environments/stages";
 import { orpc } from "@/lib/rpc/client";
 import { stageLabel } from "./environment-status";
 import { settleFieldRefusal } from "./settle-action";
