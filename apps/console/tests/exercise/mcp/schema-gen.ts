@@ -110,6 +110,79 @@ function patternCandidates(random: () => number): string[] {
 	return [seededUuid(random), "abc", "abcd1234", "a", "A1", "1", "px-1", "2026-12-16", "https://example.com/px"];
 }
 
+/** The characters a `[...]` class body admits, for the simple classes the contracts use (ranges and literals). */
+function classChars(body: string): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < body.length; i++) {
+		const ch = body[i] === "\\" ? body[++i] : body[i];
+		if (ch === undefined) break;
+		if (body[i + 1] === "-" && body[i + 2] !== undefined && body[i + 2] !== "]") {
+			const end = body[i + 2] ?? ch;
+			for (let c = ch.charCodeAt(0); c <= end.charCodeAt(0); c++) out.push(String.fromCharCode(c));
+			i += 2;
+		} else {
+			out.push(ch);
+		}
+	}
+	return out;
+}
+
+/**
+ * A string matching a simple anchored pattern — literals and `[...]` classes, each optionally
+ * quantified by `{n}`, `{m,n}`, `+`, `*` or `?` — or null when the pattern uses anything else. The
+ * contracts' id patterns (`^ba_scim_connection_[A-Za-z0-9_-]{1,200}$`) are of this shape.
+ */
+export function synthesiseFromPattern(pattern: string, random: () => number): string | null {
+	const body = pattern.replace(/^\^/, "").replace(/\$$/, "");
+	let out = "";
+	let i = 0;
+	while (i < body.length) {
+		let chars: string[];
+		const ch = body[i];
+		if (ch === "[") {
+			const close = body.indexOf("]", i + 1);
+			if (close < 0 || body[i + 1] === "^") return null;
+			chars = classChars(body.slice(i + 1, close));
+			i = close + 1;
+		} else if (ch === "\\") {
+			const next = body[i + 1];
+			if (next === undefined || /[dwsDWSbB]/.test(next)) return null;
+			chars = [next];
+			i += 2;
+		} else if (ch === undefined || "()|.*+?{}".includes(ch)) {
+			return null;
+		} else {
+			chars = [ch];
+			i += 1;
+		}
+		let min = 1;
+		let max = 1;
+		const quant = /^(?:\{(\d+)(?:,(\d*))?\}|([+*?]))/.exec(body.slice(i));
+		if (quant) {
+			if (quant[3] === "+") [min, max] = [1, 4];
+			else if (quant[3] === "*") [min, max] = [0, 4];
+			else if (quant[3] === "?") [min, max] = [0, 1];
+			else {
+				min = Number(quant[1]);
+				max = quant[2] === undefined ? min : quant[2] === "" ? min + 4 : Number(quant[2]);
+			}
+			i += quant[0].length;
+		}
+		if (chars.length === 0) return null;
+		const count = min + Math.floor(random() * (Math.min(max, min + 12) - min + 1));
+		for (let n = 0; n < count; n++) out += pick(random, chars);
+	}
+	return out;
+}
+
+/** `value` with the argument sentinel taken out of every string (for OUTPUTS, which are not arguments). */
+export function withoutSentinel(value: JsonValue): JsonValue {
+	if (typeof value === "string") return value.split(ARGUMENT_SENTINEL).join("out");
+	if (Array.isArray(value)) return value.map(withoutSentinel);
+	if (isJsonObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutSentinel(v)]));
+	return value;
+}
+
 /** A string for `node`: formats, enums and bounds honoured; free text is hostile when allowed. */
 function generateString(node: SchemaNode, random: () => number): string {
 	const minLength = num(node, "minLength") ?? 0;
@@ -135,6 +208,10 @@ function generateString(node: SchemaNode, random: () => number): string {
 			pattern = new RegExp(node.pattern, "u");
 		} catch {
 			pattern = /.*/u;
+		}
+		const synthesised = synthesiseFromPattern(node.pattern, random);
+		if (synthesised !== null && pattern.test(synthesised) && synthesised.length >= minLength && synthesised.length <= maxLength) {
+			return synthesised;
 		}
 		const fit = patternCandidates(random).find(
 			(candidate) => pattern.test(candidate) && candidate.length >= minLength && candidate.length <= maxLength,

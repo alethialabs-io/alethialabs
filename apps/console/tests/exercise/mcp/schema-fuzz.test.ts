@@ -106,6 +106,7 @@ import {
 	mutationsOf,
 	seededRandom,
 	stringsIn,
+	withoutSentinel,
 } from "./schema-gen";
 import { plannedOutputs, reached } from "./stand-ins";
 
@@ -140,7 +141,7 @@ let advertised = new Map<string, ListedTool>();
 
 beforeAll(async () => {
 	const answer = await rpc(1, "tools/list");
-	expect(answer.status).toBe(200);
+	if (answer.status !== 200) throw new Error(`tools/list answered ${answer.status}`);
 	const tools = listedTools(answer);
 	if (tools === null) throw new Error(`tools/list did not answer a tool list: ${JSON.stringify(answer.body).slice(0, 300)}`);
 	advertised = new Map(tools.map((tool) => [tool.name, tool]));
@@ -150,7 +151,8 @@ beforeAll(async () => {
 		const schema = advertised.get(tool.name)?.outputSchema;
 		if (!schema) continue;
 		for (let i = 0; i < OUTPUT_SEEDS; i++) {
-			const value = generateValid(schema, schema, seededRandom(seedOf(`${tool.name}:out`, i)));
+			// Outputs carry no sentinel: a result's id may be recorded (approval_id), an argument may not.
+			const value = withoutSentinel(generateValid(schema, schema, seededRandom(seedOf(`${tool.name}:out`, i))));
 			if (isRecord(value) && tool.outputSchema.safeParse(value).success) {
 				plannedOutputs.set(tool.name, value);
 				break;
