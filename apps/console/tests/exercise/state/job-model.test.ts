@@ -329,7 +329,7 @@ describe("the job machine (declared: JOB_EVENTS)", () => {
 		expect(w).toMatchObject({ status: "FAILED", attempts: MAX_ATTEMPTS, runner: true, endedBy: "recoverFail", orphanRisk: false });
 		for (const e of OUTCOME_REPORTS) {
 			const after = applyStep(w, step(JOB_MACHINE, w.status, e));
-			expect(after, e).toMatchObject({ status: "FAILED", orphanRisk: true });
+			expect(after, `${e}`).toMatchObject({ status: "FAILED", orphanRisk: true });
 		}
 		// The apply-started PROCESSING (its second stage) is late too, and flags it.
 		const once = applyStep(w, step(JOB_MACHINE, w.status, "reportProcessing"));
