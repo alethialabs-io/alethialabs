@@ -32,6 +32,7 @@
 // `tests/lib/queries/environments-page.test.ts` asserts the option set does not shrink as the
 // query narrows.
 
+import { ENVIRONMENT_STAGES } from "@/lib/environments/stages";
 import { type FacetOption, asOptions, orderedOptions, tally } from "@/lib/queries/facets";
 import {
 	KEYSET_DEFAULT_LIMIT,
@@ -60,8 +61,6 @@ export interface EnvironmentFacts {
 	created_at: string;
 }
 
-/** The stages, in the order a change is promoted through them. */
-export const ENVIRONMENT_STAGES = ["development", "staging", "production"] as const;
 
 /** The facet options behind the bar: counts over EVERY environment of the project. */
 export interface EnvironmentFacetSet {

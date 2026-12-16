@@ -24,7 +24,7 @@ import {
 import { formatCaseNumber } from "@/components/support/cases/case-list-item";
 import { globalHref } from "@/lib/routing";
 import { JOB_TYPES } from "@/lib/jobs/format";
-import { SUPPORT_STATUS_LABELS } from "@/lib/validations/support";
+import { SUPPORT_STATUS_LABELS } from "@repo/support/status";
 import { cn } from "@repo/ui/utils";
 
 /**
