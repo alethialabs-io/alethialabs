@@ -4,10 +4,11 @@
 // The JOB machine against real Postgres (PX-L5, #9383; spec §4.4 step 3): the database tier of the
 // state-machine exercise.
 //
-// The job machine is not declared yet (PX-L5a, #9387, declares it); its transitions live in SQL —
-// claim_next_job, update_job_status, recover_stale_jobs — and in lib/jobs/cancel.ts. So this file
-// drives exactly those, as the runner and the console do, under generated sequences and under the
-// spec's ceiling of 16 concurrent actors, and checks the invariants after every step:
+// The job machine is declared in lib/state-machines/job.ts (PX-L5a, #9387), but its transitions are
+// performed in SQL — claim_next_job, update_job_status, recover_stale_jobs — and in lib/jobs/cancel.ts.
+// So this file drives exactly those, as the runner and the console do, under generated sequences and
+// under the spec's ceiling of 16 concurrent actors, holds what each one did to the declared table
+// (JOB_MACHINE), and checks the invariants after every step:
 //
 //   I1  a terminal job status (SUCCESS FAILED CANCELLED) never changes;
 //   I2  at most one in-flight job mutates one environment's state at a time (the state lock, and the
@@ -27,6 +28,8 @@ import { jobs, projectEnvironments, projects, runners, tofuStateLocks } from "@/
 import type { ProvisionJobStatus } from "@/lib/db/schema/enums";
 import { cancelJobAs, type RunInScope } from "@/lib/jobs/cancel";
 import { acquireStateLock, releaseStateLocksForJob } from "@/lib/runners/state-lock";
+import { JOB_MACHINE, RUNNER_REPORT_EVENTS } from "@/lib/state-machines/job";
+import { step as tableStep } from "@/lib/state-machines/table";
 import { actorDatabase, DB_ACTORS, fulfilled, pick, race, runSettings, seededRandom } from "../exercise/state/invariants-db";
 import { describeIfDb } from "./db";
 
@@ -165,7 +168,8 @@ describeIfDb("exercise · the job machine against real Postgres (I1 I2 I5 I9)", 
 					const status = pick(rng, REPORTS);
 					trail.push(`report ${status}`);
 					const applied = await report(owner, jobId, status);
-					const want = !TERMINAL.includes(before) || before === status;
+					// The declared table says whether this report moves the job; the SQL must agree.
+					const want = tableStep(JOB_MACHINE, before, RUNNER_REPORT_EVENTS[status]).ok;
 					if (applied !== want) violations.push(`report ${status} from ${before}: applied=${String(applied)}, expected ${String(want)}`);
 					const after = await read(jobId);
 					if (before === "CANCELLED" && (status === "SUCCESS" || status === "FAILED") && !orphanFlagged(after.execution_metadata)) {
@@ -179,7 +183,7 @@ describeIfDb("exercise · the job machine against real Postgres (I1 I2 I5 I9)", 
 				} else {
 					trail.push("cancel");
 					const out = await cancel(jobId);
-					const want = TERMINAL.includes(before) ? "not-cancellable" : "cancelled";
+					const want = tableStep(JOB_MACHINE, before, "cancel").ok ? "cancelled" : "not-cancellable";
 					if (out.kind !== want) violations.push(`cancel from ${before}: ${out.kind}, expected ${want}`);
 				}
 				const now = (await read(jobId)).status;
@@ -192,6 +196,28 @@ describeIfDb("exercise · the job machine against real Postgres (I1 I2 I5 I9)", 
 			}
 		}
 		expect(violations).toEqual([]);
+	});
+
+	it("a report on a QUEUED job is refused as not owned: update_job_status is no wider than the table", async () => {
+		// update_job_status's status guard admits any non-terminal status; the table declares the reports
+		// from CLAIMED and PROCESSING only. What closes the gap is runner_id, which a QUEUED job never
+		// carries — never claimed, or requeued by recovery. Every runner, at once, is refused.
+		const [requeued] = await seedQueued(1);
+		expect(await claim(seededRunners[0])).toBe(requeued);
+		await db().update(jobs).set({ claimed_at: sql`now() - interval '1 hour'` }).where(eq(jobs.id, requeued));
+		await db().update(runners).set({ last_heartbeat: sql`now() - interval '1 hour'` }).where(eq(runners.id, seededRunners[0].id));
+		await db().execute(sql`select * from recover_stale_jobs()`);
+		await db().update(runners).set({ last_heartbeat: sql`now()` }).where(eq(runners.id, seededRunners[0].id));
+		expect((await read(requeued)).status).toBe("QUEUED");
+		const [never] = await seedQueued(1);
+		for (const jobId of [never, requeued]) {
+			const results = await race(DB_ACTORS, (i) => report(seededRunners[i], jobId, pick(seededRandom(i), REPORTS)));
+			const answers = fulfilled(results);
+			expect(answers.length).toBe(DB_ACTORS);
+			expect(answers.every((a) => a === JOB_NOT_OWNED_SQLSTATE), `${answers.join(",")}`).toBe(true);
+			expect((await read(jobId)).status).toBe("QUEUED");
+		}
+		await db().update(jobs).set({ status: "CANCELLED" }).where(inArray(jobs.id, [never, requeued]));
 	});
 
 	it(`[I1] [I9] a cancel racing ${DB_ACTORS - 1} runner reports leaves one terminal status, and flags the orphan`, async () => {
