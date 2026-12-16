@@ -63,6 +63,9 @@ type stageDeployPayload struct {
 	// token), which JSON drops. It is not a secret, so it rides the payload, and runDeployStage puts
 	// it back so each clone and ArgoCD credential is sent with its provider's username (#6599).
 	GitProviders map[string]string `json:"git_providers,omitempty"`
+	// GitRefresher is the GitOps credential binding the parent registered (#9423). Not a secret: a
+	// binding id, an audience, a ServiceAccount name, the console URL and repo URLs.
+	GitRefresher *provisioner.GitCredentialRefresher `json:"git_refresher,omitempty"`
 }
 
 // stageDestroyPayload reconstructs provisioner.DestroyParams for a teardown (DryRun=false) or a
@@ -356,6 +359,8 @@ func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets,
 		// Add-on secret-knob values (W4.5 #640) — sourced from stageSecrets (parent scope
 		// or the allowlisted child env), never from the persisted payload.
 		AddOnSecretValues: sec.AddonSecrets,
+		// The in-cluster ArgoCD git credential refresher's binding (#9423); nil when none was registered.
+		GitRefresher: p.GitRefresher,
 	})
 	res := stageResult{}
 	if result != nil {
