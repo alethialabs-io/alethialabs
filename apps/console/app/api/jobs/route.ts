@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type SQL, eq, inArray, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -177,6 +177,71 @@ async function loadDestroyTarget(
 		return { cloud_identity_id: row.cloud_identity_id, legacyPersonal: true };
 	}
 	return null;
+}
+
+/** The job statuses that hold an environment: a job in one of them is "in flight". */
+const IN_FLIGHT_STATUSES = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
+
+/** The job a refused enqueue found in flight on its environment, as a 409 names it. */
+interface InFlightJob {
+	job_id: string;
+	job_type: string;
+	status: string;
+}
+
+/**
+ * The newest job in flight on `environmentId`, read inside the caller's org and the project the
+ * caller was just authorized to act on (the action's `authorize` ran before its env-status CAS
+ * refused), so the 409 can name it without reaching past what the caller may see. Best-effort: a
+ * failed read answers null, and the refusal is still a 409.
+ */
+async function inFlightJobOn(
+	db: ReturnType<typeof getServiceDb>,
+	scope: { orgId: string; projectId: string; environmentId: string },
+): Promise<InFlightJob | null> {
+	try {
+		const [row] = await db
+			.select({ job_id: jobs.id, job_type: jobs.job_type, status: jobs.status })
+			.from(jobs)
+			.where(
+				and(
+					eq(jobs.org_id, scope.orgId),
+					eq(jobs.project_id, scope.projectId),
+					eq(jobs.environment_id, scope.environmentId),
+					inArray(jobs.status, [...IN_FLIGHT_STATUSES]),
+				),
+			)
+			.orderBy(desc(jobs.created_at))
+			.limit(1);
+		return row ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The 409 body of an enqueue the env-status CAS refused (#9419): the sentence every client already
+ * shows, followed by which verb was refused and the job in flight, and the same facts as fields —
+ * `event` (the refused transition, e.g. `enqueueDeploy`), `environment_id` and `in_flight` — so a
+ * client can tell a plan in flight from a destroy in flight without parsing the sentence. No field
+ * carries a snapshot, a log or a credential.
+ */
+function envStateConflictBody(
+	e: EnvStateConflictError,
+	jobType: CreatableJobType,
+	environmentId: string | null,
+	inFlight: InFlightJob | null,
+) {
+	const detail = inFlight
+		? `${inFlight.job_type} job ${inFlight.job_id} is ${inFlight.status} on this environment.`
+		: "No job is in flight on this environment, so its current status does not allow it.";
+	return {
+		error: `${e.message} The ${jobType} was refused (${e.context}): ${detail}`,
+		code: "env_state_conflict",
+		event: e.context,
+		environment_id: environmentId,
+		in_flight: inFlight,
+	};
 }
 
 /** Narrows an untrusted body value to a CreatableJobType (no cast). */
@@ -643,8 +708,21 @@ async function queueJob(req: Request) {
 			// accepts). That is a CONFLICT with the resource's current state, not a server fault —
 			// the same request succeeds once the in-flight job settles. It was a 500 until #5090,
 			// which told the CLI user the console had broken when it had correctly refused.
+			// The body names the refused verb and the job in flight (#9419), so a client can tell which.
 			if (e instanceof EnvStateConflictError) {
-				return NextResponse.json({ error: e.message }, { status: 409 });
+				const conflictEnvId =
+					e.environmentId ?? (typeof environment_id === "string" && environment_id ? environment_id : null);
+				const inFlight =
+					conflictEnvId && typeof configuration_id === "string"
+						? await inFlightJobOn(db, {
+								orgId: actor.orgId,
+								projectId: configuration_id,
+								environmentId: conflictEnvId,
+							})
+						: null;
+				return NextResponse.json(envStateConflictBody(e, jobType, conflictEnvId, inFlight), {
+					status: 409,
+				});
 			}
 			// The apply or destroy was not authorized for this caller (lib/approvals/types.ts): a CLI
 			// login or service token presented no approval, or one that does not cover this job. A

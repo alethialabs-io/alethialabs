@@ -1,0 +1,59 @@
+---
+title: MCP access tools
+description: The 20 tools of the Alethia MCP server's access group — SSO enforcement, IdP group mappings, SCIM, audit-log streaming and the sign-in policy — their arguments, and what each returns.
+---
+
+{/* Source of truth: lib/ai/mcp/identity/ (apps/console), spread into EXTERNAL_TOOLS by
+    lib/ai/mcp/surface.ts. apps/console/tests/lib/ai/mcp/docs-reference.test.ts holds the rows of this
+    page and of /agents/tools, together, to the tools the server declares. */}
+
+The `access` group of the [MCP server](/agents/tools) manages who can enter your organization:
+[SSO enforcement](/reference/cli/identity/sso-policy),
+[group mappings](/reference/cli/identity/group-mapping), [SCIM](/reference/cli/identity/scim),
+[audit-log streaming](/reference/cli/identity/audit-stream) and the
+[sign-in policy](/reference/cli/identity/sign-in-policy). Add `?features=access` to the server URL to
+list only these tools.
+
+- **Reads need `read`.** They change nothing.
+- **A change needs `apply`, and only requests your approval.** No tool makes the change.
+- **No access tool returns a secret.** A person creates or rotates a SCIM token or a destination's
+  secret in the console or the CLI.
+
+## Reads
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `get_sso_policy` | none | Whether SSO is enforced and the plan includes it, whether you may change it, and the verified providers and domains. To a caller who may manage members, who turning it on would lock out. |
+| `get_group_mapping_settings` | none | Where group membership comes from (`none`, `scim` or `sso_claim`), the claim read, and the SSO providers. |
+| `list_claim_groups` | none | The claim groups a mapping can read, with how many people the latest sign-ins placed in each. |
+| `list_group_mappings` | none | Each mapping: the group it reads, and the team it links or the role it gives. |
+| `list_group_mapping_scim_groups` | none | The groups the identity provider pushed over SCIM, which a mapping reads while the source is `scim`. |
+| `preview_team_link` | `team_id`, and `claim_group_id` or `scim_group_id` | Who linking the team to the group would take off the team and put on it. Changes nothing. |
+| `preview_group_source_switch` | `group_source` | What switching the group source would change, for every member. Changes nothing. |
+| `get_group_claim_missing` | none | How many SSO sign-ins in the last seven days carried no groups claim, and when the latest was. |
+| `list_claim_values_seen` | none | The group-claim values your SSO providers sent, newest first, at most 200. Never who sent them. |
+| `get_scim_status` | none | Whether SCIM is included and served, and the base URL and token URL to configure an identity provider with. |
+| `list_scim_connections` | none | The SCIM connections and their credentials' metadata. Never a token. |
+| `list_scim_connection_events` | `connection_id` | The newest events of one SCIM connection. |
+| `get_audit_stream_status` | none | Whether audit-log streaming is included, the destination limit and the egress addresses. |
+| `list_audit_stream_destinations` | none | Each destination's kind, settings, state and last delivery. Never a secret. |
+| `get_sign_in_policy` | `proposed_phishing_resistant_only` (optional) | The second-factor and session-lifetime settings, and what the plan includes. To a caller who may manage members, who a stricter policy would step up. |
+
+## Change requests
+
+Each takes `change`, `reason` (optional) and `idempotency_key`, and returns an approval request:
+`approval_id`, `status`, `approve_url`, `digest_prefix`, `summary` and `expires_at`. Nothing
+changes until a person approves it in the console.
+
+| Tool | Scope | What the change can be |
+| --- | --- | --- |
+| `request_sso_policy_change` | `apply` | Turn enforced SSO on or off. |
+| `request_group_mapping_change` | `apply` | The group source and claim, a claim group, a role mapping, a team link, deleting a mapping, or a reconcile. |
+| `request_scim_change` | `apply` | Revoke a SCIM credential, or disconnect a SCIM connection. |
+| `request_audit_stream_change` | `apply` | Create an S3 destination; rename, edit, re-validate, pause, resume or delete a destination. |
+| `request_sign_in_policy_change` | `apply` | The second-factor requirement, passkeys only, identity-provider MFA, or the session lifetimes. |
+
+## Related
+
+- [MCP tool reference](/agents/tools)
+- [Security model for agents](/agents/security)
