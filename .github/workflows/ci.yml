@@ -2097,13 +2097,19 @@ jobs:
         run: node scripts/exercise/inventory.mjs --self-test
       # The exercise's ceilings (ruling D4): every §4.7 row is present, a PROPOSED row carries no
       # ceiling, and against the copy this tree goes INTO (dev for a dev PR, main for a promotion) a
-      # ceiling or a target may only fall and no row may disappear. The guards job is a shallow
-      # checkout, so the base branch is fetched first; a base without the file yet is said, not
-      # skipped silently.
+      # ceiling or a target may only fall and no row may disappear. The base is the PR's base, dev
+      # for a queue batch, and the pushed branch itself on a push (a promotion lands main at a dev
+      # commit whose ceilings dev may since have tightened further, which is not a rise). The guards
+      # job is a shallow checkout, so the base branch is fetched first; a base without the file yet
+      # is said, not skipped silently.
       - name: Product-exercise ceilings (apps/console/perf-budgets.yaml) only tighten
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          base="${GITHUB_BASE_REF:-dev}"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base="$GITHUB_BASE_REF" ;;
+            merge_group) base=dev ;;
+            *) base="$GITHUB_REF_NAME" ;;
+          esac
           git fetch --no-tags --depth=1 origin "+refs/heads/${base}:refs/remotes/origin/${base}"
           node scripts/exercise/lib/perf-budgets.mjs --check --base-ref "origin/${base}"
       - name: ...and that ratchet is not silently blind

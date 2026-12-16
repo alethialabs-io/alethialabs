@@ -538,7 +538,7 @@ export function catalogSection(tree) {
 					if (source === "import") rules.push("R3");
 					if (mgmt === "git") rules.push("R4");
 					const dimsHere = Object.entries(DIMENSION_SHAPES)
-						.filter(([, s]) => s.sources.includes(source) && s.placements.includes(placement) && s.management.includes(mgmt) && (s.clouds === null || s.clouds.includes(cloud)))
+						.filter(([, s]) => s.sources.includes(source) && s.placements.includes(placement) && s.management.includes(mgmt) && (s.clouds === null || s.clouds.includes(cloud)) && !(s.exclude ?? []).includes(cloud))
 						.map(([d, s]) => (s.kind === "dispatch-input" ? `${d} (dispatch input)` : d));
 					cells.push({ cloud, source, placement, management: mgmt, rules, real_cloud_dimensions: dimsHere, design_plan_exercise: sweep });
 				}

@@ -333,10 +333,11 @@ export const STATE_MACHINES = {
 
 /**
  * Which project shape each real-cloud e2e dimension exercises: starting points, placements and
- * management modes it builds, and the clouds it runs on (null = all five). Read the dimension
+ * management modes it builds, and the clouds it runs on (null = every offered cloud, minus
+ * `exclude`: the CLI-demo grid leaves Alibaba out). Read the dimension
  * definitions in scripts/e2e/resolve-dimension.sh and .github/workflows/e2e-nightly.yml before
  * changing a row. `fabric_demo` is a dispatch input of the nightly, not a dimension.
- * @type {Record<string, {sources: string[], placements: string[], management: string[], clouds: string[]|null, kind: "dimension"|"dispatch-input"}>}
+ * @type {Record<string, {sources: string[], placements: string[], management: string[], clouds: string[]|null, exclude?: string[], kind: "dimension"|"dispatch-input"}>}
  */
 export const DIMENSION_SHAPES = {
 	floor: { sources: ["standard", "blank"], placements: ["dedicated"], management: ["ui"], clouds: null, kind: "dimension" },
@@ -348,7 +349,8 @@ export const DIMENSION_SHAPES = {
 		sources: ["blank"],
 		placements: ["dedicated"],
 		management: ["ui"],
-		clouds: ["aws", "gcp", "azure", "hetzner"],
+		clouds: null,
+		exclude: ["alibaba"],
 		kind: "dimension",
 	},
 	gitops: {
