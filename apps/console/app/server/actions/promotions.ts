@@ -11,7 +11,8 @@
 // Every export here authorizes its caller. The service-role lifecycle (advancePromotionOnPlan,
 // applyPromotionApproval, finalizePromotionOnDeploy) lives in lib/promotions/lifecycle.ts, and its
 // settlement when a job ends without success (settlePromotionForJob) in lib/promotions/settle.ts: in
-// this `"use server"` file each would be a public, unauthorized Server Action. Do not move it back, and do not re-export it from here.
+// this `"use server"` file each would be a public, unauthorized Server Action. Do not move it back,
+// and do not re-export it from here.
 //
 // THE MUTATION CONTRACT (ADR 0005 D4, #6120). Every export returns `ActionResult<T>` through
 // `defineAction`: a refusal the user can act on is an `ActionRefusal` whose sentence reaches the
