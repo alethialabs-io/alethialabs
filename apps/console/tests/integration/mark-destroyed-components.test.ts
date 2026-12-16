@@ -31,8 +31,14 @@ vi.mock("@/lib/clusters/missing", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/clusters/missing")>()),
 	readEnvironmentObservation: m.readEnvironmentObservation,
 }));
-vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
-vi.mock("@/lib/alerts/emit", () => ({ emitActionEvent: vi.fn() }));
+vi.mock("@/lib/authz/activity", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/activity")>()),
+	recordActivity: vi.fn(),
+}));
+vi.mock("@/lib/alerts/emit", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/alerts/emit")>()),
+	emitActionEvent: vi.fn(),
+}));
 
 import { markEnvironmentDestroyedAction } from "@/app/server/actions/missing-cluster";
 import { BYO_MODULE_MAY_STILL_EXIST, MANAGED_MAY_STILL_EXIST } from "@/lib/clusters/mark-destroyed-components";
