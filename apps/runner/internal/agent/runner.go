@@ -878,7 +878,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 		return fmt.Errorf("deploy stopped at apply start: %w", lost)
 	}
 	// Whether the stage succeeded or not, a refresher it applied needs the cluster's keys recorded.
-	w.completeGitopsBinding(job.ID, payload.GitRefresher, workDir, stderr)
+	w.completeGitopsBinding(job.ID, payload.GitRefresher, workDir, w.clusterKeyReaderFor(ctx, job.ID, provider, vc, stdout, stderr), stderr)
 	if err := runErr; err != nil {
 		// On a mid-flight interruption, decide whether the killed work had reached the apply
 		// (state-mutating) phase. RunDeployV2 writes "apply" to workDir/phase just before
