@@ -85,6 +85,7 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `deployFailed` | `QUEUED` `PROVISIONING` | `FAILED` |
 | `planSuccess` | `QUEUED` `PROVISIONING` | `DRAFT` |
 | `planSuccessDeployed` | `QUEUED` `PROVISIONING` | `ACTIVE` |
+| `planSuccessPartial` | `QUEUED` `PROVISIONING` | `FAILED` |
 | `planFailed` | `QUEUED` `PROVISIONING` | `FAILED` |
 | `destroyStart` | `QUEUED` `PROVISIONING` `ACTIVE` | `DESTROYING` |
 | `destroySuccess` | `DESTROYING` `QUEUED` | `DESTROYED` |

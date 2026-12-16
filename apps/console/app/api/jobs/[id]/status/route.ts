@@ -41,6 +41,7 @@ import { getServiceDb } from "@/lib/db";
 import {
 	type EnvTransitionContext,
 	planSuccessContext,
+	readEnvFootprint,
 	transitionEnv,
 } from "@/lib/db/env-status";
 import { JOB_NOT_OWNED_SQLSTATE, pgErrorCode } from "@/lib/db/pg-error";
@@ -488,15 +489,10 @@ export async function PUT(
 					}
 				} else if (job.job_type === "PLAN") {
 					if (status === "SUCCESS") {
-						// A plan applies nothing: an environment whose infrastructure runs goes back to ACTIVE,
-						// and only a never-deployed (or torn-down) one rests at DRAFT (#9424). The deploy stamp
-						// is the witness — a DEPLOY success sets it, a DESTROY success clears it.
-						const [planned] = await db
-							.select({ last_deployed_at: projectEnvironments.last_deployed_at })
-							.from(projectEnvironments)
-							.where(eq(projectEnvironments.id, environmentId))
-							.limit(1);
-						await move(planSuccessContext(planned?.last_deployed_at != null));
+						// A plan applies nothing: an environment whose infrastructure runs goes back to ACTIVE
+						// (#9424), one whose failed first deploy may have left resources goes back to FAILED
+						// (#9449), and only one where nothing was applied (or all was torn down) rests at DRAFT.
+						await move(planSuccessContext(await readEnvFootprint(db, environmentId)));
 
 						// Persist what this plan says the environment COSTS. The runner has already run
 						// Infracost (packages/core/infracost) and posted the breakdown; until now nobody
