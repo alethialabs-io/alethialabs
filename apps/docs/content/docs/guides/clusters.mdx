@@ -78,9 +78,11 @@ For a **Missing** cluster with no run in progress, the record offers three choic
 until you pick one.
 
 - **Redeploy** or **Tear down** opens the environment on the canvas, where you deploy or destroy it.
-- **Mark as destroyed** records the environment and cluster as destroyed. It calls no cloud and starts
-  no job, so remove leftover resources in the cloud account yourself. The history stays, and you can
-  deploy again later.
+- **Mark as destroyed** records the environment, the cluster and what ran inside the cluster as
+  destroyed. A managed database, cache or queue, and a module you brought, can outlive the cluster, so
+  they are not recorded as destroyed: they show as **Failed**, with a message to check them. It calls
+  no cloud and starts no job, so remove leftover resources in the cloud account yourself. The history
+  stays, and you can deploy again later.
 
 ## Get a kubeconfig
 
