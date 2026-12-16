@@ -70,7 +70,7 @@ describe("the state-machine write-site census", () => {
 		const events = new Set((env?.sites ?? []).flatMap((s) => (s.event ? [s.event] : [])));
 		// The runner callbacks, a person's settle and the enqueues all reach the table through transitionEnv.
 		for (const e of ["deploySuccess", "deployFailed", "markDestroyed", "release", "enqueueDeploy", "enqueueDestroy", "enqueueAutoHeal"]) {
-			expect(events, e).toContain(e);
+			expect(events, `${e}`).toContain(e);
 		}
 		expect((env?.sites ?? []).some((s) => s.verdict === "CAS")).toBe(true);
 	});

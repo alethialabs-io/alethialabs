@@ -197,7 +197,7 @@ describe("the environment machine (declared: ENV_TRANSITIONS)", () => {
 	it(`answers ${SEQUENCES} seeded sequences of up to ${MAX_LENGTH} events with no untracked violation (seed ${SEED})`, () => {
 		const { report } = run(SEQUENCES, SEED);
 		const message = report.failures.slice(0, 3).map(describeFailure).join("\n\n");
-		expect(report.failures, message).toEqual([]);
+		expect(report.failures, `${message}`).toEqual([]);
 		// Every event was applied somewhere: an event the generator never fired was never tested.
 		const never = Object.entries(report.applied).filter(([, n]) => n === 0).map(([e]) => e);
 		expect(never).toEqual([]);
