@@ -29,7 +29,7 @@ export const ACTIONS = {
 	destroy: { actor: "user", weight: 4 },
 	cancel: { actor: "user", weight: 5 },
 	// The person, deciding a pending approval in the console (the engine the console's action calls).
-	approve: { actor: "person", weight: 8 },
+	approve: { actor: "person", weight: 10 },
 	reject: { actor: "person", weight: 2 },
 	// The runner: a stub speaking the real runner HTTP API (heartbeat, claim, status).
 	claim: { actor: "runner", weight: 12 },

@@ -156,6 +156,15 @@ function planDigest(jobId: string): string {
 	return createHash("sha256").update(`px-api-plan:${jobId}`).digest("hex");
 }
 
+/**
+ * The candidate an action works on: usually the newest (what a person would pick), one time in four
+ * any of them by the pick, so stale plans and approvals are exercised too.
+ */
+function newestMostly<T>(items: readonly T[], pick: number): T | undefined {
+	if (items.length === 0) return undefined;
+	return pick % 4 === 0 ? choose(items, Math.floor(pick / 4)) : items[items.length - 1];
+}
+
 /** An outcome from an HTTP answer. */
 function answered(kind: ActionKind, what: string, a: Answer): Outcome {
 	return { kind, what, status: a.status, detail: a.status >= 300 ? excerpt(a.body) : undefined };
@@ -220,7 +229,7 @@ async function act(w: World, s: RunState, action: Action): Promise<Outcome> {
 			// With no plan of the right mode, ask for an approval of the other mode's plan: an illegal
 			// request the console must refuse with a 4xx.
 			const pool = plans.length > 0 ? plans : (await readJobs(w)).filter((j) => j.job_type === "PLAN");
-			const plan = choose([...pool].reverse(), pick);
+			const plan = newestMostly(pool, pick);
 			if (!plan) return { kind, what: "no plan to ask about", status: "noop" };
 			const a = await asUser(w, "POST", "/api/approvals", { plan_job_id: plan.id, operation: destroy ? "destroy" : "deploy" });
 			return answered(kind, `approval for plan ${plan.id.slice(0, 8)}`, a);
@@ -229,7 +238,7 @@ async function act(w: World, s: RunState, action: Action): Promise<Outcome> {
 		case "destroy": {
 			const destroy = kind === "destroy";
 			const approvals = (await readApprovals(w)).filter((x) => x.status === "approved" && x.operation === (destroy ? "destroy" : "deploy"));
-			const approval = choose([...approvals].reverse(), pick);
+			const approval = newestMostly(approvals, pick);
 			if (!approval) {
 				// No approval to present: send the request without one. A service token is refused (4xx).
 				const plan = choose((await readJobs(w)).filter((j) => j.job_type === "PLAN").reverse(), pick);
@@ -263,7 +272,7 @@ async function act(w: World, s: RunState, action: Action): Promise<Outcome> {
 		case "reject": {
 			const all = await readApprovals(w);
 			const pending = all.filter((x) => x.status === "pending");
-			const target = choose(pending.length > 0 ? pending : all, pick);
+			const target = pending.length > 0 ? newestMostly(pending, pick) : choose(all, pick);
 			if (!target) return { kind, what: "no approval to decide", status: "noop" };
 			try {
 				const d = await decide(w, target.id, kind);
@@ -513,6 +522,7 @@ async function main(): Promise<number> {
 		for (const r of result.i6Failures) i6Reasons.add(r);
 		if (result.violations.length === 0) {
 			console.log(`  sequence ${n + 1} (seed ${seqSeed}): ${steps.length} steps, no violation`);
+			console.log(result.trail.map((t) => `    ${t}`).join("\n"));
 			continue;
 		}
 		const broken = brokenIn(result);

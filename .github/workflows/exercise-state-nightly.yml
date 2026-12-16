@@ -259,7 +259,7 @@ jobs:
           elif [ "$EVENT" = "pull_request" ]; then seed=20261216
           else seed=$(( RUN_ID % 2147483647 )); fi
           # A pull request runs a short, fixed sample; the night runs more, longer sequences.
-          if [ "$EVENT" = "pull_request" ]; then n=3; len=15; else n=8; len=25; fi
+          if [ "$EVENT" = "pull_request" ]; then n=3; len=30; else n=8; len=40; fi
           {
             echo "EXERCISE_STATE_API_SEED=$seed"
             echo "EXERCISE_STATE_API_SEQUENCES=$n"
