@@ -427,6 +427,63 @@ function writeFixture(dir) {
 			"\tprojectCmd.AddCommand(projectListCmd)",
 			'\tprojectListCmd.Flags().StringVar(&x, "limit", "", "")',
 			'\tprojectCmd.PersistentFlags().StringP("env", "e", "", "")',
+			"\taddYesFlag(projectListCmd, &yes)",
+			"\tfor _, c := range []*cobra.Command{projectListCmd} {",
+			'\t\tc.Flags().Bool(cmdmeta.DryRunFlag, false, "")',
+			"\t}",
+			"\tregisterShellGlobalFlags(rootCmd)",
+			"}",
+			"// a helper that names its flags literally, through a FlagSet local, and through another helper",
+			"func addYesFlag(cmd *cobra.Command, target *bool) {",
+			'\tf := cmd.Flags()',
+			'\tf.BoolVarP(target, "yes", "y", false, "")',
+			"\taddSelector(cmd)",
+			"}",
+			"// a helper that takes its names from a spec table",
+			"func addSelector(cmd *cobra.Command) {",
+			"\tfor _, f := range selectorFields {",
+			'\t\tcmd.Flags().String(f.Flag, "", f.Usage)',
+			"\t}",
+			"}",
+			"var selectorFields = []selectorField{",
+			'\t{Flag: "type", Usage: "a {brace} in a string"},',
+			"\t{Flag: selectorKeyStatus},",
+			"}",
+			'const selectorKeyStatus = "status"',
+			"// a root helper whose names come from a Command/Key lookup",
+			"func registerShellGlobalFlags(cmd *cobra.Command) {",
+			'\tout := mustShellField("alethia", shellKeyOutput)',
+			"\tcmd.PersistentFlags().StringP(out.Flag, out.Shorthand, out.Default, out.Usage)",
+			"}",
+			'var shellFields = []shellField{{Command: "alethia", Key: shellKeyOutput, Flag: "output"}}',
+			"// a table filtered per command, and a catalog guard (the registerOpsVerb shape)",
+			'var projectShowCmd = &cobra.Command{Use: "show"}',
+			"func init() {",
+			"\tprojectCmd.AddCommand(projectShowCmd)",
+			"\tregisterVerb(projectShowCmd)",
+			"\tregisterVerb(projectListCmd)",
+			"}",
+			"func registerVerb(cmd *cobra.Command) {",
+			'\tpath := "alethia project " + cmd.Use',
+			"\tfor _, f := range verbFields {",
+			"\t\tif f.Command != path {",
+			"\t\t\tcontinue",
+			"\t\t}",
+			'\t\tcmd.Flags().String(f.Flag, "", "")',
+			"\t}",
+			"\tif a, ok := actionFor(path); ok && !a.ReadOnly {",
+			'\t\tcmd.Flags().Bool("force", false, "")',
+			"\t}",
+			"}",
+			'var verbFields = []verbField{{Command: "alethia project show", Flag: "reason"}, {Command: "alethia project list", Flag: "why"}}',
+			'var actions = []action{{Command: "alethia project show", ReadOnly: true}, {Command: "alethia project list"}}',
+			"func actionFor(path string) (action, bool) {",
+			"\tfor _, a := range actions {",
+			"\t\tif a.Command == path {",
+			"\t\t\treturn a, true",
+			"\t\t}",
+			"\t}",
+			"\treturn action{}, false",
 			"}",
 			"var metaProject = []cmdmeta.Meta{",
 			'\t{Path: "alethia project list", Examples: []cmdmeta.Example{{Cmd: "alethia project list"}}},',
@@ -434,6 +491,7 @@ function writeFixture(dir) {
 			"",
 		].join("\n"),
 	);
+	put("apps/cli/pkg/cmdmeta/cmdmeta.go", 'package cmdmeta\nconst DryRunFlag = "dry-run"\n');
 	put("apps/cli/cmd/root_test.go", "package cmd\nfunc TestList(t *testing.T) { _ = projectListCmd }\n");
 	put("apps/cli/cmd/addon_bump_test.go", "package cmd\n");
 	put("test/e2e/t2_cli_demo.go", 'package e2e\nvar steps = []Step{{\n\tArgv:  []string{"project", "list"},\n\tReach: CLIDriven,\n}}\n');
@@ -487,6 +545,20 @@ function selfTest() {
 		ok("the flow heuristic finds the spec naming the route", inv.console_routes.find((r) => r.route === "/[org]/projects")?.covered_by.flow_specs_heuristic.includes("e2e/flows/projects.spec.ts"));
 		ok("a public route is public and outside the audit", inv.console_routes.some((r) => r.route === "/login" && r.surface === "public" && !r.covered_by.audit_leg_R1_R8_T5_T7_B1_B6));
 		ok("flags carry their persistence (*--env) and literal names", JSON.stringify(inv.cli.commands.find((c) => c.path === "project")?.flags) === '["*--env"]');
+		const listFlags = JSON.stringify(inv.cli.commands.find((c) => c.path === "project list")?.flags);
+		ok(
+			"a helper's flags reach the command it is given: literal, FlagSet local, nested helper, spec table, constant, range loop (#9420)",
+			listFlags === '["--dry-run","--force","--limit","--status","--type","--why","--yes"]',
+			listFlags,
+		);
+		ok(
+			"a table entry naming a Command applies to that command only, and a catalog guard that fails registers nothing",
+			JSON.stringify(inv.cli.commands.find((c) => c.path === "project show")?.flags) === '["--reason"]',
+			JSON.stringify(inv.cli.commands.find((c) => c.path === "project show")?.flags),
+		);
+		ok("a parent's persistent flag is folded into its child's inherited_flags", JSON.stringify(inv.cli.commands.find((c) => c.path === "project list")?.inherited_flags) === '["*--env"]');
+		ok("the root's persistent flags are listed once, as global_flags", JSON.stringify(inv.cli.global_flags) === '["*--output"]', JSON.stringify(inv.cli.global_flags));
+		ok("every declaration in the fixture resolves (no computed names)", inv.cli.flag_declarations_with_computed_names === 0, String(inv.cli.flag_declarations_with_computed_names));
 		ok("the real-binary column reads the CLIDriven beat", inv.cli.commands.find((c) => c.path === "project list")?.covered_by.real_binary_real_control_plane === true);
 		ok("an error code whose value is another package's constant is still counted", inv.cli.error_codes.includes("delete_blocked"));
 		ok("exit codes are snake-cased with acronyms kept (cli_too_old)", inv.cli.exit_codes["14"] === "cli_too_old");
