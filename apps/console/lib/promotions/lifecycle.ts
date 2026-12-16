@@ -25,7 +25,7 @@
 // Keep this module's import graph free of lib/auth and lib/authz/guard, and never add `"use server"`.
 // tests/lib/promotions/lifecycle-import.test.ts holds that line.
 
-import { and, desc, eq, or } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { planDigestOf } from "@/lib/approvals/plan-binding";
 import { requireApplyAuthorization } from "@/lib/approvals/types";
 import { signedJob } from "@/lib/db/signed-job";
@@ -51,6 +51,7 @@ import {
 } from "@/lib/promotions/gates";
 import { claimApprovalSlot } from "@/lib/promotions/approve";
 import { transitionPromotion } from "@/lib/promotions/transition";
+import { withdrawQueuedJob } from "@/lib/jobs/withdraw";
 import { getEnforcingValuesForEnvironment } from "@/lib/queries/classification";
 import { projectCloudRefusal } from "@/lib/queries/projects";
 import type { GateResult } from "@/types/jsonb.types";
@@ -61,6 +62,9 @@ import type { GateResult } from "@/types/jsonb.types";
  * it (lib/state-machines/promotion.ts, PROMOTION_UNWRITTEN).
  */
 export const IN_FLIGHT = ["PENDING_PLAN", "PENDING_APPROVAL", "APPROVED", "DEPLOYING"] as const;
+
+/** The reason a DEPLOY is withdrawn when its promotion ended before it could start. */
+export const PROMOTION_ENDED_BEFORE_DEPLOY = "The promotion was cancelled or rejected before its deploy started";
 
 /** A row of `environment_promotions`. */
 export type PromotionRow = typeof environmentPromotions.$inferSelect;
@@ -144,41 +148,6 @@ export async function finalizePromotionOnDeploy(jobId: string): Promise<void> {
 	await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploySucceeded", {
 		completed_at: new Date(),
 	});
-}
-
-/**
- * Marks FAILED the in-flight promotion whose PLAN or DEPLOY job is `jobId` (service role) — and only
- * that one. No-op when the job backs no in-flight promotion.
- *
- * The promotion is addressed by the failed job itself: its `plan_job_id` or `deploy_job_id` is
- * `jobId`, and it belongs to the job's own project (so to that project's organization). This used to
- * pick ONE in-flight promotion with `LIMIT 1` across every project and only then compare its job ids,
- * so with two promotions in flight the row picked was usually not the failing one: the owning
- * promotion stayed in flight and kept its target's one-active-promotion slot
- * (`env_promotions_one_active_per_target`), blocking the next promotion there (#6228).
- *
- * The update is a single guarded statement — the `jobFailed` event — so a promotion that already left
- * the in-flight states (SUCCEEDED, CANCELLED, …) is never rewritten to FAILED.
- */
-export async function failPromotionForJob(jobId: string): Promise<void> {
-	const db = getServiceDb();
-	const [job] = await db
-		.select({ project_id: jobs.project_id })
-		.from(jobs)
-		.where(eq(jobs.id, jobId))
-		.limit(1);
-	// A job with no project backs no promotion.
-	if (!job?.project_id) return;
-	await transitionPromotion(
-		db,
-		and(
-			eq(environmentPromotions.project_id, job.project_id),
-			// Either phase's job can be the failing one.
-			or(eq(environmentPromotions.plan_job_id, jobId), eq(environmentPromotions.deploy_job_id, jobId)),
-		),
-		"jobFailed",
-		{ error_message: "The promotion's job failed", completed_at: new Date() },
-	);
 }
 
 /**
@@ -373,9 +342,9 @@ async function applyGateDecision(
 		// Move the target env to QUEUED through the CAS FIRST (lib/db/env-status.ts). This runs on the
 		// service DB from a runner-callback chain (advancePromotionOnPlan) — NOT a transaction — so on a
 		// lost race (the env moved out of a deployable state under the promotion) we must not insert an
-		// orphan DEPLOY job: bail without advancing the promotion. transitionEnv logged + alerted. No
-		// reconciler settles the promotion left behind (lib/reconcile never reads promotions): it stays
-		// in flight, holding the target's slot, until a person cancels it (#9492).
+		// orphan DEPLOY job. transitionEnv logged + alerted. The promotion is BLOCKED (the `block` event,
+		// so only while it is still evaluating), which releases the target's slot: no reconciler reads
+		// promotions, so one left in flight here held that slot until a person cancelled it (#9492).
 		const moved = await transitionEnv(
 			db,
 			promotion.target_environment_id,
@@ -383,7 +352,15 @@ async function applyGateDecision(
 			null,
 			{ orgId: promotion.org_id, projectId: promotion.project_id },
 		);
-		if (!moved) return;
+		if (!moved) {
+			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+				gate_evaluations: evaluation,
+				error_message:
+					"The target environment was busy with another change when the promotion was ready to deploy, so nothing was deployed. Promote again once it has settled.",
+				updated_at: now,
+			});
+			return;
+		}
 		await assertJobQuotaAllowed(promotion.org_id ?? promotion.user_id);
 		// Reuse the plan job's frozen snapshot for an idempotent DEPLOY of the candidate.
 		const [job] = await db
@@ -412,11 +389,18 @@ async function applyGateDecision(
 			jobId: job.id,
 			planJobId: planJob.id,
 		});
-		await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploy", {
+		const deploying = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploy", {
 			deploy_job_id: job.id,
 			gate_evaluations: evaluation,
 			updated_at: now,
 		});
+		// The DEPLOY is enqueued before the promotion moves, so a cancel or a reject can land in between
+		// and win the promotion's CAS. The DEPLOY it would have run is then withdrawn while no runner
+		// holds it (digest #9419): nothing deploys for a promotion that has ended.
+		if (!deploying) {
+			await withdrawQueuedJob(db, job.id, PROMOTION_ENDED_BEFORE_DEPLOY);
+			return;
+		}
 		notifyScaler();
 		return;
 	}

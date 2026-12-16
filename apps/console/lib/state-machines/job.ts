@@ -101,7 +101,7 @@ export const JOB_EVENT_WRITERS = {
 	reportFailed: ["update_job_status"],
 	reportCancelled: ["update_job_status"],
 	cancel: ["cancelJobAs", "cancelJobBg"],
-	expire: ["expireUnclaimedLifecycleJobs", "sweepExpiredKubeconfigMints"],
+	expire: ["expireUnclaimedLifecycleJobs", "sweepExpiredKubeconfigMints", "withdrawQueuedJob"],
 	recoverRequeue: ["recover_stale_jobs"],
 	recoverFail: ["recover_stale_jobs"],
 } as const satisfies { readonly [K in JobEvent]: readonly string[] };

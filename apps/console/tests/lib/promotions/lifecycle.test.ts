@@ -22,6 +22,8 @@ const fake = vi.hoisted(() => {
 	const inserted: unknown[] = [];
 	/** Every `.set(...)` payload, in order. */
 	const updated: unknown[] = [];
+	/** The row count each awaited UPDATE reports, consumed in call order; 1 (it moved) once empty. */
+	const updateCounts: number[] = [];
 
 	/** A drizzle-shaped builder: every step returns itself; awaiting it resolves the scripted rows. */
 	class Chain implements PromiseLike<unknown[]> {
@@ -65,12 +67,14 @@ const fake = vi.hoisted(() => {
 			onFulfilled?: ((rows: unknown[]) => A | PromiseLike<A>) | null,
 			onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
 		): PromiseLike<A | B> {
+			// An UPDATE answers its row count the way postgres-js does (`count` on the result), which is
+			// what transitionPromotion's compare-and-set reads.
 			const rows =
 				this.kind === "select"
 					? (selects.shift() ?? [])
 					: this.kind === "insert"
 						? (insertReturns.shift() ?? [])
-						: [];
+						: Object.assign([], { count: updateCounts.shift() ?? 1 });
 			return Promise.resolve(rows).then(onFulfilled, onRejected);
 		}
 	}
@@ -87,9 +91,10 @@ const fake = vi.hoisted(() => {
 		insertReturns.length = 0;
 		inserted.length = 0;
 		updated.length = 0;
+		updateCounts.length = 0;
 	}
 
-	return { db, selects, insertReturns, inserted, updated, reset };
+	return { db, selects, insertReturns, inserted, updated, updateCounts, reset };
 });
 
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fake.db }));
@@ -114,8 +119,8 @@ import { claimApprovalSlot } from "@/lib/promotions/approve";
 import {
 	advancePromotionOnPlan,
 	applyPromotionApproval,
-	failPromotionForJob,
 	finalizePromotionOnDeploy,
+	PROMOTION_ENDED_BEFORE_DEPLOY,
 } from "@/lib/promotions/lifecycle";
 import { getEnforcingValuesForEnvironment } from "@/lib/queries/classification";
 import { projectCloudRefusal } from "@/lib/queries/projects";
@@ -283,7 +288,7 @@ describe("advancePromotionOnPlan", () => {
 		expect(notifyScaler).not.toHaveBeenCalled();
 	});
 
-	it("inserts no DEPLOY when the env CAS loses the race", async () => {
+	it("inserts no DEPLOY when the env CAS loses the race, and blocks the promotion so it frees its slot (#9492)", async () => {
 		fake.selects.push([PROMOTION], [PLAN_JOB]);
 		scriptGateContext({});
 		vi.mocked(transitionEnv).mockResolvedValue(false);
@@ -291,7 +296,29 @@ describe("advancePromotionOnPlan", () => {
 		await advancePromotionOnPlan("plan-1");
 
 		expect(fake.inserted).toEqual([]);
-		expect(fake.updated).toEqual([]);
+		expect(fake.updated).toEqual([
+			expect.objectContaining({
+				status: "BLOCKED",
+				error_message: expect.stringMatching(/environment was busy.*Promote again/),
+			}),
+		]);
+		expect(notifyScaler).not.toHaveBeenCalled();
+	});
+
+	it("withdraws the DEPLOY it enqueued when a cancel or a reject won the promotion first (#9419)", async () => {
+		fake.selects.push([PROMOTION], [PLAN_JOB]);
+		scriptGateContext({});
+		fake.insertReturns.push([{ id: "deploy-1" }]);
+		// The `deploy` event finds the promotion already ended: its compare-and-set moves no row.
+		fake.updateCounts.push(0);
+
+		await advancePromotionOnPlan("plan-1");
+
+		expect(fake.inserted).toEqual([expect.objectContaining({ job_type: "DEPLOY", status: "QUEUED" })]);
+		expect(fake.updated).toEqual([
+			expect.objectContaining({ status: "DEPLOYING", deploy_job_id: "deploy-1" }),
+			expect.objectContaining({ status: "CANCELLED", error_message: PROMOTION_ENDED_BEFORE_DEPLOY }),
+		]);
 		expect(notifyScaler).not.toHaveBeenCalled();
 	});
 
@@ -385,31 +412,6 @@ describe("finalizePromotionOnDeploy", () => {
 		await finalizePromotionOnDeploy("deploy-1");
 		expect(fake.updated).toEqual([expect.objectContaining({ status: "SUCCEEDED" })]);
 	});
-});
-
-describe("failPromotionForJob", () => {
-	it("is a no-op when the job does not exist", async () => {
-		fake.selects.push([]);
-		await failPromotionForJob("plan-1");
-		expect(fake.updated).toEqual([]);
-	});
-
-	it("is a no-op when the job has no project (it can back no promotion)", async () => {
-		fake.selects.push([{ project_id: null }]);
-		await failPromotionForJob("plan-1");
-		expect(fake.updated).toEqual([]);
-	});
-
-	it("marks the promotion FAILED for its deploy job", async () => {
-		fake.selects.push([{ project_id: "proj-1" }]);
-		await failPromotionForJob("deploy-1");
-		expect(fake.updated).toEqual([
-			expect.objectContaining({ status: "FAILED", error_message: "The promotion's job failed" }),
-		]);
-	});
-	// Which row the guarded UPDATE reaches (the job's own promotion, in its project, only while in
-	// flight) is a predicate this fake cannot evaluate: tests/integration/promotion-failure-lookup.test.ts
-	// proves it against Postgres.
 });
 
 describe("applyPromotionApproval", () => {

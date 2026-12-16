@@ -9,9 +9,10 @@
 // See lib/promotions/{diff,gates}.ts for the pure engines.
 //
 // Every export here authorizes its caller. The service-role lifecycle (advancePromotionOnPlan,
-// applyPromotionApproval, finalizePromotionOnDeploy, failPromotionForJob) lives in
-// lib/promotions/lifecycle.ts: in this `"use server"` file each would be a public, unauthorized
-// Server Action. Do not move it back, and do not re-export it from here.
+// applyPromotionApproval, finalizePromotionOnDeploy) lives in lib/promotions/lifecycle.ts, and its
+// settlement when a job ends without success (settlePromotionForJob) in lib/promotions/settle.ts: in
+// this `"use server"` file each would be a public, unauthorized Server Action. Do not move it back,
+// and do not re-export it from here.
 //
 // THE MUTATION CONTRACT (ADR 0005 D4, #6120). Every export returns `ActionResult<T>` through
 // `defineAction`: a refusal the user can act on is an `ActionRefusal` whose sentence reaches the
@@ -50,6 +51,7 @@ import {
 } from "@/lib/promotions/lifecycle";
 import { promotionInActorOrg } from "@/lib/promotions/org-binding";
 import { transitionPromotion } from "@/lib/promotions/transition";
+import { withdrawQueuedJob } from "@/lib/jobs/withdraw";
 import { promotionEventAllowed } from "@/lib/state-machines/promotion";
 import type { ApproverSpec } from "@/types/jsonb.types";
 import {
@@ -324,6 +326,19 @@ async function cancel(promotionId: string): Promise<null> {
 		completed_at: new Date(),
 	});
 	if (!moved) throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
+	// A DEPLOYING promotion's DEPLOY that no runner has claimed yet is withdrawn with it, so a cancelled
+	// promotion deploys nothing (digest #9419). Read after the CAS: a gate evaluation may have set the
+	// DEPLOY between the read above and the cancel. One a runner already holds keeps running — stopping a
+	// running apply is the job's own cancel (Jobs page), which the caller can take from there. A DEPLOY
+	// enqueued but not yet recorded on the promotion is withdrawn by the gate evaluation itself, which
+	// loses its CAS to this cancel (lib/promotions/lifecycle.ts, applyGateDecision).
+	const [after] = await getServiceDb()
+		.select({ deploy_job_id: environmentPromotions.deploy_job_id })
+		.from(environmentPromotions)
+		.where(eq(environmentPromotions.id, promotionId))
+		.limit(1);
+	if (after?.deploy_job_id)
+		await withdrawQueuedJob(getServiceDb(), after.deploy_job_id, "The promotion was cancelled before its deploy started");
 	return null;
 }
 
