@@ -13,6 +13,7 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 import { finalizeDeployment } from "@/lib/jobs/finalize-deployment";
 import { getServiceDb } from "@/lib/db";
 import {
+	projectAddons,
 	projectCaches,
 	projectCluster,
 	projectDatabases,
@@ -121,7 +122,7 @@ describe("finalizeDeployment — guards, and what a DESTROY writes", () => {
 		expect(updates).toHaveLength(0);
 	});
 
-	it("records a non-BYO DESTROY's teardown: the env's deploy stamp cleared, its cluster, databases, caches and queues DESTROYED (#6122, #9425)", async () => {
+	it("records a non-BYO DESTROY's teardown: the env's deploy stamp cleared, its cluster, databases, caches, queues and add-ons DESTROYED (#6122, #9425, #9388)", async () => {
 		const { updates, writeFor } = mockDb([{ ...fullJob(), job_type: "DESTROY" }]);
 		await finalizeDeployment("job-1");
 		expect(updates.map((u) => u.table)).toEqual([
@@ -130,9 +131,10 @@ describe("finalizeDeployment — guards, and what a DESTROY writes", () => {
 			projectDatabases,
 			projectCaches,
 			projectQueues,
+			projectAddons,
 		]);
 		expect(writeFor(projectEnvironments)?.set).toMatchObject({ last_deployed_at: null });
-		for (const table of [projectCluster, projectDatabases, projectCaches, projectQueues]) {
+		for (const table of [projectCluster, projectDatabases, projectCaches, projectQueues, projectAddons]) {
 			expect(writeFor(table)?.set).toMatchObject({ status: "DESTROYED" });
 		}
 	});
@@ -334,6 +336,7 @@ describe("finalizeDeployment — BYO IaC deployed-commit tracking", () => {
 			projectDatabases,
 			projectCaches,
 			projectQueues,
+			projectAddons,
 		]);
 		expect(writeFor(projectIacSources)?.set).toMatchObject({ deployed_commit_sha: null });
 	});

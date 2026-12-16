@@ -368,7 +368,8 @@ describeIfDb("BYO-IaC continuous re-proving + reconcile — real Postgres", () =
 		// rows: deployed_commit_sha stayed NULL, so DESTROY was refused on live BYO infrastructure
 		// while detach (which reads a null as "nothing deployed") would delete the only handle to it.
 		const attachEnv = await seedEnv("byo-fabric-attach", "development");
-		const deployEnv = await seedEnv("byo-fabric-deploy", "staging");
+		// The deploy is in flight on its environment: the writeback is gated on deploySuccess's from-set (#9388).
+		const deployEnv = await seedEnv("byo-fabric-deploy", "staging", { status: "PROVISIONING" });
 
 		await db.insert(projectIacSources).values({
 			project_id: projectId,

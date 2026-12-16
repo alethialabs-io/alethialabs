@@ -25,13 +25,13 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 259 write sites · 2804 files scanned.
+27 machines · 44 machine-typed columns · 260 write sites · 2805 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
 | job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
-| component (project components) | `component_status` | 16 | 33 | 16 | 16 | implicit |
+| component (project components) | `component_status` | 16 | 34 | 17 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
@@ -197,45 +197,55 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 
 ## component (project components)
 
-Enum `component_status`: `PENDING` `CREATING` `ACTIVE` `UPDATING` `FAILED` `DESTROYING` `DESTROYED`. Terminal: `DESTROYED`.
+Enum `component_status`: `PENDING` `CREATING` `ACTIVE` `UPDATING` `FAILED` `DESTROYING` `DESTROYED`. Terminal: none declared.
 Columns: `project_addons.status`, `project_caches.status`, `project_cluster.status`, `project_container_registries.status`, `project_databases.status`, `project_dns.status`, `project_helm_registries.status`, `project_iac_sources.status`, `project_network.status`, `project_nosql_tables.status`, `project_observability.status`, `project_queues.status`, `project_secrets.status`, `project_services.status`, `project_storage_buckets.status`, `project_topics.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/app/server/actions/addons.ts › enableAddon` | `project_addons.status` | insert | `PENDING` | — | — |
-| `apps/console/app/server/actions/addons.ts › enableAddon #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — |
-| `apps/console/app/server/actions/byo-charts.ts › attachByoChart` | `project_addons.status` | insert | `PENDING` | — | — |
-| `apps/console/app/server/actions/byo-charts.ts › attachByoChart #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — |
-| `apps/console/app/server/actions/byo-iac.ts › attachIacSource` | `project_iac_sources.status` | insert | `PENDING` | — | — |
-| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` |
-| `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #4` | `project_databases.status` | insert | dynamic: `values built elsewhere (data.databases.map((db) => ({ ...base, ...db })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › writeComponents #7` | `project_topics.status` | insert | dynamic: `values built elsewhere (data.topics.map((t) => ({ ...base, ...t })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows #2` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows #3` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows #4` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows #5` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — |
-| `apps/console/app/server/actions/projects.ts › subRows #6` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — |
-| `apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth` | `project_addons.status` | update | dynamic: `addonComponentStatus(s.health)` | unguarded | `and( eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId), eq(projectAddons.addon_id, addonId), ),` |
-| `apps/console/lib/cli/create-cluster-shape.ts › insertCreateTimeClusters` | `project_cluster.status` | insert | `PENDING` | — | — |
-| `apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus` | `project_iac_sources.status` | update | dynamic: `status` | unguarded | `and( eq(projectIacSources.project_id, projectId), iacSourceFabricScope(environmentId), ),` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment` | `project_iac_sources.status` | update | `ACTIVE` `DESTROYED` | unguarded | `and( eq(projectIacSources.project_id, job.project_id), iacSourceFabricScope(job.environment_id), ),` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #2` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #3` | `project_databases.status` | update | `DESTROYED` | unguarded | `and(eq(projectDatabases.project_id, projectId), eq(projectDatabases.environment_id, environmentId))` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #4` | `project_caches.status` | update | `DESTROYED` | unguarded | `and(eq(projectCaches.project_id, projectId), eq(projectCaches.environment_id, environmentId))` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #5` | `project_queues.status` | update | `DESTROYED` | unguarded | `and(eq(projectQueues.project_id, projectId), eq(projectQueues.environment_id, environmentId))` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #6` | `project_cluster.status` | update | `ACTIVE` | unguarded | `inEnv(projectCluster)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #7` | `project_databases.status` | update | dynamic: `s` | unguarded | `eq(projectDatabases.id, d.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #8` | `project_caches.status` | update | dynamic: `s` | unguarded | `eq(projectCaches.id, c.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #9` | `project_queues.status` | update | dynamic: `s` | unguarded | `eq(projectQueues.id, q.id)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #10` | `project_databases.status` | update | `ACTIVE` | unguarded | `inEnv(projectDatabases)` |
-| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #11` | `project_caches.status` | update | `ACTIVE` | unguarded | `inEnv(projectCaches)` |
+| Event | From | To |
+|---|---|---|
+| `reattach` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `PENDING` |
+| `applyStart` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `CREATING` |
+| `applySucceeded` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `ACTIVE` |
+| `applyFailed` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `FAILED` |
+| `destroyStart` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `DESTROYING` |
+| `destroySucceeded` | `PENDING` `CREATING` `ACTIVE` `FAILED` `DESTROYING` `DESTROYED` | `DESTROYED` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/app/server/actions/addons.ts › enableAddon` | `project_addons.status` | insert | `PENDING` | — | — | initial |
+| `apps/console/app/server/actions/addons.ts › enableAddon #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — | event reattach |
+| `apps/console/app/server/actions/byo-charts.ts › attachByoChart` | `project_addons.status` | insert | `PENDING` | — | — | initial |
+| `apps/console/app/server/actions/byo-charts.ts › attachByoChart #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — | event reattach |
+| `apps/console/app/server/actions/byo-iac.ts › attachIacSource` | `project_iac_sources.status` | insert | `PENDING` | — | — | initial |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #4` | `project_databases.status` | insert | dynamic: `values built elsewhere (data.databases.map((db) => ({ ...base, ...db })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #7` | `project_topics.status` | insert | dynamic: `values built elsewhere (data.topics.map((t) => ({ ...base, ...t })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows #2` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows #3` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows #4` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows #5` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › subRows #6` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — | ESCAPE |
+| `apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth` | `project_addons.status` | update | dynamic: `addonComponentStatus(s.health)` | unguarded | `and( eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId), eq(projectAddons.addon_id, addonId), ),` | ESCAPE |
+| `apps/console/lib/cli/create-cluster-shape.ts › insertCreateTimeClusters` | `project_cluster.status` | insert | `PENDING` | — | — | initial |
+| `apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus` | `project_iac_sources.status` | update | dynamic: `status` | unguarded | `and( eq(projectIacSources.project_id, projectId), iacSourceFabricScope(environmentId), ),` | ESCAPE |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment` | `project_iac_sources.status` | update | `ACTIVE` `DESTROYED` | unguarded | `and( eq(projectIacSources.project_id, job.project_id), iacSourceFabricScope(job.environment_id, gate), ),` | event applySucceeded\|destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #2` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #3` | `project_databases.status` | update | `DESTROYED` | unguarded | `and(eq(projectDatabases.project_id, projectId), eq(projectDatabases.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #4` | `project_caches.status` | update | `DESTROYED` | unguarded | `and(eq(projectCaches.project_id, projectId), eq(projectCaches.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #5` | `project_queues.status` | update | `DESTROYED` | unguarded | `and(eq(projectQueues.project_id, projectId), eq(projectQueues.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #6` | `project_addons.status` | update | `DESTROYED` | unguarded | `and(eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #7` | `project_cluster.status` | update | `ACTIVE` | unguarded | `inEnv(projectCluster)` | event applySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #8` | `project_databases.status` | update | dynamic: `s` | unguarded | `eq(projectDatabases.id, d.id)` · checked by componentTarget | checked by componentTarget |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #9` | `project_caches.status` | update | dynamic: `s` | unguarded | `eq(projectCaches.id, c.id)` · checked by componentTarget | checked by componentTarget |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #10` | `project_queues.status` | update | dynamic: `s` | unguarded | `eq(projectQueues.id, q.id)` · checked by componentTarget | checked by componentTarget |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #11` | `project_databases.status` | update | `ACTIVE` | unguarded | `inEnv(projectDatabases)` · checked by componentTarget | event applySucceeded |
+| `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #12` | `project_caches.status` | update | `ACTIVE` | unguarded | `inEnv(projectCaches)` · checked by componentTarget | event applySucceeded |
 
 ## promotion
 
