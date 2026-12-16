@@ -874,6 +874,11 @@ export interface ExecutionMetadata {
 	// fails it for reconciliation instead, stamping recovery_refused_requeue_at and orphan_risk.
 	apply_started_at?: string;
 	recovery_refused_requeue_at?: string;
+	// Jobs recover_stale_jobs failed TERMINAL (#9468): when, and which rule failed it. It keeps
+	// runner_id, so the heartbeat tells the runner holding it to stop (lib/jobs/runner-stop.ts), and
+	// update_job_status flags orphan_risk on that runner's later outcome or apply-started report.
+	recovery_failed_at?: string;
+	recovery_failed_reason?: "max_attempts" | "apply_started";
 	// DEPLOY + DETECT_DRIFT jobs (#574): GitOps wiring outcome + apps-Application health
 	// snapshot. On a wiring hard-fail the runner posts a PARTIAL result carrying which step
 	// died; absent on pre-#574 jobs. Mirrors the Go `argocd.GitopsStatus`.
