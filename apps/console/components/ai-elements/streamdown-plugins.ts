@@ -9,9 +9,9 @@ import type { PluginConfig } from "streamdown";
 // The chat renderer's streamdown plugins, in one place for `MessageResponse` and `Reasoning`.
 //
 // MERMAID IS LOADED WHEN A DIAGRAM RENDERS, not with the page. `@streamdown/mermaid` imports
-// `mermaid` statically, and mermaid (d3, dagre, its parsers) was the largest single thing in the
-// first load of every chat page — `/[org]/~/support/ask` measured 1341 kB of gzip JS (#9475) — for
-// a fenced block almost no message contains. Streamdown only ever calls
+// `mermaid` statically, and mermaid (d3, dagre, its parsers) rode in every chat page's markdown
+// renderer for a fenced block almost no message contains: deferring it (with shiki, in
+// ./code-block.tsx) took `/[org]/~/support/ask` from 1341 to 1099 kB of gzip first-load JS (#9475). Streamdown only ever calls
 // `getMermaid(config).render(id, source)`, and `render` is already asynchronous (the block shows
 // its loading state until it resolves), so deferring the import behind it changes when the bytes
 // arrive and nothing about what renders. `initialize` is kept for the interface and applies on the
