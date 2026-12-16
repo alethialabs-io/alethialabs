@@ -3,7 +3,7 @@
 #
 # THE STATE-MACHINE EXERCISE, NIGHTLY (PX-L5, #9383; product-exercise spec §4.4, §5.1).
 #
-# Three tiers of the state-machine exercise run here, each with what a PR's own run cannot afford:
+# Four tiers of the state-machine exercise run here, each with what a PR's own run cannot afford:
 #
 #   census  the write-site census (scripts/exercise/state-census.mjs): --check (docs/exercise/
 #           state-machines.md is current; no declared machine has an undeclared write) and --self-test
@@ -15,9 +15,11 @@
 #   db      the database tier (apps/console/tests/integration/exercise-state-*.test.ts) against a
 #           throwaway Postgres, 16 concurrent actors, with more generated rounds than the merge
 #           queue's integration job runs.
-#
-# The API tier — random user-action sequences against the ephemeral console with the hermetic kind
-# runner, and invariant I6 — is the follow-up #9427; it adds its job here.
+#   api     the API tier (test/exercise/state/api/, #9427): seeded sequences of user and runner
+#           actions, up to four at once, against a production console booted on a throwaway Postgres,
+#           with the invariants (I6 among them) read back from the API and the database after every
+#           step. A red prints its seed and a shrunk, replayable sequence:
+#             EXERCISE_STATE_API_SEED=<seed> EXERCISE_STATE_API_SEQUENCES=1 (or EXERCISE_STATE_API_REPLAY)
 #
 # Triggers. The cron runs the DEFAULT branch's copy of this file and tree (GitHub's rule for
 # `schedule:`), so a change here is measured nightly once a promotion carries it. A pull request that
@@ -50,6 +52,7 @@ on:
       - "apps/console/lib/db/env-status.ts"
       - "apps/console/tests/exercise/state/**"
       - "apps/console/tests/integration/exercise-state-*.test.ts"
+      - "test/exercise/state/api/**"
       - ".github/workflows/exercise-state-nightly.yml"
 
 permissions:
@@ -161,3 +164,127 @@ jobs:
           echo "seed=$seed"
       - name: Job, environment and approval machines under 16 concurrent actors
         run: pnpm -C apps/console run test:integration tests/integration/exercise-state-
+
+  api:
+    name: API tier (user-action sequences against the ephemeral console, I6)
+    # test/exercise/state/api/driver.mts: seeded sequences of user actions (plan, destroy plan, approval
+    # requests, approve, reject, deploy, destroy, cancel) and runner actions (claim, start, success,
+    # failure, death) against a production console booted here on a throwaway Postgres, up to four
+    # actions at once, with I1–I6 and I8–I10 read back from the API and the database after every step.
+    # A failing sequence prints its seed, is shrunk, and is printed again in replayable form.
+    #
+    # The runner is a STUB speaking the real runner HTTP API (heartbeat, claim, status): it completes
+    # jobs with no cloud. The hermetic kind runner (ci.yml `provision-e2e`) runs the real binary against
+    # a Go stand-in control plane, and the console offers no cloud a project could deploy to kind with,
+    # so it cannot claim from this console (world.mts says why).
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
+      # The console's settings, as the CLI matrix's substrate 2 starts it: fixed, non-secret
+      # placeholders for a console that lives for one job against a throwaway database. The driver
+      # signs the owner's session cookie with BETTER_AUTH_SECRET, so both read the same value.
+      BETTER_AUTH_SECRET: e2e-state-api-placeholder-secret
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      ALETHIA_STORAGE_ENDPOINT: http://localhost:8333
+      ALETHIA_STORAGE_ACCESS_KEY_ID: e2e
+      ALETHIA_STORAGE_SECRET_ACCESS_KEY: e2e
+      # BASE64 of 32 bytes; a fixed throwaway value, as the cli-demo console uses.
+      ALETHIA_CRED_ENCRYPTION_KEY: YWxldGhpYS1lMmUtY2xpLWRlbW8tdGhyb3dhd2F5ISE=
+      ALETHIA_CONSOLE_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The driver type-checks against the console it imports
+        run: pnpm -C apps/console exec tsc --noEmit -p ../../test/exercise/state/api/tsconfig.json
+      - name: The generator and the shrinker pass their self-test (planted failure shrinks to two actions)
+        run: pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts --self-test
+      - name: Migrate the database (schema + programmables/RLS + app role)
+        run: pnpm -C apps/console run db:migrate
+      - name: Build @alethia/ee, then the console
+        run: |
+          # ee first: ee/dist is gitignored and the console's own build script does not build it.
+          pnpm -F @alethia/ee build
+          test -f ee/dist/index.js || { echo "::error::ee/dist/index.js missing"; exit 1; }
+          pnpm -C apps/console run build
+      - name: Start the console and wait for it to answer
+        run: |
+          pnpm -F console exec next start -p 3000 >"$RUNNER_TEMP/console.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "http://localhost:3000/api/health" 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ -z "${ok:-}" ]; then
+            echo "::error::the console did not answer /api/health within 120s"
+            tail -60 "$RUNNER_TEMP/console.log" || true
+            exit 1
+          fi
+      - name: Choose the seed
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -n "$INPUT_SEED" ]; then seed="$INPUT_SEED"
+          elif [ "$EVENT" = "pull_request" ]; then seed=20261216
+          else seed=$(( RUN_ID % 2147483647 )); fi
+          # A pull request runs a short, fixed sample; the night runs more, longer sequences.
+          if [ "$EVENT" = "pull_request" ]; then n=3; len=15; else n=8; len=25; fi
+          {
+            echo "EXERCISE_STATE_API_SEED=$seed"
+            echo "EXERCISE_STATE_API_SEQUENCES=$n"
+            echo "EXERCISE_STATE_API_STEPS=$len"
+          } >> "$GITHUB_ENV"
+          echo "### State-machine API tier: seed \`$seed\`, $n sequences of $len steps" >> "$GITHUB_STEP_SUMMARY"
+          echo "seed=$seed sequences=$n steps=$len"
+      - name: User-action sequences, invariants read back after every step (replay a red with the seed above)
+        env:
+          EXERCISE_STATE_API_REPORT: ${{ runner.temp }}/state-api-report.json
+        run: pnpm -C apps/console exec tsx ../../test/exercise/state/api/driver.mts
+      - name: Summarise the report
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          REPORT: ${{ runner.temp }}/state-api-report.json
+        run: |
+          [ -s "$REPORT" ] || { echo "::warning::no report was written"; exit 0; }
+          jq -r '"\(.sequences) sequence(s), \(.failures | length) broke an invariant; I6 measured \(.coverage.i6Measured) time(s), unmeasured \(.coverage.i6Unmeasured); vacuous: \(.vacuous | join("; ") | if . == "" then "no" else . end)\n\nJob statuses reached: \(.coverage.jobStatuses | to_entries | map("\(.key) \(.value)") | join(", "))"' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      # One path per upload: if-no-files-found is checked once over all of a step's paths.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        with:
+          name: state-api-report
+          path: ${{ runner.temp }}/state-api-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        with:
+          name: state-api-console-log
+          path: ${{ runner.temp }}/console.log
+          if-no-files-found: warn
+          retention-days: 14
