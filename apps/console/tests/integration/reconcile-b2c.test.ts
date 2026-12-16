@@ -262,6 +262,20 @@ describeIfDb("B2c reconcile — real Postgres", () => {
 		expect(await statusOf(planCancelled)).toBe("DRAFT"); // read-only plan → DRAFT, not FAILED
 	});
 
+	it("convergence (#9424): a settled PLAN on a DEPLOYED env returns it to ACTIVE, not DRAFT", async () => {
+		// A plan applies nothing: an env whose infrastructure runs (deploy stamp set) must not read Draft.
+		const deployedPlanned = await seedEnv(projectId, "conv-plan-deployed", "QUEUED");
+		await db
+			.update(projectEnvironments)
+			.set({ last_deployed_at: min(1) })
+			.where(eq(projectEnvironments.id, deployedPlanned));
+		await seedJob(projectId, deployedPlanned, "PLAN", "SUCCESS", min(2));
+
+		await convergeEnvStatuses(db);
+
+		expect(await statusOf(deployedPlanned)).toBe("ACTIVE");
+	});
+
 	it("convergence (#6736): an UNCLAIMED job past the TTL is cancelled with a reason, then its env settles", async () => {
 		// The production shape: a DEPLOY requeued after its runner died, or never claimed, sits QUEUED
 		// while its env says PROVISIONING — for months. recover_stale_jobs never sees a QUEUED row.

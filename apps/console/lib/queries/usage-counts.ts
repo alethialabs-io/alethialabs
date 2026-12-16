@@ -24,9 +24,10 @@ import { jobs, projectCluster, projectEnvironments, projects } from "@/lib/db/sc
  *
  * Why the ENVIRONMENT's deploy stamp and not the cluster row's status: the row's status is a design
  * value as much as a lifecycle one. Design writes (`writeComponents`, which a promotion runs before
- * its plan) re-insert the row at PENDING under a live cluster, and a plan moves a deployed
- * environment back to DRAFT without touching what runs (lib/db/env-status.ts `planSuccess`). So a
- * DRAFT environment with a PENDING row can be running a cluster, and only the deploy stamp says so.
+ * its plan) re-insert the row at PENDING under a live cluster, and until #9424 a plan moved a deployed
+ * environment back to DRAFT without touching what runs (rows settled then still read DRAFT; a plan
+ * now returns it to ACTIVE, lib/db/env-status.ts `planSuccessContext`). So a DRAFT environment with
+ * a PENDING row can be running a cluster, and only the deploy stamp says so.
  *
  * Every environment counts, not only the default one: a project with a dedicated staging and
  * production cluster runs two. A redeploy or teardown in flight, and a failed last run, leave the
