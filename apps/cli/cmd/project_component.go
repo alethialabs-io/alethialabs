@@ -718,9 +718,22 @@ func runComponentAdd(c apiClient, p *Printer, r componentRequest, dryRun bool) e
 	if err != nil {
 		return err
 	}
-	return p.Result(MutationResult{ID: comp.ID, Kind: "component", Action: ResultCreated, Object: comp},
+	if comp == nil {
+		// The write may have landed; the list is what says so.
+		return errAnswerLacks("component it added", "alethia project component list --project "+r.Project)
+	}
+	// A record with fields left out is rendered from the request: the kind and name asked for, and
+	// no id rather than an empty pair of parentheses.
+	kind, name := orElse(comp.Kind, r.Kind), orElse(comp.Name, r.Name)
+	id, idNote := comp.ID, ""
+	if id == "" {
+		id = componentID(kind, name)
+	} else {
+		idNote = " (" + comp.ID + ")"
+	}
+	return p.Result(MutationResult{ID: id, Kind: "component", Action: ResultCreated, Object: comp},
 		func(w io.Writer) {
-			fmt.Fprintln(w, ui.FormatSuccess(fmt.Sprintf("Added %s component %s (%s)%s", comp.Kind, comp.Name, comp.ID, envSuffix(r.Env))))
+			fmt.Fprintln(w, ui.FormatSuccess(fmt.Sprintf("Added %s%s%s", componentSubject(kind+" component", name), idNote, envSuffix(r.Env))))
 		})
 }
 
