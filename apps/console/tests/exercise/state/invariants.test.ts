@@ -171,13 +171,6 @@ describe("the state-machine invariants I1–I10", () => {
 		}
 	});
 
-	it("holds the API tier to the spec's ceiling of 4 concurrent actors", () => {
-		// Spec §4.4: "the API tier under 4". Every step of a generated sequence is at most API_ACTORS
-		// actions issued at once, so the number lives in one place the driver and its self-test share.
-		const model = readFileSync(path.join(CONSOLE, "../../test/exercise/state/api/model.mts"), "utf8");
-		expect(model).toContain("export const API_ACTORS = 4;");
-	});
-
 	it("keeps the never-dropped four (I1–I4) on the pure or database tier", () => {
 		// Spec §8: I1–I4 are never cut. They may not live only in the nightly API tier.
 		for (const id of ["I1", "I2", "I3", "I4"]) {

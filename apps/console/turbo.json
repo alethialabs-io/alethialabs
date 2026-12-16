@@ -99,8 +99,7 @@
 				"$TURBO_ROOT$/test/e2e/fixtures/config_snapshot_components.aws.json",
 				"$TURBO_ROOT$/test/e2e/fixtures/hetzner_data_services.json",
 				"$TURBO_ROOT$/test/e2e/fixtures/t2_config_snapshot.*.json",
-				"$TURBO_ROOT$/test/e2e/fixtures/w1_services.json",
-				"$TURBO_ROOT$/test/exercise/state/api/*.mts"
+				"$TURBO_ROOT$/test/e2e/fixtures/w1_services.json"
 			]
 		}
 	}

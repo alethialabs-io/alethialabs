@@ -212,6 +212,10 @@ export async function selfTest(): Promise<string[]> {
 	const c = generateSequence(1235, 30);
 	check(JSON.stringify(a) === JSON.stringify(b), "the same seed generates the same sequence");
 	check(JSON.stringify(a) !== JSON.stringify(c), "a different seed generates a different sequence");
+	// Spec §4.4: "the API tier under 4". Held here, in the self-test CI runs before the driver, and not
+	// in the console's invariants registry: that suite is cached by turbo on apps/console's files, so a
+	// read of this file from it would replay green after an edit here.
+	check(API_ACTORS === 4, "the API tier runs at the spec's ceiling of 4 concurrent actors");
 	check(a.every((s) => s.length >= 1 && s.length <= API_ACTORS), `every step has 1..${API_ACTORS} actions`);
 	check(a.every((s) => s.filter((x) => x.kind === "kill").length <= 1), "no step kills the runner twice");
 
