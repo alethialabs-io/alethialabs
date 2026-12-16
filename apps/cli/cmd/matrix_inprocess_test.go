@@ -93,6 +93,15 @@ func TestMatrixChild(t *testing.T) {
 	os.Exit(0)
 }
 
+// matrixUncounted are the old names kept so a script written against them still runs. Each is a
+// hidden command that runs its new name, which the inventory does not count as a runnable command of
+// its own (docs/exercise/inventory.json, cli.hidden_literals).
+var matrixUncounted = map[string]string{
+	"alethia config export": "the old name of `alethia export --format console-json` (cmd/config.go)",
+	"alethia project apply": "the old name of `alethia project deploy` (cmd/project_apply.go)",
+	"alethia project plan":  "the old name of `alethia project preview` (cmd/project_plan.go)",
+}
+
 // matrixTree is the generator's view of the live tree, with the registry applied.
 func matrixTree() matrix.Tree {
 	applyCommandMeta()
@@ -102,15 +111,25 @@ func matrixTree() matrix.Tree {
 // TestMatrix_EveryRunnableCommandIsInTheDenominator holds denominator.json and the live tree to
 // the same set of commands, in both directions, and every one of them to at least one case. The
 // file is what the inventory reads to mark a command covered (docs/exercise/README.md), so a
-// command added without a line there would be counted as covered by nothing. The denominator is the
-// listed surface, as the inventory counts it: a hidden command (an old name kept for scripts) still
-// gets its cases, but is not one of the runnable commands the inventory counts.
+// command added without a line there would be counted as covered by nothing. The old names in
+// matrixUncounted still get their cases, but are not runnable commands the inventory counts.
 func TestMatrix_EveryRunnableCommandIsInTheDenominator(t *testing.T) {
 	tree := matrixTree()
 	var live []string
+	uncounted := map[string]bool{}
 	for _, c := range tree.Commands {
-		if !c.Hidden {
-			live = append(live, c.Path)
+		if _, ok := matrixUncounted[c.Path]; ok {
+			if !c.Hidden {
+				t.Errorf("%s is listed in matrixUncounted but is not hidden: an old name is hidden", c.Path)
+			}
+			uncounted[c.Path] = true
+			continue
+		}
+		live = append(live, c.Path)
+	}
+	for path := range matrixUncounted {
+		if !uncounted[path] {
+			t.Errorf("%s is listed in matrixUncounted but is not a runnable command", path)
 		}
 	}
 	want, err := matrix.Denominator()
