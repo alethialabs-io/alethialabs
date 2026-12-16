@@ -58,9 +58,14 @@ export const ENV_TRANSITIONS = {
 	deploySuccess: { from: ["PROVISIONING", "QUEUED"], to: "ACTIVE" },
 	deployFailed: { from: ["QUEUED", "PROVISIONING"], to: "FAILED" },
 
-	// ── PLAN lifecycle (runner callbacks). A plan moves the env back to DRAFT on success (it
-	// re-computes the design without applying); it never leaves QUEUED via a PROCESSING callback.
+	// ── PLAN lifecycle (runner callbacks). A plan applies nothing, so on success it returns the env to
+	// the resting state it had: DRAFT for one that was never deployed (or was torn down), ACTIVE for
+	// one whose infrastructure runs (#9424). Which of the two is decided by `planSuccessContext` from
+	// the env's deploy stamp. Before #9424 every successful plan moved the env to DRAFT, so a deployed
+	// environment whose cluster kept running and billing read "Draft" with nothing said to exist.
+	// It never leaves QUEUED via a PROCESSING callback.
 	planSuccess: { from: ["QUEUED", "PROVISIONING"], to: "DRAFT" },
+	planSuccessDeployed: { from: ["QUEUED", "PROVISIONING"], to: "ACTIVE" },
 	planFailed: { from: ["QUEUED", "PROVISIONING"], to: "FAILED" },
 
 	// ── DESTROY lifecycle (runner callbacks).
@@ -83,11 +88,22 @@ export const ENV_TRANSITIONS = {
 
 	// ── A person's release (#6927): Alethia stops managing the environment and destroys nothing.
 	// Only off a SETTLED env, like markDestroyed: a runner in flight holds the state lock and will
-	// write its own outcome. DRAFT is in the set because a successful plan moves a DEPLOYED env back
-	// to DRAFT (planSuccess), so DRAFT can sit over running infrastructure. RELEASED is in no
-	// from-set at all, so every enqueue on a released env is refused by the CAS — it is terminal.
+	// write its own outcome. DRAFT stays in the set because, until #9424, a successful plan moved a
+	// DEPLOYED env back to DRAFT, so rows written then can still sit at DRAFT over running
+	// infrastructure. RELEASED is in no from-set at all, so every enqueue on a released env is
+	// refused by the CAS — it is terminal.
 	release: { from: ["ACTIVE", "FAILED", "DRAFT"], to: "RELEASED" },
 } satisfies Record<string, EnvTransition>;
+
+/**
+ * The transition a successful (or benignly cancelled) PLAN settles its environment with. A plan
+ * changes no infrastructure, so an environment that holds a deployment (`deployed`: its
+ * `last_deployed_at` is set — a DEPLOY success stamps it, a DESTROY success and "Mark as destroyed"
+ * clear it) goes back to ACTIVE, and only a never-deployed or torn-down one rests at DRAFT (#9424).
+ */
+export function planSuccessContext(deployed: boolean): "planSuccess" | "planSuccessDeployed" {
+	return deployed ? "planSuccessDeployed" : "planSuccess";
+}
 
 /**
  * A user-driven enqueue was refused because the env is not in a legal from-state for it — almost
