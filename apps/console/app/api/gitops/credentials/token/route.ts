@@ -15,9 +15,15 @@
 // Answers, each with a typed `code` the refresher acts on (`retryable` says whether to back off and
 // retry soon or to slow down to the terminal interval):
 //   200 { token, expires_at, username }
-//   400 invalid_request · 401 jwt_invalid | jwks_stale · 403 repo_not_bound | repo_not_installed |
-//   installation_refused · 410 binding_gone · 429 rate_limited · 502 mint_failed ·
-//   503 binding_pending | mint_unavailable
+//   400 invalid_request · 401 unauthorized · 403 repo_not_bound | repo_not_installed |
+//   installation_refused · 429 rate_limited · 502 mint_failed · 503 mint_unavailable
+//
+// Until the caller has proved it holds the binding's ServiceAccount token, every refusal is the SAME
+// answer — 401 `unauthorized`, retryable after UNAUTHORIZED_RETRY_AFTER_SECONDS — whether the binding
+// id is unknown, deleted, not yet holding the cluster's keys, or the token does not verify. An id that
+// names no usable binding is still put through a verification against a decoy key set, so the work done
+// (and so the time taken) does not depend on the binding's state either. The specific reason is logged
+// server-side only.
 //
 // Nothing here logs the token or the JWT.
 
@@ -31,6 +37,7 @@ import { GITHUB_TOKEN_USERNAME } from "@/lib/gitops/credential-binding";
 import {
 	type IssuerJwksFetcher,
 	JWKS_REFETCH_MIN_INTERVAL_MS,
+	type SaJwtBinding,
 	fetchIssuerJwks,
 	verifyServiceAccountJwt,
 } from "@/lib/gitops/sa-jwt";
@@ -43,6 +50,44 @@ const MINTS_PER_WINDOW = 120;
 const WINDOW_MS = 60 * 60 * 1000;
 /** Seconds a refresher waits after a retryable answer that names no wait of its own. */
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
+/**
+ * Seconds a refresher waits after `unauthorized`. Long enough that a deleted binding's leftover
+ * refresher costs little; short enough that one started before the deploy recorded the cluster's keys
+ * renews well inside its token's hour.
+ */
+const UNAUTHORIZED_RETRY_AFTER_SECONDS = 300;
+
+/**
+ * A binding no token verifies against: a public key whose private half was discarded, under an issuer
+ * outside the discovery allowlist (so it is never re-read). Used to give an unusable binding id the
+ * same verification work as a real one.
+ */
+const DECOY_BINDING: SaJwtBinding = {
+	issuer: "https://decoy.invalid/gitops",
+	audience: "https://decoy.invalid/api/gitops",
+	subject: "system:serviceaccount:decoy:decoy",
+	jwks: {
+		keys: [
+			{
+				kty: "RSA",
+				kid: "decoy",
+				alg: "RS256",
+				use: "sig",
+				n: "x4ehU6tnqGllAtX6wokXumHPKNYwQBj4P0guIlJ4LczbDX2RX0mMOHSt5Ctc_kakrWwlz78xxLOGK69oh4AwN3w9RIgd_5KtBZzuVEYHoBE1r18w0PxwiZ_eCcTvwK8FZLYBhoFKj5bomG9BMe_Oej2119E_Objj2O5wEf3QUPDr9hSnoR6T4jD1XjQwSLc-e6no5XGwrnkCaEVAPW35l1DwBfsA1sod2tUbWxegDsRC1cJ9suvvpD8Nam8vSXhfKh4fHBigyN506YCGBi4NiiYJtN21WL_fPvb-x7A432ZzryFj9LpHkFnQ_fm-8DZKfoH-EuuLaP79YPqAlmSSnQ",
+				e: "AQAB",
+			},
+		],
+	},
+	jwksFetchedAt: new Date(0),
+};
+
+/** The one answer for every refusal before the caller is authenticated. See the file header. */
+function unauthorized(): NextResponse {
+	return refuse(401, "unauthorized", true, UNAUTHORIZED_RETRY_AFTER_SECONDS);
+}
+
+/** Never re-reads keys: the decoy's verification must not reach the network. */
+const noJwksFetch: IssuerJwksFetcher = async () => null;
 
 /** The request body. */
 const tokenRequestSchema = z.object({
@@ -88,7 +133,7 @@ async function recordRefresh(bindingId: string, error: string | null): Promise<v
 /** Mints a fresh read-only installation token for one bound repo. See the file header. */
 export async function POST(req: Request) {
 	const jwt = bearer(req);
-	if (jwt === null) return refuse(401, "jwt_invalid", false);
+	if (jwt === null) return unauthorized();
 
 	let raw: unknown;
 	try {
@@ -116,10 +161,11 @@ export async function POST(req: Request) {
 			.from(gitopsCredentialBindings)
 			.where(eq(gitopsCredentialBindings.id, bindingId))
 			.limit(1);
-		if (!binding) return refuse(410, "binding_gone", false);
-		// Registered, but the deploy has not reported the cluster's keys yet: seconds away, retry.
-		if (binding.issuer === null || binding.jwks === null) {
-			return refuse(503, "binding_pending", true, DEFAULT_RETRY_AFTER_SECONDS);
+		// Unknown (or deleted with its environment), or registered but the deploy has not reported the
+		// cluster's keys yet: indistinguishable from a token that does not verify (see the file header).
+		if (!binding || binding.issuer === null || binding.jwks === null) {
+			await verifyServiceAccountJwt(jwt, DECOY_BINDING, noJwksFetch);
+			return unauthorized();
 		}
 
 		// A discovery re-read is an outbound request an unauthenticated caller can trigger (a token with an
@@ -153,7 +199,7 @@ export async function POST(req: Request) {
 			});
 			// Not recorded on the binding: the caller is unauthenticated, and its refusal must not be able
 			// to write the environment's status.
-			return refuse(401, verdict.code, verdict.code === "jwks_stale");
+			return unauthorized();
 		}
 
 		const limit = await checkRateLimit(`gitops-token:${binding.id}`, MINTS_PER_WINDOW, WINDOW_MS);

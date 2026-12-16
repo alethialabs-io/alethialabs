@@ -342,13 +342,14 @@ function pinnedLookup(addresses: LookupAddress[]): LookupFunction {
  * @param init Standard fetch init (method/headers/body/signal). `redirect` and
  *             `dispatcher` are managed internally and ignored if supplied.
  * @param options `discardBody` for a status-only caller; `privateOrigins` (see {@link GuardOptions})
- *             applies to every hop, each judged by its own origin.
+ *             applies to every hop, each judged by its own origin; `refuseRedirects` makes a redirect
+ *             an error instead of a hop, for a caller whose URL must be answered where it points.
  * @throws {SsrfError} if the URL, any resolved address, or any redirect target is unsafe.
  */
 export async function safeFetch(
 	url: string,
 	init?: RequestInit,
-	options: { discardBody?: boolean } & GuardOptions = {},
+	options: { discardBody?: boolean; refuseRedirects?: boolean } & GuardOptions = {},
 ): Promise<Response> {
 	// Combine the caller's signal with a request-wide timeout using a plain AbortController —
 	// avoids AbortSignal.any/AbortSignal.timeout, which the jsdom test env (and older runtimes)
@@ -396,6 +397,9 @@ export async function safeFetch(
 					// Discard this hop's body and reap its connection pool before continuing.
 					await res.body?.cancel().catch(() => {});
 					void agent.close().catch(() => {});
+					if (options.refuseRedirects) {
+						throw new SsrfError("Refusing to follow a redirect.");
+					}
 					if (hop >= MAX_REDIRECTS) {
 						throw new SsrfError(`Too many redirects (>${MAX_REDIRECTS}).`);
 					}
