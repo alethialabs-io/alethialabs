@@ -185,10 +185,12 @@ func (w *Runner) heartbeatLoop(ctx context.Context) {
 	}
 }
 
-// applyHeartbeatCancels is the fallback cancel path: for each job the console reports as
-// server-side-cancelled, tear it down IF it's still running here. This catches a cancel that was
-// missed on the wake stream (its pg_notify dropped because the SSE was reconnecting). cancelIfRunning
-// is a no-op for jobs this runner isn't running, so re-reporting the same id each tick is harmless.
+// applyHeartbeatCancels is the fallback cancel path: for each job the console reports as ended
+// under this runner, tear it down IF it's still running here. This catches a cancel that was missed
+// on the wake stream (its pg_notify dropped because the SSE was reconnecting), and a job stale-job
+// recovery failed while this runner was alive but stalled (#9468), which has no wake event at all.
+// Both are torn down as a cancel is, so a mid-apply teardown posts orphan_risk. cancelIfRunning is a
+// no-op for jobs this runner isn't running, so re-reporting the same id each tick is harmless.
 func (w *Runner) applyHeartbeatCancels(jobIDs []string) {
 	for _, jobID := range jobIDs {
 		if w.cancels.cancelIfRunning(jobID) {

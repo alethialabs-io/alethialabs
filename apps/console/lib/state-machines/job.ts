@@ -67,7 +67,8 @@ export const JOB_EVENTS = {
 	expire: { from: ["QUEUED"], to: "CANCELLED" },
 	// recover_stale_jobs: a dead or stalled runner's job goes back to the queue...
 	recoverRequeue: { from: ["CLAIMED", "PROCESSING"], to: "QUEUED" },
-	// ...or, at the attempts cap or once its apply started (#5162), fails for reconciliation.
+	// ...or, at the attempts cap or once its apply started (#5162), fails for reconciliation. It keeps
+	// runner_id, and the runner may still be running it: see RUNNER_STOP_EVENTS (#9468).
 	recoverFail: { from: ["CLAIMED", "PROCESSING"], to: "FAILED" },
 } as const satisfies TransitionTable<ProvisionJobStatus, JobEvent>;
 
@@ -104,6 +105,16 @@ export const JOB_EVENT_WRITERS = {
 	recoverRequeue: ["recover_stale_jobs"],
 	recoverFail: ["recover_stale_jobs"],
 } as const satisfies { readonly [K in JobEvent]: readonly string[] };
+
+/**
+ * The events by which the console ends a job a runner may still be running, keeping its `runner_id`
+ * (#9468). For each, the heartbeat returns the job to that runner among the jobs it must stop
+ * (lib/jobs/runner-stop.ts), and the runner tears it down as it does a cancel; and a later report of
+ * an outcome, or that the apply started, is recorded as a late report and flags orphan risk
+ * (`update_job_status`). The claim route's own refusal (`failAtClaim`) is not one: it answers the
+ * claim itself, so the runner never starts the job.
+ */
+export const RUNNER_STOP_EVENTS = ["cancel", "recoverFail"] as const satisfies readonly JobEvent[];
 
 /** The status a runner may report, and the event each report is. */
 export const RUNNER_REPORT_EVENTS = {

@@ -15,9 +15,10 @@
 //
 // The world also carries what the SQL decides beyond the status: the attempts counter and the
 // apply-started marker `recover_stale_jobs` reads (a stale job is requeued below the cap and before its
-// apply started, and failed otherwise — #5162), and the orphan-risk flag `update_job_status` sets when a
-// runner reports SUCCESS or FAILED into a job that was CANCELLED under it. Invariants checked after
-// every step:
+// apply started, and failed otherwise — #5162), whether a runner still holds the job (`runner_id`), the
+// event that ended it, and the orphan-risk flag `update_job_status` sets when a runner reports SUCCESS
+// or FAILED into a job that was CANCELLED, or failed by recovery, under it (#9468). Invariants checked
+// after every step:
 //
 //   [I1] a terminal job status never changes (a same-status re-post is not a change);
 //   [I5] a job whose runner is gone reaches a terminal status: recovery never requeues past the
@@ -25,7 +26,12 @@
 //   [I9] a runner's SUCCESS or FAILED into a CANCELLED job is refused by the table — the refusal is the
 //        `update_job_status` branch that records the late report and flags orphan risk — so it is
 //        never silently SUCCESS. The flag itself is written by SQL and checked against real Postgres by
-//        tests/integration/exercise-state-job.test.ts.
+//        tests/integration/exercise-state-job.test.ts. The same holds for a job recovery FAILED under a
+//        live runner (#9468): its SUCCESS is refused, its FAILED is a late report rather than a re-post,
+//        and either flags orphan risk (tests/integration/recovery-failed-live-runner.test.ts);
+//   [I10] a job the console ends while a runner holds it is ended by one of RUNNER_STOP_EVENTS, which
+//        the heartbeat returns to that runner to stop (#9468) — except the claim route's own refusal,
+//        which answers the claim itself.
 //
 // The table is also held to the write-site census: every write of `jobs.status` the census finds is
 // performed by a function `JOB_EVENT_WRITERS` names, with exactly the targets of the events it names.
@@ -44,6 +50,7 @@ import {
 	type JobEvent,
 	RUNNER_REPORT_EVENTS,
 	RUNNER_REPORT_STATUSES,
+	RUNNER_STOP_EVENTS,
 	isRunnerReportStatus,
 } from "@/lib/state-machines/job";
 import {
@@ -84,10 +91,25 @@ interface World {
 	readonly stages: number;
 	/** `execution_metadata.orphan_risk`. */
 	readonly orphanRisk: boolean;
+	/** `jobs.runner_id` is set: claimed, and not requeued since. A terminal job keeps it. */
+	readonly runner: boolean;
+	/** The event that ended the job, as the SQL settled it; null while it is in flight. */
+	readonly endedBy: JobEvent | null;
 }
 
 /** The runner's terminal outcome reports. */
 const OUTCOME_REPORTS: readonly JobEvent[] = ["reportSuccess", "reportFailed"];
+
+/** Every runner report. */
+const REPORTS: readonly JobEvent[] = Object.values(RUNNER_REPORT_EVENTS);
+
+/**
+ * Whether a runner's report into `w` is a LATE report — the console ended the job under the runner
+ * holding it, by a cancel or a recovery fail — which `update_job_status` records out of band and flags.
+ */
+function endedUnderRunner(w: World): boolean {
+	return w.runner && (w.status === "CANCELLED" || (w.status === "FAILED" && w.endedBy === "recoverFail"));
+}
 
 /**
  * The REFERENCE MODEL: what each event should do, as rules about a job's life rather than as a table.
@@ -130,28 +152,39 @@ function recoverySettles(w: World): JobEvent {
 	return w.applyStarted || w.attempts + 1 >= MAX_ATTEMPTS ? "recoverFail" : "recoverRequeue";
 }
 
+/** The event that really moved the job: a recovery settles the way the SQL settles it, whichever of its two events fired. */
+function settledEvent(w: World, event: JobEvent): JobEvent {
+	return event === "recoverRequeue" || event === "recoverFail" ? recoverySettles(w) : event;
+}
+
 /**
  * The world after a step. A recovery settles the way the SQL settles it, whichever of its two events
- * the generator fired; a refused SUCCESS/FAILED report into a CANCELLED job flags orphan risk.
+ * the generator fired. A runner's report into a job the console ended under it is a late report: its
+ * SUCCESS or FAILED, or the PROCESSING that says its apply started, flags orphan risk (#9468) — even
+ * where the table admits the report as a same-status self-move (a FAILED into a recovery-failed job).
  */
 function applyStep(w: World, r: StepResult<ProvisionJobStatus, JobEvent>): World {
-	if (!r.ok) {
-		const lateOutcome = w.status === "CANCELLED" && OUTCOME_REPORTS.includes(r.event);
-		return lateOutcome ? { ...w, orphanRisk: true } : w;
+	if (endedUnderRunner(w) && REPORTS.includes(r.event)) {
+		const stages = r.event === "reportProcessing" ? w.stages + 1 : w.stages;
+		const late = OUTCOME_REPORTS.includes(r.event) || (r.event === "reportProcessing" && stages >= 2);
+		// A same-status re-post (the runner's own CANCELLED) lands; nothing leaves the terminal status.
+		return { ...w, stages, applyStarted: w.applyStarted || stages >= 2, orphanRisk: w.orphanRisk || late };
 	}
+	if (!r.ok) return w;
 	if (r.event === "recoverRequeue" || r.event === "recoverFail") {
 		const settled = recoverySettles(w);
 		const to = JOB_EVENTS[settled].to;
 		return settled === "recoverRequeue"
-			? { ...w, status: to, attempts: w.attempts + 1, stages: 0 }
-			: { ...w, status: to, attempts: w.attempts + 1 };
+			? { ...w, status: to, attempts: w.attempts + 1, stages: 0, runner: false }
+			: { ...w, status: to, attempts: w.attempts + 1, endedBy: settled };
 	}
-	if (r.event === "claim") return { ...w, status: r.to, stages: 0 };
+	if (r.event === "claim") return { ...w, status: r.to, stages: 0, runner: true };
 	if (r.event === "reportProcessing") {
 		const stages = w.stages + 1;
 		return { ...w, status: r.to, stages, applyStarted: w.applyStarted || stages >= 2 };
 	}
-	return { ...w, status: r.to };
+	const ended = TERMINAL.includes(r.to) && !TERMINAL.includes(r.from);
+	return { ...w, status: r.to, endedBy: ended ? r.event : w.endedBy };
 }
 
 /** The invariants after one step, as sentences. */
@@ -169,15 +202,25 @@ function invariants(before: World, w: World, r: StepResult<ProvisionJobStatus, J
 	}
 	if (IN_FLIGHT.includes(w.status) && w.attempts > MAX_ATTEMPTS) v.push(`I5: in flight after ${w.attempts} recoveries`);
 	// [I9]
-	if (r.from === "CANCELLED" && OUTCOME_REPORTS.includes(r.event)) {
-		if (r.ok) v.push(`I9: ${r.event} was applied to a CANCELLED job`);
-		else if (!w.orphanRisk) v.push(`I9: ${r.event} into a CANCELLED job was not flagged as orphan risk`);
+	if (endedUnderRunner(before) && OUTCOME_REPORTS.includes(r.event)) {
+		const ended = `a ${before.status} job ended by ${before.endedBy ?? "?"}`;
+		if (r.ok && r.to !== r.from) v.push(`I9: ${r.event} moved ${ended}`);
+		if (!w.orphanRisk) v.push(`I9: ${r.event} into ${ended} was not flagged as orphan risk`);
+	}
+	if (r.from === "CANCELLED" && OUTCOME_REPORTS.includes(r.event) && r.ok) v.push(`I9: ${r.event} was applied to a CANCELLED job`);
+	// [I10]
+	const settled = settledEvent(before, r.event);
+	if (r.ok && before.runner && HELD.includes(r.from) && TERMINAL.includes(w.status) && !REPORTS.includes(settled)) {
+		const stops: readonly JobEvent[] = RUNNER_STOP_EVENTS;
+		if (settled !== "failAtClaim" && !stops.includes(settled)) {
+			v.push(`I10: ${settled} ended a job its runner still holds, and the runner is never told to stop`);
+		}
 	}
 	return v;
 }
 
 /** The world a job starts in: inserted QUEUED. */
-const FRESH: World = { status: "QUEUED", attempts: 0, applyStarted: false, stages: 0, orphanRisk: false };
+const FRESH: World = { status: "QUEUED", attempts: 0, applyStarted: false, stages: 0, orphanRisk: false, runner: false, endedBy: null };
 
 /** Runs the model and returns its report. */
 function run(sequences: number, seed: number) {
@@ -268,11 +311,38 @@ describe("the job machine (declared: JOB_EVENTS)", () => {
 		for (const e of OUTCOME_REPORTS) {
 			const r = step(JOB_MACHINE, "CANCELLED", e);
 			expect(r.ok, `${e}`).toBe(false);
-			const after = applyStep({ ...FRESH, status: "CANCELLED" }, r);
+			const after = applyStep({ ...FRESH, status: "CANCELLED", runner: true, endedBy: "cancel" }, r);
 			expect(after).toMatchObject({ status: "CANCELLED", orphanRisk: true });
 		}
 		// The runner's own CANCELLED re-post still lands (it carries its orphan-risk metadata).
 		expect(step(JOB_MACHINE, "CANCELLED", "reportCancelled").ok).toBe(true);
+	});
+
+	it("[I9] a live runner's late SUCCESS or FAILED into a job recovery FAILED at the cap is flagged, and the job stays FAILED (#9468)", () => {
+		// Claimed, then recovered four times by the stalled-but-alive rule, each time reclaimed; the fifth
+		// recovery fails it with the runner still holding it.
+		let w: World = FRESH;
+		for (let i = 0; i < MAX_ATTEMPTS; i++) {
+			w = applyStep(w, step(JOB_MACHINE, w.status, "claim"));
+			w = applyStep(w, step(JOB_MACHINE, w.status, "recoverRequeue"));
+		}
+		expect(w).toMatchObject({ status: "FAILED", attempts: MAX_ATTEMPTS, runner: true, endedBy: "recoverFail", orphanRisk: false });
+		for (const e of OUTCOME_REPORTS) {
+			const after = applyStep(w, step(JOB_MACHINE, w.status, e));
+			expect(after, `${e}`).toMatchObject({ status: "FAILED", orphanRisk: true });
+		}
+		// The apply-started PROCESSING (its second stage) is late too, and flags it.
+		const once = applyStep(w, step(JOB_MACHINE, w.status, "reportProcessing"));
+		expect(once.orphanRisk).toBe(false);
+		expect(applyStep(once, step(JOB_MACHINE, once.status, "reportProcessing"))).toMatchObject({ status: "FAILED", orphanRisk: true });
+	});
+
+	it("[I10] the events that end a job under its runner are exactly the stop events, and each leaves a terminal status", () => {
+		const fromHeld = eventsOf(JOB_MACHINE).filter((e) => {
+			const from: readonly ProvisionJobStatus[] = JOB_EVENTS[e].from;
+			return !REPORTS.includes(e) && e !== "failAtClaim" && from.some((f) => HELD.includes(f)) && TERMINAL.includes(JOB_EVENTS[e].to);
+		});
+		expect([...fromHeld].sort()).toEqual([...RUNNER_STOP_EVENTS].sort());
 	});
 
 	it("names each runner report's event, and each report moves the job to the status reported", () => {
