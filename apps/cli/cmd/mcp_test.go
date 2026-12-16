@@ -277,3 +277,70 @@ func TestMCP_AnOrdinaryRunSendsNoAgentHeaders(t *testing.T) {
 		t.Errorf("headers = %q, %q; want neither", agent, tool)
 	}
 }
+
+// TestMCP_AnExplicitOutputPrintsTheCatalogInsteadOfServing: `alethia mcp -o json` is the listing the
+// product-exercise inventory reads (docs/exercise/README.md), and with --output it never serves,
+// terminal or not. The catalog is held to the rule the server serves by, set by set, and every
+// runnable command lands in exactly one of the two lists.
+func TestMCP_AnExplicitOutputPrintsTheCatalogInsteadOfServing(t *testing.T) {
+	resetFlagsAroundTest(t)
+	run := miscEnv(t, miscFull)
+	var runErr error
+	got := stdoutCapture(t, func() {
+		runErr = run("mcp", "--tools", "read-only", "--output", "json", "--no-input")
+	})
+	if runErr != nil {
+		t.Fatalf("mcp --output json: %v", runErr)
+	}
+	var cfg mcpConfig
+	if err := json.Unmarshal(got, &cfg); err != nil {
+		t.Fatalf("stdout is not the catalog document: %v\n%q", err, got[:min(len(got), 240)])
+	}
+	if cfg.ToolSet != string(mcp.ToolSetReadOnly) || len(cfg.Tools) == 0 {
+		t.Fatalf("tool_set = %q with %d tools", cfg.ToolSet, len(cfg.Tools))
+	}
+	doc := describeCommands()
+	inCatalog := map[string]mcpCatalogTool{}
+	for _, entry := range cfg.Catalog {
+		if strings.HasSuffix(entry.Name, "_approve") {
+			t.Errorf("the catalog offers %s: no tool approves", entry.Name)
+		}
+		inCatalog[entry.Name] = entry
+	}
+	for _, set := range mcp.ToolSets {
+		want := mcp.Select(doc, set)
+		listed := 0
+		for _, entry := range cfg.Catalog {
+			if slices.Contains(entry.ToolSets, string(set)) {
+				listed++
+			}
+		}
+		if listed != len(want) || len(want) == 0 {
+			t.Errorf("%s: the catalog lists %d tools, the server would serve %d", set, listed, len(want))
+		}
+		for _, tool := range want {
+			if entry, ok := inCatalog[tool.Name]; !ok || !slices.Contains(entry.ToolSets, string(set)) {
+				t.Errorf("%s: %s is served but not in the catalog under that set", set, tool.Name)
+			}
+		}
+	}
+	notTools := map[string]bool{}
+	for _, n := range cfg.NotTools {
+		if n.Reason == "" {
+			t.Errorf("%s is not a tool and says no reason", n.Command)
+		}
+		notTools[n.Command] = true
+	}
+	offered := map[string]bool{}
+	for _, entry := range cfg.Catalog {
+		offered[entry.Command] = true
+	}
+	for _, c := range doc.Commands {
+		if !c.Runnable {
+			continue
+		}
+		if offered[c.Path] == notTools[c.Path] {
+			t.Errorf("%s: in the catalog=%v and in not_tools=%v; want exactly one", c.Path, offered[c.Path], notTools[c.Path])
+		}
+	}
+}

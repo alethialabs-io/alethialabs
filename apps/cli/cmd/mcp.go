@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -62,7 +63,11 @@ Commands that decide who may do what (members, grants, roles, tokens), which clo
 trusted (connector) and how far runners scale (fleet) are offered read-only at every level.
 
 An MCP client starts the server itself. Run on a terminal, it asks which tools to offer and prints
-the configuration to add to your client instead of serving.`,
+the configuration to add to your client instead of serving.
+
+With --output it never serves: it prints that configuration together with the whole tool catalog
+(every tool, the tool sets that offer it, and every command that is never a tool and why), so a
+script can read the list rather than infer it. A client never passes --output.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runMCP(cmd); err != nil {
 			fail(err)
@@ -89,6 +94,9 @@ func runMCP(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if mcpListRequested(cmd) {
+		return printMCPConfig(cmd, set)
+	}
 	if canPromptForm() {
 		if !cmd.Flags().Changed("tools") {
 			if set, err = promptMCPToolSet(set); err != nil {
@@ -102,6 +110,14 @@ func runMCP(cmd *cobra.Command) error {
 	// Standard output is the protocol stream and nothing else may be written to it; what this
 	// process has to say goes to standard error.
 	return serveMCP(ctx, set, os.Stdin, os.Stdout)
+}
+
+// mcpListRequested reports that the invocation asked for the tool listing rather than a server: an
+// explicit --output. A client starts the server without one, and the protocol stream is not a
+// result a format applies to.
+func mcpListRequested(cmd *cobra.Command) bool {
+	flag := rootOutputFlag(cmd)
+	return flag != nil && flag.Changed
 }
 
 // mcpResolveToolSet reads --tools.
@@ -156,6 +172,73 @@ type mcpConfig struct {
 	Args    []string `json:"args"`
 	// Tools are the names of the tools the server would offer.
 	Tools []string `json:"tools"`
+	// Catalog is every tool at any tool set, by name, with the sets that offer it.
+	Catalog []mcpCatalogTool `json:"catalog"`
+	// NotTools are the runnable commands no tool set offers, each with the reason.
+	NotTools []mcpNotATool `json:"not_tools"`
+}
+
+// mcpCatalogTool is one tool of the catalog.
+type mcpCatalogTool struct {
+	Name        string   `json:"name"`
+	Command     string   `json:"command"`
+	ReadOnly    bool     `json:"read_only"`
+	Destructive bool     `json:"destructive"`
+	Idempotent  bool     `json:"idempotent"`
+	ToolSets    []string `json:"tool_sets"`
+}
+
+// mcpNotATool is a runnable command that is offered at no tool set.
+type mcpNotATool struct {
+	Command string `json:"command"`
+	Reason  string `json:"reason"`
+}
+
+// mcpNoToolSetReason is why a command that is not Excluded is still offered at no tool set.
+const mcpNoToolSetReason = "its changes stay a person's: it is offered at no tool set"
+
+// mcpCatalog lists every tool at any tool set, sorted by name, and every runnable command no tool
+// set offers, sorted by path. Both come from the same rule the server serves by (mcp.Select).
+func mcpCatalog(doc cmdmeta.Document) ([]mcpCatalogTool, []mcpNotATool) {
+	byName := map[string]*mcpCatalogTool{}
+	offered := map[string]bool{}
+	for _, set := range mcp.ToolSets {
+		for _, t := range mcp.Select(doc, set) {
+			entry, ok := byName[t.Name]
+			if !ok {
+				entry = &mcpCatalogTool{
+					Name:        t.Name,
+					Command:     t.Title,
+					ReadOnly:    t.Annotations.ReadOnlyHint,
+					Destructive: t.Annotations.DestructiveHint,
+					Idempotent:  t.Annotations.IdempotentHint,
+					ToolSets:    []string{},
+				}
+				byName[t.Name] = entry
+			}
+			entry.ToolSets = append(entry.ToolSets, string(set))
+			offered[t.Title] = true
+		}
+	}
+	catalog := make([]mcpCatalogTool, 0, len(byName))
+	for _, entry := range byName {
+		catalog = append(catalog, *entry)
+	}
+	slices.SortFunc(catalog, func(a, b mcpCatalogTool) int { return strings.Compare(a.Name, b.Name) })
+
+	notTools := []mcpNotATool{}
+	for _, c := range doc.Commands {
+		if !c.Runnable || offered[c.Path] {
+			continue
+		}
+		reason := mcp.Excluded(c)
+		if reason == "" {
+			reason = mcpNoToolSetReason
+		}
+		notTools = append(notTools, mcpNotATool{Command: c.Path, Reason: reason})
+	}
+	slices.SortFunc(notTools, func(a, b mcpNotATool) int { return strings.Compare(a.Command, b.Command) })
+	return catalog, notTools
 }
 
 // mcpServerArgs is the command line a client starts the server with.
@@ -169,12 +252,17 @@ func mcpServerArgs(set mcp.ToolSet) []string {
 
 // printMCPConfig reports the client configuration for set.
 func printMCPConfig(cmd *cobra.Command, set mcp.ToolSet) error {
-	tools := mcp.Select(describeCommands(), set)
+	doc := describeCommands()
+	tools := mcp.Select(doc, set)
 	names := make([]string, len(tools))
 	for i, t := range tools {
 		names[i] = t.Name
 	}
-	cfg := mcpConfig{ToolSet: string(set), Command: rootCmd.Name(), Args: mcpServerArgs(set), Tools: names}
+	catalog, notTools := mcpCatalog(doc)
+	cfg := mcpConfig{
+		ToolSet: string(set), Command: rootCmd.Name(), Args: mcpServerArgs(set), Tools: names,
+		Catalog: catalog, NotTools: notTools,
+	}
 	return printerFor(cmd).Result(cfg, func(w io.Writer) { renderMCPConfig(w, cfg) })
 }
 
