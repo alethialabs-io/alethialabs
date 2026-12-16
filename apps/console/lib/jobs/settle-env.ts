@@ -30,7 +30,7 @@
 
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { type EnvTransitionContext, planSuccessContext, readEnvFootprint, transitionEnv } from "@/lib/db/env-status";
+import { planSuccessContext, readEnvFootprint, transitionEnv } from "@/lib/db/env-status";
 import { jobs } from "@/lib/db/schema";
 import { isPullRequestPlanJob } from "@/lib/git/pr-loop/plan-outcome";
 import { JOB_IN_FLIGHT } from "@/lib/state-machines/job";
@@ -82,10 +82,9 @@ export async function settleEnvForCancelledJob(db: Db, jobId: string, end: Cance
 		.limit(1);
 	if (other) return false;
 
-	let context: EnvTransitionContext;
-	if (end === "runnerCancelled" && job.job_type === "DEPLOY") context = "deployFailed";
-	else if (end === "runnerCancelled" && job.job_type === "DESTROY") context = "destroyFailed";
-	else context = planSuccessContext(await readEnvFootprint(db, environmentId));
-
-	return transitionEnv(db, environmentId, context, jobId, { orgId: job.org_id, projectId: job.project_id });
+	const meta = { orgId: job.org_id, projectId: job.project_id };
+	// The two FAILED settles are named literally, so the write-site census reads each as its event.
+	if (end === "runnerCancelled" && job.job_type === "DEPLOY") return transitionEnv(db, environmentId, "deployFailed", jobId, meta);
+	if (end === "runnerCancelled" && job.job_type === "DESTROY") return transitionEnv(db, environmentId, "destroyFailed", jobId, meta);
+	return transitionEnv(db, environmentId, planSuccessContext(await readEnvFootprint(db, environmentId)), jobId, meta);
 }
