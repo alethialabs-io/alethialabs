@@ -25,14 +25,14 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 269 write sites · 2816 files scanned.
+27 machines · 44 machine-typed columns · 272 write sites · 2818 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
+| job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
-| promotion | `promotion_status` | 1 | 12 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
+| promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
 | access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
@@ -186,6 +186,7 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — | CAS entry |
+| `apps/console/lib/jobs/withdraw.ts › withdrawQueuedJob` | `jobs.status` | update | event `expire` | `QUEUED` | `and(eq(jobs.id, jobId), inArray(jobs.status, [...JOB_EVENTS.expire.from]))` | event expire |
 | `apps/console/lib/kubeconfig-mint/request.ts › requestKubeconfigMint` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/kubeconfig-mint/runner.ts › recordMintResult` | `jobs.status` | rpc:update_job_status | — | — | — | CAS entry |
 | `apps/console/lib/kubeconfig-mint/sweep.ts › sweepExpiredKubeconfigMints` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and( inArray(jobs.id, jobIds), eq(jobs.job_type, "MINT_KUBECONFIG"), eq(jobs.status, "QUEUED"), ),` | event cancel\|expire |
@@ -269,6 +270,7 @@ Declared table: `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)
 | `deploy` | `PENDING_PLAN` `PENDING_APPROVAL` | `DEPLOYING` |
 | `deploySucceeded` | `DEPLOYING` | `SUCCEEDED` |
 | `jobFailed` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `FAILED` |
+| `jobCancelled` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `CANCELLED` |
 | `reject` | `PENDING_APPROVAL` | `CANCELLED` |
 | `cancel` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `CANCELLED` |
 
@@ -279,12 +281,14 @@ Declared table: `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)
 | `apps/console/app/server/actions/promotions.ts › reject` | `(transitionPromotion)` | call:transitionPromotion | event `reject` | — | — | event reject |
 | `apps/console/app/server/actions/promotions.ts › cancel` | `(transitionPromotion)` | call:transitionPromotion | event `cancel` | — | — | event cancel |
 | `apps/console/lib/promotions/lifecycle.ts › finalizePromotionOnDeploy` | `(transitionPromotion)` | call:transitionPromotion | event `deploySucceeded` | — | — | event deploySucceeded |
-| `apps/console/lib/promotions/lifecycle.ts › failPromotionForJob` | `(transitionPromotion)` | call:transitionPromotion | event `jobFailed` | — | — | event jobFailed |
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #2` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `(transitionPromotion)` | call:transitionPromotion | event `deploy` | — | — | event deploy |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #4` | `(transitionPromotion)` | call:transitionPromotion | event `park` | — | — | event park |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #5` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #4` | `(transitionPromotion)` | call:transitionPromotion | event `deploy` | — | — | event deploy |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #5` | `(transitionPromotion)` | call:transitionPromotion | event `park` | — | — | event park |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #6` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/settle.ts › settlePromotionForJob` | `(transitionPromotion)` | call:transitionPromotion | event `jobCancelled` | — | — | event jobCancelled |
+| `apps/console/lib/promotions/settle.ts › settlePromotionForJob #2` | `(transitionPromotion)` | call:transitionPromotion | event `jobFailed` | — | — | event jobFailed |
 | `apps/console/lib/promotions/transition.ts › transitionPromotion` | `environment_promotions.status` | update | dynamic: `t.to` | (status tested, no literal) | `and(where, inArray(environmentPromotions.status, [...t.from]))` | ESCAPE |
 
 ## apply approval (agent/CLI deploy, destroy, release, delete)
