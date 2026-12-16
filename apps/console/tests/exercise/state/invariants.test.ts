@@ -53,6 +53,9 @@ const INVARIANTS: readonly Invariant[] = [
 		checks: [
 			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I1]" },
 			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I1]" },
+			// The promotion machine (#9493): a terminal promotion never moves either.
+			{ tier: "pure", file: "tests/exercise/state/promotion-model.test.ts", contains: "[I1]" },
+			{ tier: "db", file: "tests/integration/exercise-state-promotion.test.ts", contains: "[I1]" },
 			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I1]" },
 		],
 	},
@@ -80,6 +83,9 @@ const INVARIANTS: readonly Invariant[] = [
 		statement: "No apply or destroy job starts without a consumed approval bound to that plan digest.",
 		checks: [
 			{ tier: "db", file: "tests/integration/exercise-state-approval.test.ts", contains: "[I4]" },
+			// A promotion's deploy is bound to its approval and plan digest the same way (#9493).
+			{ tier: "pure", file: "tests/exercise/state/promotion-model.test.ts", contains: "[I4]" },
+			{ tier: "db", file: "tests/integration/exercise-state-promotion.test.ts", contains: "[I4]" },
 			{ tier: "api", file: "../../test/exercise/state/api/driver.mts", contains: "[I4]" },
 		],
 	},
