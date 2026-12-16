@@ -17,13 +17,15 @@
 		"routes": 47,
 		"redirectOnly": 4,
 		"real": 43,
-		"predicates": 44,
+		"predicates": 47,
 		"scoredHere": 24,
-		"live": 19,
+		"live": 21,
 		"notInstrumented": 1,
+		"fromBuild": 1,
+		"publicRoutes": 15,
 		"findings": 22,
 		"findingFiles": 15,
-		"liveNotMeasured": 235
+		"liveNotMeasured": 329
 	},
 	"ledgers": {
 		"baseline": 16,
@@ -97,6 +99,19 @@
 				],
 				"records": 200,
 				"routes": 40
+			},
+			"vitals": {
+				"artifact": "test-results/ui-audit-vitals.json",
+				"spec": "apps/console/e2e/audit/vitals.spec.ts",
+				"persona": "the run's own owner",
+				"org": "the `routes` section's organisation, after its seeding step",
+				"covers": "every route the manifest names",
+				"predicates": [
+					"R9",
+					"R11"
+				],
+				"records": 0,
+				"routes": 0
 			}
 		},
 		"debt": {},
@@ -651,6 +666,41 @@
 			},
 			"score": 1
 		},
+		"R9": {
+			"family": "R",
+			"instrument": "live",
+			"section": "vitals",
+			"owner": null,
+			"pass": 0,
+			"fail": 0,
+			"na": 0,
+			"notMeasured": 47,
+			"naReasons": {},
+			"notMeasuredReasons": {
+				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 47
+			},
+			"score": null
+		},
+		"R10": {
+			"family": "R",
+			"instrument": "build",
+			"owner": "apps/console/scripts/bundle-budget.mjs (ci.yml · ts-build)"
+		},
+		"R11": {
+			"family": "R",
+			"instrument": "live",
+			"section": "vitals",
+			"owner": null,
+			"pass": 0,
+			"fail": 0,
+			"na": 0,
+			"notMeasured": 47,
+			"naReasons": {},
+			"notMeasuredReasons": {
+				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 47
+			},
+			"score": null
+		},
 		"B1": {
 			"family": "B",
 			"instrument": "live",
@@ -793,12 +843,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -815,7 +865,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 12,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -860,12 +910,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 4,
 					"fail": 0,
 					"na": 4,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -882,7 +932,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 26,
-				"notMeasured": 1,
+				"notMeasured": 3,
 				"score": 1
 			}
 		},
@@ -927,12 +977,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -949,7 +999,7 @@
 				"pass": 29,
 				"fail": 0,
 				"na": 10,
-				"notMeasured": 4,
+				"notMeasured": 6,
 				"score": 1
 			}
 		},
@@ -994,12 +1044,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1016,7 +1066,7 @@
 				"pass": 35,
 				"fail": 0,
 				"na": 3,
-				"notMeasured": 5,
+				"notMeasured": 7,
 				"score": 1
 			}
 		},
@@ -1061,12 +1111,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1083,7 +1133,7 @@
 				"pass": 36,
 				"fail": 0,
 				"na": 4,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -1128,12 +1178,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1150,7 +1200,7 @@
 				"pass": 41,
 				"fail": 0,
 				"na": 1,
-				"notMeasured": 1,
+				"notMeasured": 3,
 				"score": 1
 			}
 		},
@@ -1195,12 +1245,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 4,
 					"fail": 0,
 					"na": 4,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1217,7 +1267,7 @@
 				"pass": 15,
 				"fail": 0,
 				"na": 27,
-				"notMeasured": 1,
+				"notMeasured": 3,
 				"score": 1
 			}
 		},
@@ -1262,12 +1312,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1284,7 +1334,7 @@
 				"pass": 38,
 				"fail": 0,
 				"na": 0,
-				"notMeasured": 5,
+				"notMeasured": 7,
 				"score": 1
 			}
 		},
@@ -1329,12 +1379,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1351,7 +1401,7 @@
 				"pass": 40,
 				"fail": 0,
 				"na": 0,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -1396,12 +1446,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1418,7 +1468,7 @@
 				"pass": 29,
 				"fail": 0,
 				"na": 11,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -1463,12 +1513,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1485,7 +1535,7 @@
 				"pass": 29,
 				"fail": 0,
 				"na": 11,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -1530,12 +1580,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1552,7 +1602,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 10,
-				"notMeasured": 5,
+				"notMeasured": 7,
 				"score": 1
 			}
 		},
@@ -1597,12 +1647,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1619,7 +1669,7 @@
 				"pass": 36,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 5,
+				"notMeasured": 7,
 				"score": 1
 			}
 		},
@@ -1664,12 +1714,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -1686,7 +1736,7 @@
 				"pass": 23,
 				"fail": 0,
 				"na": 1,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -1731,12 +1781,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1753,7 +1803,7 @@
 				"pass": 34,
 				"fail": 0,
 				"na": 5,
-				"notMeasured": 4,
+				"notMeasured": 6,
 				"score": 1
 			}
 		},
@@ -1798,12 +1848,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1820,7 +1870,7 @@
 				"pass": 38,
 				"fail": 0,
 				"na": 3,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -1865,12 +1915,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1887,7 +1937,7 @@
 				"pass": 37,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 4,
+				"notMeasured": 6,
 				"score": 1
 			}
 		},
@@ -1932,12 +1982,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -1954,7 +2004,7 @@
 				"pass": 41,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 0,
+				"notMeasured": 2,
 				"score": 1
 			}
 		},
@@ -1999,12 +2049,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2021,7 +2071,7 @@
 				"pass": 29,
 				"fail": 1,
 				"na": 10,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 0.9667
 			}
 		},
@@ -2066,12 +2116,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2088,7 +2138,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2133,12 +2183,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2155,7 +2205,7 @@
 				"pass": 39,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2200,12 +2250,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 4,
 					"fail": 0,
 					"na": 4,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2222,7 +2272,7 @@
 				"pass": 15,
 				"fail": 0,
 				"na": 28,
-				"notMeasured": 0,
+				"notMeasured": 2,
 				"score": 1
 			}
 		},
@@ -2267,12 +2317,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2289,7 +2339,7 @@
 				"pass": 37,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 4,
+				"notMeasured": 6,
 				"score": 1
 			}
 		},
@@ -2334,12 +2384,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2356,7 +2406,7 @@
 				"pass": 38,
 				"fail": 0,
 				"na": 3,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2401,12 +2451,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -2423,7 +2473,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 8,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -2468,12 +2518,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2490,7 +2540,7 @@
 				"pass": 27,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -2535,12 +2585,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -2557,7 +2607,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 8,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -2602,12 +2652,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2624,7 +2674,7 @@
 				"pass": 37,
 				"fail": 0,
 				"na": 4,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2669,12 +2719,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2691,7 +2741,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2736,12 +2786,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -2758,7 +2808,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 8,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -2803,12 +2853,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2825,7 +2875,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -2870,12 +2920,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -2892,7 +2942,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 8,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -2937,12 +2987,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -2959,7 +3009,7 @@
 				"pass": 40,
 				"fail": 0,
 				"na": 3,
-				"notMeasured": 0,
+				"notMeasured": 2,
 				"score": 1
 			}
 		},
@@ -3004,12 +3054,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3026,7 +3076,7 @@
 				"pass": 41,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 0,
+				"notMeasured": 2,
 				"score": 1
 			}
 		},
@@ -3071,12 +3121,12 @@
 					"score": 0.9
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3093,7 +3143,7 @@
 				"pass": 36,
 				"fail": 1,
 				"na": 1,
-				"notMeasured": 5,
+				"notMeasured": 7,
 				"score": 0.973
 			}
 		},
@@ -3138,12 +3188,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3160,7 +3210,7 @@
 				"pass": 38,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3205,12 +3255,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -3227,7 +3277,7 @@
 				"pass": 23,
 				"fail": 0,
 				"na": 1,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -3272,12 +3322,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3294,7 +3344,7 @@
 				"pass": 27,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3339,12 +3389,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3361,7 +3411,7 @@
 				"pass": 27,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3406,12 +3456,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3428,7 +3478,7 @@
 				"pass": 27,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3473,12 +3523,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3495,7 +3545,7 @@
 				"pass": 31,
 				"fail": 0,
 				"na": 11,
-				"notMeasured": 1,
+				"notMeasured": 3,
 				"score": 1
 			}
 		},
@@ -3540,12 +3590,12 @@
 					"score": 1
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3562,7 +3612,7 @@
 				"pass": 39,
 				"fail": 0,
 				"na": 2,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -3607,12 +3657,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3629,7 +3679,7 @@
 				"pass": 27,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3674,12 +3724,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 8,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3696,7 +3746,7 @@
 				"pass": 28,
 				"fail": 0,
 				"na": 13,
-				"notMeasured": 2,
+				"notMeasured": 4,
 				"score": 1
 			}
 		},
@@ -3741,12 +3791,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 0,
 					"fail": 0,
 					"na": 0,
-					"notMeasured": 8,
+					"notMeasured": 10,
 					"score": null
 				},
 				"B": {
@@ -3763,7 +3813,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 8,
-				"notMeasured": 19,
+				"notMeasured": 21,
 				"score": 1
 			}
 		},
@@ -3808,12 +3858,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 6,
 					"fail": 0,
 					"na": 2,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3830,7 +3880,7 @@
 				"pass": 25,
 				"fail": 0,
 				"na": 15,
-				"notMeasured": 3,
+				"notMeasured": 5,
 				"score": 1
 			}
 		},
@@ -3875,12 +3925,12 @@
 					"score": null
 				},
 				"R": {
-					"instrumented": 8,
-					"of": 8,
+					"instrumented": 11,
+					"of": 11,
 					"pass": 4,
 					"fail": 0,
 					"na": 4,
-					"notMeasured": 0,
+					"notMeasured": 2,
 					"score": 1
 				},
 				"B": {
@@ -3897,7 +3947,7 @@
 				"pass": 16,
 				"fail": 0,
 				"na": 27,
-				"notMeasured": 0,
+				"notMeasured": 2,
 				"score": 1
 			}
 		}
@@ -4043,6 +4093,12 @@
 		},
 		{
 			"route": "/[org]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -4076,6 +4132,12 @@
 			"route": "/[org]",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]",
@@ -4277,6 +4339,12 @@
 		},
 		{
 			"route": "/[org]/[project]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -4313,6 +4381,12 @@
 			"predicate": "R8",
 			"verdict": "N/A",
 			"reason": "redirect-only"
+		},
+		{
+			"route": "/[org]/[project]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]",
@@ -4517,6 +4591,12 @@
 		},
 		{
 			"route": "/[org]/[project]/architecture",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/architecture",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -4550,6 +4630,12 @@
 			"route": "/[org]/[project]/architecture",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/architecture",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/architecture",
@@ -4742,6 +4828,12 @@
 		},
 		{
 			"route": "/[org]/[project]/clusters",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/clusters",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -4775,6 +4867,12 @@
 			"route": "/[org]/[project]/clusters",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/clusters",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/clusters",
@@ -4965,6 +5063,12 @@
 		},
 		{
 			"route": "/[org]/[project]/environments",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/environments",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -4998,6 +5102,12 @@
 			"route": "/[org]/[project]/environments",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/environments",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/environments",
@@ -5184,6 +5294,12 @@
 		},
 		{
 			"route": "/[org]/[project]/jobs",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/jobs",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -5217,6 +5333,12 @@
 			"route": "/[org]/[project]/jobs",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/jobs",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/jobs",
@@ -5418,6 +5540,12 @@
 		},
 		{
 			"route": "/[org]/[project]/settings",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/settings",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -5454,6 +5582,12 @@
 			"predicate": "R8",
 			"verdict": "N/A",
 			"reason": "redirect-only"
+		},
+		{
+			"route": "/[org]/[project]/settings",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/settings",
@@ -5651,6 +5785,12 @@
 		},
 		{
 			"route": "/[org]/[project]/settings/access",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/settings/access",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -5684,6 +5824,12 @@
 			"route": "/[org]/[project]/settings/access",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/settings/access",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/settings/access",
@@ -5871,6 +6017,12 @@
 		},
 		{
 			"route": "/[org]/[project]/settings/activity",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/settings/activity",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -5904,6 +6056,12 @@
 			"route": "/[org]/[project]/settings/activity",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/settings/activity",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/settings/activity",
@@ -6100,6 +6258,12 @@
 		},
 		{
 			"route": "/[org]/[project]/settings/general",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/settings/general",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -6133,6 +6297,12 @@
 			"route": "/[org]/[project]/settings/general",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/settings/general",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/settings/general",
@@ -6330,6 +6500,12 @@
 		},
 		{
 			"route": "/[org]/[project]/settings/preview",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/settings/preview",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -6363,6 +6539,12 @@
 			"route": "/[org]/[project]/settings/preview",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/settings/preview",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/settings/preview",
@@ -6562,6 +6744,12 @@
 		},
 		{
 			"route": "/[org]/[project]/usage",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/[project]/usage",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -6595,6 +6783,12 @@
 			"route": "/[org]/[project]/usage",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/[project]/usage",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/[project]/usage",
@@ -6785,6 +6979,12 @@
 		},
 		{
 			"route": "/[org]/~/alerts",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/alerts",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -6818,6 +7018,12 @@
 			"route": "/[org]/~/alerts",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/alerts",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/alerts",
@@ -7013,6 +7219,12 @@
 		},
 		{
 			"route": "/[org]/~/approvals",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/approvals",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -7052,6 +7264,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/approvals",
@@ -7247,6 +7465,12 @@
 		},
 		{
 			"route": "/[org]/~/clusters",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/clusters",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -7280,6 +7504,12 @@
 			"route": "/[org]/~/clusters",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/clusters",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/clusters",
@@ -7468,6 +7698,12 @@
 		},
 		{
 			"route": "/[org]/~/connectors",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/connectors",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -7501,6 +7737,12 @@
 			"route": "/[org]/~/connectors",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/connectors",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/connectors",
@@ -7692,6 +7934,12 @@
 		},
 		{
 			"route": "/[org]/~/evidence",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/evidence",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -7725,6 +7973,12 @@
 			"route": "/[org]/~/evidence",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/evidence",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/evidence",
@@ -7911,6 +8165,12 @@
 		},
 		{
 			"route": "/[org]/~/jobs",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/jobs",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -7944,6 +8204,12 @@
 			"route": "/[org]/~/jobs",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/jobs",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/jobs",
@@ -8141,6 +8407,12 @@
 		},
 		{
 			"route": "/[org]/~/jobs/[id]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/jobs/[id]",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -8174,6 +8446,12 @@
 			"route": "/[org]/~/jobs/[id]",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/jobs/[id]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/jobs/[id]",
@@ -8371,6 +8649,12 @@
 		},
 		{
 			"route": "/[org]/~/new",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/new",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -8404,6 +8688,12 @@
 			"route": "/[org]/~/new",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/new",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/new",
@@ -8593,6 +8883,12 @@
 		},
 		{
 			"route": "/[org]/~/runners",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/runners",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -8626,6 +8922,12 @@
 			"route": "/[org]/~/runners",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/runners",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/runners",
@@ -8827,6 +9129,12 @@
 		},
 		{
 			"route": "/[org]/~/settings",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -8863,6 +9171,12 @@
 			"predicate": "R8",
 			"verdict": "N/A",
 			"reason": "redirect-only"
+		},
+		{
+			"route": "/[org]/~/settings",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings",
@@ -9060,6 +9374,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/access",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/access",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -9093,6 +9413,12 @@
 			"route": "/[org]/~/settings/access",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/access",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/access",
@@ -9281,6 +9607,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/activity",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/activity",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -9314,6 +9646,12 @@
 			"route": "/[org]/~/settings/activity",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/activity",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/activity",
@@ -9516,6 +9854,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/agents",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/agents",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -9555,6 +9899,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/agents",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/agents",
@@ -9755,6 +10105,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/billing",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/billing",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -9788,6 +10144,12 @@
 			"route": "/[org]/~/settings/billing",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/billing",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/billing",
@@ -9990,6 +10352,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/billing/early-access",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/billing/early-access",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -10029,6 +10397,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/billing/early-access",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/billing/early-access",
@@ -10220,6 +10594,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/billing/invoices",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/billing/invoices",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -10253,6 +10633,12 @@
 			"route": "/[org]/~/settings/billing/invoices",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/billing/invoices",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/billing/invoices",
@@ -10451,6 +10837,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/classification",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/classification",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -10484,6 +10876,12 @@
 			"route": "/[org]/~/settings/classification",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/classification",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/classification",
@@ -10686,6 +11084,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/connected",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/connected",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -10725,6 +11129,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/connected",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
@@ -10924,6 +11334,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/general",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/general",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -10957,6 +11373,12 @@
 			"route": "/[org]/~/settings/general",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/general",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/general",
@@ -11159,6 +11581,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/license",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/license",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -11198,6 +11626,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/license",
@@ -11386,6 +11820,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/members",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/members",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -11419,6 +11859,12 @@
 			"route": "/[org]/~/settings/members",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/members",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/members",
@@ -11606,6 +12052,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/roles",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/roles",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -11639,6 +12091,12 @@
 			"route": "/[org]/~/settings/roles",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/roles",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/roles",
@@ -11831,6 +12289,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/sso",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/sso",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -11864,6 +12328,12 @@
 			"route": "/[org]/~/settings/sso",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/sso",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
@@ -12052,6 +12522,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/teams",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/teams",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -12085,6 +12561,12 @@
 			"route": "/[org]/~/settings/teams",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/teams",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/teams",
@@ -12280,6 +12762,12 @@
 		},
 		{
 			"route": "/[org]/~/settings/tokens",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/settings/tokens",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -12319,6 +12807,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/tokens",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/settings/tokens",
@@ -12519,6 +13013,12 @@
 		},
 		{
 			"route": "/[org]/~/support",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -12552,6 +13052,12 @@
 			"route": "/[org]/~/support",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support",
@@ -12751,6 +13257,12 @@
 		},
 		{
 			"route": "/[org]/~/support/abuse",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support/abuse",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -12784,6 +13296,12 @@
 			"route": "/[org]/~/support/abuse",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support/abuse",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support/abuse",
@@ -12983,6 +13501,12 @@
 		},
 		{
 			"route": "/[org]/~/support/ask",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support/ask",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -13016,6 +13540,12 @@
 			"route": "/[org]/~/support/ask",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support/ask",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support/ask",
@@ -13212,6 +13742,12 @@
 		},
 		{
 			"route": "/[org]/~/support/cases/[id]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support/cases/[id]",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -13245,6 +13781,12 @@
 			"route": "/[org]/~/support/cases/[id]",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support/cases/[id]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support/cases/[id]",
@@ -13433,6 +13975,12 @@
 		},
 		{
 			"route": "/[org]/~/support/my-cases",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support/my-cases",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -13466,6 +14014,12 @@
 			"route": "/[org]/~/support/my-cases",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support/my-cases",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support/my-cases",
@@ -13664,6 +14218,12 @@
 		},
 		{
 			"route": "/[org]/~/support/submit",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/support/submit",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -13697,6 +14257,12 @@
 			"route": "/[org]/~/support/submit",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/support/submit",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/support/submit",
@@ -13895,6 +14461,12 @@
 		},
 		{
 			"route": "/[org]/~/usage",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/usage",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -13928,6 +14500,12 @@
 			"route": "/[org]/~/usage",
 			"predicate": "R8",
 			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/usage",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/[org]/~/usage",
@@ -14130,6 +14708,12 @@
 		},
 		{
 			"route": "/checkout/return",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/checkout/return",
 			"predicate": "R2",
 			"verdict": "NOT MEASURED",
 			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
@@ -14169,6 +14753,12 @@
 			"predicate": "R8",
 			"verdict": "NOT MEASURED",
 			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/checkout/return",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/checkout/return",
@@ -14369,6 +14959,12 @@
 		},
 		{
 			"route": "/cli/login",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/cli/login",
 			"predicate": "R2",
 			"verdict": "N/A",
 			"reason": "opens-no-overlay"
@@ -14404,6 +15000,12 @@
 			"predicate": "R8",
 			"verdict": "N/A",
 			"reason": "no-enabled-controls"
+		},
+		{
+			"route": "/cli/login",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/cli/login",
@@ -14606,6 +15208,12 @@
 		},
 		{
 			"route": "/dashboard/[[...rest]]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/dashboard/[[...rest]]",
 			"predicate": "R2",
 			"verdict": "PASS"
 		},
@@ -14642,6 +15250,12 @@
 			"predicate": "R8",
 			"verdict": "N/A",
 			"reason": "redirect-only"
+		},
+		{
+			"route": "/dashboard/[[...rest]]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
 		},
 		{
 			"route": "/dashboard/[[...rest]]",
@@ -14707,6 +15321,642 @@
 			"reason": "no-restricted-surface"
 		}
 	],
+	"public": {
+		"artifact": "test-results/ui-audit-public.json",
+		"spec": "apps/console/e2e/audit/public.spec.ts",
+		"persona": "nobody — a browser with no session",
+		"covers": "every route `scripts/lib/console-routes.mjs --scope public` names",
+		"predicates": [
+			"R1",
+			"R5",
+			"R6",
+			"R7",
+			"R9",
+			"R11"
+		],
+		"records": 0,
+		"routes": [
+			"/",
+			"/accept-terms",
+			"/auth/oauth/consent",
+			"/gift/[code]",
+			"/invites/accept",
+			"/login",
+			"/onboarding",
+			"/pass/[code]",
+			"/redeem",
+			"/signup",
+			"/start",
+			"/step-up/enrol",
+			"/step-up/reauthenticate",
+			"/step-up/second-factor",
+			"/step-up/sso"
+		],
+		"tally": {
+			"R1": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			},
+			"R5": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			},
+			"R6": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			},
+			"R7": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			},
+			"R9": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			},
+			"R11": {
+				"pass": 0,
+				"fail": 0,
+				"na": 0,
+				"notMeasured": 15,
+				"notMeasuredReasons": {
+					"the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 15
+				},
+				"score": null
+			}
+		},
+		"verdicts": [
+			{
+				"route": "/",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/accept-terms",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/auth/oauth/consent",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/gift/[code]",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/invites/accept",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/login",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/onboarding",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/pass/[code]",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/redeem",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/signup",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/start",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/enrol",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/reauthenticate",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/second-factor",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R1",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R11",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R5",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R6",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R7",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			},
+			{
+				"route": "/step-up/sso",
+				"predicate": "R9",
+				"verdict": "NOT MEASURED",
+				"reason": "the `public` block has never been imported (#9379): the signed-out pass landed with public.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+			}
+		]
+	},
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
