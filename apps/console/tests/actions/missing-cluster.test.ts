@@ -6,10 +6,25 @@
 // found deleted outside Alethia. It takes the environment destroy's permission, RE-DERIVES the
 // observation and refuses unless it is still `missing`, refuses while a job is in flight, and on
 // success writes the environment and its cluster rows DESTROYED — no job, no cloud call — then
-// records who decided it and on what evidence.
+// records who decided it and on what evidence. Since #9466 the same transaction records what ran in the
+// cluster (add-ons; a compute-only cloud's data services) DESTROYED and flags a managed database, cache
+// or queue, and a BYO module, FAILED with a "may still exist" message. The real-Postgres half is
+// tests/integration/mark-destroyed-components.test.ts.
 
+import { getTableName, type SQL, type Table } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenError } from "@/lib/authz/types";
+import { BYO_MODULE_MAY_STILL_EXIST, MANAGED_MAY_STILL_EXIST } from "@/lib/clusters/mark-destroyed-components";
+import {
+	projectAddons,
+	projectCaches,
+	projectCluster,
+	projectDatabases,
+	projectEnvironments,
+	projectIacSources,
+	projectQueues,
+} from "@/lib/db/schema";
 
 const m = vi.hoisted(() => ({
 	authorizeDeferred: vi.fn(),
@@ -17,11 +32,11 @@ const m = vi.hoisted(() => ({
 	transitionEnv: vi.fn(),
 	recordActivity: vi.fn(),
 	emitActionEvent: vi.fn(),
-	updates: [] as { table: unknown; set: unknown }[],
-	tables: {
-		projectEnvironments: { name: "project_environments", id: "id" },
-		projectCluster: { name: "project_cluster", project_id: "project_id", environment_id: "environment_id" },
-	},
+	updates: [] as { table: unknown; set: Record<string, unknown>; where: unknown }[],
+	/** What the service read of the project's cloud account returns. */
+	cloud: [] as { identityId: string | null; provider: string | null }[],
+	/** What the transaction's read of the environment's Fabric returns. */
+	placed: [] as { fabricId: string | null }[],
 }));
 
 vi.mock("@/lib/authz/guard", () => ({ authorizeDeferred: m.authorizeDeferred }));
@@ -32,25 +47,32 @@ vi.mock("@/lib/clusters/missing", () => ({
 vi.mock("@/lib/db/env-status", () => ({ transitionEnv: m.transitionEnv }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: m.recordActivity }));
 vi.mock("@/lib/alerts/emit", () => ({ emitActionEvent: m.emitActionEvent }));
-vi.mock("@/lib/db/schema", () => ({
-	projectEnvironments: m.tables.projectEnvironments,
-	projectCluster: m.tables.projectCluster,
-}));
-vi.mock("@/lib/db", () => ({
-	withActorScope: async (_actor: unknown, fn: (tx: unknown) => Promise<unknown>) => {
-		const tx = {
-			update: (table: unknown) => ({
-				set: (set: unknown) => ({
-					where: () => {
-						m.updates.push({ table, set });
-						return Promise.resolve();
-					},
+vi.mock("@/lib/db", () => {
+	/** A read chain that resolves to `rows` whichever builder methods it is called through. */
+	const chain = (rows: () => unknown[]) => {
+		const link: Record<string, unknown> = {};
+		for (const k of ["from", "leftJoin", "innerJoin", "where"]) link[k] = () => link;
+		link.limit = () => Promise.resolve(rows());
+		return link;
+	};
+	return {
+		getServiceDb: () => ({ select: () => chain(() => m.cloud) }),
+		withActorScope: async (_actor: unknown, fn: (tx: unknown) => Promise<unknown>) => {
+			const tx = {
+				select: () => chain(() => m.placed),
+				update: (table: unknown) => ({
+					set: (set: Record<string, unknown>) => ({
+						where: (where: unknown) => {
+							m.updates.push({ table, set, where });
+							return Promise.resolve();
+						},
+					}),
 				}),
-			}),
-		};
-		return fn(tx);
-	},
-}));
+			};
+			return fn(tx);
+		},
+	};
+});
 
 import { markEnvironmentDestroyedAction } from "@/app/server/actions/missing-cluster";
 
@@ -73,9 +95,35 @@ function observed(observation: unknown, projectId = PROJECT) {
 
 const MISSING = { kind: "missing", source: "drift", observedAt: SCANNED, deleted: ["aws_eks_cluster.main"] };
 
+const dialect = new PgDialect();
+
+/** Whether a recorded write's target is a drizzle table (every write here is). */
+function isTable(t: unknown): t is Table {
+	return t === projectEnvironments || t === projectCluster || t === projectAddons || t === projectDatabases ||
+		t === projectCaches || t === projectQueues || t === projectIacSources;
+}
+
+/** Whether a recorded predicate is drizzle SQL. */
+function isSql(w: unknown): w is SQL {
+	return typeof w === "object" && w !== null && "queryChunks" in w;
+}
+
+/** Each write as `table → status`, in order (`-` for a write that sets no status). */
+function writes(): string[] {
+	return m.updates.map((u) => `${isTable(u.table) ? getTableName(u.table) : "?"} → ${String(u.set.status ?? "-")}`);
+}
+
+/** The SQL text of the `i`th write's predicate. */
+function whereOf(i: number): string {
+	const w = m.updates[i]?.where;
+	return isSql(w) ? dialect.sqlToQuery(w).sql : "";
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	m.updates = [];
+	m.cloud = [{ identityId: "acct-aws", provider: "aws" }];
+	m.placed = [{ fabricId: null }];
 	m.authorizeDeferred.mockResolvedValue(ACTOR);
 	m.transitionEnv.mockResolvedValue(true);
 });
@@ -99,8 +147,11 @@ describe("markEnvironmentDestroyedAction", () => {
 			projectId: PROJECT,
 			silent: true,
 		});
-		expect(m.updates.map((u) => u.table)).toEqual([m.tables.projectEnvironments, m.tables.projectCluster]);
-		expect(m.updates[1]?.set).toMatchObject({ status: "DESTROYED" });
+		expect(writes().slice(0, 3)).toEqual([
+			"project_environments → -",
+			"project_cluster → DESTROYED",
+			"project_addons → DESTROYED",
+		]);
 		expect(m.recordActivity).toHaveBeenCalledWith(
 			ACTOR,
 			"mark_destroyed",
@@ -165,5 +216,75 @@ describe("markEnvironmentDestroyedAction", () => {
 		const result = await markEnvironmentDestroyedAction({ projectId: "nope", environmentId: ENV });
 		expect(result.ok ? null : result.error.kind).toBe("validation");
 		expect(m.authorizeDeferred).not.toHaveBeenCalled();
+	});
+});
+
+describe("markEnvironmentDestroyedAction · the environment's other components (#9466)", () => {
+	beforeEach(() => {
+		m.readEnvironmentObservation.mockResolvedValue(observed(MISSING));
+	});
+
+	it("on a cloud with managed data services, flags the databases, caches and queues FAILED and records none DESTROYED", async () => {
+		await markEnvironmentDestroyedAction({ projectId: PROJECT, environmentId: ENV });
+
+		expect(writes()).toEqual([
+			"project_environments → -",
+			"project_cluster → DESTROYED",
+			"project_addons → DESTROYED",
+			"project_databases → FAILED",
+			"project_caches → FAILED",
+			"project_queues → FAILED",
+		]);
+		for (const u of m.updates.slice(3)) expect(u.set.status_message).toBe(MANAGED_MAY_STILL_EXIST);
+		// Only rows that still claim to exist are flagged: PENDING, DESTROYED and an existing FAILED keep theirs.
+		for (const i of [3, 4, 5]) expect(whereOf(i)).toMatch(/"status" in \(\$\d+, \$\d+, \$\d+, \$\d+\)/);
+		expect(MANAGED_MAY_STILL_EXIST).toMatch(/may still exist/);
+	});
+
+	it("on a compute-only cloud, records the in-cluster databases, caches and queues DESTROYED, then flags what is left", async () => {
+		m.cloud = [{ identityId: "acct-hetzner", provider: "hetzner" }];
+
+		await markEnvironmentDestroyedAction({ projectId: PROJECT, environmentId: ENV });
+
+		expect(writes()).toEqual([
+			"project_environments → -",
+			"project_cluster → DESTROYED",
+			"project_addons → DESTROYED",
+			"project_databases → DESTROYED",
+			"project_caches → DESTROYED",
+			"project_queues → DESTROYED",
+			"project_databases → FAILED",
+			"project_caches → FAILED",
+			"project_queues → FAILED",
+		]);
+		// The DESTROYED writes reach only rows on the project's own account (or inheriting it): a row
+		// placed on another account is a managed service somewhere else and falls to the FAILED write.
+		for (const i of [3, 4, 5]) expect(whereOf(i)).toMatch(/"cloud_identity_id" is null or .*"cloud_identity_id" = \$/);
+	});
+
+	it("an unreadable cloud account is treated as managed: nothing but the cluster and add-ons is recorded DESTROYED", async () => {
+		m.cloud = [];
+
+		await markEnvironmentDestroyedAction({ projectId: PROJECT, environmentId: ENV });
+
+		expect(writes().filter((w) => w.endsWith("DESTROYED"))).toEqual(["project_cluster → DESTROYED", "project_addons → DESTROYED"]);
+	});
+
+	it("flags a BYO IaC module on the environment's Fabric FAILED, and keeps its deployed commit", async () => {
+		m.placed = [{ fabricId: "fabric-1" }];
+
+		await markEnvironmentDestroyedAction({ projectId: PROJECT, environmentId: ENV });
+
+		const byo = m.updates.find((u) => u.table === projectIacSources);
+		expect(byo?.set).toMatchObject({ status: "FAILED", status_message: BYO_MODULE_MAY_STILL_EXIST });
+		expect(byo?.set).not.toHaveProperty("deployed_commit_sha");
+	});
+
+	it("writes no component when the CAS refuses", async () => {
+		m.transitionEnv.mockResolvedValue(false);
+
+		await markEnvironmentDestroyedAction({ projectId: PROJECT, environmentId: ENV });
+
+		expect(m.updates).toEqual([]);
 	});
 });
