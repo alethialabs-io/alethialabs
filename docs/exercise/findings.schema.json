@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/alethialabs-io/alethialabs/blob/dev/docs/exercise/findings.schema.json",
+  "title": "One product-exercise finding: one line of a findings ledger (JSON Lines)",
+  "description": "Written by the exploratory run (PX-L6) and by every layer that reports a failure as a finding; filed to the board by scripts/exercise/file-findings.mjs. A finding with security: true is never written to a ledger inside this public repository and never filed to a public issue: it lives in the private harness ledger and is filed to the private harness repository. Only the keywords scripts/exercise/lib/json-schema.mjs enforces may appear here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "run_id", "charter", "surface", "ref", "title", "severity", "repro", "evidence", "fingerprint", "status", "security"],
+  "properties": {
+    "schema": { "const": "product-exercise-finding/v1" },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+      "description": "Unique within the ledger."
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+      "description": "The run that found it: an exploratory run id, or a CI run id for a layer."
+    },
+    "charter": {
+      "type": "string",
+      "pattern": "^(?:C(?:1[0-2]|[1-9])|layer-[a-h])$",
+      "description": "C1..C12 for the exploratory run (spec §4.5), layer-a..layer-h for a deterministic layer."
+    },
+    "surface": {
+      "enum": ["route", "command", "tool", "flow", "machine", "shape"],
+      "description": "The inventory section the ref names. shape is a project shape of the plan sweep (layer f)."
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "An entry of docs/exercise/inventory.json: a route (/[org]/projects), a command path (project create), a tool name, a GitHub flow id, a state machine enum, or a shape cloud/source/placement/management."
+    },
+    "also_refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "description": "The other refs showing the same symptom: one broken control on ten routes is one finding naming ten refs."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 160,
+      "description": "The symptom, in one sentence. The fingerprint is taken over it."
+    },
+    "severity": {
+      "enum": ["sev:1", "sev:2", "sev:3", "sev:4"],
+      "description": "sev:1 data loss, security, money or a dead golden path; sev:2 a journey blocked without a workaround or a wrong state shown; sev:3 a journey degraded, a ceiling missed, an a11y serious; sev:4 polish and copy."
+    },
+    "repro": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Steps a person or a test can follow, in order."
+    },
+    "evidence": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Screenshots, logs, request ids, artifact URLs. Never a secret."
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$",
+      "description": "sha256 of surface + newline + the normalised title, first 24 hex digits: node scripts/exercise/file-findings.mjs --fingerprint <surface> <title>. The filer recomputes it and refuses a line whose fingerprint disagrees."
+    },
+    "status": {
+      "enum": ["open", "filed", "fixed", "waived", "duplicate"]
+    },
+    "security": {
+      "type": "boolean",
+      "description": "true routes the finding to the private harness only."
+    },
+    "wave": {
+      "type": "string",
+      "pattern": "^wave:[a-z0-9-]+$",
+      "description": "The owning wave's board label, added to the issue."
+    },
+    "issue": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$",
+      "description": "The issue it was filed as, once filed."
+    }
+  }
+}
