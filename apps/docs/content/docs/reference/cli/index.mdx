@@ -472,7 +472,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 
 ## Interactive Selection
 
-When `--project-id` (or `--runner-id`) is omitted from `project plan`, `project apply`, or
+When `--project-id` (or `--runner-id`) is omitted from `project preview`, `project deploy`, or
 `project destroy`, alethia launches an interactive TUI selector — provided stdin is a TTY and
 `--no-input` is off. See [TUI Components](https://github.com/alethialabs-io/alethialabs/blob/dev/docs/contributing/cli-tui.md) for how this works.
 
@@ -490,35 +490,35 @@ alethia connector list
 
 See [Connector Commands](/reference/cli/connector) for AWS and Azure flows.
 
-### Plan-Review-Apply
+### Preview, review, deploy
 
 ```bash
-# 1. Plan
-alethia project plan --project boutique
+# 1. Preview
+alethia project preview --project boutique
 
 # 2. Review what it decided — --latest resolves the job you just started
 alethia jobs logs --latest --follow
 
-# 3. Apply
-alethia project apply --project boutique
+# 3. Deploy the preview you just read
+alethia project deploy --project boutique --latest-plan
 ```
 
-`--project` takes the project's NAME. Omit it on a terminal and you are asked; `--latest` picks
-the most recent job, so no id has to travel from one command's output into the next one's
-arguments.
+`--project` takes the project's NAME. Omit it on a terminal and you are asked; `--latest` and
+`--latest-plan` pick the most recent job, so no id has to travel from one command's output into the
+next one's arguments.
 
-To pin the apply to one specific reviewed plan rather than re-planning, name that plan's job id:
+To pin the deploy to one specific reviewed plan, name that plan's job id:
 
 ```bash
-alethia project apply --project boutique --plan-job-id 4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04
+alethia project deploy --project boutique --plan-job-id 4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04
 ```
 
 ### Scripting with --wait
 
 ```bash
-# Block until plan completes, then apply
-alethia project plan --project boutique --wait
-alethia project apply --project boutique --wait
+# Block until the preview completes, then deploy it and block again
+alethia project preview --project boutique --wait
+alethia project deploy --project boutique --latest-plan --wait --yes
 ```
 
 ### Log Tailing
