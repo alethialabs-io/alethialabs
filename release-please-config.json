@@ -18,7 +18,6 @@
     "deploy": {
       "release-type": "simple",
       "component": "platform",
-      "release-as": "1.0.0-alpha.8",
       "include-component-in-tag": false,
       "changelog-path": "CHANGELOG.md",
       "versioning": "prerelease",
