@@ -2260,6 +2260,39 @@ CREATE TRIGGER kubeconfig_mint_requests_bind_org
   BEFORE INSERT OR UPDATE OF org_id, cluster_id, job_id, actor_user_id, service_token_id ON public.kubeconfig_mint_requests
   FOR EACH ROW EXECUTE FUNCTION public.kubeconfig_mint_requests_bind_org();
 
+-- GitOps credential bindings (#9423): the public ServiceAccount keys an environment's in-cluster
+-- git-repo-token refresher is verified against. Org-scoped READ for members (the Deploy tab shows the
+-- refresh status); no write policy at all, so the app role writes nothing — the runner's registration
+-- route and the refresher's token route run on the service role and filter on ids explicitly.
+DO $$
+BEGIN
+  ALTER TABLE public.gitops_credential_bindings ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS org_read ON public.gitops_credential_bindings;
+  CREATE POLICY org_read ON public.gitops_credential_bindings FOR SELECT
+    USING (org_id = current_setting('app.current_org', true)::uuid);
+END $$;
+
+-- A binding's org must BE its environment's org. The registration route copies org_id from the deploy
+-- job, but nothing in RLS ties environment_id to that org, and the token route mints with the
+-- binding's org_id: a row naming another org's environment would let one org's cluster mint for
+-- repos read under the wrong installation. Refused by the database, on the service role too.
+CREATE OR REPLACE FUNCTION public.gitops_credential_bindings_bind_org()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.org_id = NEW.org_id) THEN
+    RAISE EXCEPTION 'gitops_credential_bindings: environment % is not in org %', NEW.environment_id, NEW.org_id
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS gitops_credential_bindings_bind_org ON public.gitops_credential_bindings;
+CREATE TRIGGER gitops_credential_bindings_bind_org
+  BEFORE INSERT OR UPDATE OF org_id, environment_id ON public.gitops_credential_bindings
+  FOR EACH ROW EXECUTE FUNCTION public.gitops_credential_bindings_bind_org();
+
 -- ── Agent surface (spec agent-surface.md §4, seam AGT-S2) ───────────────────────────────────────
 -- ORG-BOUNDED, the projects/jobs arm: apply_approvals, org_agent_policy and agent_tool_calls belong
 -- to an ORGANIZATION. An approval is decided by any member the PDP lets deploy or destroy on the

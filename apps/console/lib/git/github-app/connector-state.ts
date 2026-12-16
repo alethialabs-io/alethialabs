@@ -24,7 +24,7 @@
 // GitHub's numeric installation id (`isGitHubId`), so nothing a row holds is pasted into a URL raw.
 
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { githubRepoName } from "@/app/api/jobs/[id]/git-token/installation-token";
+import { githubRepoName } from "@/lib/git/runtime-token";
 import { withActorScope } from "@/lib/db";
 import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
 import { type GitProviderHosts, resolveGitProvider } from "@/lib/git/provider-host";
