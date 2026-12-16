@@ -16,13 +16,15 @@
 // A shadow of the infrastructure (none / maybe / live) and of the deploy stamp (`last_deployed_at`)
 // follows each applied event, so the invariants that are about what EXISTS can be asked of a status:
 // I3 (RELEASED accepts nothing; DESTROYED accepts no deploy without a fresh enqueue) and I7 (a status
-// the UI renders as "not deployed" has no live cluster behind it).
+// the UI renders as "not deployed" has nothing behind it: no live cluster, and no leftovers a failed
+// apply may have created).
 //
-// A plan's success is settled the way the system settles it: the generator may fire `planSuccess` or
-// `planSuccessDeployed` (their from-sets are equal), and the world moves as `planSuccessContext`
-// chooses from the deploy stamp — ACTIVE for a deployed environment, DRAFT otherwise (#9424, fixed by
-// #9433). Before that fix every plan returned a deployed environment to DRAFT, and I7 was this file's
-// tracked expected failure.
+// A plan's success is settled the way the system settles it: the generator may fire any of
+// `planSuccess`, `planSuccessDeployed` and `planSuccessPartial` (their from-sets are equal), and the
+// world moves as `planSuccessContext` chooses from the footprint — ACTIVE for a deployed environment
+// (#9424, fixed by #9433), FAILED for one whose deploy began applying and never succeeded (#9449),
+// DRAFT otherwise. Before those fixes a plan returned a deployed or part-applied environment to DRAFT,
+// and I7 was this file's tracked expected failure.
 //
 // Every failure prints its seed and a shrunk sequence. Replay one with EXERCISE_STATE_SEED=<seed>
 // EXERCISE_STATE_SEQUENCES=1. The nightly (.github/workflows/exercise-state-nightly.yml) runs a
@@ -33,7 +35,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 
 import { envLifecycleBadge, mayHoldResources } from "@/components/environments/environment-status";
-import { ENV_TRANSITIONS, planSuccessContext } from "@/lib/db/env-status";
+import { ENV_TRANSITIONS, envFootprint, planSuccessContext } from "@/lib/db/env-status";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { ENVIRONMENT_ENQUEUE_EVENTS, ENVIRONMENT_IN_FLIGHT, ENVIRONMENT_MACHINE, type EnvironmentEvent } from "@/lib/state-machines/environment";
 import {
@@ -60,6 +62,11 @@ interface World {
 	readonly infra: Infra;
 	/** `last_deployed_at` is set: a DEPLOY success stamps it, a DESTROY success and markDestroyed clear it. */
 	readonly deployed: boolean;
+	/**
+	 * A DEPLOY began applying and no DEPLOY or DESTROY succeeded since — the job-record witness
+	 * `partialDeploySql` reads (#9449). markDestroyed writes no job, so it leaves this as it was.
+	 */
+	readonly partial: boolean;
 }
 
 const SETTLED: readonly ProjectStatus[] = ["DRAFT", "ACTIVE", "FAILED"];
@@ -94,6 +101,9 @@ function intended(status: ProjectStatus, event: EnvironmentEvent): ProjectStatus
 		case "planSuccessDeployed":
 			// a plan applies nothing: a deployed environment returns to ACTIVE
 			return RUNNING.includes(status) ? "ACTIVE" : null;
+		case "planSuccessPartial":
+			// ...and one a failed apply may have left resources in returns to FAILED
+			return RUNNING.includes(status) ? "FAILED" : null;
 		case "destroyStart":
 			// ACTIVE: a straggler deploy-success resurrected it while the destroy was already in flight
 			return RUNNING.includes(status) || status === "ACTIVE" ? "DESTROYING" : null;
@@ -114,10 +124,11 @@ function infraAfter(infra: Infra, event: EnvironmentEvent): Infra {
 		case "deploySuccess":
 			return "live";
 		case "deployStart":
-		case "deployFailed":
-		case "destroyFailed":
-			// a partial apply or a partial teardown may have left resources
+			// the apply began: from here a failure may leave resources (deployFailed keeps this)
 			return infra === "live" ? "live" : "maybe";
+		case "destroyFailed":
+			// a partial teardown leaves what was there; a teardown creates nothing
+			return infra;
 		case "destroySuccess":
 		case "markDestroyed": // the cluster was found deleted outside Alethia
 			return "none";
@@ -143,14 +154,29 @@ function deployedAfter(deployed: boolean, event: EnvironmentEvent): boolean {
 	return deployed;
 }
 
+/** The partial-apply witness after an applied event (see `World.partial`). */
+function partialAfter(partial: boolean, event: EnvironmentEvent): boolean {
+	if (event === "deployStart") return true;
+	if (event === "deploySuccess" || event === "destroySuccess") return false;
+	return partial;
+}
+
+/** The plan-success events: the generator may fire any of them; the system picks one. */
+const PLAN_SUCCESS_EVENTS: readonly EnvironmentEvent[] = ["planSuccess", "planSuccessDeployed", "planSuccessPartial"];
+
 /**
  * The world after an applied step. A plan's success moves the world as the system settles it —
- * `planSuccessContext(deployed)` picks the event — whichever of the two the generator fired.
+ * `planSuccessContext` picks the event from the footprint — whichever of the three the generator fired.
  */
 function applyStep(w: World, r: StepResult<ProjectStatus, EnvironmentEvent>): World {
 	if (!r.ok) return w;
-	const event = r.event === "planSuccess" || r.event === "planSuccessDeployed" ? planSuccessContext(w.deployed) : r.event;
-	return { status: ENV_TRANSITIONS[event].to, infra: infraAfter(w.infra, event), deployed: deployedAfter(w.deployed, event) };
+	const event = PLAN_SUCCESS_EVENTS.includes(r.event) ? planSuccessContext(envFootprint(w.deployed, w.partial)) : r.event;
+	return {
+		status: ENV_TRANSITIONS[event].to,
+		infra: infraAfter(w.infra, event),
+		deployed: deployedAfter(w.deployed, event),
+		partial: partialAfter(w.partial, event),
+	};
 }
 
 /** Runs the model and returns its report. */
@@ -160,7 +186,7 @@ function run(sequences: number, seed: number) {
 		sequences,
 		maxLength: MAX_LENGTH,
 		seed,
-		start: () => ({ status: "DRAFT", infra: "none", deployed: false }),
+		start: () => ({ status: "DRAFT", infra: "none", deployed: false, partial: false }),
 		stateOf: (w) => w.status,
 		apply: applyStep,
 		invariants: (w, r: StepResult<ProjectStatus, EnvironmentEvent>) => {
@@ -177,9 +203,13 @@ function run(sequences: number, seed: number) {
 			if (r.ok && ENVIRONMENT_ENQUEUE_EVENTS.includes(r.event) && ENVIRONMENT_IN_FLIGHT.includes(r.from) && r.from !== "PROVISIONING") {
 				v.push(`I2: ${r.event} enqueued a second job on a ${r.from} environment`);
 			}
-			// I7: a live cluster (a deploy that succeeded and was not torn down) is never shown as not deployed
+			// I7: a live cluster (a deploy that succeeded and was not torn down) is never shown as not
+			// deployed, and neither are the leftovers a failed apply may have created (#9449)
 			if (rendersNotDeployed(w.status) && w.infra === "live") {
 				v.push(`I7: ${w.status} renders as not deployed over a live cluster`);
+			}
+			if (rendersNotDeployed(w.status) && w.infra === "maybe") {
+				v.push(`I7: ${w.status} renders as not deployed over what a failed apply may have left`);
 			}
 			return v;
 		},
@@ -220,13 +250,26 @@ describe("the environment machine (declared: ENV_TRANSITIONS)", () => {
 	it("I7: a plan on a deployed environment returns it to ACTIVE, not to an idle Draft", () => {
 		// The #9424 witness, spelled out: deploy, then a plan that succeeds.
 		const witness: EnvironmentEvent[] = ["enqueueDeploy", "deployStart", "deploySuccess", "enqueuePlan", "planSuccess"];
-		let world: World = { status: "DRAFT", infra: "none", deployed: false };
+		let world: World = { status: "DRAFT", infra: "none", deployed: false, partial: false };
 		for (const e of witness) {
 			const r = step(ENVIRONMENT_MACHINE, world.status, e);
 			expect(r.ok, `${e} from ${world.status}`).toBe(true);
 			world = applyStep(world, r);
 		}
-		expect(world).toEqual({ status: "ACTIVE", infra: "live", deployed: true });
+		expect(world).toEqual({ status: "ACTIVE", infra: "live", deployed: true, partial: false });
+		expect(rendersNotDeployed(world.status)).toBe(false);
+	});
+
+	it("I7: a plan after a first deploy that failed mid-apply returns it to FAILED, not to an idle Draft", () => {
+		// The #9449 witness: the first deploy begins applying and fails, then a plan succeeds.
+		const witness: EnvironmentEvent[] = ["enqueueDeploy", "deployStart", "deployFailed", "enqueuePlan", "planSuccess"];
+		let world: World = { status: "DRAFT", infra: "none", deployed: false, partial: false };
+		for (const e of witness) {
+			const r = step(ENVIRONMENT_MACHINE, world.status, e);
+			expect(r.ok, `${e} from ${world.status}`).toBe(true);
+			world = applyStep(world, r);
+		}
+		expect(world).toEqual({ status: "FAILED", infra: "maybe", deployed: false, partial: true });
 		expect(rendersNotDeployed(world.status)).toBe(false);
 	});
 
