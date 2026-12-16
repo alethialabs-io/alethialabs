@@ -161,7 +161,8 @@ describe("the component machine (declared: COMPONENT_EVENTS)", () => {
 				return v;
 			},
 		});
-		expect(report.failures, report.failures.slice(0, 3).map(describeFailure).join("\n\n")).toEqual([]);
+		const message = report.failures.slice(0, 3).map(describeFailure).join("\n\n");
+		expect(report.failures, `${message}`).toEqual([]);
 		const never = Object.entries(report.applied).filter(([, n]) => n === 0).map(([e]) => e);
 		expect(never).toEqual([]);
 	});
@@ -284,7 +285,8 @@ describe("I8 over the environment and component machines together", () => {
 				return v;
 			},
 		});
-		expect(report.failures, report.failures.slice(0, 3).map(describeFailure).join("\n\n")).toEqual([]);
+		const message = report.failures.slice(0, 3).map(describeFailure).join("\n\n");
+		expect(report.failures, `${message}`).toEqual([]);
 		// The generator really reached the places I8 is about.
 		expect(report.applied.destroySuccess).toBeGreaterThan(0);
 		expect(report.applied.deploySuccess).toBeGreaterThan(0);
