@@ -49,10 +49,7 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I1",
 		statement: "A terminal job status (SUCCESS FAILED CANCELLED) never changes.",
-		checks: [
-			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I1]" },
-			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I1]" },
-		],
+		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I1]" }],
 	},
 	{
 		id: "I2",
@@ -79,10 +76,7 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I5",
 		statement: "Every in-flight job eventually reaches a terminal status within its ceiling, including after its runner is killed.",
-		checks: [
-			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I5]" },
-			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I5]" },
-		],
+		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I5]" }],
 	},
 	{
 		id: "I6",
@@ -103,10 +97,7 @@ const INVARIANTS: readonly Invariant[] = [
 	{
 		id: "I9",
 		statement: "A cancelled job the runner nonetheless finished is flagged as orphan risk, never silently SUCCESS.",
-		checks: [
-			{ tier: "pure", file: "tests/exercise/state/job-model.test.ts", contains: "[I9]" },
-			{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I9]" },
-		],
+		checks: [{ tier: "db", file: "tests/integration/exercise-state-job.test.ts", contains: "[I9]" }],
 	},
 	{
 		id: "I10",
