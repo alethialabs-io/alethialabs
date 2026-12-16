@@ -22,7 +22,7 @@
 // shell, 500 kB canvas) that no console route met at the first measurement, and D4's ratchet commits
 // min(target, 1.2 × measured) — the target itself — so recording a row would have made every console
 // PR red at once. The maintainer ruled (2026-12-16) that the target stays the long-term goal and is
-// not a beta gate, and that each route gets a MEASURED ceiling so its size can only shrink. Those live
+// not a beta gate, and that each route gets a MEASURED ceiling that can only fall. Those live
 // in `route_bundle_ceilings`, one row per route: the first measurement commits 1.2 × it, a later one
 // may only lower it (min(ceiling, 1.2 × measured)) — D4's rule without the target cap, the target
 // staying on its row. `--record-routes` writes them from the `R10-MEASURED` line that
