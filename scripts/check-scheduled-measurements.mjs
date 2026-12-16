@@ -274,6 +274,14 @@ export const NOT_A_MEASUREMENT = {
 			"pair for S3. It runs the DEFAULT branch's script, which is what decides what it deletes.",
 		issue: "#8563",
 	},
+	"exercise-state-nightly.yml": {
+		why:
+			"The state-machine exercise (PX-L5): the write-site census check, the seeded model tests with a fresh " +
+			"seed and the 16-actor database tier. Its output is the run's conclusion and the seed in the job " +
+			"summary; it uploads no artifact any repo file reads back, so there is no producer/consumer pair for " +
+			"S3. It holds no credential and runs the DEFAULT branch's tree, unpinned.",
+		issue: "#9383",
+	},
 	"selfhost-nightly.yml": {
 		why:
 			"The weekly self-host L3 install on a disposable Hetzner VM. Its outputs are the run's conclusion and " +
