@@ -156,6 +156,21 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		expect(transitionEnv).not.toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
 	});
 
+	it("returns an environment a failed first deploy may have left resources in to FAILED, not DRAFT (#9449)", async () => {
+		// No deploy stamp, but the environment read reports a DEPLOY that began applying and never succeeded.
+		mockDb({ ...planJob(null), last_deployed_at: null, partial: true });
+		const res = await put({ status: "SUCCESS", execution_metadata: { cost_breakdown: { totalMonthlyCost: "1" } } });
+		expect(res.status).toBe(200);
+		expect(transitionEnv).toHaveBeenCalledWith(
+			expect.anything(),
+			"env-1",
+			"planSuccessPartial",
+			"job-1",
+			expect.anything(),
+		);
+		expect(transitionEnv).not.toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
+	});
+
 	it("advances a FAILED candidate once, through recordJobFailed — the path claim-time refusals share (#8417)", async () => {
 		mockDb(planJob(`git-pr-plan:${PLAN_ROW}`));
 		const res = await put({ status: "FAILED", error_message: "tofu plan failed" });
