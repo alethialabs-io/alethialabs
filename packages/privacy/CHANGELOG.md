@@ -1,5 +1,11 @@
 # @repo/privacy
 
+## 0.1.4
+
+### Patch Changes
+
+- f012672: Smaller first-load JavaScript for pages that use these packages, with no change in behaviour. The consent schemas are built with `zod/mini`. `SUPPORT_STATUS_LABELS` is now also exported from `@repo/support/status`, which loads without drizzle; `@repo/support/validations` still re-exports it. `CountrySelect` loads its flag images the first time it mounts, and each flag's box keeps its size until they arrive.
+
 ## 0.1.3
 
 ### Patch Changes
