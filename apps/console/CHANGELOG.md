@@ -1,5 +1,17 @@
 # console
 
+## 0.2.32
+
+### Patch Changes
+
+- Updated dependencies [f012672]
+  - @repo/privacy@0.1.4
+  - @repo/support@0.3.4
+  - @repo/ui@0.6.3
+  - @repo/brand@0.5.11
+  - @repo/legal@0.13.1
+  - @repo/nra@0.1.7
+
 ## 0.2.31
 
 ### Patch Changes
