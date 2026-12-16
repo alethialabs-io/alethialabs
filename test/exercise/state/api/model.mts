@@ -27,7 +27,7 @@ export const ACTIONS = {
 	requestDestroy: { actor: "user", weight: 4 },
 	deploy: { actor: "user", weight: 8 },
 	destroy: { actor: "user", weight: 4 },
-	cancel: { actor: "user", weight: 5 },
+	cancel: { actor: "user", weight: 3 },
 	// The person, deciding a pending approval in the console (the engine the console's action calls).
 	approve: { actor: "person", weight: 10 },
 	reject: { actor: "person", weight: 2 },

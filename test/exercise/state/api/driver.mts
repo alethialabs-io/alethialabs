@@ -533,7 +533,9 @@ async function runSequence(label: string, origin: string, steps: readonly Step[]
 	for (let i = 0; i < steps.length; i++) {
 		const outcomes = await Promise.all(steps[i].map((a) => act(w, s, a)));
 		trail.push(`${i + 1}: ${outcomes.map((o) => `${o.kind} → ${String(o.status)} ${o.what}${o.detail ? ` [${o.detail.slice(0, 120)}]` : ""}`).join(" | ")}`);
-		const v = await check(w, s, outcomes);
+		// A cancel strands the environment until the convergence backstop settles it; wait for that
+		// here rather than spend the rest of the sequence on refused enqueues.
+		const v = [...(await check(w, s, outcomes)), ...(await stranded(w))];
 		if (v.length > 0) return { violations: v.map((violation) => ({ step: i + 1, violation })), trail, i6Failures: s.i6Failures };
 	}
 	const drained = await drain(w, s, 12);
