@@ -17,9 +17,11 @@
 //     events (ENV_TRANSITIONS, legal and illegal) then drive both machines at once, and I8 is checked
 //     after every step.
 //
-// One gap is TRACKED, not hidden: "Mark as destroyed" (app/server/actions/missing-cluster.ts) marks
-// only the cluster row, so the environment's other components stay ACTIVE under a DESTROYED
-// environment (#9466). The test fails when that gap grows AND when it closes — remove the entry then.
+// "Mark as destroyed" (app/server/actions/missing-cluster.ts) is the second path to DESTROYED, and it
+// does NOT mark every column DESTROYED (#9466): its evidence is about the cluster, so what ran in the
+// cluster is marked DESTROYED and a managed service or a BYO module still claiming to exist is moved
+// to FAILED ("may still exist"). Both sets are read from the census; I8 holds when together they
+// cover every column a deploy can leave ACTIVE.
 //
 // Every failure prints its seed and a shrunk sequence. Replay one with EXERCISE_STATE_SEED=<seed>
 // EXERCISE_STATE_SEQUENCES=1.
@@ -62,21 +64,6 @@ const ROOT = path.resolve(__dirname, "../../../../..");
 const FINALIZER = { file: "apps/console/lib/jobs/finalize-deployment.ts", fn: "finalizeDeployment" };
 const MARK_DESTROYED = { file: "apps/console/app/server/actions/missing-cluster.ts", fn: "markDestroyed" };
 
-/**
- * The known I8 gap: the columns a deploy can leave ACTIVE that "Mark as destroyed" does not mark
- * DESTROYED (#9466). Exact — the test fails if it grows or shrinks.
- */
-const TRACKED_I8_GAP = {
-	issue: "#9466",
-	columns: [
-		"project_addons.status",
-		"project_caches.status",
-		"project_databases.status",
-		"project_iac_sources.status",
-		"project_queues.status",
-	],
-};
-
 // ── what the code writes, read from the census ──────────────────────────────────────────────────
 
 const census = buildCensus(makeTree(ROOT));
@@ -101,8 +88,15 @@ function destroyedBy(where: { file: string; fn: string }): string[] {
 	return distinct(sites.filter((s) => s.file === where.file && s.fn === where.fn && s.to.includes("DESTROYED")).map((s) => s.column));
 }
 
+/** The columns the function `where` names moves to FAILED. */
+function failedBy(where: { file: string; fn: string }): string[] {
+	return distinct(sites.filter((s) => s.file === where.file && s.fn === where.fn && s.to.includes("FAILED")).map((s) => s.column));
+}
+
 const DESTROYED_BY_FINALIZER = destroyedBy(FINALIZER);
 const DESTROYED_BY_MARK = destroyedBy(MARK_DESTROYED);
+/** What "Mark as destroyed" flags as possibly still existing: a managed service, a BYO module (#9466). */
+const FLAGGED_BY_MARK = failedBy(MARK_DESTROYED);
 
 // ── the component machine alone ─────────────────────────────────────────────────────────────────
 
@@ -201,9 +195,13 @@ describe("the component machine's write sites (census)", () => {
 		expect(ACTIVE_COLUMNS.filter((c) => !DESTROYED_BY_FINALIZER.includes(c))).toEqual([]);
 	});
 
-	it(`[I8] "Mark as destroyed" leaves exactly the tracked gap (${TRACKED_I8_GAP.issue}) — no more, no less`, () => {
+	it('[I8] "Mark as destroyed" marks DESTROYED or flags FAILED every column a deploy can leave ACTIVE (#9466)', () => {
 		expect(DESTROYED_BY_MARK).toContain("project_cluster.status");
-		expect(ACTIVE_COLUMNS.filter((c) => !DESTROYED_BY_MARK.includes(c))).toEqual(TRACKED_I8_GAP.columns);
+		expect(DESTROYED_BY_MARK).toContain("project_addons.status");
+		expect(ACTIVE_COLUMNS.filter((c) => !DESTROYED_BY_MARK.includes(c) && !FLAGGED_BY_MARK.includes(c))).toEqual([]);
+		// A BYO module is cloud resources, not the cluster: flagged, never recorded destroyed.
+		expect(FLAGGED_BY_MARK).toContain("project_iac_sources.status");
+		expect(DESTROYED_BY_MARK).not.toContain("project_iac_sources.status");
 	});
 });
 
@@ -245,10 +243,24 @@ function componentsAfter(components: ReadonlyMap<string, ComponentStatus>, event
 		case "destroySuccess":
 			return setAll(components, DESTROYED_BY_FINALIZER, componentTarget("destroySucceeded"));
 		case "markDestroyed":
-			return setAll(components, DESTROYED_BY_MARK, componentTarget("destroySucceeded"));
+			return markedDestroyed(components);
 		default:
 			return components;
 	}
+}
+
+/**
+ * "Mark as destroyed" as the code writes it, on a cloud with managed services (the path that leaves
+ * the most standing): a column it only ever marks DESTROYED goes DESTROYED; a column it may flag keeps
+ * PENDING / DESTROYED / FAILED and otherwise goes FAILED — never DESTROYED, nobody checked it.
+ */
+function markedDestroyed(components: ReadonlyMap<string, ComponentStatus>): ReadonlyMap<string, ComponentStatus> {
+	const next = setAll(components, DESTROYED_BY_MARK.filter((c) => !FLAGGED_BY_MARK.includes(c)), componentTarget("destroySucceeded"));
+	for (const c of FLAGGED_BY_MARK) {
+		const now = next.get(c);
+		if (now === "ACTIVE" || now === "CREATING" || now === "UPDATING" || now === "DESTROYING") next.set(c, componentTarget("applyFailed"));
+	}
+	return next;
 }
 
 /** The world after a step of the environment machine. */
@@ -263,8 +275,7 @@ function applyStep(w: World, r: StepResult<ProjectStatus, EnvironmentEvent>): Wo
 }
 
 describe("I8 over the environment and component machines together", () => {
-	it(`[I8] ${SEQUENCES} seeded environment sequences of up to ${MAX_LENGTH} events leave no untracked component ACTIVE under a DESTROYED environment (seed ${SEED})`, () => {
-		let tracked = 0;
+	it(`[I8] ${SEQUENCES} seeded environment sequences of up to ${MAX_LENGTH} events leave no component ACTIVE under a DESTROYED environment (seed ${SEED})`, () => {
 		const start = new Map(machine?.columns.map((c): [string, ComponentStatus] => [c, "PENDING"]) ?? []);
 		const report = runModel<ProjectStatus, EnvironmentEvent, World>({
 			machine: ENVIRONMENT_MACHINE,
@@ -279,8 +290,7 @@ describe("I8 over the environment and component machines together", () => {
 				const v: string[] = [];
 				for (const [column, status] of w.components) {
 					if (status !== "ACTIVE") continue;
-					if (w.destroyedVia === "markDestroyed" && TRACKED_I8_GAP.columns.includes(column)) tracked++;
-					else v.push(`I8: ${column} ACTIVE under a DESTROYED environment (reached by ${w.destroyedVia ?? "?"})`);
+					v.push(`I8: ${column} ACTIVE under a DESTROYED environment (reached by ${w.destroyedVia ?? "?"})`);
 				}
 				return v;
 			},
@@ -291,8 +301,6 @@ describe("I8 over the environment and component machines together", () => {
 		expect(report.applied.destroySuccess).toBeGreaterThan(0);
 		expect(report.applied.deploySuccess).toBeGreaterThan(0);
 		expect(report.applied.markDestroyed).toBeGreaterThan(0);
-		// The tracked gap is still real; when #9466 lands this reads 0 — delete TRACKED_I8_GAP then.
-		expect(tracked).toBeGreaterThan(0);
 	});
 
 	it("[I8] a straggler deploy success after a teardown changes no component", () => {
