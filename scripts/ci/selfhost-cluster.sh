@@ -183,7 +183,10 @@ out="$(cli project destroy --project-id "$PID" --env "$ENV_NAME" --yes --no-wait
 approval="$(printf '%s\n' "$out" | jq -rRn '[inputs | fromjson? | .error.operation.id // empty] | first // empty')"
 [ "$rc" -eq 9 ] && [ -n "$approval" ] || ci_fail "the destroy did not stop for an approval (exit $rc): $out"
 vm_ops approval approve --approval "$approval" --confirm-env "$ENV_NAME"
-timeout "$DESTROY_TIMEOUT" "$ALETHIA_BIN" --no-input project destroy --project-id "$PID" --env "$ENV_NAME" --yes --wait
+# --latest-plan: destroy against the plan the approval above was granted for. Without it the CLI
+# plans the teardown again, asks for a NEW approval nobody grants, and waits until the timeout
+# (run 49762242596).
+timeout "$DESTROY_TIMEOUT" "$ALETHIA_BIN" --no-input project destroy --project-id "$PID" --env "$ENV_NAME" --latest-plan --yes --wait
 wait_env DESTROYED 600
 left="$(hcloud_left)"
 [ -z "$left" ] || ci_fail "the destroy left resources labelled cluster=$CLUSTER: $(printf '%s' "$left" | tr '\n' ';')"
