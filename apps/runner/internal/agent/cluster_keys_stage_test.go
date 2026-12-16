@@ -124,13 +124,13 @@ func TestReadClusterKeysInOwnStage(t *testing.T) {
 // TestClusterKeysPayloadRoundTrips: the payload the container child reconstructs keeps the cluster,
 // provider and account, and carries no git token or connector credential.
 func TestClusterKeysPayloadRoundTrips(t *testing.T) {
-	vc := &types.ProjectConfig{CloudAccountID: "acct", GitAccessToken: "secret",
+	vc := &types.ProjectConfig{CloudAccountID: "acct", GitAccessToken: "ghs_payloadtoken",
 		ConnectorCredentials: []types.ConnectorCredential{{}}}
 	stage, err := newStage(sandbox.StageClusterKeys, buildClusterKeysPayload(vc, "gcp", "prod", "job-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(stage.Payload), "secret") {
+	if strings.Contains(string(stage.Payload), "ghs_payloadtoken") {
 		t.Fatalf("payload carries the git token: %s", stage.Payload)
 	}
 	var p stageClusterKeysPayload
