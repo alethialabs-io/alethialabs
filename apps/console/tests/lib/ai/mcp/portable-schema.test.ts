@@ -5,7 +5,7 @@
 // loop the Gemini API refused on production, at the path Gemini named; that the rewrite removes every
 // such loop from every declared tool; and that validation is the zod schema's own, unchanged.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { advertisedSchema, portableJsonSchema, strictClientViolations } from "@/lib/ai/mcp/portable-schema";
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
@@ -216,6 +216,23 @@ describe("advertisedSchema", () => {
 			const zods = await schema["~standard"].validate(sample);
 			expect(ours).toEqual(zods);
 		}
+	});
+
+	it("awaits onInvalid for a refused value only, and still validates exactly as the zod schema does", async () => {
+		const schema = EXTERNAL_TOOLS.cancel_job.inputSchema;
+		const order: string[] = [];
+		const onInvalid = vi.fn(async () => {
+			order.push("recorded");
+		});
+		const advertised = advertisedSchema(schema, onInvalid);
+		for (const sample of [{ job_id: "j1" }, { job_id: 7 }, "not an object"]) {
+			const ours = await advertised["~standard"].validate(sample);
+			order.push("answered");
+			expect(ours).toEqual(await schema["~standard"].validate(sample));
+		}
+		expect(onInvalid).toHaveBeenCalledTimes(2);
+		expect(onInvalid.mock.calls.every((args) => args.length === 0)).toBe(true);
+		expect(order).toEqual(["answered", "recorded", "answered", "recorded", "answered"]);
 	});
 
 	it("advertises the portable form for both io directions", () => {
