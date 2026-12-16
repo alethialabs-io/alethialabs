@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
-import { AI_MODELS } from "@/lib/config/ai";
+import { AI_MODELS } from "@/lib/config/ai-models";
 import { useElenchStore } from "@/lib/stores/use-elench-store";
 import { cn } from "@repo/ui/utils";
 import { useAiTier } from "./use-ai-tier";

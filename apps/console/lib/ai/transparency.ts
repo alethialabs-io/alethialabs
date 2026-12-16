@@ -21,7 +21,7 @@
 // evidence from ours, and hard-coding ours would state something untrue about theirs.
 
 import { env } from "next-runtime-env";
-import type { ProviderId } from "@/lib/config/ai";
+import type { ProviderId } from "@/lib/config/ai-models";
 
 /** What a person must be told when they are talking to the assistant. */
 export interface AiSystemDisclosure {
