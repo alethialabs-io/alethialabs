@@ -76,7 +76,7 @@ jobs:
         with:
           name: cli-matrix-substrate-1
           path: ${{ runner.temp }}/cli-matrix-substrate-1.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
   real-binary:
@@ -196,13 +196,18 @@ jobs:
         run: |
           [ -s "$REPORT" ] || { echo "::warning::no report was written"; exit 0; }
           jq -r '"### CLI matrix, substrate 2 (real binary, ephemeral console)\n\n\(.passing) of \(.census.cases) cases pass; \(.commands_clean) of \(.census.commands) commands clean; \(.unexpected | length) violations.\n\nBy class: \(.census.by_class | to_entries | map("\(.key) \(.value)") | join(", "))\n\nGaps recorded: \(.census.inapplicable | length)"' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      # One path per upload: if-no-files-found is checked once over all of a step's paths.
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         with:
           name: cli-matrix-substrate-2
-          path: |
-            ${{ runner.temp }}/cli-matrix-substrate-2.json
-            ${{ runner.temp }}/cli-matrix-cases.json
-            ${{ runner.temp }}/console.log
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/cli-matrix-substrate-2.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        with:
+          name: cli-matrix-console-log
+          path: ${{ runner.temp }}/console.log
+          if-no-files-found: error
           retention-days: 14
