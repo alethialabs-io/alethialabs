@@ -128,8 +128,12 @@ export function refusalReason(outcome: CallOutcome): string {
 			return outcome.text;
 		case "rpc_error":
 			return outcome.message;
-		case "http_error":
-			return isRecord(outcome.body) && typeof outcome.body.error === "string" ? outcome.body.error : "";
+		case "http_error": {
+			if (!isRecord(outcome.body)) return "";
+			const { error } = outcome.body;
+			if (typeof error === "string") return error;
+			return isRecord(error) && typeof error.message === "string" ? error.message : "";
+		}
 		case "result":
 			return "";
 	}
