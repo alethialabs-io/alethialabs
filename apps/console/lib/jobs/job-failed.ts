@@ -19,7 +19,7 @@ import { type EnvStatusDb, type EnvTransitionContext, transitionEnv } from "@/li
 import type { jobs } from "@/lib/db/schema";
 import { setIacSourceStatus } from "@/lib/jobs/finalize-deployment";
 import type { Logger } from "@/lib/observability/log";
-import { failPromotionForJob } from "@/lib/promotions/lifecycle";
+import { settlePromotionForJob } from "@/lib/promotions/settle";
 import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
 
 /** The columns of a failed job this reads. */
@@ -59,7 +59,7 @@ async function refreshMergeSync(job: FailedJob, jlog: Logger): Promise<void> {
  *  2. the environment through the env-status CAS — DEPLOY `deployFailed`, DESTROY `destroyFailed`,
  *     PLAN `planFailed` — plus the BYO IaC source's FAILED status for DEPLOY/DESTROY; a pull
  *     request's candidate PLAN instead records its row's outcome and leaves the environment alone;
- *  3. the promotion this job backs, for DEPLOY and PLAN (`failPromotionForJob`; a no-op otherwise);
+ *  3. the promotion this job backs, for DEPLOY and PLAN (`settlePromotionForJob`; a no-op otherwise);
  *  4. a chart or IaC scan's result row (`finalizeChartScan` / `finalizeIacScan`);
  *  5. a pull-request loop job moves its pull request's "Alethia plan" check (`advanceAfterLoopJobEnded`)
  *     — a candidate PLAN right after step 2 records its row, a DESIGN_FILE job here — so a job refused
@@ -131,7 +131,7 @@ export async function recordJobFailed(
 			// A merge sync's deploy (GIT-G6): its "Alethia sync" check says the deploy failed (#8435).
 			await refreshMergeSync(job, jlog);
 			// A promotion's deploy failed → mark the promotion FAILED (no-op otherwise).
-			await failPromotionForJob(jobId).catch((err) =>
+			await settlePromotionForJob(jobId, "FAILED").catch((err) =>
 				jlog.error("fail promotion (deploy) error", { err }),
 			);
 		} else if (job.job_type === "DESTROY") {
@@ -141,7 +141,7 @@ export async function recordJobFailed(
 			await move("planFailed");
 			// A merge sync's fallback plan (GIT-G6): its "Alethia sync" check says the plan failed (#8435).
 			await refreshMergeSync(job, jlog);
-			await failPromotionForJob(jobId).catch((err) =>
+			await settlePromotionForJob(jobId, "FAILED").catch((err) =>
 				jlog.error("fail promotion (plan) error", { err }),
 			);
 		}

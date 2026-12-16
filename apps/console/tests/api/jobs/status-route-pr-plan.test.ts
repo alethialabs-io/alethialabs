@@ -37,8 +37,12 @@ const advancePromotionOnPlan = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/promotions/lifecycle", () => ({
 	advancePromotionOnPlan: (...a: unknown[]) => advancePromotionOnPlan(...a),
 	finalizePromotionOnDeploy: vi.fn().mockResolvedValue(undefined),
-	failPromotionForJob: vi.fn().mockResolvedValue(undefined),
 }));
+const settlePromotionForJob = vi.fn().mockResolvedValue(false);
+vi.mock("@/lib/promotions/settle", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/promotions/settle")>();
+	return { ...actual, settlePromotionForJob: (...a: unknown[]) => settlePromotionForJob(...a) };
+});
 const recordPullRequestPlanOutcome = vi.fn().mockResolvedValue(true);
 vi.mock("@/lib/git/pr-loop/plan-outcome", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/git/pr-loop/plan-outcome")>();
@@ -180,5 +184,22 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		expect(advanceAfterLoopJobEnded).toHaveBeenCalledWith(expect.objectContaining({ job_type: "PLAN" }), "FAILED");
 		expect(advanceAfterPlan).not.toHaveBeenCalled();
 		expect(transitionEnv).not.toHaveBeenCalled();
+	});
+});
+
+describe("PUT /api/jobs/[id]/status — a CANCELLED report and the promotion it backs (#9492)", () => {
+	it("settles the promotion an ordinary PLAN backs as CANCELLED", async () => {
+		mockDb(planJob(null));
+		const res = await put({ status: "CANCELLED", error_message: "cancelled by the runner" });
+		expect(res.status).toBe(200);
+		expect(settlePromotionForJob).toHaveBeenCalledWith("job-1", "CANCELLED");
+	});
+
+	it("leaves promotions alone for a pull request's candidate PLAN, which backs none", async () => {
+		mockDb(planJob(`git-pr-plan:${PLAN_ROW}`));
+		const res = await put({ status: "CANCELLED", error_message: "cancelled by the runner" });
+		expect(res.status).toBe(200);
+		expect(recordPullRequestPlanOutcome).toHaveBeenCalledWith("job-1", expect.anything(), "CANCELLED", null);
+		expect(settlePromotionForJob).not.toHaveBeenCalled();
 	});
 });

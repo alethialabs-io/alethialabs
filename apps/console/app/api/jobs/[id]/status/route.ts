@@ -24,6 +24,7 @@ import {
 	finalizePromotionOnDeploy,
 } from "@/lib/promotions/lifecycle";
 import { recordJobFailed } from "@/lib/jobs/job-failed";
+import { canBackPromotion, settlePromotionForJob } from "@/lib/promotions/settle";
 import { recordProbeResult } from "@/lib/probes/persistence";
 import { notifyIfClusterNewlyMissing, observationBeforeReading } from "@/lib/clusters/missing";
 import { maybeAutoHeal } from "@/lib/reconcile/auto-heal";
@@ -374,6 +375,13 @@ export async function PUT(
 			} else if (job && pullRequestPlan && status === "CANCELLED") {
 				await recordPullRequestPlanOutcome(jobId, job, "CANCELLED", null).catch((err) =>
 					jlog.error("record pull request plan outcome error", { err }),
+				);
+			} else if (job && status === "CANCELLED" && canBackPromotion(job.job_type)) {
+				// A promotion's PLAN or DEPLOY its runner reports CANCELLED ends the promotion with it, so it
+				// stops holding its target's slot (#9492). The console's own cancel already settled it
+				// (lib/jobs/cancel.ts); this covers a runner that cancels on its own, and is a no-op otherwise.
+				await settlePromotionForJob(jobId, "CANCELLED").catch((err) =>
+					jlog.error("cancel promotion error", { err }),
 				);
 			}
 			// Move the pull request's check forward when one of the loop's jobs ended: a DESIGN_FILE
