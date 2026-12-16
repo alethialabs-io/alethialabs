@@ -68,10 +68,9 @@ export const SOURCES: Record<string, string> = {
 	"job-plan": "apps/console/scripts/exercise/perf-jobs.ts --source prod: scripts/exercise/job-latency.sql, read-only",
 	"recovery-stuck-job": "PX-L5: API model tests",
 };
-for (const kind of ["deploy", "destroy"]) {
-	for (const cloud of ["hetzner", "aws", "gcp", "azure", "alibaba"]) {
-		SOURCES[`job-${kind}-${cloud}`] = "apps/console/scripts/exercise/perf-jobs.ts --source floor: job-latency.sql on the e2e nightly floor run's own database";
-	}
+// The DEPLOY / DESTROY floor rows, one per cloud: read from the spec's row list rather than typed here.
+for (const id of SPEC_ROWS) {
+	if (/^job-(deploy|destroy)-/.test(id)) SOURCES[id] = "apps/console/scripts/exercise/perf-jobs.ts --source floor: job-latency.sql on the e2e nightly floor run's own database";
 }
 
 /** A budget row, as much of it as the report reads. */

@@ -37,6 +37,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { loadBudgets } from "../../../../scripts/exercise/lib/perf-budgets.mjs";
 import {
 	check,
 	type MeasureDetail,
@@ -53,8 +54,20 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SQL_PATH = path.resolve(HERE, "..", "..", "..", "..", "scripts", "exercise", "job-latency.sql");
 
-/** The clouds the budget file has DEPLOY / DESTROY floor rows for. */
-export const FLOOR_CLOUDS = ["hetzner", "aws", "gcp", "azure", "alibaba"];
+/**
+ * The clouds the budget file has DEPLOY floor rows for, read from its row ids (`job-deploy-<cloud>`),
+ * so a cloud added to the budgets is collected without a list here to keep in step.
+ */
+export function floorClouds(doc: Record<string, unknown> = loadBudgets()): string[] {
+	const out: string[] = [];
+	if (!Array.isArray(doc.budgets)) return out;
+	for (const r of doc.budgets) {
+		if (typeof r !== "object" || r === null || !("id" in r) || typeof r.id !== "string") continue;
+		const m = /^job-deploy-(.+)$/.exec(r.id);
+		if (m?.[1] !== undefined) out.push(m[1]);
+	}
+	return out;
+}
 
 /** The production read's connection variable. Deliberately not the app's own database URL. */
 export const PROD_URL_ENV = "ALETHIA_PERF_JOBS_DATABASE_URL";
@@ -191,12 +204,12 @@ export function readFloorDir(dir: string): FloorRun[] {
 }
 
 /** The floor rows: per cloud and kind, the median over the newest three floor runs of each run's max. */
-export function floorRows(runs: readonly FloorRun[]): MeasureRow[] {
+export function floorRows(runs: readonly FloorRun[], clouds: readonly string[] = floorClouds()): MeasureRow[] {
 	const floor = runs.filter((r) => r.dimension === "floor").sort((a, b) => b.runId - a.runId);
 	const rows: MeasureRow[] = [];
 	const kinds: readonly ("deploy" | "destroy")[] = ["deploy", "destroy"];
 	for (const kind of kinds) {
-		for (const cloud of FLOOR_CLOUDS) {
+		for (const cloud of clouds) {
 			const id = `job-${kind}-${cloud}`;
 			const seen: { runId: number; max: number; n: number }[] = [];
 			for (const r of floor) {
@@ -246,7 +259,8 @@ function selfTest(): number {
 	failures += check("a maxconfig run never counts toward a floor row", !deployHetzner?.detail.some((d) => d.key === "run 5"));
 	const aws = rows.find((r) => r.id === "job-deploy-aws");
 	failures += check("a cloud with no run is NOT_MEASURED with a reason", aws?.status === "NOT_MEASURED" && aws.reason?.includes("no aws floor run") === true);
-	failures += check("every floor row is present", rows.length === FLOOR_CLOUDS.length * 2);
+	failures += check("the floor clouds are read from the budgets file (at least five)", floorClouds().length >= 5 && floorClouds().includes("hetzner"));
+	failures += check("every floor row is present", rows.length === floorClouds().length * 2);
 	let threw = false;
 	try {
 		parseLatency(JSON.stringify({ schema: "alethia.job-latency/v1", window_days: 28, measured_at: "x", claim_warm: { n: 1, p50: "1", p95: 1 }, claim_cold: {}, plan: {}, deploy: [], destroy: [] }));
