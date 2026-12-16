@@ -25,13 +25,13 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 259 write sites · 2804 files scanned.
+27 machines · 44 machine-typed columns · 267 write sites · 2805 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
 | job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
-| component (project components) | `component_status` | 16 | 33 | 16 | 16 | implicit |
+| component (project components) | `component_status` | 16 | 41 | 23 | 16 | implicit |
 | promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
@@ -209,6 +209,14 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/app/server/actions/byo-charts.ts › attachByoChart #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — |
 | `apps/console/app/server/actions/byo-iac.ts › attachIacSource` | `project_iac_sources.status` | insert | `PENDING` | — | — |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #2` | `project_addons.status` | update | `DESTROYED` | unguarded | `and(eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId))` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #3` | `project_databases.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectDatabases)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #4` | `project_caches.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectCaches)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #5` | `project_queues.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectQueues)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #6` | `project_databases.status` | update | `FAILED` | unguarded | `stillPresent(projectDatabases)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #7` | `project_caches.status` | update | `FAILED` | unguarded | `stillPresent(projectCaches)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #8` | `project_queues.status` | update | `FAILED` | unguarded | `stillPresent(projectQueues)` |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #9` | `project_iac_sources.status` | update | `FAILED` | (status tested, no literal) | `and( eq(projectIacSources.project_id, projectId), eq(projectIacSources.fabric_id, placed.fabricId), inArray(projectIacSources.status, [...PRESENT_COMPONENT_STATUSES]), ),` |
 | `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — |
 | `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — |
