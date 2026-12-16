@@ -758,7 +758,7 @@ jobs:
     # left unset so the community PostgresRbacPDP is the authz engine.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -894,6 +894,9 @@ jobs:
       # container cannot be given. The S3 identity is the job env's own throwaway `e2e` pair, in the
       # shape of deploy/seaweedfs/s3.json. Started BEFORE the build so its volume server has minutes
       # to come up; the probe's 120s is a ceiling, not an expected duration.
+      # chrislusf/seaweedfs is a Docker Hub image: pull it through mirror.gcr.io, not anonymous Hub,
+      # which rate-limits hosted runners (#9508). A SIGHUP reload, so the Postgres service survives.
+      - uses: ./.github/actions/dockerhub-mirror
       - name: Start the object store (SeaweedFS S3 on :8333)
         run: |
           set -euo pipefail
