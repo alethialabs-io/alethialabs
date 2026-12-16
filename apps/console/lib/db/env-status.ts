@@ -97,14 +97,12 @@ export const ENV_TRANSITIONS = {
 
 /**
  * The transition a successful (or benignly cancelled) PLAN settles its environment with. A plan
- * changes no infrastructure, so an environment that holds a deployment — `last_deployed_at` is set:
- * a DEPLOY success stamps it, a DESTROY success and "Mark as destroyed" clear it — goes back to
- * ACTIVE, and only a never-deployed or torn-down one rests at DRAFT (#9424).
+ * changes no infrastructure, so an environment that holds a deployment (`deployed`: its
+ * `last_deployed_at` is set — a DEPLOY success stamps it, a DESTROY success and "Mark as destroyed"
+ * clear it) goes back to ACTIVE, and only a never-deployed or torn-down one rests at DRAFT (#9424).
  */
-export function planSuccessContext(
-	lastDeployedAt: Date | string | null | undefined,
-): "planSuccess" | "planSuccessDeployed" {
-	return lastDeployedAt ? "planSuccessDeployed" : "planSuccess";
+export function planSuccessContext(deployed: boolean): "planSuccess" | "planSuccessDeployed" {
+	return deployed ? "planSuccessDeployed" : "planSuccess";
 }
 
 /**

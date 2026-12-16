@@ -168,19 +168,15 @@ describe("a successful plan settles where the environment was (#9424)", () => {
 	// A plan applies nothing. It used to move every environment to DRAFT, so a deployed one whose cluster
 	// kept running and billing read "Draft" with nothing said to exist.
 	it("returns a deployed environment to ACTIVE", () => {
-		const ctx = planSuccessContext(new Date("2026-12-01T00:00:00Z"));
+		const ctx = planSuccessContext(true);
 		expect(ctx).toBe("planSuccessDeployed");
 		expect(ENV_TRANSITIONS[ctx].to).toBe("ACTIVE");
-		// A timestamp read raw from SQL is a string; it counts the same.
-		expect(planSuccessContext("2026-12-01T00:00:00Z")).toBe("planSuccessDeployed");
 	});
 
 	it("keeps DRAFT for an environment that was never deployed or was torn down", () => {
-		for (const stamp of [null, undefined]) {
-			const ctx = planSuccessContext(stamp);
-			expect(ctx).toBe("planSuccess");
-			expect(ENV_TRANSITIONS[ctx].to).toBe("DRAFT");
-		}
+		const ctx = planSuccessContext(false);
+		expect(ctx).toBe("planSuccess");
+		expect(ENV_TRANSITIONS[ctx].to).toBe("DRAFT");
 	});
 
 	it("both settle only off the in-flight states a plan leaves the environment in", () => {

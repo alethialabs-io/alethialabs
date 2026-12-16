@@ -496,7 +496,7 @@ export async function PUT(
 							.from(projectEnvironments)
 							.where(eq(projectEnvironments.id, environmentId))
 							.limit(1);
-						await move(planSuccessContext(planned?.last_deployed_at));
+						await move(planSuccessContext(planned?.last_deployed_at != null));
 
 						// Persist what this plan says the environment COSTS. The runner has already run
 						// Infracost (packages/core/infracost) and posted the breakdown; until now nobody
