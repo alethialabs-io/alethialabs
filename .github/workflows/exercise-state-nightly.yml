@@ -242,6 +242,7 @@ jobs:
           test -f ee/dist/index.js || { echo "::error::ee/dist/index.js missing"; exit 1; }
           pnpm -C apps/console run build
       - name: Start the console and wait for it to answer
+        id: console
         run: |
           pnpm -F console exec next start -p 3000 >"$RUNNER_TEMP/console.log" 2>&1 &
           for _ in $(seq 1 60); do
@@ -272,6 +273,7 @@ jobs:
           echo "### State-machine API tier: seed \`$seed\`, $n sequences of $len steps" >> "$GITHUB_STEP_SUMMARY"
           echo "seed=$seed sequences=$n steps=$len"
       - name: User-action sequences, invariants read back after every step (replay a red with the seed above)
+        id: driver
         env:
           EXERCISE_STATE_API_REPORT: ${{ runner.temp }}/state-api-report.json
           NODE_PATH: ${{ github.workspace }}/apps/console/scripts/e2e/node-stubs
@@ -283,18 +285,21 @@ jobs:
         run: |
           [ -s "$REPORT" ] || { echo "::warning::no report was written"; exit 0; }
           jq -r '"\(.sequences) sequence(s), \(.failures | length) broke an invariant; I6 measured \(.coverage.i6Measured) time(s), unmeasured \(.coverage.i6Unmeasured); vacuous: \(.vacuous | join("; ") | if . == "" then "no" else . end)\n\nJob statuses reached: \(.coverage.jobStatuses | to_entries | map("\(.key) \(.value)") | join(", "))"' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-      # One path per upload: if-no-files-found is checked once over all of a step's paths.
+      # One path per upload: if-no-files-found is checked once over all of a step's paths. Each runs
+      # only once the step that writes its file ran, so a missing file is an error, not a skipped stage:
+      # the driver writes its report on every exit but a crash (exit 2), and the console's log exists
+      # from the moment it was started.
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.driver.outcome != 'skipped' && steps.driver.outcome != '' }}
         with:
           name: state-api-report
           path: ${{ runner.temp }}/state-api-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.console.outcome != 'skipped' && steps.console.outcome != '' }}
         with:
           name: state-api-console-log
           path: ${{ runner.temp }}/console.log
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
