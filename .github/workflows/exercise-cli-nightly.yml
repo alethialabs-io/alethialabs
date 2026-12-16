@@ -1,0 +1,203 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# THE CLI MATRIX, NIGHTLY (PX-L3, #9381; product-exercise spec §4.2, §5.1).
+#
+# The matrix generates cases from the command registry for every runnable command — valid, missing
+# argument, bad flag value, unknown flag, --no-input, -o json, not found, forbidden, interrupt and
+# idempotent — and holds each to one contract (apps/cli/internal/matrix/doc.go). Two substrates run
+# the same generator:
+#
+#   in-process   substrate 1: the CLI as a process against a fake control plane. It already runs on
+#                every PR that touches apps/cli, inside ci.yml's Go job (`go test ./...`), and blocks
+#                there (ruling D2). Here it runs again only to publish its REPORT as an artifact, for
+#                the scorecard (PX-L9).
+#   real-binary  substrate 2: the built `alethia` binary against an ephemeral console — real Postgres,
+#                the real migrations, `next start` — with two organizations, each with a service
+#                token minted the way the cli-demo dimension mints one (apps/console/scripts/
+#                seed-cli-demo-token.mts). The second organization's token is the forbidden class's.
+#                Job-producing commands queue jobs no runner claims, so their success cases are
+#                recorded as gaps in the census until the hermetic kind runner is wired in; their
+#                interrupt cases run (SIGINT while the job waits).
+#
+# Triggers. The cron runs the DEFAULT branch's copy of this file and tree (GitHub's rule for
+# `schedule:`). A pull request that touches the matrix's own files runs both jobs, so the author sees
+# substrate 2 before the night does. Neither job is a required check.
+#
+# Spend: EUR 0. GitHub-hosted runners on this public repository; no cloud credential, no box, no
+# secret (spec §5.2).
+
+name: Exercise · CLI matrix
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC, off the hour
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - "apps/cli/internal/matrix/**"
+      - "apps/cli/cmd/matrix_*_test.go"
+      - "test/exercise/cli/**"
+      - ".github/workflows/exercise-cli-nightly.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exercise-cli-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  in-process:
+    name: Substrate 1 (the CLI as a process, fake control plane)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: apps/cli/go.sum
+      - name: Run the matrix and write its report
+        working-directory: apps/cli
+        env:
+          ALETHIA_MATRIX_REPORT: ${{ runner.temp }}/cli-matrix-substrate-1.json
+        run: go test -count=1 -timeout 20m -run '^TestMatrix_' ./cmd/
+      - name: Summarise the report
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ runner.temp }}/cli-matrix-substrate-1.json
+        run: |
+          [ -s "$REPORT" ] || { echo "::warning::no report was written"; exit 0; }
+          jq -r '"### CLI matrix, substrate 1\n\n\(.passing) of \(.census.cases) cases pass; \(.commands_clean) of \(.census.commands) commands clean; \(.unexpected | length) violations no finding lists; \(.stale | length) stale known entries.\n\nBy class: \(.census.by_class | to_entries | map("\(.key) \(.value)") | join(", "))"' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: cli-matrix-substrate-1
+          path: ${{ runner.temp }}/cli-matrix-substrate-1.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  real-binary:
+    name: Substrate 2 (the built binary, ephemeral console)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
+      # The console's settings, as the cli-demo dimension starts it (e2e-nightly.yml): fixed,
+      # non-secret placeholders for a console that lives for one job against a throwaway database.
+      BETTER_AUTH_SECRET: e2e-cli-matrix-placeholder-secret
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      ALETHIA_STORAGE_ENDPOINT: http://localhost:8333
+      ALETHIA_STORAGE_ACCESS_KEY_ID: e2e
+      ALETHIA_STORAGE_SECRET_ACCESS_KEY: e2e
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: apps/cli/go.sum
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the database (schema + programmables/RLS + app role)
+        run: pnpm -C apps/console run db:migrate
+      - name: Build @alethia/ee, then the console
+        run: |
+          # ee first: ee/dist is gitignored and the console's own build script does not build it, and
+          # without it the console resolves community scope (see e2e-nightly.yml's cli-demo build).
+          pnpm -F @alethia/ee build
+          test -f ee/dist/index.js || { echo "::error::ee/dist/index.js missing"; exit 1; }
+          pnpm -C apps/console run build
+      - name: Seed two organizations, each with a service token
+        env:
+          E2E_RUN: e2e-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          # Each token and its organization travel in a 0600 file; only the values are exported, masked.
+          for side in a b; do
+            pnpm -F console exec tsx scripts/seed-cli-demo-token.mts --out "$RUNNER_TEMP/matrix-$side.json" \
+              --email "cli-matrix-$side@e2e.alethialabs.io" --slug "cli-matrix-$side" --e2e-run "$E2E_RUN"
+          done
+          a_token="$(jq -r .token "$RUNNER_TEMP/matrix-a.json")"
+          b_token="$(jq -r .token "$RUNNER_TEMP/matrix-b.json")"
+          echo "::add-mask::$a_token"
+          echo "::add-mask::$b_token"
+          {
+            echo "ALETHIA_MATRIX_TOKEN=$a_token"
+            echo "ALETHIA_MATRIX_OTHER_TOKEN=$b_token"
+            echo "ALETHIA_MATRIX_ORG_ID=$(jq -r .orgId "$RUNNER_TEMP/matrix-a.json")"
+          } >> "$GITHUB_ENV"
+      - name: Start the console and wait for it to answer
+        env:
+          # BASE64 of 32 bytes; a fixed throwaway value, as the cli-demo console uses.
+          ALETHIA_CRED_ENCRYPTION_KEY: YWxldGhpYS1lMmUtY2xpLWRlbW8tdGhyb3dhd2F5ISE=
+        run: |
+          pnpm -F console exec next start -p 3000 >"$RUNNER_TEMP/console.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "http://localhost:3000/api/health" 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          if [ -z "${ok:-}" ]; then
+            echo "::error::the console did not answer /api/health within 120s"
+            tail -60 "$RUNNER_TEMP/console.log" || true
+            exit 1
+          fi
+      - name: Build the binary under test
+        run: go build -C apps/cli -o "$RUNNER_TEMP/alethia" .
+      - name: Generate substrate 2's cases from the tree
+        working-directory: apps/cli
+        env:
+          ALETHIA_MATRIX_CASES_OUT: ${{ runner.temp }}/cli-matrix-cases.json
+        run: |
+          go test -count=1 -run '^TestMatrix_WriteRealCases$' ./cmd/
+          test -s "$ALETHIA_MATRIX_CASES_OUT" || { echo "::error::no case file was written"; exit 1; }
+      - name: Run the cases against the console
+        id: run
+        working-directory: apps/cli
+        env:
+          ALETHIA_MATRIX_BINARY: ${{ runner.temp }}/alethia
+          ALETHIA_MATRIX_CASES: ${{ runner.temp }}/cli-matrix-cases.json
+          ALETHIA_MATRIX_ORIGIN: http://localhost:3000
+          ALETHIA_MATRIX_REPORT: ${{ runner.temp }}/cli-matrix-substrate-2.json
+        run: go test -count=1 -timeout 45m -run '^TestRealBinary$' ./internal/matrix/
+      - name: Summarise the report
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          REPORT: ${{ runner.temp }}/cli-matrix-substrate-2.json
+        run: |
+          [ -s "$REPORT" ] || { echo "::warning::no report was written"; exit 0; }
+          jq -r '"### CLI matrix, substrate 2 (real binary, ephemeral console)\n\n\(.passing) of \(.census.cases) cases pass; \(.commands_clean) of \(.census.commands) commands clean; \(.unexpected | length) violations.\n\nBy class: \(.census.by_class | to_entries | map("\(.key) \(.value)") | join(", "))\n\nGaps recorded: \(.census.inapplicable | length)"' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        with:
+          name: cli-matrix-substrate-2
+          path: |
+            ${{ runner.temp }}/cli-matrix-substrate-2.json
+            ${{ runner.temp }}/cli-matrix-cases.json
+            ${{ runner.temp }}/console.log
+          if-no-files-found: warn
+          retention-days: 14
