@@ -34,6 +34,7 @@ import { decideApproval } from "../../../../apps/console/lib/approvals/decide";
 import { ApprovalError } from "../../../../apps/console/lib/approvals/refusal";
 import { getActiveScope } from "../../../../apps/console/lib/auth/scope";
 import { actorWithCredential } from "../../../../apps/console/lib/authz/actor-credential";
+import { seedAuthz } from "../../../../apps/console/lib/authz/seed";
 import { mintServiceToken } from "../../../../apps/console/lib/cli/service-token";
 import { type Db, getServiceDb, withActorScope } from "../../../../apps/console/lib/db";
 import { profiles } from "../../../../apps/console/lib/db/schema/accounts";
@@ -147,6 +148,10 @@ export async function seedWorld(label: string, origin: string): Promise<World> {
 	// `cli_service_tokens.created_by` references `profiles`, which the seed bypasses (see
 	// apps/console/scripts/seed-cli-demo-token.mts).
 	await db.insert(profiles).values({ id: ownerId, email, full_name: "PX API tier", avatar_url: null }).onConflictDoNothing();
+	// The owner's org-wide grant. The product writes it in the user-create hook and backfills it at
+	// boot (lib/authz/seed.ts); this user was made after the console booted, by the seed, so the
+	// backfill is run again here. Without it every read and write is refused (no_grant).
+	await seedAuthz();
 	const connectors = await seedConnectors(ctx);
 	const seeded = await seedProjects(ctx, connectors);
 	const project = seeded.find((p) => p.project.key === PROJECT_KEY);
