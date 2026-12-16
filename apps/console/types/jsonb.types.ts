@@ -2500,3 +2500,28 @@ export interface ReleaseActivityDetails {
 
 /** The structured detail an Activity row can carry (`authz_activity_log.details`). One kind today. */
 export type ActivityDetails = ReleaseActivityDetails;
+
+/**
+ * One PUBLIC ServiceAccount signing key of a cluster, as its `/openid/v1/jwks` serves it (#9423).
+ * Only the public members exist here: the route that stores a key set refuses any JWK carrying a
+ * private member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `k`), so `gitops_credential_bindings.jwks` can
+ * never hold signing material.
+ */
+export interface GitopsBindingJwk {
+	kty: "RSA" | "EC";
+	kid?: string;
+	alg?: string;
+	use?: string;
+	/** RSA modulus and exponent. */
+	n?: string;
+	e?: string;
+	/** EC curve and point. */
+	crv?: string;
+	x?: string;
+	y?: string;
+}
+
+/** A cluster's public ServiceAccount key set (`gitops_credential_bindings.jwks`, #9423). */
+export interface GitopsBindingJwks {
+	keys: GitopsBindingJwk[];
+}

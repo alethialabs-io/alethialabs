@@ -31,10 +31,10 @@ vi.mock("@/lib/db", () => ({
 const getValidProviderToken = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken }));
 // The org's GitHub App installation token for a repository it lists (#8231); none by default.
-const installationTokenForJob = vi.hoisted(() =>
+const githubReadTokenForOrg = vi.hoisted(() =>
 	vi.fn(async (): Promise<{ kind: "token"; token: string } | { kind: "not_installed" }> => ({ kind: "not_installed" })),
 );
-vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({ installationTokenForJob }));
+vi.mock("@/lib/git/runtime-token", () => ({ githubReadTokenForOrg }));
 
 const { raisePlatformAbuseAlert } = await import("@/lib/abuse/platform-alert");
 const { UsageLimitError } = await import("@/lib/billing/usage-guard");
@@ -47,7 +47,7 @@ beforeEach(() => {
 	state.throws = false;
 	vi.mocked(raisePlatformAbuseAlert).mockClear();
 	getValidProviderToken.mockClear();
-	installationTokenForJob.mockClear();
+	githubReadTokenForOrg.mockClear();
 });
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -108,11 +108,11 @@ describe("repositorySizeMb", () => {
 
 	it("asks GitHub with the org's installation token, never the person's OAuth token (#8231)", async () => {
 		getValidProviderToken.mockResolvedValue("CANARY-oauth");
-		installationTokenForJob.mockResolvedValueOnce({ kind: "token", token: "inst-token" });
+		githubReadTokenForOrg.mockResolvedValueOnce({ kind: "token", token: "inst-token" });
 		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ size: 1024 }), { status: 200 }));
 		vi.stubGlobal("fetch", fetchMock);
 		expect(await repositorySizeMb("https://github.com/acme/api", "org-1")).toBe(1);
-		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
+		expect(githubReadTokenForOrg).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
 		expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/api", {
 			headers: { Accept: "application/json", Authorization: "Bearer inst-token" },
 			signal: expect.anything(),
