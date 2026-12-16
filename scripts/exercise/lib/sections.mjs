@@ -10,7 +10,8 @@
 // never into an empty list.
 
 import { collectConsoleRoutes } from "../../lib/console-routes.mjs";
-import { literalEnd, parseCommands, parseEdges, parseFuncs, parseRegistry, reachableCommands } from "./go-parse.mjs";
+import { registryFlags, scanFlags, stringConstants } from "./go-flags.mjs";
+import { parseCommands, parseEdges, parseFuncs, parseRegistry, reachableCommands } from "./go-parse.mjs";
 import { DIMENSION_SHAPES, GITHUB_FLOWS, GITHUB_ROUTE_ROOTS, SHAPE_RULES, STATE_MACHINES } from "./declarations.mjs";
 import { exportConstValue, objectEntries, stringArray, stringLiteral } from "./ts-parse.mjs";
 import { byCodeUnit } from "./tree.mjs";
@@ -22,7 +23,7 @@ export const METHODS = {
 	console_routes:
 		"every page.{tsx,ts,jsx,js} under apps/console/app, route = path minus (group) and @slot segments; private = the audit seam (collectConsoleRoutes in scripts/lib/console-routes.mjs); flow_specs_heuristic = apps/console/e2e/** files (audit/ excluded) containing the route's last two static segments",
 	api_routes: "every route.ts under apps/console/app; family = /api/<first segment>, or page-level outside /api",
-	cli: "scripts/check-cli-surface.mjs parseCommands/parseEdges/parseFuncs/reachableCommands/parseRegistry (copied verbatim in scripts/exercise/lib/go-parse.mjs and held to the census's runnable count at run time), plus a <cmdVar>.Flags()/PersistentFlags() declaration scan with a literal name and spec.RegisterFlags(<cmd>, <spec>) Flag: fields; real-binary coverage = Argv beats with Reach: CLIDriven in test/e2e/t2_cli_demo.go",
+	cli: "scripts/check-cli-surface.mjs parseCommands/parseEdges/parseFuncs/reachableCommands/parseRegistry (copied verbatim in scripts/exercise/lib/go-parse.mjs and held to the census's runnable count at run time), plus a flag scan (scripts/exercise/lib/go-flags.mjs): <cmd>.Flags()/PersistentFlags() declarations and spec.RegisterFlags(<cmd>, <spec>) Flag: fields, followed through same-package helpers that take the *cobra.Command, []*cobra.Command range loops and FlagSet locals, with names resolved from literals, CLI constants and spec tables (filtered by Command: and by catalog guards), plus --dry-run from registry entries with a DryRun level; flags = the command's own (*-- = persistent), inherited_flags = its non-root ancestors' persistent flags, cli.global_flags = the root's; real-binary coverage = Argv beats with Reach: CLIDriven in test/e2e/t2_cli_demo.go",
 	mcp_remote:
 		"EXTERNAL_TOOLS in apps/console/lib/ai/mcp/surface.ts with every ...SPREAD resolved to its export const under apps/console/lib/ai/mcp/; kind/scope/group read as literals or resolved constants",
 	mcp_local:
@@ -134,100 +135,6 @@ export function consoleSection(tree, budgets) {
 
 // ── cli ────────────────────────────────────────────────────────────────────────────────────
 
-const FLAG_DECL =
-	/^(?:String|Bool|Int|Int8|Int16|Int32|Int64|Uint|Uint8|Uint16|Uint32|Uint64|Float32|Float64|Duration|StringArray|StringSlice|IntSlice|Int32Slice|Int64Slice|UintSlice|Float32Slice|Float64Slice|BoolSlice|DurationSlice|Count|StringToString|StringToInt|IP|IPSlice|IPMask|IPNet|BytesHex|BytesBase64)?(?:Var)?P?$/;
-
-/**
- * The argument text of the call whose `(` is at `open`, Go literals respected.
- * @param {string} src
- * @param {number} open
- * @returns {string}
- */
-function goCallArgs(src, open) {
-	let depth = 0;
-	for (let i = open; i < src.length; i++) {
-		const skip = literalEnd(src, i);
-		if (skip !== -1) {
-			i = skip;
-			continue;
-		}
-		if (src[i] === "(") depth++;
-		else if (src[i] === ")") {
-			depth--;
-			if (depth === 0) return src.slice(open + 1, i);
-		}
-	}
-	return "";
-}
-
-/**
- * Flag declarations per command variable: `<cmd>.Flags().X(…"name"…)` and the persistent form,
- * and `spec.RegisterFlags(<cmd>, <spec>)` whose `spec.Spec{…}` literal names its fields' `Flag:`.
- * A declaration whose name is not a literal is counted in `computed` and named nowhere.
- * @param {Tree} tree
- * @param {string[]} files
- * @param {Set<string>} cmdVars
- * @returns {{flags: Map<string, string[]>, computed: number}}
- */
-function scanFlags(tree, files, cmdVars) {
-	/** @type {Map<string, Set<string>>} */
-	const flags = new Map();
-	let computed = 0;
-	const add = (cmd, name) => {
-		if (!flags.has(cmd)) flags.set(cmd, new Set());
-		flags.get(cmd)?.add(name);
-	};
-	/** @type {Map<string, string>} */
-	const specs = new Map();
-	for (const file of files) {
-		const src = tree.read(file);
-		for (const m of src.matchAll(/^var\s+([A-Za-z0-9_]+)\s*=\s*spec\.Spec\{/gm)) {
-			specs.set(m[1], src.slice(m.index, m.index + 20000));
-		}
-	}
-	for (const file of files) {
-		const src = tree.read(file);
-		for (const m of src.matchAll(/\b([A-Za-z0-9_]+)\.(Persistent)?Flags\(\)\.([A-Za-z0-9]+)\(/g)) {
-			if (!cmdVars.has(m[1]) || !FLAG_DECL.test(m[3]) || m[3] === "") continue;
-			const args = goCallArgs(src, (m.index ?? 0) + m[0].length - 1);
-			const name = /"((?:[^"\\]|\\.)*)"/.exec(args);
-			const firstArg = args.split(",")[m[3].includes("Var") ? 1 : 0]?.trim() ?? "";
-			if (name === null || !firstArg.startsWith('"')) {
-				computed++;
-				continue;
-			}
-			add(m[1], `${m[2] ? "*" : ""}--${name[1]}`);
-		}
-		for (const m of src.matchAll(/spec\.Register(Persistent)?Flags\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)/g)) {
-			const body = specs.get(m[3]);
-			if (!cmdVars.has(m[2]) || body === undefined) {
-				computed++;
-				continue;
-			}
-			const open = body.indexOf("{");
-			let depth = 0;
-			let end = open;
-			for (let i = open; i < body.length; i++) {
-				const skip = literalEnd(body, i);
-				if (skip !== -1) {
-					i = skip;
-					continue;
-				}
-				if (body[i] === "{") depth++;
-				else if (body[i] === "}" && --depth === 0) {
-					end = i;
-					break;
-				}
-			}
-			for (const f of body.slice(open, end).matchAll(/\bFlag:\s*"([^"]+)"/g)) add(m[2], `${m[1] ? "*" : ""}--${f[1]}`);
-		}
-	}
-	/** @type {Map<string, string[]>} */
-	const out = new Map();
-	for (const [cmd, set] of flags) out.set(cmd, [...set].sort(byCodeUnit));
-	return { flags: out, computed };
-}
-
 /**
  * `snake_case` of a Go identifier tail, acronym runs kept together: `CLITooOld` → `cli_too_old`.
  * @param {string} s
@@ -253,7 +160,19 @@ export function cliSection(tree) {
 	const { edges } = parseEdges(tree, files, funcs);
 	const { reachable } = reachableCommands(cmds, edges);
 	const registry = new Map(parseRegistry(tree, files).map((e) => [e.path, e]));
-	const { flags, computed } = scanFlags(tree, files, new Set(cmds.keys()));
+	const pathOf = new Map(reachable.map(({ cmd, path }) => [cmd.varName, path]));
+	const consts = stringConstants(tree, tree.list("apps/cli", (rel) => rel.endsWith(".go") && !rel.endsWith("_test.go")));
+	const { flags, computed } = scanFlags(tree, files, new Set(cmds.keys()), { consts, pathOf: (v) => pathOf.get(v) });
+	const fromRegistry = registryFlags(tree, files);
+	for (const [v, path] of pathOf) {
+		const extra = fromRegistry.get(path);
+		if (extra !== undefined) flags.set(v, [...new Set([...(flags.get(v) ?? []), ...extra])].sort(byCodeUnit));
+	}
+	// A persistent flag is accepted by every command below the one declaring it. The root's are
+	// listed once, as `global_flags`, rather than on every command; a group's are folded into each
+	// descendant's `inherited_flags`, so a matrix row exists for `--project` on `addon enable`.
+	const persistentOf = (v) => (flags.get(v) ?? []).filter((f) => f.startsWith("*"));
+	const globalFlags = persistentOf("rootCmd");
 
 	const demo = tree.exists("test/e2e/t2_cli_demo.go") ? tree.read("test/e2e/t2_cli_demo.go") : "";
 	if (demo === "") throw new Error("test/e2e/t2_cli_demo.go is missing — the real-binary column has no source");
@@ -268,7 +187,7 @@ export function cliSection(tree) {
 	const matrixFiles = tree.list("apps/cli/internal/matrix").map((rel) => tree.read(rel));
 
 	const commands = reachable
-		.map(({ cmd, path }) => {
+		.map(({ cmd, path, ancestors }) => {
 			const rel = path.replace(/^alethia /, "");
 			const words = rel.split(" ").map((w) => `"${w}"`).join(", ");
 			const varRe = new RegExp(`\\b${cmd.varName}\\b`);
@@ -277,6 +196,7 @@ export function cliSection(tree) {
 				runnable: cmd.runnable,
 				positionals: cmd.positionals,
 				flags: flags.get(cmd.varName) ?? [],
+				inherited_flags: [...new Set(ancestors.flatMap(persistentOf))].sort(byCodeUnit),
 				file: cmd.file,
 				covered_by: {
 					go_unit_fake_client: cmd.runnable && tests.some((t) => varRe.test(t) || t.includes(words)),
@@ -314,6 +234,7 @@ export function cliSection(tree) {
 		error_codes_source: "apps/cli/pkg/clierr/registry.go",
 		hidden_literals: hidden,
 		flag_declarations_with_computed_names: computed,
+		global_flags: globalFlags,
 		commands,
 	};
 }
