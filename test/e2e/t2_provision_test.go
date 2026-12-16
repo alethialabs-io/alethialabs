@@ -837,7 +837,7 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		if e := t2AssertContains(expectedApps, byoApp); e != nil {
 			t.Fatalf("A0.6 repo-byo: %v", e)
 		}
-		if e := assertRepoCredentialSecret(ctx, kc, "repo-apps"); e != nil {
+		if e := assertAppsRepoCredentialSecret(ctx, kc); e != nil {
 			t.Fatalf("A0.6 repo-apps credential: %v", e)
 		}
 		if e := assertRepoCredentialSecret(ctx, kc, repos.byoSecretName()); e != nil {

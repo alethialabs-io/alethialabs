@@ -40,8 +40,10 @@ func (w *Runner) fetchRepoToken(jobID, repoURL string, stderr io.Writer) GitToke
 //   - repoTokens maps the BYO IaC module repo and each BYO git chart repo to its own token
 //     (DeployParams.GitRepoTokens). A repo with no token has no entry;
 //   - providers maps every repo that got a token, the apps repo included, to the provider the
-//     console named for it (ProjectConfig.GitProviders), which picks the username sent with it.
-func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr io.Writer) (appsToken string, repoTokens, providers map[string]string) {
+//     console named for it (ProjectConfig.GitProviders), which picks the username sent with it;
+//   - appRepos lists the repos ArgoCD reads (the apps repo and each BYO git chart repo) whose token is
+//     a GitHub App installation token — the ones the in-cluster refresher can renew (#9423).
+func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr io.Writer) (appsToken string, repoTokens, providers map[string]string, appRepos []string) {
 	fetched := map[string]GitToken{}
 	providers = map[string]string{}
 	tokenFor := func(repo string) string {
@@ -70,13 +72,28 @@ func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr i
 	if vc.IacSource != nil {
 		add(vc.IacSource.RepoURL)
 	}
+	argoRepos := []string{vc.Repositories.AppsDestinationRepo}
 	for i := range vc.AddOns {
 		if vc.AddOns[i].IsGitSource() {
 			add(vc.AddOns[i].ChartRepo)
+			argoRepos = append(argoRepos, vc.AddOns[i].ChartRepo)
 		}
 	}
-	return appsToken, repoTokens, providers
+	seen := map[string]bool{}
+	for _, repo := range argoRepos {
+		if repo == "" || seen[repo] {
+			continue
+		}
+		seen[repo] = true
+		if t := fetched[repo]; t.Token != "" && t.Source == gitTokenSourceInstallation {
+			appRepos = append(appRepos, repo)
+		}
+	}
+	return appsToken, repoTokens, providers, appRepos
 }
+
+// gitTokenSourceInstallation is the git-token route's `source` for a GitHub App installation token.
+const gitTokenSourceInstallation = "installation"
 
 // iacRepoTokens is the GitRepoTokens a PLAN needs: the BYO IaC module repo's own token, or an
 // empty map when the plan clones no customer module (a bundled-template plan touches no repo).
