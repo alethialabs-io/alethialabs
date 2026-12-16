@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Point this job's Docker Hub pulls at Google's Docker Hub mirror, `mirror.gcr.io`, instead of
+# anonymous Docker Hub (#9508).
+#
+# Why: from ~20:00 UTC 2026-12-16 anonymous Docker Hub pulls from GitHub-hosted runners got 429 or
+# 401 from auth.docker.io with no Docker incident posted, and every queue job that pulled from Hub
+# went red: the canaries' `alpine`, the console build's `# syntax=docker/dockerfile:1` frontend, the
+# Postgres/MySQL services. CI does no Docker Hub login, and the runners share egress addresses.
+#
+# What it sets, and where each half applies:
+#   1. The DOCKER DAEMON: `registry-mirrors` in /etc/docker/daemon.json (existing keys kept), applied
+#      by SIGHUP. `registry-mirrors` is one of the options dockerd reloads on SIGHUP
+#      (docs.docker.com/reference/cli/dockerd, "Configuration reload behavior"), so containers
+#      already running survive. A `systemctl restart` would stop the job's `services:` containers,
+#      which start before the first step. Covers `docker pull`/`docker run`, kind's node image, the
+#      buildx builder's own `moby/buildkit` image, and a build on the daemon's embedded BuildKit.
+#   2. BUILDX (only when `setup-buildx: 'true'`): runs docker/setup-buildx-action with a buildkitd
+#      config that mirrors docker.io. Its default `docker-container` driver runs its own BuildKit,
+#      which does NOT read daemon.json. This covers FROM lines and the `# syntax=` frontend. Use it
+#      in place of `uses: docker/setup-buildx-action`.
+#
+# Both are Docker Hub ONLY: other registries (ghcr.io, quay.io, public.ecr.aws) are untouched.
+# Neither changes what an image contains: a digest-pinned FROM resolves to the same digest via the
+# mirror. mirror.gcr.io caches only frequently pulled images, and on a miss the daemon and BuildKit
+# both fall back to Docker Hub itself, so a miss behaves as before this action, not worse.
+#
+# NOT COVERED, by construction: a job's `services:` images. They are pulled in `Initialize
+# containers`, before any step can run, so those name `public.ecr.aws/docker/library/<image>`
+# directly in the workflow instead.
+#
+# Requires actions/checkout first (this is a local action). Linux runners only.
+
+name: Docker Hub mirror
+description: Pull Docker Hub images through mirror.gcr.io on the daemon and, optionally, a buildx builder.
+
+inputs:
+  setup-buildx:
+    description: "'true' to also run docker/setup-buildx-action with a buildkitd config that mirrors docker.io."
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Docker daemon pulls Docker Hub through mirror.gcr.io (SIGHUP reload)
+      shell: bash
+      run: |
+        set -euo pipefail
+        mirror=https://mirror.gcr.io
+        cfg=/etc/docker/daemon.json
+        current='{}'
+        if sudo test -s "$cfg"; then current=$(sudo cat "$cfg"); fi
+        jq --arg m "$mirror" '.["registry-mirrors"] = (((.["registry-mirrors"] // []) - [$m]) + [$m])' \
+          <<<"$current" | sudo tee "$cfg" >/dev/null
+        pid=$(systemctl show --property MainPID --value docker)
+        if [ -z "$pid" ] || [ "$pid" = 0 ]; then
+          echo "::error title=Docker Hub mirror::dockerd is not running under systemd's docker.service; cannot reload it"
+          exit 1
+        fi
+        sudo kill -HUP "$pid"
+        for _ in $(seq 1 20); do
+          mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || true)
+          case "$mirrors" in
+            *mirror.gcr.io*) echo "dockerd registry mirrors: $mirrors"; exit 0 ;;
+          esac
+          sleep 0.5
+        done
+        echo "::error title=Docker Hub mirror::dockerd did not report mirror.gcr.io after SIGHUP (mirrors: ${mirrors:-none})"
+        sudo cat "$cfg"
+        exit 1
+
+    - name: Buildx builder pulls Docker Hub through mirror.gcr.io
+      if: inputs.setup-buildx == 'true'
+      uses: docker/setup-buildx-action@v4
+      with:
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]
