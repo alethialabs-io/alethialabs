@@ -184,9 +184,13 @@ export const STATE_MACHINES = {
 	},
 	promotion_status: {
 		name: "promotion",
-		table: "implicit: apps/console/lib/promotions/lifecycle.ts",
-		terminal: ["SUCCEEDED", "FAILED", "CANCELLED"],
-		tests: "tests/integration/promotion-approval-race.test.ts",
+		// PX-L5c (#9389): declared. BLOCKED is terminal too: nothing moves a blocked promotion on, and the
+		// one-active-per-target index does not count it. APPROVED is unwritten (PROMOTION_UNWRITTEN).
+		table: "explicit: PROMOTION_EVENTS (8 events), written only through transitionPromotion (a CAS on the from-set)",
+		declared: { file: "apps/console/lib/state-machines/promotion.ts", marker: "PROMOTION_EVENTS" },
+		terminal: ["SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED"],
+		tests: "tests/exercise/state/promotion-model.test.ts, tests/integration/exercise-state-promotion.test.ts, tests/integration/promotion-approval-race.test.ts",
+		model_tests: ["apps/console/tests/exercise/state/promotion-model.test.ts"],
 	},
 	apply_approval_status: {
 		name: "apply approval (agent/CLI deploy, destroy, release, delete)",
