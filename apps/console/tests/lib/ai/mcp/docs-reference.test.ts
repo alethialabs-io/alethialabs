@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The public MCP tool reference (apps/docs/content/docs/agents/tools.mdx) against the contract the
-// server lists from (lib/ai/mcp/surface.ts). #9419 found the page saying "26 tools" while the server
-// offered 46, and never naming the 20 access tools: the counts were typed by hand and nothing read
-// them. This test holds, in both directions:
+// The public MCP tool reference (apps/docs/content/docs/agents/tools.mdx, with the access group on
+// agents/access-tools.mdx) against the contract the server lists from (lib/ai/mcp/surface.ts). #9419
+// found the reference saying "26 tools" while the server offered 46, and never naming the 20 access
+// tools: the counts were typed by hand and nothing read them. This test holds, in both directions:
 //
-//   1. every tool the contract declares has exactly one table row on the page, and every row names a
-//      declared tool;
+//   1. every tool the contract declares has exactly one table row across the two pages — a core
+//      tool on the reference, an access tool on the access page — and every row names a declared
+//      tool;
 //   2. each count the page states — the total, the core and access split, how many change nothing
 //      and how many of those are reads — is the count the contract gives;
 //   3. any other docs page that links the reference and says "N tools" says the same total.
@@ -23,6 +24,7 @@ import { AGENT_SCOPES, listExternalTools, selectExternalTools } from "@/lib/ai/m
 
 const DOCS_ROOT = join(__dirname, "../../../../../docs/content/docs");
 const REFERENCE = join(DOCS_ROOT, "agents/tools.mdx");
+const ACCESS_PAGE = join(DOCS_ROOT, "agents/access-tools.mdx");
 
 /** The tool names the page's table rows lead with, in page order (duplicates kept). */
 function rowNames(page: string): string[] {
@@ -50,12 +52,20 @@ function mdxFiles(dir: string): string[] {
 
 const declared = listExternalTools();
 const page = readFileSync(REFERENCE, "utf8");
+const accessPage = readFileSync(ACCESS_PAGE, "utf8");
+
+/** The declared tool names of `tools`, sorted. */
+function sortedNames(tools: readonly { name: string }[]): string[] {
+	return tools.map((tool) => tool.name).sort();
+}
 
 describe("the MCP tool reference (agents/tools.mdx) — #9419", () => {
 	it("has one row for every declared tool, and no row for a tool the server does not offer", () => {
-		const rows = rowNames(page);
+		const rows = [...rowNames(page), ...rowNames(accessPage)];
 		expect(rows.filter((name, i) => rows.indexOf(name) !== i)).toEqual([]);
-		expect([...rows].sort()).toEqual(declared.map((tool) => tool.name).sort());
+		expect([...rows].sort()).toEqual(sortedNames(declared));
+		// Each on its own page: the core tools on the reference, the access group on its page.
+		expect([...rowNames(accessPage)].sort()).toEqual(sortedNames(declared.filter((t) => t.group === ACCESS_GROUP)));
 	});
 
 	it("states the counts the contract gives", () => {
@@ -66,17 +76,18 @@ describe("the MCP tool reference (agents/tools.mdx) — #9419", () => {
 		});
 		const reads = declared.filter((tool) => tool.kind === "read");
 
-		expect(statedCount(page, /offers the (\d+) tools below/)).toBe(declared.length);
-		expect(statedCount(page, /below: (\d+) that work with/)).toBe(declared.length - access.length);
+		expect(statedCount(page, /offers (\d+) tools:/)).toBe(declared.length);
+		expect(statedCount(page, /the (\d+) below, for projects/)).toBe(declared.length - access.length);
 		expect(statedCount(page, /and (\d+) \[access tools\]/)).toBe(access.length);
 		expect(statedCount(page, /Of these, (\d+) change nothing/)).toBe(readonly.length);
 		expect(statedCount(page, /the (\d+) reads and `send_feedback`/)).toBe(reads.length);
 		expect(statedCount(page, /^description: .*? (\d+) tools /m)).toBe(declared.length);
+		expect(statedCount(accessPage, /^description: The (\d+) tools /m)).toBe(access.length);
 	});
 
 	it("is quoted with the same total by every page that links it", () => {
 		const drift = mdxFiles(DOCS_ROOT)
-			.filter((file) => file !== REFERENCE)
+			.filter((file) => file !== REFERENCE && file !== ACCESS_PAGE)
 			.flatMap((file) => {
 				const text = readFileSync(file, "utf8");
 				if (!text.includes("](/agents/tools")) return [];

@@ -12,6 +12,7 @@
 		"agent-plugin",
 		"---Reference---",
 		"tools",
+		"access-tools",
 		"cli",
 		"security",
 		"markdown-docs"

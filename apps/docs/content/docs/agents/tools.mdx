@@ -4,13 +4,11 @@ description: Every tool the Alethia MCP server offers — 46 tools that read, ch
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
-    (lib/ai/mcp/handlers.ts). The access group's rule: lib/ai/mcp/identity/contract.ts.
-    apps/console/tests/lib/ai/mcp/docs-reference.test.ts fails when a table row here names a tool
-    the server does not offer, when a tool it offers has no row, or when a count drifts. */}
+    (lib/ai/mcp/handlers.ts). Checked by tests/lib/ai/mcp/docs-reference.test.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 46 tools below: 26 that work with projects,
-designs and jobs, and 20 [access tools](#access-governance). Of these, 29 change nothing, and a client
-connected with `?readonly` sees only those: the 28 reads and `send_feedback`.
+The MCP server at `<console origin>/api/mcp` offers 46 tools: the 26 below, for projects, designs and
+jobs, and 20 [access tools](/agents/access-tools). Of these, 29 change nothing, and a client connected
+with `?readonly` sees only those: the 28 reads and `send_feedback`.
 
 Every tool:
 
@@ -94,46 +92,8 @@ default. A newer plan voids it.
 
 ## Access governance
 
-The `access` group (`?features=access` lists only these) manages who can enter your organization:
-[SSO enforcement](/reference/cli/identity/sso-policy),
-[group mappings](/reference/cli/identity/group-mapping), [SCIM](/reference/cli/identity/scim),
-[audit-log streaming](/reference/cli/identity/audit-stream) and the
-[sign-in policy](/reference/cli/identity/sign-in-policy). Reads need `read`. A change needs `apply`
-and only requests your approval. No access tool returns a secret.
-
-### Access reads
-
-| Tool | Arguments | Returns |
-| --- | --- | --- |
-| `get_sso_policy` | none | Whether SSO is enforced and the plan includes it, whether you may change it, and the verified providers and domains. To a caller who may manage members, who turning it on would lock out. |
-| `get_group_mapping_settings` | none | Where group membership comes from (`none`, `scim` or `sso_claim`), the claim read, and the SSO providers. |
-| `list_claim_groups` | none | The claim groups a mapping can read, with how many people the latest sign-ins placed in each. |
-| `list_group_mappings` | none | Each mapping: the group it reads, and the team it links or the role it gives. |
-| `list_group_mapping_scim_groups` | none | The groups the identity provider pushed over SCIM, which a mapping reads while the source is `scim`. |
-| `preview_team_link` | `team_id`, and `claim_group_id` or `scim_group_id` | Who linking the team to the group would take off the team and put on it. Changes nothing. |
-| `preview_group_source_switch` | `group_source` | What switching the group source would change, for every member. Changes nothing. |
-| `get_group_claim_missing` | none | How many SSO sign-ins in the last seven days carried no groups claim, and when the latest was. |
-| `list_claim_values_seen` | none | The group-claim values your SSO providers sent, newest first, at most 200. Never who sent them. |
-| `get_scim_status` | none | Whether SCIM is included and served, and the base URL and token URL to configure an identity provider with. |
-| `list_scim_connections` | none | The SCIM connections and their credentials' metadata. Never a token. |
-| `list_scim_connection_events` | `connection_id` | The newest events of one SCIM connection. |
-| `get_audit_stream_status` | none | Whether audit-log streaming is included, the destination limit and the egress addresses. |
-| `list_audit_stream_destinations` | none | Each destination's kind, settings, state and last delivery. Never a secret. |
-| `get_sign_in_policy` | `proposed_phishing_resistant_only` (optional) | The second-factor and session-lifetime settings, and what the plan includes. To a caller who may manage members, who a stricter policy would step up. |
-
-### Access change requests
-
-Each takes `change`, `reason` (optional) and `idempotency_key`, and returns an approval request:
-`approval_id`, `status`, `approve_url`, `digest_prefix`, `summary` and `expires_at`. Nothing
-changes until a person approves it in the console.
-
-| Tool | Scope | What the change can be |
-| --- | --- | --- |
-| `request_sso_policy_change` | `apply` | Turn enforced SSO on or off. |
-| `request_group_mapping_change` | `apply` | The group source and claim, a claim group, a role mapping, a team link, deleting a mapping, or a reconcile. |
-| `request_scim_change` | `apply` | Revoke a SCIM credential, or disconnect a SCIM connection. |
-| `request_audit_stream_change` | `apply` | Create an S3 destination; rename, edit, re-validate, pause, resume or delete a destination. |
-| `request_sign_in_policy_change` | `apply` | The second-factor requirement, passkeys only, identity-provider MFA, or the session lifetimes. |
+The `access` group reads and requests changes to who can enter your organization. See
+[MCP access tools](/agents/access-tools).
 
 ## Not on the server
 
