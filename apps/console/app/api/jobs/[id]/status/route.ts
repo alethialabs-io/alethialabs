@@ -62,6 +62,7 @@ import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
 import { verifyRunnerToken } from "@/lib/runners/auth";
+import { isRunnerReportStatus, RUNNER_REPORT_EVENTS, RUNNER_REPORT_STATUSES } from "@/lib/state-machines/job";
 
 export async function PUT(
 	req: Request,
@@ -88,13 +89,16 @@ export async function PUT(
 			);
 		}
 
-		const validStatuses = ["PROCESSING", "SUCCESS", "FAILED", "CANCELLED"];
-		if (!validStatuses.includes(status)) {
+		// A runner's report is one of the job machine's report events (lib/state-machines/job.ts); the
+		// statuses it may post are that table's, not a list kept here. update_job_status enforces the
+		// event's from-set in the database.
+		if (!isRunnerReportStatus(status)) {
 			return NextResponse.json(
-				{ error: `status must be one of: ${validStatuses.join(", ")}` },
+				{ error: `status must be one of: ${RUNNER_REPORT_STATUSES.join(", ")}` },
 				{ status: 400 },
 			);
 		}
+		const event = RUNNER_REPORT_EVENTS[status];
 
 		// Ingest-side secret gate (console's OWN trust boundary — the runner's scrub cannot be
 		// relied on: legacy / mid-rollout / self-registered runners post whatever they want, and
@@ -159,6 +163,7 @@ export async function PUT(
 		if (!updateRow?.applied) {
 			jlog.info("job-status callback was a no-op (job already terminal); skipping side-effects", {
 				attempted_status: status,
+				event,
 			});
 			return NextResponse.json({ success: true, applied: false });
 		}
