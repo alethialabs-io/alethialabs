@@ -14,6 +14,7 @@ vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => ({ ok: tr
 import {
 	connectionScopes,
 	defaultRefusalLimiter,
+	recordRefusal,
 	type RefusalLimiter,
 	recordedToolName,
 	recordUnlistedToolCalls,
@@ -26,6 +27,7 @@ import {
 import { type AgentScope, listExternalTools, type SurfaceQuery, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
 import { AGENT_SCOPES } from "@/lib/approvals/types";
 import type { Actor } from "@/lib/authz/types";
+import { log } from "@/lib/observability/log";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
@@ -198,6 +200,20 @@ describe("the call log's parts", () => {
 	it("lists against the token's scopes, else every scope", () => {
 		expect(connectionScopes(actorWith(["read"]))).toEqual(["read"]);
 		expect(connectionScopes({ userId: "u", orgId: "o", credential: "session" })).toEqual(AGENT_SCOPES);
+	});
+
+	it("never throws when the budget cannot be asked, and lets the caller go on", async () => {
+		const error = vi.spyOn(log, "error").mockImplementation(() => {});
+		const record = vi.fn(async () => {});
+		const goOn = await recordRefusal(
+			actorWith(["read"]),
+			{ tool: "nope", reason: "unknown_tool", latencyMs: 0 },
+			{ record, limit: async () => Promise.reject(new Error("store down")) },
+		);
+		expect(goOn).toBe(true);
+		expect(record).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith("[mcp] could not record a refused tool call", expect.objectContaining({ err: expect.any(Error) }));
+		error.mockRestore();
 	});
 
 	it("counts refusals on the shared limiter, failing open", async () => {

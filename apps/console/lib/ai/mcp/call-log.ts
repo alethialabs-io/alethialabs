@@ -214,8 +214,8 @@ export async function recordUnlistedToolCalls(
 	for (const requested of names) {
 		const tool = recordedToolName(requested);
 		if (listed.has(tool)) continue;
-		const reason = tool === UNREADABLE_TOOL_NAME ? "unknown_tool" : unlistedReason(tool, selection);
-		if (reason === null) continue;
+		// Not listed, so `unlistedReason` names why; `unknown_tool` stands for an unreadable name.
+		const reason = (tool === UNREADABLE_TOOL_NAME ? null : unlistedReason(tool, selection)) ?? "unknown_tool";
 		// Spent: every further refusal in this window would be dropped too, so stop asking.
 		if (!(await recordRefusal(input.actor, { tool, reason, latencyMs: 0 }, deps))) return;
 	}
