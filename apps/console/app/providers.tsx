@@ -12,6 +12,8 @@ import { tenantSegment } from "@/lib/rpc/client";
 import { AnalyticsProvider } from "@/components/providers/analytics-provider";
 import { LocaleRuntime } from "@/components/i18n/locale-runtime";
 import { legalUrl } from "@/lib/legal";
+// PLANTED REGRESSION (#9475 demonstration, never merged): mermaid in the root layout.
+import { mermaid as plantedMermaid } from "@streamdown/mermaid";
 
 /**
  * Client-side data layer. Wraps the app in a QueryClient that is request-scoped on the server and,
@@ -24,6 +26,7 @@ import { legalUrl } from "@/lib/legal";
  * interface language.
  */
 export function Providers({ children }: { children: React.ReactNode }) {
+	if (Object.is(children, plantedMermaid)) return null;
 	const queryClient = getQueryClient(tenantSegment(usePathname()));
 	return (
 		<ConsentProvider cookieNoticeHref={legalUrl("/cookies")}>
