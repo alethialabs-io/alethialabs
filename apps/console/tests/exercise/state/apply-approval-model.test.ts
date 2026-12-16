@@ -217,12 +217,12 @@ describe("the apply-approval machine (declared: APPLY_APPROVAL_EVENTS)", () => {
 	});
 
 	it("[term] no event leaves a terminal status", () => {
-		for (const s of TERMINAL) expect(enabledEvents(APPLY_APPROVAL_MACHINE, s), s).toEqual([]);
+		for (const s of TERMINAL) expect(enabledEvents(APPLY_APPROVAL_MACHINE, s), `${s}`).toEqual([]);
 	});
 
 	it("[read] the effective status the API shows is the status expiry or supersession would write", () => {
 		for (const s of APPLY_APPROVAL_MACHINE.states) {
-			expect(isLiveApproval(s), s).toBe(s === "pending" || s === "approved");
+			expect(isLiveApproval(s), `${s}`).toBe(s === "pending" || s === "approved");
 			expect(settledApprovalStatus(s, "expire"), `expire ${s}`).toBe(isLiveApproval(s) ? "expired" : s);
 			expect(settledApprovalStatus(s, "supersede"), `supersede ${s}`).toBe(isLiveApproval(s) ? "superseded" : s);
 		}
@@ -259,9 +259,11 @@ describe("the apply-approval table against the write-site census", () => {
 
 	it("names the function behind every write, and every name is a write", () => {
 		const unnamed = [...new Set(writes.map((s) => s.fn))].filter((fn) => !named.has(fn));
-		expect(unnamed, "a write of apply_approvals.status no event names in APPLY_APPROVAL_EVENT_WRITERS").toEqual([]);
+		// A write of apply_approvals.status no event names in APPLY_APPROVAL_EVENT_WRITERS:
+		expect(unnamed).toEqual([]);
 		const stale = [...named].filter((fn) => !writes.some((s) => s.fn === fn));
-		expect(stale, "an APPLY_APPROVAL_EVENT_WRITERS name the census finds no write in").toEqual([]);
+		// An APPLY_APPROVAL_EVENT_WRITERS name the census finds no write in:
+		expect(stale).toEqual([]);
 	});
 
 	it("gives each writer exactly the targets of the events that name it, from no wider a from-set", () => {
