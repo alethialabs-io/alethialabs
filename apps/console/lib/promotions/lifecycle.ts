@@ -25,7 +25,7 @@
 // Keep this module's import graph free of lib/auth and lib/authz/guard, and never add `"use server"`.
 // tests/lib/promotions/lifecycle-import.test.ts holds that line.
 
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 import { planDigestOf } from "@/lib/approvals/plan-binding";
 import { requireApplyAuthorization } from "@/lib/approvals/types";
 import { signedJob } from "@/lib/db/signed-job";
@@ -50,10 +50,16 @@ import {
 	type PromotionRules,
 } from "@/lib/promotions/gates";
 import { claimApprovalSlot } from "@/lib/promotions/approve";
+import { transitionPromotion } from "@/lib/promotions/transition";
 import { getEnforcingValuesForEnvironment } from "@/lib/queries/classification";
 import { projectCloudRefusal } from "@/lib/queries/projects";
+import type { GateResult } from "@/types/jsonb.types";
 
-/** Promotion statuses considered "in flight" (a promotion is still resolving). */
+/**
+ * Promotion statuses considered "in flight" (a promotion is still resolving): the states the
+ * `env_promotions_one_active_per_target` index counts. APPROVED is among them though nothing writes
+ * it (lib/state-machines/promotion.ts, PROMOTION_UNWRITTEN).
+ */
 export const IN_FLIGHT = ["PENDING_PLAN", "PENDING_APPROVAL", "APPROVED", "DEPLOYING"] as const;
 
 /** A row of `environment_promotions`. */
@@ -122,7 +128,11 @@ export async function advancePromotionOnPlan(jobId: string): Promise<void> {
 	await applyGateDecision(db, promotion, rulesRow, evaluateGates(ctx), planJob);
 }
 
-/** Marks a promotion SUCCEEDED when its DEPLOY job succeeds (service role). */
+/**
+ * Marks a promotion SUCCEEDED when its DEPLOY job succeeds (service role): the `deploySucceeded`
+ * event, so only while it is DEPLOYING. A promotion cancelled or failed before the job reported keeps
+ * that ending; it used to be overwritten with SUCCEEDED.
+ */
 export async function finalizePromotionOnDeploy(jobId: string): Promise<void> {
 	const db = getServiceDb();
 	const [promotion] = await db
@@ -131,10 +141,9 @@ export async function finalizePromotionOnDeploy(jobId: string): Promise<void> {
 		.where(eq(environmentPromotions.deploy_job_id, jobId))
 		.limit(1);
 	if (!promotion) return;
-	await db
-		.update(environmentPromotions)
-		.set({ status: "SUCCEEDED", completed_at: new Date(), updated_at: new Date() })
-		.where(eq(environmentPromotions.id, promotion.id));
+	await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploySucceeded", {
+		completed_at: new Date(),
+	});
 }
 
 /**
@@ -148,8 +157,8 @@ export async function finalizePromotionOnDeploy(jobId: string): Promise<void> {
  * promotion stayed in flight and kept its target's one-active-promotion slot
  * (`env_promotions_one_active_per_target`), blocking the next promotion there (#6228).
  *
- * The update is a single guarded statement, so a promotion that already left the in-flight states
- * (SUCCEEDED, CANCELLED, …) is never rewritten to FAILED.
+ * The update is a single guarded statement — the `jobFailed` event — so a promotion that already left
+ * the in-flight states (SUCCEEDED, CANCELLED, …) is never rewritten to FAILED.
  */
 export async function failPromotionForJob(jobId: string): Promise<void> {
 	const db = getServiceDb();
@@ -160,25 +169,16 @@ export async function failPromotionForJob(jobId: string): Promise<void> {
 		.limit(1);
 	// A job with no project backs no promotion.
 	if (!job?.project_id) return;
-	await db
-		.update(environmentPromotions)
-		.set({
-			status: "FAILED",
-			error_message: "The promotion's job failed",
-			completed_at: new Date(),
-			updated_at: new Date(),
-		})
-		.where(
-			and(
-				eq(environmentPromotions.project_id, job.project_id),
-				// Either phase's job can be the failing one.
-				or(
-					eq(environmentPromotions.plan_job_id, jobId),
-					eq(environmentPromotions.deploy_job_id, jobId),
-				),
-				inArray(environmentPromotions.status, [...IN_FLIGHT]),
-			),
-		);
+	await transitionPromotion(
+		db,
+		and(
+			eq(environmentPromotions.project_id, job.project_id),
+			// Either phase's job can be the failing one.
+			or(eq(environmentPromotions.plan_job_id, jobId), eq(environmentPromotions.deploy_job_id, jobId)),
+		),
+		"jobFailed",
+		{ error_message: "The promotion's job failed", completed_at: new Date() },
+	);
 }
 
 /**
@@ -322,7 +322,21 @@ async function buildGateContext(
 	return { ctx, rulesRow: rulesRow ?? null };
 }
 
-/** Acts on a gate evaluation: enqueue DEPLOY (pass), park for approval (pending), or block. */
+/** Whether a gate result is a manual-approval gate still waiting. */
+function isPendingApproval(r: GateResult): boolean {
+	return r.type === "manual_approval" && r.status === "pending";
+}
+
+/** Whether a gate result failed. */
+function isFailed(r: GateResult): boolean {
+	return r.status === "fail";
+}
+
+/**
+ * Acts on a gate evaluation: enqueue DEPLOY (pass), park for approval (pending), or block — the
+ * `deploy`, `park` and `block` events, each only from PENDING_PLAN or PENDING_APPROVAL, so an
+ * evaluation that lost a race to a cancel, a reject or a co-approver's DEPLOY writes nothing.
+ */
 async function applyGateDecision(
 	db: ServiceDb,
 	promotion: PromotionRow,
@@ -337,38 +351,31 @@ async function applyGateDecision(
 		// digest cannot be applied that way, so the promotion stops here and says how to continue.
 		const planSha256 = planDigestOf(planJob);
 		if (!planSha256) {
-			await db
-				.update(environmentPromotions)
-				.set({
-					status: "BLOCKED",
-					gate_evaluations: evaluation,
-					error_message:
-						"The candidate plan has no recorded plan digest, so it cannot be deployed as reviewed. Promote again to make a new plan.",
-					updated_at: now,
-				})
-				.where(eq(environmentPromotions.id, promotion.id));
+			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+				gate_evaluations: evaluation,
+				error_message:
+					"The candidate plan has no recorded plan digest, so it cannot be deployed as reviewed. Promote again to make a new plan.",
+				updated_at: now,
+			});
 			return;
 		}
 		// Nothing new is deployed onto a cloud this deployment does not offer (#6964). The plan was
 		// queued while it was offered; the promotion stops here, before the CAS, and says why.
 		const cloudRefusal = await projectCloudRefusal(db, promotion.project_id);
 		if (cloudRefusal) {
-			await db
-				.update(environmentPromotions)
-				.set({
-					status: "BLOCKED",
-					gate_evaluations: evaluation,
-					error_message: cloudRefusal.message,
-					updated_at: now,
-				})
-				.where(eq(environmentPromotions.id, promotion.id));
+			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+				gate_evaluations: evaluation,
+				error_message: cloudRefusal.message,
+				updated_at: now,
+			});
 			return;
 		}
 		// Move the target env to QUEUED through the CAS FIRST (lib/db/env-status.ts). This runs on the
 		// service DB from a runner-callback chain (advancePromotionOnPlan) — NOT a transaction — so on a
 		// lost race (the env moved out of a deployable state under the promotion) we must not insert an
-		// orphan DEPLOY job: bail without advancing the promotion. transitionEnv logged + alerted, and
-		// the B2c reconciler backstop converges any stranded promotion.
+		// orphan DEPLOY job: bail without advancing the promotion. transitionEnv logged + alerted. No
+		// reconciler settles the promotion left behind (lib/reconcile never reads promotions): it stays
+		// in flight, holding the target's slot, until a person cancels it (#9492).
 		const moved = await transitionEnv(
 			db,
 			promotion.target_environment_id,
@@ -405,10 +412,11 @@ async function applyGateDecision(
 			jobId: job.id,
 			planJobId: planJob.id,
 		});
-		await db
-			.update(environmentPromotions)
-			.set({ status: "DEPLOYING", deploy_job_id: job.id, gate_evaluations: evaluation, updated_at: now })
-			.where(eq(environmentPromotions.id, promotion.id));
+		await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploy", {
+			deploy_job_id: job.id,
+			gate_evaluations: evaluation,
+			updated_at: now,
+		});
 		notifyScaler();
 		return;
 	}
@@ -417,9 +425,7 @@ async function applyGateDecision(
 		// Materialize approval slots the first time a manual-approval gate parks the promotion. The
 		// requirement may come from the env's own rule OR a classification value that forced it, so
 		// key off the evaluated gate (not just rulesRow.require_approval, which misses classification).
-		const approvalPending = evaluation.results.some(
-			(r) => r.type === "manual_approval" && r.status === "pending",
-		);
+		const approvalPending = evaluation.results.some(isPendingApproval);
 		if (approvalPending) {
 			const existing = await db
 				.select({ id: promotionApprovals.id })
@@ -441,33 +447,24 @@ async function applyGateDecision(
 				);
 			}
 		}
-		// Re-park only from a pre-approval state. Now that concurrent quorum is actually reachable
-		// (the lost-update fix lets two approvers both land), a stale approver that still evaluates
-		// `pending_approval` could otherwise clobber a promotion a faster co-approver already advanced
-		// to APPROVED/DEPLOYING — flipping it back to PENDING_APPROVAL while a DEPLOY is enqueued. The
-		// predecessor guard makes that a no-op (0 rows) so the deploy stands. PENDING_PLAN is the
-		// first-park predecessor; PENDING_APPROVAL is a benign re-eval self-write.
-		await db
-			.update(environmentPromotions)
-			.set({ status: "PENDING_APPROVAL", gate_evaluations: evaluation, updated_at: now })
-			.where(
-				and(
-					eq(environmentPromotions.id, promotion.id),
-					inArray(environmentPromotions.status, ["PENDING_PLAN", "PENDING_APPROVAL"]),
-				),
-			);
+		// Re-park only from a pre-approval state (the `park` event's from-set). Now that concurrent
+		// quorum is actually reachable (the lost-update fix lets two approvers both land), a stale
+		// approver that still evaluates `pending_approval` could otherwise clobber a promotion a faster
+		// co-approver already advanced to DEPLOYING — flipping it back to PENDING_APPROVAL while a
+		// DEPLOY is enqueued. The from-set makes that a no-op (0 rows) so the deploy stands.
+		// PENDING_PLAN is the first-park predecessor; PENDING_APPROVAL is a benign re-eval self-write.
+		await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "park", {
+			gate_evaluations: evaluation,
+			updated_at: now,
+		});
 		return;
 	}
 
 	// blocked
-	const failing = evaluation.results.find((r) => r.status === "fail");
-	await db
-		.update(environmentPromotions)
-		.set({
-			status: "BLOCKED",
-			gate_evaluations: evaluation,
-			error_message: failing?.detail ?? "A protection gate failed",
-			updated_at: now,
-		})
-		.where(eq(environmentPromotions.id, promotion.id));
+	const failing = evaluation.results.find(isFailed);
+	await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+		gate_evaluations: evaluation,
+		error_message: failing?.detail ?? "A protection gate failed",
+		updated_at: now,
+	});
 }
