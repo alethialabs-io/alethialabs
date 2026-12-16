@@ -86,15 +86,25 @@ func TestRealBinary(t *testing.T) {
 			passing++
 		}
 	}
-	t.Logf("CLI matrix, substrate 2: %d of %d cases pass over %d commands", passing, len(file.Cases), file.Census.Commands)
+	// The findings substrate 1 filed hold here too. A listed entry this substrate does not meet is
+	// not stale: the real console never answers with the fake's faults, so only substrate 1 checks
+	// that direction.
+	known, err := LoadKnown()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unexpected, _ := Reconcile(all, known)
+	t.Logf("CLI matrix, substrate 2: %d of %d cases pass over %d commands; %d violations, %d listed in known.json",
+		passing, len(file.Cases), file.Census.Commands, len(all), len(all)-len(unexpected))
 	if path := os.Getenv(realReportEnv); path != "" {
-		if err := NewReport(SubstrateReal, file.Census, results, all, nil).Write(path); err != nil {
+		if err := NewReport(SubstrateReal, file.Census, results, unexpected, nil).Write(path); err != nil {
 			t.Errorf("write the report: %v", err)
 		}
 	}
-	if len(all) > 0 {
-		t.Errorf("%d contract violations against the real console (command | class | rule | count | first case):\n  %s",
-			len(all), strings.Join(Summary(all), "\n  "))
+	if len(unexpected) > 0 {
+		t.Errorf("%d contract violations against the real console that no finding lists (command | class | rule | count | first case):\n  %s\n"+
+			"Fix the command, or file the finding (test/exercise/cli/findings.jsonl) and list it in apps/cli/internal/matrix/known.json.",
+			len(unexpected), strings.Join(Summary(unexpected), "\n  "))
 	}
 }
 
