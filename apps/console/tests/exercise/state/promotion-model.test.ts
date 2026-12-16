@@ -229,7 +229,7 @@ describe("the promotion machine (declared: PROMOTION_EVENTS)", () => {
 	});
 
 	it("[I1] no event leaves a terminal promotion", () => {
-		for (const s of TERMINAL) expect(enabledEvents(PROMOTION_MACHINE, s), s).toEqual([]);
+		for (const s of TERMINAL) expect(enabledEvents(PROMOTION_MACHINE, s), `${s}`).toEqual([]);
 		// The writes that used to overwrite an ending: a DEPLOY success onto a cancelled promotion, a
 		// cancel or a reject onto a finished one, a late gate evaluation onto any ending.
 		for (const s of TERMINAL) {
@@ -260,7 +260,7 @@ describe("the promotion machine (declared: PROMOTION_EVENTS)", () => {
 	it("[slot] the slot-holding states (IN_FLIGHT) are the open states plus the unwritten APPROVED", () => {
 		const open = PROMOTION_MACHINE.states.filter((s) => !TERMINAL.includes(s));
 		expect([...SLOT_HOLDING].sort()).toEqual([...open, ...PROMOTION_UNWRITTEN].sort());
-		for (const s of TERMINAL) expect(SLOT_HOLDING.some((x) => x === s), s).toBe(false);
+		for (const s of TERMINAL) expect(SLOT_HOLDING.some((x) => x === s), `${s}`).toBe(false);
 	});
 });
 
@@ -287,7 +287,7 @@ describe("the promotion table against the write-site census", () => {
 	it("finds no write of an unwritten state (APPROVED)", () => {
 		const unwritten: readonly string[] = PROMOTION_UNWRITTEN;
 		expect(sites.filter((s) => s.to.some((t) => unwritten.includes(t))).map((s) => s.id)).toEqual([]);
-		for (const e of events) expect(unwritten.includes(PROMOTION_EVENTS[e].to), e).toBe(false);
+		for (const e of events) expect(unwritten.includes(PROMOTION_EVENTS[e].to), `${e}`).toBe(false);
 	});
 
 	it("names the function behind every event, and each function fires exactly the events named for it", () => {
