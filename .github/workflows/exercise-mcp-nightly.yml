@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The MCP refusal matrix over real HTTP, nightly (product exercise PX-L4, #9382; wave spec §4.3, §5.1).
+#
+# WHAT IT MEASURES. scripts/exercise/mcp-matrix.mjs against a running console, where nothing is stood
+# in — the real OAuth library, the real route, the real SDK. Every PR already runs the whole matrix in
+# process (apps/console/tests/exercise/mcp/, the console's unit job); this asks the one thing the
+# in-process half cannot: what the deployed OAuth check answers. A request with no token, a malformed
+# bearer or an expired JWT nobody signed, under every URL narrowing, for the listing and for every
+# remote tool the inventory names, must be a 401 Bearer challenge pointing at this origin's
+# protected-resource document — never a 5xx, never an MCP result.
+#
+# THE TOKEN CELLS ARE NOT MEASURED HERE, and the run says so in its summary. An MCP access token lives an
+# hour and is minted by a person consenting in a browser, so no stored secret can feed a nightly. They
+# are measured by a person with `node scripts/exercise/mcp-matrix.mjs --url <origin> --login`, or by
+# a run handed a fresh token through `--token-env`.
+#
+# THE TARGET IS NEVER IMPLIED. It is the dispatch's `url` input, else the repository variable
+# `EXERCISE_MCP_URL`; with neither, the run self-tests the driver and reports the HTTP cells NOT
+# MEASURED (and stays green: nothing was asked of it). Pointing it at production is a maintainer's
+# decision, made by setting that variable — the requests are unauthenticated, change nothing, and are
+# spaced out (`--delay-ms`), but they are still traffic against the product.
+#
+# OUTCOMES. 0 every measured check passed · 1 findings: the ledger artifact holds one line per failed
+# check, ready for `pnpm exercise:file-findings` · 2 blind: the console was not reached or nothing was
+# measured. 1 and 2 both fail the job; ruling D2 makes this layer report-only, so nothing gates on it.
+#
+# WARNING: `schedule:` fires the DEFAULT branch's copy of this file and of the script; until it has
+# been promoted to main it runs only by `workflow_dispatch` against a branch.
+
+name: Exercise — MCP matrix over HTTP (nightly)
+
+on:
+  schedule:
+    - cron: "23 3 * * *" # 03:23 UTC, off the hour
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Console origin to measure (default: the EXERCISE_MCP_URL variable; none = self-test only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exercise-mcp-nightly
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: MCP refusal matrix over HTTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The instrument's own proof first: a correct fake console passes, and each planted defect (a 5xx,
+      # an MCP answer without a token, a challenge with no metadata pointer, metadata naming the wrong
+      # resource) is caught. A check nobody has seen go red is indistinguishable from no check.
+      - name: Self-test the matrix driver
+        run: node scripts/exercise/mcp-matrix.mjs --self-test
+
+      # `|| code=$?`: a `run:` step is `bash -e`, and the exit code here MEANS something.
+      - name: Measure the console
+        env:
+          TARGET_URL: ${{ inputs.url || vars.EXERCISE_MCP_URL || '' }}
+        run: |
+          set -uo pipefail
+          if [ -z "$TARGET_URL" ]; then
+            echo "## MCP matrix over HTTP: NOT MEASURED — no target (set the url input or EXERCISE_MCP_URL)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          code=0
+          node scripts/exercise/mcp-matrix.mjs --url "$TARGET_URL" --delay-ms 100 \
+            --report mcp-matrix-report.json --ledger mcp-matrix-findings.jsonl || code=$?
+          {
+            echo "## MCP matrix over HTTP"
+            echo
+            echo "Target: \`$TARGET_URL\` · exit $code (0 pass · 1 findings · 2 blind)"
+            echo
+            if [ -f mcp-matrix-report.json ]; then
+              echo '```json'
+              node -e 'const r=require("./mcp-matrix-report.json"); console.log(JSON.stringify({origin:r.origin,tools:r.tools,checks:r.checks,failed:r.failed,token_cells:r.token_cells},null,2))'
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Upload the report and the findings ledger
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-mcp-matrix
+          path: |
+            mcp-matrix-report.json
+            mcp-matrix-findings.jsonl
+          if-no-files-found: warn
+          retention-days: 30
