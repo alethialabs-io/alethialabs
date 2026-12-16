@@ -10,6 +10,8 @@ package e2e
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -314,5 +316,24 @@ func TestCLIDemoScriptAdminRefusesBeforeSpend(t *testing.T) {
 	_, err := newCLIDemoScriptAdmin("/tmp/creds.json", none)
 	if err == nil || !strings.Contains(err.Error(), "ALETHIA_DATABASE_URL") || !strings.Contains(err.Error(), "ALETHIA_APP_DATABASE_URL") {
 		t.Errorf("no database: err = %v, want it to name both database variables", err)
+	}
+}
+
+// TestCLIDemoNodeStubsEnvPointsAtTheStubs pins that the owner-side script's NODE_PATH names the
+// committed server-only stub. Without it decideApproval's import of `server-only` cannot resolve
+// under plain Node (L3 run 49690609645 died on exactly that), and a moved stub directory would only
+// show up as that error in a paid run.
+func TestCLIDemoNodeStubsEnvPointsAtTheStubs(t *testing.T) {
+	root, err := cliDemoRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := cliDemoNodeStubsEnv(root)
+	dir, ok := strings.CutPrefix(env, "NODE_PATH=")
+	if !ok {
+		t.Fatalf("cliDemoNodeStubsEnv = %q, want a NODE_PATH= entry", env)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "server-only", "package.json")); err != nil {
+		t.Fatalf("NODE_PATH %s holds no server-only stub: %v", dir, err)
 	}
 }
