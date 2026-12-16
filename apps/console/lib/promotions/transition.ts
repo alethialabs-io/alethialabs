@@ -35,10 +35,11 @@ export async function transitionPromotion(
 	patch: PromotionPatch = {},
 ): Promise<boolean> {
 	const t = PROMOTION_EVENTS[event];
-	const moved = await db
+	const result = await db
 		.update(environmentPromotions)
 		.set({ ...patch, status: t.to, updated_at: patch.updated_at ?? new Date() })
-		.where(and(where, inArray(environmentPromotions.status, [...t.from])))
-		.returning({ id: environmentPromotions.id });
-	return moved.length > 0;
+		.where(and(where, inArray(environmentPromotions.status, [...t.from])));
+	// postgres-js answers an UPDATE with the number of rows it changed. Read defensively: a caller's
+	// test double that resolves nothing reads as "nothing moved", never as a crash.
+	return (result?.count ?? 0) > 0;
 }
