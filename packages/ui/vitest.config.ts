@@ -113,6 +113,9 @@ export default defineConfig({
 				// error surface and the region error render. tests/error-state.test.tsx proves each.
 				"src/error-state.tsx",
 				"src/region-error.tsx",
+				// Authored behaviour: the primitives' own words, English by default and the app's
+				// language under a provider. tests/ui-words.test.tsx proves both.
+				"src/ui-words.tsx",
 			],
 			// These shadcn/Radix wrappers are deliberately proved through the composed-component
 			// suites that mount them, rather than counted in the authored-logic unit badge. Naming

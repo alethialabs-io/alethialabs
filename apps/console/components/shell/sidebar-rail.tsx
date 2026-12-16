@@ -10,6 +10,7 @@ import { AlethiaMark } from "@repo/brand/lockup";
 import { PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { SHELL_HEADER } from "@/components/shell/shell-metrics";
 import { useViewer } from "@/components/providers/viewer-provider";
@@ -26,6 +27,7 @@ import {
 } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
 import { AccountSettingsDialog } from "./account-settings-dialog";
+import { useNavLabel } from "./nav-row";
 import {
   buildProjectSidebarNav,
   buildSidebarNav,
@@ -49,8 +51,10 @@ function RailLink({
   pathname: string;
   envQuery: string;
 }) {
+  const navLabel = useNavLabel();
   const target = item.href ?? item.anchor;
   if (!target) return null;
+  const label = navLabel(item.label);
   const Icon = item.icon;
   const active = isNavItemActive(item, pathname);
   return (
@@ -59,7 +63,7 @@ function RailLink({
         render={
           <Link
             href={`${target}${envQuery}`}
-            aria-label={item.label}
+            aria-label={label}
             // Same statement the full sidebar's rows make (`nav-row.tsx`): the rail is the same
             // navigation at 56px, so the active view must be readable from the accessibility tree
             // here too — otherwise a project workspace, where the rail IS the sidebar, has an
@@ -76,7 +80,7 @@ function RailLink({
           </Link>
         }
       />
-      <TooltipContent side="right">{item.label}</TooltipContent>
+      <TooltipContent side="right">{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -84,6 +88,7 @@ function RailLink({
 /** The user avatar — clicking it opens the account settings modal directly. */
 function RailAccount() {
   const { viewer: user } = useViewer();
+  const t = useTranslations("shell.sidebar");
   const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <>
@@ -92,7 +97,7 @@ function RailAccount() {
           render={
             <button
               type="button"
-              aria-label="Account settings"
+              aria-label={t("accountSettings")}
               onClick={() => setSettingsOpen(true)}
               className="rounded-full outline-none transition-opacity hover:opacity-80 focus-visible:ring-1 focus-visible:ring-ring"
             >
@@ -123,6 +128,7 @@ export function SidebarRail({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const t = useTranslations("shell.sidebar");
   const orgSlug = useActiveOrgSlug();
   const { toggle, canToggle } = useSidebarCollapse();
   const projectSlug = projectScope(pathname)?.projectSlug ?? null;
@@ -145,7 +151,7 @@ export function SidebarRail({
         <div className={cn("flex w-full shrink-0 items-center justify-center border-b", SHELL_HEADER)}>
           <Link
             href={orgHref(orgSlug)}
-            aria-label="Home"
+            aria-label={t("home")}
             className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted/60"
           >
             <AlethiaMark className="h-6 w-6" />
@@ -161,7 +167,7 @@ export function SidebarRail({
                 render={
                   <button
                     type="button"
-                    aria-label="Expand sidebar"
+                    aria-label={t("expand")}
                     onClick={toggle}
                     className={cn(ICON_BUTTON, "mb-1")}
                   >
@@ -169,7 +175,7 @@ export function SidebarRail({
                   </button>
                 }
               />
-              <TooltipContent side="right">Expand sidebar</TooltipContent>
+              <TooltipContent side="right">{t("expand")}</TooltipContent>
             </Tooltip>
           )}
           {groups.top.map((item) => (

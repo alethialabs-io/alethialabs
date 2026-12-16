@@ -6,6 +6,7 @@ import { Bell, ClipboardList, LifeBuoy } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
@@ -26,15 +27,7 @@ import { globalHref } from "@/lib/routing";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import { SUPPORT_STATUS_LABELS } from "@/lib/validations/support";
 import { cn } from "@repo/ui/utils";
-
-/**
- * The bell's accessible name. The unread dot is drawn, not spoken, so the count rides in the name —
- * "Notifications, 3 unread" — or a screen reader hears the same "Notifications" with or without
- * anything new (S-13).
- */
-export function bellName(unreadCount: number): string {
-  return unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
-}
+import { isEnumMember } from "@/lib/coerce";
 
 /** A job or support entry unified for the merged, recency-sorted feed. */
 type FeedItem =
@@ -44,8 +37,8 @@ type FeedItem =
 /** One of the bell's two sources, named for the sentences that report on it. */
 interface FeedSource {
   feed: NotificationFeed;
-  /** What failed, as the error render says it ("job activity"). */
-  noun: string;
+  /** Which source this is — the error render names it. */
+  id: "jobs" | "support";
   /** Why a refused source is missing, as the forbidden render says it. */
   refused: string;
 }
@@ -87,6 +80,7 @@ function bellBodyState(
  */
 export function NotificationsPopover() {
   const { org } = useParams<{ org: string }>();
+  const t = useTranslations("shell.notifications");
   const jobs = useJobNotifications();
   const support = useSupportNotifications();
 
@@ -94,13 +88,13 @@ export function NotificationsPopover() {
   const sources: FeedSource[] = [
     {
       feed: jobs.feed,
-      noun: "job activity",
-      refused: "Job activity isn't shown: your role can't view jobs in this organization.",
+      id: "jobs",
+      refused: t("jobsRefused"),
     },
     {
       feed: support.feed,
-      noun: "support replies",
-      refused: "Support replies aren't shown: you can't view support cases here.",
+      id: "support",
+      refused: t("supportRefused"),
     },
   ];
 
@@ -124,12 +118,12 @@ export function NotificationsPopover() {
   // The header's summary may only say "All caught up" about sources that answered.
   const summary =
     unreadCount > 0
-      ? `${unreadCount} unread`
+      ? t("unread", { count: unreadCount })
       : body.pending
-        ? "Loading…"
+        ? t("loading")
         : body.failed.length > 0
-          ? "Some notifications didn't load"
-          : "All caught up";
+          ? t("someFailed")
+          : t("allCaughtUp");
 
   /** Marks every job AND support notification read (the header action). */
   function markAllRead(): void {
@@ -150,7 +144,11 @@ export function NotificationsPopover() {
             {unreadCount > 0 && (
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-foreground ring-2 ring-background" />
             )}
-            <span className="sr-only">{bellName(unreadCount)}</span>
+            {/* The unread dot is drawn, not spoken, so the count rides in the name — "Notifications, 3
+                unread" — or a screen reader hears the same name with or without anything new (S-13). */}
+            <span className="sr-only">
+              {unreadCount > 0 ? t("bellUnread", { count: unreadCount }) : t("title")}
+            </span>
           </Button>
         }
       />
@@ -158,7 +156,7 @@ export function NotificationsPopover() {
         <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
-              Notifications
+              {t("title")}
             </p>
             <p className="text-ui-xs text-muted-foreground">
               {summary}
@@ -170,7 +168,7 @@ export function NotificationsPopover() {
               onClick={markAllRead}
               className="text-ui-xs text-muted-foreground transition-colors hover:text-foreground"
             >
-              Mark all read
+              {t("markAllRead")}
             </button>
           )}
         </div>
@@ -193,7 +191,7 @@ export function NotificationsPopover() {
             ),
           )}
           {body.pending && (
-            <div role="status" aria-label="Loading notifications" data-state="pending">
+            <div role="status" aria-label={t("loadingLabel")} data-state="pending">
               {[0, 1, 2].map((i) => (
                 <div
                   key={i}
@@ -210,8 +208,14 @@ export function NotificationsPopover() {
           )}
           {body.failed.length > 0 && (
             <RegionError
-              title="Couldn't load notifications"
-              description={`Your ${body.failed.map((s) => s.noun).join(" and ")} didn't load.`}
+              title={t("failedTitle")}
+              description={
+                body.failed.length > 1
+                  ? t("failedBoth")
+                  : body.failed[0]?.id === "support"
+                    ? t("failedSupport")
+                    : t("failedJobs")
+              }
               onRetry={() => {
                 for (const s of body.failed) s.feed.retry();
               }}
@@ -219,7 +223,7 @@ export function NotificationsPopover() {
           )}
           {body.refused.map((s) => (
             <p
-              key={s.noun}
+              key={s.id}
               data-state="forbidden"
               className="border-b border-border/20 px-4 py-2.5 text-ui-xs text-muted-foreground"
             >
@@ -228,8 +232,8 @@ export function NotificationsPopover() {
           ))}
           {body.empty && (
             <EmptyState
-              title="You're all caught up"
-              description="Job outcomes and support replies show up here."
+              title={t("emptyTitle")}
+              description={t("emptyDescription")}
               className="p-6 md:p-6"
             />
           )}
@@ -249,7 +253,9 @@ function JobRow({
   org: string;
   onRead: (jobId: string) => void;
 }) {
+  const t = useTranslations("shell.notifications");
   const label = JOB_TYPES[n.jobType]?.label ?? n.jobType;
+  const status = isEnumMember(n.status, JOB_STATUS_WORDS) ? t(`jobStatus.${n.status}`) : n.status.toLowerCase();
   const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
   return (
     <Link href={globalHref(org, `jobs/${n.jobId}`)} onClick={() => onRead(n.jobId)}>
@@ -278,7 +284,7 @@ function JobRow({
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-foreground">
-            {label} — {n.status.toLowerCase()}
+            {label} — {status}
           </p>
           <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {scope ? `${scope} · ` : ""}
@@ -341,6 +347,9 @@ function SupportRow({
     </Link>
   );
 }
+
+/** The job statuses the bell has a word for; any other is shown lower-cased, as it comes. */
+const JOB_STATUS_WORDS = ["PENDING", "QUEUED", "RUNNING", "SUCCESS", "FAILED", "CANCELLED"] as const;
 
 /** Statuses that earn an unread dot in the list (finished, unacknowledged work). */
 const TERMINAL_BADGE = new Set(["SUCCESS", "FAILED", "CANCELLED"]);
