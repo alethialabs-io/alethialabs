@@ -26,14 +26,15 @@
 # check, ready for `pnpm exercise:file-findings` · 2 blind: the console was not reached or nothing was
 # measured. 1 and 2 both fail the job; ruling D2 makes this layer report-only, so nothing gates on it.
 #
-# WARNING: `schedule:` fires the DEFAULT branch's copy of this file and of the script; until it has
-# been promoted to main it runs only by `workflow_dispatch` against a branch.
+# NO `schedule:` YET, deliberately. With no target configured a scheduled run measures nothing (the
+# self-test only), and a scheduled workflow must be declared in scripts/check-scheduled-measurements.mjs,
+# a file another board unit (#9383) owns. The cron is one line — `schedule: [{cron: "23 3 * * *"}]` —
+# added together with that declaration once `EXERCISE_MCP_URL` names a console to measure. A schedule
+# fires the DEFAULT branch's copy of this file and of the script.
 
 name: Exercise — MCP matrix over HTTP (nightly)
 
 on:
-  schedule:
-    - cron: "23 3 * * *" # 03:23 UTC, off the hour
   workflow_dispatch:
     inputs:
       url:
