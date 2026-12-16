@@ -95,7 +95,13 @@ function fakeDb() {
 				return chain;
 			},
 		}),
-		update: () => ({ set: () => ({ where: () => Promise.resolve() }) }),
+		// A claim-time failure is a compare-and-set that returns the rows it flipped
+		// (lib/jobs/fail-at-claim.ts, #9419): the claimed job, still CLAIMED by this runner.
+		update: () => ({
+			set: () => ({
+				where: () => Object.assign(Promise.resolve(), { returning: () => Promise.resolve([{ id: "job-1" }]) }),
+			}),
+		}),
 	};
 }
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb() }));
