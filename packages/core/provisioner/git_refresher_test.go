@@ -67,6 +67,10 @@ func TestRefresherSecrets(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+	// No binding registered (most deploys): nothing to pair, and no panic.
+	if got := refresherSecrets(nil, refresherAppsRepo, "repo-apps-abc", nil); got != nil {
+		t.Fatalf("got %v, want none", got)
+	}
 	// No apps Secret written (a public apps repo) and no chart credential: nothing to renew.
 	if got := refresherSecrets(r, refresherAppsRepo, "", nil); len(got) != 0 {
 		t.Fatalf("got %v, want none", got)

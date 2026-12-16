@@ -94,6 +94,9 @@ var gitRefresherImage = selfimage.Ref
 // holds it). A registered repo this deploy wrote no Secret for is left out — patching a Secret that
 // does not exist would only fail every renewal.
 func refresherSecrets(r *GitCredentialRefresher, appsRepo, appsSecret string, byoRepos map[string]bool) []manifests.GitRepoSecret {
+	if r == nil {
+		return nil
+	}
 	var out []manifests.GitRepoSecret
 	seen := map[string]bool{}
 	for _, repo := range r.Repos {
