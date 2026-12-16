@@ -1,5 +1,14 @@
 # @repo/brand
 
+## 0.5.11
+
+### Patch Changes
+
+- Updated dependencies [f012672]
+  - @repo/privacy@0.1.4
+  - @repo/ui@0.6.3
+  - @repo/legal@0.13.1
+
 ## 0.5.10
 
 ### Patch Changes
