@@ -95,6 +95,10 @@ describeIfDb("a cancelled lifecycle job settles its environment at once (#9519)"
 			.values({ user_id: ORG, org_id: ORG, project_name: `cancel-env-${ORG.slice(0, 6)}`, region: "eu-central-1", iac_version: "1.9.5" })
 			.returning({ id: projects.id });
 		projectId = p.id;
+		// A project holds exactly one default environment (a deferred constraint); the ones under test are not it.
+		await db()
+			.insert(projectEnvironments)
+			.values({ project_id: projectId, user_id: ORG, name: "dev", status: "ACTIVE", is_default: true });
 	});
 
 	afterEach(async () => {
