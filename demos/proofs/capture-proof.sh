@@ -477,7 +477,10 @@ if [ "$have_log" = 1 ]; then
 	# line, and the only one of these ten patterns that matched it. So azure's "highlights" file
 	# WAS the entire plan (run 30882660761). A highlight is a sentence; anything longer is a
 	# payload, and the payload already has its own home in the separate runner-log artifact.
-	grep -E 'Starting deployment|Applying OpenTofu|Apply complete!|Verification (gate|override)|Evidence receipt (signed|built)|Deployment completed|ArgoCD (installed|ready)|Destroy complete!|reachab|Ready' "$runner_log" 2>/dev/null \
+	# `DEPLOY FAILED ON CLOUD CAPACITY:` is the runner's verdict on a deploy the cloud refused for want
+	# of room for the size (#9543, provisioner.CapacityVerdictBanner). scripts/e2e/nightly-rollup.sh
+	# reads it from this file to report the leg as CAPACITY rather than as a product red.
+	grep -E 'Starting deployment|Applying OpenTofu|Apply complete!|Verification (gate|override)|Evidence receipt (signed|built)|Deployment completed|ArgoCD (installed|ready)|Destroy complete!|reachab|Ready|DEPLOY FAILED ON CLOUD CAPACITY:' "$runner_log" 2>/dev/null \
 		| awk 'length($0) <= 2000' \
 		| scrub_stream >"$out/summary.txt" || true
 fi

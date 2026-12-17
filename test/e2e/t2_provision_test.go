@@ -691,6 +691,16 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 			err, jobFailureDump(ctx, cp, jobID), runnerOut.String())
 	}
 	if status != "SUCCESS" {
+		// The cloud had no capacity for a size this run asked for (#9543), after the one retry the
+		// runner is allowed. The leg still fails — nothing was proven, and the spend is gone — but it
+		// says so in its first line, so nobody reads a full Azure region as a product regression. The
+		// nightly rollup keys on the runner's own banner in the proof bundle, not on this line.
+		if _, metaRaw, mErr := cp.JobState(context.WithoutCancel(ctx), jobID); mErr == nil {
+			if capacity, hint := CloudCapacityFailure(metaRaw); capacity {
+				t.Fatalf("job terminal status = %q on CLOUD CAPACITY, not a product regression: %s\n%s──── runner output ────\n%s",
+					status, hint, jobFailureDump(ctx, cp, jobID), runnerOut.String())
+			}
+		}
 		t.Fatalf("job terminal status = %q, want SUCCESS\n%s──── runner output ────\n%s",
 			status, jobFailureDump(ctx, cp, jobID), runnerOut.String())
 	}

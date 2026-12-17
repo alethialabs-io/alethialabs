@@ -43,6 +43,16 @@ func TestFormatJobFailure(t *testing.T) {
 			want:   []string{"gitops_status.mode:        direct", "gitops_status.failed_step: (none)"},
 		},
 		{
+			name:   "a cloud-capacity failure names its class and the next step (#9543)",
+			errMsg: "cloud capacity: the cloud region is out of capacity for this size; try another size, zone or region (azure RegionalAllocationFailed on module.azure_db[0].azurerm_postgresql_flexible_server.this[0]).",
+			meta:   []byte(`{"failure_class":"cloud_capacity","failure_hint":"the cloud region is out of capacity for this size; try another size, zone or region (azure RegionalAllocationFailed)","orphan_risk":true}`),
+			want: []string{
+				"failure_class: cloud_capacity",
+				"failure_hint:  the cloud region is out of capacity",
+				"gitops_status: (absent",
+			},
+		},
+		{
 			name:   "the real #1734 shape names the step",
 			errMsg: "ArgoCD install failed: command returned non-zero exit code: exit status 1",
 			meta:   []byte(`{"gitops_status":{"mode":"direct","failed_step":"argocd_install","error":"ArgoCD install failed"}}`),
@@ -62,6 +72,31 @@ func TestFormatJobFailure(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Fatalf("FormatJobFailure missing %q:\n%s", want, got)
 				}
+			}
+		})
+	}
+}
+
+// TestCloudCapacityFailure pins the one question the T2 failure path asks of the metadata: was
+// this the cloud running out of room, not the product failing (#9543)?
+func TestCloudCapacityFailure(t *testing.T) {
+	tests := []struct {
+		name     string
+		meta     []byte
+		want     bool
+		wantHint string
+	}{
+		{"classed by the runner", []byte(`{"failure_class":"cloud_capacity","failure_hint":"try another size"}`), true, "try another size"},
+		{"an orphan alone is not capacity", []byte(`{"orphan_risk":true}`), false, ""},
+		{"another class is not capacity", []byte(`{"failure_class":"something_else"}`), false, ""},
+		{"absent metadata", nil, false, ""},
+		{"undecodable metadata", []byte(`{ nope`), false, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, hint := CloudCapacityFailure(tc.meta)
+			if got != tc.want || hint != tc.wantHint {
+				t.Errorf("CloudCapacityFailure = %v %q, want %v %q", got, hint, tc.want, tc.wantHint)
 			}
 		})
 	}
