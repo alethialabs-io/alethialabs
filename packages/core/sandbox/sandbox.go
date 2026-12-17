@@ -39,6 +39,9 @@ const (
 	StageDrift     StageKind = "drift"
 	StageChartScan StageKind = "chart_scan"
 	StageIacScan   StageKind = "iac_scan"
+	// StageClusterKeys reads a cluster's ServiceAccount issuer and public keys in a fresh stage that
+	// runs no customer code, for the GitOps credential binding of a bring-your-own IaC deploy (#9522).
+	StageClusterKeys StageKind = "cluster_keys"
 )
 
 // Stage is the serialized, self-contained description of the untrusted work. The
