@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 )
 
 // FormatJobFailure renders a failed job's error_message plus the gitops_status recorded in its
@@ -38,6 +40,8 @@ func FormatJobFailure(errMsg string, metaRaw []byte) string {
 	}
 
 	var meta struct {
+		FailureClass string `json:"failure_class"`
+		FailureHint  string `json:"failure_hint"`
 		GitopsStatus *struct {
 			Mode       string `json:"mode"`
 			FailedStep string `json:"failed_step"`
@@ -47,6 +51,12 @@ func FormatJobFailure(errMsg string, metaRaw []byte) string {
 	if err := json.Unmarshal(metaRaw, &meta); err != nil {
 		fmt.Fprintf(&b, "execution_metadata: (undecodable: %v)\n", err)
 		return b.String()
+	}
+	if meta.FailureClass != "" {
+		// The runner's classification of the failure (#9543): `cloud_capacity` means the cloud had
+		// no room for the size, not that the product failed.
+		b.WriteString("failure_class: " + meta.FailureClass + "\n")
+		b.WriteString("failure_hint:  " + orNone(meta.FailureHint) + "\n")
 	}
 	if meta.GitopsStatus == nil {
 		b.WriteString("gitops_status: (absent — the deploy did not reach the GitOps wiring)\n")
@@ -83,4 +93,22 @@ func jobFailureDump(ctx context.Context, cp *ControlPlane, jobID string) string 
 		return "──── job failure (DB row) ────\n(could not read the job row: " + err.Error() + ")\n"
 	}
 	return FormatJobFailure(errMsg, metaRaw)
+}
+
+// CloudCapacityFailure reports whether a failed job's execution_metadata classes it as a cloud
+// capacity failure (#9543): the runner sets failure_class=cloud_capacity when the cloud refused the
+// create for want of room for the size, after any retry it was allowed. The second value is the
+// runner's hint. Pure; undecodable or absent metadata is simply "no".
+func CloudCapacityFailure(metaRaw []byte) (bool, string) {
+	if len(metaRaw) == 0 {
+		return false, ""
+	}
+	var meta struct {
+		FailureClass string `json:"failure_class"`
+		FailureHint  string `json:"failure_hint"`
+	}
+	if json.Unmarshal(metaRaw, &meta) != nil {
+		return false, ""
+	}
+	return meta.FailureClass == provisioner.CapacityFailureClass, meta.FailureHint
 }

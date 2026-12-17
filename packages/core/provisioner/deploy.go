@@ -280,6 +280,10 @@ type PlanResult struct {
 	// cluster's ServiceAccount issuer and PUBLIC keys the runner registers with the console, or the
 	// warning that says why no refresher was applied. Nil when the deploy had none to wire.
 	GitRefresher *GitRefresherReport
+	// CapacityRetries are the attempts of this deploy that failed on cloud capacity before a retry
+	// succeeded (#9543), each with the evidence receipt of the plan it applied: that plan changed the
+	// cloud before it failed, and VerifyReceipt above covers only the retry's plan. Empty otherwise.
+	CapacityRetries []CapacityRetry
 }
 
 // byoIacCloneToken is the token a BYO IaC deploy or plan clones the customer's module with: the one
@@ -824,7 +828,9 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	} else {
 		// A plan that fails on a transient network error (a TLS handshake timeout reaching
 		// a provider's API, #5644) is retried once; any other plan error fails as before.
-		// Apply, below, is never retried.
+		// Apply, below, is never retried in place: a failed apply's saved plan is stale. The one
+		// apply failure that is retried, cloud capacity, re-runs this whole function from the top
+		// (RunDeployWithCapacityRetry, capacity.go), so the new plan meets every gate again.
 		planErr := defaultPlanRetry.run(ctx, stdout, func(ctx context.Context) error {
 			_, err := tf.Plan(ctx, varFile, planFile)
 			return err
@@ -1044,11 +1050,21 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// which preserves the "normal failures do not over-alert" property the original design was
 		// right to protect. Diagnosing this here (rather than leaving the customer to hit an
 		// inscrutable "already exists" on their next deploy) is the whole point.
+		var applyErr error
 		if f := ClassifyApplyError(err, ""); f.Orphaned() {
 			fmt.Fprintf(stderr, "\nORPHAN RISK (%s): %s\n", f.Evidence, f.Reason)
-			return nil, &ApplyOrphanError{Err: err, Finding: f}
+			applyErr = &ApplyOrphanError{Err: err, Finding: f}
+		} else {
+			applyErr = fmt.Errorf("tofu apply failed: %w", err)
 		}
-		return nil, fmt.Errorf("tofu apply failed: %w", err)
+		// The cloud had no capacity for the requested size (#9543, capacity.go): say so, and what to
+		// do about it, instead of "tofu apply failed". The orphan error stays wrapped inside, so the
+		// runner still records the orphan finding. RunDeployWithCapacityRetry decides whether to
+		// retry; the receipt rides along because this plan changed the cloud before it failed.
+		if cf, ok := ClassifyCapacityError(err.Error()); ok {
+			return nil, &ApplyCapacityError{Finding: cf, Attempts: 1, Receipt: result.VerifyReceipt, Err: applyErr}
+		}
+		return nil, applyErr
 	}
 	// Apply returned cleanly ⇒ tofu state is fully persisted, so nothing is orphaned OUTSIDE
 	// state. Reset the phase marker: without this it stays "apply" through every post-apply
