@@ -106,8 +106,10 @@ func transientPlanErrorReason(err error) (string, bool) {
 // more. A non-transient error, a cancelled ctx, or a second failure of any kind is
 // returned as is — the second wrapped so the log and error both say a retry happened.
 //
-// This is for PLAN only. Apply is never retried: it is not idempotent here, and a
-// half-applied run re-applied blind can double-create resources.
+// This is for PLAN only. Apply is never retried blind: a half-applied run re-applied without a
+// fresh plan can double-create resources. The one apply failure that IS retried — cloud capacity —
+// re-runs the whole deploy, re-plan and gates included, and only where the provider's create is
+// known to refuse a duplicate (RunDeployWithCapacityRetry, capacity.go).
 func (p planRetryPolicy) run(ctx context.Context, stdout io.Writer, plan func(context.Context) error) error {
 	err := plan(ctx)
 	if err == nil || ctx.Err() != nil {

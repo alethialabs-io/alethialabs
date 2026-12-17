@@ -869,6 +869,20 @@ export interface ExecutionMetadata {
 	// reconcile). The status route raises a `system.project.orphan_risk` alert on this.
 	orphan_risk?: boolean;
 	orphan_risk_reason?: string;
+	// FAILED DEPLOY jobs (#9543): the runner's class for the failure. "cloud_capacity" means the cloud
+	// refused a create for want of room for the requested size, after the runner's one retry — not a
+	// fault in the design. failure_hint is the user's next step (another size, zone or region).
+	failure_class?: "cloud_capacity";
+	failure_hint?: string;
+	// SUCCEEDED DEPLOY jobs (#9543): attempts that failed on cloud capacity before the retry
+	// succeeded, each with the evidence receipt of the plan it applied. Mirrors the Go
+	// `provisioner.CapacityRetry`.
+	capacity_retries?: Array<{
+		code: string;
+		cloud: string;
+		address?: string;
+		verify_receipt?: SignedReceipt;
+	}>;
 	// DEPLOY jobs (#5162): ISO timestamp the runner posts the moment its stage reaches `tofu apply`.
 	// recover_stale_jobs never requeues a job carrying it — a retry would apply a second time — and
 	// fails it for reconciliation instead, stamping recovery_refused_requeue_at and orphan_risk.

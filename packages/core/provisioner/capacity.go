@@ -1,0 +1,347 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package provisioner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/verify"
+)
+
+// Cloud-capacity failures of `tofu apply` (#9543).
+//
+// A cloud can refuse a create because the region or zone has no room for the requested size. That
+// is not a fault in the customer's design and not a fault in our templates, and it was reported as
+// one: the job failed with the generic "tofu apply failed", and the nightly filed it as a floor
+// FAIL. The Azure full bar lost three €15.50 runs this way to one Postgres Flexible Server in
+// swedencentral (runs 47315731817 and 50018272929, both attempts of the latter).
+//
+// What the provider actually prints, captured from those runs (azurerm 5.16.0):
+//
+//	Error: creating Flexible Server (…): polling after CreateOrUpdate: polling failed: the Azure API
+//	returned the following error:
+//
+//	Status: "RegionalAllocationFailed"
+//	Message: "We do not have sufficient capacity for the requested compute size in this region."
+//
+// and, on the retried attempt, `Status: "CapacityNotAvailable"` / "Capacity is not available in this
+// region/zone. Please retry after some time." Both arrive through the long-running-operation poller:
+// Azure ACCEPTED the create and failed it afterwards.
+//
+// This file does two things with that:
+//
+//  1. ClassifyCapacityError recognises the failure from the provider's own error CODE, and the deploy
+//     wraps it in *ApplyCapacityError, whose message tells the user what to do ("try another size,
+//     zone or region") instead of "tofu apply failed".
+//  2. RunDeployWithCapacityRetry runs the whole deploy once more after a back-off, for the codes whose
+//     retry semantics are verified (see capacityMarkers' Retryable).
+//
+// WHY A RETRY IS SAFE, and why it is a whole deploy rather than a second `tofu apply`:
+//
+//   - The saved plan cannot be re-applied. The failed apply persisted every resource it DID create
+//     (tofu writes state as resources complete, through the console's http backend), so the state
+//     serial moved and tofu refuses the old plan as stale. The retry therefore re-plans from that
+//     state, and the new plan goes through EVERY gate again — node fit, cost ceiling, spend policy,
+//     the verification and compatibility gates — and is sealed in its own evidence receipt. Nothing
+//     is applied that the gates did not see.
+//   - It cannot double-create the resource that failed. azurerm's create for this resource does NOT
+//     write the id into state before polling unless the provider feature
+//     `persist_id_on_create_before_polling_for_completion` is set (its default is false, and our
+//     template sets `features {}`), so the failed server is absent from state. On the retry, the
+//     same create first GETs the resource and, if Azure kept the failed one, refuses with
+//     `a resource with the ID … already exists - to be managed via Terraform this resource needs to
+//     be imported into the State` (tf.ImportAsExistsError). That is the OrphanCertain wedge orphan.go
+//     already classifies, so the worst case of a retry is a precise diagnosis, never a second server.
+//     Source: terraform-provider-azurerm v5.16.0,
+//     internal/services/postgres/resources/postgresql_flexible_server/r_create.go (the
+//     ImportAsExistsError check, then CreateOrUpdateCallbackThenPoll with sdk.SetIDCallback), and
+//     internal/sdk/resource_id_callback.go (the callback is nil unless the feature is set).
+//   - A job bound to a REVIEWED plan is never retried: it must apply exactly that plan, and a new
+//     plan is not it. It still gets the capacity classification.
+//
+// The other clouds' capacity codes are CLASSIFIED (so the user gets the same message) but not
+// retried: the double-create argument above is the azurerm create pattern, and it has not been
+// verified for the aws, google or alicloud providers' resources.
+
+// CapacityFailureClass is the execution_metadata.failure_class value of a job that failed because
+// the cloud had no capacity for the requested size.
+const CapacityFailureClass = "cloud_capacity"
+
+// CapacityErrorPrefix opens every *ApplyCapacityError message. The runner reads a stage's error as
+// TEXT when it crosses the container sandbox, so CapacityFailureOf falls back to this prefix.
+const CapacityErrorPrefix = "cloud capacity: "
+
+// CapacityVerdictBanner opens the one log line a deploy prints when it FAILS on cloud capacity after
+// any retry it was allowed. It is printed only for the final outcome — not for an attempt that was
+// then retried and succeeded — so a log reader (the e2e nightly's proof capture) can key on it.
+const CapacityVerdictBanner = "DEPLOY FAILED ON CLOUD CAPACITY:"
+
+// capacityHint is the user-facing advice: the only things that change the outcome are the size, the
+// zone and the region, and none of them is a fault to fix in the design.
+const capacityHint = "the cloud region is out of capacity for this size; try another size, zone or region"
+
+// capacityMarker is one provider error code that means "no capacity for this size here".
+type capacityMarker struct {
+	Code  string
+	Cloud string
+	// Retryable: the code's retry semantics are verified (see the file comment). Only azurerm today.
+	Retryable bool
+	Source    string
+}
+
+// capacityMarkers are matched as case-sensitive substrings of the apply error, in order — so a more
+// specific code is listed before a code it contains (RegionalAllocationFailed before
+// AllocationFailed). Error codes, not prose: the codes are API contract, the messages are not.
+var capacityMarkers = []capacityMarker{
+	{Code: "RegionalAllocationFailed", Cloud: "azure", Retryable: true,
+		Source: "captured: Postgres Flexible Server, swedencentral, runs 47315731817 and 50018272929 attempt 1"},
+	{Code: "ZonalAllocationFailed", Cloud: "azure", Retryable: true,
+		Source: "Azure allocation-failure code (learn.microsoft.com: troubleshoot allocation failures)"},
+	{Code: "CapacityNotAvailable", Cloud: "azure", Retryable: true,
+		Source: "captured: Postgres Flexible Server, swedencentral, run 50018272929 attempt 2"},
+	{Code: "OverconstrainedZonalAllocationRequest", Cloud: "azure", Retryable: true,
+		Source: "Azure allocation-failure code (learn.microsoft.com: troubleshoot allocation failures)"},
+	{Code: "OverconstrainedAllocationRequest", Cloud: "azure", Retryable: true,
+		Source: "Azure allocation-failure code (learn.microsoft.com: troubleshoot allocation failures)"},
+	{Code: "AllocationFailed", Cloud: "azure", Retryable: true,
+		Source: "Azure allocation-failure code; also the azurerm_managed_redis failure orphan.go records"},
+	{Code: "InsufficientCapacity", Cloud: "azure", Retryable: true,
+		Source: "captured: azurerm_managed_redis, westeurope (`InsufficientCapacity: retry using a different size or region`)"},
+	{Code: "InsufficientInstanceCapacity", Cloud: "aws",
+		Source: "EC2 API error code"},
+	{Code: "InsufficientDBInstanceCapacity", Cloud: "aws",
+		Source: "RDS API error code"},
+	{Code: "InsufficientCacheClusterCapacity", Cloud: "aws",
+		Source: "ElastiCache API error code"},
+	{Code: "ZONE_RESOURCE_POOL_EXHAUSTED", Cloud: "gcp",
+		Source: "Compute Engine operation error code (also covers ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS)"},
+	{Code: "GCE_STOCKOUT", Cloud: "gcp",
+		Source: "Compute Engine / GKE stockout error code"},
+}
+
+// CapacityFinding is what a capacity failure told us.
+type CapacityFinding struct {
+	// Code is the provider's error code, e.g. RegionalAllocationFailed.
+	Code string `json:"code"`
+	// Cloud is the cloud the code belongs to (azure, aws, gcp).
+	Cloud string `json:"cloud"`
+	// Address is the tofu address of the resource whose create failed, when tofu named it.
+	Address string `json:"address,omitempty"`
+	// Retryable reports whether a retry of this code is known not to double-create the resource.
+	Retryable bool `json:"-"`
+}
+
+// Hint is the user-facing advice plus what failed, e.g. "the cloud region is out of capacity for
+// this size; try another size, zone or region (azure RegionalAllocationFailed on module.db…)".
+func (f CapacityFinding) Hint() string {
+	detail := f.Cloud + " " + f.Code
+	if f.Address != "" {
+		detail += " on " + f.Address
+	}
+	return capacityHint + " (" + detail + ")"
+}
+
+// ClassifyCapacityError reports whether text is a cloud-capacity failure, from the provider's error
+// code. PURE: no cloud calls.
+func ClassifyCapacityError(text string) (CapacityFinding, bool) {
+	for _, m := range capacityMarkers {
+		if strings.Contains(text, m.Code) {
+			return CapacityFinding{
+				Code:      m.Code,
+				Cloud:     m.Cloud,
+				Address:   firstSubmatch(reWithAddress, text),
+				Retryable: m.Retryable,
+			}, true
+		}
+	}
+	return CapacityFinding{}, false
+}
+
+// ApplyCapacityError is a deploy that failed because the cloud had no capacity for the requested
+// size. It wraps the apply error (an *ApplyOrphanError when orphan.go found evidence, so errors.As
+// still reaches the orphan finding) and puts the user's next step first in the message.
+type ApplyCapacityError struct {
+	Finding CapacityFinding
+	// Attempts is how many deploys ran: 1, or 2 after a retry.
+	Attempts int
+	// NotRetried says why a first failure was not retried, when it was not.
+	NotRetried string
+	// LeftBehind: the retry found the resource the failed create left in the cloud (the
+	// `already exists … needs to be imported` refusal), so it must be reconciled first.
+	LeftBehind bool
+	// Receipt is the evidence receipt sealed for the plan this attempt applied, before it applied.
+	// A retry that succeeds carries it in PlanResult.CapacityRetries, because that plan changed the
+	// cloud too. Not part of the message.
+	Receipt *verify.SignedReceipt
+	Err     error
+}
+
+// Error puts the user's next step first, then what the retry found, then the provider's own error.
+func (e *ApplyCapacityError) Error() string {
+	var b strings.Builder
+	b.WriteString(CapacityErrorPrefix)
+	b.WriteString(e.Finding.Hint())
+	b.WriteString(".")
+	switch {
+	case e.LeftBehind:
+		b.WriteString(" The deploy was retried once, and the retry found the resource the failed create left in the cloud; it is not in tofu state and must be imported or removed before the next apply.")
+	case e.Attempts > 1:
+		b.WriteString(" The deploy was retried once after a back-off and the cloud was still out of capacity.")
+	case e.NotRetried != "":
+		b.WriteString(" Not retried: " + e.NotRetried + ".")
+	}
+	if e.Err != nil {
+		b.WriteString("\n\n")
+		b.WriteString(e.Err.Error())
+	}
+	return b.String()
+}
+
+// Unwrap keeps errors.Is/As transparent to the apply failure (and any *ApplyOrphanError in it).
+func (e *ApplyCapacityError) Unwrap() error { return e.Err }
+
+// CapacityFailureOf reports whether err is a deploy that failed on cloud capacity. It prefers the
+// typed error and falls back to the message, because a stage run in the container sandbox hands its
+// error to the runner as text. The fallback keys on CapacityErrorPrefix — on what the provisioner
+// DECIDED — and only then re-reads the code, so a message that merely mentions a code is not enough.
+func CapacityFailureOf(err error) (CapacityFinding, bool) {
+	if err == nil {
+		return CapacityFinding{}, false
+	}
+	var ce *ApplyCapacityError
+	if errors.As(err, &ce) {
+		return ce.Finding, true
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, CapacityErrorPrefix+capacityHint) {
+		return CapacityFinding{}, false
+	}
+	return ClassifyCapacityError(msg)
+}
+
+// CapacityRetry records an attempt that failed on capacity and was then retried successfully. It
+// lands in execution_metadata.capacity_retries, with the receipt of the plan that attempt applied:
+// that plan changed the cloud (every resource before the failed one), and the receipt of the retry
+// covers only what was left.
+type CapacityRetry struct {
+	CapacityFinding
+	VerifyReceipt *verify.SignedReceipt `json:"verify_receipt,omitempty"`
+}
+
+// capacityRetryPolicy is how a capacity failure is retried. Backoff is the wait before the single
+// retry. Both are fields so tests run without waiting.
+type capacityRetryPolicy struct {
+	Backoff time.Duration
+	Sleep   func(ctx context.Context, d time.Duration) error
+}
+
+// defaultCapacityRetry waits two minutes. Azure's own message is "Please retry after some time" and
+// publishes no interval; a capacity shortage is not a sub-second blip, and the retry already costs a
+// re-plan, so a short back-off would only spend the retry on the same shortage.
+var defaultCapacityRetry = capacityRetryPolicy{Backoff: 2 * time.Minute, Sleep: sleepCtx}
+
+// RunDeployWithCapacityRetry runs RunDeployV2 and, when it fails on a retryable cloud-capacity code,
+// runs the WHOLE deploy once more after a back-off (see the file comment for why that is safe).
+func RunDeployWithCapacityRetry(ctx context.Context, params DeployParams) (*PlanResult, error) {
+	return defaultCapacityRetry.run(ctx, params, RunDeployV2)
+}
+
+// capacityNotRetriedReason returns why a capacity failure must not be retried, or "" when it may be.
+func capacityNotRetriedReason(ctx context.Context, params DeployParams, f CapacityFinding) string {
+	switch {
+	case ctx.Err() != nil:
+		return "the job was cancelled or ran out of time"
+	case params.DryRun:
+		return "this was a plan, not an apply"
+	case params.PlanFile != "":
+		return "this deploy applies a reviewed plan, and a retry would have to compute a new one"
+	case !f.Retryable || f.Cloud != params.Provider:
+		return "a retry of " + f.Cloud + " " + f.Code + " is not known to be safe from creating the resource twice"
+	}
+	return ""
+}
+
+// run is RunDeployWithCapacityRetry with the deploy injected.
+func (p capacityRetryPolicy) run(ctx context.Context, params DeployParams,
+	deploy func(context.Context, DeployParams) (*PlanResult, error)) (*PlanResult, error) {
+	stdout, stderr := params.Stdout, params.Stderr
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
+	res, err := deploy(ctx, params)
+	if err == nil {
+		return res, nil
+	}
+	var first *ApplyCapacityError
+	if !errors.As(err, &first) {
+		return res, err
+	}
+
+	if reason := capacityNotRetriedReason(ctx, params, first.Finding); reason != "" {
+		first.NotRetried = reason
+		printCapacityVerdict(stderr, first)
+		return res, err
+	}
+	fmt.Fprintf(stdout, "Cloud capacity: %s. Retrying the deploy once in %s: a fresh plan from tofu state, through every gate again.\n",
+		first.Finding.Hint(), p.Backoff)
+	if sleepErr := p.Sleep(ctx, p.Backoff); sleepErr != nil {
+		first.NotRetried = "the job was cancelled or ran out of time during the back-off"
+		printCapacityVerdict(stderr, first)
+		return res, err
+	}
+
+	res2, err2 := deploy(ctx, params)
+	if err2 == nil {
+		if res2 != nil {
+			res2.CapacityRetries = append(res2.CapacityRetries, CapacityRetry{CapacityFinding: first.Finding, VerifyReceipt: first.Receipt})
+		}
+		fmt.Fprintln(stdout, "Cloud capacity: the retried deploy succeeded.")
+		return res2, nil
+	}
+
+	final := capacityRetryOutcome(first, err2)
+	var fc *ApplyCapacityError
+	if errors.As(final, &fc) {
+		printCapacityVerdict(stderr, fc)
+	}
+	return res2, final
+}
+
+// capacityRetryOutcome decides what a failed retry reports.
+//   - Out of capacity again → a capacity failure, Attempts 2.
+//   - The retry was refused because the resource the first create failed on exists outside state
+//     (orphan.go's OrphanCertain on the SAME address) → still a capacity failure, because that is
+//     its cause, flagged LeftBehind so the message says it must be reconciled. The wrapped error
+//     keeps the *ApplyOrphanError, so the runner records the importable address and cloud id.
+//   - Anything else → that error, noting a retry happened. Not a capacity failure: the message must
+//     not carry the capacity prefix, or CapacityFailureOf would read it as one.
+func capacityRetryOutcome(first *ApplyCapacityError, err2 error) error {
+	var again *ApplyCapacityError
+	if errors.As(err2, &again) {
+		out := *again
+		out.Attempts = 2
+		return &out
+	}
+	var oe *ApplyOrphanError
+	if errors.As(err2, &oe) && oe.Finding.Evidence == OrphanCertain &&
+		first.Finding.Address != "" && oe.Finding.Address == first.Finding.Address {
+		return &ApplyCapacityError{Finding: first.Finding, Attempts: 2, LeftBehind: true, Err: err2}
+	}
+	return fmt.Errorf("the deploy was retried once after the cloud ran out of capacity, and the retry failed for a different reason: %w", err2)
+}
+
+// printCapacityVerdict writes the one line a log reader keys on for a final capacity failure.
+func printCapacityVerdict(w io.Writer, e *ApplyCapacityError) {
+	fmt.Fprintf(w, "\n%s %s (attempts: %d)\n", CapacityVerdictBanner, e.Finding.Hint(), max(e.Attempts, 1))
+}
