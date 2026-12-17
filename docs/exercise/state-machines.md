@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 272 write sites · 2818 files scanned.
+27 machines · 44 machine-typed columns · 273 write sites · 2819 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ scripts, migrations, seed data or type declarations.
 | job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
-| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
+| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 19 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
 | access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
 | runner | `runner_status` | 1 | 19 | 4 | 0 | implicit |
@@ -295,28 +295,37 @@ Declared table: `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)
 
 Enum `apply_approval_status`: `pending` `approved` `rejected` `expired` `superseded` `consumed`. Terminal: `rejected` `expired` `superseded` `consumed`.
 Columns: `agent_tool_calls.approval_status`, `apply_approvals.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — |
-| `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — |
-| `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | dynamic: `status` | `pending` | `and(eq(applyApprovals.id, id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/approvals/gate.ts › consumeApproval` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approvalId), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/approvals/request.ts › requestApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(sameRequester, inArray(applyApprovals.status, ["pending", "approved"]), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/approvals/request.ts › requestApproval #2` | `apply_approvals.status` | update | `superseded` | (status tested, no literal) | `and( eq(applyApprovals.environment_id, environmentId), eq(applyApprovals.operation, input.operation), ne(applyApprovals.plan_job_id, plan.id), inArray(applyApprovals.status, ["pen…` |
-| `apps/console/lib/approvals/request.ts › requestApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.project_id, subject.projectId), eq(applyApprovals.operation, "delete_project"), inArray(applyApprovals.status, ["pending", "approved"]), ne(applyApprovals.p…` |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/project-delete-request.ts › consumeAndDelete` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.environment_id, subject.environmentId), eq(applyApprovals.operation, "release"), inArray(applyApprovals.status, ["pending", "approved"]), or(ne(applyApprova…` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/release-request.ts › consumeAndRelease` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/git/sync/approval.ts › requestMergeApproval` | `apply_approvals.status` | update | `approved` | `pending` | `and(eq(applyApprovals.id, requested.id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/git/sync/approval.ts › voidMergeApproval` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and(eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, ["pending", "approved"]))` |
+| Event | From | To |
+|---|---|---|
+| `approve` | `pending` | `approved` |
+| `reject` | `pending` | `rejected` |
+| `expire` | `pending` `approved` | `expired` |
+| `supersede` | `pending` `approved` | `superseded` |
+| `consume` | `approved` | `consumed` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — | other column |
+| `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — | other column |
+| `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` | event approve\|reject |
+| `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]))` | event expire |
+| `apps/console/lib/approvals/decide.ts › markVoid #2` | `apply_approvals.status` | update | event `supersede` | `approved` `pending` | `and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from]))` | event supersede |
+| `apps/console/lib/approvals/gate.ts › consumeApproval` | `apply_approvals.status` | update | event `consume` | `approved` | `and( eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.consume.from]), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, …` | event consume |
+| `apps/console/lib/approvals/request.ts › requestApproval` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and( sameRequester, inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]), lte(applyApprovals.expires_at, sql`now()`), ),` | event expire |
+| `apps/console/lib/approvals/request.ts › requestApproval #2` | `apply_approvals.status` | update | event `supersede` | `approved` `pending` | `and( inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from]), eq(applyApprovals.environment_id, environmentId), eq(applyApprovals.operation, input.operation), ne…` | event supersede |
+| `apps/console/lib/approvals/request.ts › requestApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` | event expire |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.project_id, subject.projectId), eq(applyApprovals.operation, "delete_project"), inArray(applyApprovals.status, ["pending", "approved"]), ne(applyApprovals.p…` | event supersede |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/project-delete-request.ts › consumeAndDelete` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` | event consume |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` | event expire |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.environment_id, subject.environmentId), eq(applyApprovals.operation, "release"), inArray(applyApprovals.status, ["pending", "approved"]), or(ne(applyApprova…` | event supersede |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/release-request.ts › consumeAndRelease` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` | event consume |
+| `apps/console/lib/git/sync/approval.ts › requestMergeApproval` | `apply_approvals.status` | update | `approved` | `pending` | `and(eq(applyApprovals.id, requested.id), eq(applyApprovals.status, "pending"))` | event approve |
+| `apps/console/lib/git/sync/approval.ts › voidMergeApproval` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and(eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, ["pending", "approved"]))` | event supersede |
 
 ## approval (approval_status)
 

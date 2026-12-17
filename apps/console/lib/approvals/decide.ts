@@ -8,11 +8,12 @@
 // core a person may approve what their own agent asked (decision D6). Approving also re-reads the
 // org's agent policy (decidable.ts), and a deny may carry the person's reason.
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
+import { APPLY_APPROVAL_EVENTS } from "@/lib/state-machines/apply-approval";
 import { bindingStaleReason, type Executor, staleMessage } from "./binding";
 import { readAgentPolicy, readApprovalTarget } from "./context";
 import { DECISION_REASON_MAX, resolveApproveBlock } from "./decidable";
@@ -95,10 +96,10 @@ export async function decideApproval(
 		throw new ApprovalError("not_pending", `That approval is ${approval.status}, not pending.`);
 	}
 	if (approval.expires_at.getTime() <= now.getTime()) {
-		return { ok: false, error: await markVoid(db, approval.id, "expired", "That approval expired before it was decided.") };
+		return { ok: false, error: await markVoid(db, approval.id, "expire", "That approval expired before it was decided.") };
 	}
 	const stale = await bindingStaleReason(db, approval);
-	if (stale) return { ok: false, error: await markVoid(db, approval.id, "superseded", staleMessage(stale, approval.operation)) };
+	if (stale) return { ok: false, error: await markVoid(db, approval.id, "supersede", staleMessage(stale, approval.operation)) };
 
 	if (input.decision === "approve") {
 		// The org's policy, read again now (G14): a request that waited while agent access was turned
@@ -142,16 +143,27 @@ export async function decideApproval(
 	return { ok: true, approval: decided };
 }
 
-/** Marks a pending approval `status` and returns the refusal that says why. */
+/**
+ * Voids the approval `id` by the machine's `expire` or `supersede` (lib/state-machines/apply-approval.ts)
+ * and returns the refusal that says why. The caller holds the row locked FOR UPDATE and has read it
+ * `pending`, so the event's from-set (pending or approved) matches exactly that row.
+ */
 async function markVoid(
 	db: Executor,
 	id: string,
-	status: "expired" | "superseded",
+	event: "expire" | "supersede",
 	message: string,
 ): Promise<ApprovalError> {
-	await db
-		.update(applyApprovals)
-		.set({ status, updated_at: sql`now()` })
-		.where(and(eq(applyApprovals.id, id), eq(applyApprovals.status, "pending")));
+	if (event === "expire") {
+		await db
+			.update(applyApprovals)
+			.set({ status: APPLY_APPROVAL_EVENTS.expire.to, updated_at: sql`now()` })
+			.where(and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from])));
+	} else {
+		await db
+			.update(applyApprovals)
+			.set({ status: APPLY_APPROVAL_EVENTS.supersede.to, updated_at: sql`now()` })
+			.where(and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from])));
+	}
 	return new ApprovalError("not_pending", message);
 }

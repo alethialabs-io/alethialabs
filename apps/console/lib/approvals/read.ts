@@ -10,6 +10,7 @@ import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
+import { isLiveApproval, settledApprovalStatus } from "@/lib/state-machines/apply-approval";
 import { bindingStaleReason, type Executor } from "./binding";
 import { ApprovalError } from "./refusal";
 import type { ApprovalOperation, ApprovalStatus } from "./types";
@@ -38,13 +39,17 @@ function digestPrefix(planSha256: string): string {
 	return planSha256.slice(0, 8);
 }
 
-/** `approval` as the API returns it, with `status` the effective one. */
+/**
+ * `approval` as the API returns it, with `status` the effective one: a live row past its expiry reads
+ * as the machine's `expire` would leave it, and one whose binding moved as its `supersede` would, so
+ * the API never shows a status the writers could not have written (lib/state-machines/apply-approval.ts).
+ */
 export async function viewOf(db: Executor, approval: ApplyApproval, now: Date = new Date()): Promise<ApprovalView> {
 	let status: ApprovalStatus = approval.status;
-	if ((status === "pending" || status === "approved") && approval.expires_at.getTime() <= now.getTime()) {
-		status = "expired";
-	} else if ((status === "pending" || status === "approved") && (await bindingStaleReason(db, approval))) {
-		status = "superseded";
+	if (isLiveApproval(status) && approval.expires_at.getTime() <= now.getTime()) {
+		status = settledApprovalStatus(status, "expire");
+	} else if (isLiveApproval(status) && (await bindingStaleReason(db, approval))) {
+		status = settledApprovalStatus(status, "supersede");
 	}
 	return {
 		id: approval.id,
