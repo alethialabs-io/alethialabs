@@ -77,7 +77,7 @@ func TestDeployMetadata_CarriesCapacityRetries(t *testing.T) {
 	cf, _ := provisioner.ClassifyCapacityError(capturedCapacityApplyErr)
 	md := buildDeployMetadata(&provisioner.PlanResult{
 		ClusterName:     "c",
-		CapacityRetries: []provisioner.CapacityRetry{{CapacityFinding: cf, VerifyReceipt: receipt}},
+		CapacityRetries: []provisioner.CapacityRetry{{Code: cf.Code, Cloud: cf.Cloud, Address: cf.Address, VerifyReceipt: receipt}},
 	})
 	if dropped := scrubMetadataTree(md); len(dropped) > 0 {
 		t.Fatalf("capacity_retries tripped the secret denylist: %v", dropped)

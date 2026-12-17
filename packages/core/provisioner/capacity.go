@@ -231,7 +231,9 @@ func CapacityFailureOf(err error) (CapacityFinding, bool) {
 // that plan changed the cloud (every resource before the failed one), and the receipt of the retry
 // covers only what was left.
 type CapacityRetry struct {
-	CapacityFinding
+	Code          string                `json:"code"`
+	Cloud         string                `json:"cloud"`
+	Address       string                `json:"address,omitempty"`
 	VerifyReceipt *verify.SignedReceipt `json:"verify_receipt,omitempty"`
 }
 
@@ -304,7 +306,9 @@ func (p capacityRetryPolicy) run(ctx context.Context, params DeployParams,
 	res2, err2 := deploy(ctx, params)
 	if err2 == nil {
 		if res2 != nil {
-			res2.CapacityRetries = append(res2.CapacityRetries, CapacityRetry{CapacityFinding: first.Finding, VerifyReceipt: first.Receipt})
+			res2.CapacityRetries = append(res2.CapacityRetries, CapacityRetry{
+				Code: first.Finding.Code, Cloud: first.Finding.Cloud, Address: first.Finding.Address, VerifyReceipt: first.Receipt,
+			})
 		}
 		fmt.Fprintln(stdout, "Cloud capacity: the retried deploy succeeded.")
 		return res2, nil
