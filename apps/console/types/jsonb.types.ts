@@ -875,14 +875,8 @@ export interface ExecutionMetadata {
 	failure_class?: "cloud_capacity";
 	failure_hint?: string;
 	// SUCCEEDED DEPLOY jobs (#9543): attempts that failed on cloud capacity before the retry
-	// succeeded, each with the evidence receipt of the plan it applied. Mirrors the Go
-	// `provisioner.CapacityRetry`.
-	capacity_retries?: Array<{
-		code: string;
-		cloud: string;
-		address?: string;
-		verify_receipt?: SignedReceipt;
-	}>;
+	// succeeded, each with the evidence receipt of the plan it applied.
+	capacity_retries?: CapacityRetry[];
 	// DEPLOY jobs (#5162): ISO timestamp the runner posts the moment its stage reaches `tofu apply`.
 	// recover_stale_jobs never requeues a job carrying it — a retry would apply a second time — and
 	// fails it for reconciliation instead, stamping recovery_refused_requeue_at and orphan_risk.
@@ -990,6 +984,17 @@ export type GitopsFailedStep =
 // One managed add-on's ArgoCD status (packages/core/argocd `AddOnHealth`). Health ∈
 // {Healthy, Progressing, Degraded, Suspended, Missing, Unknown}; sync ∈ {Synced, OutOfSync,
 // Unknown}.
+/**
+ * One DEPLOY attempt that failed because the cloud had no capacity for the requested size, before
+ * the runner's retry succeeded (#9543). Mirrors the Go `provisioner.CapacityRetry`.
+ */
+export interface CapacityRetry {
+	code: string;
+	cloud: string;
+	address?: string;
+	verify_receipt?: SignedReceipt;
+}
+
 export interface AddOnStatusEntry {
 	health: ArgocdHealthStatus;
 	sync: ArgocdSyncStatus;

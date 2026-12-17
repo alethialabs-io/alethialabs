@@ -230,6 +230,9 @@ func mirrorPairs() []mirrorPair {
 			New: func() any { return new(provisioner.ProbeResult) }},
 		{TSFile: tsMirrorFile, TSName: "ProbeDetail", GoName: "provisioner.ProbeDetail", Fixture: "probe_detail.json",
 			New: func() any { return new(provisioner.ProbeDetail) }},
+		// ── provisioner (a DEPLOY retried after a cloud-capacity failure, #9543) ──
+		{TSFile: tsMirrorFile, TSName: "CapacityRetry", GoName: "provisioner.CapacityRetry", Fixture: "capacity_retry.json",
+			New: func() any { return new(provisioner.CapacityRetry) }},
 
 		// ── packages/core/types (the ANALYZE_REPO digest) ──
 		{TSFile: tsMirrorFile, TSName: "RepoFile", GoName: "types.RepoFile", Fixture: "repo_file.json",
