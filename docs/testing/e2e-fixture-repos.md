@@ -22,8 +22,7 @@ App installation token the nightly mints per run from the dedicated e2e App (`E2
 + `E2E_GIT_APP_PRIVATE_KEY`, steps `e2e_git_src` / `e2e_git_app` / `e2e_git_refresh` in
 `e2e-nightly.yml`), served as `ALETHIA_E2E_GIT_TOKEN` and, re-minted every 10 minutes, as
 `ALETHIA_E2E_GIT_TOKEN_FILE`. Every minted token is in the proof-bundle and runner-log scrubs'
-redaction list (`E2E_GIT_TOKEN_LEDGER`). The legacy `E2E_GIT_TOKEN` PAT is a fallback used only
-while the App secrets are unset. The token needs **read** on `alethia-e2e-apps` and
+redaction list (`E2E_GIT_TOKEN_LEDGER`). There is no PAT fallback (removed 2026-12-17). The token needs **read** on `alethia-e2e-apps` and
 `alethia-e2e-chart` (the product also pushes rendered manifests to an apps-destination repo, so
 `alethia-e2e-apps` gets write too), and **write** (`Contents: write`, force-push allowed on the
 default branch) on the three keyless repos. One token covers all five, so it is minted with
