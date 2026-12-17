@@ -82,6 +82,7 @@ const INVARIANTS: readonly Invariant[] = [
 		id: "I4",
 		statement: "No apply or destroy job starts without a consumed approval bound to that plan digest.",
 		checks: [
+			{ tier: "pure", file: "tests/exercise/state/apply-approval-model.test.ts", contains: "[I4]" },
 			{ tier: "db", file: "tests/integration/exercise-state-approval.test.ts", contains: "[I4]" },
 			// A promotion's deploy is bound to its approval and plan digest the same way (#9493).
 			{ tier: "pure", file: "tests/exercise/state/promotion-model.test.ts", contains: "[I4]" },
