@@ -25,11 +25,11 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 272 write sites · 2818 files scanned.
+27 machines · 44 machine-typed columns · 274 write sites · 2819 files scanned.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
-| environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
+| environment (project_environments.status) | `project_status` | 2 | 31 | 0 | 12 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
 | job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
@@ -96,7 +96,6 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | Site | Column | Kind | To | From | Guard | Verdict |
 |---|---|---|---|---|---|---|
 | `apps/console/app/api/cli/projects/[id]/environments/route.ts › handlePost` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
-| `apps/console/app/api/jobs/[id]/status/route.ts › PUT` | `(transitionEnv)` | call:transitionEnv | event `deployFailed` | — | — | event deployFailed |
 | `apps/console/app/api/jobs/[id]/status/route.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/app/api/platform/queue/route.ts › POST` | `project_fabrics.status` | rpc:sweep_offline_runners | — | — | — | other column |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `(transitionEnv)` | call:transitionEnv | event `markDestroyed` | — | — | event markDestroyed |
@@ -115,6 +114,9 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `apps/console/lib/jobs/job-failed.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `(transitionEnv)` | call:transitionEnv | dynamic: `event ctx` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/jobs/recovery.ts › runRecoveryTick` | `project_fabrics.status` | rpc:sweep_offline_runners | — | — | — | other column |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob` | `(transitionEnv)` | call:transitionEnv | event `deployFailed` | — | — | event deployFailed |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #2` | `(transitionEnv)` | call:transitionEnv | event `destroyFailed` | — | — | event destroyFailed |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #3` | `(transitionEnv)` | call:transitionEnv | dynamic: `event planSuccessContext(await readEnvFootprint(db, environmentId…` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
 | `apps/console/lib/queries/projects.ts › defaults` | `project_fabrics.status` | insert | dynamic: `values built elsewhere (fabricNames.map((name) => ({ ...fabricBase, name })))` | — | — | other column |
 | `apps/console/lib/queries/projects.ts › defaults #2` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
