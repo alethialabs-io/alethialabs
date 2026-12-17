@@ -41,6 +41,8 @@
 //               is a read when it sits in a module that reads files, or in a module a test
 //               imports directly while that test reads `resolve(REPO_ROOT, <data>)` — the
 //               `it.each` row or lib constant the read's path actually came from.
+//               A literal starting `../` is read against apps/console first — the anchor
+//               such a row is joined to (`path.join(CONSOLE, row.file)`).
 //           Path expressions are taken from the WHOLE module, including functions no test calls,
 //           so the set over-approximates: an extra entry costs a cache miss, a missing one costs
 //           a replayed green.
