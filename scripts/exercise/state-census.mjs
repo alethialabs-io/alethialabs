@@ -1459,7 +1459,10 @@ export function render(census) {
 	L.push("");
 	L.push("## Summary");
 	L.push("");
-	L.push(`${census.machines.length} machines · ${census.counts.columns} machine-typed columns · ${census.counts.sites} write sites · ${census.counts.files} files scanned.`);
+	// No scanned-file count on the page: it moved with every new console module, so unrelated PRs
+	// had to regenerate this page and conflicted with each other in the queue. `--json` still carries
+	// counts.files, and the floor check below the scan still refuses a scan that read too little.
+	L.push(`${census.machines.length} machines · ${census.counts.columns} machine-typed columns · ${census.counts.sites} write sites.`);
 	L.push("");
 	L.push("| Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |");
 	L.push("|---|---|---|---|---|---|---|");
