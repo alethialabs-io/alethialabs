@@ -13,12 +13,14 @@
 // this reads both (apps/console/components/providers/analytics-provider.tsx decides which):
 //   - with PostHog on (production), PostHog's own capture (`capture_performance: { web_vitals }`):
 //     `$web_vitals` events carrying `$web_vitals_<LCP|INP|CLS|FCP>_value` and the page's `$pathname`.
-//     posthog-js measures LCP, CLS, FCP and INP only, so production has NO TTFB sample, and field-ttfb
-//     reads NOT MEASURED with that reason rather than borrowing another metric's number;
-//   - the console's own reporter (components/analytics/web-vitals.tsx, mounted only on the Umami path,
-//     so a self-host that also points it at PostHog): `web_vitals` events with `metric`, `value` (ms;
-//     CLS a unitless score) and `route` (the pathname), TTFB included.
-// The spec's §1.1 names only the second shape; production sends the first.
+//     posthog-js measures LCP, CLS, FCP and INP only, never TTFB;
+//   - the console's own `web_vitals` events with `metric`, `value` (ms; CLS a unitless score) and
+//     `route` (the pathname). In production these carry TTFB alone: apps/console/lib/analytics/ttfb.ts
+//     sends one per document navigation, from PerformanceNavigationTiming.responseStart, after
+//     consent (#9528). On the Umami path components/analytics/web-vitals.tsx sends every metric in
+//     this shape, so a self-host that also points it at PostHog is read the same way.
+// So in production field-lcp/inp/cls come from the first shape and field-ttfb from the second. With
+// no TTFB sample in the window, field-ttfb reads NOT MEASURED rather than borrowing another metric.
 //
 // READ-ONLY. The only call is POST /api/projects/<id>/query/ with a SELECT. It writes nothing to
 // PostHog, files nothing and stores nothing but the measurement file.
@@ -344,6 +346,17 @@ function selfTest() {
 	const native = nativeSamplesOf({ results: [["/acme", "h", 1200, null, 0.02], ["/acme", "h", null, 80, null], [null, "h", 1, 1, 1]] });
 	check("a native event gives one sample per metric it carries", native.length === 3 && native.filter((x) => x.metric === "LCP").length === 1 && native.some((x) => x.metric === "INP" && x.value === 80));
 	check("the native query reads $web_vitals and its value properties", hogqlNative(28, "").includes("event = '$web_vitals'") && hogqlNative(28, "").includes("$web_vitals_INP_value"));
+	// #9528: production's TTFB arrives as the console's own `web_vitals` event beside PostHog's
+	// `$web_vitals` (which has none); the two shapes merge into one sample list and field-ttfb is read.
+	const ttfbRows = [];
+	for (let i = 1; i <= 60; i++) ttfbRows.push([`/acme/shop/jobs`, "TTFB", i * 10, "h"]);
+	const reporterTtfb = samplesOf({ results: ttfbRows });
+	const merged = fieldRows([...nativeSamplesOf({ results: [["/acme/shop/jobs", "h", 1200, 80, 0.02]] }), ...reporterTtfb], routes, 50);
+	const ttfb = merged.rows.find((r) => r.id === "field-ttfb");
+	check("the reporter's TTFB events fill field-ttfb (p75 of 10..600 = 450 ms)", ttfb?.status === "MEASURED" && ttfb.value === 450 && ttfb.samples === 60);
+	check("TTFB is keyed by route, not pathname", ttfb?.detail.length === 1 && ttfb.detail[0]?.key === "/[org]/[project]/jobs");
+	check("the native rows still give no TTFB of their own", nativeSamplesOf({ results: [["/a", "h", 1, 1, 1]] }).every((x) => x.metric !== "TTFB"));
+	check("the reporter query asks for TTFB", hogql(28, "").includes("'TTFB'") && hogql(28, "").includes("event = 'web_vitals'"));
 	check("malformed rows are dropped", samplesOf({ results: [["/a", "LCP", 1, "h"], ["/a", "LCP", "x", "h"], ["/a", "LCP", -1, "h"]] }).length === 1);
 	return failures;
 }
@@ -402,7 +415,7 @@ async function main(argv) {
 	const { rows: measuredRows, unmatched } = fieldRows(samples, routes, minViews);
 	const rows = measuredRows.map((r) =>
 		r.id === "field-ttfb" && r.status === "NOT_MEASURED" && !samples.some((s) => s.metric === "TTFB")
-			? { ...r, reason: "no TTFB samples: production reports through PostHog's own web-vitals capture, which measures LCP, INP, CLS and FCP only" }
+			? { ...r, reason: "no TTFB samples: no `web_vitals` event with metric TTFB in the window (the console sends one per document navigation from apps/console/lib/analytics/ttfb.ts)" }
 			: r,
 	);
 	const hosts = new Map();
