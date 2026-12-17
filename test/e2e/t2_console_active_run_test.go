@@ -88,18 +88,22 @@ func setupA05(t *testing.T, ctx context.Context, cp *ControlPlane, root, project
 // the runner consumes. Cloning keeps `base` pristine so fidelity is judged on the un-mutated shape.
 func t2DeploySnapshot(t *testing.T, project, env, provider, region string, repos t2ArgoRepos, reposEnabled bool, xacct secretsXacctConfig, xacctEnabled bool, keyless keylessDBConfig, keylessEnabled bool, registry xacctRegistryConfig, registryEnabled bool, acmCert acmCertConfig, acmCertEnabled bool, tmpl templatesConfig, tmplEnabled bool, s *a05Session) (base, full map[string]any, err error) {
 	t.Helper()
-	if s.enabled && a05RealSnapshotEnabled() {
-		envID := ""
-		if s.graph != nil {
-			envID = s.graph.envID
-		}
-		base, err = a05RealSnapshotFromFixture(s.fixture, project, env, provider, region, envID)
-		if err != nil {
-			return nil, nil, err
-		}
+	// #9549: the seeded environment's id rides on BOTH paths, as a console deploy's does — without
+	// it the runner names the ArgoCD repo Secret the legacy "repo-apps", and A0.6 fails.
+	envID := ""
+	if g := s.jobGraph(); g != nil {
+		envID = g.envID
+	}
+	realSnapshot := s.enabled && a05RealSnapshotEnabled()
+	base, err = t2DeployBaseSnapshot(s.fixture, realSnapshot, project, env, provider, region, envID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if realSnapshot {
 		t.Log("A0.5: seeding the DEPLOY job with the REAL console buildConfigSnapshot shape (ALETHIA_E2E_A05_REAL_SNAPSHOT)")
-	} else {
-		base = t2BaseSnapshot(project, env, provider, region)
+	}
+	if envID == "" {
+		t.Log("#9549: no seeded console environment (A0.5 disabled) — the DEPLOY snapshot carries no environment_id, so the runner names the ArgoCD apps-repo Secret the legacy \"repo-apps\"")
 	}
 	// full = deep copy of base (never mutate the fidelity target) + repos + cluster-json override.
 	full, err = a05NormalizeSnapshot(base)
