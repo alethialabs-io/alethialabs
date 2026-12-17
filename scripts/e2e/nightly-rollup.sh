@@ -58,7 +58,7 @@
 #
 # Writes into OUT_DIR:
 #   summary.md              the step-summary block (table + coverage)
-#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / UNSWEPT /
+#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / CAPACITY / UNSWEPT /
 #                           RESIDUAL / TEARDOWN_UNVERIFIABLE / TEARDOWN_UNMEASURED /
 #                           ENABLED_N / SKIP_N / TOTAL / COV_TITLE / COV_LABEL / RESIDUAL_LABEL /
 #                           DIMENSION / DIMENSION_LABEL / IMAGER_LEAKS
@@ -73,11 +73,12 @@
 #                           (#5645; see imager_leak_rows)
 #   verdicts.json           {schema_version, run_id, run_attempt, dimension, scored, legs:[{cloud,
 #                           status, scored}]} — the per-cloud leg status of EVERY cloud this run
-#                           carries (PASS / FAIL / SKIP), scored or not. Read by
+#                           carries (PASS / FAIL / SKIP / CAPACITY — #9543), scored or not. Read by
 #                           scripts/programme-fetch.sh for beta predicate B9 (#9249); keyed by cloud
 #                           slug, so a cloud the catalog adds or brings back needs no change here.
-#   ledger.tsv              provider<TAB>verdict<TAB>detail<TAB>bundle — one row per PASS/FAIL leg;
-#                           only PROVABLY gate-off SKIPs are omitted. The ledger step reuses this
+#   ledger.tsv              provider<TAB>verdict<TAB>detail<TAB>bundle — one row per PASS/FAIL leg,
+#                           and a BLOCKED row per CAPACITY leg (#9543); only PROVABLY gate-off SKIPs
+#                           are omitted. The ledger step reuses this
 #                           discovery instead of repeating the join that just lost a whole run.
 set -uo pipefail
 
@@ -651,6 +652,30 @@ imager_leak_table() {
 	EOF
 }
 
+# The line a deploy prints when it FAILS on cloud capacity (provisioner.CapacityVerdictBanner in
+# packages/core/provisioner/capacity.go). The runner prints it once, for the final outcome only — an
+# attempt that was retried and then succeeded prints none — and demos/proofs/capture-proof.sh copies
+# it from the runner log into the bundle's summary.txt.
+CAPACITY_VERDICT_BANNER="DEPLOY FAILED ON CLOUD CAPACITY:"
+
+# capacity_banner <provision-summary.json path> — prints the bundle's capacity verdict line and
+# succeeds when the leg's deploy failed on cloud capacity (#9543); fails otherwise.
+#
+# It reads summary.txt BESIDE the summary, i.e. the same bundle — never a file found elsewhere in
+# the tree, which could be another run's. Absent or unreadable ⇒ not capacity ⇒ the leg stays FAIL:
+# the default this rollup holds everywhere is that a red leg is red unless proven otherwise.
+capacity_banner() {
+	local summary line
+	summary="$(dirname "$1")/summary.txt"
+	[ -f "$summary" ] || return 1
+	line="$(grep -F -- "$CAPACITY_VERDICT_BANNER" "$summary" 2>/dev/null | tail -1)" || return 1
+	[ -n "$line" ] || return 1
+	# The banner and what follows it, without the log line's timestamp or prefix; one line, no pipes.
+	line="${line#*"$CAPACITY_VERDICT_BANNER"}"
+	line="$(printf '%s' "$line" | tr -d '\r' | cut -c1-300)"
+	printf '%s\n' "${line# }"
+}
+
 derive() {
 	local run_id="${RUN_ID:?RUN_ID is required — it is what scopes a bundle to this run}"
 	# The scored set, from the catalog (#6959). A catalog that cannot be read is a REFUSAL: nothing is
@@ -691,6 +716,10 @@ derive() {
 	# (#2512). A subset of `reds`, exported separately so the ledger/notification steps can name the
 	# failure mode, exactly as DIED_EARLY does for #1922.
 	local post_capture="" concl steps
+	# Legs whose deploy failed because the CLOUD had no capacity for a size the run asked for
+	# (#9543) — see capacity_banner(). Not a red: no issue is filed for them and the matrix fallback
+	# does not fire on them. They are not PASS either: nothing was proven.
+	local capacity="" cap_line
 	# One `cloud<TAB>status<TAB>scored` row per leg, in table order, for verdicts.json (#9249).
 	local verdict_rows="" scored_flag
 
@@ -758,6 +787,15 @@ derive() {
 				reds="$reds $p"
 				died_early="$died_early $p"
 				printf '%s\t%s\t%s\t%s\n' "$p" "$status" "$detail" "e2e-proof-${p}-${run_id}" >>"$out/ledger.tsv"
+			elif cap_line="$(capacity_banner "$path")"; then
+				# The runner's own verdict: the cloud refused the create for want of room for the size,
+				# after the one retry it is allowed (#9543). A full region is not a product regression,
+				# so it files no red — but it proved nothing, so it is not a PASS either, and its
+				# ledger row is BLOCKED, the verdict that ledger already uses for "could not be tested".
+				status="CAPACITY"
+				detail="cloud out of capacity — not a product regression: ${cap_line}"
+				capacity="$capacity $p"
+				printf '%s\t%s\t%s\t%s\n' "$p" "BLOCKED" "$detail" "e2e-proof-${p}-${run_id}" >>"$out/ledger.tsv"
 			else
 				status="FAIL"
 				reds="$reds $p"
@@ -835,7 +873,9 @@ derive() {
 	# The per-leg cross-check above now attributes that case to its cloud, so reaching this branch
 	# WITH passes means the jobs payload could not answer — degraded, and it says so.
 	local matrix_red=""
-	if [ "${MATRIX_RESULT:-}" = "failure" ] && [ -z "${reds// /}" ]; then
+	# A capacity leg's job is red too, and it IS attributed — to the cloud — so it must not reach
+	# the unattributed fallback either (#9543).
+	if [ "${MATRIX_RESULT:-}" = "failure" ] && [ -z "${reds// /}" ] && [ -z "${capacity// /}" ]; then
 		if [ -n "${passes// /}" ]; then
 			matrix_red="unattributed"
 			echo "| (matrix) | FAIL | matrix red, but every leg that ran left a PASS bundle:${passes} — and no leg's job conclusion reads \`failure\`, so the red cannot be attributed |" >>"$out/summary.md"
@@ -880,6 +920,13 @@ derive() {
 		if [ -n "${died_early// /}" ]; then
 			echo
 			echo "> ⚠️ Gate ON but the leg never reached the harness:${died_early} — \`outcome: skipped\` from the capture path, not the gate-off proof. Counted as FAIL, and NOT as an unwired leg (#1922)."
+		fi
+		if [ -n "${capacity// /}" ]; then
+			echo
+			echo "> ☁️ Cloud OUT OF CAPACITY:${capacity} — the cloud refused a create for want of room for the"
+			echo "> requested size, after the runner's one retry (#9543). Not a product regression, so no red"
+			echo "> issue is filed; but nothing was proven either, so the leg is not green. If it repeats, move"
+			echo "> the leg's size, zone or region."
 		fi
 		if [ -n "${post_capture// /}" ]; then
 			echo
@@ -1185,6 +1232,8 @@ derive() {
 		# REDS, and the one red category whose parity-ledger row is PASS — exported so a downstream
 		# consumer can tell the two apart instead of re-deriving it from a job list it does not hold.
 		echo "POST_CAPTURE='${post_capture# }'"
+		# Legs that failed on cloud capacity (#9543). NOT a subset of REDS: no issue is filed for them.
+		echo "CAPACITY='${capacity# }'"
 		# Legs whose cloud sweep reached NO conclusion — resources may still be billing (#2330).
 		# Orthogonal to REDS on purpose: a green leg can be UNSWEPT (its teardown was killed) and a
 		# red one can be clean (it never provisioned). Exported so the notification step can say
@@ -2300,6 +2349,52 @@ run_self_test() {
 		"(P2b) flipping ONLY the job conclusion moves the red off aws — the leg is no longer red"
 	_a "" "$(_state "$c/out" POST_CAPTURE)" "(P2b) POST_CAPTURE is driven by the conclusion, not by the presence of a failed step"
 	_a "1" "$(grep -c '^| aws | PASS |' "$c/out/summary.md")" "(P2b) the aws row reads PASS"
+
+	# ── A full cloud region is not a product regression (#9543) ────────────────────────────────────
+	# The azure full bar lost runs 47315731817 and 50018272929 (both attempts) to one Postgres
+	# Flexible Server that swedencentral had no capacity for, and each was filed as a red. The runner
+	# now prints CAPACITY_VERDICT_BANNER for a deploy that FAILED on capacity after its one retry, and
+	# capture-proof.sh copies it into the bundle's summary.txt. Keyed on that line ONLY: the provider's
+	# code also appears in ordinary runner output (the ORPHAN RISK line, the raw error), and that alone
+	# must not turn a red green-ish — K2 is the same fixture with only the banner removed.
+	local cap_banner="DEPLOY FAILED ON CLOUD CAPACITY: the cloud region is out of capacity for this size; try another size, zone or region (azure RegionalAllocationFailed on module.azure_db[0].azurerm_postgresql_flexible_server.this[0]) (attempts: 2)"
+	local cap_orphan="ORPHAN RISK (likely): apply failed AFTER the cloud accepted the create (an asynchronous create/allocation failure) (module.azure_db[0].azurerm_postgresql_flexible_server.this[0]). Status: RegionalAllocationFailed"
+
+	# (K1) A failed azure bundle whose runner said CLOUD CAPACITY ⇒ CAPACITY, no red, no matrix red.
+	c="$tmp/k1-capacity"
+	write_summary "$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z" azure "nightly-777-1" failure applying
+	printf '%s\n%s\n' "$cap_orphan" "$cap_banner" >"$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z/summary.txt"
+	write_jobs "$c/jobs.json" azure=failure
+	_a "|hetzner aws gcp alibaba|1" "$(CASE_MATRIX=failure _derive "$c")" \
+		"(K1) a deploy that failed on cloud capacity is not a red leg, and the matrix fallback does not fire"
+	_a "azure" "$(_state "$c/out" CAPACITY)" "(K1) state.env names it as a capacity leg"
+	_a "absent absent" "$([ -e "$c/out/issue-red-azure.title" ] && echo present || echo absent) $([ -e "$c/out/issue-red-matrix.title" ] && echo present || echo absent)" \
+		"(K1) no red issue is filed — neither against azure nor as an unattributed matrix red"
+	_a "1" "$(grep -c '^| azure | CAPACITY | cloud out of capacity — not a product regression: the cloud region is out of capacity for this size; try another size, zone or region (azure RegionalAllocationFailed' "$c/out/summary.md")" \
+		"(K1) its table row says CAPACITY and quotes the runner's own verdict"
+	_a "1" "$(grep -c 'Cloud OUT OF CAPACITY: azure' "$c/out/summary.md")" "(K1) and a standalone block says it is not green either"
+	_a "azure	BLOCKED" "$(cut -f1,2 "$c/out/ledger.tsv")" "(K1) the parity ledger records BLOCKED, never PASS"
+	_a "azure=CAPACITY" "$(jq -r '[.legs[] | select(.cloud == "azure") | "\(.cloud)=\(.status)"] | join(" ")' "$c/out/verdicts.json")" \
+		"(K1) verdicts.json carries CAPACITY, so B9 cannot read the leg as green"
+
+	# (K2) K1 without the banner: the capacity CODE is in the summary, the runner's verdict is not.
+	c="$tmp/k2-code-without-verdict"
+	write_summary "$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z" azure "nightly-777-1" failure applying
+	printf '%s\n' "$cap_orphan" >"$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z/summary.txt"
+	write_jobs "$c/jobs.json" azure=failure
+	_a "azure|hetzner aws gcp alibaba|1" "$(CASE_MATRIX=failure _derive "$c")" \
+		"(K2) a capacity code without the runner's verdict line stays a red — only the decision counts"
+	_a "" "$(_state "$c/out" CAPACITY)" "(K2) and is not listed as a capacity leg"
+
+	# (K3) A capacity leg and an ordinary red on the same night: the red is still filed, alone.
+	c="$tmp/k3-capacity-and-red"
+	write_summary "$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z" azure "nightly-777-1" failure applying
+	printf '%s\n' "$cap_banner" >"$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z/summary.txt"
+	write_summary "$c/proofs/e2e-proof-aws-777/2026-12-17T093724Z" aws "nightly-777-1" failure planning
+	write_jobs "$c/jobs.json" azure=failure aws=failure
+	_a "aws|hetzner gcp alibaba|2" "$(CASE_MATRIX=failure _derive "$c")" \
+		"(K3) the ordinary red is still red; the capacity leg is not"
+	_a "azure" "$(_state "$c/out" CAPACITY)" "(K3) and the capacity leg is named on its own"
 
 	# ── `unknown` is a THIRD answer and must render as itself ──────────────────────────────────────
 	# job_conclusion returns `unknown` when it could not ask: no payload, an unreadable one, no job
