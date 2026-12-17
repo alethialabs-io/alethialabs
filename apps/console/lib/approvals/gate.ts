@@ -13,9 +13,10 @@
 // "require a different approver" applies, and an agent's OAuth client outside the org's allow-list is
 // refused. Without one, both are core's: the click is the approval, and any client may ask.
 
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals, jobs } from "@/lib/db/schema";
+import { APPLY_APPROVAL_EVENTS } from "@/lib/state-machines/apply-approval";
 import { bindingStaleReason, environmentBindingOf, type Executor, staleMessage } from "./binding";
 import { type AgentPolicy, readAgentPolicy, readEnvironment, tokenAutoApproves } from "./context";
 import { type EnterpriseAgentPolicy, enterpriseAgentPolicy } from "./enterprise-policy";
@@ -242,10 +243,11 @@ async function consumeApproval(
 	const stale = await bindingStaleReason(db, approval, target.jobId);
 	if (stale) invalid(staleMessage(stale, operation));
 
+	// The machine's `consume` (lib/state-machines/apply-approval.ts): from `approved` only.
 	const consumed = await db
 		.update(applyApprovals)
 		.set({
-			status: "consumed",
+			status: APPLY_APPROVAL_EVENTS.consume.to,
 			consumed_at: sql`now()`,
 			consumed_job_id: target.jobId,
 			updated_at: sql`now()`,
@@ -253,7 +255,7 @@ async function consumeApproval(
 		.where(
 			and(
 				eq(applyApprovals.id, approvalId),
-				eq(applyApprovals.status, "approved"),
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.consume.from]),
 				isNull(applyApprovals.consumed_at),
 				gt(applyApprovals.expires_at, sql`now()`),
 			),
