@@ -40,9 +40,9 @@ vi.mock("@/lib/observability/log", () => {
 	return { log: l };
 });
 
-const installationTokenForJob = vi.fn();
-vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({
-	installationTokenForJob: (orgId: string, repoUrl: string) => installationTokenForJob(orgId, repoUrl),
+const githubReadTokenForOrg = vi.fn();
+vi.mock("@/lib/git/runtime-token", () => ({
+	githubReadTokenForOrg: (orgId: string, repoUrl: string) => githubReadTokenForOrg(orgId, repoUrl),
 }));
 
 vi.mock("@/lib/config/auth", () => ({
@@ -108,7 +108,7 @@ beforeEach(() => {
 	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
 	resolveAccountId.mockResolvedValue("account-1");
 	getAccessToken.mockResolvedValue({ accessToken: TOKEN });
-	installationTokenForJob.mockResolvedValue({ kind: "token", token: TOKEN });
+	githubReadTokenForOrg.mockResolvedValue({ kind: "token", token: TOKEN });
 });
 
 describe("POST /api/jobs/[id]/git-token", () => {
@@ -122,7 +122,7 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		// The provider rides back so the runner sends that provider's git username (#6599).
 		expect(await res.json()).toEqual({ token: TOKEN, provider });
 		expect(resolveAccountId).toHaveBeenCalledWith("user-1", provider);
-		expect(installationTokenForJob).not.toHaveBeenCalled();
+		expect(githubReadTokenForOrg).not.toHaveBeenCalled();
 	});
 
 	it("answers github.com from the App's installation, names GitHub, and never reads the OAuth link", async () => {
@@ -130,7 +130,7 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		const res = await post();
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ token: TOKEN, provider: "github", source: "installation" });
-		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
+		expect(githubReadTokenForOrg).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
 		expect(resolveAccountId).not.toHaveBeenCalled();
 		expect(getAccessToken).not.toHaveBeenCalled();
 	});
@@ -204,7 +204,7 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		const res = await post("https://github.com/acme/api");
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ token: TOKEN, provider: "github", source: "installation" });
-		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
+		expect(githubReadTokenForOrg).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
 		expect(resolveAccountId).not.toHaveBeenCalled();
 	});
 
@@ -236,14 +236,14 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			const res = await post(IAC);
 			expect(res.status).toBe(200);
 			expect(resolveAccountId).toHaveBeenCalledWith("user-1", "bitbucket");
-			expect(installationTokenForJob).not.toHaveBeenCalled();
+			expect(githubReadTokenForOrg).not.toHaveBeenCalled();
 		});
 
 		it("deploy: answers the GitHub apps repo from the App's installation, never the OAuth link", async () => {
 			seed(APPS, [], iacDeploy);
 			const res = await post(APPS);
 			expect(res.status).toBe(200);
-			expect(installationTokenForJob).toHaveBeenCalledWith("org-1", APPS);
+			expect(githubReadTokenForOrg).toHaveBeenCalledWith("org-1", APPS);
 			expect(resolveAccountId).not.toHaveBeenCalled();
 		});
 
@@ -493,18 +493,18 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		}
 
 		it("answers with the installation token and never asks for the owner's OAuth token", async () => {
-			installationTokenForJob.mockResolvedValue({ kind: "token", token: INSTALLATION_TOKEN });
+			githubReadTokenForOrg.mockResolvedValue({ kind: "token", token: INSTALLATION_TOKEN });
 			seedOrgJob("https://github.com/acme/apps");
 			const res = await post("https://github.com/acme/apps");
 			expect(res.status).toBe(200);
 			expect(await res.json()).toEqual({ token: INSTALLATION_TOKEN, provider: "github", source: "installation" });
-			expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
+			expect(githubReadTokenForOrg).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
 			expect(resolveAccountId).not.toHaveBeenCalled();
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});
 
 		it("refuses rather than falling back to the user token when the App covers the repo but minted nothing", async () => {
-			installationTokenForJob.mockResolvedValue({ kind: "failed", reason: "unavailable", message: "GitHub 503" });
+			githubReadTokenForOrg.mockResolvedValue({ kind: "failed", reason: "unavailable", message: "GitHub 503" });
 			seedOrgJob("https://github.com/acme/apps");
 			const res = await post("https://github.com/acme/apps");
 			expect(res.status).toBe(502);
@@ -515,14 +515,14 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		});
 
 		it("issues no token for a repo no installation lists, and never reads the owner's OAuth link (#8231)", async () => {
-			installationTokenForJob.mockResolvedValue({ kind: "not_installed" });
+			githubReadTokenForOrg.mockResolvedValue({ kind: "not_installed" });
 			seedOrgJob("https://github.com/acme/apps");
 			const res = await post("https://github.com/acme/apps");
 			expect(res.status).toBe(200);
 			const body = await res.text();
 			expect(body).not.toContain(TOKEN);
 			expect(JSON.parse(body)).toEqual({ token: null });
-			expect(installationTokenForJob).toHaveBeenCalledOnce();
+			expect(githubReadTokenForOrg).toHaveBeenCalledOnce();
 			expect(resolveAccountId).not.toHaveBeenCalled();
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});
@@ -537,7 +537,7 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			seedOrgJob("https://bitbucket.org/acme/apps");
 			const res = await post("https://bitbucket.org/acme/apps");
 			expect(res.status).toBe(200);
-			expect(installationTokenForJob).not.toHaveBeenCalled();
+			expect(githubReadTokenForOrg).not.toHaveBeenCalled();
 		});
 
 		it("issues no token for a github.com repo of a job with no org, and reads neither installations nor the OAuth link", async () => {
@@ -547,7 +547,7 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			]);
 			const res = await post("https://github.com/acme/apps");
 			expect(await res.json()).toEqual({ token: null });
-			expect(installationTokenForJob).not.toHaveBeenCalled();
+			expect(githubReadTokenForOrg).not.toHaveBeenCalled();
 			expect(resolveAccountId).not.toHaveBeenCalled();
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});

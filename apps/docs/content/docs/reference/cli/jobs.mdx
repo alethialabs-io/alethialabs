@@ -7,7 +7,7 @@ Monitor and manage provision jobs from the terminal. For how jobs work internall
 
 <Callout type="info">
 There is no `alethia jobs wait` command. To block until a job finishes, pass `-w/--wait` to the
-command that queues it — `project plan|apply|destroy` and `runner deploy|destroy` — or follow the
+command that queues it — `project preview|deploy|destroy` and `runner deploy|destroy` — or follow the
 job with `alethia jobs logs --follow`, which exits with the job's result. See
 [Plan & Apply](/reference/cli/plan-and-apply).
 </Callout>
@@ -283,19 +283,19 @@ With `--dry-run`, `action` is `unchanged`, `dry_run` is `true` and `object` is `
 To block on a job from a script, queue it with `-w/--wait` rather than polling:
 
 ```bash
-# Plan and block until it finishes, then apply that exact plan and block again
-alethia project plan --project-id $ID --wait
+# Preview and block until it finishes, then deploy that exact plan and block again
+alethia project preview --project-id $ID --wait
 PLAN_JOB=$(alethia jobs get --latest --type PLAN --project $ID -o json | jq -r .id)
-alethia project apply --project-id $ID --plan-job-id $PLAN_JOB --wait
+alethia project deploy --project-id $ID --plan-job-id $PLAN_JOB --wait --yes
 ```
 
 On success, `--wait` prints the job's cost estimate through the same renderer `jobs get` uses, and
 then any [warnings](#deploy-warnings) the deploy recorded. A deploy that ends with warnings still
 exits `0`.
 
-`--plan-job-id` is what makes the second command an *apply of the first one's plan*: the Runner
-checks the referenced PLAN job succeeded and downloads its artifact. Drop it and the DEPLOY
-re-plans from scratch against whatever the cloud looks like by then, which is the review window
-the flag exists to close. The id comes out of `jobs get --latest`, so nothing is copied by hand.
+`--plan-job-id` is what makes the second command a *deploy of the first one's plan*: the Runner
+checks the referenced PLAN job succeeded and downloads its artifact. Drop it and `project deploy`
+makes a new preview first, against whatever the cloud looks like by then, which is the review
+window the flag exists to close. The id comes out of `jobs get --latest`, so nothing is copied by hand.
 
 See [Plan & Apply](/reference/cli/plan-and-apply) for the full workflow.

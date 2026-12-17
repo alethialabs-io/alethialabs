@@ -18,8 +18,9 @@
 // alert here make that drift visible; a reconciler that converges env-status to the latest terminal
 // job is the backstop and is intentionally NOT built here.
 
-import { sql } from "drizzle-orm";
+import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
+import { projectEnvironments } from "@/lib/db/schema/project-environments";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { log } from "@/lib/observability/log";
@@ -58,9 +59,19 @@ export const ENV_TRANSITIONS = {
 	deploySuccess: { from: ["PROVISIONING", "QUEUED"], to: "ACTIVE" },
 	deployFailed: { from: ["QUEUED", "PROVISIONING"], to: "FAILED" },
 
-	// ── PLAN lifecycle (runner callbacks). A plan moves the env back to DRAFT on success (it
-	// re-computes the design without applying); it never leaves QUEUED via a PROCESSING callback.
+	// ── PLAN lifecycle (runner callbacks). A plan applies nothing, so on success it returns the env to
+	// the resting state it had: DRAFT for one that was never deployed (or was torn down), ACTIVE for
+	// one whose infrastructure runs (#9424). Which of the two is decided by `planSuccessContext` from
+	// the env's deploy stamp. Before #9424 every successful plan moved the env to DRAFT, so a deployed
+	// environment whose cluster kept running and billing read "Draft" with nothing said to exist.
+	// It never leaves QUEUED via a PROCESSING callback.
 	planSuccess: { from: ["QUEUED", "PROVISIONING"], to: "DRAFT" },
+	planSuccessDeployed: { from: ["QUEUED", "PROVISIONING"], to: "ACTIVE" },
+	// A never-deployed environment whose DEPLOY began applying and never succeeded (#9449): it carries
+	// no deploy stamp, yet the failed apply may have left cloud resources that bill. It goes back to
+	// the FAILED its deploy left it in, the one status the console reads as "may hold resources"
+	// (components/environments/environment-status.ts `mayHoldResources`), never to an idle DRAFT.
+	planSuccessPartial: { from: ["QUEUED", "PROVISIONING"], to: "FAILED" },
 	planFailed: { from: ["QUEUED", "PROVISIONING"], to: "FAILED" },
 
 	// ── DESTROY lifecycle (runner callbacks).
@@ -83,11 +94,97 @@ export const ENV_TRANSITIONS = {
 
 	// ── A person's release (#6927): Alethia stops managing the environment and destroys nothing.
 	// Only off a SETTLED env, like markDestroyed: a runner in flight holds the state lock and will
-	// write its own outcome. DRAFT is in the set because a successful plan moves a DEPLOYED env back
-	// to DRAFT (planSuccess), so DRAFT can sit over running infrastructure. RELEASED is in no
-	// from-set at all, so every enqueue on a released env is refused by the CAS — it is terminal.
+	// write its own outcome. DRAFT stays in the set because, until #9424, a successful plan moved a
+	// DEPLOYED env back to DRAFT, so rows written then can still sit at DRAFT over running
+	// infrastructure. RELEASED is in no from-set at all, so every enqueue on a released env is
+	// refused by the CAS — it is terminal.
 	release: { from: ["ACTIVE", "FAILED", "DRAFT"], to: "RELEASED" },
 } satisfies Record<string, EnvTransition>;
+
+/**
+ * What an environment may hold in the cloud, as far as where a plan settles it is concerned (#9449).
+ * - `deployed` — its `last_deployed_at` is set: a DEPLOY success stamps it, a DESTROY success and
+ *   "Mark as destroyed" clear it. Its infrastructure runs.
+ * - `partial` — no deploy stamp, but a DEPLOY on it began applying and never succeeded, and no DEPLOY
+ *   or DESTROY succeeded after it (`partialDeploySql`). Part of the design may exist and bill.
+ * - `none` — never deployed, or torn down since.
+ */
+export type EnvFootprint = "deployed" | "partial" | "none";
+
+/**
+ * The transition a successful (or benignly cancelled) PLAN settles its environment with. A plan
+ * changes no infrastructure, so it returns the environment to the resting state its footprint says:
+ * ACTIVE when deployed (#9424), FAILED when a failed first deploy may have left resources (#9449), and
+ * DRAFT only when nothing was ever applied, or everything applied was torn down.
+ */
+export function planSuccessContext(
+	footprint: EnvFootprint,
+): "planSuccess" | "planSuccessDeployed" | "planSuccessPartial" {
+	switch (footprint) {
+		case "deployed":
+			return "planSuccessDeployed";
+		case "partial":
+			return "planSuccessPartial";
+		case "none":
+			return "planSuccess";
+		default: {
+			const unhandled: never = footprint;
+			return unhandled;
+		}
+	}
+}
+
+/** Folds the two witnesses into a footprint; the deploy stamp wins over a partial apply. */
+export function envFootprint(deployed: boolean, partialDeploy: boolean): EnvFootprint {
+	if (deployed) return "deployed";
+	return partialDeploy ? "partial" : "none";
+}
+
+/**
+ * SQL boolean: whether the environment `envId` may hold resources from a DEPLOY that began applying
+ * and did not succeed (#9449), with no DEPLOY or DESTROY on it succeeding afterwards. "Began
+ * applying" is the job's own record: the runner posts `apply_started_at` into `execution_metadata`
+ * the moment its stage reaches `tofu apply` (#5162, runner.go watchApplyStart), and a cancel that tore
+ * down a started apply sets `orphan_risk`. A later successful DEPLOY adopted whatever the failed one
+ * left (same state) and stamped `last_deployed_at`; a later successful DESTROY tore it down.
+ *
+ * Boundary, stated so nobody widens it by accident: the watcher polls once a second, so an apply that
+ * fails inside its first poll carries no `apply_started_at` and reads as `none`; and "Mark as
+ * destroyed" writes no job, so an environment marked destroyed after a failed first deploy still reads
+ * `partial` — the conservative direction.
+ */
+export function partialDeploySql(envId: SQLWrapper): SQL<boolean> {
+	return sql<boolean>`exists (
+		select 1 from public.jobs d
+		where d.environment_id = ${envId}
+		  and d.job_type = 'DEPLOY'
+		  and d.status <> 'SUCCESS'
+		  and (d.execution_metadata->>'apply_started_at' is not null
+		       or d.execution_metadata->>'orphan_risk' = 'true')
+		  and not exists (
+		    select 1 from public.jobs s
+		    where s.environment_id = ${envId}
+		      and s.job_type in ('DEPLOY', 'DESTROY')
+		      and s.status = 'SUCCESS'
+		      and s.created_at > d.created_at
+		  )
+	)`;
+}
+
+/** Reads an environment's footprint (see `EnvFootprint`); a missing environment reads `none`. */
+export async function readEnvFootprint(db: Pick<Db, "select">, envId: string): Promise<EnvFootprint> {
+	const [row] = await db
+		.select({
+			last_deployed_at: projectEnvironments.last_deployed_at,
+			// The id is bound as a parameter, not passed as the column: drizzle renders a column in a
+			// select-list `sql` unqualified, and inside this subquery a bare "id" would resolve to jobs.id.
+			partial: partialDeploySql(sql`${envId}::uuid`),
+		})
+		.from(projectEnvironments)
+		.where(eq(projectEnvironments.id, envId))
+		.limit(1);
+	return envFootprint(row?.last_deployed_at != null, row?.partial === true);
+}
 
 /**
  * A user-driven enqueue was refused because the env is not in a legal from-state for it — almost
@@ -99,14 +196,18 @@ export const ENV_TRANSITIONS = {
 export class EnvStateConflictError extends Error {
 	/** The transition-table context that was refused, e.g. "enqueueDeploy". */
 	readonly context: EnvTransitionContext;
+	/** The environment whose state refused it, when the throw site knows it. POST /api/jobs reads
+	 *  it to name the job in flight there in its 409 (#9419). */
+	readonly environmentId: string | null;
 
-	/** Builds the conflict for the refused transition `context`. */
-	constructor(context: EnvTransitionContext) {
+	/** Builds the conflict for the refused transition `context` on `environmentId`. */
+	constructor(context: EnvTransitionContext, environmentId: string | null = null) {
 		super(
 			"Environment is not in a valid state for this operation — a job may already be in progress.",
 		);
 		this.name = "EnvStateConflictError";
 		this.context = context;
+		this.environmentId = environmentId;
 	}
 }
 

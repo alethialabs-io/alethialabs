@@ -55,8 +55,8 @@ func InfraServiceDecisions(f *InfraFacts) []InfraServiceDecision {
 }
 
 // appsRepoDecision mirrors the user-apps.yaml render gate ({{- if .AppsDestinationRepo }}):
-// when the project wired an apps-destination repo, the runner registers the shared "repo-apps"
-// ArgoCD repository credential (install.go ConfigureRepoCredentials) AND renders the credentialed
+// when the project wired an apps-destination repo, the runner registers the environment's
+// "repo-apps-<hash>" ArgoCD repository credential (install.go ConfigureRepoCredentials) AND renders the credentialed
 // "apps" Application (an app-of-apps syncing the customer's repo). Recording it as an honest
 // install/skip decision — from the SAME AppsDestinationRepo gate the render uses — is what lets a
 // tier DERIVE the "apps" Application into its expected ArgoCD health set instead of hardcoding it

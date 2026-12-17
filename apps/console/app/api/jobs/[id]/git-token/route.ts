@@ -18,7 +18,8 @@ import {
 } from "@/lib/git/provider-host";
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import { log } from "@/lib/observability/log";
-import { installationTokenForJob } from "./installation-token";
+import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
+import { snapshotAppsRepo, snapshotGitChartRepos } from "@/lib/jobs/referenced-repos";
 
 /**
  * The refusal body for a repo URL the resolver could not tie to a configured git provider. The runner
@@ -157,37 +158,6 @@ function singleUnnamedRepo(repos: string[]): string | typeof AMBIGUOUS {
 	if (distinct.size > 1) return AMBIGUOUS;
 	const [only] = distinct;
 	return only ?? "";
-}
-
-/** The apps repo the snapshot froze at enqueue, under `repositories.apps_destination_repo`, or "". */
-function snapshotAppsRepo(snapshot: Record<string, unknown>): string {
-	const repositories = snapshot.repositories;
-	return typeof repositories === "object" &&
-		repositories !== null &&
-		"apps_destination_repo" in repositories &&
-		typeof repositories.apps_destination_repo === "string"
-		? repositories.apps_destination_repo
-		: "";
-}
-
-/** The chart repos of the snapshot's git-source add-ons (`addons[].chartRepo` where `source` is "git"). */
-function snapshotGitChartRepos(snapshot: Record<string, unknown>): string[] {
-	const addons = snapshot.addons;
-	if (!Array.isArray(addons)) return [];
-	const repos: string[] = [];
-	for (const addon of addons) {
-		if (
-			typeof addon === "object" &&
-			addon !== null &&
-			"source" in addon &&
-			addon.source === "git" &&
-			"chartRepo" in addon &&
-			typeof addon.chartRepo === "string"
-		) {
-			repos.push(addon.chartRepo);
-		}
-	}
-	return repos;
 }
 
 /** The BYO IaC module repo a PLAN/DEPLOY/DESTROY/DRIFT snapshot carries under `iac_source`, or "". */
@@ -370,7 +340,7 @@ export async function POST(
 		// GitLab's and Bitbucket's only.
 		if (gitProvider === "github") {
 			// A job with no org has no installation to ask.
-			const installed = job.org_id ? await installationTokenForJob(job.org_id, repoUrl) : null;
+			const installed = job.org_id ? await githubReadTokenForOrg(job.org_id, repoUrl) : null;
 			if (installed?.kind === "token") {
 				return NextResponse.json({ token: installed.token, provider: gitProvider, source: "installation" });
 			}

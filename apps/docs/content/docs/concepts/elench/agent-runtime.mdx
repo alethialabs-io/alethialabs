@@ -45,7 +45,7 @@ calls `request_apply` again, and only that call queues the deploy, once, for tha
 same checks every other path uses. So text an agent reads can lead at most to a pending request.
 
 Evidence is readable too: `get_plan_result` returns a job's status and its [Elench](/concepts/elench)
-verdict, and `get_drift_posture` returns an environment's [drift posture](/concepts/drift). Queuing an
+verdict, and `get_resource` with `kind` `drift` returns an environment's [drift posture](/concepts/drift). Queuing an
 audit stays in the console's assistant.
 
 ### Agents and memory

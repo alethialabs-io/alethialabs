@@ -17,11 +17,17 @@ do not, so grep for those.
 | `alethialabs-io/alethia-e2e-keyless-apps-gcp` | keyless-DB scenario, gcp leg | as above | as above | prefix + `-gcp` |
 | `alethialabs-io/alethia-e2e-keyless-apps-azure` | keyless-DB scenario, azure leg | as above | as above | prefix + `-azure` |
 
-All five are **private** on purpose, and all five are reached with the one secret `E2E_GIT_TOKEN`
-(→ `ALETHIA_E2E_GIT_TOKEN`, `e2e-nightly.yml:1716`; also passed to the proof-bundle and runner-log
-scrubs at `:2370` and `:2531` so the token is in the redaction list). It needs **read** on
-`alethia-e2e-apps` and `alethia-e2e-chart`, and **write** (`Contents: write`, force-push allowed on
-the default branch) on the three keyless repos. A private fixture is what makes the credentialed
+All five are **private** on purpose, and all five are reached with one short-lived token: a GitHub
+App installation token the nightly mints per run from the dedicated e2e App (`E2E_GIT_APP_CLIENT_ID`
++ `E2E_GIT_APP_PRIVATE_KEY`, steps `e2e_git_src` / `e2e_git_app` / `e2e_git_refresh` in
+`e2e-nightly.yml`), served as `ALETHIA_E2E_GIT_TOKEN` and, re-minted every 10 minutes, as
+`ALETHIA_E2E_GIT_TOKEN_FILE`. Every minted token is in the proof-bundle and runner-log scrubs'
+redaction list (`E2E_GIT_TOKEN_LEDGER`). The legacy `E2E_GIT_TOKEN` PAT is a fallback used only
+while the App secrets are unset. The token needs **read** on `alethia-e2e-apps` and
+`alethia-e2e-chart` (the product also pushes rendered manifests to an apps-destination repo, so
+`alethia-e2e-apps` gets write too), and **write** (`Contents: write`, force-push allowed on the
+default branch) on the three keyless repos. One token covers all five, so it is minted with
+`Contents: write` + `Metadata: read`. A private fixture is what makes the credentialed
 clone load-bearing: a public repo clones whether or not the credential works.
 
 ### The keyless names are composed, not written
@@ -66,7 +72,7 @@ against. The text it would carry:
 > single `configmap.yaml` exists because an empty apps repo reports Healthy+Synced while managing
 > nothing, and the proof fails a repo with no resource in it. It is a ConfigMap, not a Namespace,
 > because a cluster-scoped resource would be refused by the default-deny project. Private so the
-> credentialed clone (`E2E_GIT_TOKEN`) is load-bearing. Map: `docs/testing/e2e-fixture-repos.md`
+> credentialed clone (the e2e GitHub App's token) is load-bearing. Map: `docs/testing/e2e-fixture-repos.md`
 > in `alethialabs-io/alethialabs`.
 
 **`alethia-e2e-chart`** already carries a README that matches what this page says: why it is

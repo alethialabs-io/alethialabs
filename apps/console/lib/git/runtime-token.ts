@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The GitHub App half of the runner's git token (GIT-G4, spec §4.5): a job whose repository is one an
-// App installation bound to the job's org lists gets an installation token narrowed to that ONE
-// repository, never the job owner's OAuth token.
+// The GitHub App read token for one repository of an org (GIT-G4, spec §4.5): a repository an App
+// installation bound to the org lists gets an installation token narrowed to that ONE repository and
+// to `contents: read`, never a person's OAuth token. Two callers share it so they cannot diverge: the
+// runner's per-job `git-token` route, and the in-cluster ArgoCD refresher's
+// `gitops/credentials/token` route (#9423).
 //
-// Which installation answers is read from our own rows, keyed on the job's org — never on anything
-// the runner sent beyond the repository URL the route has already checked the job references. The
+// Which installation answers is read from our own rows, keyed on the caller's org — never on anything
+// the caller sent beyond the repository URL its route has already checked it may name. The
 // token itself comes from `mintTokenForBoundRepo`, the one door for installation tokens, which
 // re-checks the binding, the installation's status and the repository's membership before asking
 // GitHub, and checks GitHub's answer is no wider than asked.
 //
-// A repository no installation of the org lists gets no token at all: the route never falls back to
-// the owner's OAuth link (#8231), so the runner clones it anonymously, which reaches a public one.
+// A repository no installation of the org lists gets no token at all: neither route falls back to
+// the owner's OAuth link (#8231).
 
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
@@ -59,7 +61,7 @@ export type InstallationTokenOutcome =
 	/** No active installation of the org lists the repository: the job gets no token (#8231). */
 	| { kind: "not_installed" }
 	/** An installation lists it and GitHub minted a token for that repository alone. */
-	| { kind: "token"; token: string }
+	| { kind: "token"; token: string; expiresAt: Date }
 	/**
 	 * An installation lists it but no token could be minted. The route answers with an error rather
 	 * than the owner's OAuth token: a repository the App covers is never reached with a user token.
@@ -102,11 +104,11 @@ async function boundRepository(orgId: string, repo: GitHubRepoName): Promise<Git
 }
 
 /**
- * The installation token a job of `orgId` gets for the github.com repository `repoUrl`, read access
- * only — every job type that asks this route clones; none pushes with the token. See
- * {@link InstallationTokenOutcome} for the three answers.
+ * The installation token `orgId` gets for the github.com repository `repoUrl`, read access only —
+ * every caller clones or fetches; none pushes with the token. See {@link InstallationTokenOutcome}
+ * for the three answers.
  */
-export async function installationTokenForJob(
+export async function githubReadTokenForOrg(
 	orgId: string,
 	repoUrl: string,
 ): Promise<InstallationTokenOutcome> {
@@ -116,5 +118,5 @@ export async function installationTokenForJob(
 	if (!repo) return { kind: "not_installed" };
 	const minted = await mintTokenForBoundRepo({ orgId, repo, contents: "read" });
 	if (!minted.ok) return { kind: "failed", reason: minted.reason, message: minted.message };
-	return { kind: "token", token: minted.value.token };
+	return { kind: "token", token: minted.value.token, expiresAt: minted.value.expiresAt };
 }

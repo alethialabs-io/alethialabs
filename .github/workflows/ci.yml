@@ -1129,6 +1129,18 @@ jobs:
           ALETHIA_STORAGE_ENDPOINT: http://localhost:8333
           ALETHIA_STORAGE_ACCESS_KEY_ID: build
           ALETHIA_STORAGE_SECRET_ACCESS_KEY: build
+      # R10 (#9379, product-exercise spec §4.1): first-load JS per console route, gzip, against
+      # apps/console/perf-budgets.yaml — read from the build the step above just made, so it costs no
+      # second build. The console is built only when this PR affects it; a run that did not build it
+      # says so and measures nothing, and a build WITHOUT Next's route-bundle-stats.json is refused by
+      # the script rather than passed.
+      - name: R10 — first-load JS per console route within its budget
+        run: |
+          if [ ! -f apps/console/.next/BUILD_ID ]; then
+            echo "::notice::R10 not measured in this run: the console was not built (this change does not affect it)."
+            exit 0
+          fi
+          node apps/console/scripts/bundle-budget.mjs --check
 
   # THE TYPESCRIPT VERDICT, as one of the `needs:` of `CI required` (the context the rulesets and the
   # queue require). Its `name:` was itself required until 2026-11-22, and a LIVE ruleset may still
@@ -2079,6 +2091,54 @@ jobs:
       - name: ...and that census is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-cli-surface.mjs --self-test
+      # THE PRODUCT-EXERCISE INVENTORY (PX-S1, #9378; docs/exercise/README.md) — the denominator of
+      # every layer of the product exercise. Ruling D2 of the wave spec makes the drift check block
+      # PRs: a console route, API route, command, remote MCP tool, GitHub flow, state machine or
+      # project shape that exists in the code with no entry in docs/exercise/inventory.json fails
+      # here, named, and so does any other drift between the committed file and the tree (the fix is
+      # always `pnpm gen:exercise-inventory`). An empty or short scan is a REFUSAL, not a pass, and
+      # the CLI half is held to the CLI census's own runnable count above. Pure Node over committed
+      # files, about a second. The LOCAL MCP tool list needs the binary, so the Go job checks it.
+      #
+      # Do NOT pipe either invocation: a pipe reports the exit code of its last command.
+      - name: Product-exercise inventory has an entry for every route, command, tool, flow, machine and shape
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:exercise-inventory
+      - name: ...and that inventory is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/exercise/inventory.mjs --self-test
+      # The exercise's ceilings (ruling D4): every §4.7 row is present, a PROPOSED row carries no
+      # ceiling, and against the copy this tree goes INTO (dev for a dev PR, main for a promotion) a
+      # ceiling or a target may only fall and no row may disappear. The base is the PR's base, dev
+      # for a queue batch, and the pushed branch itself on a push (a promotion lands main at a dev
+      # commit whose ceilings dev may since have tightened further, which is not a rise). The guards
+      # job is a shallow checkout, so the base branch is fetched first; a base without the file yet
+      # is said, not skipped silently.
+      - name: Product-exercise ceilings (apps/console/perf-budgets.yaml) only tighten
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base="$GITHUB_BASE_REF" ;;
+            merge_group) base=dev ;;
+            *) base="$GITHUB_REF_NAME" ;;
+          esac
+          git fetch --no-tags --depth=1 origin "+refs/heads/${base}:refs/remotes/origin/${base}"
+          node scripts/exercise/lib/perf-budgets.mjs --check --base-ref "origin/${base}"
+      - name: ...and that ratchet is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/exercise/lib/perf-budgets.mjs --self-test
+      # R10's fixture suite (#9379): a planted 1 MB import fails, a route the ceilings file does not
+      # classify is refused, and the committed route_classes cover every console route on both surfaces.
+      # The measurement itself runs in ts-build, after the console's `next build`.
+      - name: R10 first-load JS budget — the instrument fires (planted 1 MB import, classification complete)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node apps/console/scripts/bundle-budget.mjs --self-test
+      # The findings filer (spec §4.5): schema, fingerprint dedupe, the weekly digest, and the rule
+      # that a security finding never reaches this public repository. A fixture suite only: filing
+      # is never done from CI.
+      - name: Product-exercise findings filer dedupes, batches, and keeps security findings private
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/exercise/file-findings.mjs --self-test
       # The destructive-action registry, censused against the tree in BOTH directions (#4266):
       # every destructive call site has an entry, and every entry's mutation really occurs in the
       # file that invokes it. The second direction is the one that matters silently — a stale entry
@@ -3904,6 +3964,28 @@ jobs:
         if: matrix.module == 'apps/cli'
         working-directory: ${{ matrix.module }}
         run: ./scripts/coverage.sh 90
+      # The product-exercise inventory's LOCAL MCP tool list (PX-S1, #9378) is read from the
+      # binary, not inferred: `alethia mcp -o json` prints the catalog of the very rule the server
+      # serves by (apps/cli/internal/mcp/tools.go). The guards job is Node-only and carries the
+      # committed list unchanged, so this is the step that fails when a command change moves it.
+      # The catalog is uploaded either way, so a lane without a local Go toolchain can regenerate
+      # the inventory from it (docs/exercise/README.md).
+      - name: Print the local MCP catalog (`alethia mcp -o json`)
+        id: mcp-catalog
+        if: ${{ !cancelled() && matrix.module == 'apps/cli' }}
+        working-directory: apps/cli
+        run: go run . mcp --output json --no-input > "$RUNNER_TEMP/mcp-catalog.json"
+      - name: Upload the local MCP catalog
+        if: ${{ !cancelled() && steps.mcp-catalog.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mcp-catalog
+          path: ${{ runner.temp }}/mcp-catalog.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: The product-exercise inventory's local MCP tool list matches `alethia mcp -o json`
+        if: ${{ !cancelled() && steps.mcp-catalog.outcome == 'success' }}
+        run: node scripts/exercise/inventory.mjs --check-mcp-local "$RUNNER_TEMP/mcp-catalog.json"
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

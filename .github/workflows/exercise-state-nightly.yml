@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# THE STATE-MACHINE EXERCISE, NIGHTLY (PX-L5, #9383; product-exercise spec §4.4, §5.1).
+#
+# Three tiers of the state-machine exercise run here, each with what a PR's own run cannot afford:
+#
+#   census  the write-site census (scripts/exercise/state-census.mjs): --check (docs/exercise/
+#           state-machines.md is current; no declared machine has an undeclared write) and --self-test
+#           (its planted defects are caught). No install: plain node.
+#   pure    the seeded model tests (apps/console/tests/exercise/state/) with a FRESH seed each night and
+#           10x the PR's sequences. A PR runs a fixed seed, so a red there is the PR's; a red here is
+#           a sequence nobody generated before, and its seed is printed to replay it:
+#             EXERCISE_STATE_SEED=<seed> EXERCISE_STATE_SEQUENCES=1 vitest run tests/exercise/state
+#   db      the database tier (apps/console/tests/integration/exercise-state-*.test.ts) against a
+#           throwaway Postgres, 16 concurrent actors, with more generated rounds than the merge
+#           queue's integration job runs.
+#
+# The API tier — random user-action sequences against the ephemeral console with the hermetic kind
+# runner, and invariant I6 — is the follow-up #9427; it adds its job here.
+#
+# Triggers. The cron runs the DEFAULT branch's copy of this file and tree (GitHub's rule for
+# `schedule:`), so a change here is measured nightly once a promotion carries it. A pull request that
+# touches the exercise's own files runs the same jobs with the PR's fixed seed, so the author sees the
+# database tier before the merge queue does. Dispatch takes a seed and a sequence count.
+#
+# Spend: EUR 0. CI minutes on this public repository; no cloud, no box (spec §5.2).
+
+name: Exercise · state machines
+
+on:
+  schedule:
+    - cron: "41 2 * * *" # 02:41 UTC, off the hour
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "The first seed (an integer). Empty: one derived from the run id."
+        required: false
+        default: ""
+      sequences:
+        description: "Pure-tier sequences per machine. Empty: 10000."
+        required: false
+        default: ""
+  pull_request:
+    branches: [dev]
+    paths:
+      - "scripts/exercise/state-census.mjs"
+      - "docs/exercise/state-machines.md"
+      - "apps/console/lib/state-machines/**"
+      - "apps/console/lib/db/env-status.ts"
+      - "apps/console/tests/exercise/state/**"
+      - "apps/console/tests/integration/exercise-state-*.test.ts"
+      - ".github/workflows/exercise-state-nightly.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exercise-state-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  census:
+    name: Census (write sites, drift, planted defects)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Planted defects are caught
+        run: node scripts/exercise/state-census.mjs --self-test
+      - name: The committed census is current, and declared machines have no undeclared write
+        run: node scripts/exercise/state-census.mjs --check
+
+  pure:
+    name: Pure model tests (fresh seed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Choose the seed
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_SEQUENCES: ${{ inputs.sequences }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -n "$INPUT_SEED" ]; then seed="$INPUT_SEED"
+          elif [ "$EVENT" = "pull_request" ]; then seed=20261216
+          else seed=$(( RUN_ID % 2147483647 )); fi
+          if [ -n "$INPUT_SEQUENCES" ]; then n="$INPUT_SEQUENCES"
+          elif [ "$EVENT" = "pull_request" ]; then n=1000
+          else n=10000; fi
+          echo "EXERCISE_STATE_SEED=$seed" >> "$GITHUB_ENV"
+          echo "EXERCISE_STATE_SEQUENCES=$n" >> "$GITHUB_ENV"
+          echo "### State-machine exercise: seed \`$seed\`, $n sequences per machine" >> "$GITHUB_STEP_SUMMARY"
+          echo "seed=$seed sequences=$n"
+      - name: Model tests and invariants (replay a red with the seed above)
+        run: pnpm -C apps/console exec vitest run tests/exercise/state
+
+  db:
+    name: Database tier (16 concurrent actors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
+      # A Postgres the suite cannot reach is a failure here, never a silent skip (tests/integration/db.ts).
+      ALETHIA_INTEGRATION_REQUIRE_DB: "1"
+      ALETHIA_EDITION: community
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the test database (schema + programmables/RLS + app role)
+        run: pnpm -C apps/console run db:migrate
+      - name: Choose the seed
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -n "$INPUT_SEED" ]; then seed="$INPUT_SEED"
+          elif [ "$EVENT" = "pull_request" ]; then seed=20261216
+          else seed=$(( RUN_ID % 2147483647 )); fi
+          echo "EXERCISE_STATE_SEED=$seed" >> "$GITHUB_ENV"
+          # A pull request keeps each file's own round count (the integration job's); the night raises it.
+          if [ "$EVENT" != "pull_request" ]; then echo "EXERCISE_STATE_DB_SEQUENCES=200" >> "$GITHUB_ENV"; fi
+          echo "### Database tier: seed \`$seed\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "seed=$seed"
+      - name: Job, environment and approval machines under 16 concurrent actors
+        run: pnpm -C apps/console run test:integration tests/integration/exercise-state-

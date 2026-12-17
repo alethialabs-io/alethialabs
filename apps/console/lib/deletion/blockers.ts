@@ -94,9 +94,10 @@ function countOf(state: StateResources): number | null {
  * - FAILED → blocks only while the state holds resources, or cannot be read, or is a shared Fabric's
  *   (which cannot answer for this environment alone). A FAILED first plan has an empty state and
  *   does not block.
- * - DRAFT → the same rule as FAILED, for a dedicated placement: a successful PLAN moves a deployed
- *   environment back to DRAFT (ENV_TRANSITIONS.planSuccess), so DRAFT can sit over a live cluster and
- *   its state is the only witness. A shared-placement DRAFT does not block — the Fabric's state
+ * - DRAFT → the same rule as FAILED, for a dedicated placement: until #9424 a successful PLAN moved a
+ *   deployed environment back to DRAFT, and rows settled then still sit at DRAFT over a live cluster;
+ *   their state is the only witness. (A plan now returns a deployed environment to ACTIVE,
+ *   ENV_TRANSITIONS.planSuccessDeployed.) A shared-placement DRAFT does not block — the Fabric's state
  *   cannot say whether this tenant was ever deployed, and its namespace is reached through the
  *   Fabric's owner, which blocks in its own right.
  * - DESTROYED / RELEASED → never blocks.

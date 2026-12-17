@@ -38,7 +38,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"sort"
 	"strings"
@@ -580,11 +579,11 @@ func (cp *ControlPlane) handleGitToken(w http.ResponseWriter, r *http.Request) {
 	// Production-faithful git-token path (BYOC A0.6): the runner fetches the apps/BYO-chart
 	// credential HERE (POST /jobs/{id}/git-token) exactly as it does against the console —
 	// the token is NEVER carried in the config_snapshot (which is persisted to Postgres), so it
-	// cannot land in a proof/DB dump. It is served straight from the T2 process env
-	// (ALETHIA_E2E_GIT_TOKEN, wired from the CI secret) and crosses to the sandbox child via the
+	// cannot land in a proof/DB dump. It is served from the T2 process (e2eGitToken: the refreshed
+	// token file, else ALETHIA_E2E_GIT_TOKEN — a per-run GitHub App token) and crosses to the sandbox child via the
 	// child's allowlisted env, not the workdir payload. Unset ⇒ an explicit null token (200), the
 	// no-git-source default the lean local/kind path relies on.
-	if tok := strings.TrimSpace(os.Getenv(envArgoGitToken)); tok != "" {
+	if tok := e2eGitToken(); tok != "" {
 		writeJSON(w, http.StatusOK, map[string]any{"token": tok})
 		return
 	}

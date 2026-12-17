@@ -1,13 +1,14 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 26 tools that read, change designs, scan and decide proposals, plan, apply, destroy, release, delete projects and follow jobs, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 46 tools that read, change designs, scan and decide proposals, plan, apply, destroy, release, delete projects, follow jobs and govern access, their arguments, and what each returns.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
-    (lib/ai/mcp/handlers.ts). The access group's rule: lib/ai/mcp/identity/contract.ts. */}
+    (lib/ai/mcp/handlers.ts). Checked by tests/lib/ai/mcp/docs-reference.test.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 26 tools below. Fourteen change nothing, and a
-client connected with `?readonly` sees only those: the thirteen reads and `send_feedback`.
+The MCP server at `<console origin>/api/mcp` offers 46 tools: the 26 below, for projects, designs and
+jobs, and 20 [access tools](/agents/access-tools). Of these, 29 change nothing, and a client connected
+with `?readonly` sees only those: the 28 reads and `send_feedback`.
 
 Every tool:
 
@@ -91,12 +92,8 @@ default. A newer plan voids it.
 
 ## Access governance
 
-The `access` group (`?features=access`) manages who can enter your organization:
-[SSO enforcement](/reference/cli/identity/sso-policy),
-[group mappings](/reference/cli/identity/group-mapping), [SCIM](/reference/cli/identity/scim),
-[audit-log streaming](/reference/cli/identity/audit-stream) and the
-[sign-in policy](/reference/cli/identity/sign-in-policy). Reads need `read`. A change needs `apply`
-and only requests your approval.
+The `access` group reads and requests changes to who can enter your organization. See
+[MCP access tools](/agents/access-tools).
 
 ## Not on the server
 

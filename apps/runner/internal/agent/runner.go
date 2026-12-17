@@ -185,10 +185,12 @@ func (w *Runner) heartbeatLoop(ctx context.Context) {
 	}
 }
 
-// applyHeartbeatCancels is the fallback cancel path: for each job the console reports as
-// server-side-cancelled, tear it down IF it's still running here. This catches a cancel that was
-// missed on the wake stream (its pg_notify dropped because the SSE was reconnecting). cancelIfRunning
-// is a no-op for jobs this runner isn't running, so re-reporting the same id each tick is harmless.
+// applyHeartbeatCancels is the fallback cancel path: for each job the console reports as ended
+// under this runner, tear it down IF it's still running here. This catches a cancel that was missed
+// on the wake stream (its pg_notify dropped because the SSE was reconnecting), and a job stale-job
+// recovery failed while this runner was alive but stalled (#9468), which has no wake event at all.
+// Both are torn down as a cancel is, so a mid-apply teardown posts orphan_risk. cancelIfRunning is a
+// no-op for jobs this runner isn't running, so re-reporting the same id each tick is harmless.
 func (w *Runner) applyHeartbeatCancels(jobIDs []string) {
 	for _, jobID := range jobIDs {
 		if w.cancels.cancelIfRunning(jobID) {
@@ -756,7 +758,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// console picks the provider from that repo, validated against the job): the apps repo's goes
 	// to GitAccessToken, the BYO IaC module's and each BYO git chart's to GitRepoTokens. Resolved
 	// here in the parent — the values cross the sandbox boundary as secrets.
-	gitToken, gitTokens, gitProviders := w.deployGitTokens(job.ID, vc, stderr)
+	gitToken, gitTokens, gitProviders, appRepos := w.deployGitTokens(job.ID, vc, stderr)
 	vc.GitProviders = gitProviders
 
 	// Add-on secret-knob values (W4.5 #640): the config snapshot carries only a SecretRef
@@ -827,6 +829,10 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 		filepath.Join(resolveProjectTemplatesDir(), provider), resolveCategoriesTemplatesDir(),
 		deployInfracostToken, verifyOverride, compatOverride,
 		w.config.AlethiaURL, job.ID)
+	// The GitHub repos ArgoCD reads get an in-cluster refresher, so their one-hour installation tokens
+	// do not stop GitOps an hour after this deploy (#9423). Registered before the stage so the stage
+	// can render it; the cluster's keys are registered after.
+	payload.GitRefresher = w.registerGitopsBinding(job.ID, appRepos, stderr)
 	stage, err := newStage(sandbox.StageDeploy, payload)
 	if err != nil {
 		return err
@@ -868,6 +874,8 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 		fmt.Fprintf(stderr, "Apply stopped: this runner no longer owns the job (%v). It was requeued; whoever claims it next runs it. Cloud resources the interrupted apply started may need reconciling.\n", lost)
 		return fmt.Errorf("deploy stopped at apply start: %w", lost)
 	}
+	// Whether the stage succeeded or not, a refresher it applied needs the cluster's keys recorded.
+	w.completeGitopsBinding(job.ID, payload.GitRefresher, workDir, stderr)
 	if err := runErr; err != nil {
 		// On a mid-flight interruption, decide whether the killed work had reached the apply
 		// (state-mutating) phase. RunDeployV2 writes "apply" to workDir/phase just before

@@ -145,7 +145,7 @@ var infraServiceArgoApps = map[string]map[string]string{
 	// federated identity credential's KSA subject depends on.
 	"ingress": {"aws": "aws-load-balancer-controller", "azure": "ingress-azure"},
 	// appsRepoDecision is "installed" when the project wired an apps-destination repo: the
-	// runner credentials ArgoCD to it (the shared "repo-apps" repository Secret) and renders
+	// runner credentials ArgoCD to it (the environment's "repo-apps-<hash>" repository Secret) and renders
 	// the credentialed "apps" app-of-apps that syncs the customer's repo (user-apps.yaml). This
 	// is the repo-apps half of the ArgoCD-WITH-REPOS proof (BYOC A0.6) — deriving it here (never
 	// hardcoding it) keeps the expected set honest with what the deploy actually shipped. The BYO

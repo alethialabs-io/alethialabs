@@ -1075,10 +1075,18 @@ DROP FUNCTION IF EXISTS public.org_over_lapsed_cap(uuid);
 -- cli-demo DEPLOYs of grid run 36652642517, where a heartbeat gap requeued a 116-resource apply
 -- mid-flight and the runner then applied it again. Staleness does not prove the runner is dead
 -- (a network blip or GC pause lapses the heartbeat of a runner still applying), so such a job is
--- instead failed TERMINAL for reconciliation: FAILED, orphan_risk set, and — unlike the poison cap —
--- runner_id KEPT, so a runner that was in fact still applying can still land its report: its later
--- metadata/SUCCESS post takes update_job_status's late_report path, which merges the receipt into
--- this row rather than being refused as "not owned". `reason` tells the caller which rule fired.
+-- instead failed TERMINAL for reconciliation: FAILED, orphan_risk set, and runner_id KEPT, so a
+-- runner that was in fact still applying can still land its report: its later metadata/SUCCESS post
+-- takes update_job_status's late_report path, which merges the receipt into this row rather than
+-- being refused as "not owned". `reason` tells the caller which rule fired.
+--
+-- A TERMINAL FAIL KEEPS runner_id IN BOTH CASES, AND THE RUNNER MAY STILL BE RUNNING IT (#9468).
+-- Rule (B) fires only for a runner that IS heartbeating, so at the cap the runner holding the job is
+-- alive by construction. Every terminal fail therefore stamps `recovery_failed_at` (and
+-- `recovery_failed_reason`): the heartbeat route returns such a job to the runner that holds it among
+-- the jobs it must stop (lib/jobs/runner-stop.ts), so the runner tears it down exactly as it does a
+-- cancel; and update_job_status flags orphan_risk when that runner reports an outcome, or that its
+-- apply started, after the fail — resources it created then are recorded nowhere else.
 --
 -- Return type changed INTEGER -> TABLE(...) and again to add `reason`: Postgres can't change a
 -- function's return type via CREATE OR REPLACE on an existing DB (error 42P13), so drop the old
@@ -1125,7 +1133,13 @@ BEGIN
                          'orphan_risk', true,
                          'orphan_risk_reason', 'the runner lost contact after the apply started; cloud '
                              || 'resources may have changed without a recorded outcome and need reconciling',
-                         'recovery_refused_requeue_at', now())
+                         'recovery_refused_requeue_at', now(),
+                         'recovery_failed_at', now(),
+                         'recovery_failed_reason', 'apply_started')
+                WHEN j.attempts + 1 >= j.max_attempts
+                THEN COALESCE(j.execution_metadata, '{}'::jsonb) || jsonb_build_object(
+                         'recovery_failed_at', now(),
+                         'recovery_failed_reason', 'max_attempts')
                 ELSE j.execution_metadata END,
             updated_at = now()
         WHERE j.status IN ('CLAIMED', 'PROCESSING')
@@ -1225,7 +1239,7 @@ CREATE OR REPLACE FUNCTION public.update_job_status(
     p_runner_id UUID, p_runner_token_hash TEXT, p_job_id UUID, p_status TEXT,
     p_error_message TEXT DEFAULT NULL, p_execution_metadata JSONB DEFAULT NULL
 ) RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_status public.provision_job_status;
+DECLARE v_status public.provision_job_status; v_recovery_failed BOOLEAN;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.runners WHERE id = p_runner_id AND token_hash = p_runner_token_hash) THEN
         RAISE EXCEPTION 'Unauthorized runner';
@@ -1250,13 +1264,20 @@ BEGIN
         updated_at = now()
     WHERE id = p_job_id AND runner_id = p_runner_id
       AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED')
-           OR status = p_status::public.provision_job_status);
+           -- A same-status re-post, except into a job recovery FAILED (#9468): the runner did not write
+           -- that FAILED, so its own FAILED is a late report of a run the console had given up, not a
+           -- re-post. It takes the late_report branch below, which keeps recovery's error_message and
+           -- flags the orphan risk, instead of overwriting the row and re-running the failure effects.
+           OR (status = p_status::public.provision_job_status
+               AND execution_metadata->>'recovery_failed_at' IS NULL));
     IF FOUND THEN RETURN true; END IF;
     -- Not applied. Distinguish a benign already-terminal job (owned by this runner, the guard blocked
     -- a status CHANGE) from a genuine ownership/existence error. The former returns false (the caller
     -- skips side-effects; the runner learns the job is terminal on its next heartbeat); only the
     -- latter raises.
-    SELECT status INTO v_status FROM public.jobs WHERE id = p_job_id AND runner_id = p_runner_id;
+    SELECT status, (execution_metadata->>'recovery_failed_at') IS NOT NULL
+      INTO v_status, v_recovery_failed
+      FROM public.jobs WHERE id = p_job_id AND runner_id = p_runner_id;
     IF v_status IS NOT NULL THEN
         -- The status CHANGE is rightly refused (CANCELLED must stick) — but the runner's REPORT must not
         -- die with it. The guard rejects the whole UPDATE row, execution_metadata INCLUDED: a runner that
@@ -1269,6 +1290,13 @@ BEGIN
         -- the control plane can always see: the runner's own orphan_risk flag only fires when it RECEIVED
         -- the cancel, which in the real incident it never did. Flag it here, where the contradiction is
         -- knowable — cloud resources may exist that no state file and no cluster row records.
+        --
+        -- The same contradiction, from the other side (#9468): a job recover_stale_jobs FAILED keeps its
+        -- runner_id, and the runner holding it may be alive (the stalled-but-alive rule fires only for a
+        -- heartbeating one). A runner that then reports an outcome, or that its apply started, ran the
+        -- job after the console gave it up and moved its environment to FAILED: whatever it created is
+        -- recorded nowhere else. `recovery_failed_at` is the marker recover_stale_jobs stamps on such a
+        -- fail. The same holds for an apply that starts after a cancel.
         --
         -- Side-effects stay skipped (the caller keys those off the FALSE return) and the DB status stays
         -- authoritative. Only the evidence survives.
@@ -1283,6 +1311,12 @@ BEGIN
                 || CASE
                      WHEN v_status = 'CANCELLED' AND p_status IN ('SUCCESS', 'FAILED')
                      THEN jsonb_build_object('orphan_risk', true, 'orphan_reason', 'ran_to_completion_after_cancel')
+                     WHEN v_status = 'FAILED' AND v_recovery_failed AND p_status IN ('SUCCESS', 'FAILED')
+                     THEN jsonb_build_object('orphan_risk', true, 'orphan_reason', 'ran_to_completion_after_recovery_failed')
+                     WHEN v_status = 'CANCELLED' AND p_execution_metadata ? 'apply_started_at'
+                     THEN jsonb_build_object('orphan_risk', true, 'orphan_reason', 'apply_started_after_cancel')
+                     WHEN v_status = 'FAILED' AND v_recovery_failed AND p_execution_metadata ? 'apply_started_at'
+                     THEN jsonb_build_object('orphan_risk', true, 'orphan_reason', 'apply_started_after_recovery_failed')
                      ELSE '{}'::jsonb
                    END,
             updated_at = now()
@@ -2260,6 +2294,39 @@ CREATE TRIGGER kubeconfig_mint_requests_bind_org
   BEFORE INSERT OR UPDATE OF org_id, cluster_id, job_id, actor_user_id, service_token_id ON public.kubeconfig_mint_requests
   FOR EACH ROW EXECUTE FUNCTION public.kubeconfig_mint_requests_bind_org();
 
+-- GitOps credential bindings (#9423): the public ServiceAccount keys an environment's in-cluster
+-- git-repo-token refresher is verified against. Org-scoped READ for members (the Deploy tab shows the
+-- refresh status); no write policy at all, so the app role writes nothing — the runner's registration
+-- route and the refresher's token route run on the service role and filter on ids explicitly.
+DO $$
+BEGIN
+  ALTER TABLE public.gitops_credential_bindings ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS org_read ON public.gitops_credential_bindings;
+  CREATE POLICY org_read ON public.gitops_credential_bindings FOR SELECT
+    USING (org_id = current_setting('app.current_org', true)::uuid);
+END $$;
+
+-- A binding's org must BE its environment's org. The registration route copies org_id from the deploy
+-- job, but nothing in RLS ties environment_id to that org, and the token route mints with the
+-- binding's org_id: a row naming another org's environment would let one org's cluster mint for
+-- repos read under the wrong installation. Refused by the database, on the service role too.
+CREATE OR REPLACE FUNCTION public.gitops_credential_bindings_bind_org()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.org_id = NEW.org_id) THEN
+    RAISE EXCEPTION 'gitops_credential_bindings: environment % is not in org %', NEW.environment_id, NEW.org_id
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS gitops_credential_bindings_bind_org ON public.gitops_credential_bindings;
+CREATE TRIGGER gitops_credential_bindings_bind_org
+  BEFORE INSERT OR UPDATE OF org_id, environment_id ON public.gitops_credential_bindings
+  FOR EACH ROW EXECUTE FUNCTION public.gitops_credential_bindings_bind_org();
+
 -- ── Agent surface (spec agent-surface.md §4, seam AGT-S2) ───────────────────────────────────────
 -- ORG-BOUNDED, the projects/jobs arm: apply_approvals, org_agent_policy and agent_tool_calls belong
 -- to an ORGANIZATION. An approval is decided by any member the PDP lets deploy or destroy on the
@@ -2281,6 +2348,19 @@ BEGIN
                 OR org_id = current_setting(''app.current_owner'', true)::uuid)', tbl);
   END LOOP;
 END $$;
+
+-- agent_tool_calls.outcome: rows written before the column existed took its default, 'ok', whatever
+-- they recorded. Every writer since states the outcome and writes error_class NULL exactly when it is
+-- 'ok', so a row that is 'ok' WITH an error_class is one of those and is reclassified here; once
+-- they are reclassified this matches nothing. The rule is the one the old writers followed: a CLI
+-- gate row (tool 'cli:…') only ever recorded a refusal; a remote MCP row recorded a refusal's code,
+-- which is lower snake_case (McpToolRefusal), or an error's class name or driver code, which is not.
+UPDATE public.agent_tool_calls
+   SET outcome = CASE
+         WHEN tool LIKE 'cli:%' OR error_class ~ '^[a-z][a-z0-9_]*$' THEN 'refused'::public.tool_call_outcome
+         ELSE 'error'::public.tool_call_outcome
+       END
+ WHERE outcome = 'ok' AND error_class IS NOT NULL;
 
 -- access_change_requests (EDN-P1, #8737): ORG-BOUNDED, the apply_approvals shape above. An access
 -- change an agent asked for is decided by any person in the org the PDP lets manage members (the

@@ -181,7 +181,7 @@ func (c xacctRegistryConfig) decide() (bool, string, error) {
 	}
 	// The GitOps repo, without which nothing renders into the cluster.
 	need(envArgoAppsRepo, t2ArgoEnvForProvider(envArgoAppsRepo, c.provider, ""))
-	need(envArgoGitToken, os.Getenv(envArgoGitToken))
+	need(envArgoGitToken, e2eGitToken())
 	if len(missing) > 0 {
 		sort.Strings(missing)
 		return false, "", fmt.Errorf("%s is enabled for %s but these are unset: %s",

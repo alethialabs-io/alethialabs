@@ -159,6 +159,11 @@ type DeployParams struct {
 	// the runner; a hetzner state carrying a talosconfig then fails the deploy rather than reading the
 	// stored certificate.
 	TalosMint TalosconfigMinter
+	// GitRefresher is the GitOps credential binding the runner registered with the console before the
+	// stage (#9423). When set, the deploy renders the in-cluster `git-repo-token` refresher for the
+	// GitHub repository Secrets it wrote and reports the cluster's ServiceAccount keys back in
+	// PlanResult.GitRefresher. Nil when no repo got a GitHub App token (or the console predates it).
+	GitRefresher *GitCredentialRefresher
 }
 
 // NamespaceIdentityProvisioner provisions a per-namespace tenant cloud identity (a zero-perm identity
@@ -266,6 +271,10 @@ type PlanResult struct {
 	// result alongside the error) so the console can show WHY GitOps isn't wired
 	// instead of a bare failed job. Nil on dry-runs and cluster-less deploys.
 	GitopsStatus *argocd.GitopsStatus
+	// GitRefresher is what the in-cluster ArgoCD git credential refresher's wiring did (#9423): the
+	// cluster's ServiceAccount issuer and PUBLIC keys the runner registers with the console, or the
+	// warning that says why no refresher was applied. Nil when the deploy had none to wire.
+	GitRefresher *GitRefresherReport
 }
 
 // byoIacCloneToken is the token a BYO IaC deploy or plan clones the customer's module with: the one
@@ -1124,14 +1133,18 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 			return &result, argocdInstallError(err)
 		}
 
+		// The apps repo's ArgoCD Secret, once written: the git credential refresher renews it (#9423).
+		appsSecret := ""
 		if gitopsRequested {
 			switch {
 			case params.GitAccessToken != "":
 				// Private or public: register the token so ArgoCD authenticates its clones.
-				if err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), stdout, stderr); err != nil {
+				name, err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), vc.EnvironmentID, stdout, stderr)
+				if err != nil {
 					result.GitopsStatus = gitopsFailed(argocd.GitopsStepRepoCredentials, err)
 					return &result, fmt.Errorf("failed to connect ArgoCD to apps repo %s: %w", vc.Repositories.AppsDestinationRepo, err)
 				}
+				appsSecret = name
 			case argocd.IsRepoAnonymouslyCloneable(ctx, vc.Repositories.AppsDestinationRepo):
 				// A PUBLIC apps repo needs no credential — ArgoCD clones it anonymously, exactly as
 				// the probe just did. This keeps the keyless promise honest for public GitOps repos
@@ -1433,6 +1446,11 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 			byoAdmission = stage.ByoAdmission
 			addonDrift = stage.AddonDrift
 		}
+		// Every GitHub repository Secret is written now (the apps repo above, the BYO chart repos in
+		// the add-on stage): wire the refresher that keeps them fresh past the token's hour (#9423).
+		result.GitRefresher = wireGitRepoRefresher(ctx, params.GitRefresher,
+			refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret,
+				byoCredentialedRepos(vc, params.GitRepoTokens)), stdout, stderr)
 		// Prune managed add-ons the user disabled (removed from the desired set). Runs even
 		// when vc.AddOns is empty, so disabling the last add-on still cleans it up.
 		if pruneErr := argocd.PruneManagedAddOns(argocd.ManagedAddOnNames(vc.AddOns), stdout, stderr); pruneErr != nil {

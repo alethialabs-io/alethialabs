@@ -874,6 +874,11 @@ export interface ExecutionMetadata {
 	// fails it for reconciliation instead, stamping recovery_refused_requeue_at and orphan_risk.
 	apply_started_at?: string;
 	recovery_refused_requeue_at?: string;
+	// Jobs recover_stale_jobs failed TERMINAL (#9468): when, and which rule failed it. It keeps
+	// runner_id, so the heartbeat tells the runner holding it to stop (lib/jobs/runner-stop.ts), and
+	// update_job_status flags orphan_risk on that runner's later outcome or apply-started report.
+	recovery_failed_at?: string;
+	recovery_failed_reason?: "max_attempts" | "apply_started";
 	// DEPLOY + DETECT_DRIFT jobs (#574): GitOps wiring outcome + apps-Application health
 	// snapshot. On a wiring hard-fail the runner posts a PARTIAL result carrying which step
 	// died; absent on pre-#574 jobs. Mirrors the Go `argocd.GitopsStatus`.
@@ -2500,3 +2505,28 @@ export interface ReleaseActivityDetails {
 
 /** The structured detail an Activity row can carry (`authz_activity_log.details`). One kind today. */
 export type ActivityDetails = ReleaseActivityDetails;
+
+/**
+ * One PUBLIC ServiceAccount signing key of a cluster, as its `/openid/v1/jwks` serves it (#9423).
+ * Only the public members exist here: the route that stores a key set refuses any JWK carrying a
+ * private member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `k`), so `gitops_credential_bindings.jwks` can
+ * never hold signing material.
+ */
+export interface GitopsBindingJwk {
+	kty: "RSA" | "EC";
+	kid?: string;
+	alg?: string;
+	use?: string;
+	/** RSA modulus and exponent. */
+	n?: string;
+	e?: string;
+	/** EC curve and point. */
+	crv?: string;
+	x?: string;
+	y?: string;
+}
+
+/** A cluster's public ServiceAccount key set (`gitops_credential_bindings.jwks`, #9423). */
+export interface GitopsBindingJwks {
+	keys: GitopsBindingJwk[];
+}

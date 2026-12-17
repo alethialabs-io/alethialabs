@@ -1752,6 +1752,140 @@ jobs:
             echo "ALETHIA_E2E_CLI_BIN=${RUNNER_TEMP}/alethia" >> "$GITHUB_ENV"
           fi
 
+      # ── The e2e git credential: a SHORT-LIVED GitHub App installation token, minted per run. ──
+      #    It replaces the long-lived E2E_GIT_TOKEN PAT, which expired on 2026-12-16 and turned every
+      #    cloud's floor red at once ("authentication required: Invalid username or token",
+      #    #9404–#9407). The App is dedicated to this one purpose (one App per purpose, like the
+      #    Dependabot Sync App); its credentials are E2E_GIT_APP_CLIENT_ID + E2E_GIT_APP_PRIVATE_KEY.
+      #    It needs Contents: read & write + Metadata: read on exactly the five private fixture
+      #    repos below (docs/testing/e2e-fixture-repos.md says which repo needs which half).
+      #
+      #    FALLBACK, TEMPORARY: while the two App secrets are unset the run falls back to the
+      #    E2E_GIT_TOKEN PAT with a ::warning::, so the nightly is not broken in the window before
+      #    the App exists. Once the App secrets are set the PAT is NEVER used, even if it is still
+      #    stored. Remove the fallback (and delete the E2E_GIT_TOKEN secret) once the App is live.
+      #
+      #    Placed directly before T2, after every build step, so the token's hour starts as late
+      #    as possible. Not minted on the `templates` dimension: its repos are public templates
+      #    cloned anonymously, and the T2 step withholds the token there anyway (#4113).
+      - name: e2e git token — pick the credential source (GitHub App, else the legacy PAT)
+        id: e2e_git_src
+        if: steps.gate.outputs.run == 'true' && env.E2E_DIMENSION != 'templates'
+        env:
+          HAS_APP: ${{ secrets.E2E_GIT_APP_CLIENT_ID != '' && secrets.E2E_GIT_APP_PRIVATE_KEY != '' }}
+          HAS_PAT: ${{ secrets.E2E_GIT_TOKEN != '' }}
+        run: |
+          # The one place the fixture repo list is written; the mint and the refresher both read it.
+          echo "repos=alethia-e2e-apps,alethia-e2e-chart,alethia-e2e-keyless-apps-aws,alethia-e2e-keyless-apps-gcp,alethia-e2e-keyless-apps-azure" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_APP" = "true" ]; then
+            echo "source=app" >> "$GITHUB_OUTPUT"
+            echo "::notice::e2e git token: GitHub App installation token (E2E_GIT_APP_CLIENT_ID), minted for this run"
+          elif [ "$HAS_PAT" = "true" ]; then
+            echo "source=pat" >> "$GITHUB_OUTPUT"
+            echo "::warning::e2e git token: FALLING BACK to the long-lived E2E_GIT_TOKEN PAT because E2E_GIT_APP_CLIENT_ID / E2E_GIT_APP_PRIVATE_KEY are unset. Set the App secrets (docs/testing/e2e-nightly-enablement.md); this fallback is removed once the App is live."
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+            echo "::notice::e2e git token: none configured — the A0.6 / keyless layers decide for themselves whether that is a skip or a refusal"
+          fi
+
+      - name: e2e git token — mint the GitHub App installation token
+        id: e2e_git_app
+        if: steps.e2e_git_src.outputs.source == 'app'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.E2E_GIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.E2E_GIT_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: ${{ steps.e2e_git_src.outputs.repos }}
+          # WRITE, not read: the product pushes rendered manifests into the apps-destination repo,
+          # and the keyless rider's harness force-pushes a reset commit to its three repos.
+          permission-contents: write
+          permission-metadata: read
+
+      # An installation token lives ONE HOUR, and a T2 step may run for up to 335 minutes. The
+      # runner fetches a token at the START of every job (POST /jobs/{id}/git-token) and writes it
+      # into the cluster's ArgoCD repository Secret, re-applying it on every deploy. So what has to
+      # stay fresh is the token the stand-in control plane SERVES: this refresher re-mints into a
+      # file every 10 minutes and the handler (test/e2e: e2eGitToken) reads the file per request,
+      # so every job starts with at least 50 minutes on its token. The App private key lives only
+      # in this detached loop's environment — the T2 step and everything it spawns see 1-hour
+      # tokens, never the key. Every token minted is appended to a ledger the proof-bundle and
+      # runner-log scrubs redact (demos/proofs/scrub.sh, E2E_GIT_TOKEN_LEDGER).
+      - name: e2e git token — start the 10-minute refresher
+        id: e2e_git_refresh
+        if: steps.e2e_git_src.outputs.source == 'app'
+        env:
+          E2E_GIT_APP_CLIENT_ID: ${{ secrets.E2E_GIT_APP_CLIENT_ID }}
+          E2E_GIT_APP_PRIVATE_KEY: ${{ secrets.E2E_GIT_APP_PRIVATE_KEY }}
+          E2E_GIT_APP_INSTALLATION_ID: ${{ steps.e2e_git_app.outputs.installation-id }}
+          E2E_GIT_APP_REPOS: ${{ steps.e2e_git_src.outputs.repos }}
+          FIRST_TOKEN: ${{ steps.e2e_git_app.outputs.token }}
+        run: |
+          set -euo pipefail
+          TOKEN_FILE="${RUNNER_TEMP}/e2e-git-token"
+          LEDGER="${RUNNER_TEMP}/e2e-git-token.ledger"
+          MINT="${RUNNER_TEMP}/mint-e2e-git-token.sh"
+          umask 077
+          # The action's token goes into the ledger first, so the scrubs know it even if every
+          # later mint fails.
+          printf '%s\n' "$FIRST_TOKEN" > "$LEDGER"
+
+          cat > "$MINT" <<'MINTEOF'
+          #!/usr/bin/env bash
+          # Mint one installation token for the e2e fixture repos: sign an App JWT (iss = client
+          # ID, as GitHub recommends) and exchange it. Writes the token to $1 atomically and appends
+          # it to the ledger $2 FIRST, so a token the run can serve is always one the scrubs know.
+          # Prints nothing: the token must never reach a log.
+          set -uo pipefail
+          out="$1" ledger="$2"
+          umask 077
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now="$(date +%s)"
+          hdr="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+          pld="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$E2E_GIT_APP_CLIENT_ID" | b64url)"
+          key="$(mktemp)"
+          printf '%s\n' "$E2E_GIT_APP_PRIVATE_KEY" > "$key"
+          sig="$(printf '%s.%s' "$hdr" "$pld" | openssl dgst -sha256 -sign "$key" -binary | b64url)"
+          rm -f "$key"
+          [ -n "$sig" ] || exit 1
+          body="$(jq -cn --arg r "$E2E_GIT_APP_REPOS" \
+            '{repositories: ($r | split(",")), permissions: {contents: "write", metadata: "read"}}')"
+          tok="$(curl -fsS -X POST \
+            -H "Authorization: Bearer ${hdr}.${pld}.${sig}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/app/installations/${E2E_GIT_APP_INSTALLATION_ID}/access_tokens" \
+            -d "$body" | jq -r '.token // empty')" || exit 1
+          [ -n "$tok" ] || exit 1
+          printf '%s\n' "$tok" >> "$ledger"
+          printf '%s' "$tok" > "${out}.tmp" && mv "${out}.tmp" "$out"
+          MINTEOF
+          sed -i 's/^          //' "$MINT"
+          chmod 700 "$MINT"
+
+          # Prove the REFRESH path now, not at minute 60: a refresher that silently never mints
+          # leaves a long run exactly where the expired PAT left it, and the failure would surface
+          # an hour in as an ArgoCD ComparisonError nobody connects to this step.
+          if ! "$MINT" "$TOKEN_FILE" "$LEDGER" || [ ! -s "$TOKEN_FILE" ]; then
+            echo "::error::could not re-mint the e2e git token from the GitHub App — refusing to start a run whose credential dies after one hour. Check the App's installation on alethialabs-io covers the five e2e fixture repos with Contents: read & write."
+            exit 1
+          fi
+          # Mask it in THIS step's output channel. Later mints are masked by the T2 process the
+          # first time it serves each one (test/e2e: e2eGitToken).
+          echo "::add-mask::$(cat "$TOKEN_FILE")"
+
+          # Detached so it outlives this step; the job ending reaps it. A failed tick is tolerated:
+          # the file keeps the previous token, which still has 50 minutes left, and the next tick
+          # repairs it.
+          # shellcheck disable=SC2016  # $0/$1/$2 are the loop's OWN positional args.
+          nohup bash -c 'while true; do sleep 600; "$0" "$1" "$2" || true; done' "$MINT" "$TOKEN_FILE" "$LEDGER" \
+            >/dev/null 2>&1 &
+          echo "::notice::e2e git-token refresher started (every 600s → $TOKEN_FILE)"
+          {
+            echo "token_file=${TOKEN_FILE}"
+            echo "ledger=${LEDGER}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: T2 — real runner provisions a real cloud cluster
         id: t2
         if: steps.gate.outputs.run == 'true'
@@ -1808,7 +1942,18 @@ jobs:
           # and a user's copy of one is cloned anonymously; serving a token there would prove the
           # credentialed path instead — and would hand a WRITE-capable credential to a run whose
           # apps repo is a public template this organisation publishes.
-          ALETHIA_E2E_GIT_TOKEN: ${{ env.E2E_DIMENSION != 'templates' && secrets.E2E_GIT_TOKEN || '' }}
+          #
+          # The value is the run's GitHub App installation token (minted by the e2e_git_app step
+          # above), or the legacy E2E_GIT_TOKEN PAT ONLY while the App secrets are unset (the
+          # e2e_git_src step warns when it falls back). The empty-string arm on `templates` is kept
+          # as written: the mint steps skip that dimension too, but this line is the one that
+          # withholds the token, and it must not depend on them.
+          ALETHIA_E2E_GIT_TOKEN: ${{ env.E2E_DIMENSION != 'templates' && (steps.e2e_git_src.outputs.source == 'app' && steps.e2e_git_app.outputs.token || secrets.E2E_GIT_TOKEN) || '' }}
+          # The refreshed token, re-minted every 10 minutes by the e2e_git_refresh step. The
+          # stand-in control plane's git-token handler reads THIS per request (falling back to
+          # ALETHIA_E2E_GIT_TOKEN above), so a job started at minute 200 does not get the hour-old
+          # token that was minted at minute 0. Empty on the PAT fallback and on `templates`.
+          ALETHIA_E2E_GIT_TOKEN_FILE: ${{ env.E2E_DIMENSION != 'templates' && steps.e2e_git_refresh.outputs.token_file || '' }}
           # ── Per-cloud A0.6 repo overrides (P2-D, #1066). GCP + Azure often can't reuse the aws
           #    apps-repo / BYO chart: the manifests differ per cloud AND, per #687, the service-binding
           #    resolves against THAT cloud's tofu outputs. The T2 harness (t2ArgoEnvForProvider) prefers
@@ -2053,7 +2198,7 @@ jobs:
           ALETHIA_E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY: ${{ vars.E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY }}
           #    The keyless scenario brings its OWN apps repo per cloud, <prefix>-<provider>, and the
           #    harness RESETS it (force-pushes a README-only orphan commit) before spend. Unset ⇒ the
-          #    default alethialabs-io/alethia-e2e-keyless-apps-{aws,gcp,azure}. E2E_GIT_TOKEN must be
+          #    default alethialabs-io/alethia-e2e-keyless-apps-{aws,gcp,azure}. The git token must be
           #    able to PUSH to those three. The reset refuses any repo not named *keyless*-<provider>.
           ALETHIA_E2E_KEYLESS_APPS_REPO_PREFIX: ${{ vars.E2E_KEYLESS_APPS_REPO_PREFIX }}
           #    The per-cloud siblings the comment above TELLS a maintainer to use. They were missing,
@@ -2507,7 +2652,11 @@ jobs:
           # The scrub's exact-literal list is built from the credentials visible HERE. HCLOUD_TOKEN
           # is job-level and inherited; E2E_GIT_TOKEN was not exposed to this step at all, so the
           # git token was silently absent from the list the bundle is scrubbed against (#1854).
+          # All three git-token sources: the legacy PAT, the App's first token, and the ledger of
+          # every token the refresher minted after it (scrub.sh reads the ledger file line by line).
           E2E_GIT_TOKEN: ${{ secrets.E2E_GIT_TOKEN }}
+          ALETHIA_E2E_GIT_TOKEN: ${{ steps.e2e_git_app.outputs.token }}
+          E2E_GIT_TOKEN_LEDGER: ${{ steps.e2e_git_refresh.outputs.ledger }}
           ALETHIA_E2E_PROOF_OUTCOME: ${{ steps.t2.outcome }}
           ALETHIA_E2E_PROOF_RUN_TAG: nightly-${{ github.run_id }}-${{ github.run_attempt }}
           # WHICH CLAIM this bundle makes. Passed explicitly rather than left to the inherited job
@@ -2671,8 +2820,10 @@ jobs:
         env:
           # HCLOUD_TOKEN is job-level and inherited. E2E_GIT_TOKEN is NOT — it is only ever
           # exposed to the T2 step as ALETHIA_E2E_GIT_TOKEN — so the literal list would omit
-          # it unless it is named here.
+          # it unless it is named here. Same three sources as the proof-bundle scrub above.
           E2E_GIT_TOKEN: ${{ secrets.E2E_GIT_TOKEN }}
+          ALETHIA_E2E_GIT_TOKEN: ${{ steps.e2e_git_app.outputs.token }}
+          E2E_GIT_TOKEN_LEDGER: ${{ steps.e2e_git_refresh.outputs.ledger }}
         run: |
           ./demos/proofs/scrub-runner-log.sh \
             "${{ runner.temp }}/t2-runner.log" \

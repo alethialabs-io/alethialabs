@@ -2386,7 +2386,7 @@ async function enqueueEnvTransition(
 ): Promise<void> {
 	const moved = await transitionEnv(tx, envId, context, jobId, meta);
 	// Typed, so POST /api/jobs answers 409 (a state conflict) rather than 500 (#5090).
-	if (!moved) throw new EnvStateConflictError(context);
+	if (!moved) throw new EnvStateConflictError(context, envId);
 }
 
 /**

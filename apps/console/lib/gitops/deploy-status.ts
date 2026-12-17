@@ -23,6 +23,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
 import {
+	gitopsCredentialBindings,
 	jobs,
 	projectAddons,
 	projectCluster,
@@ -39,6 +40,8 @@ import type {
 	GitopsFailedStep,
 	GitopsStatusReport,
 } from "@/types/jsonb.types";
+import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
+import { resolveGitProvider } from "@/lib/git/provider-host";
 import { addonStatusSchema, argocdHealth, argocdSync } from "./argocd-status";
 
 // Our own GitOps wiring steps (set by the runner — a controlled domain, so it parses strict),
@@ -157,6 +160,54 @@ export interface GitopsDeployStatus {
 	byoAdmission: ByoAdmissionNamespaceReport[];
 	/** When the deploy that produced `byoAdmission` was created (ISO); null when there is none. */
 	byoAdmissionReportAt: string | null;
+	/** Whether ArgoCD's git credential for the apps repo is kept fresh in-cluster (#9423); null when
+	 *  there is nothing to say (direct mode, or a GitHub repo no refresher was wired for). */
+	credential: GitopsCredentialStatus | null;
+}
+
+/**
+ * The in-cluster git credential refresher's state for one environment (#9423):
+ *   - `refreshing`: the last mint succeeded;
+ *   - `pending`: registered, no mint yet;
+ *   - `needs_attention`: the last mint was refused, `reason` says why;
+ *   - `expires`: the apps repo is on GitLab or Bitbucket, whose credential is not renewed in-cluster.
+ */
+export interface GitopsCredentialStatus {
+	state: "refreshing" | "pending" | "needs_attention" | "expires";
+	/** ISO time of the last successful mint; null when there was none. */
+	lastRefreshAt: string | null;
+	/** The typed refusal (`repo_not_installed`, `installation_refused`, …); null unless needs_attention. */
+	reason: string | null;
+}
+
+/** The binding columns {@link gitopsCredentialStatus} reads. */
+export interface GitopsCredentialBindingFacts {
+	lastRefreshAt: Date | null;
+	lastRefreshError: string | null;
+}
+
+/**
+ * The credential line for one environment. A GitLab or Bitbucket apps repo is `expires` (only GitHub
+ * App tokens are refreshed in-cluster today); otherwise a binding answers from its last refresh, and
+ * an environment with no binding has nothing to show.
+ */
+export function gitopsCredentialStatus(
+	mode: "gitops" | "direct",
+	appsRepoProvider: string | null,
+	binding: GitopsCredentialBindingFacts | null,
+): GitopsCredentialStatus | null {
+	if (mode !== "gitops") return null;
+	// The apps repo decides first: a binding may exist for a GitHub chart repo alone, and must not hide
+	// that the apps repo's own credential is not renewed.
+	if (appsRepoProvider === "gitlab" || appsRepoProvider === "bitbucket") {
+		return { state: "expires", lastRefreshAt: null, reason: null };
+	}
+	if (!binding) return null;
+	const lastRefreshAt = binding.lastRefreshAt?.toISOString() ?? null;
+	if (binding.lastRefreshError) {
+		return { state: "needs_attention", lastRefreshAt, reason: binding.lastRefreshError };
+	}
+	return { state: lastRefreshAt ? "refreshing" : "pending", lastRefreshAt, reason: null };
 }
 
 /** The empty read model — an environment that has never been deployed. */
@@ -178,6 +229,7 @@ export const EMPTY_GITOPS_DEPLOY_STATUS: GitopsDeployStatus = {
 	addonDrift: [],
 	byoAdmission: [],
 	byoAdmissionReportAt: null,
+	credential: null,
 };
 
 /** One GitOps add-on drift row on the Deploy tab (#6549). */
@@ -269,6 +321,10 @@ export interface GitopsAssemblyInputs {
 		/** The GitOps bump pull request on the row (#6549); absent = none. */
 		gitopsBump?: GitopsBumpRecord | null;
 	}[];
+	/** The provider the apps repo's host resolves to (`github` | `gitlab` | `bitbucket`); absent = unknown. */
+	appsRepoProvider?: string | null;
+	/** The environment's GitOps credential binding (#9423); absent = none. */
+	credentialBinding?: GitopsCredentialBindingFacts | null;
 }
 
 const UNKNOWN = "Unknown";
@@ -372,6 +428,7 @@ export function assembleGitopsDeployStatus(inputs: GitopsAssemblyInputs): Gitops
 		// Like the warnings, a DEPLOY-time artifact: drift never re-decides a namespace's mode.
 		byoAdmission: deployJob?.gitops?.byo_admission ?? [],
 		byoAdmissionReportAt: deployJob?.gitops?.byo_admission ? deployJob.createdAt.toISOString() : null,
+		credential: gitopsCredentialStatus(mode, inputs.appsRepoProvider ?? null, inputs.credentialBinding ?? null),
 	};
 }
 
@@ -405,7 +462,7 @@ export async function readGitopsDeployStatus(
 ): Promise<GitopsDeployStatus> {
 	const db = getServiceDb();
 
-	const [repoRow, clusterRow, envRow, deployRow, driftRow, serviceRows, addonRows] =
+	const [repoRow, clusterRow, envRow, deployRow, driftRow, serviceRows, addonRows, bindingRow] =
 		await Promise.all([
 			db
 				.select({ apps_destination_repo: projectRepositories.apps_destination_repo })
@@ -498,10 +555,26 @@ export async function readGitopsDeployStatus(
 						eq(projectAddons.enabled, true),
 					),
 				),
+			db
+				.select({
+					last_refresh_at: gitopsCredentialBindings.last_refresh_at,
+					last_refresh_error: gitopsCredentialBindings.last_refresh_error,
+				})
+				.from(gitopsCredentialBindings)
+				.where(eq(gitopsCredentialBindings.environment_id, environmentId))
+				.limit(1)
+				.then((r) => r[0]),
 		]);
 
+	const appsRepo = repoRow?.apps_destination_repo ?? null;
+	const provider = appsRepo ? resolveGitProvider(appsRepo, configuredGitProviderHosts()) : null;
+
 	return assembleGitopsDeployStatus({
-		appsRepo: repoRow?.apps_destination_repo ?? null,
+		appsRepo,
+		appsRepoProvider: provider?.ok ? provider.provider : null,
+		credentialBinding: bindingRow
+			? { lastRefreshAt: bindingRow.last_refresh_at, lastRefreshError: bindingRow.last_refresh_error }
+			: null,
 		argocdUrl: clusterRow?.argocd_url ?? null,
 		lastDeployedAt: envRow?.last_deployed_at ?? null,
 		deployJob: deployRow ? jobFacts(deployRow) : null,

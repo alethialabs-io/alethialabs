@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The in-cluster ArgoCD git credential refresher's token endpoint (#9423).
+//
+// A GitHub App installation token lives one hour, and the deploy writes it into ArgoCD's repository
+// Secret once. The `git-repo-token` refresher (runner image, rendered into the cluster by the deploy)
+// calls here before each token expires, presenting its projected ServiceAccount token as a bearer. The
+// console verifies that JWT against the issuer and public keys the deploy recorded for the binding
+// (lib/gitops/sa-jwt.ts), checks the repo is one the binding names, and mints a fresh `contents: read`
+// token for that ONE repo with the same helper the runner's git-token route uses
+// (lib/git/runtime-token.ts). The App's private key never leaves the console, and nothing long-lived is
+// stored in the cluster.
+//
+// Answers, each with a typed `code` the refresher acts on (`retryable` says whether to back off and
+// retry soon or to slow down to the terminal interval):
+//   200 { token, expires_at, username }
+//   400 invalid_request · 401 unauthorized · 403 repo_not_bound | repo_not_installed |
+//   installation_refused · 429 rate_limited · 502 mint_failed · 503 mint_unavailable
+//
+// Until the caller has proved it holds the binding's ServiceAccount token, every refusal is the SAME
+// answer — 401 `unauthorized`, retryable after UNAUTHORIZED_RETRY_AFTER_SECONDS — whether the binding
+// id is unknown, deleted, not yet holding the cluster's keys, or the token does not verify. An id that
+// names no usable binding is still put through a verification against a decoy key set, so the work done
+// (and so the time taken) does not depend on the binding's state either. The specific reason is logged
+// server-side only.
+//
+// Nothing here logs the token or the JWT.
+
+import { eq, sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getServiceDb } from "@/lib/db";
+import { gitopsCredentialBindings } from "@/lib/db/schema";
+import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
+import { GITHUB_TOKEN_USERNAME } from "@/lib/gitops/credential-binding";
+import {
+	type IssuerJwksFetcher,
+	JWKS_REFETCH_MIN_INTERVAL_MS,
+	type SaJwtBinding,
+	fetchIssuerJwks,
+	verifyServiceAccountJwt,
+} from "@/lib/gitops/sa-jwt";
+import { log } from "@/lib/observability/log";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+/** Mints one binding may ask for per window: a startup burst over every repo, then ~2 per repo per hour. */
+const MINTS_PER_WINDOW = 120;
+/** The rate-limit window. */
+const WINDOW_MS = 60 * 60 * 1000;
+/** Seconds a refresher waits after a retryable answer that names no wait of its own. */
+const DEFAULT_RETRY_AFTER_SECONDS = 60;
+/**
+ * Seconds a refresher waits after `unauthorized`. Long enough that a deleted binding's leftover
+ * refresher costs little; short enough that one started before the deploy recorded the cluster's keys
+ * renews well inside its token's hour.
+ */
+const UNAUTHORIZED_RETRY_AFTER_SECONDS = 300;
+
+/**
+ * A binding no token verifies against: a public key whose private half was discarded, under an issuer
+ * outside the discovery allowlist (so it is never re-read). Used to give an unusable binding id the
+ * same verification work as a real one.
+ */
+const DECOY_BINDING: SaJwtBinding = {
+	issuer: "https://decoy.invalid/gitops",
+	audience: "https://decoy.invalid/api/gitops",
+	subject: "system:serviceaccount:decoy:decoy",
+	jwks: {
+		keys: [
+			{
+				kty: "RSA",
+				kid: "decoy",
+				alg: "RS256",
+				use: "sig",
+				n: "x4ehU6tnqGllAtX6wokXumHPKNYwQBj4P0guIlJ4LczbDX2RX0mMOHSt5Ctc_kakrWwlz78xxLOGK69oh4AwN3w9RIgd_5KtBZzuVEYHoBE1r18w0PxwiZ_eCcTvwK8FZLYBhoFKj5bomG9BMe_Oej2119E_Objj2O5wEf3QUPDr9hSnoR6T4jD1XjQwSLc-e6no5XGwrnkCaEVAPW35l1DwBfsA1sod2tUbWxegDsRC1cJ9suvvpD8Nam8vSXhfKh4fHBigyN506YCGBi4NiiYJtN21WL_fPvb-x7A432ZzryFj9LpHkFnQ_fm-8DZKfoH-EuuLaP79YPqAlmSSnQ",
+				e: "AQAB",
+			},
+		],
+	},
+	jwksFetchedAt: new Date(0),
+};
+
+/** The one answer for every refusal before the caller is authenticated. See the file header. */
+function unauthorized(): NextResponse {
+	return refuse(401, "unauthorized", true, UNAUTHORIZED_RETRY_AFTER_SECONDS);
+}
+
+/** Never re-reads keys: the decoy's verification must not reach the network. */
+const noJwksFetch: IssuerJwksFetcher = async () => null;
+
+/** The request body. */
+const tokenRequestSchema = z.object({
+	binding_id: z.uuid(),
+	repo: z.string().trim().min(1).max(2048),
+});
+
+/** A refusal: a typed `code`, whether retrying soon can help, and an optional wait. */
+function refuse(
+	status: number,
+	code: string,
+	retryable: boolean,
+	retryAfterSeconds?: number,
+): NextResponse {
+	const body: { code: string; retryable: boolean; retry_after?: number } = { code, retryable };
+	const headers = new Headers();
+	if (retryAfterSeconds !== undefined) {
+		body.retry_after = retryAfterSeconds;
+		headers.set("Retry-After", String(retryAfterSeconds));
+	}
+	return NextResponse.json(body, { status, headers });
+}
+
+/** The bearer token of `req`, or null when there is none. */
+function bearer(req: Request): string | null {
+	const header = req.headers.get("authorization") ?? "";
+	const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+	return match?.[1] ?? null;
+}
+
+/** Records the outcome of a refresh on the binding: success clears the error, a refusal records it. */
+async function recordRefresh(bindingId: string, error: string | null): Promise<void> {
+	await getServiceDb()
+		.update(gitopsCredentialBindings)
+		.set(
+			error === null
+				? { last_refresh_at: sql`now()`, last_refresh_error: null }
+				: { last_refresh_error: error },
+		)
+		.where(eq(gitopsCredentialBindings.id, bindingId));
+}
+
+/** Mints a fresh read-only installation token for one bound repo. See the file header. */
+export async function POST(req: Request) {
+	const jwt = bearer(req);
+	if (jwt === null) return unauthorized();
+
+	let raw: unknown;
+	try {
+		raw = await req.json();
+	} catch {
+		return refuse(400, "invalid_request", false);
+	}
+	const parsed = tokenRequestSchema.safeParse(raw);
+	if (!parsed.success) return refuse(400, "invalid_request", false);
+	const { binding_id: bindingId, repo } = parsed.data;
+
+	try {
+		const db = getServiceDb();
+		const [binding] = await db
+			.select({
+				id: gitopsCredentialBindings.id,
+				org_id: gitopsCredentialBindings.org_id,
+				issuer: gitopsCredentialBindings.issuer,
+				subject: gitopsCredentialBindings.subject,
+				audience: gitopsCredentialBindings.audience,
+				jwks: gitopsCredentialBindings.jwks,
+				jwks_fetched_at: gitopsCredentialBindings.jwks_fetched_at,
+				repos: gitopsCredentialBindings.repos,
+			})
+			.from(gitopsCredentialBindings)
+			.where(eq(gitopsCredentialBindings.id, bindingId))
+			.limit(1);
+		// Unknown (or deleted with its environment), or registered but the deploy has not reported the
+		// cluster's keys yet: indistinguishable from a token that does not verify (see the file header).
+		if (!binding || binding.issuer === null || binding.jwks === null) {
+			await verifyServiceAccountJwt(jwt, DECOY_BINDING, noJwksFetch);
+			return unauthorized();
+		}
+
+		// A discovery re-read is an outbound request an unauthenticated caller can trigger (a token with an
+		// unknown `kid`), so it is limited per binding independently of whether the re-read succeeds.
+		const fetchJwks: IssuerJwksFetcher = async (issuer) => {
+			const allowed = await checkRateLimit(`gitops-jwks:${binding.id}`, 1, JWKS_REFETCH_MIN_INTERVAL_MS);
+			return allowed.ok ? fetchIssuerJwks(issuer) : null;
+		};
+		const verdict = await verifyServiceAccountJwt(
+			jwt,
+			{
+				issuer: binding.issuer,
+				audience: binding.audience,
+				subject: binding.subject,
+				jwks: binding.jwks,
+				jwksFetchedAt: binding.jwks_fetched_at,
+			},
+			fetchJwks,
+		);
+		if (verdict.refreshedJwks !== null) {
+			await db
+				.update(gitopsCredentialBindings)
+				.set({ jwks: verdict.refreshedJwks, jwks_fetched_at: sql`now()` })
+				.where(eq(gitopsCredentialBindings.id, binding.id));
+		}
+		if (!verdict.ok) {
+			log.warn("gitops-token: refused a refresher token", {
+				binding_id: binding.id,
+				code: verdict.code,
+				message: verdict.message,
+			});
+			// Not recorded on the binding: the caller is unauthenticated, and its refusal must not be able
+			// to write the environment's status.
+			return unauthorized();
+		}
+
+		const limit = await checkRateLimit(`gitops-token:${binding.id}`, MINTS_PER_WINDOW, WINDOW_MS);
+		if (!limit.ok) return refuse(429, "rate_limited", true, DEFAULT_RETRY_AFTER_SECONDS);
+
+		if (!binding.repos.includes(repo)) {
+			await recordRefresh(binding.id, "repo_not_bound");
+			return refuse(403, "repo_not_bound", false);
+		}
+
+		const minted = await githubReadTokenForOrg(binding.org_id, repo);
+		if (minted.kind === "token") {
+			await recordRefresh(binding.id, null);
+			return NextResponse.json({
+				token: minted.token,
+				expires_at: minted.expiresAt.toISOString(),
+				username: GITHUB_TOKEN_USERNAME,
+			});
+		}
+		if (minted.kind === "not_installed") {
+			await recordRefresh(binding.id, "repo_not_installed");
+			return refuse(403, "repo_not_installed", false);
+		}
+		log.warn("gitops-token: the GitHub App minted no token", {
+			binding_id: binding.id,
+			reason: minted.reason,
+			message: minted.message,
+		});
+		switch (minted.reason) {
+			case "rate_limited":
+			case "unavailable":
+				await recordRefresh(binding.id, "mint_unavailable");
+				return refuse(503, "mint_unavailable", true, DEFAULT_RETRY_AFTER_SECONDS);
+			case "permission_denied":
+			case "not_found":
+				await recordRefresh(binding.id, "installation_refused");
+				return refuse(403, "installation_refused", false);
+			default:
+				await recordRefresh(binding.id, "mint_failed");
+				return refuse(502, "mint_failed", false);
+		}
+	} catch (err: unknown) {
+		log.error("gitops-token: mint failed", { binding_id: bindingId, err });
+		return refuse(503, "mint_unavailable", true, DEFAULT_RETRY_AFTER_SECONDS);
+	}
+}

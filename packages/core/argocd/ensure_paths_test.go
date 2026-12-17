@@ -198,14 +198,18 @@ func TestEnsureExternalDNSCredential(t *testing.T) {
 	})
 }
 
-// TestConfigureRepoCredentials covers the shared "repo-apps" registration: the Secret is applied
-// and the git token never appears in the log or in the command line.
+// TestConfigureRepoCredentials covers the apps-repo registration: the Secret is applied under the
+// environment's own name, and the git token never appears in the log or in the command line.
 func TestConfigureRepoCredentials(t *testing.T) {
 	stub := newKubectlStub(t, 0)
 	var stdout, stderr bytes.Buffer
 	const token = "ghp-token-must-not-be-logged"
-	if err := ConfigureRepoCredentials("https://github.com/acme/app.git", token, "x-access-token", &stdout, &stderr); err != nil {
+	name, err := ConfigureRepoCredentials("https://github.com/acme/app.git", token, "x-access-token", "env-1", &stdout, &stderr)
+	if err != nil {
 		t.Fatalf("ConfigureRepoCredentials() error = %v, want nil", err)
+	}
+	if want := RepoSecretName("env-1", "https://github.com/acme/app.git"); name != want {
+		t.Errorf("secret name = %q, want %q", name, want)
 	}
 	if !stub.calledWith("apply -f") {
 		t.Fatalf("no kubectl apply was issued: %v", stub.calls())
@@ -214,8 +218,63 @@ func TestConfigureRepoCredentials(t *testing.T) {
 	if strings.Contains(log, token) {
 		t.Error("the git token reached the job log or the command line")
 	}
-	if !strings.Contains(stdout.String(), "repo-apps") {
-		t.Errorf("the shared secret name was not reported: %q", stdout.String())
+	if !strings.Contains(stdout.String(), name) {
+		t.Errorf("the secret name was not reported: %q", stdout.String())
+	}
+	if !strings.Contains(stub.appliedManifests(), RefreshedAtAnnotation) {
+		t.Error("the Secret does not carry the refreshed-at annotation")
+	}
+}
+
+// TestRepoSecretName_PerEnvironment locks that two environments on one shared ArgoCD (namespace
+// tenants on a Fabric) get different apps-repo Secrets even for the same repo, so neither deploy
+// overwrites the other's credential; and that a snapshot with no environment id keeps the legacy name.
+func TestRepoSecretName_PerEnvironment(t *testing.T) {
+	const repo = "https://github.com/acme/apps"
+	a, b := RepoSecretName("env-a", repo), RepoSecretName("env-b", repo)
+	if a == b {
+		t.Fatalf("two environments share apps-repo Secret %q", a)
+	}
+	if a == LegacyAppsRepoSecretName || RepoSecretName("env-a", "https://github.com/acme/other") == a {
+		t.Fatalf("name %q is not per (environment, repo)", a)
+	}
+	if !strings.HasPrefix(a, "repo-apps-") || len(a) != len("repo-apps-")+12 {
+		t.Errorf("name %q is not repo-apps-<12 hex>", a)
+	}
+	if got := RepoSecretName("", repo); got != LegacyAppsRepoSecretName {
+		t.Errorf("no environment id: got %q, want the legacy name", got)
+	}
+}
+
+// TestConfigureRepoCredentials_RemovesLegacySecretOnlyForTheSameRepo: ArgoCD picks a credential by
+// URL, so a legacy "repo-apps" Secret holding an expired token for THIS repo is deleted; one naming
+// another repo belongs to an environment not yet re-deployed and is left alone.
+func TestConfigureRepoCredentials_RemovesLegacySecretOnlyForTheSameRepo(t *testing.T) {
+	const repo = "https://github.com/acme/apps"
+	b64 := base64.StdEncoding.EncodeToString
+	for _, tc := range []struct {
+		name       string
+		legacyURL  string
+		wantDelete bool
+	}{
+		{"same repo", repo, true},
+		{"another repo", "https://github.com/acme/other", false},
+		{"no legacy secret", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdoutURL := ""
+			if tc.legacyURL != "" {
+				stdoutURL = b64([]byte(tc.legacyURL))
+			}
+			stub := newKubectlStub(t, 0, stubRule{Match: "get secret repo-apps", Stdout: stdoutURL})
+			var stdout, stderr bytes.Buffer
+			if _, err := ConfigureRepoCredentials(repo, "tok", "x-access-token", "env-1", &stdout, &stderr); err != nil {
+				t.Fatal(err)
+			}
+			if got := stub.calledWith("delete secret repo-apps"); got != tc.wantDelete {
+				t.Errorf("deleted the legacy Secret = %v, want %v (calls %v)", got, tc.wantDelete, stub.calls())
+			}
+		})
 	}
 }
 

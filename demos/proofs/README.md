@@ -136,7 +136,7 @@ To enable it, add these repo **variables** (Settings → Secrets and variables �
 | `E2E_ARGO_BYO_CHART_PATH` | var | Chart directory within that repo (default `chart`). |
 | `E2E_ARGO_BYO_CHART_REVISION` | var | Git ref for the chart (default `HEAD`). |
 | `E2E_ARGO_BYO_CHART_NAMESPACE` | var | Namespace the chart installs into (default `byo-e2e`). |
-| `E2E_GIT_TOKEN` | **secret** | A git token (PAT / installation token) with **read** access to both repos. Served only via the control plane's git-token API — it is **never** written into the persisted `config_snapshot`, never logged (go-git uses BasicAuth, credential Secrets are read `-o name` only), and never uploaded (A0.0 metadata denylist). |
+| `E2E_GIT_APP_CLIENT_ID` + `E2E_GIT_APP_PRIVATE_KEY` | **secrets** | The dedicated e2e GitHub App. The nightly mints a one-hour installation token from it per run, re-mints it every 10 minutes, and serves it as `ALETHIA_E2E_GIT_TOKEN` / `ALETHIA_E2E_GIT_TOKEN_FILE` (`docs/testing/e2e-nightly-enablement.md`, "The e2e git credential"). The legacy `E2E_GIT_TOKEN` PAT is a temporary fallback used only while the App secrets are unset. The token is served only via the control plane's git-token API — it is **never** written into the persisted `config_snapshot`, never logged (go-git uses BasicAuth, credential Secrets are read `-o name` only), and never uploaded (A0.0 metadata denylist). |
 
 **BYO chart constraints (important):** bring-your-own charts sync into a **hardened,
 default-deny** ArgoCD AppProject — `clusterResourceWhitelist: []` (no CRDs, ClusterRoles,

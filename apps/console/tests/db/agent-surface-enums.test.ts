@@ -15,6 +15,7 @@ import {
 	AGENT_SCOPES,
 	APPROVAL_OPERATIONS,
 	APPROVAL_STATUSES,
+	TOOL_CALL_OUTCOMES,
 } from "@/lib/approvals/types";
 import { CREDENTIAL_KINDS } from "@/lib/authz/types";
 import {
@@ -22,6 +23,7 @@ import {
 	agentScope,
 	applyApprovalStatus,
 	approvalOperation,
+	toolCallOutcome,
 } from "@/lib/db/schema";
 
 describe("agent surface enums match the TS vocabularies", () => {
@@ -39,5 +41,9 @@ describe("agent surface enums match the TS vocabularies", () => {
 
 	it("apply_approval_status is APPROVAL_STATUSES", () => {
 		expect(applyApprovalStatus.enumValues).toEqual([...APPROVAL_STATUSES]);
+	});
+
+	it("tool_call_outcome is TOOL_CALL_OUTCOMES", () => {
+		expect(toolCallOutcome.enumValues).toEqual([...TOOL_CALL_OUTCOMES]);
 	});
 });

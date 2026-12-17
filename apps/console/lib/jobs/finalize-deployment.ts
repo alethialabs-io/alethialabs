@@ -10,10 +10,11 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
-import { transitionEnv } from "@/lib/db/env-status";
+import { ENV_TRANSITIONS, transitionEnv } from "@/lib/db/env-status";
 import { argocdHealth, argocdSync } from "@/lib/gitops/argocd-status";
 import {
 	jobs,
+	projectAddons,
 	projectCaches,
 	projectCluster,
 	projectDatabases,
@@ -33,6 +34,8 @@ import {
 import { structuralHash } from "@/lib/promotions/diff";
 import { topicSubscriptionsByTopic } from "@/lib/db/normalized-reads";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
+import type { ProjectStatus } from "@/lib/db/schema/enums";
+import { componentEventForHealth, componentTarget } from "@/lib/state-machines/component";
 import type { ProviderOutputs } from "@/types/jsonb.types";
 
 /** Service DB handle (RLS-bypassing). */
@@ -144,14 +147,18 @@ export async function setIacSourceStatus(
  * Expressed as a subquery rather than a resolved id so these best-effort status writes keep their
  * single-statement shape and stay no-ops for a template env (no row matches) and for an env with no
  * Fabric (the subquery yields NULL, which matches nothing).
+ *
+ * `envStatusIn` additionally requires the environment to be in one of those statuses — the from-set of
+ * the environment event the write belongs to — so a straggler callback matches nothing (#9388).
  */
-function iacSourceFabricScope(environmentId: string) {
+function iacSourceFabricScope(environmentId: string, envStatusIn?: readonly ProjectStatus[]) {
+	const env = eq(projectEnvironments.id, environmentId);
 	return inArray(
 		projectIacSources.fabric_id,
 		getServiceDb()
 			.select({ id: projectEnvironments.fabric_id })
 			.from(projectEnvironments)
-			.where(eq(projectEnvironments.id, environmentId)),
+			.where(envStatusIn ? and(env, inArray(projectEnvironments.status, [...envStatusIn])) : env),
 	);
 }
 
@@ -195,6 +202,14 @@ export async function finalizeDeployment(jobId: string) {
 		const snap = iacSnapshotSchema.parse(job.config_snapshot ?? {});
 		if (snap.iac_source) {
 			const deploying = job.job_type === "DEPLOY";
+			// Gated on the environment being where the event this write belongs to may fire from:
+			// deploySuccess's from-set for a DEPLOY, destroySuccess's for a DESTROY. The status route
+			// finalizes before it moves the environment, so a legitimate callback always matches; a
+			// straggler does not. Before #9388 this write was ungated, so a DEPLOY success arriving after
+			// the environment's teardown re-pinned the commit and marked the module ACTIVE under a
+			// DESTROYED environment (invariant I8), and a DESTROY success arriving after a redeploy
+			// cleared the pin of a module that runs again.
+			const gate = ENV_TRANSITIONS[deploying ? "deploySuccess" : "destroySuccess"].from;
 			await db
 				.update(projectIacSources)
 				.set({
@@ -213,41 +228,62 @@ export async function finalizeDeployment(jobId: string) {
 						// Keyed on the env's FABRIC, matching every read since #839 — see
 						// iacSourceFabricScope. Keying on environment_id lost this write entirely
 						// whenever the deploying env was not the env the source was attached through.
-						iacSourceFabricScope(job.environment_id),
+						iacSourceFabricScope(job.environment_id, gate),
 					),
 				);
 		}
 	}
 
 	// A successful DESTROY tore the environment's infrastructure down: record that on the rows that say
-	// whether a cluster runs (#6122). The environment's deploy stamp is cleared and its cluster row is
-	// marked DESTROYED, so "a cluster under management" (lib/queries/usage-counts.ts) stops counting it —
-	// including after a later plan moves the environment back to DRAFT, which a status alone cannot tell
-	// apart from a live environment's re-plan. Gated on the environment still being in the teardown the
-	// status route is about to finish (destroySuccess's from-set): a straggler arriving after a redeploy
-	// must not erase the stamp of infrastructure that exists again.
+	// whether anything runs (#6122, #9425). The environment's deploy stamp is cleared and its cluster,
+	// database, cache and queue rows are marked DESTROYED, so "a cluster under management"
+	// (lib/queries/usage-counts.ts) stops counting it — including after a later plan moves the
+	// environment back to DRAFT, which a status alone cannot tell apart from a live environment's
+	// re-plan — and the canvas, which reads each node's state from its row (lib/canvas/node-status.ts
+	// resolveNodeStatus), stops showing a torn-down database, cache or queue as live. Before #9425 only
+	// the cluster row was marked, so those rows stayed ACTIVE under a DESTROYED environment; before
+	// #9388 the environment's add-ons (whose health the deploy recorded ACTIVE) were left ACTIVE too.
+	// Every write here is the component machine's `destroySucceeded` (lib/state-machines/component.ts).
+	// Gated on the environment still being in the teardown the status route is about to finish
+	// (destroySuccess's from-set): a straggler arriving after a redeploy must not erase the stamp of
+	// infrastructure that exists again. One transaction, so the rows never disagree with the stamp.
 	if (job.job_type === "DESTROY") {
-		const torn = await db
-			.update(projectEnvironments)
-			.set({ last_deployed_at: null, updated_at: new Date() })
-			.where(
-				and(
-					eq(projectEnvironments.id, job.environment_id),
-					inArray(projectEnvironments.status, ["DESTROYING", "QUEUED"]),
-				),
-			)
-			.returning({ id: projectEnvironments.id });
-		if (torn.length > 0) {
-			await db
-				.update(projectCluster)
-				.set({ status: "DESTROYED", updated_at: new Date() })
+		const projectId = job.project_id;
+		const environmentId = job.environment_id;
+		await db.transaction(async (tx) => {
+			const torn = await tx
+				.update(projectEnvironments)
+				.set({ last_deployed_at: null, updated_at: new Date() })
 				.where(
 					and(
-						eq(projectCluster.project_id, job.project_id),
-						eq(projectCluster.environment_id, job.environment_id),
+						eq(projectEnvironments.id, environmentId),
+						inArray(projectEnvironments.status, ["DESTROYING", "QUEUED"]),
 					),
-				);
-		}
+				)
+				.returning({ id: projectEnvironments.id });
+			if (torn.length === 0) return;
+			const now = new Date();
+			await tx
+				.update(projectCluster)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId)));
+			await tx
+				.update(projectDatabases)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectDatabases.project_id, projectId), eq(projectDatabases.environment_id, environmentId)));
+			await tx
+				.update(projectCaches)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectCaches.project_id, projectId), eq(projectCaches.environment_id, environmentId)));
+			await tx
+				.update(projectQueues)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectQueues.project_id, projectId), eq(projectQueues.environment_id, environmentId)));
+			await tx
+				.update(projectAddons)
+				.set({ status: "DESTROYED", updated_at: now })
+				.where(and(eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId)));
+		});
 		return;
 	}
 
@@ -320,19 +356,11 @@ export async function finalizeDeployment(jobId: string) {
 	if (meta.addon_status || meta.data_endpoints) {
 		const addonStatus = meta.addon_status ?? {};
 		const dataEndpoints = meta.data_endpoints ?? {};
-		const statusForApp = (
-			appName: string,
-		): "ACTIVE" | "CREATING" | "FAILED" | null => {
-			switch (addonStatus[appName]?.health) {
-				case "Healthy":
-					return "ACTIVE";
-				case "Progressing":
-					return "CREATING";
-				case "Degraded":
-					return "FAILED";
-				default:
-					return null;
-			}
+		// The component machine's event for the Application's health, and the status it writes
+		// (lib/state-machines/component.ts): Healthy → ACTIVE, Progressing → CREATING, Degraded → FAILED.
+		const statusForApp = (appName: string) => {
+			const event = componentEventForHealth(addonStatus[appName]?.health);
+			return event === null ? null : componentTarget(event);
 		};
 		const dbRows = await db
 			.select()

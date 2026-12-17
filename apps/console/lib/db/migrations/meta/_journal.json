@@ -1506,6 +1506,20 @@
       "when": 1796872729395,
       "tag": "0214_dark_starfox",
       "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1797415669308,
+      "tag": "0215_cheerful_the_hand",
+      "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1797422974197,
+      "tag": "0216_glorious_masked_marvel",
+      "breakpoints": true
     }
   ]
 }

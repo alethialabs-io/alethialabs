@@ -5,7 +5,9 @@ package argocd
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -824,12 +826,68 @@ func ApplyManifest(manifest string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+// LegacyAppsRepoSecretName is the one apps-repo Secret name every environment used to share. A
+// shared ArgoCD (the namespace placement on a Fabric) holds one Secret per name, so two tenants
+// wrote the same Secret and the last deploy decided which repo it pointed at. RepoSecretName
+// replaces it; ConfigureRepoCredentials removes the legacy Secret when it names the same repo.
+const LegacyAppsRepoSecretName = "repo-apps"
+
+// RefreshedAtAnnotation records when a repository Secret's token was last written: by the deploy,
+// then by the in-cluster `git-repo-token` refresher on every renewal (#9423).
+const RefreshedAtAnnotation = "alethia.io/refreshed-at"
+
+// RepoSecretName is the ArgoCD repository-Secret name for an environment's apps-destination repo:
+// "repo-apps-<12 hex of sha256(envID, repo URL)>". Per environment, so environments that share one
+// ArgoCD each keep their own credential. An empty envID (a snapshot from before environments carried
+// their id) keeps LegacyAppsRepoSecretName.
+func RepoSecretName(envID, repoURL string) string {
+	if envID == "" {
+		return LegacyAppsRepoSecretName
+	}
+	sum := sha256.Sum256([]byte(envID + "\n" + repoURL))
+	return LegacyAppsRepoSecretName + "-" + hex.EncodeToString(sum[:])[:12]
+}
+
 // ConfigureRepoCredentials registers the customer's apps-destination repo with ArgoCD under the
-// shared "repo-apps" Secret. BYO chart repos use ConfigureRepoCredentialsNamed with a per-repo
-// Secret name so they never collide with — or read — the apps repo's credential. username is the
-// HTTP Basic username the token's provider requires (git.TokenUsername).
-func ConfigureRepoCredentials(repoURL, token, username string, stdout, stderr io.Writer) error {
-	return ConfigureRepoCredentialsNamed(repoURL, token, username, "repo-apps", stdout, stderr)
+// environment's own Secret (RepoSecretName) and returns that name. BYO chart repos use
+// ConfigureRepoCredentialsNamed with a per-repo Secret name so they never collide with — or read —
+// the apps repo's credential. username is the HTTP Basic username the token's provider requires
+// (git.TokenUsername).
+//
+// A legacy "repo-apps" Secret for the SAME repo is removed afterwards: ArgoCD picks a credential by
+// URL, and a second Secret holding an expired token for that URL must not be the one it picks. A
+// legacy Secret for any other repo is left alone — it belongs to an environment that has not been
+// re-deployed yet.
+func ConfigureRepoCredentials(repoURL, token, username, envID string, stdout, stderr io.Writer) (string, error) {
+	name := RepoSecretName(envID, repoURL)
+	if err := ConfigureRepoCredentialsNamed(repoURL, token, username, name, stdout, stderr); err != nil {
+		return "", err
+	}
+	if name != LegacyAppsRepoSecretName {
+		removeLegacyAppsRepoSecret(repoURL, stdout, stderr)
+	}
+	return name, nil
+}
+
+// removeLegacyAppsRepoSecret deletes the legacy shared "repo-apps" Secret when its url is repoURL.
+// Best-effort: a read or delete failure is a warning, because the new per-environment Secret is
+// already in place.
+func removeLegacyAppsRepoSecret(repoURL string, stdout, stderr io.Writer) {
+	raw, err := utils.ExecuteCommandWithOutput(
+		fmt.Sprintf("kubectl get secret %s -n argocd --ignore-not-found -o jsonpath='{.data.url}'", LegacyAppsRepoSecretName),
+		".", nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: could not read the legacy %s Secret: %v\n", LegacyAppsRepoSecretName, err)
+		return
+	}
+	url, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+	if err != nil || string(url) != repoURL {
+		return
+	}
+	cmd := fmt.Sprintf("kubectl delete secret %s -n argocd --ignore-not-found", LegacyAppsRepoSecretName)
+	if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "Warning: could not remove the legacy %s Secret: %v\n", LegacyAppsRepoSecretName, err)
+	}
 }
 
 // ConfigureRepoCredentialsNamed applies an ArgoCD repository Secret (name `secretName`) granting
@@ -837,7 +895,8 @@ func ConfigureRepoCredentials(repoURL, token, username string, stdout, stderr io
 // chart repo) own an isolated credential — a shared name would let one tenant's Application read
 // another repo's token. username is sent with the token: Bitbucket Cloud refuses an access token
 // under any username but `x-token-auth`, so it must be the one the token's provider requires
-// (git.TokenUsername).
+// (git.TokenUsername). The Secret carries RefreshedAtAnnotation, which the in-cluster refresher
+// updates on every renewal.
 func ConfigureRepoCredentialsNamed(repoURL, token, username, secretName string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "Configuring ArgoCD repository credentials for %s (secret %s)\n", repoURL, secretName)
 
@@ -849,12 +908,14 @@ metadata:
   namespace: argocd
   labels:
     argocd.argoproj.io/secret-type: repository
+  annotations:
+    %s: %q
 data:
   type: %s
   url: %s
   username: %s
   password: %s
-`, secretName, b64([]byte("git")), b64([]byte(repoURL)), b64([]byte(username)), b64([]byte(token)))
+`, secretName, RefreshedAtAnnotation, time.Now().UTC().Format(time.RFC3339), b64([]byte("git")), b64([]byte(repoURL)), b64([]byte(username)), b64([]byte(token)))
 
 	tmpFile, err := os.CreateTemp("", "argocd-repo-*.yaml")
 	if err != nil {

@@ -25,7 +25,8 @@ vi.mock("@/lib/analytics/server", () => ({ captureServer: vi.fn() }));
 vi.mock("@/lib/runners/state-lock", () => ({ releaseStateLocksForJob: vi.fn().mockResolvedValue(0) }));
 
 const transitionEnv = vi.fn().mockResolvedValue(true);
-vi.mock("@/lib/db/env-status", () => ({
+vi.mock("@/lib/db/env-status", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/db/env-status")>()),
 	transitionEnv: (...a: unknown[]) => transitionEnv(...a),
 }));
 const recordEnvironmentCost = vi.fn().mockResolvedValue(undefined);
@@ -138,6 +139,36 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		expect(advanceAfterPlan).not.toHaveBeenCalled();
 		expect(transitionEnv).toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
 		expect(recordEnvironmentCost).toHaveBeenCalled();
+	});
+
+	it("returns a DEPLOYED environment to ACTIVE after its plan, not to DRAFT (#9424)", async () => {
+		// The stub answers every SELECT with this one row, so the environment read sees the deploy stamp.
+		mockDb({ ...planJob(null), last_deployed_at: new Date("2026-12-01T00:00:00Z") });
+		const res = await put({ status: "SUCCESS", execution_metadata: { cost_breakdown: { totalMonthlyCost: "1" } } });
+		expect(res.status).toBe(200);
+		expect(transitionEnv).toHaveBeenCalledWith(
+			expect.anything(),
+			"env-1",
+			"planSuccessDeployed",
+			"job-1",
+			expect.anything(),
+		);
+		expect(transitionEnv).not.toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
+	});
+
+	it("returns an environment a failed first deploy may have left resources in to FAILED, not DRAFT (#9449)", async () => {
+		// No deploy stamp, but the environment read reports a DEPLOY that began applying and never succeeded.
+		mockDb({ ...planJob(null), last_deployed_at: null, partial: true });
+		const res = await put({ status: "SUCCESS", execution_metadata: { cost_breakdown: { totalMonthlyCost: "1" } } });
+		expect(res.status).toBe(200);
+		expect(transitionEnv).toHaveBeenCalledWith(
+			expect.anything(),
+			"env-1",
+			"planSuccessPartial",
+			"job-1",
+			expect.anything(),
+		);
+		expect(transitionEnv).not.toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
 	});
 
 	it("advances a FAILED candidate once, through recordJobFailed — the path claim-time refusals share (#8417)", async () => {

@@ -16,9 +16,9 @@
 //
 // What it proves, end to end, over CRs only:
 //
-//   - repo-apps: the runner credentials ArgoCD to the apps-destination repo (the shared
-//     "repo-apps" repository Secret) and renders the "apps" app-of-apps that syncs it. This
-//     file asserts the "repo-apps" Secret exists AND the "apps" Application (derived from the
+//   - repo-apps: the runner credentials ArgoCD to the apps-destination repo (the environment's
+//     "repo-apps-<hash>" repository Secret) and renders the "apps" app-of-apps that syncs it. This
+//     file asserts that Secret exists AND the "apps" Application (derived from the
 //     persisted apps-repo infra-service decision — never hardcoded) reaches Healthy+Synced.
 //   - repo-byo-*: a bring-your-own git-source Helm chart is a managed add-on pinned to a
 //     hardened per-project AppProject with a PER-REPO "repo-byo-<hash>" credential Secret. This
@@ -70,7 +70,7 @@ import (
 )
 
 // The A0.6 configuration env vars. Repo URLs are non-secret CI vars; the token is a CI secret
-// consumed only via the git-token API (envArgoGitToken is read by controlplane.go handleGitToken).
+// consumed only via the git-token API (read through e2eGitToken by controlplane.go handleGitToken).
 //
 // Per-cloud overrides (P2-D, #1066): every repo input is ALSO resolvable per provider via a
 // "<base>_<PROVIDER>" sibling (e.g. ALETHIA_E2E_ARGO_BYO_CHART_REPO_GCP), so a leg whose chart /
@@ -140,7 +140,7 @@ func t2ArgoReposFromEnv() t2ArgoRepos {
 		byoNamespace: t2ArgoEnvForProvider(envArgoByoNamespace, provider, argocd.ByoChartNamespace(byoAddonID)),
 		// The token is a single shared secret (crosses via the API; the handler reads only the flat
 		// var), so it is NOT resolved per provider — presence is enough here.
-		tokenPresent: t2Env(envArgoGitToken, "") != "",
+		tokenPresent: e2eGitToken() != "",
 		require:      t2Truthy(t2Env(envArgoReposRequire, "")),
 	}
 }
@@ -263,6 +263,26 @@ func assertRepoCredentialSecret(ctx context.Context, kubeconfigPath, name string
 		return fmt.Errorf("ArgoCD repository credential Secret %q not found in the argocd namespace", name)
 	}
 	return nil
+}
+
+// assertAppsRepoCredentialSecret proves the apps repo's ArgoCD credential Secret exists. Its name is
+// per environment (`repo-apps-<hash>`, #9423), so it is found among the argocd namespace's repository
+// Secrets by that prefix — by name only, never reading the token.
+func assertAppsRepoCredentialSecret(ctx context.Context, kubeconfigPath string) error {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "kubectl", "--kubeconfig", kubeconfigPath,
+		"get", "secret", "-n", "argocd", "-l", "argocd.argoproj.io/secret-type=repository", "-o", "name")
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("list ArgoCD repository Secrets: %w", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "secret/repo-apps-") {
+			return nil
+		}
+	}
+	return fmt.Errorf("no repo-apps-<hash> repository credential Secret in the argocd namespace (found: %q)", strings.TrimSpace(string(out)))
 }
 
 // assertArgoAppManagesResources proves the named Application is NOT vacuously empty: it reads the

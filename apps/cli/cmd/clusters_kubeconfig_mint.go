@@ -218,7 +218,7 @@ func kubeMintRefusal(err error, tier types.KubeconfigMintTier) error {
 	case http.StatusNotFound:
 		return say("the cluster was not found in the active organization (`alethia org switch`, or pass --org)", "alethia cluster list")
 	case http.StatusConflict:
-		return say(fmt.Sprintf("%s — deploy the environment first (`alethia project apply`)", apiErr.Message), "")
+		return say(fmt.Sprintf("%s — deploy the environment first (`alethia project deploy`)", apiErr.Message), "")
 	case http.StatusUnprocessableEntity:
 		return say(apiErr.Message, "")
 	case http.StatusTooManyRequests:

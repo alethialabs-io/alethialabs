@@ -19,8 +19,8 @@
 // no single owner drifts by OMISSION — a word nobody can account for looks exactly like one
 // everybody agreed on.
 //
-// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 46 values
-// across 18 status-bearing enums that this vocabulary has no word for. Every one of them resolves
+// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 48 values
+// across 19 status-bearing enums that this vocabulary has no word for. Every one of them resolves
 // to StatusTierIdle — "present but not doing anything" — on BOTH surfaces, which for an approved
 // promotion or a blocked one is wrong in the same way on both. Fixing that is a vocabulary
 // decision, not a rendering one, and it does not belong to the generator.
@@ -213,7 +213,7 @@ var StatusVocabulary = []StatusWord{
 		Sources: []string{"access_change_status.failed", "alert_delivery_status.failed", "cloud_identity_status.failed", "component_status.FAILED", "connector_health_status.failed", "design_proposal_status.failed", "git_pr_plan_status.failed", "git_webhook_outcome.failed", "kubeconfig_mint_status.failed", "project_status.FAILED", "promotion_status.FAILED", "provision_job_status.FAILED", "support_inbound_status.failed"},
 		Note:    ""},
 	{Status: "error", Tier: StatusTierFailed, Provenance: StatusFromEnum,
-		Sources: []string{"stripe_webhook_event_status.error"},
+		Sources: []string{"stripe_webhook_event_status.error", "tool_call_outcome.error"},
 		Note:    ""},
 	{Status: "errored", Tier: StatusTierFailed, Provenance: StatusFromWire,
 		Sources: []string{"NOTHING EMITS THIS. A past-tense alias of `failed`, kept because it is a word a hand-written wire status reaches for; it appears in packages/ui/tests/status-badge.test.tsx and nowhere else in the product. Delete it if a census ever proves it unreachable"},
@@ -298,7 +298,7 @@ type StatusGap struct {
 	Value string
 }
 
-// StatusVocabularyGaps is every such value, derived rather than declared: of the 93 pgEnums in the
+// StatusVocabularyGaps is every such value, derived rather than declared: of the 94 pgEnums in the
 // schema, an enum counts as status-bearing when at least one of ITS OWN values is a vocabulary
 // word. The rule needs no maintenance and cannot quietly stop covering an enum, and it is
 // deliberately a little over-inclusive — audit_action is here only because DESTROYED is both a
@@ -354,4 +354,6 @@ var StatusVocabularyGaps = []StatusGap{
 	{Enum: "support_inbound_status", Value: "threaded"},
 	{Enum: "support_inbound_status", Value: "case_created"},
 	{Enum: "support_inbound_status", Value: "unmatched"},
+	{Enum: "tool_call_outcome", Value: "ok"},
+	{Enum: "tool_call_outcome", Value: "refused"},
 }

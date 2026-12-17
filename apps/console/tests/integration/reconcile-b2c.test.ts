@@ -16,7 +16,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { finalizeDeployment } from "@/lib/jobs/finalize-deployment";
 import { maybeAutoHeal } from "@/lib/reconcile/auto-heal";
 import { getServiceDb } from "@/lib/db";
-import { setEnvStatus, transitionEnv } from "@/lib/db/env-status";
+import { readEnvFootprint, setEnvStatus, transitionEnv } from "@/lib/db/env-status";
 import {
 	fleetActions,
 	jobLogs,
@@ -260,6 +260,67 @@ describeIfDb("B2c reconcile — real Postgres", () => {
 		await convergeEnvStatuses(db);
 
 		expect(await statusOf(planCancelled)).toBe("DRAFT"); // read-only plan → DRAFT, not FAILED
+	});
+
+	it("convergence (#9424): a settled PLAN on a DEPLOYED env returns it to ACTIVE, not DRAFT", async () => {
+		// A plan applies nothing: an env whose infrastructure runs (deploy stamp set) must not read Draft.
+		const deployedPlanned = await seedEnv(projectId, "conv-plan-deployed", "QUEUED");
+		await db
+			.update(projectEnvironments)
+			.set({ last_deployed_at: min(1) })
+			.where(eq(projectEnvironments.id, deployedPlanned));
+		await seedJob(projectId, deployedPlanned, "PLAN", "SUCCESS", min(2));
+
+		await convergeEnvStatuses(db);
+
+		expect(await statusOf(deployedPlanned)).toBe("ACTIVE");
+	});
+
+	it("convergence (#9449): a settled PLAN after a first deploy that failed mid-apply returns to FAILED, not DRAFT", async () => {
+		// The repro: the first DEPLOY began applying (the runner posted apply_started_at) and failed, so
+		// no deploy stamp exists; then a plan succeeded. Partial resources may exist and bill, so the
+		// environment must not rest at the idle DRAFT.
+		const partial = await seedEnv(projectId, "conv-plan-partial", "QUEUED");
+		const failedApply = await seedJob(projectId, partial, "DEPLOY", "FAILED", min(1));
+		await db
+			.update(jobs)
+			.set({ execution_metadata: { apply_started_at: min(1).toISOString() } })
+			.where(eq(jobs.id, failedApply));
+		await seedJob(projectId, partial, "PLAN", "SUCCESS", min(2));
+
+		// A cancel that tore down a started apply carries orphan_risk instead: the same verdict.
+		const orphaned = await seedEnv(projectId, "conv-plan-orphan", "QUEUED");
+		const cancelledApply = await seedJob(projectId, orphaned, "DEPLOY", "CANCELLED", min(1));
+		await db.update(jobs).set({ execution_metadata: { orphan_risk: true } }).where(eq(jobs.id, cancelledApply));
+		await seedJob(projectId, orphaned, "PLAN", "SUCCESS", min(2));
+
+		// A deploy that failed BEFORE its apply began created nothing: DRAFT stays right.
+		const neverApplied = await seedEnv(projectId, "conv-plan-no-apply", "QUEUED");
+		await seedJob(projectId, neverApplied, "DEPLOY", "FAILED", min(1));
+		await seedJob(projectId, neverApplied, "PLAN", "SUCCESS", min(2));
+
+		// A successful DESTROY after the failed apply tore its leftovers down: DRAFT again.
+		const tornDown = await seedEnv(projectId, "conv-plan-torn-down", "QUEUED");
+		const tornApply = await seedJob(projectId, tornDown, "DEPLOY", "FAILED", min(1));
+		await db
+			.update(jobs)
+			.set({ execution_metadata: { apply_started_at: min(1).toISOString() } })
+			.where(eq(jobs.id, tornApply));
+		await seedJob(projectId, tornDown, "DESTROY", "SUCCESS", min(2));
+		await seedJob(projectId, tornDown, "PLAN", "SUCCESS", min(3));
+
+		// The read the runner callback settles a plan with agrees with the convergence backstop.
+		expect(await readEnvFootprint(db, partial)).toBe("partial");
+		expect(await readEnvFootprint(db, orphaned)).toBe("partial");
+		expect(await readEnvFootprint(db, neverApplied)).toBe("none");
+		expect(await readEnvFootprint(db, tornDown)).toBe("none");
+
+		await convergeEnvStatuses(db);
+
+		expect(await statusOf(partial)).toBe("FAILED");
+		expect(await statusOf(orphaned)).toBe("FAILED");
+		expect(await statusOf(neverApplied)).toBe("DRAFT");
+		expect(await statusOf(tornDown)).toBe("DRAFT");
 	});
 
 	it("convergence (#6736): an UNCLAIMED job past the TTL is cancelled with a reason, then its env settles", async () => {

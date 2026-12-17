@@ -13,7 +13,7 @@
 
 import "server-only";
 import { and, count, eq, gte } from "drizzle-orm";
-import { installationTokenForJob } from "@/app/api/jobs/[id]/git-token/installation-token";
+import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
 import { getValidProviderToken } from "@/app/server/actions/identities";
 import { abuseLimit } from "@/lib/abuse/limits";
 import { COST_GUARD_FAILED_OPEN_EVENT, raisePlatformAbuseAlert } from "@/lib/abuse/platform-alert";
@@ -104,7 +104,7 @@ async function getJson(url: string, token: string | null): Promise<unknown> {
  */
 async function githubReadToken(orgId: string, repoUrl: string): Promise<string | null> {
 	try {
-		const installed = await installationTokenForJob(orgId, repoUrl);
+		const installed = await githubReadTokenForOrg(orgId, repoUrl);
 		return installed.kind === "token" ? installed.token : null;
 	} catch {
 		return null;

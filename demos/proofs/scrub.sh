@@ -45,6 +45,15 @@ scrub_literals_from_env() {
 		"${ALIBABA_CLOUD_ACCESS_KEY_ID:-}"; do
 		[ -n "$v" ] && literals+="$v"$'\n'
 	done
+	# The e2e git token is a GitHub App installation token that lives one hour, so the nightly
+	# re-mints it every 10 minutes (e2e-nightly.yml, e2e_git_refresh). Only the FIRST one is in any
+	# env var; every one minted is a line of this ledger. A token the run served but the list never
+	# saw is the #1854 shape, so the ledger is read whole.
+	if [ -n "${E2E_GIT_TOKEN_LEDGER:-}" ] && [ -r "$E2E_GIT_TOKEN_LEDGER" ]; then
+		while IFS= read -r v || [ -n "$v" ]; do
+			[ -n "$v" ] && literals+="$v"$'\n'
+		done <"$E2E_GIT_TOKEN_LEDGER"
+	fi
 	SCRUB_LITERALS="$literals"
 	export SCRUB_LITERALS
 }
@@ -690,13 +699,23 @@ EOF
 	for name in "${cred_vars[@]}"; do
 		export "$name=harvest-FAKE-PLACEHOLDER-${name}-DO-NOT-LEAK"
 	done
+	# The refreshed e2e git tokens arrive as a LEDGER FILE, not an env var: two lines, so a reader
+	# that kept only the first (or only the last) is caught too.
+	local saved_ledger="${E2E_GIT_TOKEN_LEDGER:-}"
+	export E2E_GIT_TOKEN_LEDGER="$work/e2e-git-token.ledger"
+	printf '%s\n%s\n' harvest-FAKE-PLACEHOLDER-LEDGER-1-DO-NOT-LEAK harvest-FAKE-PLACEHOLDER-LEDGER-2-DO-NOT-LEAK >"$E2E_GIT_TOKEN_LEDGER"
 	scrub_literals_from_env
 	for name in "${cred_vars[@]}"; do
 		grep -qF "harvest-FAKE-PLACEHOLDER-${name}-DO-NOT-LEAK" <<<"$SCRUB_LITERALS" || missed+=" $name"
 	done
+	for name in LEDGER-1 LEDGER-2; do
+		grep -qF "harvest-FAKE-PLACEHOLDER-${name}-DO-NOT-LEAK" <<<"$SCRUB_LITERALS" || missed+=" E2E_GIT_TOKEN_LEDGER(${name})"
+	done
 	for name in "${cred_vars[@]}"; do
 		unset "$name"
 	done
+	rm -f "$E2E_GIT_TOKEN_LEDGER"
+	if [ -n "$saved_ledger" ]; then export E2E_GIT_TOKEN_LEDGER="$saved_ledger"; else unset E2E_GIT_TOKEN_LEDGER; fi
 	SCRUB_LITERALS="$saved_literals"
 	export SCRUB_LITERALS
 	if [ -n "$missed" ]; then

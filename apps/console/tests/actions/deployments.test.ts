@@ -13,11 +13,13 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 import { finalizeDeployment } from "@/lib/jobs/finalize-deployment";
 import { getServiceDb } from "@/lib/db";
 import {
+	projectAddons,
 	projectCaches,
 	projectCluster,
 	projectDatabases,
 	projectEnvironments,
 	projectIacSources,
+	projectQueues,
 } from "@/lib/db/schema";
 
 type Captured = { table: unknown; set: Record<string, unknown> | undefined };
@@ -54,6 +56,8 @@ function mockDb(jobRows: unknown[], opts?: { casUpdated?: boolean; tornRows?: un
 		returning: () => ({
 			then: (resolve: (v: unknown) => void) => resolve(opts?.tornRows ?? [{ id: "env-1" }]),
 		}),
+		// A DESTROY's teardown runs in one transaction; the stub hands the same chain in as `tx`.
+		transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(db),
 		// The env-status CAS goes through db.execute<{updated}>(...) — return the seeded result.
 		execute: (query: unknown) => {
 			executeCalls.push(query);
@@ -118,12 +122,21 @@ describe("finalizeDeployment — guards, and what a DESTROY writes", () => {
 		expect(updates).toHaveLength(0);
 	});
 
-	it("records a non-BYO DESTROY's teardown: the env's deploy stamp cleared, its cluster DESTROYED (#6122)", async () => {
+	it("records a non-BYO DESTROY's teardown: the env's deploy stamp cleared, its cluster, databases, caches, queues and add-ons DESTROYED (#6122, #9425, #9388)", async () => {
 		const { updates, writeFor } = mockDb([{ ...fullJob(), job_type: "DESTROY" }]);
 		await finalizeDeployment("job-1");
-		expect(updates.map((u) => u.table)).toEqual([projectEnvironments, projectCluster]);
+		expect(updates.map((u) => u.table)).toEqual([
+			projectEnvironments,
+			projectCluster,
+			projectDatabases,
+			projectCaches,
+			projectQueues,
+			projectAddons,
+		]);
 		expect(writeFor(projectEnvironments)?.set).toMatchObject({ last_deployed_at: null });
-		expect(writeFor(projectCluster)?.set).toMatchObject({ status: "DESTROYED" });
+		for (const table of [projectCluster, projectDatabases, projectCaches, projectQueues, projectAddons]) {
+			expect(writeFor(table)?.set).toMatchObject({ status: "DESTROYED" });
+		}
 	});
 
 	it("a DESTROY success arriving after a redeploy (the env no longer tearing down) marks no cluster", async () => {
@@ -316,7 +329,15 @@ describe("finalizeDeployment — BYO IaC deployed-commit tracking", () => {
 		const { updates, writeFor } = mockDb([job]);
 		await finalizeDeployment("job-1");
 		// A DESTROY carries no tofu outputs — the pin clear, then the teardown record (#6122).
-		expect(updates.map((u) => u.table)).toEqual([projectIacSources, projectEnvironments, projectCluster]);
+		expect(updates.map((u) => u.table)).toEqual([
+			projectIacSources,
+			projectEnvironments,
+			projectCluster,
+			projectDatabases,
+			projectCaches,
+			projectQueues,
+			projectAddons,
+		]);
 		expect(writeFor(projectIacSources)?.set).toMatchObject({ deployed_commit_sha: null });
 	});
 

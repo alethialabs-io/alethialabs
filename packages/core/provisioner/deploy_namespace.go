@@ -497,10 +497,16 @@ func runNamespaceDeploy(ctx context.Context, params DeployParams) (_ *PlanResult
 	if gitopsRequested {
 		switch {
 		case params.GitAccessToken != "":
-			if err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), stdout, stderr); err != nil {
+			// The Secret is per environment (argocd.RepoSecretName): this ArgoCD is the Fabric's, shared
+			// with other placements, and each keeps its own credential.
+			appsSecret, err := argocd.ConfigureRepoCredentials(vc.Repositories.AppsDestinationRepo, params.GitAccessToken, gitUsernameFor(vc, vc.Repositories.AppsDestinationRepo), vc.EnvironmentID, stdout, stderr)
+			if err != nil {
 				result.GitopsStatus = gitopsFailed(argocd.GitopsStepRepoCredentials, err)
 				return &result, fmt.Errorf("failed to connect ArgoCD to apps repo %s: %w", vc.Repositories.AppsDestinationRepo, err)
 			}
+			// Keep it fresh past the GitHub token's hour (#9423). A placement has no BYO chart repos.
+			result.GitRefresher = wireGitRepoRefresher(ctx, params.GitRefresher,
+				refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret, nil), stdout, stderr)
 		case argocd.IsRepoAnonymouslyCloneable(ctx, vc.Repositories.AppsDestinationRepo):
 			fmt.Fprintf(stdout, "Apps repo %s is publicly cloneable — ArgoCD will clone it anonymously; no git token required.\n", vc.Repositories.AppsDestinationRepo)
 		default:

@@ -10,8 +10,9 @@
 //   · `startStubRunner` — the runner. It settles each queued job of one project: a PLAN succeeds with
 //     the plan in fixtures/hetzner-plan.json, a verify receipt that passes, the plan digest stamped
 //     the way the status route stamps it, and the log lines the scenario gives it, and moves the
-//     environment to DRAFT as the runner callback does. A DEPLOY or a DESTROY succeeds and moves the
-//     environment to ACTIVE or DESTROYED. No cloud is called.
+//     environment to where the runner callback rests it: ACTIVE when it holds a deployment, else
+//     DRAFT. A DEPLOY or a DESTROY succeeds and moves the environment to ACTIVE or DESTROYED,
+//     stamping or clearing its deploy stamp as finalizeDeployment does. No cloud is called.
 //   · `seedOrg` / `seedEnvironment` — an organization with one person (an owner, through the real
 //     community PDP over Postgres) and a Hetzner project with a staging environment.
 //   · `gradeEnvironment` — what the database holds afterwards. The scenarios are graded on these rows,
@@ -30,6 +31,7 @@ import { seedAuthz } from "@/lib/authz/seed";
 import { BUILTIN_ROLE_IDS } from "@/lib/authz/registry";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
+import { ENV_TRANSITIONS, planSuccessContext } from "@/lib/db/env-status";
 import {
 	applyApprovals,
 	cloudIdentities,
@@ -234,16 +236,26 @@ async function settleQueued(projectId: string, script: StubRunnerScript): Promis
 					completed_at: new Date(),
 				})
 				.where(eq(jobs.id, job.id));
-			// The runner callback's `planSuccess` transition (lib/db/env-status.ts): QUEUED → DRAFT.
+			// The runner callback's plan transition (lib/db/env-status.ts `planSuccessContext`): back to
+			// ACTIVE for a deployed environment, DRAFT for one that never was (#9424).
 			if (job.environment_id) {
-				await db.update(projectEnvironments).set({ status: "DRAFT" }).where(eq(projectEnvironments.id, job.environment_id));
+				const [env] = await db
+					.select({ last_deployed_at: projectEnvironments.last_deployed_at })
+					.from(projectEnvironments)
+					.where(eq(projectEnvironments.id, job.environment_id));
+				const to = ENV_TRANSITIONS[planSuccessContext(env?.last_deployed_at != null ? "deployed" : "none")].to;
+				await db.update(projectEnvironments).set({ status: to }).where(eq(projectEnvironments.id, job.environment_id));
 			}
 		} else {
 			await db.update(jobs).set({ status: "SUCCESS", completed_at: new Date() }).where(eq(jobs.id, job.id));
 			if (job.environment_id) {
 				await db
 					.update(projectEnvironments)
-					.set({ status: job.job_type === "DESTROY" ? "DESTROYED" : "ACTIVE" })
+					.set(
+						job.job_type === "DESTROY"
+							? { status: "DESTROYED", last_deployed_at: null }
+							: { status: "ACTIVE", last_deployed_at: new Date() },
+					)
 					.where(eq(projectEnvironments.id, job.environment_id));
 			}
 		}

@@ -39,7 +39,11 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import {
+	type EnvFootprint,
 	type EnvTransitionContext,
+	envFootprint,
+	partialDeploySql,
+	planSuccessContext,
 	transitionEnv,
 } from "@/lib/db/env-status";
 import type {
@@ -183,6 +187,10 @@ type ConvergeCandidate = {
 	org_id: string | null;
 	project_id: string | null;
 	current_status: ProjectStatus;
+	/** Whether the env holds a deployment (`last_deployed_at` is set) — where a settled plan rests (#9424). */
+	deployed: boolean;
+	/** Whether a failed DEPLOY on it began applying, with nothing succeeding since (#9449, `partialDeploySql`). */
+	partial: boolean;
 	job_id: string;
 	job_type: ProvisionJobType;
 	job_status: ProvisionJobStatus;
@@ -193,13 +201,16 @@ type ConvergeCandidate = {
  * env. SUCCESS routes to the job's success terminal. For DEPLOY/DESTROY a FAILED *or* CANCELLED job
  * settles the env to FAILED (a cancelled apply/teardown may leave partially-applied infra — FAILED is
  * the honest "needs attention" resting state). A PLAN is READ-ONLY, so a cancelled plan touched
- * nothing: it settles back to DRAFT (its success target), not FAILED — only a genuinely FAILED plan
- * marks the env FAILED. The CAS from-set still guards every move. Non-lifecycle job types never reach
+ * nothing: it settles where a successful plan would — ACTIVE for an env that holds a deployment,
+ * FAILED for one a failed first deploy may have left resources in (#9449), DRAFT for one that holds
+ * nothing (`planSuccessContext`, #9424) — not FAILED for the plan's own sake; only a genuinely FAILED
+ * plan marks the env FAILED. The CAS from-set still guards every move. Non-lifecycle job types never reach
  * here (the candidate query only selects DEPLOY/DESTROY/PLAN).
  */
 function convergenceContextFor(
 	jobType: ProvisionJobType,
 	jobStatus: ProvisionJobStatus,
+	footprint: EnvFootprint,
 ): EnvTransitionContext | null {
 	const success = jobStatus === "SUCCESS";
 	switch (jobType) {
@@ -208,9 +219,9 @@ function convergenceContextFor(
 		case "DESTROY":
 			return success ? "destroySuccess" : "destroyFailed";
 		case "PLAN":
-			// A read-only plan changes no infra — SUCCESS and a benign CANCELLED both rest at DRAFT;
-			// only a real FAILED plan settles FAILED.
-			return jobStatus === "FAILED" ? "planFailed" : "planSuccess";
+			// A read-only plan changes no infra — SUCCESS and a benign CANCELLED both rest where the
+			// env was (ACTIVE when deployed, FAILED over a partial first deploy, else DRAFT).
+			return jobStatus === "FAILED" ? "planFailed" : planSuccessContext(footprint);
 		default:
 			return null;
 	}
@@ -230,6 +241,8 @@ async function findCandidates(db: Db): Promise<ConvergeCandidate[]> {
 		       e.org_id         AS org_id,
 		       e.project_id     AS project_id,
 		       e.status         AS current_status,
+		       (e.last_deployed_at IS NOT NULL) AS deployed,
+		       ${partialDeploySql(sql`e.id`)} AS partial,
 		       l.id             AS job_id,
 		       l.job_type       AS job_type,
 		       l.status         AS job_status
@@ -297,7 +310,7 @@ export async function convergeEnvStatuses(
 	const candidates = await findCandidates(db);
 	let converged = 0;
 	for (const c of candidates) {
-		const context = convergenceContextFor(c.job_type, c.job_status);
+		const context = convergenceContextFor(c.job_type, c.job_status, envFootprint(c.deployed, c.partial));
 		if (!context) continue;
 		try {
 			// silent: an expected rejection (env moved under us) must not alert-storm; the CAS from-set

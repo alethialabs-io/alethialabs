@@ -40,6 +40,8 @@ import { reportJobUsageOnce } from "@/lib/billing/meter";
 import { getServiceDb } from "@/lib/db";
 import {
 	type EnvTransitionContext,
+	planSuccessContext,
+	readEnvFootprint,
 	transitionEnv,
 } from "@/lib/db/env-status";
 import { JOB_NOT_OWNED_SQLSTATE, pgErrorCode } from "@/lib/db/pg-error";
@@ -60,6 +62,7 @@ import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
 import { verifyRunnerToken } from "@/lib/runners/auth";
+import { isRunnerReportStatus, RUNNER_REPORT_EVENTS, RUNNER_REPORT_STATUSES } from "@/lib/state-machines/job";
 
 export async function PUT(
 	req: Request,
@@ -86,13 +89,16 @@ export async function PUT(
 			);
 		}
 
-		const validStatuses = ["PROCESSING", "SUCCESS", "FAILED", "CANCELLED"];
-		if (!validStatuses.includes(status)) {
+		// A runner's report is one of the job machine's report events (lib/state-machines/job.ts); the
+		// statuses it may post are that table's, not a list kept here. update_job_status enforces the
+		// event's from-set in the database.
+		if (!isRunnerReportStatus(status)) {
 			return NextResponse.json(
-				{ error: `status must be one of: ${validStatuses.join(", ")}` },
+				{ error: `status must be one of: ${RUNNER_REPORT_STATUSES.join(", ")}` },
 				{ status: 400 },
 			);
 		}
+		const event = RUNNER_REPORT_EVENTS[status];
 
 		// Ingest-side secret gate (console's OWN trust boundary — the runner's scrub cannot be
 		// relied on: legacy / mid-rollout / self-registered runners post whatever they want, and
@@ -157,6 +163,7 @@ export async function PUT(
 		if (!updateRow?.applied) {
 			jlog.info("job-status callback was a no-op (job already terminal); skipping side-effects", {
 				attempted_status: status,
+				event,
 			});
 			return NextResponse.json({ success: true, applied: false });
 		}
@@ -487,7 +494,10 @@ export async function PUT(
 					}
 				} else if (job.job_type === "PLAN") {
 					if (status === "SUCCESS") {
-						await move("planSuccess");
+						// A plan applies nothing: an environment whose infrastructure runs goes back to ACTIVE
+						// (#9424), one whose failed first deploy may have left resources goes back to FAILED
+						// (#9449), and only one where nothing was applied (or all was torn down) rests at DRAFT.
+						await move(planSuccessContext(await readEnvFootprint(db, environmentId)));
 
 						// Persist what this plan says the environment COSTS. The runner has already run
 						// Infracost (packages/core/infracost) and posted the breakdown; until now nobody

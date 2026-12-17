@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// Pins POST /api/jobs/[id]/gitops-binding (#9423): only the runner that owns a RUNNING DEPLOY job may
+// register its environment's binding, only for github.com repos the job references, the key set must
+// be public, and a call without keys never clears keys already recorded.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { gitopsCredentialBindings, jobs, projectAddons, projectRepositories } from "@/lib/db/schema";
+
+const RUNNER = "11111111-1111-1111-1111-111111111111";
+const ENV = "22222222-2222-2222-2222-222222222222";
+const APPS = "https://github.com/acme/apps";
+const CHART = "https://github.com/acme/charts";
+
+const verifyRunnerToken = vi.fn();
+vi.mock("@/lib/runners/auth", () => ({
+	verifyRunnerToken: (req: Request) => verifyRunnerToken(req),
+}));
+
+vi.mock("@/lib/observability/log", () => {
+	const l = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => l };
+	return { log: l };
+});
+
+vi.mock("@/lib/config/auth", () => ({
+	getGitlabBaseUrl: () => "https://code.acme.example",
+}));
+
+/** The rows each table's SELECT resolves to. */
+let rowsByTable = new Map<unknown, unknown[]>();
+/** What the upsert was called with. */
+let inserted: { values: Record<string, unknown>; set: Record<string, unknown> } | null = null;
+
+const fakeDb = {
+	select: () => ({
+		from: (table: unknown) => {
+			const rows = rowsByTable.get(table) ?? [];
+			return {
+				where: () => Object.assign(Promise.resolve(rows), { limit: () => Promise.resolve(rows) }),
+			};
+		},
+	}),
+	insert: (table: unknown) => {
+		expect(table).toBe(gitopsCredentialBindings);
+		return {
+			values: (values: Record<string, unknown>) => ({
+				onConflictDoUpdate: ({ set }: { set: Record<string, unknown> }) => {
+					inserted = { values, set };
+					return { returning: () => Promise.resolve([{ id: "binding-1" }]) };
+				},
+			}),
+		};
+	},
+};
+vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb }));
+
+/** Seeds a job; `overrides` replace job columns. */
+function seed(overrides: Record<string, unknown> = {}, chartRepos: string[] = [CHART]) {
+	rowsByTable = new Map<unknown, unknown[]>([
+		[
+			jobs,
+			[
+				{
+					org_id: "org-1",
+					job_type: "DEPLOY",
+					status: "PROCESSING",
+					project_id: "proj-1",
+					environment_id: ENV,
+					runner_id: RUNNER,
+					config_snapshot: { repositories: { apps_destination_repo: APPS } },
+					...overrides,
+				},
+			],
+		],
+		[projectRepositories, [{ apps_destination_repo: APPS }]],
+		[projectAddons, chartRepos.map((chart_repo) => ({ chart_repo }))],
+	]);
+}
+
+const JWKS = { keys: [{ kty: "RSA", kid: "k1", alg: "RS256", use: "sig", n: "abc", e: "AQAB" }] };
+
+/** Calls the route with `body`. */
+async function post(body: unknown) {
+	const { POST } = await import("@/app/api/jobs/[id]/gitops-binding/route");
+	return POST(
+		new Request("https://console.example.com/api/jobs/job-1/gitops-binding", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+		{ params: Promise.resolve({ id: "job-1" }) },
+	);
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	inserted = null;
+	process.env.NEXT_PUBLIC_APP_URL = "https://console.example.com";
+	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
+	seed();
+});
+
+describe("POST /api/jobs/[id]/gitops-binding", () => {
+	it("registers the repos and answers the names the refresher is rendered with", async () => {
+		const res = await post({ repos: [APPS, CHART] });
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body).toMatchObject({
+			binding_id: "binding-1",
+			audience: "https://console.example.com/api/gitops",
+			namespace: "argocd",
+		});
+		expect(body.service_account).toMatch(/^alethia-git-repo-token-[0-9a-f]{12}$/);
+		expect(inserted?.values).toMatchObject({
+			environment_id: ENV,
+			org_id: "org-1",
+			repos: [APPS, CHART],
+			subject: `system:serviceaccount:argocd:${body.service_account}`,
+		});
+	});
+
+	it("a call without keys never clears the keys already recorded (idempotent re-deploy)", async () => {
+		await post({ repos: [APPS] });
+		expect(inserted?.set).not.toHaveProperty("jwks");
+		expect(inserted?.set).not.toHaveProperty("issuer");
+	});
+
+	it("records the issuer and public keys on the second call", async () => {
+		const res = await post({ repos: [APPS], issuer: "https://oidc.eks.eu-west-1.amazonaws.com/id/X", jwks: JWKS });
+		expect(res.status).toBe(200);
+		expect(inserted?.set).toMatchObject({ issuer: "https://oidc.eks.eu-west-1.amazonaws.com/id/X", jwks: JWKS });
+	});
+
+	it("refuses another runner's job", async () => {
+		verifyRunnerToken.mockResolvedValue({ runnerId: "33333333-3333-3333-3333-333333333333", tokenHash: "h" });
+		const res = await post({ repos: [APPS] });
+		expect(res.status).toBe(403);
+		expect(inserted).toBeNull();
+	});
+
+	it.each([
+		["a PLAN job", { job_type: "PLAN" }, "not_a_deploy_job"],
+		["a finished deploy", { status: "SUCCESS" }, "job_not_running"],
+		["a job with no environment", { environment_id: null }, "job_not_scoped"],
+	])("refuses %s", async (_name, overrides, code) => {
+		seed(overrides);
+		const res = await post({ repos: [APPS] });
+		expect(res.status).toBe(409);
+		expect(await res.json()).toMatchObject({ code });
+		expect(inserted).toBeNull();
+	});
+
+	it("refuses a repo the job does not reference", async () => {
+		const res = await post({ repos: [APPS, "https://github.com/someone/else"] });
+		expect(res.status).toBe(403);
+		expect(await res.json()).toMatchObject({ code: "git_repo_not_authorized" });
+		expect(inserted).toBeNull();
+	});
+
+	it("refuses a GitLab or Bitbucket repo: only GitHub App tokens are refreshed in-cluster", async () => {
+		const gitlab = "https://code.acme.example/acme/apps";
+		seed({}, [gitlab]);
+		const res = await post({ repos: [gitlab] });
+		expect(res.status).toBe(422);
+		expect(await res.json()).toMatchObject({ code: "provider_not_supported" });
+	});
+
+	it.each([
+		["issuer without keys", { repos: [APPS], issuer: "https://x.example" }],
+		["keys without issuer", { repos: [APPS], jwks: JWKS }],
+		["an http issuer", { repos: [APPS], issuer: "http://x.example", jwks: JWKS }],
+		["a private key", { repos: [APPS], issuer: "https://x.example", jwks: { keys: [{ ...JWKS.keys[0], d: "secret" }] } }],
+		["no repos", { repos: [] }],
+	])("refuses %s as invalid_request", async (_name, body) => {
+		const res = await post(body);
+		expect(res.status).toBe(400);
+		expect(inserted).toBeNull();
+	});
+
+	it("refuses when the console has no public URL to put in the audience", async () => {
+		delete process.env.NEXT_PUBLIC_APP_URL;
+		delete process.env.BETTER_AUTH_URL;
+		const res = await post({ repos: [APPS] });
+		expect(res.status).toBe(409);
+		expect(await res.json()).toMatchObject({ code: "console_url_unset" });
+	});
+});

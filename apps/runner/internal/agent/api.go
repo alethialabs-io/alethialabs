@@ -153,8 +153,10 @@ func (c *RunnerAPIClient) Heartbeat() ([]string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("heartbeat returned status %d", resp.StatusCode)
 	}
-	// The body carries the runner's server-side-cancelled job ids (fallback cancel delivery). An
-	// older console omits the field → empty slice → no fallback cancels, which is fine.
+	// The body carries the ids of the jobs this runner must stop: the ones the console cancelled
+	// (fallback cancel delivery) and the ones stale-job recovery failed while this runner still held
+	// them (#9468, the only path that tells it). An older console omits the field → empty slice → no
+	// fallback cancels, which is fine.
 	var body struct {
 		CancelledJobIDs []string `json:"cancelled_job_ids"`
 	}
@@ -428,6 +430,9 @@ func (c *RunnerAPIClient) DownloadPlanArtifact(jobID, destPath string) error {
 type GitToken struct {
 	Token    string
 	Provider string
+	// Source is "installation" when the token is a GitHub App installation token (#8231), which the
+	// in-cluster refresher can renew (#9423); "" otherwise.
+	Source string
 }
 
 // FetchGitToken mints the job owner's git provider token for repoURL: the console resolves the
@@ -465,6 +470,7 @@ func (c *RunnerAPIClient) FetchGitToken(jobID, repoURL string) (GitToken, error)
 	var result struct {
 		Token    *string `json:"token"`
 		Provider string  `json:"provider"`
+		Source   string  `json:"source"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return GitToken{}, fmt.Errorf("failed to decode git token response: %w", err)
@@ -473,7 +479,60 @@ func (c *RunnerAPIClient) FetchGitToken(jobID, repoURL string) (GitToken, error)
 	if result.Token == nil {
 		return GitToken{}, nil
 	}
-	return GitToken{Token: *result.Token, Provider: result.Provider}, nil
+	return GitToken{Token: *result.Token, Provider: result.Provider, Source: result.Source}, nil
+}
+
+// GitopsBindingRequest registers an environment's GitOps credential binding (#9423): the GitHub repos
+// the in-cluster refresher renews and, on the second call, the cluster's ServiceAccount issuer and
+// PUBLIC keys.
+type GitopsBindingRequest struct {
+	Repos  []string        `json:"repos"`
+	Issuer string          `json:"issuer,omitempty"`
+	JWKS   json.RawMessage `json:"jwks,omitempty"`
+}
+
+// GitopsBinding is the console's answer: the names the refresher is rendered with.
+type GitopsBinding struct {
+	BindingID      string `json:"binding_id"`
+	Audience       string `json:"audience"`
+	ServiceAccount string `json:"service_account"`
+	Namespace      string `json:"namespace"`
+}
+
+// RegisterGitopsBinding upserts the job environment's GitOps credential binding through
+// POST /jobs/:id/gitops-binding. The request carries no secret: repo URLs and public keys only.
+func (c *RunnerAPIClient) RegisterGitopsBinding(jobID string, reqBody GitopsBindingRequest) (GitopsBinding, error) {
+	body, err := json.Marshal(reqBody)
+	if err != nil {
+		return GitopsBinding{}, err
+	}
+	req, err := http.NewRequest("POST", fmt.Sprintf("%s/jobs/%s/gitops-binding", c.baseURL, jobID), bytes.NewReader(body))
+	if err != nil {
+		return GitopsBinding{}, err
+	}
+	c.setRunnerHeaders(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return GitopsBinding{}, fmt.Errorf("register gitops binding request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		// The console's refusal names a typed code (console_url_unset, provider_not_supported, …);
+		// it carries no secret, so it is quoted into the job log as the reason.
+		var refusal struct {
+			Code string `json:"code"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&refusal)
+		return GitopsBinding{}, fmt.Errorf("register gitops binding returned status %d %s", resp.StatusCode, refusal.Code)
+	}
+	var out GitopsBinding
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil {
+		return GitopsBinding{}, fmt.Errorf("failed to decode gitops binding response: %w", err)
+	}
+	if out.BindingID == "" || out.Audience == "" || out.ServiceAccount == "" {
+		return GitopsBinding{}, fmt.Errorf("the gitops binding response is incomplete")
+	}
+	return out, nil
 }
 
 // consoleErrorMessage reads the "error" field of a console JSON error body, bounded to 4 KiB.

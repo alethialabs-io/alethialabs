@@ -67,6 +67,11 @@ export const NA_REASONS = {
 	// and goes through `notMeasured()` below. The two must not share a column: an N/A is counted as
 	// "asked and does not apply", and a predicate escaped into it scores higher with nothing red.
 	R8: ["redirect-only", "no-enabled-controls"],
+	// R9 (lab Web Vitals) and R11 (visual baselines), #9379. R9 is never N/A for the reason R5–R7 are
+	// not: a redirect is a navigation a person makes, and how long it takes to paint is real. R11 is
+	// N/A on a redirect-only route for the reason R1 is: it renders nothing of its own to look at.
+	R9: [],
+	R11: ["redirect-only"],
 	T5: ["no-empty-state"],
 	T6: ["redirect-only"],
 	T7: ["no-restricted-surface"],

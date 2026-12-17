@@ -10,7 +10,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
-vi.mock("@/lib/db/env-status", () => ({ transitionEnv: vi.fn().mockResolvedValue(false) }));
+vi.mock("@/lib/db/env-status", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/db/env-status")>()),
+	transitionEnv: vi.fn().mockResolvedValue(false),
+}));
 const settleLoopJobById = vi.fn(async (_jobId: string, _status: string) => ({ pullRequestPlan: true }));
 vi.mock("@/lib/git/pr-loop/job-ended", () => ({
 	settleLoopJobById: (jobId: string, status: string) => settleLoopJobById(jobId, status),

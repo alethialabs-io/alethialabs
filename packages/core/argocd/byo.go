@@ -660,7 +660,7 @@ func RenderByoNamespaces(namespaces []string, commonLabels map[string]string, ad
 }
 
 // ByoRepoSecretName is the deterministic ArgoCD repository-Secret name for a BYO chart repo:
-// "repo-byo-<12 hex of sha256(url)>". Per-repo (not the shared "repo-apps" name) so multiple
+// "repo-byo-<12 hex of sha256(url)>". Per-repo (not the apps repo's "repo-apps-<hash>" name) so multiple
 // BYO repos — and the apps-destination repo — never collide or read each other's credentials.
 func ByoRepoSecretName(repoURL string) string {
 	sum := sha256.Sum256([]byte(repoURL))

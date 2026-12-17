@@ -8,6 +8,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 // better-auth's own MCP docs and demo call the SDK the same way.
 import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody } from "@modelcontextprotocol/server";
 import { type McpActorRefusal, resolveMcpActor } from "@/lib/ai/mcp/actor";
+import { recordUnlistedToolCalls } from "@/lib/ai/mcp/call-log";
 import { buildMcpServer } from "@/lib/ai/mcp/server";
 import { parseSurfaceQuery } from "@/lib/ai/mcp/surface";
 import { AGENT_SCOPES } from "@/lib/approvals/types";
@@ -69,23 +70,29 @@ function initializeRevisionOf(message: unknown): string | undefined {
 }
 
 /**
- * Whether this request names one of the {@link REFUSED_LEGACY_REVISIONS}: in its
- * `MCP-Protocol-Version` header, or as the revision an `initialize` in its body (or batch) asks for.
- * Reads a clone under the SDK's own body-size bound, so the request stays readable for the handler.
- * A body it cannot read or parse names nothing; the handler then gives the SDK's own answer.
+ * The JSON-RPC messages in this request's body (one, or a batch). Reads a clone under the SDK's own
+ * body-size bound, so the request stays readable for the handler. A body it cannot read or parse holds
+ * none; the handler then gives the SDK's own answer.
  */
-async function refusesLegacyRevision(req: Request): Promise<boolean> {
-	const header = req.headers.get("mcp-protocol-version");
-	if (header !== null && REFUSED_LEGACY_REVISIONS.has(header)) return true;
+async function jsonRpcMessagesOf(req: Request): Promise<unknown[]> {
 	let parsed: unknown;
 	try {
 		const read = await readRequestBody(req.clone(), DEFAULT_MAX_REQUEST_BODY_SIZE);
-		if (read.tooLarge) return false;
+		if (read.tooLarge) return [];
 		parsed = JSON.parse(read.text);
 	} catch {
-		return false;
+		return [];
 	}
-	const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+	return Array.isArray(parsed) ? parsed : [parsed];
+}
+
+/**
+ * Whether this request names one of the {@link REFUSED_LEGACY_REVISIONS}: in its
+ * `MCP-Protocol-Version` header, or as the revision an `initialize` among its `messages` asks for.
+ */
+function refusesLegacyRevision(req: Request, messages: readonly unknown[]): boolean {
+	const header = req.headers.get("mcp-protocol-version");
+	if (header !== null && REFUSED_LEGACY_REVISIONS.has(header)) return true;
 	return messages.some((message) => {
 		const revision = initializeRevisionOf(message);
 		return revision !== undefined && REFUSED_LEGACY_REVISIONS.has(revision);
@@ -230,9 +237,17 @@ const withActorFromToken: Parameters<typeof requireMcpAuth>[1] = async (req, acc
 	}
 
 	const appOrigin = appOriginOf(resource);
+	const messages = await jsonRpcMessagesOf(req);
+	// A call to a tool this connection is not listed is answered "not found" by the SDK before the
+	// server's code runs, so the activity log records it here (lib/ai/mcp/call-log.ts).
+	await recordUnlistedToolCalls({
+		actor,
+		query: surface.query,
+		messages,
+	});
 	// One server per request: what it lists depends on this request's token and URL.
 	// The 2025 revisions are served stateless; a 2024 revision gets the modern-only refusal.
-	const legacy = (await refusesLegacyRevision(req)) ? "reject" : "stateless";
+	const legacy = refusesLegacyRevision(req, messages) ? "reject" : "stateless";
 	const handler = createMcpHandler(() => buildMcpServer({ actor, query: surface.query, appOrigin }), { legacy });
 	// Bind the token-derived actor for the whole request so currentActor()/
 	// requireOwner() inside the tools resolve to it instead of a (absent) session.

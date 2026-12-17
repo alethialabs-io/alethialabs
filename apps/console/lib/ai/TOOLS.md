@@ -11,9 +11,11 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 26 tools an outside agent
-  is offered over the remote MCP server. All 26 have a handler and are served under their own
-  names; each read answers through the in-app tools it stands for.
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 46 tools an outside agent
+  is offered over the remote MCP server: 26 core tools and the 20 of the `access` group. All 46 have
+  a handler and are served under their own names; each core read answers through the in-app tools
+  it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx`) is checked against
+  the contract by `tests/lib/ai/mcp/docs-reference.test.ts`.
 
 ## What the MCP route serves today
 

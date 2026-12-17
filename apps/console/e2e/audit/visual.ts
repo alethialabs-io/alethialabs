@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// R11 — visual baselines (#9379, product-exercise spec §4.1 item 4).
+//
+// Per route, four shots: {light, dark} × {1280, 768}, viewport-sized, animations off, caret hidden,
+// with the regions that change between runs MASKED — timestamps (`<time>`), avatars and images, and
+// every string the run itself generated (the org slug, the seeded project slug and ids), which the
+// caller passes in. A shot matches its baseline when at most 0.2% of its pixels differ.
+//
+// WHERE THE BASELINES LIVE, AND WHY NOT `toHaveScreenshot`. They are committed under
+// `apps/console/e2e/audit/__screenshots__/<stem>-<theme>-<width>.png`: the inventory
+// (`scripts/exercise/lib/sections.mjs`) flips a route's `visual_baseline` fact by finding a file there
+// that starts with `<stem>-`. Playwright's `toHaveScreenshot` writes beside the spec
+// (`routes.spec.ts-snapshots/…`) unless the CONFIG sets `snapshotPathTemplate`, which is not a
+// per-file option. So the compare is done here, by the browser itself: both PNGs are decoded with
+// `createImageBitmap` on a blank page and compared channel by channel. No image dependency, and the
+// decoder is the same Chromium that rendered the shot.
+//
+// WHERE THEY COME FROM. Only a Linux CI run. A baseline rendered on a Mac differs from the runner's in
+// every glyph, so this module measures nothing off Linux (NOT MEASURED, with that reason). A shot with
+// no committed baseline is NOT MEASURED too — never PASS — and its candidate is written to
+// `test-results/ui-audit-screenshots/`, which the release-gate leg uploads. A baseline lands, or
+// changes, only by committing those candidates in a labelled PR, the way the gate ledger moves; a
+// shot that no longer matches FAILS, and its actual render is written beside the candidates.
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import type { A11yTheme } from "../helpers/a11y";
+import { AUDIT_VIEWPORT_HEIGHT } from "./predicates";
+import { applyTheme } from "./signals";
+import { LAB_THEMES, settleLab } from "./vitals";
+
+/** The widths R11 shoots at (spec §4.1). */
+export const R11_WIDTHS: readonly number[] = [1280, 768];
+
+/** The share of pixels that may differ before a shot fails (spec §4.1: 0.2%). */
+export const R11_TOLERANCE = 0.002;
+
+/** A channel moving by more than this (of 255) counts the pixel as changed — anti-aliasing noise is less. */
+const CHANNEL_DELTA = 32;
+
+/** Committed baselines. */
+export const BASELINE_DIR = path.resolve(__dirname, "__screenshots__");
+
+/** Candidates and failed renders, inside the leg's uploaded `test-results/`. */
+export const CANDIDATE_DIR = path.join(process.cwd(), "test-results", "ui-audit-screenshots");
+
+/**
+ * The file stem for a route — the inventory's convention, exactly: `root` for `/`, otherwise the route
+ * without its leading `/` and its brackets, segments joined by `__` (`/[org]/projects` → `org__projects`).
+ */
+export function visualStem(route: string): string {
+	if (route === "/") return "root";
+	// Byte-for-byte `baselineStem()` in scripts/exercise/lib/sections.mjs — the reader of these files.
+	// A catch-all keeps its dots (`/dashboard/[[...rest]]` → `dashboard__...rest`).
+	return route.slice(1).replace(/[[\]]/g, "").replace(/\//g, "__");
+}
+
+/** One shot's outcome. */
+export interface ShotResult {
+	file: string;
+	theme: A11yTheme;
+	width: number;
+	status: "match" | "differs" | "no-baseline" | "size-changed";
+	diffRatio: number | null;
+}
+
+/** The pixel comparison, done by the browser on a blank page so the audited page is untouched. */
+async function diffPngs(page: Page, expected: Buffer, actual: Buffer): Promise<{ sameSize: boolean; ratio: number }> {
+	const blank = await page.context().newPage();
+	try {
+		return await blank.evaluate(
+			async ({ a, b, delta }) => {
+				const decode = async (b64: string) => {
+					const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+					const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+					const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+					const ctx = canvas.getContext("2d");
+					if (ctx === null) throw new Error("no 2d context");
+					ctx.drawImage(bitmap, 0, 0);
+					return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+				};
+				const x = await decode(a);
+				const y = await decode(b);
+				if (x.width !== y.width || x.height !== y.height) return { sameSize: false, ratio: 1 };
+				let changed = 0;
+				for (let i = 0; i < x.data.length; i += 4) {
+					if (
+						Math.abs(x.data[i] - y.data[i]) > delta ||
+						Math.abs(x.data[i + 1] - y.data[i + 1]) > delta ||
+						Math.abs(x.data[i + 2] - y.data[i + 2]) > delta
+					) {
+						changed++;
+					}
+				}
+				return { sameSize: true, ratio: changed / (x.width * x.height) };
+			},
+			{ a: expected.toString("base64"), b: actual.toString("base64"), delta: CHANNEL_DELTA },
+		);
+	} finally {
+		await blank.close();
+	}
+}
+
+/** The regions that change between runs, as locators on `page`. */
+function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
+	const masks: Locator[] = [page.locator("time"), page.locator("img"), page.locator('[data-slot="avatar"]')];
+	for (const s of runStrings) if (s.trim().length > 0) masks.push(page.getByText(s, { exact: false }));
+	return masks;
+}
+
+/** R11's verdict for one route, before it is recorded. */
+export type R11Outcome =
+	| { kind: "verdict"; pass: boolean; evidence: ShotResult[] }
+	| { kind: "not-measured"; reason: string; evidence: ShotResult[] };
+
+/**
+ * Shoot `url` four ways and compare each shot with its committed baseline. Leaves the page on the
+ * route, in light, at 1280 wide.
+ *
+ * @param runStrings  every value this run generated that a page may print (slugs, ids)
+ */
+export async function measureRouteVisual(page: Page, route: string, url: string, runStrings: readonly string[]): Promise<R11Outcome> {
+	const shots: ShotResult[] = [];
+	if (process.platform !== "linux") {
+		return { kind: "not-measured", reason: `baselines are Linux CI renders and this run is on ${process.platform}`, evidence: shots };
+	}
+	const stem = visualStem(route);
+	mkdirSync(CANDIDATE_DIR, { recursive: true });
+	for (const theme of LAB_THEMES) {
+		await applyTheme(page, theme);
+		for (const width of R11_WIDTHS) {
+			await page.setViewportSize({ width, height: AUDIT_VIEWPORT_HEIGHT });
+			await page.goto(url, { waitUntil: "domcontentloaded" });
+			await settleLab(page);
+			const actual = await page.screenshot({
+				animations: "disabled",
+				caret: "hide",
+				mask: masksFor(page, runStrings),
+			});
+			const file = `${stem}-${theme}-${width}.png`;
+			const baseline = path.join(BASELINE_DIR, file);
+			if (!existsSync(baseline)) {
+				writeFileSync(path.join(CANDIDATE_DIR, file), actual);
+				shots.push({ file, theme, width, status: "no-baseline", diffRatio: null });
+				continue;
+			}
+			const { sameSize, ratio } = await diffPngs(page, readFileSync(baseline), actual);
+			const status: ShotResult["status"] = !sameSize ? "size-changed" : ratio <= R11_TOLERANCE ? "match" : "differs";
+			if (status !== "match") writeFileSync(path.join(CANDIDATE_DIR, `${stem}-${theme}-${width}.actual.png`), actual);
+			shots.push({ file, theme, width, status, diffRatio: sameSize ? Number(ratio.toFixed(5)) : null });
+		}
+	}
+	await applyTheme(page, "light");
+	await page.setViewportSize({ width: 1280, height: AUDIT_VIEWPORT_HEIGHT });
+	const missing = shots.filter((s) => s.status === "no-baseline");
+	if (missing.length > 0) {
+		return {
+			kind: "not-measured",
+			reason: `no committed baseline for ${missing.length} of ${shots.length} shots — candidates are in test-results/ui-audit-screenshots/`,
+			evidence: shots,
+		};
+	}
+	return { kind: "verdict", pass: shots.every((s) => s.status === "match"), evidence: shots };
+}

@@ -46,6 +46,8 @@ interface UpdateCall {
 
 let jobRow: Record<string, unknown> = {};
 let targetRowsPassingGuard: { id: string }[] = [];
+/** The job rows a claim-time failure's compare-and-set flips: none when the job left CLAIMED. */
+let jobRowsStillClaimed: { id: string }[] = [];
 let updates: UpdateCall[] = [];
 
 /** A drizzle stand-in for the claim route: claim_next_job answers job-1; selects answer by table. */
@@ -69,7 +71,10 @@ function fakeDb() {
 					updates.push({ table, values });
 					const done = Promise.resolve();
 					return Object.assign(done, {
-						returning: () => Promise.resolve(table === runners ? targetRowsPassingGuard : []),
+						returning: () =>
+							Promise.resolve(
+								table === runners ? targetRowsPassingGuard : table === jobs ? jobRowsStillClaimed : [],
+							),
 					});
 				},
 			}),
@@ -109,6 +114,8 @@ async function claim(runnerId = EXECUTOR, headers: Record<string, string> = {}) 
 beforeEach(() => {
 	updates = [];
 	targetRowsPassingGuard = [{ id: TARGET }];
+	jobRowsStillClaimed = [{ id: "job-1" }];
+	recordJobFailed.mockClear();
 });
 
 describe("POST /api/jobs/claim — runner-lifecycle token handoff", () => {
@@ -158,6 +165,19 @@ describe("POST /api/jobs/claim — runner-lifecycle token handoff", () => {
 				}),
 			},
 		]);
+	});
+
+	// #9419: a person can cancel the job between claim_next_job and this refusal. The failure is a
+	// compare-and-set on CLAIMED-by-this-runner (lib/jobs/fail-at-claim.ts); when it flips nothing, the
+	// cancel stands, no failure side effect runs, and the runner is handed no job.
+	it("leaves a job cancelled mid-claim cancelled: no failure side effects, no job served", async () => {
+		jobRowsStillClaimed = [];
+		seed("UPDATE_RUNNER", { runner_id: TARGET });
+		const { status, text } = await claim(TARGET);
+		expect(status).toBe(200);
+		expect(JSON.parse(text)).toEqual({ job: null });
+		expect(recordJobFailed).not.toHaveBeenCalled();
+		expect(text).not.toMatch(/[0-9a-f]{64}/);
 	});
 
 	it("fails the job when the target no longer passes the guard", async () => {

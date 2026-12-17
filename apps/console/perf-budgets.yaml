@@ -1,0 +1,602 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# THE PRODUCT EXERCISE'S CEILINGS — one file (spec §4.7, ruling D4; seam owned by PX-S1, #9378).
+#
+# Every row is PROPOSED until its first measured run. The first measurement commits
+#   ceiling = min(target, 1.2 × first_measurement)
+# and the row becomes MEASURED; afterwards the ceiling may only FALL (min(ceiling, 1.2 × measured)).
+# A target missed on Jan 31 is a named waiver (status WAIVED, waived_by), not a deletion.
+#
+# Units: ms, s, kB (gzip) and score (CLS). `stat` is the percentile the target is held at.
+# `consumer` is the unit that measures the row and records it with
+#   node scripts/exercise/lib/perf-budgets.mjs --record <id> <measured>
+# never by hand: the writer applies the rule, and `pnpm check:exercise-budgets` (CI, guards job)
+# refuses a ceiling or a target that rose against dev's copy, a measured row sent back to PROPOSED,
+# or a row that disappeared.
+#
+# `route_classes` maps a console route to its budget class (list, detail, canvas, shell). PX-L1
+# (#9379) filled it for all 62 routes, private and public: `list` is a page that owns a filter-standard
+# surface (`node apps/console/scripts/audit-report.mjs --filter-surfaces`), `canvas` the React Flow
+# design canvas, `detail` every other page. `apps/console/scripts/bundle-budget.mjs` refuses a console
+# route with no class and a class for a route that is gone, so the list cannot silently fall behind.
+# R9 holds a route to its class's lab-lcp row; R10 holds the canvas class to bundle-first-load-canvas
+# and every other route to bundle-first-load-shell. A route has a Web Vitals budget in
+# docs/exercise/inventory.json once its class's lab-lcp row is MEASURED.
+#
+# The format is a strict YAML subset (scripts/exercise/lib/perf-budgets.mjs says which); comments
+# live only in this header — a row's remark goes in `note:`.
+
+schema: perf-budgets/v1
+spec: management spec/features/beta-2027-01-31/product-exercise.md §4.7, ruling D4
+ratchet: ceiling = min(target, 1.2 × first_measurement); afterwards min(ceiling, 1.2 × measured); never raised
+lab_rule: a lab metric is the median of 3 runs, and a ceiling fails only on two consecutive nightly misses
+field_rule: a field metric needs at least 50 page views per route in the window; below it the cell reads NOT MEASURED, not pass
+budgets:
+  - id: field-lcp
+    layer: g
+    what: Console route, field
+    metric: LCP
+    stat: p75
+    unit: ms
+    scope: every route
+    target: 2500
+    measured_where: prod RUM (web_vitals events), per route, 28-day window, at least 50 page views
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: field-inp
+    layer: g
+    what: Console route, field
+    metric: INP
+    stat: p75
+    unit: ms
+    scope: every route
+    target: 200
+    measured_where: prod RUM (web_vitals events), per route, 28-day window, at least 50 page views
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: field-cls
+    layer: g
+    what: Console route, field
+    metric: CLS
+    stat: p75
+    unit: score
+    scope: every route
+    target: 0.1
+    measured_where: prod RUM (web_vitals events), per route, 28-day window, at least 50 page views
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: field-ttfb
+    layer: g
+    what: Console route, field
+    metric: TTFB
+    stat: p75
+    unit: ms
+    scope: every route
+    target: 800
+    measured_where: prod RUM (web_vitals events), per route, 28-day window, at least 50 page views
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: lab-lcp-list
+    layer: a
+    what: Console route, lab (R9)
+    metric: LCP
+    stat: p95
+    unit: ms
+    scope: route class list
+    target: 2000
+    measured_where: release gate, 4x CPU throttle, median of 3 runs
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: lab-lcp-detail
+    layer: a
+    what: Console route, lab (R9)
+    metric: LCP
+    stat: p95
+    unit: ms
+    scope: route class detail
+    target: 2500
+    measured_where: release gate, 4x CPU throttle, median of 3 runs
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: lab-lcp-canvas
+    layer: a
+    what: Console route, lab (R9)
+    metric: LCP
+    stat: p95
+    unit: ms
+    scope: route class canvas
+    target: 3000
+    measured_where: release gate, 4x CPU throttle, median of 3 runs
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: lab-interactive
+    layer: a
+    what: Console route, lab (R7)
+    metric: interactive
+    stat: p95
+    unit: ms
+    scope: every route (from 8000 today)
+    target: 3000
+    measured_where: release gate, 4x CPU throttle, median of 3 runs
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: bundle-first-load-shell
+    layer: a
+    what: Console route (R10)
+    metric: first-load JS, gzip
+    stat: max
+    unit: kB
+    scope: shell routes
+    target: 250
+    measured_where: CI build output (app-build-manifest.json)
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: bundle-first-load-canvas
+    layer: a
+    what: Console route (R10)
+    metric: first-load JS, gzip
+    stat: max
+    unit: kB
+    scope: canvas route
+    target: 500
+    measured_where: CI build output (app-build-manifest.json)
+    consumer: PX-L1
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: canvas-drag-frame
+    layer: a
+    what: Canvas
+    metric: drag frame time
+    stat: p95
+    unit: ms
+    scope: 200 nodes
+    target: 16
+    measured_where: canvas leg
+    consumer: PX-L2
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: canvas-connect-to-render
+    layer: a
+    what: Canvas
+    metric: connect to render
+    stat: p95
+    unit: ms
+    scope: 200 nodes
+    target: 100
+    measured_where: canvas leg
+    consumer: PX-L2
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: canvas-undo
+    layer: a
+    what: Canvas
+    metric: undo
+    stat: p95
+    unit: ms
+    scope: 200 nodes
+    target: 100
+    measured_where: canvas leg
+    consumer: PX-L2
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: realtime-visible-elsewhere
+    layer: d
+    what: Realtime (B6)
+    metric: change visible elsewhere
+    stat: p95
+    unit: ms
+    scope: console, CLI and MCP
+    target: 2000
+    measured_where: API model tests and charter C9
+    consumer: PX-L5
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: api-cli-read
+    layer: b
+    what: /api/cli reads
+    metric: server time
+    stat: p95
+    unit: ms
+    scope: every read route
+    target: 300
+    measured_where: CLI matrix substrate 2, request-id logs
+    consumer: PX-L3
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: api-cli-write
+    layer: b
+    what: /api/cli writes
+    metric: server time
+    stat: p95
+    unit: ms
+    scope: every write route
+    target: 800
+    measured_where: CLI matrix substrate 2
+    consumer: PX-L3
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: api-mcp-tools-list
+    layer: c
+    what: /api/mcp
+    metric: tools/list
+    stat: p95
+    unit: ms
+    scope: tools/list
+    target: 500
+    measured_where: MCP matrix
+    consumer: PX-L4
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: api-mcp-read-tool
+    layer: c
+    what: /api/mcp
+    metric: read tool call
+    stat: p95
+    unit: ms
+    scope: every read tool
+    target: 800
+    measured_where: MCP matrix
+    consumer: PX-L4
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: cli-help-cold-start
+    layer: b
+    what: CLI
+    metric: alethia --help cold start
+    stat: p95
+    unit: ms
+    scope: the binary
+    target: 150
+    measured_where: CLI matrix substrate 2
+    consumer: PX-L3
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: cli-read-wall
+    layer: b
+    what: CLI
+    metric: read command wall time
+    stat: p95
+    unit: ms
+    scope: every read command
+    target: 1500
+    measured_where: CLI matrix substrate 2
+    consumer: PX-L3
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: queue-claim-warm
+    layer: g
+    what: Job queue
+    metric: created_at to claimed_at
+    stat: p95
+    unit: s
+    scope: warm runner
+    target: 10
+    measured_where: jobs timestamps, prod, nightly read-only query
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: queue-claim-cold
+    layer: g
+    what: Job queue
+    metric: created_at to claimed_at
+    stat: p95
+    unit: s
+    scope: cold managed runner
+    target: 120
+    measured_where: jobs timestamps, prod, nightly read-only query
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-plan
+    layer: g
+    what: Job
+    metric: PLAN duration
+    stat: p95
+    unit: s
+    scope: all clouds
+    target: 300
+    measured_where: jobs timestamps
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-deploy-hetzner
+    layer: f
+    what: Job
+    metric: DEPLOY floor duration
+    stat: max
+    unit: s
+    scope: hetzner
+    target: 900
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-deploy-aws
+    layer: f
+    what: Job
+    metric: DEPLOY floor duration
+    stat: max
+    unit: s
+    scope: aws
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-deploy-gcp
+    layer: f
+    what: Job
+    metric: DEPLOY floor duration
+    stat: max
+    unit: s
+    scope: gcp
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-deploy-azure
+    layer: f
+    what: Job
+    metric: DEPLOY floor duration
+    stat: max
+    unit: s
+    scope: azure
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-deploy-alibaba
+    layer: f
+    what: Job
+    metric: DEPLOY floor duration
+    stat: max
+    unit: s
+    scope: alibaba
+    target: 2100
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-destroy-hetzner
+    layer: f
+    what: Job
+    metric: DESTROY floor duration
+    stat: max
+    unit: s
+    scope: hetzner
+    target: 900
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-destroy-aws
+    layer: f
+    what: Job
+    metric: DESTROY floor duration
+    stat: max
+    unit: s
+    scope: aws
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-destroy-gcp
+    layer: f
+    what: Job
+    metric: DESTROY floor duration
+    stat: max
+    unit: s
+    scope: gcp
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-destroy-azure
+    layer: f
+    what: Job
+    metric: DESTROY floor duration
+    stat: max
+    unit: s
+    scope: azure
+    target: 1800
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: job-destroy-alibaba
+    layer: f
+    what: Job
+    metric: DESTROY floor duration
+    stat: max
+    unit: s
+    scope: alibaba
+    target: 2100
+    measured_where: nightly bundles
+    consumer: PX-L8
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+  - id: recovery-stuck-job
+    layer: d
+    what: Recovery
+    metric: stuck job to terminal after runner death
+    stat: max
+    unit: s
+    scope: every job type
+    target: 600
+    measured_where: API model tests
+    consumer: PX-L5
+    status: PROPOSED
+    first_measurement: null
+    ceiling: null
+route_classes:
+  - route: /
+    class: detail
+  - route: /[org]
+    class: detail
+  - route: /[org]/[project]
+    class: detail
+  - route: /[org]/[project]/architecture
+    class: canvas
+  - route: /[org]/[project]/clusters
+    class: list
+  - route: /[org]/[project]/environments
+    class: list
+  - route: /[org]/[project]/jobs
+    class: list
+  - route: /[org]/[project]/settings
+    class: detail
+  - route: /[org]/[project]/settings/access
+    class: list
+  - route: /[org]/[project]/settings/activity
+    class: list
+  - route: /[org]/[project]/settings/general
+    class: detail
+  - route: /[org]/[project]/settings/preview
+    class: detail
+  - route: /[org]/[project]/usage
+    class: detail
+  - route: /[org]/~/alerts
+    class: list
+  - route: /[org]/~/approvals
+    class: list
+  - route: /[org]/~/clusters
+    class: list
+  - route: /[org]/~/connectors
+    class: list
+  - route: /[org]/~/evidence
+    class: list
+  - route: /[org]/~/jobs
+    class: list
+  - route: /[org]/~/jobs/[id]
+    class: detail
+  - route: /[org]/~/new
+    class: detail
+  - route: /[org]/~/runners
+    class: list
+  - route: /[org]/~/settings
+    class: detail
+  - route: /[org]/~/settings/access
+    class: list
+  - route: /[org]/~/settings/activity
+    class: list
+  - route: /[org]/~/settings/agents
+    class: detail
+  - route: /[org]/~/settings/billing
+    class: detail
+  - route: /[org]/~/settings/billing/early-access
+    class: detail
+  - route: /[org]/~/settings/billing/invoices
+    class: list
+  - route: /[org]/~/settings/classification
+    class: detail
+  - route: /[org]/~/settings/connected
+    class: detail
+  - route: /[org]/~/settings/general
+    class: detail
+  - route: /[org]/~/settings/license
+    class: detail
+  - route: /[org]/~/settings/members
+    class: list
+  - route: /[org]/~/settings/roles
+    class: list
+  - route: /[org]/~/settings/sso
+    class: list
+  - route: /[org]/~/settings/teams
+    class: list
+  - route: /[org]/~/settings/tokens
+    class: list
+  - route: /[org]/~/support
+    class: detail
+  - route: /[org]/~/support/abuse
+    class: detail
+  - route: /[org]/~/support/ask
+    class: detail
+  - route: /[org]/~/support/cases/[id]
+    class: detail
+  - route: /[org]/~/support/my-cases
+    class: list
+  - route: /[org]/~/support/submit
+    class: detail
+  - route: /[org]/~/usage
+    class: detail
+  - route: /accept-terms
+    class: detail
+  - route: /auth/oauth/consent
+    class: detail
+  - route: /checkout/return
+    class: detail
+  - route: /cli/login
+    class: detail
+  - route: /dashboard/[[...rest]]
+    class: detail
+  - route: /gift/[code]
+    class: detail
+  - route: /invites/accept
+    class: detail
+  - route: /login
+    class: detail
+  - route: /onboarding
+    class: detail
+  - route: /pass/[code]
+    class: detail
+  - route: /redeem
+    class: detail
+  - route: /signup
+    class: detail
+  - route: /start
+    class: detail
+  - route: /step-up/enrol
+    class: detail
+  - route: /step-up/reauthenticate
+    class: detail
+  - route: /step-up/second-factor
+    class: detail
+  - route: /step-up/sso
+    class: detail
