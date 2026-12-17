@@ -3538,6 +3538,21 @@ jobs:
       - name: The deploy picks its ssh route and refuses what it should (self-test)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci/deploy-ssh-route.sh --self-test
+      # The production deploy runs on the box as a detached systemd unit and is followed over fresh
+      # ssh connections (#9546), so a tunnel restart cannot kill a half-done `compose up`. That only
+      # runs on `main`; the self-test drives it against a stub ssh and systemd: the log arrives whole
+      # through dropped polls, the exit code is returned, a unit with no exit code fails, a second
+      # deploy unit is refused, and the wait is bounded.
+      - name: The deploy's detached box unit survives dropped connections (self-test)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci/deploy-box-unit.sh --self-test
+      # …and no production compose overlay runs `:latest` or an unpinned third-party image (#9546):
+      # cloudflared on `:latest` was recreated by a deploy's pull and cut the deploy's own tunnel.
+      - name: The production compose overlays pin their images (self-test, then the live files)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          node scripts/ci/check-compose-image-pins.mjs --self-test
+          node scripts/ci/check-compose-image-pins.mjs
       # The E2E issuer origin has a committed copy in every place the script's PATHS lists — infra/e2e-issuer's
       # hostname, its tls-ca-pin.json, and e2e_broker_issuer_url in each trust stack (aws-oidc, aws-e2e,
       # gcp-e2e, azure-e2e, alibaba-e2e) — and four clouds pin it byte for byte (#4226). Here in the always-run guards job, not behind a path

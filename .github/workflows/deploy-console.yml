@@ -26,6 +26,9 @@ on:
       - 'scripts/ci/deploy-console-rollback.sh'
       # The ssh route both of them use to reach the box.
       - 'scripts/ci/deploy-ssh-route.sh'
+      # The on-box half of the deploy and the detached unit that runs it (#9546).
+      - 'scripts/ci/deploy-console-remote.sh'
+      - 'scripts/ci/deploy-box-unit.sh'
   workflow_dispatch:
 
 # SERIALIZE deploys; never cancel one. Two merges to `main` in quick succession currently run two
@@ -323,6 +326,13 @@ jobs:
       # Fails in BOTH directions, and refuses to pass on an empty parse — see the script's header.
       - name: The required list matches the deploy's own assertions
         run: python3 scripts/ci/check-deploy-required-keys.py
+
+      # No production image may change without a commit that changes it (#9546): the tunnel
+      # overlay's cloudflared was `:latest`, a deploy's pull recreated it, and that cut the ssh
+      # session the deploy ran over. Refused here, before any image is built. ci.yml runs the same
+      # check, with its self-test, on every PR.
+      - name: The production compose overlays pin their images (no :latest)
+        run: node scripts/ci/check-compose-image-pins.mjs
 
       - name: Every required key is present in the vault
         run: |
@@ -1109,12 +1119,15 @@ jobs:
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
     steps:
-      # Only the deploy script, its ssh route and the one check it calls — nothing else in the tree is read here,
+      # Only the deploy script, its on-box half and detached-unit runner (#9546), its ssh route and the
+      # one check it calls — nothing else in the tree is read here,
       # and no token is left in .git/config in the one job that holds the production host key.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             scripts/ci/deploy-console-assemble-env.sh
+            scripts/ci/deploy-console-remote.sh
+            scripts/ci/deploy-box-unit.sh
             scripts/ci/deploy-ssh-route.sh
             scripts/ci/check-email-provider-keys.sh
           sparse-checkout-cone-mode: false
@@ -1133,6 +1146,11 @@ jobs:
         # `${{` away from Actions refusing this whole file (#6582). It reads only the job env above
         # (ASM_SECRET_ID, ASM_REGION, IMAGE_TAG, APPS_BUILT) and the OIDC credentials the previous
         # step exported; nothing is interpolated into it.
+        #
+        # The on-box work runs as a detached systemd unit this step only starts and then polls
+        # (#9546), so a dropped ssh connection, including the one cloudflared's own restart causes,
+        # cannot stop a half-done `compose up`. The wait is bounded inside the script (45 min
+        # overall, 15 min of no answer); this job is never cancelled mid-flight (see `concurrency`).
         run: bash scripts/ci/deploy-console-assemble-env.sh
 
   # DID THE DEPLOY ACTUALLY SERVE? A green `deploy` job proves the box accepted the images; it does
