@@ -14,6 +14,7 @@ import {
 	superviseLoop,
 } from "@/lib/observability/heartbeats";
 import { log } from "@/lib/observability/log";
+import { canBackPromotion, settlePromotionForJob } from "@/lib/promotions/settle";
 import { JOB_EVENTS } from "@/lib/state-machines/job";
 
 const rlog = log.child({ component: "job-recovery" });
@@ -80,9 +81,9 @@ const RECOVERED_FAILED = JOB_EVENTS.recoverFail.to;
 /**
  * Requeue stale jobs (dead-runner or stalled-but-alive) and, for any failed TERMINAL — by the
  * poison-job cap, or because the apply had already started (never requeued, #5162) — reconcile
- * downstream state: route the env to FAILED through the env-status CAS
- * (transitionEnv — never clobbers a newer terminal state, never throws) and emit a job-failed
- * alert so the operator sees a job that gave up. Best-effort per row; one failure never blocks
+ * downstream state: fail the promotion it backs (settlePromotionForJob), route the env to FAILED
+ * through the env-status CAS (transitionEnv — never clobbers a newer terminal state, never throws)
+ * and emit a job-failed alert so the operator sees a job that gave up. Best-effort per row; one failure never blocks
  * the rest. All writes go through getServiceDb (RLS-bypassing; the fleet/recovery loops are global).
  */
 export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Promise<void> {
@@ -108,6 +109,13 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 			await import("@/lib/git/deployments/record")
 				.then((m) => m.settleGitHubDeploymentById(j.job_id, RECOVERED_FAILED))
 				.catch((err) => rlog.error("settle github deployment error", { err, job_id: j.job_id }));
+		}
+		// The promotion this PLAN or DEPLOY backs ends FAILED with it (#9492): no runner will report this
+		// job, so nothing else would release the target's slot. A candidate PLAN backs no promotion.
+		if (!loop.pullRequestPlan && canBackPromotion(j.job_type)) {
+			await settlePromotionForJob(j.job_id, RECOVERED_FAILED, db).catch((err) =>
+				rlog.error("fail promotion on stale-job terminal error", { err, job_id: j.job_id }),
+			);
 		}
 		const ctx = loop.pullRequestPlan ? null : envFailContextFor(j.job_type);
 		if (ctx && j.environment_id) {

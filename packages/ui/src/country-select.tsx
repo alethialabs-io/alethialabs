@@ -4,7 +4,6 @@
 
 import * as React from "react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import flags from "react-phone-number-input/flags";
 
 import { cn } from "./utils";
 import {
@@ -18,6 +17,55 @@ import {
 import { useCommandSearch } from "./command-search";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { COUNTRY_OPTIONS, type CountryOption, countryOptions, localizedCountryName } from "./countries";
+
+// THE FLAGS ARE FETCHED, NOT BUNDLED (#9475). `react-phone-number-input/flags` is ~250 full SVG
+// components — 53 kB of gzip — and a static import put them into the first-load JS of every console
+// page that can open a billing form, which is every signed-in page (the org switcher's create-team
+// sheet). They are decoration: the name is the label. So the module is imported when the first
+// select mounts and shared after; until it arrives each flag's box is drawn empty at its final size,
+// so nothing moves when the flags appear.
+
+/** The flags module's map of ISO-2 code → flag component. */
+type FlagMap = (typeof import("react-phone-number-input/flags"))["default"];
+
+let loadedFlags: FlagMap | null = null;
+let pendingFlags: Promise<FlagMap> | null = null;
+
+/** Imports the flags once for every select on the page. */
+function loadFlags(): Promise<FlagMap> {
+  pendingFlags ??= import("react-phone-number-input/flags").then((m) => {
+    loadedFlags = m.default;
+    return m.default;
+  });
+  return pendingFlags;
+}
+
+/** The flags, or null until they have loaded (a select mounted after the first load has them at once). */
+function useFlags(): FlagMap | null {
+  const [flags, setFlags] = React.useState<FlagMap | null>(loadedFlags);
+  React.useEffect(() => {
+    if (flags) return;
+    let live = true;
+    void loadFlags().then((loaded) => {
+      if (live) setFlags(loaded);
+    });
+    return () => {
+      live = false;
+    };
+  }, [flags]);
+  return flags;
+}
+
+/** A flag's box: the flag once loaded, empty and the same size before. */
+function FlagBox({ flags, code, title }: { flags: FlagMap | null; code: string; title: string }) {
+  const Flag = flags ? flags[code as keyof FlagMap] : undefined;
+  if (flags && !Flag) return null;
+  return (
+    <span className="flex h-4 w-6 shrink-0 overflow-hidden rounded-sm [&>svg]:block [&>svg]:size-full!">
+      {Flag && <Flag title={title} />}
+    </span>
+  );
+}
 
 interface CountrySelectProps {
   /** Selected ISO 3166-1 alpha-2 code (e.g. "BG"), or "" when unset. */
@@ -62,7 +110,7 @@ export function CountrySelect({
 }: CountrySelectProps) {
   const [open, setOpen] = React.useState(false);
   const popupRef = React.useRef<HTMLDivElement>(null);
-  const Flag = value ? flags[value as keyof typeof flags] : undefined;
+  const flags = useFlags();
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -84,11 +132,7 @@ export function CountrySelect({
             )}
           >
             <span className="flex min-w-0 items-center gap-2">
-              {Flag && (
-                <span className="flex h-4 w-6 shrink-0 overflow-hidden rounded-sm [&>svg]:block [&>svg]:size-full!">
-                  <Flag title={localizedCountryName(value, locale)} />
-                </span>
-              )}
+              {value && <FlagBox flags={flags} code={value} title={localizedCountryName(value, locale)} />}
               <span className="truncate">
                 {value ? localizedCountryName(value, locale) : placeholder}
               </span>
@@ -112,6 +156,7 @@ export function CountrySelect({
         className="w-[var(--anchor-width)] min-w-[260px] p-0 data-[closed]:pointer-events-none"
       >
         <CountryCommand
+          flags={flags}
           value={value}
           options={locale ? countryOptions(locale) : COUNTRY_OPTIONS}
           label={searchLabel}
@@ -132,6 +177,7 @@ export function CountrySelect({
  * with the open list: reopening the picker starts from an empty search.
  */
 function CountryCommand({
+  flags,
   value,
   options,
   label,
@@ -139,6 +185,7 @@ function CountryCommand({
   emptyText,
   onPick,
 }: {
+  flags: FlagMap | null;
   value: string;
   options: CountryOption[];
   label: string;
@@ -159,18 +206,13 @@ function CountryCommand({
         <CommandEmpty>{emptyText}</CommandEmpty>
         <CommandGroup>
           {countries.results.map((c) => {
-            const ItemFlag = flags[c.code as keyof typeof flags];
             return (
               <CommandItem
                 key={c.code}
                 className="gap-2"
                 onSelect={() => onPick(c.code)}
               >
-                {ItemFlag && (
-                  <span className="flex h-4 w-6 shrink-0 overflow-hidden rounded-sm [&>svg]:block [&>svg]:size-full!">
-                    <ItemFlag title={c.name} />
-                  </span>
-                )}
+                <FlagBox flags={flags} code={c.code} title={c.name} />
                 <span className="flex-1 text-sm">{c.name}</span>
                 <CheckIcon
                   className={cn(

@@ -164,6 +164,11 @@ type DeployParams struct {
 	// GitHub repository Secrets it wrote and reports the cluster's ServiceAccount keys back in
 	// PlanResult.GitRefresher. Nil when no repo got a GitHub App token (or the console predates it).
 	GitRefresher *GitCredentialRefresher
+	// GitRefresherHold is set when the runner had GitHub App repos to register but the console call
+	// failed (#9446). The deploy then leaves the environment's refresher as an earlier deploy wired it:
+	// a failed call is no evidence the refresher is unwanted, and removing it would stop GitOps an hour
+	// later. Only a deploy with no GitHub App repo at all (nil GitRefresher, no hold) removes it.
+	GitRefresherHold bool
 }
 
 // NamespaceIdentityProvisioner provisions a per-namespace tenant cloud identity (a zero-perm identity
@@ -1405,6 +1410,8 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// The BYO binding state for the prune below — declared out here, with its owner, so a
 		// fully-detached chart (vc.AddOns empty) still sweeps this environment's bindings.
 		bindingState := byoBindingState{Owner: byoBindingOwner(vc)}
+		// The BYO git chart repos whose repository Secret the add-on stage wrote (#9446).
+		var byoWritten []string
 		// The add-ons this deploy applied — vc.AddOns without the BYO charts it refused (#6439). The
 		// health wait below reads this, after the prunes; the prunes read the full vc.AddOns.
 		var deployable []types.AddOnInstall
@@ -1445,12 +1452,14 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 			deployable = stage.Deployable
 			byoAdmission = stage.ByoAdmission
 			addonDrift = stage.AddonDrift
+			byoWritten = stage.ByoCredentialedRepos
 		}
 		// Every GitHub repository Secret is written now (the apps repo above, the BYO chart repos in
-		// the add-on stage): wire the refresher that keeps them fresh past the token's hour (#9423).
-		result.GitRefresher = wireGitRepoRefresher(ctx, params.GitRefresher,
-			refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret,
-				byoCredentialedRepos(vc, params.GitRepoTokens)), stdout, stderr)
+		// the add-on stage): wire the refresher that keeps them fresh past the token's hour (#9423) —
+		// for exactly the Secrets written — or remove it when there are none (#9446).
+		result.GitRefresher = syncGitRepoRefresher(ctx, params.GitRefresher, params.GitRefresherHold, vc.EnvironmentID,
+			refresherSecrets(params.GitRefresher, vc.Repositories.AppsDestinationRepo, appsSecret, byoWritten),
+			stdout, stderr)
 		// Prune managed add-ons the user disabled (removed from the desired set). Runs even
 		// when vc.AddOns is empty, so disabling the last add-on still cleans it up.
 		if pruneErr := argocd.PruneManagedAddOns(argocd.ManagedAddOnNames(vc.AddOns), stdout, stderr); pruneErr != nil {

@@ -17,10 +17,32 @@ services:
   # Outbound-only connector. Forwards the tunnel's ingress
   # (alethialabs.io -> http://caddy:80) over the internal compose network. Reaches
   # `caddy` by service name; no host port publishing involved.
+  #
+  # PINNED, VERSION AND DIGEST (#9546). This was `:latest`, and on 2026-12-17 a deploy's
+  # `compose pull` fetched a new upstream release, so the main `up -d` RECREATED cloudflared —
+  # which carries the very SSH session the deploy runs over. The session dropped, compose died
+  # mid-`up`, the new cloudflared was created but never started, and prod was down for over an
+  # hour. scripts/ci/check-compose-image-pins.mjs fails on `:latest` or an unpinned image here.
+  #
+  # CHANGING THIS LINE IS ITS OWN DEPLOY PROCEDURE. The deploy never recreates cloudflared in its
+  # main `up`; it is brought up last, alone, inside the detached deploy unit
+  # (scripts/ci/deploy-console-remote.sh), checked on the box through `/ready`, and put back on the
+  # previous image if it does not reconnect. So a bump (Dependabot or by hand) goes in its own PR,
+  # with nothing else riding the same deploy, and someone watching the run: when it fails, the
+  # fallback is the only thing between production and the Hetzner web console. Resolve the digest
+  # of the multi-arch index, read-only:
+  #   crane digest cloudflare/cloudflared:<version>
+  #
+  # ALETHIA_CLOUDFLARED_IMAGE is set ONLY by that fallback (to the previous image, tagged
+  # alethia-local/cloudflared:previous on the box). Nothing writes it into .env; do not.
+  #
+  # `--metrics 0.0.0.0:20241`: a fixed metrics address, so the deploy can ask `/ready` (200 when
+  # at least one connection to the edge is up, 503 otherwise). Reachable only on the compose
+  # network and the host's bridge; no port is published.
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: "${ALETHIA_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.12.1@sha256:f982e967f083fdb1c6da08954f21e839e117c269f914ec84bfb364f944788cc7}"
     restart: unless-stopped
-    command: ["tunnel", "--no-autoupdate", "run"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "run"]
     environment:
       TUNNEL_TOKEN: "${TUNNEL_TOKEN:?TUNNEL_TOKEN is required for the tunnel overlay}"
     depends_on:

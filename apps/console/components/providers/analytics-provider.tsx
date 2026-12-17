@@ -23,13 +23,14 @@ import { purgePostHogStorage } from "@repo/privacy/consent";
 import { useConsent } from "@repo/privacy/consent-provider";
 import { analyticsConfig } from "@/lib/analytics/config";
 import { WebVitals } from "@/components/analytics/web-vitals";
+import { reportNavigationTtfb } from "@/lib/analytics/ttfb";
 
 export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
 	const cfg = analyticsConfig();
 	const { analyticsAllowed } = useConsent();
 
 	// PostHog — the all-in-one suite. Dynamically imported so its bundle only ships when enabled.
-	// Captures pageviews + autocapture and Core Web Vitals only after analytics consent. Sampling +
+	// Captures pageviews + autocapture and Core Web Vitals (plus TTFB) only after analytics consent. Sampling +
 	// billing limits are set in the PostHog project settings.
 	//
 	// The withdrawal branch runs BEFORE the guard: turning analytics off has to delete the identifiers
@@ -92,6 +93,9 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
 				// symbolicates against the source maps uploaded for that same build (see next.config.ts).
 				if (cfg.posthog!.release) posthog.register({ release: cfg.posthog!.release });
 				window.__posthog = posthog;
+				// PostHog's web-vitals capture never measures TTFB, so this document's TTFB is sent as
+				// the console's own `web_vitals` event — once per document navigation (#9528).
+				reportNavigationTtfb((event, props) => posthog.capture(event, props));
 				stopPosthog = () => {
 					posthog.reset();
 					posthog.opt_out_capturing();
@@ -130,8 +134,9 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
 					strategy="afterInteractive"
 				/>
 			) : null}
-			{/* PostHog captures Web Vitals natively (capture_performance); the custom reporter is only
-			    for the OSS Umami path — skip it when PostHog is active to avoid double counts. */}
+			{/* PostHog captures Web Vitals natively (capture_performance), and TTFB — which it does not
+			    measure — through lib/analytics/ttfb.ts above; the custom reporter is only for the OSS
+			    Umami path — skip it when PostHog is active to avoid double counts. */}
 			{analyticsAllowed && cfg.umami && !cfg.posthog ? <WebVitals /> : null}
 			{children}
 		</>

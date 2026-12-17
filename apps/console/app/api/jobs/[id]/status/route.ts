@@ -24,6 +24,8 @@ import {
 	finalizePromotionOnDeploy,
 } from "@/lib/promotions/lifecycle";
 import { recordJobFailed } from "@/lib/jobs/job-failed";
+import { settleEnvForCancelledJob } from "@/lib/jobs/settle-env";
+import { canBackPromotion, settlePromotionForJob } from "@/lib/promotions/settle";
 import { recordProbeResult } from "@/lib/probes/persistence";
 import { notifyIfClusterNewlyMissing, observationBeforeReading } from "@/lib/clusters/missing";
 import { maybeAutoHeal } from "@/lib/reconcile/auto-heal";
@@ -264,8 +266,8 @@ export async function PUT(
 
 			// Cancelled (torn down mid-flight by the runner after a user cancel). Alert on the
 			// cancellation, and — when the runner flagged orphan risk (apply was interrupted) —
-			// raise a distinct, higher-severity alert so an operator reconciles cloud vs state,
-			// and mark the environment FAILED (its infra is in an unknown, partially-applied state).
+			// raise a distinct, higher-severity alert so an operator reconciles cloud vs state. The
+			// environment is settled just below (settleEnvForCancelledJob).
 			if (job?.org_id && status === "CANCELLED") {
 				const orphanRisk = job.execution_metadata?.orphan_risk === true;
 				emitAlertEventSafe(job.org_id, "system.job.cancelled", {
@@ -287,24 +289,17 @@ export async function PUT(
 						project_id: job.project_id ?? undefined,
 					});
 				}
-				// A cancelled DEPLOY leaves the env in an indeterminate (partially provisioned)
-				// state → FAILED so it surfaces as needing attention (best-effort). Route through the
-				// env-status CAS (deployFailed: QUEUED|PROVISIONING → FAILED) rather than a naked
-				// update, so a cancel that lost the race to a real terminal outcome (the deploy already
-				// reached ACTIVE, or a DESTROY already moved it on) can't clobber that state back to
-				// FAILED — transitionEnv logs + alerts on a rejected transition and never throws.
-				if (
-					job.job_type === "DEPLOY" &&
-					job.project_id &&
-					job.environment_id
-				) {
-					await transitionEnv(db, job.environment_id, "deployFailed", jobId, {
-						orgId: job.org_id,
-						projectId: job.project_id,
-					}).catch((err) =>
-						jlog.error("set env FAILED on cancel error", { err }),
-					);
-				}
+			}
+
+			// A cancelled lifecycle job's environment leaves the in-flight status its enqueue set (#9519),
+			// through the env-status CAS: a cancelled DEPLOY or DESTROY may have applied part of its change,
+			// so it settles FAILED (needs attention); a read-only PLAN rests where its footprint says. A lost
+			// race (the env already moved on) is logged inside transitionEnv and never throws. The
+			// console's own cancel of a job no runner held settled it already (lib/jobs/cancel.ts).
+			if (job && status === "CANCELLED") {
+				await settleEnvForCancelledJob(db, jobId, "runnerCancelled").catch((err) =>
+					jlog.error("settle env on cancel error", { err }),
+				);
 			}
 
 			// Ops alerts (free in core): job start, terminal state, project destroy.
@@ -374,6 +369,13 @@ export async function PUT(
 			} else if (job && pullRequestPlan && status === "CANCELLED") {
 				await recordPullRequestPlanOutcome(jobId, job, "CANCELLED", null).catch((err) =>
 					jlog.error("record pull request plan outcome error", { err }),
+				);
+			} else if (job && status === "CANCELLED" && canBackPromotion(job.job_type)) {
+				// A promotion's PLAN or DEPLOY its runner reports CANCELLED ends the promotion with it, so it
+				// stops holding its target's slot (#9492). The console's own cancel already settled it
+				// (lib/jobs/cancel.ts); this covers a runner that cancels on its own, and is a no-op otherwise.
+				await settlePromotionForJob(jobId, "CANCELLED").catch((err) =>
+					jlog.error("cancel promotion error", { err }),
 				);
 			}
 			// Move the pull request's check forward when one of the loop's jobs ended: a DESIGN_FILE

@@ -57,8 +57,8 @@ func TestE2ERunClassificationDecodesIntoProjectConfig(t *testing.T) {
 	}
 }
 
-// TestSeededSnapshotsCarryTheE2ERunHandle: the untagged seeded builders stamp the handle. (The main
-// spine's t2BaseSnapshot is build-tagged e2e_t2 and uses the same helper.)
+// TestSeededSnapshotsCarryTheE2ERunHandle: the untagged seeded builders stamp the handle, the main
+// spine's lean t2BaseSnapshot included.
 func TestSeededSnapshotsCarryTheE2ERunHandle(t *testing.T) {
 	check := func(name string, snap map[string]any) {
 		t.Helper()
@@ -72,6 +72,7 @@ func TestSeededSnapshotsCarryTheE2ERunHandle(t *testing.T) {
 		}
 	}
 	check("byo-iac", buildByoIacSnapshot("proj", ciEnv, "aws", "us-east-1", byoIacSource{}))
+	check("T2 lean base", t2BaseSnapshot("proj", ciEnv, "aws", "us-east-1"))
 	realSnap, err := a05RealSnapshotFromFixture(map[string]any{"classification": map[string]any{}}, "proj", ciEnv, "aws", "us-east-1", "")
 	if err != nil {
 		t.Fatal(err)

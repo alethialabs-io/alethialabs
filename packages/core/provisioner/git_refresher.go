@@ -5,6 +5,8 @@ package provisioner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
+	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
@@ -29,6 +32,17 @@ import (
 //
 // Neither step fails the deploy: the token just written is valid for an hour, and a re-deploy wires the
 // refresher again. A failure is reported as a warning naming the step.
+//
+// A deploy that wires NO refresher — no GitHub App repo left, or none it wrote a Secret for — removes
+// the environment's refresher instead (#9446): otherwise the one an earlier deploy applied stays in
+// argocd, renewing Secrets for repos the environment no longer reads (or overwriting the credential a
+// non-App connector just wrote) until its retries give up. The runner then deletes the console's
+// binding row, so nothing can mint a token for that ServiceAccount again.
+//
+// Placements (namespace, vcluster) renew the apps repo only: they run no add-on stage, so they deploy
+// no BYO chart and write no `repo-byo-*` Secret for the refresher to renew. A BYO chart repo the runner
+// registered for a placement is therefore not wired, and the binding is narrowed to the wired repos
+// when the runner records the cluster's keys (GitRefresherReport.Repos).
 
 // GitCredentialRefresher is the binding the runner registered with the console before the stage. It is
 // not a secret: the binding id, the audience and the ServiceAccount name grant nothing on their own.
@@ -48,6 +62,13 @@ type GitRefresherReport struct {
 	JWKS   json.RawMessage `json:"jwks,omitempty"`
 	// Applied is true when the refresher manifest was applied.
 	Applied bool `json:"applied"`
+	// Repos are the repos the applied refresher renews — exactly those it has a Secret for. The runner
+	// registers the binding with these, so the console mints tokens for no other repo (#9446).
+	Repos []string `json:"repos,omitempty"`
+	// Removed is true when this deploy wired no refresher and so removed the environment's one (#9446);
+	// the runner then deletes the console's binding row. Set even when the delete failed (Warning says
+	// so): with no refresher wanted, the binding is revoked either way.
+	Removed bool `json:"removed,omitempty"`
 	// Warning says which step failed when Applied is false.
 	Warning string `json:"warning,omitempty"`
 }
@@ -81,6 +102,53 @@ var readClusterServiceAccountKeys = func(ctx context.Context) (string, json.RawM
 	return discovery.Issuer, json.RawMessage(keys), nil
 }
 
+// ClusterKeysParams names the cluster whose ServiceAccount keys ReadClusterServiceAccountKeysByName reads.
+type ClusterKeysParams struct {
+	// ProjectConfig carries the cloud account and region the cluster is looked up in.
+	ProjectConfig *types.ProjectConfig
+	// Provider is the provider slug ("aws", "gcp", "azure", "alibaba").
+	Provider string
+	// ClusterName is the cluster's name in that account.
+	ClusterName string
+	// KubeConn resolves a gcp/azure cluster's endpoint and CA from the cloud API (the runner's resolver).
+	KubeConn KubeConnResolver
+	// Stdout receives the kubeconfig step's progress lines.
+	Stdout io.Writer
+}
+
+// mintClusterKubeAccessByName gets kube access to an existing cluster by name from the cloud API,
+// without tofu outputs: the path namespace placements use. A var so a test drives the read without a
+// cloud.
+var mintClusterKubeAccessByName = func(ctx context.Context, p ClusterKeysParams) error {
+	provider, err := cloud.NewCloudProvider(p.Provider)
+	if err != nil {
+		return err
+	}
+	return mintNamespaceKubeAccess(ctx, provider, p.KubeConn, nil, p.ProjectConfig, p.Provider, p.ClusterName, p.Stdout)
+}
+
+// ReadClusterServiceAccountKeysByName reads the ServiceAccount issuer and public keys of the cluster
+// named in p, reaching it by name through the cloud API rather than through a deploy's outputs (#9522).
+// A bring-your-own IaC deploy runs the customer's module in its deploy stage, so the GitOps credential
+// binding takes the keys from this read, made in a separate stage where no customer code has run.
+// The cluster is any the job's cloud credentials can see by that name in the configured account and
+// region. hetzner has no cloud API that reaches its cluster, so it is refused.
+func ReadClusterServiceAccountKeysByName(ctx context.Context, p ClusterKeysParams) (string, json.RawMessage, error) {
+	if strings.TrimSpace(p.ClusterName) == "" {
+		return "", nil, fmt.Errorf("the deploy reported no cluster name to read the ServiceAccount keys of")
+	}
+	if p.ProjectConfig == nil {
+		return "", nil, fmt.Errorf("no project configuration to look the cluster up in")
+	}
+	if p.Provider == "hetzner" {
+		return "", nil, fmt.Errorf("hetzner has no cloud API that reaches the cluster by name, so its ServiceAccount keys are not read outside the deploy stage")
+	}
+	if err := mintClusterKubeAccessByName(ctx, p); err != nil {
+		return "", nil, fmt.Errorf("reach cluster %q by name: %w", p.ClusterName, err)
+	}
+	return readClusterServiceAccountKeys(ctx)
+}
+
 // applyGitRefresherManifest applies a rendered refresher. A var so a test captures what is applied.
 var applyGitRefresherManifest = func(manifest string, stdout, stderr io.Writer) error {
 	return kubectlApplyManifest(manifest, "ArgoCD git credential refresher", stdout, stderr)
@@ -90,12 +158,17 @@ var applyGitRefresherManifest = func(manifest string, stdout, stderr io.Writer) 
 var gitRefresherImage = selfimage.Ref
 
 // refresherSecrets pairs each registered repo with the Secret this deploy wrote for it: the apps repo
-// with appsSecret (when one was written), a BYO git chart repo with its per-repo Secret (when byoRepos
-// holds it). A registered repo this deploy wrote no Secret for is left out — patching a Secret that
-// does not exist would only fail every renewal.
-func refresherSecrets(r *GitCredentialRefresher, appsRepo, appsSecret string, byoRepos map[string]bool) []manifests.GitRepoSecret {
+// with appsSecret (when one was written), a BYO git chart repo with its per-repo Secret (when byoWritten
+// holds it — configureByoCharts' CredentialedRepos, so a refused chart, or one whose Secret failed to
+// apply, is not in it). A registered repo this deploy wrote no Secret for is left out — patching a Secret
+// that does not exist would only fail every renewal (#9446).
+func refresherSecrets(r *GitCredentialRefresher, appsRepo, appsSecret string, byoWritten []string) []manifests.GitRepoSecret {
 	if r == nil {
 		return nil
+	}
+	written := map[string]bool{}
+	for _, repo := range byoWritten {
+		written[repo] = true
 	}
 	var out []manifests.GitRepoSecret
 	seen := map[string]bool{}
@@ -107,23 +180,68 @@ func refresherSecrets(r *GitCredentialRefresher, appsRepo, appsSecret string, by
 		switch {
 		case repo == appsRepo && appsSecret != "":
 			out = append(out, manifests.GitRepoSecret{RepoURL: repo, SecretName: appsSecret})
-		case byoRepos[repo]:
+		case written[repo]:
 			out = append(out, manifests.GitRepoSecret{RepoURL: repo, SecretName: argocd.ByoRepoSecretName(repo)})
 		}
 	}
 	return out
 }
 
-// byoCredentialedRepos is the set of BYO git chart repos a dedicated deploy registered a credential
-// for: a git-source add-on's chart repo that got its own token.
-func byoCredentialedRepos(vc *types.ProjectConfig, repoTokens map[string]string) map[string]bool {
-	out := map[string]bool{}
-	for i := range vc.AddOns {
-		if vc.AddOns[i].IsGitSource() && repoTokens[vc.AddOns[i].ChartRepo] != "" {
-			out[vc.AddOns[i].ChartRepo] = true
-		}
+// gitRefresherServiceAccountPrefix is what every refresher ServiceAccount name starts with.
+const gitRefresherServiceAccountPrefix = "alethia-git-repo-token-"
+
+// GitRefresherServiceAccount is the refresher ServiceAccount's name for one environment: the prefix plus
+// 12 hex characters of sha256(environment id). It MUST equal the console's refresherServiceAccount
+// (apps/console/lib/gitops/credential-binding.ts), which names it when a binding is registered; both
+// sides' tests pin the same vector. The runner derives it only to REMOVE a refresher when no binding
+// was registered on this deploy — a refresher is always rendered with the console's name.
+func GitRefresherServiceAccount(environmentID string) string {
+	sum := sha256.Sum256([]byte(environmentID))
+	return gitRefresherServiceAccountPrefix + hex.EncodeToString(sum[:])[:12]
+}
+
+// deleteGitRefresherObjects deletes one environment's refresher objects in argocd: those named name
+// AND carrying the refresher label, so neither another environment's refresher (on a shared Fabric's
+// ArgoCD) nor an object that merely shares the name is touched. A var so a test captures the call.
+var deleteGitRefresherObjects = func(ctx context.Context, name string) (string, error) {
+	return runKubectlBounded(ctx, gitRefresherReadTimeout, "delete",
+		"deployment,rolebinding,role,serviceaccount",
+		"--namespace", "argocd",
+		"--selector", manifests.GitRepoRefresherLabelKey+"=true",
+		"--field-selector", "metadata.name="+name,
+		"--ignore-not-found")
+}
+
+// syncGitRepoRefresher wires the refresher when this deploy has a binding AND wrote a Secret for one of
+// its repos; otherwise it removes the environment's refresher (see the file header) — unless hold says
+// the runner's registration FAILED, when it leaves the refresher as it is (DeployParams.GitRefresherHold).
+// environmentID names the refresher to remove when no binding was registered. Never fails the deploy.
+func syncGitRepoRefresher(ctx context.Context, r *GitCredentialRefresher, hold bool, environmentID string, secrets []manifests.GitRepoSecret, stdout, stderr io.Writer) *GitRefresherReport {
+	if r != nil && len(secrets) > 0 {
+		return wireGitRepoRefresher(ctx, r, secrets, stdout, stderr)
 	}
-	return out
+	if r == nil && hold {
+		return nil
+	}
+	name := ""
+	switch {
+	case r != nil && r.ServiceAccount != "":
+		name = r.ServiceAccount
+	case environmentID != "":
+		name = GitRefresherServiceAccount(environmentID)
+	default:
+		return nil
+	}
+	out, err := deleteGitRefresherObjects(ctx, name)
+	if err != nil {
+		msg := fmt.Sprintf("the ArgoCD git credential refresher %s could not be removed (%v); it stays in argocd until the next deploy removes it", name, err)
+		fmt.Fprintf(stderr, "Warning: %s\n", msg)
+		return &GitRefresherReport{Removed: true, Warning: msg}
+	}
+	if strings.TrimSpace(out) != "" {
+		fmt.Fprintf(stdout, "Removed the ArgoCD git credential refresher %s: this environment has no GitHub App repository Secret left to renew.\n", name)
+	}
+	return &GitRefresherReport{Removed: true}
 }
 
 // wireGitRepoRefresher reads the cluster's ServiceAccount keys and applies the refresher for
@@ -156,5 +274,9 @@ func wireGitRepoRefresher(ctx context.Context, r *GitCredentialRefresher, secret
 		return warn("apply", err)
 	}
 	fmt.Fprintf(stdout, "ArgoCD git credential refresher wired for %d repo(s).\n", len(secrets))
-	return &GitRefresherReport{Issuer: issuer, JWKS: jwks, Applied: true}
+	repos := make([]string, 0, len(secrets))
+	for _, s := range secrets {
+		repos = append(repos, s.RepoURL)
+	}
+	return &GitRefresherReport{Issuer: issuer, JWKS: jwks, Applied: true, Repos: repos}
 }

@@ -11,7 +11,12 @@
 //   2. `{ repos, issuer, jwks }` — after the stage, with the cluster's ServiceAccount issuer and PUBLIC
 //      keys as the deploy read them (`kubectl get --raw`). The token route verifies against these.
 // A call without issuer and keys never clears the ones already recorded, so a re-deploy's first call
-// cannot lock out a refresher that is already running.
+// cannot lock out a refresher that is already running. The second call's repos are the ones the deploy
+// actually wired — a subset of the first call's — so the binding names no repo without a Secret (#9446).
+//
+// `DELETE` removes the environment's binding (#9446). The runner calls it after a deploy that wired no
+// refresher and so removed the one an earlier deploy left in the cluster: with the row gone, the token
+// route mints nothing more for that ServiceAccount. Deleting an absent binding answers 200.
 //
 // Who may call: only the runner that owns the job, only for a DEPLOY job that is running, and only
 // for repos the job references and that resolve to github.com — the refresher mints GitHub App tokens
@@ -66,6 +71,58 @@ function refuse(status: number, code: string, error: string): NextResponse {
 	return NextResponse.json({ error, code }, { status });
 }
 
+/** The job fields both handlers read. */
+interface BindingJob {
+	org_id: string;
+	project_id: string;
+	environment_id: string;
+	config_snapshot: Record<string, unknown>;
+}
+
+/**
+ * Loads the job and checks the runner may act on its environment's binding: it owns the job, the job is
+ * a running DEPLOY, and it is scoped to an organization, project and environment. Answers the job, or
+ * the refusal to return.
+ */
+async function loadBindingJob(
+	jobId: string,
+	runnerId: string,
+): Promise<{ ok: true; job: BindingJob } | { ok: false; refusal: NextResponse }> {
+	const [job] = await getServiceDb()
+		.select({
+			org_id: jobs.org_id,
+			job_type: jobs.job_type,
+			status: jobs.status,
+			project_id: jobs.project_id,
+			environment_id: jobs.environment_id,
+			runner_id: jobs.runner_id,
+			config_snapshot: jobs.config_snapshot,
+		})
+		.from(jobs)
+		.where(eq(jobs.id, jobId))
+		.limit(1);
+	if (!job) return { ok: false, refusal: refuse(404, "job_not_found", "Job not found.") };
+	if (job.runner_id !== runnerId) return { ok: false, refusal: refuse(403, "runner_not_owner", "Runner does not own this job.") };
+	if (job.job_type !== "DEPLOY") {
+		return { ok: false, refusal: refuse(409, "not_a_deploy_job", "Only a DEPLOY job registers a GitOps credential binding.") };
+	}
+	if (!RUNNING_STATUSES.has(job.status)) {
+		return { ok: false, refusal: refuse(409, "job_not_running", "The job is not running.") };
+	}
+	if (!job.org_id || !job.project_id || !job.environment_id) {
+		return { ok: false, refusal: refuse(409, "job_not_scoped", "The job has no organization, project or environment.") };
+	}
+	return {
+		ok: true,
+		job: {
+			org_id: job.org_id,
+			project_id: job.project_id,
+			environment_id: job.environment_id,
+			config_snapshot: job.config_snapshot,
+		},
+	};
+}
+
 /**
  * Registers (or updates) the GitOps credential binding of the job's environment and answers the names
  * the refresher is rendered with. See the file header for the two calls and who may make them.
@@ -89,30 +146,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
 	try {
 		const db = getServiceDb();
-		const [job] = await db
-			.select({
-				org_id: jobs.org_id,
-				job_type: jobs.job_type,
-				status: jobs.status,
-				project_id: jobs.project_id,
-				environment_id: jobs.environment_id,
-				runner_id: jobs.runner_id,
-				config_snapshot: jobs.config_snapshot,
-			})
-			.from(jobs)
-			.where(eq(jobs.id, jobId))
-			.limit(1);
-		if (!job) return refuse(404, "job_not_found", "Job not found.");
-		if (job.runner_id !== runnerId) return refuse(403, "runner_not_owner", "Runner does not own this job.");
-		if (job.job_type !== "DEPLOY") {
-			return refuse(409, "not_a_deploy_job", "Only a DEPLOY job registers a GitOps credential binding.");
-		}
-		if (!RUNNING_STATUSES.has(job.status)) {
-			return refuse(409, "job_not_running", "The job is not running.");
-		}
-		if (!job.org_id || !job.project_id || !job.environment_id) {
-			return refuse(409, "job_not_scoped", "The job has no organization, project or environment.");
-		}
+		const loaded = await loadBindingJob(jobId, runnerId);
+		if (!loaded.ok) return loaded.refusal;
+		const { job } = loaded;
 
 		const audience = gitopsAudience();
 		if (audience === null) {
@@ -208,6 +244,41 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		});
 	} catch (err: unknown) {
 		log.error("gitops-binding: registration failed", { job_id: jobId, err });
+		return refuse(500, "internal_error", "Internal Server Error");
+	}
+}
+
+/**
+ * Deletes the GitOps credential binding of the job's environment, after the deploy removed its
+ * refresher (#9446). Same callers as POST: the runner that owns a running DEPLOY job. Answers
+ * `{ deleted }`; an absent binding is `deleted: false`, not an error.
+ */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+	const { runnerId, error: authError } = await verifyRunnerToken(req);
+	if (authError) return authError;
+	const { id: jobId } = await params;
+
+	try {
+		const loaded = await loadBindingJob(jobId, runnerId);
+		if (!loaded.ok) return loaded.refusal;
+		const { job } = loaded;
+		const removed = await getServiceDb()
+			.delete(gitopsCredentialBindings)
+			.where(
+				and(
+					eq(gitopsCredentialBindings.environment_id, job.environment_id),
+					eq(gitopsCredentialBindings.org_id, job.org_id),
+				),
+			)
+			.returning({ id: gitopsCredentialBindings.id });
+		log.info("gitops-binding: deleted", {
+			job_id: jobId,
+			environment_id: job.environment_id,
+			deleted: removed.length > 0,
+		});
+		return NextResponse.json({ deleted: removed.length > 0 });
+	} catch (err: unknown) {
+		log.error("gitops-binding: delete failed", { job_id: jobId, err });
 		return refuse(500, "internal_error", "Internal Server Error");
 	}
 }

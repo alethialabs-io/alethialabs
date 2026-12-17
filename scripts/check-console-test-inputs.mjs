@@ -41,6 +41,8 @@
 //               is a read when it sits in a module that reads files, or in a module a test
 //               imports directly while that test reads `resolve(REPO_ROOT, <data>)` — the
 //               `it.each` row or lib constant the read's path actually came from.
+//               A literal starting `../` is read against apps/console first — the anchor
+//               such a row is joined to (`path.join(CONSOLE, row.file)`).
 //           Path expressions are taken from the WHOLE module, including functions no test calls,
 //           so the set over-approximates: an extra entry costs a cache miss, a missing one costs
 //           a replayed green.
@@ -487,6 +489,17 @@ function paramsInScope(node) {
 }
 
 /**
+ * The repo-relative path a path-like literal names: as written, or, for one that starts `../`, read
+ * against apps/console — the anchor a test's `path.join(CONSOLE, row.file)` gives a data row such as
+ * `"../../test/exercise/state/api/driver.mts"` (#9540).
+ */
+export function literalRel(text) {
+	if (!text.startsWith("../")) return text;
+	const rel = path.posix.normalize(`apps/console/${text}`);
+	return rel.startsWith("../") ? null : rel;
+}
+
+/**
  * String literals that spell the repo-relative path of a tracked file outside apps/console, as
  * { rel, line }. These catch reads whose path is data — an `it.each` table row, a lib constant a test
  * hands to `readFileSync` — where the read site itself joins a parameter and cannot be folded.
@@ -496,8 +509,11 @@ export function pathLiterals(file, text, outsideTracked) {
 	const out = [];
 	/** Collect matching literals. */
 	const visit = (n) => {
-		if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && outsideTracked.has(n.text)) {
-			out.push({ rel: n.text, line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1 });
+		if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+			const rel = literalRel(n.text);
+			if (rel && outsideTracked.has(rel)) {
+				out.push({ rel, line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1 });
+			}
 		}
 		ts.forEachChild(n, visit);
 	};
@@ -788,6 +804,12 @@ readdirSync(RUNNERS);
 	check("a directory handed to readdirSync is a sink read", got.some((p) => p.sink && rel(p) === "infra/templates/runner"));
 	check("Promise.resolve / Array#join are not path functions", !folded.some((f) => f === "x" || f.endsWith("a/b")), JSON.stringify(folded));
 	check("a parameter joined onto an anchor at a read is DYNAMIC, not dropped", got.some((p) => p.dynamic));
+	{
+		const tracked = new Set(["test/exercise/state/api/driver.mts"]);
+		const lits = pathLiterals("x.test.ts", `const r = { file: "../../test/exercise/state/api/driver.mts" }; const n = "../../../outside";`, tracked);
+		check("a console-relative ../ literal names its repo path", lits.length === 1 && lits[0].rel === "test/exercise/state/api/driver.mts", JSON.stringify(lits));
+		check("a ../ literal that climbs out of the repo names nothing", literalRel("../../../outside") === null);
+	}
 
 	// The real repo, both directions. MUTATE ONCE: drop one hashed outside file from turbo's answer.
 	const dry = turboDry();

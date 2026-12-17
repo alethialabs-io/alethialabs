@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Integration: `failPromotionForJob` (lib/promotions/lifecycle.ts) fails EXACTLY the promotion whose
+// Integration: `settlePromotionForJob` (lib/promotions/settle.ts) fails EXACTLY the promotion whose
 // job failed, against real Postgres (#6228).
 //
 // The lookup used to take ONE in-flight promotion with `LIMIT 1` across every project and only then
@@ -15,7 +15,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterEach, expect, it } from "vitest";
 import { getServiceDb } from "@/lib/db";
 import { environmentPromotions, jobs, projectEnvironments, projects } from "@/lib/db/schema";
-import { failPromotionForJob } from "@/lib/promotions/lifecycle";
+import { settlePromotionForJob } from "@/lib/promotions/settle";
 import { describeIfDb } from "./db";
 
 type PromotionStatus = typeof environmentPromotions.$inferSelect.status;
@@ -106,7 +106,7 @@ async function statusOf(promotionId: string): Promise<PromotionStatus | undefine
 	return row?.status;
 }
 
-describeIfDb("failPromotionForJob — fails the failed job's own promotion (#6228)", () => {
+describeIfDb("settlePromotionForJob FAILED — fails the failed job's own promotion (#6228)", () => {
 	const seededProjects: string[] = [];
 	const seededJobs: string[] = [];
 
@@ -131,7 +131,7 @@ describeIfDb("failPromotionForJob — fails the failed job's own promotion (#622
 		const promoA = await seedPromotion(owner, projectId, sourceId, targetIds[0], jobA, "PENDING_PLAN");
 		const promoB = await seedPromotion(owner, projectId, sourceId, targetIds[1], jobB, "PENDING_PLAN");
 
-		await failPromotionForJob(jobB);
+		await settlePromotionForJob(jobB, "FAILED");
 
 		expect(await statusOf(promoB)).toBe("FAILED");
 		expect(await statusOf(promoA)).toBe("PENDING_PLAN");
@@ -158,7 +158,7 @@ describeIfDb("failPromotionForJob — fails the failed job's own promotion (#622
 			.set({ deploy_job_id: deployB })
 			.where(eq(environmentPromotions.id, promoB));
 
-		await failPromotionForJob(deployB);
+		await settlePromotionForJob(deployB, "FAILED");
 
 		expect(await statusOf(promoB)).toBe("FAILED");
 		expect(await statusOf(promoA)).toBe("DEPLOYING");
@@ -177,7 +177,7 @@ describeIfDb("failPromotionForJob — fails the failed job's own promotion (#622
 		// the job's own project, so it is not reachable through X's job.
 		const promoY = await seedPromotion(ownerY, y.projectId, y.sourceId, y.targetIds[0], jobX, "PENDING_PLAN");
 
-		await failPromotionForJob(jobX);
+		await settlePromotionForJob(jobX, "FAILED");
 
 		expect(await statusOf(promoX)).toBe("FAILED");
 		expect(await statusOf(promoY)).toBe("PENDING_PLAN");
@@ -191,7 +191,7 @@ describeIfDb("failPromotionForJob — fails the failed job's own promotion (#622
 		seededJobs.push(job);
 		const promo = await seedPromotion(owner, projectId, sourceId, targetIds[0], job, "SUCCEEDED");
 
-		await failPromotionForJob(job);
+		await settlePromotionForJob(job, "FAILED");
 
 		expect(await statusOf(promo)).toBe("SUCCEEDED");
 	});
@@ -205,8 +205,8 @@ describeIfDb("failPromotionForJob — fails the failed job's own promotion (#622
 		seededJobs.push(backing, unrelated);
 		const promo = await seedPromotion(owner, projectId, sourceId, targetIds[0], backing, "PENDING_PLAN");
 
-		await failPromotionForJob(unrelated);
-		await failPromotionForJob(randomUUID());
+		await settlePromotionForJob(unrelated, "FAILED");
+		await settlePromotionForJob(randomUUID(), "FAILED");
 
 		expect(await statusOf(promo)).toBe("PENDING_PLAN");
 	});

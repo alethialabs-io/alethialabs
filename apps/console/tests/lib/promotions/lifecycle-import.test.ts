@@ -42,7 +42,16 @@ describe("runner-callback modules load without auth config", () => {
 		expect(typeof mod.advancePromotionOnPlan).toBe("function");
 		expect(typeof mod.applyPromotionApproval).toBe("function");
 		expect(typeof mod.finalizePromotionOnDeploy).toBe("function");
-		expect(typeof mod.failPromotionForJob).toBe("function");
+	});
+
+	it("lib/promotions/settle", async () => {
+		const mod = await import("@/lib/promotions/settle");
+		expect(typeof mod.settlePromotionForJob).toBe("function");
+	});
+
+	it("lib/jobs/withdraw", async () => {
+		const mod = await import("@/lib/jobs/withdraw");
+		expect(typeof mod.withdrawQueuedJob).toBe("function");
 	});
 
 	it("lib/jobs/finalize-deployment", async () => {

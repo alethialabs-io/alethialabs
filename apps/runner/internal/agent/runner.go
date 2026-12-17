@@ -833,6 +833,9 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// do not stop GitOps an hour after this deploy (#9423). Registered before the stage so the stage
 	// can render it; the cluster's keys are registered after.
 	payload.GitRefresher = w.registerGitopsBinding(job.ID, appRepos, stderr)
+	// A failed registration leaves the refresher an earlier deploy wired in place (#9446); only a
+	// deploy with no GitHub App repo at all removes it.
+	payload.GitRefresherHold = payload.GitRefresher == nil && len(appRepos) > 0
 	stage, err := newStage(sandbox.StageDeploy, payload)
 	if err != nil {
 		return err
@@ -875,7 +878,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 		return fmt.Errorf("deploy stopped at apply start: %w", lost)
 	}
 	// Whether the stage succeeded or not, a refresher it applied needs the cluster's keys recorded.
-	w.completeGitopsBinding(job.ID, payload.GitRefresher, workDir, stderr)
+	w.completeGitopsBinding(job.ID, payload.GitRefresher, workDir, w.clusterKeyReaderFor(ctx, job.ID, provider, vc, stdout, stderr), stderr)
 	if err := runErr; err != nil {
 		// On a mid-flight interruption, decide whether the killed work had reached the apply
 		// (state-mutating) phase. RunDeployV2 writes "apply" to workDir/phase just before

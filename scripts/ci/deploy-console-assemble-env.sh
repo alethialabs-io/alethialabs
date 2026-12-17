@@ -13,12 +13,16 @@
 # no red check on any PR, and production silently not deploying. `check-workflow-shape.mjs` now
 # fails on any block over its budget, templated or not.
 #
+# THE ON-BOX HALF is scripts/ci/deploy-console-remote.sh, run as a detached systemd unit through
+# scripts/ci/deploy-box-unit.sh (#9546): see "DETACHED FROM THIS SSH SESSION" below.
+#
 # THE ENV CONTRACT. Everything this reads comes from the environment, never from interpolation:
 #
 #   ASM_SECRET_ID, ASM_REGION   job env (literals)
 #   IMAGE_TAG                   job env, the `github.sha` expression
 #   APPS_BUILT                  job env, the `needs.changes.outputs.apps_build` expression
 #   AWS_* credentials           exported by aws-actions/configure-aws-credentials (OIDC)
+#   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT   set by Actions; name the on-box deploy unit (#9546)
 #   GITHUB_OUTPUT               optional; receives `marketing_image_tag` for the smoke (#7969), and
 #                               `previous_{image,marketing_image,blog_image}_tag`, the tags live
 #                               before the swap, for the rollback (#8213)
@@ -526,125 +530,27 @@ if [ -n "${GHCR_PULL_TOKEN:-}" ]; then
   trap 'ssh $SSHOPTS "root@${HOST}" "docker logout ghcr.io >/dev/null 2>&1" || true' EXIT
 fi
 
-# On the box: checkout the built SHA, swap in .env, render s3.json from the
-# same storage creds (checkout -f resets that tracked file), compose up behind
-# the tunnel. `bash -s` gets IMAGE_TAG + the apps build verdict from the ssh env.
-ssh $SSHOPTS "root@${HOST}" "IMAGE_TAG='${IMAGE_TAG}' APPS_BUILT='${APPS_BUILT}' bash -s" <<'REMOTE'
-set -euo pipefail
-cd /opt/alethia
-git fetch origin main
-git checkout -f "$IMAGE_TAG"
-mv -f .env.new .env
-# admin.image.env is untracked and written only by alethialabs-io/web's deploy: one
-# line, ALETHIA_ADMIN_IMAGE_TAG=<that repo's sha>. It is the ONLY source of admin's tag,
-# because this repo no longer builds that image. The file is required: .env above starts
-# the `admin` profile, and without a tag compose would pull `admin:unset` and fail half-way
-# through `up`, so refuse here, before any container changes, with the fix named.
-# Anything else in the file refuses too, so the file can set admin's tag and nothing else.
-if [ ! -f admin.image.env ]; then
-  echo "::error::/opt/alethia/admin.image.env is missing, so admin has no image tag. Run the \"Deploy admin\" workflow in alethialabs-io/web (it writes the file), then re-run this deploy." >&2
-  exit 1
-fi
-admin_line="$(grep -E '^ALETHIA_ADMIN_IMAGE_TAG=[0-9a-f]{7,40}$' admin.image.env || true)"
-if [ "$(grep -cv '^[[:space:]]*$' admin.image.env)" != 1 ] || [ -z "$admin_line" ]; then
-  echo "admin.image.env must hold exactly one line ALETHIA_ADMIN_IMAGE_TAG=<sha>; refusing to deploy" >&2
-  exit 1
-fi
-grep -v '^ALETHIA_ADMIN_IMAGE_TAG=' .env > .env.admin-tag && mv -f .env.admin-tag .env
-echo "$admin_line" >> .env
-echo "admin image tag from admin.image.env: ${admin_line#*=}"
-# marketing.image.env and blog.image.env: the same contract as admin.image.env, for the two
-# public-site services alethialabs-io/web builds and deploys (#7969). Each is untracked, written only
-# by that repo's deploy, one line <KEY>=<that repo's sha>, and REQUIRED: this repo no longer builds
-# either image, so there is no tag to fall back to, and compose would pull `<svc>:unset` and fail
-# half-way through `up`. Absent or malformed, the deploy refuses here, before any container changes.
-web_image_tag() {
-  local svc="$1" key="$2" file="$1.image.env" line
-  if [ ! -f "$file" ]; then
-    echo "::error::/opt/alethia/$file is missing, so $svc has no image tag. Run the deploy in alethialabs-io/web (it writes the file), then re-run this deploy." >&2
-    exit 1
-  fi
-  line="$(grep -E "^${key}=[0-9a-f]{7,40}\$" "$file" || true)"
-  if [ "$(grep -cv '^[[:space:]]*$' "$file")" != 1 ] || [ -z "$line" ]; then
-    echo "$file must hold exactly one line ${key}=<sha>; refusing to deploy" >&2
-    exit 1
-  fi
-  grep -v "^${key}=" .env > ".env.${svc}-tag" && mv -f ".env.${svc}-tag" .env
-  echo "$line" >> .env
-  echo "$svc image tag from $file: ${line#*=}"
-}
-web_image_tag marketing ALETHIA_MARKETING_IMAGE_TAG
-web_image_tag blog ALETHIA_BLOG_IMAGE_TAG
-AK="$(grep -m1 '^ALETHIA_STORAGE_ACCESS_KEY_ID=' .env | cut -d= -f2-)"
-SK="$(grep -m1 '^ALETHIA_STORAGE_SECRET_ACCESS_KEY=' .env | cut -d= -f2-)"
-cat > deploy/seaweedfs/s3.json <<JSON
-{ "identities": [ { "name": "alethia", "credentials": [ { "accessKey": "${AK}", "secretKey": "${SK}" } ], "actions": ["Admin", "Read", "Write", "List", "Tagging"] } ] }
-JSON
-cf="-f docker-compose.yml -f deploy/prod/docker-compose.prod.yml -f deploy/prod/docker-compose.tunnel.yml"
-# Reclaim disk BEFORE pulling: the box accumulates one sha-tagged image set per
-# deploy, and the old `docker image prune -f` (dangling-only, post-pull) never freed
-# them → the disk fills and `compose pull` dies with "no space left on device".
-# `-af` drops ALL unused images; images backing running containers are protected, so
-# this is safe (rollback re-pulls from GHCR). Build cache too (the box never builds).
-echo "disk before prune:"; df -h / 2>/dev/null || true
-docker image prune -af || true
-docker builder prune -af || true
-echo "disk after prune:"; df -h / 2>/dev/null || true
-docker compose $cf pull
-# If `up` fails, the culprit is almost always the one-shot `migrate` service (the app is
-# gated on it via depends_on: service_completed_successfully). compose only prints an opaque
-# "didn't complete successfully", so dump the migrate container's logs + service status
-# BEFORE exiting — makes the real Postgres error visible in the GitHub Actions log (no SSH).
-if ! docker compose $cf up -d --remove-orphans; then
-  echo "::group::migrate logs (deploy failed)"
-  docker logs alethia-migrate-1 --tail 200 2>&1 || true
-  echo "::endgroup::"
-  echo "::group::compose ps"
-  docker compose $cf ps || true
-  echo "::endgroup::"
-  exit 1
-fi
-# A SHA tag is only a registry label. Read provenance from the running app container so a
-# stale image tagged as this commit cannot turn the production deploy green (#2746). An
-# apps build must name this exact SHA. A runner-only release legitimately retags the older,
-# code-equivalent console image; `retag-unchanged` already diff-gated that source commit.
-app_id="$(docker compose $cf ps -q app)"
-deployed_commit="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app_id" \
-  | sed -n 's/^ALETHIA_SOURCE_COMMIT=//p' | head -n1)"
-if [ -z "$deployed_commit" ]; then
-  echo "::error::Running console carries no ALETHIA_SOURCE_COMMIT provenance."
-  exit 1
-fi
-if [ "$APPS_BUILT" = true ] && [ "$deployed_commit" != "$IMAGE_TAG" ]; then
-  echo "::error::Running console provenance '${deployed_commit:-missing}' does not match promoted SHA '$IMAGE_TAG'."
-  exit 1
-fi
-echo "✓ running console carries ALETHIA_SOURCE_COMMIT=$deployed_commit (apps rebuilt: $APPS_BUILT)"
-# `git checkout` replaces tracked files atomically. Caddy bind-mounts one
-# tracked file, so its existing mount can stay attached to the old inode
-# even though /opt/alethia now shows the new routes. Compose cannot detect
-# bind-mounted content changes and otherwise reports the container as
-# "Running". Recreate it on every release so routing changes take effect.
-docker compose $cf up -d --force-recreate --no-deps caddy
-docker compose $cf exec -T caddy caddy validate --config /etc/caddy/Caddyfile
-# ...and then RESTART CLOUDFLARED, because the recreate above just invalidated it.
+# On the box: checkout the built SHA, swap in .env, render s3.json from the same storage creds,
+# compose up behind the tunnel, and bring cloudflared up LAST — scripts/ci/deploy-console-remote.sh.
 #
-# `--no-deps` is what makes the line above safe to run on its own, and it is also why the
-# tunnel breaks: cloudflared proxies to `http://caddy:80` BY SERVICE NAME over the compose
-# network, and it is already running by this point (the `up -d` above started it). Force-
-# recreating caddy destroys that container and creates a new one with a NEW IP, while
-# cloudflared keeps its pooled connections pointed at the address that no longer exists.
-# Cloudflare's edge then has no origin and every request to alethialabs.io is a 502.
+# DETACHED FROM THIS SSH SESSION (#9546). That body used to run as `ssh … bash -s <<REMOTE`, inside
+# the connection the tunnel carries. On 2026-12-17 `up -d` recreated cloudflared (then `:latest`),
+# the session dropped, compose got SIGHUP mid-`up`, and production was down for over an hour. It
+# now runs as a transient systemd unit (scripts/ci/deploy-box-unit.sh): this ssh only starts it,
+# the unit writes its log and exit code to /opt/alethia/deploy-logs/<unit>.{log,rc}, and the wait
+# below polls them over fresh connections, retrying through a tunnel restart, and streams the log
+# here. A dropped connection can no longer stop the deploy half-way; a failed poll is retried.
 #
-# That is not hypothetical: the #2747 promotion deployed at 06:27:08Z on 2026-08-26 and
-# took the marketing site down. `caddy validate` passed, every container reported Started,
-# the job went green, and the site had been 502 for minutes before anyone looked.
-#
-# Restarting cloudflared re-resolves the service name. It costs ~1s and is a no-op for
-# correctness when caddy did not actually change.
-docker compose $cf restart cloudflared
-docker image prune -f
-REMOTE
+# Only a sha and a boolean cross into the unit's environment, and deploy_unit_start refuses any
+# value with a shell metacharacter in it.
+[[ "$IMAGE_TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::IMAGE_TAG is not a commit sha"; exit 1; }
+[[ "$APPS_BUILT" =~ ^(true|false|)$ ]] || { echo "::error::APPS_BUILT must be true, false or empty"; exit 1; }
+# shellcheck source=scripts/ci/deploy-box-unit.sh
+source "$(dirname "${BASH_SOURCE[0]}")/deploy-box-unit.sh"
+unit="alethia-deploy-${IMAGE_TAG}-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
+deploy_unit_start "$unit" "$(dirname "${BASH_SOURCE[0]}")/deploy-console-remote.sh" \
+  "IMAGE_TAG=${IMAGE_TAG}" "APPS_BUILT=${APPS_BUILT}" || exit 1
+deploy_unit_wait "$unit" || exit 1
 
 # WHICH MARKETING BUILD IS LIVE NOW, for the smoke's `marketing-build-id` check. Marketing serves
 # alethialabs-io/web's sha (marketing.image.env), never this deploy's, so the tag the box's .env

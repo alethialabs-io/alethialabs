@@ -46,8 +46,8 @@
 // function the table drives, or an insert of an initial state — or be named in ESCAPES with its
 // reason. Anything else is UNDECLARED and fails `--check`: "a write site that does not match a
 // declared event fails it once a machine is declared" (spec §4.4). The four D6 declarations (job,
-// component, promotion, apply approval; PX-L5a–d) add their row to DECLARED when they land; the
-// component machine (PX-L5b) has.
+// component, promotion, apply approval; PX-L5a–d) add their row to DECLARED when they land; job,
+// component and promotion have.
 //
 // It is DETERMINISTIC: no clock, no git, no line numbers (a site is named by file › function and an
 // ordinal), so the page only moves when a write moves. An empty scan, or one under the floors, is
@@ -186,6 +186,28 @@ export const DECLARED = [
 		checks: ["componentTarget"],
 		tableModule: "apps/console/lib/state-machines/component.ts",
 	},
+	{
+		// PX-L5c (#9389). Every write goes through transitionPromotion (lib/promotions/transition.ts),
+		// whose third argument is the event; the entry point itself is an ESCAPE below.
+		enum: "promotion_status",
+		columns: ["environment_promotions.status"],
+		table: { file: "apps/console/lib/state-machines/promotion.ts", marker: "PROMOTION_EVENTS" },
+		initial: ["PENDING_PLAN"],
+		writers: [{ callee: "transitionPromotion", event: 2 }],
+		casFunctions: [],
+		checks: [],
+		tableModule: "apps/console/lib/state-machines/promotion.ts",
+	},
+	{
+		enum: "apply_approval_status",
+		columns: ["apply_approvals.status"],
+		table: { file: "apps/console/lib/state-machines/apply-approval.ts", marker: "APPLY_APPROVAL_EVENTS" },
+		initial: ["pending"],
+		writers: [],
+		casFunctions: [],
+		checks: [],
+		tableModule: "apps/console/lib/state-machines/apply-approval.ts",
+	},
 ];
 
 /**
@@ -211,6 +233,10 @@ export const ESCAPES = {
 			"an ArgoCD health read-back: addonComponentStatus yields only ACTIVE, FAILED or CREATING, the targets of applySucceeded, applyFailed and applyStart, which fire from any state (not gated on the environment: a drift read settling after a teardown, digest #9419)",
 		"apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus":
 			"forwards its caller's target, typed CREATING | DESTROYING | FAILED: the applyStart, destroyStart and applyFailed events, each from any state (callers: the jobs status route, recordJobFailed)",
+	},
+	promotion_status: {
+		"apps/console/lib/promotions/transition.ts › transitionPromotion":
+			"the table entry point itself: it writes its caller's event's target under the event's from-set, so its callers are the write sites",
 	},
 };
 
@@ -1433,7 +1459,10 @@ export function render(census) {
 	L.push("");
 	L.push("## Summary");
 	L.push("");
-	L.push(`${census.machines.length} machines · ${census.counts.columns} machine-typed columns · ${census.counts.sites} write sites · ${census.counts.files} files scanned.`);
+	// No scanned-file count on the page: it moved with every new console module, so unrelated PRs
+	// had to regenerate this page and conflicted with each other in the queue. `--json` still carries
+	// counts.files, and the floor check below the scan still refuses a scan that read too little.
+	L.push(`${census.machines.length} machines · ${census.counts.columns} machine-typed columns · ${census.counts.sites} write sites.`);
 	L.push("");
 	L.push("| Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |");
 	L.push("|---|---|---|---|---|---|---|");

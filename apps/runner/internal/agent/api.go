@@ -535,6 +535,39 @@ func (c *RunnerAPIClient) RegisterGitopsBinding(jobID string, reqBody GitopsBind
 	return out, nil
 }
 
+// DeleteGitopsBinding deletes the job environment's GitOps credential binding through
+// DELETE /jobs/:id/gitops-binding (#9446), after a deploy removed the environment's refresher. Deleting
+// an absent binding succeeds. A console that predates the call answers 404 or 405 with no typed code,
+// reported as errGitopsBindingDeleteUnsupported so the caller can stay quiet about it.
+func (c *RunnerAPIClient) DeleteGitopsBinding(jobID string) error {
+	req, err := http.NewRequest("DELETE", fmt.Sprintf("%s/jobs/%s/gitops-binding", c.baseURL, jobID), nil)
+	if err != nil {
+		return err
+	}
+	c.setRunnerHeaders(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete gitops binding request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	// A refusal names a typed code (job_not_running, runner_not_owner, …) and carries no secret. A
+	// 404/405 with no code is a route this console does not have.
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&refusal)
+	if refusal.Code == "" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+		return errGitopsBindingDeleteUnsupported
+	}
+	return fmt.Errorf("delete gitops binding returned status %d %s", resp.StatusCode, refusal.Code)
+}
+
+// errGitopsBindingDeleteUnsupported is a console that has no DELETE /jobs/:id/gitops-binding yet.
+var errGitopsBindingDeleteUnsupported = errors.New("the console does not support deleting a gitops binding")
+
 // consoleErrorMessage reads the "error" field of a console JSON error body, bounded to 4 KiB.
 // It returns "" when the body is absent, is not JSON, or carries no error string.
 func consoleErrorMessage(body io.Reader) string {

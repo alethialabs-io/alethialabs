@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import type { AgentMode } from "@/lib/ai/tools";
 import { track } from "@/lib/analytics/track";
-import { AI_MODELS } from "@/lib/config/ai";
+import { AI_MODELS } from "@/lib/config/ai-models";
 import { randomUuid } from "@/lib/random-id";
 
 /**

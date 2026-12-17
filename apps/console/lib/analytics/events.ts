@@ -29,7 +29,7 @@ export const ANALYTICS_EVENTS = [
 	"subscription_active",
 	"subscription_canceled",
 	"payment_failed",
-	/** Core Web Vitals sample (LCP/CLS/INP/FCP/TTFB) — see components/analytics/web-vitals.tsx. */
+	/** Core Web Vitals sample (LCP/CLS/INP/FCP/TTFB) — components/analytics/web-vitals.tsx; TTFB in prod via lib/analytics/ttfb.ts. */
 	"web_vitals",
 	// ── Elench AI chat surface (client-instrumented; spend/tokens stay server-side) ──
 	"elench_chat_opened",

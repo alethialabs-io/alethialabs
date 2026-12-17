@@ -24,6 +24,14 @@
 # and every other route to bundle-first-load-shell. A route has a Web Vitals budget in
 # docs/exercise/inventory.json once its class's lab-lcp row is MEASURED.
 #
+# `route_bundle_ceilings` holds R10's ENFORCED number, one row per route (#9475, maintainer ruling
+# 2026-12-16): no console route met the 250 kB / 500 kB targets at the first measurement, the targets
+# stay the long-term goal and are not a beta gate, and each route instead carries its own MEASURED
+# ceiling — 1.2 × its first CI measurement (D4's headroom: a route may grow by at most that fifth),
+# and a later recording can only LOWER it, to 1.2 × the new measurement. Recorded from the `R10-MEASURED` line of the ts-build job with
+#   node scripts/exercise/lib/perf-budgets.mjs --record-routes <file.json>
+# A route with no row (a route added later) is held to its class row's target and reported, not failed.
+#
 # The format is a strict YAML subset (scripts/exercise/lib/perf-budgets.mjs says which); comments
 # live only in this header — a row's remark goes in `note:`.
 
@@ -225,9 +233,9 @@ budgets:
     target: 300
     measured_where: CLI matrix substrate 2, request-id logs
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 10.646
+    ceiling: 12.775
   - id: api-cli-write
     layer: b
     what: /api/cli writes
@@ -238,9 +246,9 @@ budgets:
     target: 800
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 11.915
+    ceiling: 14.298
   - id: api-mcp-tools-list
     layer: c
     what: /api/mcp
@@ -277,9 +285,9 @@ budgets:
     target: 150
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 7.802
+    ceiling: 9.362
   - id: cli-read-wall
     layer: b
     what: CLI
@@ -290,9 +298,9 @@ budgets:
     target: 1500
     measured_where: CLI matrix substrate 2
     consumer: PX-L3
-    status: PROPOSED
-    first_measurement: null
-    ceiling: null
+    status: MEASURED
+    first_measurement: 63
+    ceiling: 75.6
   - id: queue-claim-warm
     layer: g
     what: Job queue
@@ -600,3 +608,193 @@ route_classes:
     class: detail
   - route: /step-up/sso
     class: detail
+route_bundle_ceilings:
+  - route: /
+    first_measurement: 276.6
+    ceiling: 331.92
+  - route: /_not-found
+    first_measurement: 276.6
+    ceiling: 331.92
+  - route: /[org]
+    first_measurement: 759.1
+    ceiling: 910.92
+  - route: /[org]/[project]
+    first_measurement: 661.7
+    ceiling: 794.04
+  - route: /[org]/[project]/architecture
+    first_measurement: 711.3
+    ceiling: 853.56
+  - route: /[org]/[project]/clusters
+    first_measurement: 710.4
+    ceiling: 852.48
+  - route: /[org]/[project]/environments
+    first_measurement: 717.5
+    ceiling: 861
+  - route: /[org]/[project]/jobs
+    first_measurement: 720.4
+    ceiling: 864.48
+  - route: /[org]/[project]/settings
+    first_measurement: 663.1
+    ceiling: 795.72
+  - route: /[org]/[project]/settings/access
+    first_measurement: 720.4
+    ceiling: 864.48
+  - route: /[org]/[project]/settings/activity
+    first_measurement: 699.6
+    ceiling: 839.52
+  - route: /[org]/[project]/settings/general
+    first_measurement: 736.2
+    ceiling: 883.44
+  - route: /[org]/[project]/settings/preview
+    first_measurement: 741.8
+    ceiling: 890.16
+  - route: /[org]/[project]/usage
+    first_measurement: 684.6
+    ceiling: 821.52
+  - route: /[org]/~/alerts
+    first_measurement: 737.9
+    ceiling: 885.48
+  - route: /[org]/~/approvals
+    first_measurement: 740.9
+    ceiling: 889.08
+  - route: /[org]/~/clusters
+    first_measurement: 707.4
+    ceiling: 848.88
+  - route: /[org]/~/connectors
+    first_measurement: 738.1
+    ceiling: 885.72
+  - route: /[org]/~/evidence
+    first_measurement: 688.7
+    ceiling: 826.44
+  - route: /[org]/~/jobs
+    first_measurement: 717.4
+    ceiling: 860.88
+  - route: /[org]/~/jobs/[id]
+    first_measurement: 694.6
+    ceiling: 833.52
+  - route: /[org]/~/new
+    first_measurement: 777.5
+    ceiling: 933
+  - route: /[org]/~/runners
+    first_measurement: 757.5
+    ceiling: 909
+  - route: /[org]/~/settings
+    first_measurement: 661.4
+    ceiling: 793.68
+  - route: /[org]/~/settings/access
+    first_measurement: 719.9
+    ceiling: 863.88
+  - route: /[org]/~/settings/activity
+    first_measurement: 712.2
+    ceiling: 854.64
+  - route: /[org]/~/settings/agents
+    first_measurement: 667.8
+    ceiling: 801.36
+  - route: /[org]/~/settings/billing
+    first_measurement: 719.8
+    ceiling: 863.76
+  - route: /[org]/~/settings/billing/early-access
+    first_measurement: 666.6
+    ceiling: 799.92
+  - route: /[org]/~/settings/billing/invoices
+    first_measurement: 714.1
+    ceiling: 856.92
+  - route: /[org]/~/settings/classification
+    first_measurement: 731.2
+    ceiling: 877.44
+  - route: /[org]/~/settings/connected
+    first_measurement: 678
+    ceiling: 813.6
+  - route: /[org]/~/settings/general
+    first_measurement: 672.1
+    ceiling: 806.52
+  - route: /[org]/~/settings/license
+    first_measurement: 667.2
+    ceiling: 800.64
+  - route: /[org]/~/settings/members
+    first_measurement: 710.4
+    ceiling: 852.48
+  - route: /[org]/~/settings/roles
+    first_measurement: 686
+    ceiling: 823.2
+  - route: /[org]/~/settings/sso
+    first_measurement: 766.4
+    ceiling: 919.68
+  - route: /[org]/~/settings/teams
+    first_measurement: 721.3
+    ceiling: 865.56
+  - route: /[org]/~/settings/tokens
+    first_measurement: 699.2
+    ceiling: 839.04
+  - route: /[org]/~/support
+    first_measurement: 659.9
+    ceiling: 791.88
+  - route: /[org]/~/support/abuse
+    first_measurement: 691.5
+    ceiling: 829.8
+  - route: /[org]/~/support/ask
+    first_measurement: 773.8
+    ceiling: 928.56
+  - route: /[org]/~/support/cases/[id]
+    first_measurement: 700.3
+    ceiling: 840.36
+  - route: /[org]/~/support/my-cases
+    first_measurement: 675.9
+    ceiling: 811.08
+  - route: /[org]/~/support/submit
+    first_measurement: 693.3
+    ceiling: 831.96
+  - route: /[org]/~/usage
+    first_measurement: 690.3
+    ceiling: 828.36
+  - route: /accept-terms
+    first_measurement: 408.7
+    ceiling: 490.44
+  - route: /auth/oauth/consent
+    first_measurement: 426.3
+    ceiling: 511.56
+  - route: /checkout/return
+    first_measurement: 396.3
+    ceiling: 475.56
+  - route: /cli/login
+    first_measurement: 402.3
+    ceiling: 482.76
+  - route: /dashboard/[[...rest]]
+    first_measurement: 297.6
+    ceiling: 357.12
+  - route: /gift/[code]
+    first_measurement: 528.2
+    ceiling: 633.84
+  - route: /invites/accept
+    first_measurement: 399.2
+    ceiling: 479.04
+  - route: /login
+    first_measurement: 417.3
+    ceiling: 500.76
+  - route: /onboarding
+    first_measurement: 512.9
+    ceiling: 615.48
+  - route: /pass/[code]
+    first_measurement: 528.2
+    ceiling: 633.84
+  - route: /redeem
+    first_measurement: 401.4
+    ceiling: 481.68
+  - route: /signup
+    first_measurement: 417.3
+    ceiling: 500.76
+  - route: /start
+    first_measurement: 393.2
+    ceiling: 471.84
+  - route: /step-up/enrol
+    first_measurement: 423.1
+    ceiling: 507.72
+  - route: /step-up/reauthenticate
+    first_measurement: 423.1
+    ceiling: 507.72
+  - route: /step-up/second-factor
+    first_measurement: 423.1
+    ceiling: 507.72
+  - route: /step-up/sso
+    first_measurement: 420.7
+    ceiling: 504.84

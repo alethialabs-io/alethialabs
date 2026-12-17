@@ -25,15 +25,15 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 260 write sites · 2806 files scanned.
+27 machines · 44 machine-typed columns · 275 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
-| environment (project_environments.status) | `project_status` | 2 | 29 | 0 | 11 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 47 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
-| component (project components) | `component_status` | 16 | 34 | 17 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
-| promotion | `promotion_status` | 1 | 11 | 9 | 0 | implicit |
-| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 18 | 0 | 3 | implicit |
+| environment (project_environments.status) | `project_status` | 2 | 31 | 0 | 12 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
+| job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
+| component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
+| promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
+| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 19 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
 | access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
 | runner | `runner_status` | 1 | 19 | 4 | 0 | implicit |
@@ -96,7 +96,6 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | Site | Column | Kind | To | From | Guard | Verdict |
 |---|---|---|---|---|---|---|
 | `apps/console/app/api/cli/projects/[id]/environments/route.ts › handlePost` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
-| `apps/console/app/api/jobs/[id]/status/route.ts › PUT` | `(transitionEnv)` | call:transitionEnv | event `deployFailed` | — | — | event deployFailed |
 | `apps/console/app/api/jobs/[id]/status/route.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/app/api/platform/queue/route.ts › POST` | `project_fabrics.status` | rpc:sweep_offline_runners | — | — | — | other column |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `(transitionEnv)` | call:transitionEnv | event `markDestroyed` | — | — | event markDestroyed |
@@ -115,6 +114,9 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `apps/console/lib/jobs/job-failed.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `(transitionEnv)` | call:transitionEnv | dynamic: `event ctx` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/jobs/recovery.ts › runRecoveryTick` | `project_fabrics.status` | rpc:sweep_offline_runners | — | — | — | other column |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob` | `(transitionEnv)` | call:transitionEnv | event `deployFailed` | — | — | event deployFailed |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #2` | `(transitionEnv)` | call:transitionEnv | event `destroyFailed` | — | — | event destroyFailed |
+| `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #3` | `(transitionEnv)` | call:transitionEnv | dynamic: `event planSuccessContext(await readEnvFootprint(db, environmentId…` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
 | `apps/console/lib/queries/projects.ts › defaults` | `project_fabrics.status` | insert | dynamic: `values built elsewhere (fabricNames.map((name) => ({ ...fabricBase, name })))` | — | — | other column |
 | `apps/console/lib/queries/projects.ts › defaults #2` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
@@ -186,6 +188,7 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — | CAS entry |
+| `apps/console/lib/jobs/withdraw.ts › withdrawQueuedJob` | `jobs.status` | update | event `expire` | `QUEUED` | `and(eq(jobs.id, jobId), inArray(jobs.status, [...JOB_EVENTS.expire.from]))` | event expire |
 | `apps/console/lib/kubeconfig-mint/request.ts › requestKubeconfigMint` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/kubeconfig-mint/runner.ts › recordMintResult` | `jobs.status` | rpc:update_job_status | — | — | — | CAS entry |
 | `apps/console/lib/kubeconfig-mint/sweep.ts › sweepExpiredKubeconfigMints` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and( inArray(jobs.id, jobIds), eq(jobs.job_type, "MINT_KUBECONFIG"), eq(jobs.status, "QUEUED"), ),` | event cancel\|expire |
@@ -218,6 +221,14 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 | `apps/console/app/server/actions/byo-charts.ts › attachByoChart #2` | `project_addons.status` | upsert | `PENDING` | unguarded | — | event reattach |
 | `apps/console/app/server/actions/byo-iac.ts › attachIacSource` | `project_iac_sources.status` | insert | `PENDING` | — | — | initial |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `project_cluster.status` | update | `DESTROYED` | unguarded | `and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #2` | `project_addons.status` | update | `DESTROYED` | unguarded | `and(eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId))` | event destroySucceeded |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #3` | `project_databases.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectDatabases)` | event destroySucceeded |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #4` | `project_caches.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectCaches)` | event destroySucceeded |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #5` | `project_queues.status` | update | `DESTROYED` | unguarded | `ranInCluster(projectQueues)` | event destroySucceeded |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #6` | `project_databases.status` | update | `FAILED` | unguarded | `stillPresent(projectDatabases)` | event applyFailed |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #7` | `project_caches.status` | update | `FAILED` | unguarded | `stillPresent(projectCaches)` | event applyFailed |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #8` | `project_queues.status` | update | `FAILED` | unguarded | `stillPresent(projectQueues)` | event applyFailed |
+| `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #9` | `project_iac_sources.status` | update | `FAILED` | (status tested, no literal) | `and( eq(projectIacSources.project_id, projectId), eq(projectIacSources.fabric_id, placed.fabricId), inArray(projectIacSources.status, [...PRESENT_COMPONENT_STATUSES]), ),` | event applyFailed |
 | `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — | ESCAPE |
 | `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — | ESCAPE |
 | `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — | ESCAPE |
@@ -249,50 +260,74 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 
 ## promotion
 
-Enum `promotion_status`: `PENDING_PLAN` `PENDING_APPROVAL` `APPROVED` `DEPLOYING` `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`. Terminal: `SUCCEEDED` `FAILED` `CANCELLED`.
+Enum `promotion_status`: `PENDING_PLAN` `PENDING_APPROVAL` `APPROVED` `DEPLOYING` `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`. Terminal: `SUCCEEDED` `FAILED` `BLOCKED` `CANCELLED`.
 Columns: `environment_promotions.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/app/server/actions/promotions.ts › promote` | `environment_promotions.status` | insert | `PENDING_PLAN` | — | — |
-| `apps/console/app/server/actions/promotions.ts › promote #2` | `environment_promotions.status` | update | `FAILED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/app/server/actions/promotions.ts › reject` | `environment_promotions.status` | update | `CANCELLED` | unguarded | `eq(environmentPromotions.id, promotionId)` |
-| `apps/console/app/server/actions/promotions.ts › cancel` | `environment_promotions.status` | update | `CANCELLED` | unguarded | `eq(environmentPromotions.id, promotionId)` |
-| `apps/console/lib/promotions/lifecycle.ts › finalizePromotionOnDeploy` | `environment_promotions.status` | update | `SUCCEEDED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › failPromotionForJob` | `environment_promotions.status` | update | `FAILED` | unguarded | `and( eq(environmentPromotions.project_id, job.project_id), or( eq(environmentPromotions.plan_job_id, jobId), eq(environmentPromotions.deploy_job_id, jobId), ), inArray(environment…` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #2` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `environment_promotions.status` | update | `DEPLOYING` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
-| `apps/console/lib/promotions/lifecycle.ts › approvalPending` | `environment_promotions.status` | update | `PENDING_APPROVAL` | `PENDING_APPROVAL` `PENDING_PLAN` | `and( eq(environmentPromotions.id, promotion.id), inArray(environmentPromotions.status, ["PENDING_PLAN", "PENDING_APPROVAL"]), ),` |
-| `apps/console/lib/promotions/lifecycle.ts › failing` | `environment_promotions.status` | update | `BLOCKED` | unguarded | `eq(environmentPromotions.id, promotion.id)` |
+| Event | From | To |
+|---|---|---|
+| `planRefused` | `PENDING_PLAN` | `FAILED` |
+| `park` | `PENDING_PLAN` `PENDING_APPROVAL` | `PENDING_APPROVAL` |
+| `block` | `PENDING_PLAN` `PENDING_APPROVAL` | `BLOCKED` |
+| `deploy` | `PENDING_PLAN` `PENDING_APPROVAL` | `DEPLOYING` |
+| `deploySucceeded` | `DEPLOYING` | `SUCCEEDED` |
+| `jobFailed` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `FAILED` |
+| `jobCancelled` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `CANCELLED` |
+| `reject` | `PENDING_APPROVAL` | `CANCELLED` |
+| `cancel` | `PENDING_PLAN` `PENDING_APPROVAL` `DEPLOYING` | `CANCELLED` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/app/server/actions/promotions.ts › promote` | `environment_promotions.status` | insert | `PENDING_PLAN` | — | — | initial |
+| `apps/console/app/server/actions/promotions.ts › promote #2` | `(transitionPromotion)` | call:transitionPromotion | event `planRefused` | — | — | event planRefused |
+| `apps/console/app/server/actions/promotions.ts › reject` | `(transitionPromotion)` | call:transitionPromotion | event `reject` | — | — | event reject |
+| `apps/console/app/server/actions/promotions.ts › cancel` | `(transitionPromotion)` | call:transitionPromotion | event `cancel` | — | — | event cancel |
+| `apps/console/lib/promotions/lifecycle.ts › finalizePromotionOnDeploy` | `(transitionPromotion)` | call:transitionPromotion | event `deploySucceeded` | — | — | event deploySucceeded |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #2` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #3` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #4` | `(transitionPromotion)` | call:transitionPromotion | event `deploy` | — | — | event deploy |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #5` | `(transitionPromotion)` | call:transitionPromotion | event `park` | — | — | event park |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision #6` | `(transitionPromotion)` | call:transitionPromotion | event `block` | — | — | event block |
+| `apps/console/lib/promotions/settle.ts › settlePromotionForJob` | `(transitionPromotion)` | call:transitionPromotion | event `jobCancelled` | — | — | event jobCancelled |
+| `apps/console/lib/promotions/settle.ts › settlePromotionForJob #2` | `(transitionPromotion)` | call:transitionPromotion | event `jobFailed` | — | — | event jobFailed |
+| `apps/console/lib/promotions/transition.ts › transitionPromotion` | `environment_promotions.status` | update | dynamic: `t.to` | (status tested, no literal) | `and(where, inArray(environmentPromotions.status, [...t.from]))` | ESCAPE |
 
 ## apply approval (agent/CLI deploy, destroy, release, delete)
 
 Enum `apply_approval_status`: `pending` `approved` `rejected` `expired` `superseded` `consumed`. Terminal: `rejected` `expired` `superseded` `consumed`.
 Columns: `agent_tool_calls.approval_status`, `apply_approvals.status`.
-Declared table: none — implicit (the sites below are its table).
+Declared table: `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)`.
 
-| Site | Column | Kind | To | From | Guard |
-|---|---|---|---|---|---|
-| `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — |
-| `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — |
-| `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | dynamic: `status` | `pending` | `and(eq(applyApprovals.id, id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/approvals/gate.ts › consumeApproval` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approvalId), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/approvals/request.ts › requestApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(sameRequester, inArray(applyApprovals.status, ["pending", "approved"]), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/approvals/request.ts › requestApproval #2` | `apply_approvals.status` | update | `superseded` | (status tested, no literal) | `and( eq(applyApprovals.environment_id, environmentId), eq(applyApprovals.operation, input.operation), ne(applyApprovals.plan_job_id, plan.id), inArray(applyApprovals.status, ["pen…` |
-| `apps/console/lib/approvals/request.ts › requestApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.project_id, subject.projectId), eq(applyApprovals.operation, "delete_project"), inArray(applyApprovals.status, ["pending", "approved"]), ne(applyApprovals.p…` |
-| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/project-delete-request.ts › consumeAndDelete` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.environment_id, subject.environmentId), eq(applyApprovals.operation, "release"), inArray(applyApprovals.status, ["pending", "approved"]), or(ne(applyApprova…` |
-| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — |
-| `apps/console/lib/deletion/release-request.ts › consumeAndRelease` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` |
-| `apps/console/lib/git/sync/approval.ts › requestMergeApproval` | `apply_approvals.status` | update | `approved` | `pending` | `and(eq(applyApprovals.id, requested.id), eq(applyApprovals.status, "pending"))` |
-| `apps/console/lib/git/sync/approval.ts › voidMergeApproval` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and(eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, ["pending", "approved"]))` |
+| Event | From | To |
+|---|---|---|
+| `approve` | `pending` | `approved` |
+| `reject` | `pending` | `rejected` |
+| `expire` | `pending` `approved` | `expired` |
+| `supersede` | `pending` `approved` | `superseded` |
+| `consume` | `approved` | `consumed` |
+
+| Site | Column | Kind | To | From | Guard | Verdict |
+|---|---|---|---|---|---|---|
+| `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — | other column |
+| `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — | other column |
+| `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` | event approve\|reject |
+| `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]))` | event expire |
+| `apps/console/lib/approvals/decide.ts › markVoid #2` | `apply_approvals.status` | update | event `supersede` | `approved` `pending` | `and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from]))` | event supersede |
+| `apps/console/lib/approvals/gate.ts › consumeApproval` | `apply_approvals.status` | update | event `consume` | `approved` | `and( eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.consume.from]), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, …` | event consume |
+| `apps/console/lib/approvals/request.ts › requestApproval` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and( sameRequester, inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]), lte(applyApprovals.expires_at, sql`now()`), ),` | event expire |
+| `apps/console/lib/approvals/request.ts › requestApproval #2` | `apply_approvals.status` | update | event `supersede` | `approved` `pending` | `and( inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.supersede.from]), eq(applyApprovals.environment_id, environmentId), eq(applyApprovals.operation, input.operation), ne…` | event supersede |
+| `apps/console/lib/approvals/request.ts › requestApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveDelete(actor, subject.projectId), lte(applyApprovals.expires_at, sql`now()`))` | event expire |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.project_id, subject.projectId), eq(applyApprovals.operation, "delete_project"), inArray(applyApprovals.status, ["pending", "approved"]), ne(applyApprovals.p…` | event supersede |
+| `apps/console/lib/deletion/project-delete-request.ts › deleteUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/project-delete-request.ts › consumeAndDelete` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` | event consume |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval` | `apply_approvals.status` | update | `expired` | `approved` `pending` | `and(ownLiveRelease(actor, subject.environmentId), lte(applyApprovals.expires_at, sql`now()`))` | event expire |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #2` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and( eq(applyApprovals.environment_id, subject.environmentId), eq(applyApprovals.operation, "release"), inArray(applyApprovals.status, ["pending", "approved"]), or(ne(applyApprova…` | event supersede |
+| `apps/console/lib/deletion/release-request.ts › releaseUnderApproval #3` | `apply_approvals.status` | insert | `pending` | — | — | initial |
+| `apps/console/lib/deletion/release-request.ts › consumeAndRelease` | `apply_approvals.status` | update | `consumed` | `approved` | `and( eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "approved"), isNull(applyApprovals.consumed_at), gt(applyApprovals.expires_at, sql`now()`), ),` | event consume |
+| `apps/console/lib/git/sync/approval.ts › requestMergeApproval` | `apply_approvals.status` | update | `approved` | `pending` | `and(eq(applyApprovals.id, requested.id), eq(applyApprovals.status, "pending"))` | event approve |
+| `apps/console/lib/git/sync/approval.ts › voidMergeApproval` | `apply_approvals.status` | update | `superseded` | `approved` `pending` | `and(eq(applyApprovals.id, approvalId), inArray(applyApprovals.status, ["pending", "approved"]))` | event supersede |
 
 ## approval (approval_status)
 
@@ -304,7 +339,7 @@ Declared table: none — implicit (the sites below are its table).
 |---|---|---|---|---|---|
 | `apps/console/app/server/actions/promotions.ts › reject` | `promotion_approvals.status` | update | `rejected` | unguarded | `eq(promotionApprovals.id, open.id)` |
 | `apps/console/lib/promotions/approve.ts › claimApprovalSlot` | `promotion_approvals.status` | update | `approved` | `pending` | `and( eq(promotionApprovals.id, target.id), eq(promotionApprovals.status, "pending"), ),` |
-| `apps/console/lib/promotions/lifecycle.ts › approvalPending` | `promotion_approvals.status` | insert | `pending` | — | — |
+| `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `promotion_approvals.status` | insert | `pending` | — | — |
 
 ## access change request
 

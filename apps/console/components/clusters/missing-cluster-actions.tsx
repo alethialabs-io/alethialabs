@@ -11,7 +11,8 @@
 //     cluster. The existing deploy, with its gates and approvals; nothing new is invented here.
 //   · Tear down — the same board, whose environment settings hold the existing Destroy (the
 //     `env.destroy` control), which runs the teardown job over whatever is left.
-//   · Mark as destroyed — records the environment and its cluster as destroyed with NO cloud call
+//   · Mark as destroyed — records the environment, its cluster and what ran inside the cluster as
+//     destroyed, and flags managed services as possibly still existing (#9466), with NO cloud call
 //     (app/server/actions/missing-cluster.ts), for a cluster that is gone for good. Its confirmation
 //     says plainly what it does not do.
 //
@@ -28,7 +29,7 @@ import { envHref } from "@/lib/routing";
 
 /** The confirmation's body: what marking does, and — plainly — what it does not. */
 export const MARK_DESTROYED_DESCRIPTION =
-	"Alethia records this environment and its cluster as destroyed. No cloud resources are touched and no job runs: anything that still exists in the cloud account (node pools, disks, load balancers, networks) is yours to check and remove there. The environment's history (jobs, drift scans, probes and the activity log) is kept, and you can deploy it again later.";
+	"Alethia records this environment, its cluster and what ran inside the cluster as destroyed. Managed databases, caches and queues are not recorded as destroyed, because they can outlive the cluster: they are marked as needing a check. No cloud resources are touched and no job runs: anything that still exists in the cloud account (managed services, node pools, disks, load balancers, networks) is yours to check and remove there. The environment's history (jobs, drift scans, probes and the activity log) is kept, and you can deploy it again later.";
 
 export interface MissingClusterActionsProps {
 	orgSlug: string;

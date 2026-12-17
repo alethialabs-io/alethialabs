@@ -9,9 +9,10 @@
 // See lib/promotions/{diff,gates}.ts for the pure engines.
 //
 // Every export here authorizes its caller. The service-role lifecycle (advancePromotionOnPlan,
-// applyPromotionApproval, finalizePromotionOnDeploy, failPromotionForJob) lives in
-// lib/promotions/lifecycle.ts: in this `"use server"` file each would be a public, unauthorized
-// Server Action. Do not move it back, and do not re-export it from here.
+// applyPromotionApproval, finalizePromotionOnDeploy) lives in lib/promotions/lifecycle.ts, and its
+// settlement when a job ends without success (settlePromotionForJob) in lib/promotions/settle.ts: in
+// this `"use server"` file each would be a public, unauthorized Server Action. Do not move it back,
+// and do not re-export it from here.
 //
 // THE MUTATION CONTRACT (ADR 0005 D4, #6120). Every export returns `ActionResult<T>` through
 // `defineAction`: a refusal the user can act on is an `ActionRefusal` whose sentence reaches the
@@ -23,7 +24,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
-import { arrayIncludes } from "@/lib/type-guards";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
@@ -46,11 +46,13 @@ import {
 } from "@/lib/promotions/diff";
 import {
 	applyPromotionApproval,
-	IN_FLIGHT,
 	type PromotionRow,
 	type ProtectionRow,
 } from "@/lib/promotions/lifecycle";
 import { promotionInActorOrg } from "@/lib/promotions/org-binding";
+import { transitionPromotion } from "@/lib/promotions/transition";
+import { withdrawQueuedJob } from "@/lib/jobs/withdraw";
+import { promotionEventAllowed } from "@/lib/state-machines/promotion";
 import type { ApproverSpec } from "@/types/jsonb.types";
 import {
 	getProjectAsFormData,
@@ -196,15 +198,10 @@ async function promote(
 		// Release the target's in-flight slot first, so a failure writing the design back cannot
 		// leave the promotion holding it.
 		await withActorScope(actor, (tx) =>
-			tx
-				.update(environmentPromotions)
-				.set({
-					status: "FAILED",
-					error_message: `The plan was refused: ${planned.error}`,
-					completed_at: new Date(),
-					updated_at: new Date(),
-				})
-				.where(eq(environmentPromotions.id, promotion.id)),
+			transitionPromotion(tx, eq(environmentPromotions.id, promotion.id), "planRefused", {
+				error_message: `The plan was refused: ${planned.error}`,
+				completed_at: new Date(),
+			}),
 		);
 		await reconcileEnvironmentComponents(projectId, targetEnvId, targetDesign);
 		throw new ActionRefusal(
@@ -278,10 +275,18 @@ export async function approvePromotion(
 /** Rejects a promotion (records the decision + cancels it). */
 async function reject(promotionId: string, comment?: string): Promise<null> {
 	const { actor, promotion, orgId, rulesRow } = await loadForDecision(promotionId);
-	if (promotion.status !== "PENDING_APPROVAL")
+	if (!promotionEventAllowed("reject", promotion.status))
 		throw new ActionRefusal("conflict", "This promotion is not awaiting approval.");
 	await assertApprover(actor, orgId, rulesRow);
 	const db = getServiceDb();
+	// The `reject` event first: only while it still waits for approval. A promotion that a
+	// co-approver's DEPLOY or a cancel moved on in the meantime is refused, not overwritten — and then
+	// no slot is recorded as rejected either.
+	const moved = await transitionPromotion(db, eq(environmentPromotions.id, promotionId), "reject", {
+		error_message: comment ? `Rejected: ${comment}` : "Rejected",
+		completed_at: new Date(),
+	});
+	if (!moved) throw new ActionRefusal("conflict", "This promotion is no longer awaiting approval.");
 	const [open] = await db
 		.select()
 		.from(promotionApprovals)
@@ -297,15 +302,6 @@ async function reject(promotionId: string, comment?: string): Promise<null> {
 			.update(promotionApprovals)
 			.set({ status: "rejected", decided_by: actor.userId, comment, decided_at: new Date() })
 			.where(eq(promotionApprovals.id, open.id));
-	await db
-		.update(environmentPromotions)
-		.set({
-			status: "CANCELLED",
-			error_message: comment ? `Rejected: ${comment}` : "Rejected",
-			completed_at: new Date(),
-			updated_at: new Date(),
-		})
-		.where(eq(environmentPromotions.id, promotionId));
 	return null;
 }
 
@@ -322,12 +318,27 @@ export async function rejectPromotion(
 /** Cancels an in-flight promotion (leaves the written candidate design in place). */
 async function cancel(promotionId: string): Promise<null> {
 	const { promotion } = await loadForDecision(promotionId);
-	if (!arrayIncludes(IN_FLIGHT, promotion.status))
+	if (!promotionEventAllowed("cancel", promotion.status))
 		throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
-	await getServiceDb()
-		.update(environmentPromotions)
-		.set({ status: "CANCELLED", completed_at: new Date(), updated_at: new Date() })
-		.where(eq(environmentPromotions.id, promotionId));
+	// The `cancel` event: a promotion that ended between the read above and this write is refused,
+	// never rewritten to CANCELLED.
+	const moved = await transitionPromotion(getServiceDb(), eq(environmentPromotions.id, promotionId), "cancel", {
+		completed_at: new Date(),
+	});
+	if (!moved) throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
+	// A DEPLOYING promotion's DEPLOY that no runner has claimed yet is withdrawn with it, so a cancelled
+	// promotion deploys nothing (digest #9419). Read after the CAS: a gate evaluation may have set the
+	// DEPLOY between the read above and the cancel. One a runner already holds keeps running — stopping a
+	// running apply is the job's own cancel (Jobs page), which the caller can take from there. A DEPLOY
+	// enqueued but not yet recorded on the promotion is withdrawn by the gate evaluation itself, which
+	// loses its CAS to this cancel (lib/promotions/lifecycle.ts, applyGateDecision).
+	const [after] = await getServiceDb()
+		.select({ deploy_job_id: environmentPromotions.deploy_job_id })
+		.from(environmentPromotions)
+		.where(eq(environmentPromotions.id, promotionId))
+		.limit(1);
+	if (after?.deploy_job_id)
+		await withdrawQueuedJob(getServiceDb(), after.deploy_job_id, "The promotion was cancelled before its deploy started");
 	return null;
 }
 

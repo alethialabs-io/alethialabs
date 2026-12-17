@@ -4,11 +4,17 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 // The runner's half of the ArgoCD git credential refresher's registration (#9423). The deploy stage
@@ -16,8 +22,16 @@ import (
 //
 //  1. before the stage: register the GitHub App repos ArgoCD reads; the console answers the binding id,
 //     audience and ServiceAccount the stage renders the refresher with;
-//  2. after the stage: register the cluster's ServiceAccount issuer and PUBLIC keys the stage read, so
-//     the console can verify the refresher's projected token.
+//  2. after the stage: register the cluster's ServiceAccount issuer and PUBLIC keys, so the console can
+//     verify the refresher's projected token — with the repos the stage actually wired, so the binding
+//     names no repo the refresher has no Secret for (#9446). When the stage instead REMOVED the
+//     environment's refresher (it wired none), delete the binding (#9446).
+//
+// Where step 2's issuer and keys come from depends on what the deploy stage ran (#9522). A deploy of
+// Alethia's own templates runs only Alethia's code, so the keys its stage read are the ones registered.
+// A bring-your-own IaC deploy stage also runs the customer's OpenTofu module, so the keys are read
+// again in a cluster_keys stage of their own (cluster_keys_stage.go) — no customer code runs there —
+// and only that read is registered.
 //
 // Neither call can fail the deploy. Without the binding the deploy works exactly as before (the token
 // it wrote expires in an hour); a failure is a warning in the job log.
@@ -65,26 +79,116 @@ func refresherConsoleURL(audience, runnerURL string) string {
 	return strings.TrimRight(runnerURL, "/")
 }
 
-// completeGitopsBinding is step 2: it reads what the stage's wiring did from result.json and, when the
-// refresher was applied, registers the cluster's issuer and public keys. A wiring warning is already
-// in the job log (the stage printed it).
-func (w *Runner) completeGitopsBinding(jobID string, binding *provisioner.GitCredentialRefresher, workDir string, stderr io.Writer) {
-	if binding == nil {
+// gitopsBindingRemover deletes the job environment's binding. RunnerAPIClient implements it; a JobAPI
+// that does not (a test double) removes nothing.
+type gitopsBindingRemover interface {
+	DeleteGitopsBinding(jobID string) error
+}
+
+// clusterKeyReader reads the ServiceAccount issuer and public keys of the cluster the deploy stage
+// reported by name, outside that stage. Nil when the stage's own read is the one to register.
+type clusterKeyReader func(clusterName string) (string, json.RawMessage, error)
+
+// completeGitopsBinding is step 2: it reads what the stage's wiring did from result.json. When the
+// refresher was applied, it registers the cluster's issuer and public keys with the repos it renews;
+// when the stage removed the environment's refresher, it deletes the binding. A wiring warning is
+// already in the job log (the stage printed it). readKeys, when set, is where the issuer and keys come
+// from instead of the stage's report (a bring-your-own IaC deploy, #9522); when it fails, no keys are
+// registered.
+func (w *Runner) completeGitopsBinding(jobID string, binding *provisioner.GitCredentialRefresher, workDir string, readKeys clusterKeyReader, stderr io.Writer) {
+	result, err := readPlanResult(workDir)
+	if err != nil || result == nil || result.GitRefresher == nil {
 		return
 	}
-	result, err := readPlanResult(workDir)
-	if err != nil || result == nil || result.GitRefresher == nil || !result.GitRefresher.Applied {
+	report := result.GitRefresher
+	if report.Removed {
+		w.deleteGitopsBinding(jobID, stderr)
+		return
+	}
+	if binding == nil || !report.Applied {
 		return
 	}
 	reg, ok := w.api.(gitopsBindingRegistrar)
 	if !ok {
 		return
 	}
+	// The wired repos — a subset of what step 1 registered. A stage that reports none (it cannot apply
+	// a refresher without one) keeps step 1's list rather than send an empty one the console refuses.
+	repos := report.Repos
+	if len(repos) == 0 {
+		repos = binding.Repos
+	}
+	issuer, jwks := report.Issuer, report.JWKS
+	if readKeys != nil {
+		issuer, jwks, err = readKeys(result.ClusterName)
+		if err != nil {
+			fmt.Fprintf(stderr, "Warning: the cluster's ServiceAccount keys were not read for the ArgoCD git credential refresher (%v); it cannot renew, and the repository token expires in about an hour\n", err)
+			return
+		}
+	}
 	if _, err := reg.RegisterGitopsBinding(jobID, GitopsBindingRequest{
-		Repos:  binding.Repos,
-		Issuer: result.GitRefresher.Issuer,
-		JWKS:   result.GitRefresher.JWKS,
+		Repos:  repos,
+		Issuer: issuer,
+		JWKS:   jwks,
 	}); err != nil {
 		fmt.Fprintf(stderr, "Warning: the cluster's ServiceAccount keys were not registered (%v); the ArgoCD git credential refresher cannot renew until the next deploy\n", err)
 	}
+}
+
+// deleteGitopsBinding deletes the environment's binding after the stage removed its refresher, so the
+// console mints no further token for that ServiceAccount. A console without the call is not reported
+// (there is nothing it could do); any other failure is a warning — the refresher is already gone.
+func (w *Runner) deleteGitopsBinding(jobID string, stderr io.Writer) {
+	rm, ok := w.api.(gitopsBindingRemover)
+	if !ok {
+		return
+	}
+	if err := rm.DeleteGitopsBinding(jobID); err != nil && !errors.Is(err, errGitopsBindingDeleteUnsupported) {
+		fmt.Fprintf(stderr, "Warning: the GitOps credential binding was not deleted (%v); it is deleted by the next deploy\n", err)
+	}
+}
+
+// clusterKeyReaderFor answers where step 2's keys come from for this deploy: nil (the deploy stage's
+// own read) when the deploy runs Alethia's templates, and a cluster_keys stage when it runs a
+// bring-your-own IaC module — the same "is this untrusted BYO?" test byoManagedGate makes.
+func (w *Runner) clusterKeyReaderFor(ctx context.Context, jobID, provider string, vc *types.ProjectConfig, stdout, stderr io.Writer) clusterKeyReader {
+	if vc == nil || vc.IacSource == nil {
+		return nil
+	}
+	return func(clusterName string) (string, json.RawMessage, error) {
+		return w.readClusterKeysInOwnStage(ctx, jobID, provider, vc, clusterName, stdout, stderr)
+	}
+}
+
+// readClusterKeysInOwnStage runs a cluster_keys stage in a new work directory — never the deploy's —
+// and returns the issuer and keys it read. See cluster_keys_stage.go.
+func (w *Runner) readClusterKeysInOwnStage(ctx context.Context, jobID, provider string, vc *types.ProjectConfig, clusterName string, stdout, stderr io.Writer) (string, json.RawMessage, error) {
+	payload := buildClusterKeysPayload(vc, provider, clusterName, jobID)
+	stage, err := newStage(sandbox.StageClusterKeys, payload)
+	if err != nil {
+		return "", nil, err
+	}
+	workDir, err := newJobWorkDir(jobID)
+	if err != nil {
+		return "", nil, fmt.Errorf("create workdir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+	runErr := w.sandbox.Run(ctx, sandbox.Spec{
+		Kind: string(sandbox.StageClusterKeys), JobID: jobID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Stdout: stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
+	}, func(ctx context.Context) error {
+		return runClusterKeysStage(ctx, payload, workDir, stdout, stderr)
+	})
+	if runErr != nil {
+		return "", nil, runErr
+	}
+	keys, err := readClusterKeysResult(workDir)
+	if err != nil {
+		return "", nil, err
+	}
+	if keys == nil || keys.Issuer == "" || len(keys.JWKS) == 0 {
+		return "", nil, fmt.Errorf("the cluster_keys stage returned no issuer or keys")
+	}
+	return keys.Issuer, keys.JWKS, nil
 }
