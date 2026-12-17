@@ -100,20 +100,20 @@ func TestCompleteGitopsBinding_Phase2(t *testing.T) {
 	w := NewWithAPI(Config{AlethiaURL: "https://c.example"}, api)
 	var stderr bytes.Buffer
 
-	w.completeGitopsBinding("job-1", binding, applied, &stderr)
+	w.completeGitopsBinding("job-1", binding, applied, nil, &stderr)
 	if len(api.requests) != 1 || api.requests[0].Issuer != "https://oidc.example" ||
 		!strings.Contains(string(api.requests[0].JWKS), `"kty":"RSA"`) || len(api.requests[0].Repos) != 1 {
 		t.Fatalf("phase 2 = %+v", api.requests)
 	}
-	w.completeGitopsBinding("job-1", binding, notApplied, &stderr)
-	w.completeGitopsBinding("job-1", binding, none, &stderr)
-	w.completeGitopsBinding("job-1", nil, applied, &stderr)
-	w.completeGitopsBinding("job-1", binding, t.TempDir(), &stderr) // no result.json
+	w.completeGitopsBinding("job-1", binding, notApplied, nil, &stderr)
+	w.completeGitopsBinding("job-1", binding, none, nil, &stderr)
+	w.completeGitopsBinding("job-1", nil, applied, nil, &stderr)
+	w.completeGitopsBinding("job-1", binding, t.TempDir(), nil, &stderr) // no result.json
 	if len(api.requests) != 1 {
 		t.Fatalf("registered keys for a refresher that was not applied: %+v", api.requests)
 	}
 	api.err = errors.New("boom")
-	w.completeGitopsBinding("job-1", binding, applied, &stderr)
+	w.completeGitopsBinding("job-1", binding, applied, nil, &stderr)
 	if !strings.Contains(stderr.String(), "keys were not registered") {
 		t.Errorf("a failed phase 2 must warn: %q", stderr.String())
 	}
@@ -137,7 +137,7 @@ func TestCompleteGitopsBinding_RegistersOnlyTheWiredRepos(t *testing.T) {
 	dir := writePlanResult(t, `{"GitRefresher":{"issuer":"https://oidc.example","jwks":{"keys":[{"kty":"RSA"}]},"applied":true,"repos":["https://github.com/acme/apps"]}}`)
 	api := &bindingAPI{mockAPI: &mockAPI{}}
 	w := NewWithAPI(Config{AlethiaURL: "https://c.example"}, api)
-	w.completeGitopsBinding("job-1", binding, dir, &bytes.Buffer{})
+	w.completeGitopsBinding("job-1", binding, dir, nil, &bytes.Buffer{})
 	if len(api.requests) != 1 || len(api.requests[0].Repos) != 1 || api.requests[0].Repos[0] != "https://github.com/acme/apps" {
 		t.Fatalf("phase 2 = %+v, want only the wired apps repo", api.requests)
 	}
@@ -152,8 +152,8 @@ func TestCompleteGitopsBinding_DeletesTheBindingWhenTheRefresherWasRemoved(t *te
 	w := NewWithAPI(Config{AlethiaURL: "https://c.example"}, api)
 	var stderr bytes.Buffer
 
-	w.completeGitopsBinding("job-1", nil, removed, &stderr)
-	w.completeGitopsBinding("job-1", &provisioner.GitCredentialRefresher{BindingID: "bind-1", Repos: []string{"r"}}, removed, &stderr)
+	w.completeGitopsBinding("job-1", nil, removed, nil, &stderr)
+	w.completeGitopsBinding("job-1", &provisioner.GitCredentialRefresher{BindingID: "bind-1", Repos: []string{"r"}}, removed, nil, &stderr)
 	if api.deletes != 2 || len(api.requests) != 0 {
 		t.Fatalf("deletes %d, registrations %+v; want two deletes and no registration", api.deletes, api.requests)
 	}
@@ -162,19 +162,19 @@ func TestCompleteGitopsBinding_DeletesTheBindingWhenTheRefresherWasRemoved(t *te
 	}
 
 	api.deleteErr = errGitopsBindingDeleteUnsupported
-	w.completeGitopsBinding("job-1", nil, removed, &stderr)
+	w.completeGitopsBinding("job-1", nil, removed, nil, &stderr)
 	if stderr.Len() != 0 {
 		t.Errorf("a console without the call must not be reported: %q", stderr.String())
 	}
 	api.deleteErr = errors.New("409 job_not_running")
-	w.completeGitopsBinding("job-1", nil, removed, &stderr)
+	w.completeGitopsBinding("job-1", nil, removed, nil, &stderr)
 	if !strings.Contains(stderr.String(), "was not deleted") {
 		t.Errorf("a failed delete must warn: %q", stderr.String())
 	}
 
 	// A stage that neither applied nor removed (it never reached the wiring) deletes nothing.
 	before := api.deletes
-	w.completeGitopsBinding("job-1", nil, writePlanResult(t, `{}`), &stderr)
+	w.completeGitopsBinding("job-1", nil, writePlanResult(t, `{}`), nil, &stderr)
 	if api.deletes != before {
 		t.Error("deleted a binding the stage did not remove the refresher for")
 	}
