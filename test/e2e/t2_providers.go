@@ -341,14 +341,19 @@ func resolveT2ClusterReadyTimeout(p t2Provider) string {
 
 // resolveT2WaitTimeout bounds how long the test waits for the job to finish: the
 // ALETHIA_E2E_T2_WAIT override (a Go duration) when parseable, else the provider row
-// default.
+// default plus the runner's capacity-retry allowance for a cloud whose deploy it retries
+// (t2CapacityRetryAllowance, #9555 — azure only). The row stays the SINGLE-attempt figure;
+// the override is taken verbatim, because it is the whole wait a laptop run asked for.
+//
+// ResolveT2Budget's deploy-wait term and the WaitTerminal poll both call this, so the ladder
+// reserves exactly the wait the poll is given.
 func resolveT2WaitTimeout(p t2Provider) time.Duration {
 	if v := strings.TrimSpace(os.Getenv("ALETHIA_E2E_T2_WAIT")); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
 	}
-	return p.waitTimeout
+	return p.waitTimeout + t2CapacityRetryAllowance(p.name)
 }
 
 // resolveT2TeardownTimeout bounds the in-process destroy for one provider, with an

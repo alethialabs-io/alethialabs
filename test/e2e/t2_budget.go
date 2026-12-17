@@ -84,7 +84,50 @@ const (
 	// does not reserve for — fixed the same way rather than by keeping the ceiling too small to
 	// notice. The two probes are reserved SEPARATELY because only one of them waits on a load
 	// balancer, and only one of them runs on every dimension.
+
+	// ── The runner's cloud-capacity retry (#9543, #9555). ──
+	//
+	// The deploy stage runs provisioner.RunDeployWithCapacityRetry: when `tofu apply` fails on a
+	// RETRYABLE capacity code it sleeps a back-off and then runs the WHOLE deploy again — a fresh
+	// plan through every gate, then an apply (packages/core/provisioner/capacity.go). A provider row's
+	// waitTimeout is sized for ONE attempt, so a leg whose first attempt fails on capacity and whose
+	// retry then succeeds can still end as a deploy-wait timeout. The wait for such a cloud is
+	//
+	//	first attempt, to its capacity failure   t2CapacityFailureObserved   19m
+	//	+ the runner's back-off                  t2CapacityRetryBackoff       2m
+	//	+ one full deploy                        the row's waitTimeout       50m (azure)
+	//	                                                                    ────
+	//	                                                                     71m
+	//
+	// t2CapacityFailureObserved is MEASURED, not chosen: the Postgres Flexible Server failures in
+	// swedencentral (runs 47315731817 and 50018272929, both attempts) arrived 11–19 minutes into the
+	// job, so 19m is the observed worst case. The first attempt is bounded by that rather than by a
+	// second full waitTimeout because a capacity failure is an apply-time error on a create the cloud
+	// ACCEPTED — it cannot arrive later than the apply it belongs to, and the slowest one measured is
+	// the bound. The retry is given the full single-attempt wait, not "what is left", because it
+	// re-plans from the state the failed apply wrote and the gates run again in full.
+	t2CapacityFailureObserved = 19 * time.Minute
+	// t2CapacityRetryBackoff MIRRORS defaultCapacityRetry.Backoff in packages/core/provisioner/
+	// capacity.go, which is unexported (it is a field so the provisioner's own tests run without
+	// waiting). TestT2CapacityRetryMirrorsTheRunner reads that file and fails if the two disagree.
+	t2CapacityRetryBackoff = 2 * time.Minute
 )
+
+// t2CapacityRetryClouds are the clouds whose deploy the runner retries once after a capacity error:
+// exactly the clouds with a capacityMarker marked Retryable in packages/core/provisioner/capacity.go
+// (azure only — the double-create argument there is verified for the azurerm create pattern alone).
+// TestT2CapacityRetryMirrorsTheRunner holds this set to the provisioner's classification.
+var t2CapacityRetryClouds = map[string]bool{"azure": true}
+
+// t2CapacityRetryAllowance is what a provider's deploy wait must add on top of its single-attempt
+// waitTimeout so one capacity retry fits: the first attempt up to its failure plus the back-off.
+// Zero for a cloud the runner does not retry. See the arithmetic beside t2CapacityFailureObserved.
+func t2CapacityRetryAllowance(provider string) time.Duration {
+	if !t2CapacityRetryClouds[provider] {
+		return 0
+	}
+	return t2CapacityFailureObserved + t2CapacityRetryBackoff
+}
 
 // T2BudgetTerm is one enabled scenario's contribution, kept named so a failure can say which
 // scenario's window blew the ladder rather than printing one opaque total.
@@ -132,6 +175,8 @@ func ResolveT2Budget(provider, env string) (T2Budget, error) {
 		}
 	}
 
+	// The single-attempt row wait, plus one capacity retry on a cloud the runner retries (azure:
+	// 19m + 2m + 50m = 71m, see t2CapacityFailureObserved). Kept as ONE term because it is one poll.
 	add("deploy-wait", resolveT2WaitTimeout(p))
 	add("argocd-converge", ArgoAssertTimeout())
 	// The max-config cluster probes (#2652). `argocd-converge` above pays for AssertArgoAppsHealthy
