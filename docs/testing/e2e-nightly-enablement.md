@@ -125,7 +125,6 @@ These are not per-cloud gates, but legs depend on them:
 | name | kind | purpose |
 | --- | --- | --- |
 | `E2E_GIT_APP_CLIENT_ID`, `E2E_GIT_APP_PRIVATE_KEY` | secrets | the dedicated e2e GitHub App the run mints its git token from: the token the provisioned ArgoCD reads the fixture repos with, and the keyless-DB rider **pushes** with. See [The e2e git credential](#the-e2e-git-credential) |
-| `E2E_GIT_TOKEN` | secret | **legacy, being removed.** The long-lived PAT the App replaces. Used only while the two App secrets are unset, with a `::warning::`; delete it once the App is live |
 | `INFRACOST_API_KEY` | secret | cost estimation during the run |
 | `E2E_AWS_COST_CEILING_USD` / `_FULL_USD` | vars | abort thresholds — floor vs full-bar dimension |
 | `E2E_ARGO_APPS_REPO`, `E2E_ARGO_BYO_CHART_*` | vars | the A0.6 BYO-IaC + services proof. Which repository each var points at, and the line that binds it: [e2e-fixture-repos.md](./e2e-fixture-repos.md) |
@@ -172,9 +171,7 @@ The limit that remains: ArgoCD can pull from git for about 50 minutes after a jo
 that, the next deploy job must refresh the credential. Production has the same limit for every
 customer whose console mints installation tokens.
 
-**Fallback (temporary).** While either App secret is unset, the run uses the `E2E_GIT_TOKEN` PAT and
-shows a `::warning::`. When both App secrets are set, the run never uses the PAT. After the App has
-run green, remove the fallback from `e2e-nightly.yml` and delete the `E2E_GIT_TOKEN` secret.
+**No fallback.** The `E2E_GIT_TOKEN` PAT fallback was removed and the secret deleted on 2026-12-17, after the App's first green floor (run 50075690695). With either App secret unset, the run has no git credential, and the A0.6 and keyless layers report that themselves.
 
 ## Dimensions and cost
 

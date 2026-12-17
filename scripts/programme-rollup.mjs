@@ -211,7 +211,7 @@ const DIMENSIONS = [
 	// carries them forward: ledger rows filed under `byo` key onto this column unchanged.
 	// `argocd-installed`, for the same reason as `addons`: the customer repo and the BYO chart are
 	// ArgoCD Applications, and there is no such surface to fail on until ArgoCD is up.
-	{ id: "gitops", label: "GitOps repos", aliases: ["byo"], gate: "E2E_ARGO_APPS_REPO + E2E_GIT_TOKEN", gates: [{ name: "E2E_ARGO_APPS_REPO", kind: "repo" }, { name: "E2E_GIT_TOKEN", kind: "repo" }], reachedAt: "argocd-installed", what: "a customer apps-destination repo and a BYO Helm chart converge, and each manages at least one real resource" },
+	{ id: "gitops", label: "GitOps repos", aliases: ["byo"], gate: "E2E_ARGO_APPS_REPO + E2E_GIT_APP_CLIENT_ID + E2E_GIT_APP_PRIVATE_KEY", gates: [{ name: "E2E_ARGO_APPS_REPO", kind: "repo" }, { name: "E2E_GIT_APP_CLIENT_ID", kind: "repo" }, { name: "E2E_GIT_APP_PRIVATE_KEY", kind: "repo" }], reachedAt: "argocd-installed", what: "a customer apps-destination repo and a BYO Helm chart converge, and each manages at least one real resource" },
 	// The proof the old `byo` column CLAIMED and never delivered: test/e2e/t2_byo_iac.go's seven-job
 	// custody chain. It had never executed in CI — ALETHIA_E2E_BYO_IAC was a step-level `env:` key in
 	// e2e-nightly.yml and a step-level key wins over $GITHUB_ENV, so no dimension could switch it on.
@@ -4627,7 +4627,7 @@ function runSelfTest() {
 	ok("a gate the workflow never references reads `no_vehicle`, not `unwired`", gitopsNoVehicle?.states.every((x) => x.state === "no_vehicle"), JSON.stringify(gitopsNoVehicle?.states));
 	const rWired = derive({
 		...base,
-		workflowText: base.workflowText + "        FOO: ${{ vars.E2E_ARGO_APPS_REPO }}\n        BAR: ${{ secrets.E2E_GIT_TOKEN }}\n",
+		workflowText: base.workflowText + "        FOO: ${{ vars.E2E_ARGO_APPS_REPO }}\n        BAR: ${{ secrets.E2E_GIT_APP_CLIENT_ID }}\n",
 		ledgerText: hdr,
 		snapshot: snap([], [], ["E2E_ARGO_APPS_REPO"], []),
 	});
@@ -4635,7 +4635,7 @@ function runSelfTest() {
 	ok(
 		"a REFERENCED maintainer-set gate reads wired/unwired from the snapshot",
 		gitopsMixed?.states.find((x) => x.name === "E2E_ARGO_APPS_REPO")?.state === "wired" &&
-			gitopsMixed?.states.find((x) => x.name === "E2E_GIT_TOKEN")?.state === "unwired",
+			gitopsMixed?.states.find((x) => x.name === "E2E_GIT_APP_CLIENT_ID")?.state === "unwired",
 		JSON.stringify(gitopsMixed?.states),
 	);
 
