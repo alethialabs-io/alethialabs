@@ -443,7 +443,17 @@ jobs:
     # the widest extended one at step 329 / job 344. With the term they are step 194 / job 209 and
     # step 333 / job 348, measured by TestArgoBudgetCeilingFitsTheWorkflowCaps. 350 is still inside
     # GitHub's 360m hosted ceiling.
-    timeout-minutes: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 350 || 210 }}
+    #
+    # 195/210 → 215/230 (#9555): the runner now retries an azure deploy once after a cloud-capacity
+    # error (#9552), so azure's deploy-wait is one failed attempt at its observed worst case (19m)
+    # + the runner's back-off (2m) + one full single-attempt deploy (50m) = 71m, up from 50m
+    # (t2CapacityRetryAllowance in test/e2e/t2_budget.go). That +21m rides every rung, so azure
+    # `full` — the widest ordinary ladder — moves from step 194 / job 209 to 215 / 230. Only azure's
+    # ladder moved; this shared pair is the outermost backstop, and every other cloud is still bound
+    # first by its own unchanged go-timeout. The EXTENDED pair is unchanged: azure day2 + fabric +
+    # every rider now needs job 369, past GitHub's 360m ceiling, so — like full + fabric + riders —
+    # cmd/t2budget refuses that one stack before spend instead of a cap containing it.
+    timeout-minutes: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 350 || 230 }}
     # Serialize PER PROVIDER: never let two nightly runs provision into the SAME shared
     # cloud account at once — but let DIFFERENT providers run concurrently (they share no
     # account, and serializing them would stretch the nightly to the sum of every cloud).
@@ -1884,7 +1894,7 @@ jobs:
       - name: T2 — real runner provisions a real cloud cluster
         id: t2
         if: steps.gate.outputs.run == 'true'
-        timeout-minutes: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 335 || 195 }}
+        timeout-minutes: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 335 || 215 }}
         working-directory: test/e2e
         env:
           ALETHIA_E2E_PROVIDER: ${{ matrix.provider }}
@@ -2529,8 +2539,12 @@ jobs:
           # ladder carries the 10m max-config probe it does not list, so the ordinary cap was already
           # at exactly step 190 / job 205 with no room. The measured widest is now 194/209 (see the
           # job-level comment); the test named above is what says so, not this comment.
-          T2_STEP_CAP_MINUTES: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 335 || 195 }}
-          T2_JOB_CAP_MINUTES: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 350 || 210 }}
+          #
+          # 195/210 -> 215/230 (#9555): azure's deploy-wait carries one capacity retry,
+          #   19m first attempt to failure + 2m back-off + 50m full deploy = 71m (was 50m),
+          # so azure `full` moves step 194 -> 215 / job 209 -> 230. See the job-level comment.
+          T2_STEP_CAP_MINUTES: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 335 || 215 }}
+          T2_JOB_CAP_MINUTES: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 350 || 230 }}
           # Where the go-test stream is teed so capture-proof.sh can put the ASSERTIONS in the
           # committed bundle. ALETHIA_E2E_T2_RUNNER_LOG above is the RUNNER's deployment log — a
           # different stream, which carries no `--- PASS` and no A0.x decision lines.

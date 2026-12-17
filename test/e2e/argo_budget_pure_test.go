@@ -249,6 +249,10 @@ func TestArgoBudgetCeilingFitsTheWorkflowCaps(t *testing.T) {
 
 	var checked int
 	var worstStep, worstJob T2Budget
+	// Compositions past GitHub's hosted-runner ceiling on a capacity-retry cloud (#9555): refused by
+	// cmd/t2budget before spend rather than contained by a cap. Collected, not silently skipped, and
+	// held to an exact list below so a NEW one is a red test, not a quiet hole.
+	var refused []string
 	// Four branches, because the extended cap is taken by EITHER family of switches and the two
 	// stack into one ctx. The riders are the reason this is not two: they exist so the keyless-DB,
 	// cross-account secrets and cross-account registry proofs ride ONE cluster instead of three, and
@@ -313,6 +317,15 @@ func TestArgoBudgetCeilingFitsTheWorkflowCaps(t *testing.T) {
 					if err != nil {
 						t.Fatalf("ResolveT2Budget: %v", err)
 					}
+					// Azure's deploy wait carries one capacity retry (19m + 2m on top of the 50m
+					// single attempt — t2CapacityRetryAllowance). On the fabric + every-rider stack
+					// that pushes the job past what any hosted runner allows, so — like the heavy
+					// stack above — no cap can contain it and cmd/t2budget refuses it before spend.
+					if br.fabric && br.riders && t2CapacityRetryClouds[cloud] &&
+						int(b.Job.Minutes()) > githubHostedJobCeilingMinutes {
+						refused = append(refused, name)
+						return
+					}
 					checked++
 					if b.Step > worstStep.Step {
 						worstStep = b
@@ -337,11 +350,24 @@ func TestArgoBudgetCeilingFitsTheWorkflowCaps(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("checked zero cloud x dimension combinations")
 	}
+	// The ONE composition the capacity retry pushed past the hosted ceiling, measured on #9555's PR:
+	// azure/day2 with the fabric demo and every rider needs step 354 / job 369 against 360. Any other
+	// entry is a composition that silently stopped being checked; a missing one has started to fit
+	// again and should be checked like the others.
+	sort.Strings(refused)
+	if want := []string{"fabric-demo+riders/azure/day2"}; strings.Join(refused, ",") != strings.Join(want, ",") {
+		t.Errorf("compositions refused for exceeding GitHub's %dm hosted ceiling = %v, want %v",
+			githubHostedJobCeilingMinutes, refused, want)
+	}
 	t.Logf("checked %d cloud x dimension x branch ladders against step %d/%d and job %d/%d (plain/extended)",
 		checked, stepCap.plain, stepCap.extended, jobCap.plain, jobCap.extended)
 	t.Logf("widest step: %s", worstStep.Describe())
 	t.Logf("widest job:  %s", worstJob.Describe())
 }
+
+// githubHostedJobCeilingMinutes is the longest job a GitHub-hosted runner allows. A ladder past it is
+// not one a cap can contain, only one cmd/t2budget refuses before spend.
+const githubHostedJobCeilingMinutes = 360
 
 // t2RiderEnv is the harness-side switch of every RIDER scenario — the ones the workflow's extended
 // cap condition names alongside the fabric demo. Kept beside the cap test because that condition is
@@ -381,7 +407,6 @@ func TestExtendedCapRefusesTheHeavyFabricRiderStack(t *testing.T) {
 			"drop the heavy skip in TestArgoBudgetCeilingFitsTheWorkflowCaps so it is checked\n  %s",
 			jobCap.extended, got, b.Describe())
 	}
-	const githubHostedJobCeilingMinutes = 360
 	if jobCap.extended > githubHostedJobCeilingMinutes {
 		t.Errorf("the extended job cap is %dm, past GitHub's %dm hosted-runner ceiling — GitHub would kill it first",
 			jobCap.extended, githubHostedJobCeilingMinutes)

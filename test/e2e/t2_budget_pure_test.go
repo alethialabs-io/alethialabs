@@ -13,8 +13,12 @@ package e2e
 
 import (
 	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 )
 
 // t2LadderClouds is every cloud with a provider row, so a newly added cloud is covered for free.
@@ -309,5 +313,76 @@ func TestT2BudgetReservesTeardownInGoTimeout(t *testing.T) {
 					def, wide, delta, want)
 			}
 		})
+	}
+}
+
+// TestT2CapacityRetryWidensOnlyTheRetriedCloud pins #9555's arithmetic: the azure deploy wait is one
+// failed attempt at its observed worst case, plus the runner's back-off, plus one full single-attempt
+// deploy — and no other cloud's wait moves, because the runner retries no other cloud.
+func TestT2CapacityRetryWidensOnlyTheRetriedCloud(t *testing.T) {
+	t.Setenv("ALETHIA_E2E_T2_WAIT", "")
+	for name, p := range t2ProviderTable {
+		got := resolveT2WaitTimeout(p)
+		if !t2CapacityRetryClouds[name] {
+			if got != p.waitTimeout {
+				t.Errorf("%s deploy wait = %s, want its single-attempt row %s — the runner does not retry it",
+					name, got, p.waitTimeout)
+			}
+			continue
+		}
+		want := t2CapacityFailureObserved + t2CapacityRetryBackoff + p.waitTimeout
+		if got != want {
+			t.Errorf("%s deploy wait = %s, want %s (first attempt %s + back-off %s + full deploy %s)",
+				name, got, want, t2CapacityFailureObserved, t2CapacityRetryBackoff, p.waitTimeout)
+		}
+	}
+	azure, ok := t2LookupProvider("azure")
+	if !ok {
+		t.Fatal("no azure provider row")
+	}
+	if got := resolveT2WaitTimeout(azure); got != 71*time.Minute {
+		t.Errorf("azure deploy wait = %s, want 71m (19m + 2m + 50m)", got)
+	}
+	// The override is the whole wait a laptop run asked for; the allowance must not ride on top of it.
+	t.Setenv("ALETHIA_E2E_T2_WAIT", "30m")
+	if got := resolveT2WaitTimeout(azure); got != 30*time.Minute {
+		t.Errorf("azure deploy wait with ALETHIA_E2E_T2_WAIT=30m = %s, want the override verbatim", got)
+	}
+}
+
+// TestT2CapacityRetryMirrorsTheRunner holds the harness's copy of the runner's retry policy to the
+// runner. Both halves are restated in this package — the retried-cloud set because the provisioner's
+// marker table is unexported, the back-off because defaultCapacityRetry is — so each is checked
+// against its source rather than trusted.
+func TestT2CapacityRetryMirrorsTheRunner(t *testing.T) {
+	// Which clouds retry: one captured code per cloud, classified by the provisioner itself.
+	probes := map[string]string{
+		"azure": "RegionalAllocationFailed",
+		"aws":   "InsufficientInstanceCapacity",
+		"gcp":   "GCE_STOCKOUT",
+	}
+	for cloud, code := range probes {
+		f, ok := provisioner.ClassifyCapacityError(`Status: "` + code + `"`)
+		if !ok || f.Cloud != cloud {
+			t.Fatalf("provisioner.ClassifyCapacityError(%q) = %+v, %v — want a %s capacity finding", code, f, ok, cloud)
+		}
+		if f.Retryable != t2CapacityRetryClouds[cloud] {
+			t.Errorf("%s: the runner retries %s = %v, but t2CapacityRetryClouds says %v — the deploy wait "+
+				"would be sized for the wrong number of attempts", cloud, code, f.Retryable, t2CapacityRetryClouds[cloud])
+		}
+	}
+
+	// The back-off, read from the source because the policy value is unexported.
+	src, err := os.ReadFile(filepath.Join(e2ePackageDir(t), "..", "..", "packages", "core", "provisioner", "capacity.go"))
+	if err != nil {
+		t.Fatalf("read capacity.go: %v", err)
+	}
+	m := regexp.MustCompile(`defaultCapacityRetry = capacityRetryPolicy\{Backoff: (\d+) \* time\.Minute`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no `defaultCapacityRetry = capacityRetryPolicy{Backoff: N * time.Minute` in capacity.go — " +
+			"the runner's back-off moved shape; re-derive t2CapacityRetryBackoff from it")
+	}
+	if got := string(m[1]); got+"m0s" != t2CapacityRetryBackoff.String() {
+		t.Errorf("the runner backs off %sm but t2CapacityRetryBackoff is %s", got, t2CapacityRetryBackoff)
 	}
 }
