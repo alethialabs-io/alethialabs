@@ -398,3 +398,48 @@ func a05RealSnapshotFromFixture(fixture map[string]any, project, env, provider, 
 	}
 	return snap, nil
 }
+
+// t2BaseSnapshot builds the config_snapshot fields shared by the DEPLOY job and the soak's
+// follow-on DETECT_DRIFT job (BYOC A0.3). Both MUST carry the SAME `id`/project/env/provider/
+// region so their ProviderTfvars resolve identically — the drift's refresh-only plan
+// reconciles the deploy's exact recorded state. The seed add-ons are included for fidelity
+// (they are post-apply Helm, inert to a refresh-only plan).
+//
+// `classification` carries the run's `e2e-run` handle (#5096) — the second sweep handle every e2e
+// stack now carries, whoever authored it (e2e_run_tag.go).
+//
+// It carries NO environment id: the drift job is seeded unlinked. The DEPLOY job's snapshot is
+// built by t2DeployBaseSnapshot, which stamps the seeded environment's id on top of this.
+func t2BaseSnapshot(project, env, provider, region string) map[string]any {
+	return map[string]any{
+		"id":                "e2e-" + env,
+		"project_name":      project,
+		"environment_stage": env,
+		"region":            region,
+		"provider":          provider,
+		"addons":            seedAddOns(),
+		"classification":    e2eRunClassification(env),
+	}
+}
+
+// t2DeployBaseSnapshot builds the base of the T2 DEPLOY job's config_snapshot: the REAL console
+// shape from the fidelity fixture when realSnapshot is set, else the lean t2BaseSnapshot. On BOTH
+// paths it carries envID — the A0.5 seeded console environment's id — as `environment_id`, the way
+// the console's buildConfigSnapshot writes `environment_id: environment.id` on every deploy.
+//
+// Why it matters (#9549): the runner reads that key into ProjectConfig.EnvironmentID, and
+// argocd.RepoSecretName(envID, repo) falls back to the LEGACY shared "repo-apps" Secret when it is
+// empty. The lean path used to omit it, so T2 exercised the legacy branch while A0.6 asserts the
+// per-environment "repo-apps-<hash>" a console deploy gets. An empty envID (A0.5 disabled, no
+// graph) adds nothing: the lean snapshot then has no environment_id, and the real one keeps the
+// fixture's placeholder.
+func t2DeployBaseSnapshot(fixture map[string]any, realSnapshot bool, project, env, provider, region, envID string) (map[string]any, error) {
+	if realSnapshot {
+		return a05RealSnapshotFromFixture(fixture, project, env, provider, region, envID)
+	}
+	snap := t2BaseSnapshot(project, env, provider, region)
+	if envID != "" {
+		snap["environment_id"] = envID
+	}
+	return snap, nil
+}

@@ -10,12 +10,14 @@
 package e2e
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -351,5 +353,57 @@ func TestA05FullSurfaceSeedIsFaithful(t *testing.T) {
 				t.Fatalf("nothing was compared — a green here would mean nothing (not-compared: %v)", notCmp)
 			}
 		})
+	}
+}
+
+// TestT2DeployBaseSnapshot_CarriesTheSeededEnvironmentID (#9549): the T2 DEPLOY snapshot carries the
+// seeded console environment's id on BOTH the lean and the real-snapshot path, and it reaches the
+// runner as ProjectConfig.EnvironmentID — so argocd.RepoSecretName names the per-environment
+// "repo-apps-<hash>" Secret A0.6 asserts, not the legacy shared "repo-apps". Without a seeded
+// environment the key stays absent rather than carrying an invented id.
+func TestT2DeployBaseSnapshot_CarriesTheSeededEnvironmentID(t *testing.T) {
+	const envID = "3f1c9a52-6a2e-4c43-9b0e-8f4d2a1e7c11"
+	const repo = "https://github.com/example/apps.git"
+	fixture := canonicalFixture(t, "hetzner")
+	for _, realSnap := range []bool{false, true} {
+		snap, err := t2DeployBaseSnapshot(fixture, realSnap, "proj", "envx", "hetzner", "fsn1", envID)
+		if err != nil {
+			t.Fatalf("realSnap=%v: build: %v", realSnap, err)
+		}
+		if snap["environment_id"] != envID {
+			t.Fatalf("realSnap=%v: environment_id = %v, want the seeded %q", realSnap, snap["environment_id"], envID)
+		}
+		// What the runner actually reads: the snapshot decoded into the provisioner's config type.
+		b, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatalf("realSnap=%v: marshal: %v", realSnap, err)
+		}
+		var pc types.ProjectConfig
+		if err := json.Unmarshal(b, &pc); err != nil {
+			t.Fatalf("realSnap=%v: decode as ProjectConfig: %v", realSnap, err)
+		}
+		if pc.EnvironmentID != envID {
+			t.Fatalf("realSnap=%v: ProjectConfig.EnvironmentID = %q, want %q", realSnap, pc.EnvironmentID, envID)
+		}
+		if got := argocd.RepoSecretName(pc.EnvironmentID, repo); got == argocd.LegacyAppsRepoSecretName || !strings.HasPrefix(got, argocd.LegacyAppsRepoSecretName+"-") {
+			t.Fatalf("realSnap=%v: RepoSecretName = %q, want the per-environment %s-<hash>", realSnap, got, argocd.LegacyAppsRepoSecretName)
+		}
+
+		bare, err := t2DeployBaseSnapshot(fixture, realSnap, "proj", "envx", "hetzner", "fsn1", "")
+		if err != nil {
+			t.Fatalf("realSnap=%v: build without env: %v", realSnap, err)
+		}
+		// No seeded environment: the lean path invents none, and the realSnap path keeps the fixture's
+		// own placeholder rather than any run's id.
+		if got, want := bare["environment_id"], fixture["environment_id"]; realSnap && got != want {
+			t.Fatalf("realSnap=true: environment_id = %v without a seeded environment, want the fixture's %v", got, want)
+		}
+		if _, ok := bare["environment_id"]; !realSnap && ok {
+			t.Fatalf("realSnap=false: environment_id = %v without a seeded environment, want it absent", bare["environment_id"])
+		}
+	}
+	// The drift job's base stays unlinked: t2BaseSnapshot itself names no environment.
+	if _, ok := t2BaseSnapshot("proj", "envx", "hetzner", "fsn1")["environment_id"]; ok {
+		t.Fatal("t2BaseSnapshot carries environment_id; only the DEPLOY snapshot is linked to the seeded environment")
 	}
 }

@@ -1266,26 +1266,6 @@ func assertT2KubeconfigNodesReady(t *testing.T, ctx context.Context) string {
 // pin its own cheapest shape. When reposEnabled (BYOC A0.6), it also wires the
 // apps-destination repo + appends the BYO chart add-on (repos.applyToSnapshot). Reuses the
 // control plane's own pool (same package).
-// t2BaseSnapshot builds the config_snapshot fields shared by the DEPLOY job and the soak's
-// follow-on DETECT_DRIFT job (BYOC A0.3). Both MUST carry the SAME `id`/project/env/provider/
-// region so their ProviderTfvars resolve identically — the drift's refresh-only plan
-// reconciles the deploy's exact recorded state. The seed add-ons are included for fidelity
-// (they are post-apply Helm, inert to a refresh-only plan).
-//
-// `classification` carries the run's `e2e-run` handle (#5096) — the second sweep handle every e2e
-// stack now carries, whoever authored it (e2e_run_tag.go).
-func t2BaseSnapshot(project, env, provider, region string) map[string]any {
-	return map[string]any{
-		"id":                "e2e-" + env,
-		"project_name":      project,
-		"environment_stage": env,
-		"region":            region,
-		"provider":          provider,
-		"addons":            seedAddOns(),
-		"classification":    e2eRunClassification(env),
-	}
-}
-
 // seedT2DeployJob enqueues a QUEUED DEPLOY job carrying the prebuilt runner-facing config_snapshot.
 // When `g` is non-nil (BYOC A0.5), the job is LINKED to the seeded console graph (project_id /
 // environment_id / org_id / user_id) so the replayed finalizeDeployment can drive that env to ACTIVE
