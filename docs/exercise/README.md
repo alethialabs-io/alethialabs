@@ -71,8 +71,8 @@ A layer flips a fact by landing the file the generator looks for. The convention
 | `console_routes[].covered_by.visual_baseline` | a file under `apps/console/e2e/audit/__screenshots__/` starts with `<stem>-`. The stem is `root` for `/`. Otherwise, take the route without its leading `/` and its brackets, and join the segments with `__` (`/[org]/projects` → `org__projects`) — PX-L1 |
 | `cli.commands[].covered_by.matrix_valid_invalid_edge` | a file under `apps/cli/internal/matrix/` contains the quoted path `"alethia <path>"` — PX-L3 |
 | `mcp_remote[].covered_by.schema_fuzz` / `scope_refusal_matrix` | a file under `apps/console/tests/exercise/mcp/` whose name contains `fuzz` / `refusal` names the tool in quotes, or iterates the whole surface (`listExternalTools(` or `EXTERNAL_TOOLS`) — PX-L4 |
-| `state_machines[].covered_by.explicit_table` | the row declares a table file and marker, or `apps/console/lib/state-machines/<machine>.ts` exists — PX-L5, PX-L5a–d |
-| `state_machines[].covered_by.model_based` | a file under `apps/console/tests/exercise/state/` starts with the machine's name (`job`, `component`, `promotion`, `apply-approval`, …) — PX-L5 |
+| `state_machines[].covered_by.explicit_table` | the row in `STATE_MACHINES` declares a table file and marker, and the file still holds the marker. A machine in the census's `DECLARED` (`scripts/exercise/state-census.mjs`) whose row has no `declared` is a refusal — PX-L5, PX-L5a–d |
+| `state_machines[].covered_by.model_based` | the row's `model_tests` lists a file that imports a value from one of the machine's table modules: its `declared` file, or the census's table file and `tableModule`. A file name is never read (#9495). A listed file that is missing, or that imports none of those modules, is a refusal — PX-L5 |
 | `github_flows[].covered_by.real_github_e2e` | a file under `apps/console/e2e/exercise/github/` or `test/exercise/github/` names the flow id in quotes |
 | `catalog.cells[].design_plan_exercise` | `scripts/exercise/plan-sweep.mjs` exists — PX-L7 |
 
