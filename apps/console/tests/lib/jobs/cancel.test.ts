@@ -35,6 +35,12 @@ vi.mock("@/lib/promotions/settle", async (importOriginal) => {
 	return { ...actual, settlePromotionForJob: (jobId: string, outcome: string) => settlePromotionForJob(jobId, outcome) };
 });
 
+vi.mock("@/lib/db", () => ({ getServiceDb: () => ({}) }));
+const settleEnvForCancelledJob = vi.fn(async (_db: unknown, _jobId: string, _end: string) => true);
+vi.mock("@/lib/jobs/settle-env", () => ({
+	settleEnvForCancelledJob: (db: unknown, jobId: string, end: string) => settleEnvForCancelledJob(db, jobId, end),
+}));
+
 import { ForbiddenError } from "@/lib/authz/types";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 
@@ -82,6 +88,7 @@ beforeEach(() => {
 	settleLoopJobById.mockClear();
 	settleGitHubDeploymentById.mockClear();
 	settlePromotionForJob.mockClear();
+	settleEnvForCancelledJob.mockClear();
 });
 
 describe("cancelJobAs", () => {
@@ -210,5 +217,22 @@ describe("cancelJobAs — the promotion a PLAN or DEPLOY backs (#9492)", () => {
 		settlePromotionForJob.mockRejectedValueOnce(new Error("boom"));
 		const db = fakeDb([[{ status: "QUEUED", job_type: "PLAN", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: null }]);
 		expect(await cancelJobAs(ACTOR, JOB, SCOPE, db.run)).toEqual({ kind: "cancelled", signalled: false });
+	});
+});
+
+describe("cancelJobAs — the environment of a cancelled job (#9519)", () => {
+	it("settles the environment of a job no runner held, which nothing else will report", async () => {
+		const db = fakeDb([[{ status: "QUEUED", job_type: "PLAN", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: null }]);
+		await cancelJobAs(ACTOR, JOB, SCOPE, db.run);
+		expect(settleEnvForCancelledJob).toHaveBeenCalledWith(expect.anything(), JOB, "unclaimed");
+	});
+
+	it("leaves a claimed job's environment to its runner's CANCELLED report, and a throw never fails the cancel", async () => {
+		const claimed = fakeDb([[{ status: "PROCESSING", job_type: "DEPLOY", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: "runner-7" }]);
+		await cancelJobAs(ACTOR, JOB, SCOPE, claimed.run);
+		expect(settleEnvForCancelledJob).not.toHaveBeenCalled();
+		settleEnvForCancelledJob.mockRejectedValueOnce(new Error("boom"));
+		const queued = fakeDb([[{ status: "QUEUED", job_type: "DESTROY", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: null }]);
+		expect(await cancelJobAs(ACTOR, JOB, SCOPE, queued.run)).toEqual({ kind: "cancelled", signalled: false });
 	});
 });
