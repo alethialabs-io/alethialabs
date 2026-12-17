@@ -148,7 +148,10 @@ export const GITHUB_FLOWS = [
  * @property {string} table          how its transitions are declared today, in words, naming files
  * @property {string[]} terminal     states nothing leaves (by the code's reading, not a wish)
  * @property {string} tests          the tests that exercise it today, in words
- * @property {string[]} [model_tests] files whose existence means it is model-tested
+ * @property {string[]} [model_tests] the machine's model tests: the explicit link that credits it as
+ *           model-tested. Each must exist and import a value from one of the machine's table modules
+ *           (its `declared` file, or the census's table file and tableModule); a file NAME is never
+ *           read as a link (#9495)
  * @property {{file: string, marker: string}} [declared]  for an EXPLICIT table: where, and an
  *           identifier that must be in that file (so a deleted table stops reading as explicit)
  */
@@ -164,14 +167,18 @@ export const STATE_MACHINES = {
 		table: "explicit: ENV_TRANSITIONS (15 contexts), guarded CAS",
 		declared: { file: "apps/console/lib/db/env-status.ts", marker: "ENV_TRANSITIONS" },
 		terminal: ["RELEASED"],
-		tests: "tests/actions/env-status.test.ts, tests/integration/reconcile-b2c.test.ts, lib/deletion/release.test.ts",
+		tests: "tests/exercise/state/environment-model.test.ts, tests/actions/env-status.test.ts, tests/integration/reconcile-b2c.test.ts, lib/deletion/release.test.ts",
+		model_tests: ["apps/console/tests/exercise/state/environment-model.test.ts"],
 	},
 	provision_job_status: {
 		name: "job (jobs.status)",
-		table:
-			"implicit: claim_next_job + update_job_status in apps/console/lib/db/programmables.sql (terminal is sticky); lib/jobs/cancel.ts; lib/jobs/recovery.ts",
+		// PX-L5a (#9470): declared. The SQL functions claim_next_job, update_job_status and
+		// recover_stale_jobs are the CAS the table drives (terminal is sticky).
+		table: "explicit: JOB_EVENTS, driven by claim_next_job, update_job_status and recover_stale_jobs in apps/console/lib/db/programmables.sql",
+		declared: { file: "apps/console/lib/state-machines/job.ts", marker: "JOB_EVENTS" },
 		terminal: ["SUCCESS", "FAILED", "CANCELLED"],
-		tests: "tests/integration/job-state-serialization.test.ts, recover-stale-jobs.test.ts, claim-*.test.ts",
+		tests: "tests/exercise/state/job-model.test.ts, tests/integration/job-state-serialization.test.ts, recover-stale-jobs.test.ts, claim-*.test.ts",
+		model_tests: ["apps/console/tests/exercise/state/job-model.test.ts"],
 	},
 	component_status: {
 		name: "component (project components)",
@@ -194,9 +201,12 @@ export const STATE_MACHINES = {
 	},
 	apply_approval_status: {
 		name: "apply approval (agent/CLI deploy, destroy, release, delete)",
-		table: "implicit: apps/console/lib/approvals/*, apps/console/lib/deletion/*-request.ts",
+		// PX-L5d (#9491): declared.
+		table: "explicit: APPLY_APPROVAL_EVENTS; written by apps/console/lib/approvals/*, apps/console/lib/deletion/*-request.ts",
+		declared: { file: "apps/console/lib/state-machines/apply-approval.ts", marker: "APPLY_APPROVAL_EVENTS" },
 		terminal: ["rejected", "expired", "superseded", "consumed"],
-		tests: "tests/integration/approval-idempotency.test.ts",
+		tests: "tests/exercise/state/apply-approval-model.test.ts, tests/integration/approval-idempotency.test.ts",
+		model_tests: ["apps/console/tests/exercise/state/apply-approval-model.test.ts"],
 	},
 	approval_status: {
 		name: "approval (approval_status)",
@@ -312,7 +322,8 @@ export const STATE_MACHINES = {
 		table: "explicit: TRANSITIONS",
 		declared: { file: "packages/support/src/status.ts", marker: "TRANSITIONS" },
 		terminal: ["closed"],
-		tests: "packages/support tests",
+		tests: "tests/exercise/state/invariants-support.test.ts, packages/support tests",
+		model_tests: ["apps/console/tests/exercise/state/invariants-support.test.ts"],
 	},
 	"ts:agent_turn_claims": {
 		name: "agent turn claims (client and server)",

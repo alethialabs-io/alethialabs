@@ -13,6 +13,7 @@ import { collectConsoleRoutes } from "../../lib/console-routes.mjs";
 import { registryFlags, scanFlags, stringConstants } from "./go-flags.mjs";
 import { parseCommands, parseEdges, parseFuncs, parseRegistry, reachableCommands } from "./go-parse.mjs";
 import { DIMENSION_SHAPES, GITHUB_FLOWS, GITHUB_ROUTE_ROOTS, SHAPE_RULES, STATE_MACHINES } from "./declarations.mjs";
+import { DECLARED } from "../state-census.mjs";
 import { exportConstValue, objectEntries, stringArray, stringLiteral } from "./ts-parse.mjs";
 import { byCodeUnit } from "./tree.mjs";
 
@@ -33,7 +34,7 @@ export const METHODS = {
 	catalog:
 		"clouds: offer-surface.json providers; sources: CREATE_SOURCES (create-project.wizard.ts); placement_mode and project_management_mode pgEnums; component kinds: KINDS (lib/cli/project-components.ts); add-ons: test/e2e/fixtures/addon_catalog.<cloud>.json; dimensions: DIMENSIONS in scripts/e2e/resolve-dimension.sh mapped through DIMENSION_SHAPES; proofs: demos/proofs/<cloud>/<stamp>/provision-summary.json with outcome success",
 	state_machines:
-		"every pgEnum whose name carries status/state in apps/console/lib/db/schema/*.ts, plus the package and client machines that declare a table (STATE_MACHINES in declarations.mjs); states always read from the code",
+		"every pgEnum whose name carries status/state in apps/console/lib/db/schema/*.ts, plus the package and client machines that declare a table (STATE_MACHINES in declarations.mjs); states always read from the code; explicit_table = the row's `declared` file still holds its marker, and every machine in the census's DECLARED must have one; model_based = a file in the row's `model_tests` that imports a value from one of the machine's table modules (its `declared` file, and the census DECLARED table file and tableModule) — credit is by that explicit link, never by a file name",
 };
 
 // ── console ────────────────────────────────────────────────────────────────────────────────
@@ -506,19 +507,132 @@ export function catalogSection(tree) {
 
 // ── state machines ─────────────────────────────────────────────────────────────────────────
 
+/** Extensions tried, in order, when an import specifier names a module without one. */
+const MODULE_EXTENSIONS = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts", "/index.tsx"];
+
+/**
+ * The repo-relative file an import specifier in `fromFile` names, or null when it is outside the
+ * repository's own source (a package from node_modules) or names nothing that exists. Reads the
+ * console's `@/` alias and the `@repo/<pkg>/<sub>` exports, which map onto `packages/<pkg>/src/<sub>`.
+ * @param {Tree} tree
+ * @param {string} fromFile repo-relative
+ * @param {string} spec     the import specifier as written
+ * @returns {string | null}
+ */
+export function resolveImport(tree, fromFile, spec) {
+	let base;
+	if (spec.startsWith("@/")) base = `apps/console/${spec.slice(2)}`;
+	else if (spec.startsWith("@repo/")) {
+		const [pkg, ...rest] = spec.slice("@repo/".length).split("/");
+		base = rest.length === 0 ? `packages/${pkg}/src/index` : `packages/${pkg}/src/${rest.join("/")}`;
+	} else if (spec.startsWith(".")) {
+		const parts = fromFile.split("/").slice(0, -1);
+		for (const seg of spec.split("/")) {
+			if (seg === "..") parts.pop();
+			else if (seg !== ".") parts.push(seg);
+		}
+		base = parts.join("/");
+	} else return null;
+	for (const ext of MODULE_EXTENSIONS) {
+		const candidate = `${base}${ext}`;
+		if (tree.exists(candidate) && !tree.isDir(candidate)) return candidate;
+	}
+	return null;
+}
+
+/**
+ * Every module a test file imports at least one VALUE binding from (a named import that is not
+ * `type`-only, a default import, or a namespace import), as repo-relative files. A type-only import
+ * is erased at compile time, so it cannot show that the test runs the table.
+ * @param {Tree} tree
+ * @param {string} file repo-relative
+ * @returns {Set<string>}
+ */
+export function valueImports(tree, file) {
+	const text = tree.read(file);
+	/** @type {Set<string>} */
+	const out = new Set();
+	const re = /^import\s+(type\s+)?([^;]*?)\s+from\s+["']([^"']+)["']/gms;
+	for (const m of text.matchAll(re)) {
+		if (m[1]) continue;
+		const clause = m[2].trim();
+		const braced = clause.match(/\{([^}]*)\}/);
+		const named = braced ? braced[1].split(",").map((n) => n.trim()).filter((n) => n !== "" && !n.startsWith("type ")) : [];
+		const outside = braced ? clause.replace(braced[0], "").replace(/,/g, "").trim() : clause;
+		if (named.length === 0 && outside === "") continue;
+		const target = resolveImport(tree, file, m[3]);
+		if (target !== null) out.add(target);
+	}
+	return out;
+}
+
+/**
+ * The modules that hold a machine's table: the row's `declared` file, plus the census's table file
+ * and shared-table module for the same enum. A model test is credited only when it imports from one.
+ * @param {import("./declarations.mjs").MachineDecl} d
+ * @param {{table: {file: string}, tableModule: string} | undefined} census
+ * @returns {string[]}
+ */
+function tableModules(d, census) {
+	const files = new Set();
+	if (d.declared) files.add(d.declared.file);
+	if (census) {
+		files.add(census.table.file);
+		files.add(census.tableModule);
+	}
+	return [...files].sort(byCodeUnit);
+}
+
+/**
+ * Whether the machine `key` is model-tested, by an EXPLICIT link: a file the row lists in
+ * `model_tests` that imports a value from one of the machine's table modules. A file name is never
+ * evidence — two machines whose names share a prefix (`approval_status`, `apply_approval_status`)
+ * would otherwise credit each other's tests (#9495). A listed file that is missing, or that imports
+ * none of the table modules, is a refusal: the link is stale and must be fixed where it is declared.
+ * @param {Tree} tree
+ * @param {string} key
+ * @param {import("./declarations.mjs").MachineDecl} d
+ * @param {{table: {file: string}, tableModule: string} | undefined} census
+ * @returns {boolean}
+ */
+export function modelTested(tree, key, d, census) {
+	const tests = d.model_tests ?? [];
+	if (tests.length === 0) return false;
+	const modules = tableModules(d, census);
+	if (modules.length === 0) {
+		throw new Error(`STATE_MACHINES ${key}: lists model_tests but declares no table for them to run (add \`declared\`)`);
+	}
+	for (const t of tests) {
+		if (!tree.exists(t)) throw new Error(`STATE_MACHINES ${key}: model test ${t} does not exist`);
+		const imported = valueImports(tree, t);
+		if (!modules.some((m) => imported.has(m))) {
+			throw new Error(`STATE_MACHINES ${key}: model test ${t} imports none of the machine's table modules (${modules.join(", ")})`);
+		}
+	}
+	return true;
+}
+
 /**
  * @param {Tree} tree
+ * @param {Record<string, import("./declarations.mjs").MachineDecl>} [machines] defaults to STATE_MACHINES
+ * @param {ReadonlyArray<{enum: string, table: {file: string, marker: string}, tableModule: string}>} [declared] the census's
+ *        DECLARED machines; defaults to scripts/exercise/state-census.mjs
  */
-export function machinesSection(tree) {
+export function machinesSection(tree, machines = STATE_MACHINES, declared = DECLARED) {
 	const schemaEnums = pgEnums(tree, tree.list("apps/console/lib/db/schema", (r) => r.endsWith(".ts")));
 	const packageEnums = pgEnums(tree, tree.list("packages/support/src", (r) => r.endsWith(".ts")));
 	const machineEnums = [...schemaEnums.keys()].filter((n) => /status|state/.test(n));
 	for (const n of machineEnums) {
-		if (!(n in STATE_MACHINES)) throw new Error(`the state machine ${n} (${schemaEnums.get(n)?.file}) has no row in STATE_MACHINES (scripts/exercise/lib/declarations.mjs)`);
+		if (!(n in machines)) throw new Error(`the state machine ${n} (${schemaEnums.get(n)?.file}) has no row in STATE_MACHINES (scripts/exercise/lib/declarations.mjs)`);
 	}
-	const exerciseTests = tree.list("apps/console/tests/exercise/state").map((r) => r.split("/").pop() ?? "");
+	const censusOf = new Map(declared.map((c) => [c.enum, c]));
+	for (const c of declared) {
+		if (!machines[c.enum]?.declared) {
+			throw new Error(`the census declares ${c.enum} (${c.table.file}), but its STATE_MACHINES row has no \`declared\` table (scripts/exercise/lib/declarations.mjs)`);
+		}
+	}
 	const out = [];
-	for (const [key, d] of Object.entries(STATE_MACHINES)) {
+	for (const [key, d] of Object.entries(machines)) {
 		let states = null;
 		let source = null;
 		if (key.startsWith("pkg:")) {
@@ -541,11 +655,7 @@ export function machinesSection(tree) {
 			explicit = true;
 			source ??= d.declared.file;
 		}
-		const slug = key.replace(/^(?:pkg|ts):/, "").replace(/_(?:status|state)$/, "");
-		const declaredTable = `apps/console/lib/state-machines/${slug.replace(/_/g, "-")}.ts`;
-		if (!explicit && tree.exists(declaredTable)) explicit = true;
-		const modelBased =
-			(d.model_tests ?? []).some((p) => tree.exists(p)) || exerciseTests.some((f) => f.startsWith(slug.replace(/_/g, "-")));
+		const modelBased = modelTested(tree, key, d, censusOf.get(key));
 		out.push({
 			name: d.name,
 			enum: key,

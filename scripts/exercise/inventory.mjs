@@ -409,6 +409,14 @@ function writeFixture(dir) {
 	put("apps/console/lib/db/schema/enums.ts", `${enums.join("\n")}\n`);
 	put("packages/support/src/enums.ts", 'export const s = pgEnum("support_case_status", ["open", "closed"]);\n');
 	for (const d of Object.values(STATE_MACHINES)) if (d.declared) put(d.declared.file, `export const ${d.declared.marker} = {};\n`);
+	// Each listed model test imports its machine's table, which is the link that credits it.
+	for (const d of Object.values(STATE_MACHINES)) {
+		for (const t of d.model_tests ?? []) {
+			if (!d.declared) continue;
+			const rel = path.posix.relative(path.posix.dirname(t), d.declared.file).replace(/\.tsx?$/, "");
+			put(t, `import { ${d.declared.marker} } from "${rel.startsWith(".") ? rel : `./${rel}`}";\n`);
+		}
+	}
 	put(
 		"apps/console/lib/ai/mcp/surface.ts",
 		'export const EXTERNAL_TOOLS = {\n\tlist_resources: { kind: "read", scope: "read", group: "resources", description: "a } in a string" },\n\t...MORE_TOOLS,\n} satisfies X;\n',
@@ -603,6 +611,49 @@ function selfTest() {
 		edit("apps/console/lib/db/schema/enums.ts", (s) => `${s}export const z = pgEnum("widget_status", ["on", "off"]);\n`);
 		ok("a state machine with no declaration is a refusal naming it", (refused(() => buildInventory(dir, opts)) ?? "").includes("widget_status"));
 		edit("apps/console/lib/db/schema/enums.ts", (s) => s.replace('export const z = pgEnum("widget_status", ["on", "off"]);\n', ""));
+
+		// #9495: two machines whose names share a prefix. widget_part's model test must not credit
+		// widget, and a test is credited only through the row that lists it AND its import of the table.
+		{
+			edit("apps/console/lib/db/schema/enums.ts", (s) => `${s}export const w1 = pgEnum("widget_status", ["on", "off"]);\nexport const w2 = pgEnum("widget_part_status", ["on", "off"]);\n`);
+			put("apps/console/lib/state-machines/widget.ts", "export const WIDGET_EVENTS = {};\n");
+			put("apps/console/lib/state-machines/widget-part.ts", "export const WIDGET_PART_EVENTS = {};\n");
+			put("apps/console/tests/exercise/state/widget-part-model.test.ts", 'import type { X } from "@/lib/state-machines/widget";\nimport { WIDGET_PART_EVENTS } from "@/lib/state-machines/widget-part";\n');
+			const widgetPart = {
+				name: "widget part",
+				table: "explicit",
+				declared: { file: "apps/console/lib/state-machines/widget-part.ts", marker: "WIDGET_PART_EVENTS" },
+				terminal: [],
+				tests: "",
+				model_tests: ["apps/console/tests/exercise/state/widget-part-model.test.ts"],
+			};
+			const widget = { name: "widget", table: "explicit", declared: { file: "apps/console/lib/state-machines/widget.ts", marker: "WIDGET_EVENTS" }, terminal: [], tests: "" };
+			const machines = { ...STATE_MACHINES, widget_status: widget, widget_part_status: widgetPart };
+			const read = (m, d = undefined) => {
+				try {
+					return machinesSection(makeTree(dir), m, d);
+				} catch (err) {
+					return String(err);
+				}
+			};
+			const got = read(machines);
+			const row = (key) => (Array.isArray(got) ? got.find((r) => r.enum === key)?.covered_by : undefined);
+			ok("a model test named for one machine does not credit another whose name is its prefix", row("widget_status")?.model_based === false, JSON.stringify(got).slice(0, 300));
+			ok("the machine whose row lists the test and whose table it imports is credited", row("widget_part_status")?.model_based === true, JSON.stringify(got).slice(0, 300));
+
+			const wrong = read({ ...machines, widget_status: { ...widget, model_tests: widgetPart.model_tests } });
+			ok("listing a test that imports only another machine's table (or only its types) is a refusal", typeof wrong === "string" && wrong.includes("widget_status") && wrong.includes("imports none"), String(wrong).slice(0, 300));
+			const missing = read({ ...machines, widget_part_status: { ...widgetPart, model_tests: ["apps/console/tests/exercise/state/gone.test.ts"] } });
+			ok("a listed model test that does not exist is a refusal", typeof missing === "string" && missing.includes("does not exist"), String(missing).slice(0, 300));
+			const census = [{ enum: "widget_status", table: { file: "apps/console/lib/state-machines/widget.ts", marker: "WIDGET_EVENTS" }, tableModule: "apps/console/lib/state-machines/widget.ts" }];
+			const undeclaredRow = read({ ...machines, widget_status: { ...widget, declared: undefined } }, census);
+			ok("a machine the census declares but its row does not is a refusal", typeof undeclaredRow === "string" && undeclaredRow.includes("the census declares widget_status"), String(undeclaredRow).slice(0, 300));
+
+			edit("apps/console/lib/db/schema/enums.ts", (s) => s.replace('export const w1 = pgEnum("widget_status", ["on", "off"]);\nexport const w2 = pgEnum("widget_part_status", ["on", "off"]);\n', ""));
+			rmSync(path.join(dir, "apps/console/lib/state-machines/widget.ts"));
+			rmSync(path.join(dir, "apps/console/lib/state-machines/widget-part.ts"));
+			rmSync(path.join(dir, "apps/console/tests/exercise/state/widget-part-model.test.ts"));
+		}
 
 		ok("the real floors refuse the fixture (a short read is not a pass)", (refused(() => buildInventory(dir, {})) ?? "").includes("below its census floor"));
 		ok("a census disagreement is a refusal", (refused(() => buildInventory(dir, { ...opts, censusRunnable: 99 })) ?? "").includes("drifted"));
