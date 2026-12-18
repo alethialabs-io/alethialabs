@@ -7,18 +7,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	AGENT_PATH_CLIENT_PATH,
+	AGENT_PATH_OFFLINE_SCOPE,
 	AGENT_PATH_REDIRECT_URI,
 	AGENT_PATH_SCOPES,
 	agentPathClientId,
 	agentPathClientMetadata,
 } from "@/lib/agents/agent-path-client";
 import { AGENT_SCOPES } from "@/lib/approvals/scopes";
+import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
 import {
 	AGENT_PATH_CLIENT_PATH as SCRIPT_CLIENT_PATH,
 	AGENT_PATH_SCOPES as SCRIPT_SCOPES,
+	documentOffersRefresh,
 	loopbackRedirectUri,
 	MATRIX_REDIRECT_URI,
 	matrixClientId,
+	OFFLINE_ACCESS_SCOPE,
+	scopesToRequest,
 } from "../../../../../scripts/mcp-matrix/oauth.mjs";
 
 const auth = vi.hoisted(() => {
@@ -47,17 +52,17 @@ function withoutPort(uri: string): string {
 describe("the agent-path client's metadata document", () => {
 	const doc = agentPathClientMetadata(ORIGIN);
 
-	it("is a public native client with one loopback redirect and every agent scope", () => {
+	it("is a public native client with one loopback redirect, every agent scope and a refresh grant", () => {
 		expect(doc).toEqual({
 			client_id: "https://console.example.com/api/oauth/clients/agent-path.json",
 			client_name: "Alethia agent-path run",
 			client_uri: ORIGIN,
 			redirect_uris: ["http://127.0.0.1/callback"],
-			grant_types: ["authorization_code"],
+			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
 			token_endpoint_auth_method: "none",
 			application_type: "native",
-			scope: "read design plan apply destroy",
+			scope: "read design plan apply destroy offline_access",
 		});
 	});
 
@@ -67,8 +72,19 @@ describe("the agent-path client's metadata document", () => {
 		expect(result.valid ? null : result.error).toBeNull();
 	});
 
-	it("names only agent scopes", () => {
-		for (const scope of doc.scope.split(" ")) expect(AGENT_SCOPES).toContain(scope);
+	it("names the agent scopes and offline_access, and nothing else", () => {
+		const scopes = doc.scope.split(" ");
+		expect(scopes.filter((s) => s !== AGENT_PATH_OFFLINE_SCOPE).every((s) => AGENT_SCOPES.some((a) => a === s))).toBe(true);
+		expect(scopes).toContain("offline_access");
+	});
+
+	it("names only scopes the authorization server declares, so none is refused at sign-in", () => {
+		for (const scope of doc.scope.split(" ")) expect(MCP_PROVIDER_SCOPES).toContain(scope);
+	});
+
+	it("asks for no grant a dynamically registered client could not (no client_credentials)", () => {
+		expect(doc.grant_types).not.toContain("client_credentials");
+		expect(doc.grant_types).toContain("authorization_code");
 	});
 
 	it("is a different client from the matrix's, so neither widens the other's ceiling", () => {
@@ -93,9 +109,14 @@ describe("the document agrees with what the agent-path run sends", () => {
 		expect(doc.redirect_uris).toContain(withoutPort(loopbackRedirectUri(54321)));
 	});
 
-	it("allows exactly the scopes the script asks for", () => {
+	it("allows exactly the scopes the script asks for, offline_access included", () => {
 		expect(SCRIPT_SCOPES).toEqual([...AGENT_PATH_SCOPES]);
-		expect(doc.scope).toBe(SCRIPT_SCOPES.join(" "));
+		expect(OFFLINE_ACCESS_SCOPE).toBe(AGENT_PATH_OFFLINE_SCOPE);
+		expect(doc.scope).toBe(scopesToRequest(SCRIPT_SCOPES, true, doc).join(" "));
+	});
+
+	it("offers the script a refresh token, so a run outlives its access token without a browser", () => {
+		expect(documentOffersRefresh(doc)).toBe(true);
 	});
 });
 

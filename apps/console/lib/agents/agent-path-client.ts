@@ -19,10 +19,20 @@
 // Dynamic Client Registration can already ask for all five scopes, so this ceiling grants nothing a
 // person could not already consent to.
 //
+// A REFRESH TOKEN, BECAUSE A RUN WAITS ON PEOPLE (#9287). An access token lives an hour, and one
+// destroy approval on 2026-12-10 took two. So the document declares the `refresh_token` grant and
+// lists `offline_access` among its scopes (the provider refuses a scope the document does not
+// list), and the run asks for it. The authorization server rotates the refresh token on every use,
+// revokes the client's whole family for the person when a rotated one comes back, and lets a
+// refresh ask only for scopes the grant already holds. Every MCP request is still bound to the
+// person's live grant (lib/agents/grant-binding.ts), and disconnecting the agent deletes its refresh
+// tokens, so a refreshed token is never worth more than the consent behind it.
+//
 // NOT IN THE AGENT CATALOGUE, for the matrix's reason: it is a maintainer's harness, and its host is
 // whichever console it runs against.
 
 import type { AgentScope } from "@/lib/approvals/scopes";
+import type { OIDC_SCOPES } from "@/lib/auth/mcp-scopes";
 
 /** Where the console serves the document, relative to its origin. The client id is origin + this. */
 export const AGENT_PATH_CLIENT_PATH = "/api/oauth/clients/agent-path.json";
@@ -32,6 +42,12 @@ export const AGENT_PATH_REDIRECT_URI = "http://127.0.0.1/callback";
 
 /** The agent scopes the golden path needs: every one, because the path creates and destroys. */
 export const AGENT_PATH_SCOPES: readonly AgentScope[] = ["read", "design", "plan", "apply", "destroy"];
+
+/** The scope that asks for a refresh token, beside the agent scopes. */
+export const AGENT_PATH_OFFLINE_SCOPE: (typeof OIDC_SCOPES)[number] = "offline_access";
+
+/** The grants the client uses: the code with PKCE to sign in, and the refresh grant to stay signed in. */
+export const AGENT_PATH_GRANT_TYPES: readonly string[] = ["authorization_code", "refresh_token"];
 
 /** The name the consent screen and the connected-agents board show. */
 const AGENT_PATH_CLIENT_NAME = "Alethia agent-path run";
@@ -62,10 +78,10 @@ export function agentPathClientMetadata(origin: string): AgentPathClientMetadata
 		client_name: AGENT_PATH_CLIENT_NAME,
 		client_uri: base,
 		redirect_uris: [AGENT_PATH_REDIRECT_URI],
-		grant_types: ["authorization_code"],
+		grant_types: [...AGENT_PATH_GRANT_TYPES],
 		response_types: ["code"],
 		token_endpoint_auth_method: "none",
 		application_type: "native",
-		scope: AGENT_PATH_SCOPES.join(" "),
+		scope: [...AGENT_PATH_SCOPES, AGENT_PATH_OFFLINE_SCOPE].join(" "),
 	};
 }

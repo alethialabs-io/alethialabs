@@ -277,7 +277,7 @@ export class McpConnection {
 		this.token = token;
 		this.fetchImpl = fetchImpl;
 		this.pause = pause;
-		/** Signs in again when the bearer expires; null means an expired token is a failure. */
+		/** Gets a new bearer when this one expires; null means an expired token is a failure. */
 		this.renew = null;
 		this.nextId = 1;
 		this.transcript = [];
@@ -332,9 +332,10 @@ export class McpConnection {
 
 	/**
 	 * Calls tool `name`; returns `{ ok, result }` or `{ ok: false, error, message }`. When the bearer has
-	 * expired and `this.renew` is set, signs in again once and repeats the call: the agent-path client
-	 * has no refresh grant, so a token lives an hour, and a person may take longer than that to
-	 * approve (on 2026-12-10 one approval took two hours).
+	 * expired and `this.renew` is set, renews it once and repeats the call: an access token lives an
+	 * hour, and a person may take longer than that to approve (on 2026-12-10 one approval took two
+	 * hours). With `--login`, renewing is the refresh grant (#9287), and a browser sign-in only when
+	 * the refresh is refused.
 	 */
 	async call(name, args) {
 		const at = new Date().toISOString();
@@ -354,6 +355,28 @@ export class McpConnection {
 		this.transcript.push({ at, tool: name, args, outcome: outcome.ok ? { ok: true, result: summarize(outcome.result) } : outcome });
 		return outcome;
 	}
+}
+
+/**
+ * How an expired bearer is renewed: by `refresh` (the refresh grant, no browser), and only when that
+ * is missing or refused, by `signInAgain` (a browser sign-in). Once a refresh has been refused its
+ * refresh token is dead, so the next renewal refreshes through the session the sign-in returned.
+ * `signInAgain` resolves with `{ accessToken, refresh }`.
+ */
+export function renewer(refresh, signInAgain, log = () => {}) {
+	let current = refresh;
+	return async () => {
+		if (current) {
+			try {
+				return await current();
+			} catch (err) {
+				log(`refreshing the access token failed (${err instanceof Error ? err.message : String(err)}); signing in again in the browser.`);
+			}
+		}
+		const session = await signInAgain();
+		current = session.refresh;
+		return session.accessToken;
+	};
 }
 
 // ── the path ──────────────────────────────────────────────────────────────────────────────────────
@@ -603,12 +626,14 @@ async function main(opts) {
 	let token;
 	let renew = null;
 	if (opts.login) {
-		renew = async () => (await login({
+		const signIn = () => login({
 			resource: endpoint,
 			log: (l) => console.log(l),
-			client: { path: AGENT_PATH_CLIENT_PATH, scopes: AGENT_PATH_SCOPES, name: "Alethia agent-path run" },
-		})).accessToken;
-		token = await renew();
+			client: { path: AGENT_PATH_CLIENT_PATH, scopes: AGENT_PATH_SCOPES, name: "Alethia agent-path run", refresh: true },
+		});
+		const session = await signIn();
+		token = session.accessToken;
+		renew = renewer(session.refresh, signIn, (l) => console.log(l));
 	} else {
 		token = process.env[opts.tokenEnv];
 		if (!token) throw new UsageError(`no token: pass --login, or set ${opts.tokenEnv}`);
@@ -747,6 +772,29 @@ async function selfTest() {
 		conn.renew = async () => "new";
 		const r = await conn.call("list_resources", {});
 		ok("an expired token is renewed and the call repeated with the new one", r.ok && seen.join(",") === "Bearer old,Bearer new", seen.join(","));
+	}
+
+	// Renewal refreshes without a browser; a refused refresh falls back to one browser sign-in, whose
+	// own refresh token then serves the next renewal.
+	{
+		const calls = [];
+		const refreshed = renewer(async () => { calls.push("refresh"); return "via-refresh"; }, async () => { calls.push("browser"); return { accessToken: "x", refresh: null }; });
+		const first = await refreshed();
+		ok("a renewal uses the refresh grant and opens no browser", first === "via-refresh" && calls.join(",") === "refresh", calls.join(","));
+
+		calls.length = 0;
+		const refused = renewer(
+			async () => { calls.push("refresh-1"); throw new Error("invalid_grant"); },
+			async () => { calls.push("browser"); return { accessToken: "via-browser", refresh: async () => { calls.push("refresh-2"); return "via-refresh-2"; } }; },
+		);
+		const fallback = await refused();
+		const next = await refused();
+		ok("a refused refresh falls back to signing in again in the browser", fallback === "via-browser", fallback);
+		ok("…and the next renewal refreshes through that sign-in's token", next === "via-refresh-2" && calls.join(",") === "refresh-1,browser,refresh-2", calls.join(","));
+
+		calls.length = 0;
+		const none = renewer(null, async () => { calls.push("browser"); return { accessToken: "via-browser", refresh: null }; });
+		ok("with no refresh token, renewing signs in again", (await none()) === "via-browser" && calls.join(",") === "browser", calls.join(","));
 	}
 
 	const rejected = await scenario({ decide: () => "rejected", sse: false });
