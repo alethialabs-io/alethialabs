@@ -287,6 +287,16 @@ Resources:
             compose() {
             	docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml "$@"
             }
+            # With no domain the stack serves plain HTTP on the Elastic IP (Outputs.URL), but the installer
+            # keeps .env.example's development origin, http://localhost:3000. The console advertises that
+            # origin in its OAuth and MCP discovery documents, so a client outside the VM would be sent to
+            # localhost. Make the origin the address the stack hands out, then recreate what reads it.
+            if [ -z "$DOMAIN" ]; then
+            	step "setting the instance origin to http://$PUBLIC_IP"
+            	env_set BETTER_AUTH_URL "http://$PUBLIC_IP" .env
+            	env_set NEXT_PUBLIC_APP_URL "http://$PUBLIC_IP" .env
+            	compose up -d --remove-orphans
+            fi
             step "waiting for /api/health"
             deadline=$((SECONDS + HEALTH_TIMEOUT))
             until compose exec -T app wget -q -O /dev/null http://127.0.0.1:3000/api/health; do

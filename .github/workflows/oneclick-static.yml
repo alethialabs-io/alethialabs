@@ -9,8 +9,9 @@
 #   - cfn-lint on deploy/oneclick/aws-cloudformation.yaml.
 #   - arm-ttk, the Microsoft test toolkit Partner Center runs on solution templates, on
 #     deploy/oneclick/azure-arm.json (the skipped tests are named, each with its reason, below).
-#   - scripts/ci/oneclick-policy.sh: the properties the spec signed off (D1-D4: pinned to a release
-#     tag, no world-open port 22, IMDSv2, encryption, a CreationPolicy, a synchronous runCommands),
+#   - scripts/ci/oneclick-policy.sh: the properties the spec signed off (D1-D5: pinned to a release
+#     tag, no world-open port 22, IMDSv2, encryption, a CreationPolicy, a synchronous runCommands,
+#     the public IP as the instance origin when no domain is given),
 #     then its --self-test, which mutates each property in a copy and requires the policy to fail.
 #   - shellcheck of the one-click CI scripts.
 #
