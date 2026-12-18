@@ -145,12 +145,21 @@ func ClassifyApplyError(applyErr error, stderr string) OrphanFinding {
 	// LIKELY — the cloud accepted the create and then failed it asynchronously, so the resource may
 	// well exist outside state even though tofu never recorded it.
 	for _, marker := range asyncCreateFailedMarkers {
-		if strings.Contains(lower, marker) {
+		if i := strings.Index(lower, marker); i >= 0 {
+			// The resource that failed asynchronously is the one beneath THIS error, not the first
+			// `with` line of the text: in run 50366981533 an AKS cluster refused synchronously (400,
+			// nothing created) was printed before the Flexible Server whose poll failed, and the
+			// orphan risk was pinned on the cluster. ToLower can change byte offsets on non-ASCII
+			// text, so the offset is only trusted when the lengths agree.
+			likelyAddr := addr
+			if len(lower) == len(combined) {
+				likelyAddr = withAddressAfter(combined, i)
+			}
 			return OrphanFinding{
 				Evidence: OrphanLikely,
-				Address:  addr,
+				Address:  likelyAddr,
 				Reason: "apply failed AFTER the cloud accepted the create (an asynchronous create/allocation failure)" +
-					describeTarget(addr, "") +
+					describeTarget(likelyAddr, "") +
 					". The resource may exist outside tofu state; if it does, the next apply will fail with \"already exists\". Reconcile before retrying.",
 			}
 		}
