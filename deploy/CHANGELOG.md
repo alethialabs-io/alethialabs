@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.9](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.8...v1.0.0-alpha.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deploy:** a prod deploy can no longer cut its own tunnel ([#9546](https://github.com/alethialabs-io/alethialabs/issues/9546)) ([#9547](https://github.com/alethialabs-io/alethialabs/issues/9547)) ([409a20d](https://github.com/alethialabs-io/alethialabs/commit/409a20dfc623ea3d437d9b9674ece0effd439b17))
+
 ## [1.0.0-alpha.8](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.7...v1.0.0-alpha.8) (2026-12-15)
 
 
