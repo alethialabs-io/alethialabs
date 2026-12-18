@@ -221,6 +221,8 @@ func TestT2ProviderTableTeardownBudgets(t *testing.T) {
 	// at 19m50s and three subnets at 17m0s — all still inside the AWS provider's own 20m delete
 	// ceiling, so the destroy was ~3m from an error that would have NAMED the dependency. See the
 	// teardownTimeout field comment in t2_providers.go for the full breakdown of where the 30m went.
+	t.Setenv("ALETHIA_E2E_T2_TEARDOWN", "")
+	t.Setenv("ALETHIA_E2E_MAX_CONFIG", "")
 	want := map[string]time.Duration{
 		"hetzner": 15 * time.Minute,
 		"aws":     45 * time.Minute,
@@ -237,6 +239,66 @@ func TestT2ProviderTableTeardownBudgets(t *testing.T) {
 		if got := resolveT2TeardownTimeout(p); got != d {
 			t.Errorf("%s teardown = %s, want %s", cloud, got, d)
 		}
+	}
+
+	// The max-config (`full` bar) window (#9265). Only hetzner differs: its 1+6 Talos destroy was
+	// still running at 14m+ against the 15m floor window on run 50271412145. Every managed cloud's
+	// 45m already covers its heavy destroy, so its row carries no second number and must not move.
+	t.Setenv("ALETHIA_E2E_MAX_CONFIG", "1")
+	wantMax := map[string]time.Duration{
+		"hetzner": 30 * time.Minute,
+		"aws":     45 * time.Minute,
+		"gcp":     45 * time.Minute,
+		"azure":   45 * time.Minute,
+		"alibaba": 45 * time.Minute,
+	}
+	for cloud, d := range wantMax {
+		p, ok := t2LookupProvider(cloud)
+		if !ok {
+			t.Errorf("no provider row for %q", cloud)
+			continue
+		}
+		if got := resolveT2TeardownTimeout(p); got != d {
+			t.Errorf("%s max-config teardown = %s, want %s", cloud, got, d)
+		}
+	}
+	// The override still wins over the max-config window: it is the whole window a laptop run asked for.
+	t.Setenv("ALETHIA_E2E_T2_TEARDOWN", "70m")
+	if p, ok := t2LookupProvider("hetzner"); ok {
+		if got := resolveT2TeardownTimeout(p); got != 70*time.Minute {
+			t.Errorf("hetzner max-config teardown with override = %s, want 70m", got)
+		}
+	}
+}
+
+// TestT2MaxConfigTeardownIsReservedOnlyOnTheHeavyBar pins that #9265's wider hetzner window moves the
+// go-timeout of the max-config ladder by exactly the difference and leaves the floor ladder alone —
+// the floor's budget is the reason the window is a second field rather than a raised row default.
+func TestT2MaxConfigTeardownIsReservedOnlyOnTheHeavyBar(t *testing.T) {
+	for _, v := range T2BudgetScenarioEnv() {
+		t.Setenv(v, "")
+	}
+	t.Setenv("ALETHIA_E2E_T2_TEARDOWN", "")
+	t.Setenv("ALETHIA_E2E_MAX_CONFIG", "")
+	p, ok := t2LookupProvider("hetzner")
+	if !ok {
+		t.Fatal("no hetzner provider row")
+	}
+	floor, err := ResolveT2Budget("hetzner", "ladder")
+	if err != nil {
+		t.Fatalf("floor: %v", err)
+	}
+	if want := ceilMinutes(floor.Ctx + p.teardownTimeout + t2GoTimeoutMargin); floor.GoTimeout != want {
+		t.Errorf("floor go-timeout %s, want %s (the 15m floor window)", floor.GoTimeout, want)
+	}
+	t.Setenv("ALETHIA_E2E_MAX_CONFIG", "1")
+	heavy, err := ResolveT2Budget("hetzner", "ladder")
+	if err != nil {
+		t.Fatalf("max-config: %v", err)
+	}
+	if want := ceilMinutes(heavy.Ctx + p.maxConfigTeardownTimeout + t2GoTimeoutMargin); heavy.GoTimeout != want {
+		t.Errorf("max-config go-timeout %s does not reserve the %s max-config teardown window (want %s)",
+			heavy.GoTimeout, p.maxConfigTeardownTimeout, want)
 	}
 }
 
@@ -277,6 +339,9 @@ func TestT2BudgetReservesTeardownInGoTimeout(t *testing.T) {
 	for _, v := range T2BudgetScenarioEnv() {
 		t.Setenv(v, "")
 	}
+	// The floor window: a max-config run takes maxConfigTeardownTimeout instead (#9265), which
+	// TestT2MaxConfigTeardownIsReservedOnlyOnTheHeavyBar covers.
+	t.Setenv("ALETHIA_E2E_MAX_CONFIG", "")
 	for _, cloud := range t2LadderClouds() {
 		t.Run(cloud, func(t *testing.T) {
 			p, ok := t2LookupProvider(cloud)
