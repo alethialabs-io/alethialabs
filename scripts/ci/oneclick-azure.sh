@@ -89,16 +89,28 @@ cmd_deploy() {
 	jq -n --arg v "$version" --arg k "$(cat "$key.pub")" \
 		'{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#","contentVersion":"1.0.0.0",
 		  parameters:{alethiaVersion:{value:$v}, sshPublicKey:{value:$k}}}' >"$params"
-	if az deployment group create -g "$RG" -n "$name" --template-file "$TEMPLATE" --parameters @"$params" \
-		--tags alethia-ci=oneclick "alethia-ci-run=${GITHUB_RUN_ID:-local}" --only-show-errors -o none; then
+	# No --tags: `az deployment group create` has no such argument, and the CLI refused the whole
+	# command before ARM saw it (#9289: every release run from alpha.5 to alpha.9 failed this way,
+	# with no deployment and so no operations to read). The header says why a deployment tag would
+	# not have reached the resources anyway: the group is the CI's alone.
+	local err reason rc=0
+	err="$(mktemp)"
+	az deployment group create -g "$RG" -n "$name" --template-file "$TEMPLATE" --parameters @"$params" \
+		--only-show-errors -o none 2>"$err" || rc=$?
+	cat "$err" >&2
+	if [ "$rc" = 0 ]; then
 		oc_pass "$name succeeded: the install's run command reported Alethia healthy and the runner online"
 		oc_output result success
 	else
 		oc_output result failure
 		oc_output failed_resources "$(az deployment operation group list -g "$RG" -n "$name" \
 			--query "[?properties.provisioningState=='Failed'].properties.targetResource.resourceName" -o tsv 2>/dev/null | tr '\n' ' ')"
-		oc_output reason "$(az deployment operation group list -g "$RG" -n "$name" \
+		reason="$(az deployment operation group list -g "$RG" -n "$name" \
 			--query "[?properties.provisioningState=='Failed'] | [0].properties.statusMessage.error.message" -o tsv 2>/dev/null | head -c 500 | tr '\n' ' ')"
+		# A command the CLI itself refuses creates no deployment, so there are no operations to read;
+		# its own error is then the reason, instead of an empty one that says "see below" to nothing.
+		[ -n "$reason" ] || reason="$(grep -m1 -i 'error' "$err" | head -c 500 | tr '\n' ' ')"
+		oc_output reason "$reason"
 	fi
 }
 
