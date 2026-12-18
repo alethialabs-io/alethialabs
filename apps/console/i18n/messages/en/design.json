@@ -431,5 +431,36 @@
 			"unusable_identity": "That cloud account cannot be used for this project, so nothing was decided."
 		},
 		"nothingToApply": "The decision was recorded, but the design no longer has the component this change is about, so the draft is unchanged."
+	},
+	"proposalChange": {
+		"found": "Found in the scan",
+		"notFound": "Not found in the scanned files",
+		"sure": {
+			"none": "No file was cited for it.",
+			"unverified": "None of its reasons were found in the files the scan read.",
+			"one": "Its reason was found in the files the scan read.",
+			"every": "Every reason was found in the files the scan read.",
+			"some": "{verified} of {total} reasons were found in the files the scan read."
+		},
+		"notPriced": "Not priced: choose a cloud account to price this proposal.",
+		"livePrices": "live prices",
+		"builtInPrices": "built-in prices",
+		"addToDraft": "Add to draft",
+		"undoAria": "Undo accepting {name}",
+		"undo": "Undo",
+		"keep": "Keep it",
+		"acceptRemoval": "Accept removal",
+		"accept": "Accept",
+		"edit": "Edit",
+		"reject": "Reject",
+		"decided": "Decided",
+		"stagedNote": "{decision}. It is staged, and not in this draft yet: add it to the draft to see it in the design. Saving without it keeps it staged.",
+		"why": "Why",
+		"noFile": "No file was cited for this change.",
+		"cost": "Cost",
+		"howSure": "How sure",
+		"whatChanges": "What it changes",
+		"whatAdds": "What it adds",
+		"position": "{position} of {total}"
 	}
 }
