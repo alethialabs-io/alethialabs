@@ -127,6 +127,24 @@ describe("useDeleteBlockers", () => {
 		expect(screen.getByText(/Releasing needs the Release environments permission on shop/)).toBeTruthy();
 	});
 
+	it("Destroy … from its page opens the environment's settings, where Destroy is (#9286)", async () => {
+		const prod = env("prod");
+		serve({ blockers: [prod], may: { [P]: { destroy: true, release: false } } });
+		withClient(<Harness target={{ kind: "project", projectId: P }} />);
+		const link = await screen.findByRole("link", { name: "Destroy prod from its page" });
+		const id = prod.kind === "environment" ? prod.environmentId : "";
+		expect(link.getAttribute("href")).toMatch(new RegExp(`/shop/architecture\\?environment_id=${id}&card=env-settings$`));
+	});
+
+	it("without destroy, the row only opens the environment and promises nothing", async () => {
+		const prod = env("prod");
+		serve({ blockers: [prod], may: { [P]: { destroy: false, release: false } } });
+		withClient(<Harness target={{ kind: "project", projectId: P }} />);
+		const link = await screen.findByRole("link", { name: "Open environment" });
+		const id = prod.kind === "environment" ? prod.environmentId : "";
+		expect(link.getAttribute("href")).toMatch(new RegExp(`/shop/architecture\\?environment_id=${id}$`));
+	});
+
 	it("a viewer sees the list and is told it can resolve none of it", async () => {
 		serve({ blockers: [env("prod")], may: { [P]: { destroy: false, release: false } } });
 		withClient(<Harness target={{ kind: "project", projectId: P }} />);
