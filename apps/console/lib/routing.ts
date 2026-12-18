@@ -181,6 +181,22 @@ export function envHref(
 }
 
 /**
+ * The environment's Architecture view with its settings already open on the rail — the one place
+ * the console offers Destroy for an environment (`DestroyEnvironmentZone`, at the foot of the
+ * settings' Configure tab). A link that promises a destroy goes here, not to {@link envHref}: the
+ * bare board shows no destroy control until the settings are opened, so a FAILED environment's
+ * "Open … to destroy it" used to land somewhere with no way to do what it said (#9286).
+ * `card=env-settings` is the board's deep-link grammar (`card-param.tsx`).
+ */
+export function envDestroyHref(
+	orgSlug: string,
+	projectSlug: string,
+	environmentId: string,
+): string {
+	return `${envHref(orgSlug, projectSlug, environmentId)}&card=env-settings`;
+}
+
+/**
  * Picks a slug that doesn't collide with `taken` by appending `-2`, `-3`, …
  * (used by createZone / createProject to keep the per-scope unique constraints).
  */
