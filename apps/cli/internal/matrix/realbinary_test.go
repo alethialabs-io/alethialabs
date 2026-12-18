@@ -4,6 +4,7 @@
 package matrix
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,26 @@ const realDeadline = 30 * time.Second
 // realParallel is how many cases run at once against the one console.
 const realParallel = 4
 
+// scheduleReal splits the cases into those that may share the console with other cases and those
+// that must run alone, returning the indexes of each in file order.
+//
+// A case that expects the same answer twice (the idempotent class) runs alone, after the rest.
+// Every case reads and writes ONE organization, so a run that shares the console can see another
+// case change the world between its two runs: on 2026-12-17 `sso groups delete --group
+// Engineering` exited 6 (no such group), then 9 (it exists; --yes is needed), because the `sso
+// groups create … --label Engineering` example ran in between (#9539). The contract asks whether
+// the COMMAND changes its answer, so nothing else may run between the two.
+func scheduleReal(cases []Case) (shared, alone []int) {
+	for i, c := range cases {
+		if c.Expect.SameTwice {
+			alone = append(alone, i)
+		} else {
+			shared = append(shared, i)
+		}
+	}
+	return shared, alone
+}
+
 // TestRealBinary runs substrate 2.
 func TestRealBinary(t *testing.T) {
 	bin := os.Getenv(realBinaryEnv)
@@ -65,18 +86,22 @@ func TestRealBinary(t *testing.T) {
 	origin, token, org, other := need(realOriginEnv), need(realTokenEnv), need(realOrgEnv), need(realOtherEnv)
 
 	results := make([]Result, len(file.Cases))
+	shared, alone := scheduleReal(file.Cases)
 	sem := make(chan struct{}, realParallel)
 	var wg sync.WaitGroup
-	for i, c := range file.Cases {
+	for _, i := range shared {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i] = runReal(t, bin, origin, token, org, other, c)
+			results[i] = runReal(t, bin, origin, token, org, other, file.Cases[i])
 		}()
 	}
 	wg.Wait()
+	for _, i := range alone {
+		results[i] = runReal(t, bin, origin, token, org, other, file.Cases[i])
+	}
 
 	var all []Violation
 	passing := 0
@@ -158,4 +183,22 @@ func runReal(t *testing.T, bin, origin, token, org, other string, c Case) Result
 	}
 	res.Violations = Check(c, res.Outcomes, []string{token, other, StdinCanary})
 	return res
+}
+
+// TestScheduleReal_IdempotentCasesRunAlone holds the split: a SameTwice case never shares the
+// console, every other case does, and both lists keep file order.
+func TestScheduleReal_IdempotentCasesRunAlone(t *testing.T) {
+	cases := []Case{
+		{ID: "a", Class: ClassValid},
+		{ID: "b", Class: ClassIdempotent, Runs: 2, Expect: Expect{SameTwice: true}},
+		{ID: "c", Class: ClassNotFound},
+		{ID: "d", Class: ClassIdempotent, Runs: 2, Expect: Expect{SameTwice: true}},
+	}
+	shared, alone := scheduleReal(cases)
+	if got, want := fmt.Sprint(shared), "[0 2]"; got != want {
+		t.Errorf("shared = %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(alone), "[1 3]"; got != want {
+		t.Errorf("alone = %s, want %s", got, want)
+	}
 }
