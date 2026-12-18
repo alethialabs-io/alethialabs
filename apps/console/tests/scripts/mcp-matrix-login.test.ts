@@ -4,7 +4,8 @@
 
 // The PKCE, state and callback helpers of `pnpm mcp:matrix --login` (scripts/mcp-matrix/oauth.mjs,
 // #7995). The flow end to end, against a fake authorization server, is the script's own
-// `--self-test`; these pin the pieces a reviewer would otherwise take on trust.
+// `--self-test`; these pin the pieces a reviewer would otherwise take on trust, the refresh grant
+// (#9287) among them.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -13,10 +14,16 @@ import {
 	callbackPage,
 	codeChallengeS256,
 	createPkcePair,
+	createRefresher,
 	createState,
+	documentOffersRefresh,
 	escapeHtml,
+	exchangeCode,
+	LoginError,
 	loopbackRedirectUri,
 	readCallback,
+	refreshAccessToken,
+	scopesToRequest,
 	stateMatches,
 } from "../../../../scripts/mcp-matrix/oauth.mjs";
 
@@ -157,5 +164,113 @@ describe("the callback page", () => {
 
 	it("escapes every HTML-significant character", () => {
 		expect(escapeHtml(`<a href="x">'&'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
+	});
+});
+
+const TOKEN_ENDPOINT = "https://console.example.com/api/auth/oauth2/token";
+const CLIENT_ID = "https://console.example.com/api/oauth/clients/agent-path.json";
+const RESOURCE = "https://console.example.com/api/mcp";
+
+/** One request the fake token endpoint received: its form fields. */
+type SeenForm = Record<string, string>;
+
+/**
+ * A fake token endpoint: records each request's form and answers with `answer(form, n)`, n counting
+ * from 1. It is the `fetch` the helpers are given.
+ */
+function fakeTokenEndpoint(answer: (form: URLSearchParams, n: number) => { status: number; body: unknown }) {
+	const seen: SeenForm[] = [];
+	const fetchImpl = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+		const form = new URLSearchParams(init?.body instanceof URLSearchParams ? init.body : String(init?.body ?? ""));
+		seen.push(Object.fromEntries(form));
+		const { status, body } = answer(form, seen.length);
+		return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+	};
+	return { seen, fetchImpl };
+}
+
+describe("the refresh token", () => {
+	const offering = { grant_types: ["authorization_code", "refresh_token"], scope: "read plan offline_access" };
+
+	it("is asked for only when the client wants one and its document offers one", () => {
+		expect(documentOffersRefresh(offering)).toBe(true);
+		expect(documentOffersRefresh({ grant_types: ["authorization_code"], scope: "read plan offline_access" })).toBe(false);
+		expect(documentOffersRefresh({ grant_types: ["authorization_code", "refresh_token"], scope: "read plan" })).toBe(false);
+		expect(documentOffersRefresh(null)).toBe(false);
+		expect(scopesToRequest(["read", "plan"], true, offering)).toEqual(["read", "plan", "offline_access"]);
+		expect(scopesToRequest(["read", "plan"], false, offering)).toEqual(["read", "plan"]);
+		expect(scopesToRequest(["read", "plan"], true, { grant_types: ["authorization_code"], scope: "read plan" })).toEqual(["read", "plan"]);
+	});
+
+	it("comes back from the code exchange when the server issues one, and is null when it does not", async () => {
+		const withRefresh = fakeTokenEndpoint(() => ({
+			status: 200,
+			body: { access_token: "at-1", token_type: "Bearer", expires_in: 3600, scope: "read offline_access", refresh_token: "rt-1" },
+		}));
+		const a = await exchangeCode(
+			{ tokenEndpoint: TOKEN_ENDPOINT, code: "c", verifier: "v", redirectUri: "http://127.0.0.1:1/callback", clientId: CLIENT_ID, resource: RESOURCE },
+			withRefresh.fetchImpl,
+		);
+		expect(a).toEqual({ accessToken: "at-1", refreshToken: "rt-1", scope: "read offline_access", expiresIn: 3600 });
+
+		const without = fakeTokenEndpoint(() => ({ status: 200, body: { access_token: "at-1", token_type: "Bearer", scope: "read" } }));
+		const b = await exchangeCode(
+			{ tokenEndpoint: TOKEN_ENDPOINT, code: "c", verifier: "v", redirectUri: "http://127.0.0.1:1/callback", clientId: CLIENT_ID, resource: RESOURCE },
+			without.fetchImpl,
+		);
+		expect(b.refreshToken).toBeNull();
+	});
+
+	it("is traded as a public client, for the same resource, without asking for any scope", async () => {
+		const endpoint = fakeTokenEndpoint(() => ({ status: 200, body: { access_token: "at-2", token_type: "Bearer", refresh_token: "rt-2" } }));
+		const token = await refreshAccessToken({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-1", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl);
+		expect(token.accessToken).toBe("at-2");
+		expect(token.refreshToken).toBe("rt-2");
+		expect(endpoint.seen).toEqual([{ grant_type: "refresh_token", refresh_token: "rt-1", client_id: CLIENT_ID, resource: RESOURCE }]);
+	});
+
+	it("reports a refusal by its error fields only, never by the token", async () => {
+		const endpoint = fakeTokenEndpoint(() => ({ status: 400, body: { error: "invalid_grant", error_description: "invalid refresh token" } }));
+		const failure = await refreshAccessToken({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-secret", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl).then(
+			() => null,
+			(error: unknown) => error,
+		);
+		expect(failure).toBeInstanceOf(LoginError);
+		expect(String(failure)).toContain("refused the refresh token: invalid_grant: invalid refresh token");
+		expect(String(failure)).not.toContain("rt-secret");
+	});
+});
+
+describe("the refresher", () => {
+	it("sends the rotated refresh token each time, never one already used", async () => {
+		const endpoint = fakeTokenEndpoint((_form, n) => ({ status: 200, body: { access_token: `at-${n + 1}`, token_type: "Bearer", refresh_token: `rt-${n + 1}` } }));
+		const refresh = createRefresher({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-1", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl);
+		expect(await refresh()).toBe("at-2");
+		expect(await refresh()).toBe("at-3");
+		expect(endpoint.seen.map((f) => f.refresh_token)).toEqual(["rt-1", "rt-2"]);
+	});
+
+	it("keeps the refresh token when the server does not rotate it", async () => {
+		const endpoint = fakeTokenEndpoint((_form, n) => ({ status: 200, body: { access_token: `at-${n + 1}`, token_type: "Bearer" } }));
+		const refresh = createRefresher({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-1", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl);
+		await refresh();
+		await refresh();
+		expect(endpoint.seen.map((f) => f.refresh_token)).toEqual(["rt-1", "rt-1"]);
+	});
+
+	it("shares one exchange between calls made while it is in flight, so no token is sent twice", async () => {
+		const endpoint = fakeTokenEndpoint((_form, n) => ({ status: 200, body: { access_token: `at-${n + 1}`, token_type: "Bearer", refresh_token: `rt-${n + 1}` } }));
+		const refresh = createRefresher({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-1", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl);
+		const [a, b] = await Promise.all([refresh(), refresh()]);
+		expect([a, b]).toEqual(["at-2", "at-2"]);
+		expect(endpoint.seen).toHaveLength(1);
+	});
+
+	it("forgets its token after a refusal, so later calls fail without sending it again", async () => {
+		const endpoint = fakeTokenEndpoint(() => ({ status: 400, body: { error: "invalid_grant" } }));
+		const refresh = createRefresher({ tokenEndpoint: TOKEN_ENDPOINT, refreshToken: "rt-1", clientId: CLIENT_ID, resource: RESOURCE }, endpoint.fetchImpl);
+		await expect(refresh()).rejects.toBeInstanceOf(LoginError);
+		await expect(refresh()).rejects.toThrow("no refresh token left");
+		expect(endpoint.seen).toHaveLength(1);
 	});
 });
