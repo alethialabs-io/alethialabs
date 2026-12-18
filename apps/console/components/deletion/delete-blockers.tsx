@@ -20,7 +20,7 @@ import { type ReactNode, useState } from "react";
 import { envLifecycleBadge } from "@/components/environments/environment-status";
 import type { DeleteBlocker, EnvironmentBlocker } from "@/lib/deletion/blockers";
 import { blockerFacts, blockerReason } from "@/lib/deletion/describe";
-import { envHref, globalHref } from "@/lib/routing";
+import { envDestroyHref, envHref, globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { BlockerPermissions, DeleteBlockersView } from "@/lib/rpc/procedures/deletion";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
@@ -76,14 +76,27 @@ function BlockerRow({
 					</Button>
 				) : null}
 				{env && env.projectSlug ? (
-					<Button
-						size="sm"
-						variant="ghost"
-						nativeButton={false}
-						render={<Link href={envHref(orgSlug, env.projectSlug, env.environmentId)} />}
-					>
-						{env.resolve.includes("wait") || !may?.destroy ? "Open environment" : `Destroy ${env.environmentName} from its page`}
-					</Button>
+					env.resolve.includes("wait") || !may?.destroy ? (
+						<Button
+							size="sm"
+							variant="ghost"
+							nativeButton={false}
+							render={<Link href={envHref(orgSlug, env.projectSlug, env.environmentId)} />}
+						>
+							Open environment
+						</Button>
+					) : (
+						// Straight to the environment's settings, where Destroy is (#9286): the bare board
+						// has no destroy control until they are opened.
+						<Button
+							size="sm"
+							variant="ghost"
+							nativeButton={false}
+							render={<Link href={envDestroyHref(orgSlug, env.projectSlug, env.environmentId)} />}
+						>
+							Destroy {env.environmentName} from its page
+						</Button>
+					)
 				) : null}
 				{blocker.kind === "runner" ? (
 					<Button size="sm" variant="ghost" nativeButton={false} render={<Link href={globalHref(orgSlug, "runners")} />}>

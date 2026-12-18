@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
+import { resolveCardParam } from "@/components/design-project/canvas/cards/card-param";
 import {
+	envDestroyHref,
 	envHref,
 	globalHref,
 	orgHref,
@@ -80,5 +82,19 @@ describe("RESERVED_SLUGS", () => {
 
 	it("does not reserve an ordinary org slug", () => {
 		expect(RESERVED_SLUGS.has("acme")).toBe(false);
+	});
+});
+
+describe("envDestroyHref (#9286)", () => {
+	it("is the environment's board with its settings open", () => {
+		expect(envDestroyHref("acme", "api", "env 1")).toBe(
+			"/acme/api/architecture?environment_id=env%201&card=env-settings",
+		);
+	});
+
+	it("names a card the board opens as the environment's settings, on the tab that holds Destroy", () => {
+		const card = new URL(envDestroyHref("acme", "api", "env-1"), "https://x.test").searchParams.get("card");
+		// `configure` is the settings card's default (first) tab, and DestroyEnvironmentZone sits there.
+		expect(resolveCardParam(card)).toEqual({ subject: { kind: "environment" }, tab: null });
 	});
 });
