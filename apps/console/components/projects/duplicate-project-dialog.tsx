@@ -15,6 +15,7 @@
 // whose own name is 95 characters (91 onto Alibaba) had become impossible to duplicate at all and
 // the dialog offered nothing to fix it with.
 
+import { useTranslations } from "next-intl";
 import {
 	ArrowRight,
 	CircleAlert,
@@ -42,7 +43,6 @@ import {
 	type CloudProviderSlug,
 	PROVIDERS,
 } from "@/lib/cloud-providers/generated/catalog";
-import { ARCHITECTURE, CLOUD_ACCOUNT, CONNECTOR } from "@/lib/copy/vocabulary";
 import { errorDigest } from "@/lib/errors";
 import { globalHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
@@ -98,21 +98,22 @@ import { cn } from "@repo/ui/utils";
  * check would therefore be a second source of truth that drifts within one open dialog — so the
  * refusal comes back from the action as a value and is attached to this field by `setError`.
  */
-const duplicateFormSchema = z.object({
-	projectName: z
-		.string()
-		.trim()
-		.min(1, "A project name is required")
-		.max(
-			PROJECT_NAME_MAX_LENGTH,
-			`Project name must be ${PROJECT_NAME_MAX_LENGTH} characters or fewer`,
-		)
-		.refine((v) => canSlugify(v), "Enter at least one letter or number"),
-	cloudIdentityId: z.string().min(1, "Select a cloud account"),
-	region: z.string().min(1, "Select a region"),
-});
+const duplicateFormSchema = (t: DuplicateT) =>
+	z.object({
+		projectName: z
+			.string()
+			.trim()
+			.min(1, t("errors.nameRequired"))
+			.max(PROJECT_NAME_MAX_LENGTH, t("errors.nameTooLong", { max: PROJECT_NAME_MAX_LENGTH }))
+			.refine((v) => canSlugify(v), t("errors.nameNeedsAlnum")),
+		cloudIdentityId: z.string().min(1, t("errors.selectAccount")),
+		region: z.string().min(1, t("errors.selectRegion")),
+	});
 
-type DuplicateFormValues = z.infer<typeof duplicateFormSchema>;
+/** The dialog's translator (`projects.duplicate`). */
+type DuplicateT = ReturnType<typeof useTranslations<"projects.duplicate">>;
+
+type DuplicateFormValues = z.infer<ReturnType<typeof duplicateFormSchema>>;
 
 /** The empty form every open starts from. */
 const BLANK_DUPLICATE: DuplicateFormValues = { projectName: "", cloudIdentityId: "", region: "" };
@@ -127,26 +128,23 @@ const SERVER_FIELDS = ["projectName"] as const;
 const WATCHED = ["cloudIdentityId", "region"] as const;
 
 /** Maps a design category to its label + the provider-metadata field naming that cloud's service. */
-const CATEGORY_SERVICE: Record<
-	DuplicateCategory,
-	{ label: string; field: keyof CloudProviderMeta }
-> = {
-	network: { label: "Network", field: "networkName" },
-	cluster: { label: "Kubernetes", field: "clusterService" },
-	dns: { label: "DNS", field: "dnsService" },
-	databases: { label: "Database", field: "dbService" },
-	caches: { label: "Cache", field: "cacheService" },
-	nosql: { label: "NoSQL", field: "nosqlService" },
-	queues: { label: "Queue", field: "queueService" },
-	topics: { label: "Topic", field: "topicService" },
-	secrets: { label: "Secrets", field: "secretsService" },
+const CATEGORY_SERVICE: Record<DuplicateCategory, keyof CloudProviderMeta> = {
+	network: "networkName",
+	cluster: "clusterService",
+	dns: "dnsService",
+	databases: "dbService",
+	caches: "cacheService",
+	nosql: "nosqlService",
+	queues: "queueService",
+	topics: "topicService",
+	secrets: "secretsService",
 };
 
-/** Grayscale severity treatment — icon + mono label, `destructive` reserved for hard errors. */
+/** Grayscale severity treatment — icon + mono label (`projects.duplicate.severity`), `destructive` reserved for hard errors. */
 const SEVERITY_META = {
-	error: { icon: CircleX, label: "ERROR", tone: "text-destructive" },
-	warning: { icon: CircleAlert, label: "REVIEW", tone: "text-foreground" },
-	info: { icon: Info, label: "NOTE", tone: "text-muted-foreground" },
+	error: { icon: CircleX, tone: "text-destructive" },
+	warning: { icon: CircleAlert, tone: "text-foreground" },
+	info: { icon: Info, tone: "text-muted-foreground" },
 } as const;
 
 interface DuplicateResult {
@@ -227,6 +225,7 @@ function OpenDuplicateProjectDialog({
 	orgSlug,
 }: DuplicateProjectDialogProps) {
 	const router = useRouter();
+	const t = useTranslations("projects.duplicate");
 
 	// The source's design summary, the per-cloud default names and the target accounts — ONE GET
 	// read (`projects.duplicateTargets`), made when the dialog opens. It used to be two server
@@ -251,7 +250,7 @@ function OpenDuplicateProjectDialog({
 	const [result, setResult] = useState<DuplicateResult | null>(null);
 
 	const form = useForm<DuplicateFormValues>({
-		resolver: zodResolver(duplicateFormSchema),
+		resolver: zodResolver(duplicateFormSchema(t)),
 		defaultValues: BLANK_DUPLICATE,
 		mode: "onChange",
 	});
@@ -344,14 +343,13 @@ function OpenDuplicateProjectDialog({
 			<Dialog open={open} onOpenChange={onOpenChange}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
-						<DialogTitle>Project duplicated</DialogTitle>
+						<DialogTitle>{t("doneTitle")}</DialogTitle>
 						<DialogDescription>
-							<span className="font-medium text-foreground">
-								{sourceProjectName}
-							</span>{" "}
-							was copied to{" "}
-							{targetProvider ? getProvider(targetProvider).shortName : "the target cloud"}
-							{" "}as a draft. Review it on its {ARCHITECTURE} page before you deploy.
+							{t.rich("doneDescription", {
+								name: sourceProjectName,
+								cloud: targetProvider ? getProvider(targetProvider).shortName : t("targetCloud"),
+								strong: (chunks) => <span className="font-medium text-foreground">{chunks}</span>,
+							})}
 						</DialogDescription>
 					</DialogHeader>
 
@@ -370,7 +368,7 @@ function OpenDuplicateProjectDialog({
 											<div className="min-w-0 space-y-0.5">
 												<div className="flex items-center gap-2">
 													<span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-														{meta.label}
+														{t(`severity.${w.severity}`)}
 													</span>
 													<span className="text-xs font-medium">
 														{w.component}
@@ -387,15 +385,15 @@ function OpenDuplicateProjectDialog({
 						</ScrollArea>
 					) : (
 						<p className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-							No conversion notes — every service mapped cleanly.
+							{t("noNotes")}
 						</p>
 					)}
 
 					<DialogFooter>
 						<Button variant="outline" onClick={() => onOpenChange(false)}>
-							Close
+							{t("close")}
 						</Button>
-						<Button onClick={openArchitecture}>Open {ARCHITECTURE}</Button>
+						<Button onClick={openArchitecture}>{t("openArchitecture")}</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
@@ -412,12 +410,13 @@ function OpenDuplicateProjectDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Duplicate to another cloud</DialogTitle>
+					<DialogTitle>{t("title")}</DialogTitle>
 					<DialogDescription>
-						Copy{" "}
-						<span className="font-medium text-foreground">{sourceProjectName}</span>
-						{sourceProvider ? ` from ${getProvider(sourceProvider).shortName}` : ""} to a
-						different cloud. Every service is translated to its native equivalent there.
+						{t.rich(sourceProvider ? "descriptionFrom" : "description", {
+							name: sourceProjectName,
+							cloud: sourceProvider ? getProvider(sourceProvider).shortName : "",
+							strong: (chunks) => <span className="font-medium text-foreground">{chunks}</span>,
+						})}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -429,19 +428,19 @@ function OpenDuplicateProjectDialog({
 							render={({ field }) => (
 								<FormItem>
 									<FormLabel className="text-xs font-medium">
-										Target {CLOUD_ACCOUNT.one}
+										{t("targetAccount")}
 									</FormLabel>
 									{targetsRefusal ? (
-										<RegionRefusal compact refusal={targetsRefusal} subject="this project" />
+										<RegionRefusal compact refusal={targetsRefusal} subject={t("thisProject")} />
 									) : targets.isError ? (
 										<p role="alert" className="text-sm text-muted-foreground">
-											Couldn’t load this project’s details.{" "}
+											{t("loadFailed")}{" "}
 											<button
 												type="button"
 												onClick={() => void targets.refetch()}
 												className="underline underline-offset-2 hover:text-foreground"
 											>
-												Try again
+												{t("tryAgain")}
 											</button>
 										</p>
 									) : loadingContext ? (
@@ -451,14 +450,16 @@ function OpenDuplicateProjectDialog({
 										</SkeletonRoot>
 									) : noTargets ? (
 										<p className="text-sm text-muted-foreground">
-											No {CLOUD_ACCOUNT.one} on another cloud is connected.{" "}
-											<Link
-												href={`${globalHref(orgSlug, "connectors")}?type=cloud`}
-												className="underline underline-offset-2 hover:text-foreground"
-											>
-												Connect one in {CONNECTOR.page}
-											</Link>{" "}
-											to duplicate across clouds.
+											{t.rich("noTargets", {
+												link: (chunks) => (
+													<Link
+														href={`${globalHref(orgSlug, "connectors")}?type=cloud`}
+														className="underline underline-offset-2 hover:text-foreground"
+													>
+														{chunks}
+													</Link>
+												),
+											})}
 										</p>
 									) : (
 										<Select
@@ -467,7 +468,7 @@ function OpenDuplicateProjectDialog({
 										>
 											<FormControl>
 												<SelectTrigger className="h-9 text-sm">
-													<SelectValue placeholder={`Select a ${CLOUD_ACCOUNT.one}`} />
+													<SelectValue placeholder={t("selectAccount")} />
 												</SelectTrigger>
 											</FormControl>
 											<SelectContent>
@@ -501,7 +502,7 @@ function OpenDuplicateProjectDialog({
 							render={({ field }) => (
 								<FormItem>
 									<FormLabel className="text-xs font-medium">
-										Target region
+										{t("targetRegion")}
 									</FormLabel>
 									<Select
 										value={field.value}
@@ -513,8 +514,8 @@ function OpenDuplicateProjectDialog({
 												<SelectValue
 													placeholder={
 														targetProvider
-															? "Select region"
-															: "Select an account first"
+															? t("selectRegion")
+															: t("accountFirst")
 													}
 												/>
 											</SelectTrigger>
@@ -550,15 +551,15 @@ function OpenDuplicateProjectDialog({
 							render={({ field }) => (
 								<FormItem>
 									<FormLabel className="text-xs font-medium">
-										New project name
+										{t("newName")}
 									</FormLabel>
 									<FormControl>
 										<Input
 											className="h-9 text-sm"
 											placeholder={
 												targetProvider
-													? "Name the duplicate"
-													: "Select an account first"
+													? t("namePlaceholder")
+													: t("accountFirst")
 											}
 											{...field}
 										/>
@@ -573,11 +574,11 @@ function OpenDuplicateProjectDialog({
 							<div className="space-y-2">
 								<Separator />
 								<p className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-									Service mapping
+									{t("serviceMapping")}
 								</p>
 								<ul className="space-y-1">
 									{categories.map((cat) => {
-										const { label, field } = CATEGORY_SERVICE[cat];
+										const field = CATEGORY_SERVICE[cat];
 										const from = PROVIDERS[sourceProvider][field];
 										const to = PROVIDERS[targetProvider][field];
 										return (
@@ -586,7 +587,7 @@ function OpenDuplicateProjectDialog({
 												className="flex items-center gap-2 text-xs"
 											>
 												<span className="w-16 shrink-0 text-muted-foreground">
-													{label}
+													{t(`category.${cat}`)}
 												</span>
 												<span className="font-mono">{from}</span>
 												<ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" />
@@ -606,14 +607,14 @@ function OpenDuplicateProjectDialog({
 								variant="outline"
 								onClick={() => onOpenChange(false)}
 							>
-								Cancel
+								{t("cancel")}
 							</Button>
 							<Button
 								type="submit"
 								disabled={!cloudIdentityId || !region}
 								pending={isSubmitting}
 							>
-								{isSubmitting ? "Duplicating…" : "Duplicate"}
+								{isSubmitting ? t("duplicating") : t("duplicate")}
 							</Button>
 						</DialogFooter>
 					</form>

@@ -17,12 +17,13 @@ import { computePlatformConfigured, getCloudConnectSetup } from "@/lib/connector
 import { gitProviderAvailability } from "@/lib/connectors/git-providers";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "New project",
-	description: "Create a project to provision multi-cloud infrastructure.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("newProjectTitle"), description: t("newProjectDescription") });
+}
 
 /** What the older two-step links (`?scratch=<kind>`) asked for, as a starting point. */
 const SCRATCH_SOURCES: Readonly<Record<string, CreateSource>> = {

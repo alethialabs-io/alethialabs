@@ -17,12 +17,13 @@ import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Access · Settings",
-	description: "Access grants scoped to this project.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("accessTitle"), description: t("accessDescription") });
+}
 
 /**
  * `/{org}/{project}/settings/access` — Access grants scoped to this project. Resolves the project

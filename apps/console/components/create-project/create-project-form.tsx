@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ArrowRight, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -28,6 +29,7 @@ interface CreateProjectFormProps {
  */
 export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectFormProps) {
 	const { openUpgrade } = useUpgradeSheet();
+	const t = useTranslations("projects.create.agent");
 	const [prompt, setPrompt] = useState("");
 	const [launching, setLaunching] = useState(false);
 	// `launching` holds the button pending until the agent surface is up. Once that surface CLOSES the
@@ -41,7 +43,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 	const onAskAgent = () => {
 		const seed = prompt.trim();
 		if (!seed) {
-			toast.error("Describe what you want to run first.");
+			toast.error(t("emptyPrompt"));
 			return;
 		}
 		setLaunching(true);
@@ -53,7 +55,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 		<section className="space-y-5">
 			<div className="flex items-center justify-between gap-4">
 				<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-					Deploy the future.
+					{t("heading")}
 				</h1>
 				{canCollaborate ? (
 					<Link
@@ -61,7 +63,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 						className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<Users className="size-3.5" />
-						Collaborate
+						{t("collaborate")}
 					</Link>
 				) : (
 					<button
@@ -70,7 +72,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 						className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<Users className="size-3.5" />
-						Collaborate
+						{t("collaborate")}
 						<span className="rounded-full border border-border px-1.5 py-0.5 font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
 							Pro
 						</span>
@@ -84,11 +86,11 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 						<Sparkles className="size-4" />
 					</span>
 					<Textarea
-						aria-label="Describe your infrastructure"
+						aria-label={t("promptLabel")}
 						value={prompt}
 						onChange={(e) => setPrompt(e.target.value)}
 						rows={2}
-						placeholder="Ask the design agent to design your infrastructure — e.g. an EKS cluster for an AI inference API, with a Postgres + pgvector store…"
+						placeholder={t("promptPlaceholder")}
 						className="min-h-0 resize-none border-0 bg-transparent p-0 pt-1 text-ui-lg shadow-none focus-visible:ring-0"
 						onKeyDown={(e) => {
 							if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -108,7 +110,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 						className="size-9"
 						onClick={onAskAgent}
 						pending={launching}
-						aria-label={launching ? "Opening the design agent…" : "Design with the agent"}
+						aria-label={launching ? t("opening") : t("submit")}
 					>
 						<ArrowRight className="size-4" />
 					</Button>
@@ -116,7 +118,9 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 			</div>
 
 			<div className="flex flex-wrap gap-2">
-				{EXAMPLE_PROMPTS.map((ex) => (
+				{EXAMPLE_PROMPTS.map((key) => {
+					const ex = t(`examples.${key}`);
+					return (
 					<button
 						key={ex}
 						type="button"
@@ -125,7 +129,8 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 					>
 						{examplePromptLabel(ex)}
 					</button>
-				))}
+					);
+				})}
 			</div>
 		</section>
 	);
