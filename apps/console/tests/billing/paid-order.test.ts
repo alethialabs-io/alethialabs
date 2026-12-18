@@ -90,7 +90,9 @@ beforeEach(() => {
 
 describe("the premise", () => {
 	it("sales are not made as a VAT-registered supplier without a live direct sale configured", () => {
-		expect(LEGAL_ENTITY.vatRegistered).toBe(false);
+		// The company IS registered (LEGAL_ENTITY.vatRegistered, true from the go-live), but a sale is made
+		// as a registered supplier only once a live direct sale is configured, which it is not here.
+		expect(LEGAL_ENTITY.vatRegistered).toBe(true);
 		expect(sellerVatRegistered()).toBe(false);
 	});
 });
@@ -108,10 +110,10 @@ describe("no EU VAT number for a paying non-BG EU organization", () => {
 			value: `${country === "GR" ? "EL" : country}123456789`,
 			country,
 			vatIdStatus: "given",
-			vatRegistered: LEGAL_ENTITY.vatRegistered,
+			vatRegistered: sellerVatRegistered(),
 		});
 		expect(verdict.ok).toBe(false);
-		expect(euVatNumberMayBeRecorded(country, LEGAL_ENTITY.vatRegistered)).toBe(false);
+		expect(euVatNumberMayBeRecorded(country, sellerVatRegistered())).toBe(false);
 	});
 
 	it.each(nonBg)("preparing an order for %s puts no VAT number on the customer", async (country) => {

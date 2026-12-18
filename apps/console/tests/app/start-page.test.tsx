@@ -71,7 +71,8 @@ afterEach(() => {
 
 /**
  * The refusal the REAL gate throws for a declared German organization with the Terms accepted —
- * `PAID_MARKETS` is empty, so that is `market_closed`, the refusal every real visitor gets today.
+ * no live direct sale is configured here, so that is `market_closed`, the refusal every visitor gets
+ * until the first sale day.
  * Only the acceptance lookup is stubbed (see the `@/lib/db` mock); the sentence is the gate's own.
  */
 async function realMarketClosedRefusal(): Promise<PaidConversionNotAllowedError> {

@@ -190,7 +190,7 @@ export function vatAmountMinor(taxBaseMinor: number, ratePercent: number): numbe
 // December must still say чл. 113, ал. 9, and a December payment must not.
 //
 // THE SOURCE. `LEGAL_ENTITY.vatRegisteredFrom` (packages/legal, YYYY-MM-DD) and
-// `LEGAL_ENTITY.vatNumber`. `vatRegistered` is the commerce switch the go-live PR flips; it is read
+// `LEGAL_ENTITY.vatNumber`. `vatRegistered` is the package flag the go-live PR set to `true`; it is read
 // only when no registration date is recorded, so an entity record without a date behaves exactly as
 // it did before this file existed. The date is read through an `in` check because the field lands
 // in packages/legal separately (#8320); until it does, every document is a чл. 113, ал. 9 one, as

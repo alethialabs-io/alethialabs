@@ -163,7 +163,7 @@ vi.mock("@/lib/billing/stripe", async (importActual) => {
 	const actual = await importActual<typeof import("@/lib/billing/stripe")>();
 	return { ...actual, getStripe: () => fakeStripe, getPurchaseStripe: () => fakeStripe };
 });
-// The paid-conversion gate refuses by default (PAID_MARKETS is empty); it is not what this file tests.
+// The paid-conversion gate refuses by default (no live direct sale configured); it is not what this file tests.
 vi.mock("@/lib/billing/eligibility", () => ({
 	assertPaidConversionAllowed: vi.fn(async () => undefined),
 	assertOrgPaidConversionAllowed: vi.fn(async () => undefined),

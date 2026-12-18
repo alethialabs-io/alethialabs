@@ -48,14 +48,17 @@ describe("isLegalInvoiceNumber (Art. 114(1), point 2)", () => {
 describe("noVatGround (the ground per cell)", () => {
 	it("is Art. 113(9) for a supplier not registered under the VAT Act", () => {
 		expect(noVatGround(UNREGISTERED)).toBe("чл. 113, ал. 9 ЗДДС");
+		expect(noVatGround(UNREGISTERED)).toBe(NO_VAT_GROUND_UNREGISTERED);
 	});
 
 	it("is not ruled for a registered supplier, so nothing is guessed", () => {
 		expect(noVatGround(REGISTERED)).toBeNull();
 	});
 
-	it("reads the company's real status by default (unregistered today)", () => {
-		expect(noVatGround()).toBe(NO_VAT_GROUND_UNREGISTERED);
+	// The default reads LEGAL_ENTITY, which is a registered supplier from the 2027-01-01 go-live PR.
+	// No production caller relies on the default: issue.ts and vat-treatment.ts pass the supplier.
+	it("reads the company's real status by default (registered)", () => {
+		expect(noVatGround()).toBeNull();
 	});
 });
 

@@ -12,18 +12,20 @@ export const LEGAL_ENTITY = {
 	registeredAt: "2026-08-11T17:48:00+03:00",
 	status: "active",
 	/**
-	 * NOT the registration itself, and NOT the console's commerce switch. The company IS registered
-	 * under ЗДДС чл. 100, ал. 1 from `vatRegisteredFrom` (act served 01.12.2026). Whether a SALE is made
-	 * as a registered supplier (the tax-ID rule, EU B2B reverse charge instead of the complimentary
-	 * Early Access grant) is derived at runtime by the console from that date AND a live direct card
-	 * sale being configured (apps/console/lib/billing/seller-vat.ts `sellerVatRegistered`), so paid
-	 * go-live is configuration only and nothing here is flipped for it. The console's commerce code
-	 * does not read this field. It stays `false` for this package's own readers: the PAID_MARKETS-era
-	 * launch status (launch.ts), which no direct sale opens, and the фактура's fallback for an entity
-	 * record with no registration date (the console's factura/vat-treatment.ts), which never applies
-	 * while `vatRegisteredFrom` is set.
+	 * Whether the company is a VAT-registered supplier: `true`. It is registered under ЗДДС чл. 100,
+	 * ал. 1 from `vatRegisteredFrom` (act served 01.12.2026), and paid plans open on 2027-01-01 with the
+	 * cells in paid-markets.ts. This package's readers follow it: the launch status (launch.ts) stops
+	 * naming `seller_registration_required`, and `complimentaryGrantEligible` called with it routes no
+	 * one to the complimentary grant. The console's фактура reads it only for an entity record with no
+	 * registration date (factura/vat-treatment.ts), which never applies while `vatRegisteredFrom` is set.
+	 *
+	 * It is NOT the console's commerce switch. Whether a SALE is made as a registered supplier (the
+	 * tax-ID rule, the EU B2B reverse charge instead of the complimentary Early Access grant) is derived
+	 * at runtime from `vatRegisteredFrom` AND a live direct card sale being configured
+	 * (apps/console/lib/billing/seller-vat.ts `sellerVatRegistered`), so the instant sales open stays the
+	 * deploy's configuration and its first sale day, never this value.
 	 */
-	vatRegistered: false,
+	vatRegistered: true,
 	/** The company's Bulgarian VAT number (BG + ЕИК), shown on the imprint and in the Terms. */
 	vatNumber: "BG208913663",
 	/** The day the VAT registration took effect: the date the registration act was served. */

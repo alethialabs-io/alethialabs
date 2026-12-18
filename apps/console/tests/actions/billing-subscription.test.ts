@@ -227,8 +227,8 @@ vi.mock("@/lib/billing/seats", () => ({ countBillableSeats: vi.fn() }));
 vi.mock("@/lib/billing/collaboration", () => ({ canOrgInvite: vi.fn() }));
 // The paid-conversion gate is MOCKED OPEN here, deliberately.
 //
-// Every conversion action now passes through it (#2372), and it refuses by default: PAID_MARKETS is
-// empty, so a real call declines before Stripe is ever reached. This file is about the STRIPE
+// Every conversion action now passes through it (#2372), and it refuses by default: PAID_MARKETS opens
+// nothing without a live direct sale configured, so a real call declines before Stripe is reached. This file is about the STRIPE
 // ORCHESTRATION — line items, seat quantities, tax parameters — and leaving the gate live would make
 // every test here assert the gate's refusal instead, over and over.
 //
