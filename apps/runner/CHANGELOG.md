@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.22.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.21.1...runner-v0.22.0) (2026-12-18)
+
+
+### Features
+
+* **gitops:** take the GitOps binding's cluster issuer and keys from a trusted source ([#9522](https://github.com/alethialabs-io/alethialabs/issues/9522)) ([#9523](https://github.com/alethialabs-io/alethialabs/issues/9523)) ([29af228](https://github.com/alethialabs-io/alethialabs/commit/29af228b4053d98e5f571c065c74a016b4d51b69))
+* **runner:** keep ArgoCD's GitHub repository credentials fresh past the one-hour token ([#9439](https://github.com/alethialabs-io/alethialabs/issues/9439)) ([8852920](https://github.com/alethialabs-io/alethialabs/commit/88529208ac852a3d7fab3c264238b3c2bb59f537))
+
+
+### Bug Fixes
+
+* **gitops:** refresher names exactly the Secrets written, and is removed when none are ([#9446](https://github.com/alethialabs-io/alethialabs/issues/9446)) ([#9514](https://github.com/alethialabs-io/alethialabs/issues/9514)) ([8474d31](https://github.com/alethialabs-io/alethialabs/commit/8474d31813a40f54ecbfc08a15bb046adac75e44))
+* **jobs:** stop a live runner's job that recovery failed, and flag its late report as orphan risk ([#9484](https://github.com/alethialabs-io/alethialabs/issues/9484)) ([0eaa86f](https://github.com/alethialabs-io/alethialabs/commit/0eaa86fb4ee35d06146a4cf026a73d9c603135c6))
+* **runner:** classify and retry a cloud-capacity apply failure ([#9543](https://github.com/alethialabs-io/alethialabs/issues/9543)) ([#9552](https://github.com/alethialabs-io/alethialabs/issues/9552)) ([f5e52f4](https://github.com/alethialabs-io/alethialabs/commit/f5e52f41d04695c3e20ac80f5bbd095f5e6a8855))
+
 ## [0.21.1](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.21.0...runner-v0.21.1) (2026-12-15)
 
 
