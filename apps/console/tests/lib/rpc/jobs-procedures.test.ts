@@ -11,7 +11,7 @@
 
 import { is, SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn() }));
@@ -28,7 +28,7 @@ vi.mock("@/lib/authz", () => ({
 		},
 	}),
 }));
-vi.mock("@/lib/db", () => ({ withScope: vi.fn() }));
+vi.mock("@/lib/db", () => ({ withScope: vi.fn(), getServiceDb: vi.fn() }));
 vi.mock("@/lib/jobs/visibility", async () => {
 	const { sql } = await import("drizzle-orm");
 	const visible = sql.raw("job_visible_to_reader");
@@ -37,7 +37,7 @@ vi.mock("@/lib/jobs/visibility", async () => {
 
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorize } from "@/lib/authz/guard";
-import { withScope } from "@/lib/db";
+import { getServiceDb, withScope } from "@/lib/db";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import {
 	readJob,
@@ -229,6 +229,7 @@ describe("readJobDetail — the job as its page reads it", () => {
 			environment_id: "e-1",
 			config_snapshot: {},
 			...ROW,
+			runner: null,
 			approval: null,
 			can: { cancel: true, rerun: true, deploy: false },
 		});
@@ -301,6 +302,80 @@ describe("readJobDetail — the job as its page reads it", () => {
 		const job = await readJobDetail("job-1");
 		expect(job?.config_snapshot).toEqual({ region: "eu" });
 		expect(JSON.stringify(job)).not.toContain("SENTINEL-detail");
+	});
+});
+
+/**
+ * The service-path read `readJobDetail` makes for a runner the tenant join did not name: one seeded
+ * result, and every `.where()` it was asked recorded.
+ */
+function mockServiceDb(result: unknown[]) {
+	const wheres: unknown[] = [];
+	const db: Record<string, unknown> = {};
+	Object.assign(db, {
+		select: () => db,
+		from: () => db,
+		where: (w: unknown) => {
+			wheres.push(w);
+			return db;
+		},
+		limit: () => db,
+		then: (resolve: (v: unknown) => void) => resolve(result),
+	});
+	vi.mocked(getServiceDb).mockReturnValue(db as never);
+	return { wheres };
+}
+
+// #9322 — the page names who ran the job: the org's own runner by name, an Alethia-operated one as
+// such, and never another org's.
+describe("readJobDetail — the runner that ran the job", () => {
+	const ROW = { project_name: "Web", project_slug: "web", environment_name: "prod" };
+	const JOB = { id: "job-1", job_type: "DEPLOY", status: "SUCCESS", project_id: "p-1", environment_id: "e-1", config_snapshot: {} };
+	const MODE = process.env.ALETHIA_DEPLOYMENT_MODE;
+
+	beforeEach(() => {
+		delete process.env.ALETHIA_DEPLOYMENT_MODE;
+	});
+
+	afterAll(() => {
+		if (MODE === undefined) delete process.env.ALETHIA_DEPLOYMENT_MODE;
+		else process.env.ALETHIA_DEPLOYMENT_MODE = MODE;
+	});
+
+	it("a job no runner claimed has no runner, and asks the fleet nothing", async () => {
+		mockDb([[{ job: { ...JOB, runner_id: null }, ...ROW, runner_name: null }]]);
+		expect((await readJobDetail("job-1"))?.runner).toBeNull();
+		expect(getServiceDb).not.toHaveBeenCalled();
+	});
+
+	it("names the org's own runner from the tenant join, and asks the fleet nothing", async () => {
+		mockDb([[{ job: { ...JOB, runner_id: "r-own" }, ...ROW, runner_name: "build-box-1" }]]);
+		expect((await readJobDetail("job-1"))?.runner).toEqual({ operator: "self", name: "build-box-1" });
+		expect(getServiceDb).not.toHaveBeenCalled();
+	});
+
+	it("names an Alethia-operated runner on a self-managed deployment, whose fleet is the customer's", async () => {
+		mockDb([[{ job: { ...JOB, runner_id: "r-managed" }, ...ROW, runner_name: null }]]);
+		mockServiceDb([{ name: "fleet-fsn1-01" }]);
+		expect((await readJobDetail("job-1"))?.runner).toEqual({ operator: "managed", name: "fleet-fsn1-01" });
+	});
+
+	it("on the hosted control plane says only that Alethia ran it — never the fleet runner's name", async () => {
+		process.env.ALETHIA_DEPLOYMENT_MODE = "hosted";
+		mockDb([[{ job: { ...JOB, runner_id: "r-managed" }, ...ROW, runner_name: null }]]);
+		mockServiceDb([{ name: "fleet-fsn1-01" }]);
+		const job = await readJobDetail("job-1");
+		expect(job?.runner).toEqual({ operator: "managed", name: null });
+		expect(JSON.stringify(job)).not.toContain("fleet-fsn1-01");
+	});
+
+	it("the fleet read can only answer for a MANAGED runner with no org — never another tenant's", async () => {
+		mockDb([[{ job: { ...JOB, runner_id: "r-foreign" }, ...ROW, runner_name: null }]]);
+		const { wheres } = mockServiceDb([]);
+		expect((await readJobDetail("job-1"))?.runner).toBeNull();
+		const [where] = wheres.map(rendered);
+		expect(where?.params).toEqual(expect.arrayContaining(["r-foreign", "managed"]));
+		expect(where?.sql).toMatch(/"org_id" is null/);
 	});
 });
 
