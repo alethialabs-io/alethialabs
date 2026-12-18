@@ -12,7 +12,8 @@ install is healthy.
 - An AWS account that can create EC2 instances, security groups, Elastic IPs and IAM roles, or an
   Azure subscription where you can create a resource group.
 - Optional: a domain. If the domain's DNS zone is in Route 53 or Azure DNS, the template creates the
-  record for you, and HTTPS works on first boot.
+  record for you, and HTTPS works on first boot. Without a domain, the console serves HTTPS on the
+  public IP, with a Let's Encrypt certificate for the IP address.
 
 Each template is pinned to a release. The templates on this page are at tag `v1.0.0-alpha.5`, and
 they install release `1.0.0-alpha.5`. To install another release, set `AlethiaVersion` (AWS) or
@@ -30,7 +31,7 @@ opens only for a CIDR you give.
 2. In the CloudFormation console, select **Create stack**, then **Upload a template file**, and
    choose the file.
 3. Fill in the parameters. All of them are optional:
-   - `Domain` and `AcmeEmail`, to serve HTTPS.
+   - `Domain` and `AcmeEmail`, to serve HTTPS on your domain.
    - `HostedZoneId`, the Route 53 public hosted zone that contains the domain. With it, the stack
      creates the domain's `A` record.
    - `InstanceType` (`t3.large` or `t3.xlarge`) and `VolumeSize`.
@@ -66,7 +67,7 @@ aws ssm start-session --target <InstanceId>
 2. Fill in `sshPublicKey`. Azure requires a key or a password on a Linux VM, but port 22 stays
    closed unless you also set `allowedSshCidr`.
 3. Optionally fill in:
-   - `domain` and `acmeEmail`, to serve HTTPS.
+   - `domain` and `acmeEmail`, to serve HTTPS on your domain.
    - `dnsZoneName`, an Azure DNS zone that contains the domain, and `dnsZoneResourceGroup` if the
      zone is in another resource group. With them, the deployment creates the domain's `A` record.
    - `vmSize` and `location`. The region must offer Dsv5 sizes.
@@ -111,11 +112,13 @@ downloads.
 
 ## Add a domain later
 
-With no domain set, the console serves plain HTTP at the public IP. To add HTTPS:
+With no domain set, the console serves HTTPS at the public IP, with a Let's Encrypt certificate for
+the IP address. To move it to a domain:
 
 1. Point the domain's `A` record at the public IP.
 2. Open a shell on the VM: Session Manager on AWS, or `az vm run-command` on Azure.
-3. Set `ALETHIA_DOMAIN`, `NEXT_PUBLIC_APP_URL` and `BETTER_AUTH_URL` in `/opt/alethia/.env`.
+3. In `/opt/alethia/.env`, set `ALETHIA_DOMAIN` to the domain, `NEXT_PUBLIC_APP_URL` and
+   `BETTER_AUTH_URL` to `https://` and the domain, and `ALETHIA_TLS_MODE` to `auto`.
 4. Run the installer again from the release tag the stack installed:
 
 ```bash

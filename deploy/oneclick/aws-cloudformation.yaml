@@ -15,7 +15,10 @@ AWSTemplateFormatVersion: "2010-09-09"
 #       answers and the bundled runner is online. Any failure signals failure, so the stack rolls back
 #       and shows the reason; a boot that never reports times out after 30 minutes and fails too.
 #   D5  an optional Route 53 A record, created before the install so Caddy gets a certificate on first
-#       boot.
+#       boot. With no domain, the Elastic IP is the domain: the installer then sets the instance origin
+#       to https://<Elastic IP> and Caddy gets a Let's Encrypt IP-address certificate. Plain HTTP on the
+#       IP is not offered: the installer would keep .env.example's http://localhost:3000 origin, which
+#       the MCP discovery documents advertise, and the MCP resource must be https anyway.
 #
 # Why the signal goes to a wait condition and not to the instance: an instance that carries the
 # CreationPolicy itself is not CREATE_COMPLETE until it signals, and nothing that depends on it (the
@@ -60,8 +63,8 @@ Parameters:
   Domain:
     Type: String
     Description: >-
-      Domain served by the control plane, such as alethia.example.com. Leave blank to serve plain HTTP
-      on the public IP.
+      Domain served by the control plane, such as alethia.example.com. Leave blank to serve HTTPS on
+      the Elastic IP, with a Let's Encrypt certificate for the IP address.
     Default: ""
     AllowedPattern: "^$|^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
     ConstraintDescription: a lower-case DNS name, such as alethia.example.com, or blank.
@@ -273,10 +276,15 @@ Resources:
             done
             [ -z "$DNS_RECORD" ] || printf '[alethia-oneclick] DNS record %s points at %s\n' "$DNS_RECORD" "$PUBLIC_IP"
 
+            # With no domain, the Elastic IP is the domain (D5): the installer then sets the origin to
+            # https://<ip> and picks the IP-address certificate (deploy/selfhost/origin.sh).
+            INSTALL_DOMAIN="$DOMAIN"
+            [ -n "$INSTALL_DOMAIN" ] || INSTALL_DOMAIN="$PUBLIC_IP"
+
             step "running deploy/install.sh from tag v$VERSION"
             curl -fsSL "https://raw.githubusercontent.com/alethialabs-io/alethialabs/v$VERSION/deploy/install.sh" -o /root/alethia-install.sh ||
             	fail "could not download deploy/install.sh at tag v$VERSION (is $VERSION a published release?)"
-            REF="v$VERSION" ALETHIA_DIR="$ALETHIA_DIR" ALETHIA_VERSION="$VERSION" DOMAIN="$DOMAIN" ACME_EMAIL="$ACME_EMAIL" \
+            REF="v$VERSION" ALETHIA_DIR="$ALETHIA_DIR" ALETHIA_VERSION="$VERSION" DOMAIN="$INSTALL_DOMAIN" ACME_EMAIL="$ACME_EMAIL" \
             	sh /root/alethia-install.sh || fail "deploy/install.sh at v$VERSION exited non-zero (instance log: /var/log/cloud-init-output.log)"
 
             # The same two checks as scripts/ci/selfhost-assert.sh steps 1 and 2, made straight to the
@@ -287,16 +295,6 @@ Resources:
             compose() {
             	docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml "$@"
             }
-            # With no domain the stack serves plain HTTP on the Elastic IP (Outputs.URL), but the installer
-            # keeps .env.example's development origin, http://localhost:3000. The console advertises that
-            # origin in its OAuth and MCP discovery documents, so a client outside the VM would be sent to
-            # localhost. Make the origin the address the stack hands out, then recreate what reads it.
-            if [ -z "$DOMAIN" ]; then
-            	step "setting the instance origin to http://$PUBLIC_IP"
-            	env_set BETTER_AUTH_URL "http://$PUBLIC_IP" .env
-            	env_set NEXT_PUBLIC_APP_URL "http://$PUBLIC_IP" .env
-            	compose up -d --remove-orphans
-            fi
             step "waiting for /api/health"
             deadline=$((SECONDS + HEALTH_TIMEOUT))
             until compose exec -T app wget -q -O /dev/null http://127.0.0.1:3000/api/health; do
@@ -347,4 +345,4 @@ Outputs:
     Description: "Admin access: aws ssm start-session --target <this id>"
     Value: !Ref Instance
   URL:
-    Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "http://${EIP}"]
+    Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "https://${EIP}"]
