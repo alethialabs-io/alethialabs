@@ -309,9 +309,11 @@ describe("EnvironmentsView — what needs a decision", () => {
 		expect(notices[0]).toHaveTextContent("may still have cloud resources");
 		expect(notices[0]).toHaveTextContent("Deleting the environment does not remove them");
 		expect(notices[0]).toHaveTextContent("run Destroy from its settings");
+		// Straight to the environment's settings, where Destroy is — the bare board has no destroy
+		// control until they are opened (#9286).
 		expect(screen.getByRole("link", { name: "Open qa to destroy it" })).toHaveAttribute(
 			"href",
-			"/acme/payments/architecture?environment_id=env-qa",
+			"/acme/payments/architecture?environment_id=env-qa&card=env-settings",
 		);
 	});
 
