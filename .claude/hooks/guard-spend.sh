@@ -1120,6 +1120,14 @@ STUB
 	c 1550 'gh workflow run e2e-nightly.yml -f provider=hetzner -f full_bar=true'
 	c 1550 'gh workflow run e2e-nightly.yml -f provider=gcp -f full_bar=true'
 	c 1550 'gh workflow run e2e-nightly.yml -f provider=alibaba -f full_bar=true'
+	# …and free is not unrecorded: the 0-cent dispatch still writes its C-CREDIT line, so the ledger
+	# shows every credit-funded run. A cents-only check cannot see a skipped charge at 0.
+	: >"$ledger"
+	run 'gh workflow run e2e-nightly.yml -f provider=azure'
+	if [ "$RC" = 0 ] && grep -q '"cents":0,.*"rule":"C-CREDIT"' "$ledger"; then pass=$((pass + 1)); else
+		bad "a credit-funded dispatch is allowed AND recorded as C-CREDIT at 0 (rc=$RC, ledger: $(head -c 200 "$ledger"))"
+	fi
+	: >"$ledger"
 	c 1550 'gh workflow run e2e-nightly.yml -f dimension=maxconfig'
 	c 1550 'gh workflow run e2e-nightly.yml -f full_bar=true -f dimension=full'
 	c 1550 'gh workflow run e2e-nightly.yml -f dimension=full -f full_bar=true'
