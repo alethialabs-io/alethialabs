@@ -295,3 +295,104 @@ func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
 }
+
+// The two apply errors CAPTURED from the Azure full-bar nightly run 50366981533 (#9259), verbatim
+// except that the subscription id is zeroed. Attempt 1 failed on TWO resources: AKS refused the new
+// cluster synchronously (400, AKSCapacityHeavyUsage) and the Flexible Server's poll failed with
+// CapacityNotAvailable. The retry failed on the AKS refusal alone — and, before AKSCapacityHeavyUsage
+// was a marker, was reported as "the retry failed for a different reason".
+const (
+	capturedAKSAddr = "module.aks[0].azurerm_kubernetes_cluster.this"
+
+	errAKSCapacityHeavyUsage = "exit status 1\n\n" + aksCapacityHeavyUsageBlock
+
+	errAKSAndFlexibleServerCapacity = "exit status 1\n\n" + aksCapacityHeavyUsageBlock + "\n" + flexibleServerCapacityNotAvailableBlock
+
+	aksCapacityHeavyUsageBlock = "Error: creating Kubernetes Cluster (Subscription: \"00000000-0000-0000-0000-000000000000\"\nResource Group Name: \"rg-alethia-nl-50366981533-1\"\nKubernetes Cluster Name: \"aks-sec-50366981533-1-alethia-nl\"): performing CreateOrUpdate: unexpected status 400 (400 Bad Request) with response: {\n  \"code\": \"AKSCapacityHeavyUsage\",\n  \"details\": null,\n  \"message\": \"Creating a new cluster is unavailable at this time in region swedencentral. To create a new cluster, we recommend using an alternate region. For a list of all the Azure regions, visit https://aka.ms/aks/regions. For more details on this error, visit https://aka.ms/akscapacityheavyusage.\",\n  \"subcode\": \"\"\n }\n\n  with module.aks[0].azurerm_kubernetes_cluster.this,\n  on modules/aks/main.tf line 38, in resource \"azurerm_kubernetes_cluster\" \"this\":\n  38: resource \"azurerm_kubernetes_cluster\" \"this\" {\n\n"
+
+	flexibleServerCapacityNotAvailableBlock = "Error: creating Flexible Server (Subscription: \"00000000-0000-0000-0000-000000000000\"\nResource Group Name: \"rg-alethia-nl-50366981533-1\"\nFlexible Server Name: \"alethia-nl-50366981533-1-db\"): polling after CreateOrUpdate: polling failed: the Azure API returned the following error:\n\nStatus: \"CapacityNotAvailable\"\nCode: \"\"\nMessage: \"Capacity is not available in this region/zone. Please retry after some time.\"\nActivity Id: \"\"\n\n---\n\nAPI Response:\n\n----[start]----\n{\"name\":\"11012d1f-3ab4-4337-911d-0790fab7f83a\",\"status\":\"Failed\",\"startTime\":\"2026-12-18T19:16:13.62Z\",\"error\":{\"code\":\"CapacityNotAvailable\",\"message\":\"Capacity is not available in this region/zone. Please retry after some time.\"}}\n-----[end]-----\n\n\n  with module.azure_db[0].azurerm_postgresql_flexible_server.this[0],\n  on modules/azure-db/main.tf line 69, in resource \"azurerm_postgresql_flexible_server\" \"this\":\n  69: resource \"azurerm_postgresql_flexible_server\" \"this\" {\n\n"
+)
+
+func TestClassifyCapacityErrorAKSCapacityHeavyUsage(t *testing.T) {
+	tests := []struct {
+		name     string
+		text     string
+		wantCode string
+		wantAddr string
+	}{
+		{"the retry: AKS alone", errAKSCapacityHeavyUsage, "AKSCapacityHeavyUsage", capturedAKSAddr},
+		{"the first attempt: AKS and the Flexible Server", errAKSAndFlexibleServerCapacity, "AKSCapacityHeavyUsage", capturedAKSAddr},
+		{"the Flexible Server's polling shape alone", "exit status 1\n\n" + flexibleServerCapacityNotAvailableBlock, "CapacityNotAvailable", capturedAddr},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ok := ClassifyCapacityError(tt.text)
+			if !ok {
+				t.Fatal("a captured capacity failure was not classified as capacity")
+			}
+			if f.Code != tt.wantCode || f.Cloud != "azure" || f.Address != tt.wantAddr || !f.Retryable {
+				t.Errorf("finding = %+v, want azure %s on %s, retryable", f, tt.wantCode, tt.wantAddr)
+			}
+		})
+	}
+}
+
+// The address is the resource whose error carries the code, not the first resource tofu printed.
+// Before this, attempt 1 of run 50366981533 read "azure CapacityNotAvailable on module.aks[0]…" — the
+// Flexible Server's code pinned on the cluster.
+func TestCapacityAndOrphanAddressFollowTheirOwnError(t *testing.T) {
+	// A non-capacity error printed first, then the Flexible Server's capacity failure.
+	text := "exit status 1\n\nError: creating Kubernetes Cluster: QuotaExceeded: cores\n\n  with " + capturedAKSAddr + ",\n  on modules/aks/main.tf line 38\n\n\n" + flexibleServerCapacityNotAvailableBlock
+	f, ok := ClassifyCapacityError(text)
+	if !ok || f.Code != "CapacityNotAvailable" || f.Address != capturedAddr {
+		t.Errorf("finding = %+v %v, want CapacityNotAvailable on %s", f, ok, capturedAddr)
+	}
+
+	// The captured attempt 1: AKS refused synchronously (nothing created), the Flexible Server was
+	// accepted and failed while polling — the orphan risk is the server's, not the cluster's.
+	of := ClassifyApplyError(errors.New(errAKSAndFlexibleServerCapacity), "")
+	if of.Evidence != OrphanLikely || of.Address != capturedAddr {
+		t.Errorf("orphan finding = %+v, want likely on %s", of, capturedAddr)
+	}
+	if !strings.Contains(of.Reason, capturedAddr) || strings.Contains(of.Reason, capturedAKSAddr) {
+		t.Errorf("orphan reason names the wrong resource: %s", of.Reason)
+	}
+
+	// The retry: a synchronous 400 created nothing, so nothing can be orphaned.
+	if of := ClassifyApplyError(errors.New(errAKSCapacityHeavyUsage), ""); of.Orphaned() {
+		t.Errorf("a synchronous AKS refusal was flagged as an orphan risk: %+v", of)
+	}
+}
+
+// Run 50366981533 end to end: capacity on both resources, retried once, then AKS alone. That is a
+// cloud-capacity failure after two attempts — the T2 test's CLOUD CAPACITY, not a product regression.
+func TestCapacityRetryAKSCapacityHeavyUsageIsCapacityTwice(t *testing.T) {
+	var waits []time.Duration
+	var stdout, stderr bytes.Buffer
+	fd := &fakeDeploy{results: []fakeResult{
+		{nil, capacityErr(errAKSAndFlexibleServerCapacity, nil)},
+		{nil, capacityErr(errAKSCapacityHeavyUsage, nil)},
+	}}
+	_, err := testPolicy(&waits, nil).run(context.Background(), DeployParams{Provider: "azure", Stdout: &stdout, Stderr: &stderr}, fd.run)
+	if fd.calls != 2 {
+		t.Fatalf("deploy ran %d time(s), want 2", fd.calls)
+	}
+	f, ok := CapacityFailureOf(err)
+	if !ok {
+		t.Fatalf("the failed retry is not a capacity failure: %v", err)
+	}
+	if f.Code != "AKSCapacityHeavyUsage" || f.Address != capturedAKSAddr {
+		t.Errorf("finding = %+v, want AKSCapacityHeavyUsage on %s", f, capturedAKSAddr)
+	}
+	if strings.Contains(err.Error(), "failed for a different reason") {
+		t.Errorf("a capacity retry was reported as a different failure: %s", firstLine(err.Error()))
+	}
+	// Across the container sandbox the runner sees only the text.
+	if _, ok := CapacityFailureOf(errors.New(err.Error())); !ok {
+		t.Errorf("the text form is not a capacity failure: %s", firstLine(err.Error()))
+	}
+	want := CapacityVerdictBanner + " " + capacityHint + " (azure AKSCapacityHeavyUsage on " + capturedAKSAddr + ") (attempts: 2)"
+	if !strings.Contains(stderr.String(), want) {
+		t.Errorf("verdict banner missing; want %q in:\n%s", want, stderr.String())
+	}
+}
