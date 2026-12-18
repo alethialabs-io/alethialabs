@@ -51,6 +51,7 @@ import { JOB_DETAIL_SECTIONS, JOB_VIEWPORT_HEIGHT } from "./detail-column";
 import { JobApprovalNotice } from "./job-approval";
 import { JobLog } from "./job-log";
 import { DeployWarnings, JobOutcome } from "./job-outcome";
+import { JobRunnerLabel } from "./job-runner";
 
 /**
  * One collapsible block of the job's detail column — a real heading over a disclosure.
@@ -330,11 +331,7 @@ export function JobDetail({
 									    job that never started says so and how long it waited (#6732). */}
 									<JobDuration job={job} detail />
 									<span className="font-mono">{job.id.slice(0, 8)}</span>
-									{job.runner_id && (
-										<span>
-											· Runner <span className="font-mono">{job.runner_id.slice(0, 8)}</span>
-										</span>
-									)}
+									{job.runner_id && <JobRunnerLabel runnerId={job.runner_id} runner={job.runner} />}
 									{job.created_at && (
 										<span>
 											· <RelativeTime at={job.created_at} />
@@ -478,7 +475,10 @@ export function JobDetail({
 							<FactList>
 								<Fact label="Job ID" value={job.id} />
 								<Fact label="Type" value={info?.label ?? job.job_type} />
-								<Fact label="Runner" value={job.runner_id ?? "—"} />
+								<Fact
+									label="Runner"
+									value={job.runner?.name && job.runner_id ? `${job.runner.name} (${job.runner_id})` : (job.runner_id ?? "—")}
+								/>
 								<Fact label="Created" value={<LocalDateTime at={job.created_at} />} />
 								<Fact label="Started" value={<LocalDateTime at={job.started_at} />} />
 								<Fact label="Completed" value={<LocalDateTime at={job.completed_at} />} />
