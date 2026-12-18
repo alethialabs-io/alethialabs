@@ -60,14 +60,18 @@ oc_wait_for_images() {
 	done
 }
 
-# oc_assert_script — print a self-contained shell script that runs scripts/ci/selfhost-assert.sh
+# oc_assert_script BASE_URL — print a self-contained shell script that runs scripts/ci/selfhost-assert.sh
 # (this tree's copy, not the installed release's: a release cut before the assertion existed must
 # still be judged by it) on the VM against the installed bundle, with MCP left to the outside check.
+# BASE_URL is the instance's public origin, https://<public IP> when the template had no domain:
+# Caddy then serves only that site, so the health check goes through it and its certificate, the
+# way the self-host nightly's public-IP leg does.
 # Its output has every instance secret redacted and every workflow command neutralised, and it ends
 # with one line `ONECLICK_ASSERT_RC=<n>`, which is how the caller learns the result through an API
 # (Azure's Run Command) that reports no exit code.
 oc_assert_script() {
-	local bundle
+	local base_url="${1:?oc_assert_script BASE_URL}" bundle
+	[[ "$base_url" =~ ^https?://[0-9A-Za-z.:-]+$ ]] || oc_fail "oc_assert_script: not an origin: $base_url"
 	bundle="$(tar -C "$ONECLICK_ROOT" -czf - scripts/ci/selfhost-assert.sh scripts/ci/selfhost-lib.sh | base64 | tr -d '\n')"
 	cat <<EOF
 #!/bin/bash
@@ -75,7 +79,7 @@ set -u
 work="\$(mktemp -d)"
 printf '%s' '$bundle' | base64 -d | tar -C "\$work" -xzf -
 out="\$work/assert.log"
-ALETHIA_DIR=/opt/alethia BASE_URL=http://localhost bash "\$work/scripts/ci/selfhost-assert.sh" --skip-mcp >"\$out" 2>&1
+ALETHIA_DIR=/opt/alethia BASE_URL=$base_url bash "\$work/scripts/ci/selfhost-assert.sh" --skip-mcp >"\$out" 2>&1
 rc=\$?
 # The instance secrets, read the way selfhost-lib.sh's mask_instance_secrets reads them, are
 # replaced in the output before any of it is returned.

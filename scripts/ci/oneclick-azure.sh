@@ -119,13 +119,13 @@ cmd_assert() {
 	ip="$(public_ip)"
 	oc_log "assert: selfhost-assert.sh on $VM by Run Command"
 	out="$(mktemp)"
-	oc_assert_script >"$out.sh"
+	oc_assert_script "https://$ip" >"$out.sh"
 	run_on_vm "$out.sh" "$out" || { cat "$out"; oc_fail "the assertion did not run on $VM"; }
 	cat "$out"
 	rc="$(oc_assert_rc "$out")"
 	[ "$rc" = 0 ] || oc_fail "selfhost-assert.sh failed on the VM (exit $rc)"
 	oc_pass "selfhost-assert.sh passed on the VM"
-	oc_mcp_outside "http://$ip"
+	oc_mcp_outside "https://$ip"
 }
 
 cmd_collect() {

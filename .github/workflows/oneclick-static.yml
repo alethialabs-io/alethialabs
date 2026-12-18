@@ -9,8 +9,9 @@
 #   - cfn-lint on deploy/oneclick/aws-cloudformation.yaml.
 #   - arm-ttk, the Microsoft test toolkit Partner Center runs on solution templates, on
 #     deploy/oneclick/azure-arm.json (the skipped tests are named, each with its reason, below).
-#   - scripts/ci/oneclick-policy.sh: the properties the spec signed off (D1-D4: pinned to a release
-#     tag, no world-open port 22, IMDSv2, encryption, a CreationPolicy, a synchronous runCommands),
+#   - scripts/ci/oneclick-policy.sh: the properties the spec signed off (D1-D5: pinned to a release
+#     tag, no world-open port 22, IMDSv2, encryption, a CreationPolicy, a synchronous runCommands,
+#     HTTPS on the public IP when no domain is given),
 #     then its --self-test, which mutates each property in a copy and requires the policy to fail.
 #   - shellcheck of the one-click CI scripts.
 #
@@ -82,7 +83,7 @@ jobs:
           #     with no change here. API currency is reviewed when the template changes, not by a clock.
           #   URIs Should Be Properly Constructed - flags any property or output named like a URL that
           #     is built with concat(). The template's `url` output is the address shown to the
-          #     operator (http://<ip> or https://<domain>), not a URI the deployment fetches, and
+          #     operator (https://<ip> or https://<domain>), not a URI the deployment fetches, and
           #     uri() cannot build it (it joins a base URI with a relative path).
           $skip = @('apiVersions Should Be Recent', 'apiVersions Should Be Recent In Reference Functions', 'URIs Should Be Properly Constructed')
           # A test reports its findings through Write-Error; under 'Stop' the first one would abort
