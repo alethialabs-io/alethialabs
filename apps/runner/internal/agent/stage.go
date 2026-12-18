@@ -317,7 +317,10 @@ func buildDestroyPayload(vc *types.ProjectConfig, provider, templatesDir, catego
 }
 
 // runDeployStage reconstructs DeployParams and runs RunDeployV2, writing result.json into
-// workDir. Shared by the Passthrough closure and the container child.
+// workDir. Shared by the Passthrough closure and the container child. It runs it through
+// RunDeployWithCapacityRetry, so a deploy that failed because the cloud had no capacity for the
+// size is run once more where that is safe (#9543); the retry happens inside the stage, so it is
+// under the same sandbox, state token and job deadline as the first attempt.
 func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets, workDir string, stdout, stderr io.Writer) error {
 	vc := p.ProjectConfig
 	vc.CloudAccountID = p.CloudAccountID
@@ -325,7 +328,7 @@ func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets,
 	vc.GitAccessToken = sec.GitToken
 	vc.GitProviders = p.GitProviders
 
-	result, err := provisioner.RunDeployV2(ctx, provisioner.DeployParams{
+	result, err := provisioner.RunDeployWithCapacityRetry(ctx, provisioner.DeployParams{
 		ProjectConfig:         vc,
 		Provider:              p.Provider,
 		DryRun:                p.DryRun,

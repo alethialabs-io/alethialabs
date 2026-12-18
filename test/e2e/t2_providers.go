@@ -85,6 +85,17 @@ type t2Provider struct {
 	// outcome. 45m clears the observed ~33m-to-verdict with the same order of margin the other
 	// rungs carry, and costs nothing on a destroy that finishes: this is a ceiling, not a dwell.
 	teardownTimeout time.Duration
+	// maxConfigTeardownTimeout REPLACES teardownTimeout when the run provisions the max-config
+	// surface (MaxConfigEnabled — the `full` bar). Zero means "same as teardownTimeout", so a
+	// cloud whose floor window already covers its heavy destroy needs no second number.
+	//
+	// It exists for hetzner (#9265): the floor tears down 18 resources in seconds, but the full
+	// bar is a 1+6 Talos cluster plus every addon, and run 50271412145 passed every stage and
+	// was then SIGINT'd at the 15m floor window with all seven servers still `Still destroying`
+	// at 14m+. Raising the row's teardownTimeout instead would have charged +15m to every floor
+	// ladder for a destroy only the heavy bar has. resolveT2TeardownTimeout picks between the
+	// two, and ResolveT2Budget reserves whatever it picks — one source for both, as #2729 requires.
+	maxConfigTeardownTimeout time.Duration
 	// credsPresent reports whether this provider's credentials are wired into the
 	// environment, and (when not) a human message naming exactly what to set. It is a
 	// closure so each cloud's distinct credential shape (ambient AWS keys vs a GCP
@@ -137,7 +148,9 @@ var t2ProviderTable = map[string]t2Provider{
 		clusterReadyTimeout: "8m",
 		waitTimeout:         40 * time.Minute,
 		teardownTimeout:     15 * time.Minute,
-		credsPresent:        hetznerCredsPresent,
+		// 2x the 7-server full-bar destroy that was still running at 14m+ (run 50271412145, #9265).
+		maxConfigTeardownTimeout: 30 * time.Minute,
+		credsPresent:             hetznerCredsPresent,
 	},
 	// AWS EKS. The workflow runs aws-actions/configure-aws-credentials (OIDC or static
 	// keys) and sets ALETHIA_E2E_AWS_READY=1 to signal "creds are configured"; we
@@ -341,18 +354,24 @@ func resolveT2ClusterReadyTimeout(p t2Provider) string {
 
 // resolveT2WaitTimeout bounds how long the test waits for the job to finish: the
 // ALETHIA_E2E_T2_WAIT override (a Go duration) when parseable, else the provider row
-// default.
+// default plus the runner's capacity-retry allowance for a cloud whose deploy it retries
+// (t2CapacityRetryAllowance, #9555 — azure only). The row stays the SINGLE-attempt figure;
+// the override is taken verbatim, because it is the whole wait a laptop run asked for.
+//
+// ResolveT2Budget's deploy-wait term and the WaitTerminal poll both call this, so the ladder
+// reserves exactly the wait the poll is given.
 func resolveT2WaitTimeout(p t2Provider) time.Duration {
 	if v := strings.TrimSpace(os.Getenv("ALETHIA_E2E_T2_WAIT")); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
 	}
-	return p.waitTimeout
+	return p.waitTimeout + t2CapacityRetryAllowance(p.name)
 }
 
 // resolveT2TeardownTimeout bounds the in-process destroy for one provider, with an
-// ALETHIA_E2E_T2_TEARDOWN override for a laptop run.
+// ALETHIA_E2E_T2_TEARDOWN override for a laptop run. On a max-config run a row's non-zero
+// maxConfigTeardownTimeout replaces its teardownTimeout (#9265 — hetzner's full bar).
 //
 // ResolveT2Budget (which RESERVES the window in the process deadline) and the t.Cleanup that
 // SPENDS it both call this, so the deadline can never reserve a different number than the
@@ -366,6 +385,9 @@ func resolveT2TeardownTimeout(p t2Provider) time.Duration {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
+	}
+	if MaxConfigEnabled() && p.maxConfigTeardownTimeout > 0 {
+		return p.maxConfigTeardownTimeout
 	}
 	return p.teardownTimeout
 }
@@ -899,7 +921,7 @@ func t2TeardownFailureLine(provider string, window time.Duration, ctxErr, derr e
 		return fmt.Sprintf(
 			"teardown WINDOW EXPIRED after %s — the destroy was interrupted mid-flight and never "+
 				"reported a verdict of its own, so %q names nothing. Widen it with "+
-				"ALETHIA_E2E_T2_TEARDOWN, or raise this cloud's teardownTimeout in t2ProviderTable "+
+				"ALETHIA_E2E_T2_TEARDOWN, or raise this cloud's teardownTimeout (maxConfigTeardownTimeout on a max-config run) in t2ProviderTable "+
 				"(and the workflow caps that reserve it). The %s sweeper is the guarantee that the "+
 				"cloud is left clean; it is NOT a substitute for the destroy's own error.",
 			window, derr, sweeper)

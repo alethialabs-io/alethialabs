@@ -632,6 +632,7 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 			// reviewed plan. The code lets the console say which rule refused it.
 			failMeta = map[string]any{planBindingMetadataKey: string(code)}
 		}
+		failMeta = withCapacityFailure(failMeta, execErr)
 		stderrLogger.Close()
 		_ = w.postTerminal(jlog, job.ID, "FAILED", execErr.Error(), failMeta) // logged inside; this path already returns its error
 		return execErr
@@ -1105,6 +1106,11 @@ func buildDeployMetadata(result *provisioner.PlanResult) map[string]any {
 	}
 	if result.CompatReport != nil {
 		metadata["compat_result"] = result.CompatReport
+	}
+	if len(result.CapacityRetries) > 0 {
+		// Attempts that failed on cloud capacity before the retry succeeded (#9543), each with the
+		// receipt of the plan it applied — that plan changed the cloud too.
+		metadata["capacity_retries"] = result.CapacityRetries
 	}
 	if result.Engine != nil {
 		// Requested vs running OpenTofu engine (#9053), UNSIGNED: kept out of the receipt until
@@ -1854,6 +1860,32 @@ func shouldMarkOrphanRisk(phase string, wasCancelled bool, ctxErr error) bool {
 		return false
 	}
 	return wasCancelled || ctxErr != nil
+}
+
+// failureClassKey and failureHintKey name a failed job's class and the user's next step in
+// execution_metadata. Only a cloud-capacity failure sets them today (#9543).
+const (
+	failureClassKey = "failure_class"
+	failureHintKey  = "failure_hint"
+)
+
+// withCapacityFailure adds the cloud-capacity class to a failed job's metadata when execErr is a
+// deploy that failed because the cloud had no capacity for the requested size (#9543), so the
+// console and the e2e nightly can tell "the region is full" from a product failure without parsing
+// prose. It keeps whatever the orphan and plan-binding branches already recorded: a capacity failure
+// can also have left a resource behind. The error crosses the container sandbox as text, which
+// provisioner.CapacityFailureOf reads.
+func withCapacityFailure(meta map[string]any, execErr error) map[string]any {
+	f, ok := provisioner.CapacityFailureOf(execErr)
+	if !ok {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[failureClassKey] = provisioner.CapacityFailureClass
+	meta[failureHintKey] = f.Hint()
+	return meta
 }
 
 // applyOrphanFinding returns the orphan evidence a failed DEPLOY carried, if any.
