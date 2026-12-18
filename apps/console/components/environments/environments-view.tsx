@@ -74,7 +74,7 @@ import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
 import { type KeysetList, useKeysetList } from "@/lib/query/use-keyset-list";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import type { EnvironmentFacetSet, EnvironmentFacts } from "@/lib/queries/environments";
-import { envHref } from "@/lib/routing";
+import { envDestroyHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { EnvFacts, EnvironmentsOverview, EnvRow } from "@/lib/rpc/procedures/environments";
 import { readRefusalOf } from "@/lib/rpc/refusal";
@@ -416,7 +416,7 @@ function EnvironmentsBody({
 							variant="outline"
 							size="sm"
 							nativeButton={false}
-							render={<Link href={envHref(org, project, env.id)} />}
+							render={<Link href={envDestroyHref(org, project, env.id)} />}
 						>
 							Open {env.name} to {JOB_ACTION.destroy.toLowerCase()} it
 						</Button>
