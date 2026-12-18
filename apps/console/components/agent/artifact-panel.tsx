@@ -678,7 +678,7 @@ function PlanPane({
 					</div>
 					{plan.costSummary?.totalMonthlyCost != null && (
 						<div className="font-mono text-xs text-muted-foreground">
-							{formatMonthlyRate(plan.costSummary.totalMonthlyCost, "exact")}
+							{formatMonthlyRate(plan.costSummary.totalMonthlyCost, "exact", plan.costSummary.currency)}
 						</div>
 					)}
 					<div className="divide-y divide-border border border-border">

@@ -925,7 +925,10 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		}
 	}
 
-	if params.InfracostToken != "" {
+	// A Hetzner plan is priced from Hetzner's list prices; Infracost cannot price it (#9321).
+	if hetznerCost := hetznerPlanCost(params.DryRun, planJSON, stdout); hetznerCost != nil {
+		result.CostBreakdown = hetznerCost
+	} else if params.InfracostToken != "" {
 		infracostEnv := []string{"INFRACOST_API_KEY=" + params.InfracostToken}
 		infracostCLI := infracost.NewInfracostCLI(infracost.ResolvedInfracostVersion(), params.InfracostToken)
 		infracostInput := planFile

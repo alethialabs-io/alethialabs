@@ -62,6 +62,7 @@ function detail(status: InAppApprovalDetail["approval"]["status"], requestedByRe
 			change: 2,
 			destroy: 0,
 			monthly: 61.2,
+			currency: "USD",
 			verifyVerdict: "pass",
 		},
 		reason: "initial staging cluster",

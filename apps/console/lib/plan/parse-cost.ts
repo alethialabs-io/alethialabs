@@ -17,6 +17,12 @@ export interface CostResource {
 }
 
 export interface CostSummary {
+	/**
+	 * The ISO 4217 code every amount is in. Infracost writes "USD"; the Hetzner list-price breakdown
+	 * (packages/core/hcloudcost) writes "EUR". "USD" when the breakdown names none or names
+	 * something that is not a code, as Infracost's default.
+	 */
+	currency: string;
 	totalMonthlyCost: number | null;
 	totalHourlyCost: number | null;
 	resources: CostResource[];
@@ -57,6 +63,8 @@ const costResourceSchema = z.object({
 // unexpected payload never throws — it collapses to empties, matching the old cast-based reader.
 const costBreakdownSchema = z
 	.object({
+		// `Intl` throws on a code it does not know, so anything that is not a code reads as the default.
+		currency: z.string().regex(/^[A-Z]{3}$/).catch("USD"),
 		totalMonthlyCost: totalCost,
 		totalHourlyCost: totalCost,
 		projects: z
@@ -69,7 +77,7 @@ const costBreakdownSchema = z
 			)
 			.catch([]),
 	})
-	.catch({ totalMonthlyCost: null, totalHourlyCost: null, projects: [] });
+	.catch({ currency: "USD", totalMonthlyCost: null, totalHourlyCost: null, projects: [] });
 
 /** Parses an Infracost breakdown into the ranked, cost-bearing resource list the Plan tab renders. */
 export function parseCostBreakdown(
@@ -98,6 +106,7 @@ export function parseCostBreakdown(
 	resources.sort((a, b) => (b.monthlyCost ?? 0) - (a.monthlyCost ?? 0));
 
 	return {
+		currency: data.currency,
 		totalMonthlyCost: data.totalMonthlyCost,
 		totalHourlyCost: data.totalHourlyCost,
 		resources,
