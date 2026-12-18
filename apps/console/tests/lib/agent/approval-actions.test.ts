@@ -194,6 +194,7 @@ describe("readInAppApproval", () => {
 					change: 2,
 					destroy: 1,
 					monthly: 61.2,
+					currency: "USD",
 					verifyVerdict: "pass",
 				},
 				reason: "initial staging cluster",

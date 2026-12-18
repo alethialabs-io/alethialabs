@@ -124,3 +124,17 @@ func TestCostCeilingBlockRendersMoneyTheWayTheConsoleDoes(t *testing.T) {
 		})
 	}
 }
+
+// A breakdown priced in EUR (the Hetzner list-price pricer) is never compared with a USD ceiling as if
+// the numbers were the same unit: it refuses, even when the figure is below the ceiling.
+func TestCostCeilingBlockRefusesAnotherCurrency(t *testing.T) {
+	cb := &infracost.CostBreakdown{Currency: "EUR", Summary: &infracost.CostSummary{TotalMonthly: 10}}
+	blocked, msg := costCeilingBlock(cb, 100)
+	if !blocked || !strings.Contains(msg, "EUR") {
+		t.Fatalf("blocked=%v msg=%q, want a refusal naming EUR", blocked, msg)
+	}
+	cb.Currency = "USD"
+	if blocked, _ := costCeilingBlock(cb, 100); blocked {
+		t.Error("a USD figure under the ceiling must pass")
+	}
+}

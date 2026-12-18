@@ -30,6 +30,14 @@ runs Infracost on the plan JSON. The breakdown is stored with the plan job:
 
 Without an Infracost key, plans have no cost figure. See [Cost](/guides/design-project/cost).
 
+### Hetzner plans: list prices
+
+Infracost does not price Hetzner. A plan on Hetzner is priced from Hetzner's list prices instead,
+with no Infracost key needed. The figure is in euros, excluding VAT, at the price for the plan's
+location. It covers servers, their backups, Primary IPv4 addresses, Floating IPs, load balancers and
+volumes. Networks, firewalls and Primary IPv6 addresses are free on Hetzner. Traffic beyond the
+included amount and snapshots are not priced.
+
 ### Before a plan: list prices
 
 The assistant's design proposals and the provider comparison show an approximate monthly figure

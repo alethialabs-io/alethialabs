@@ -43,6 +43,8 @@ interface ApprovalPlanFacts {
 	destroy: number | null;
 	/** The plan's total monthly cost in major units, when the cost estimate ran. */
 	monthly: number | null;
+	/** The ISO 4217 code `monthly` is in: EUR for a Hetzner plan, USD for Infracost's. */
+	currency: string;
 	verifyVerdict: VerifyStatus | null;
 }
 
@@ -66,12 +68,13 @@ function planFactsOf(meta: (typeof jobs.$inferSelect)["execution_metadata"]): Om
 	// parsePlanJSON is lenient: a malformed plan reads as no changes rather than throwing.
 	const c = meta?.plan_result ? parsePlanJSON(meta.plan_result).counts : null;
 	const counts = c ? { add: c.create, change: c.update + c.replace, destroy: c.delete } : null;
-	const monthly = meta?.cost_breakdown ? parseCostBreakdown(meta.cost_breakdown).totalMonthlyCost : null;
+	const cost = meta?.cost_breakdown ? parseCostBreakdown(meta.cost_breakdown) : null;
 	return {
 		add: counts?.add ?? null,
 		change: counts?.change ?? null,
 		destroy: counts?.destroy ?? null,
-		monthly,
+		monthly: cost?.totalMonthlyCost ?? null,
+		currency: cost?.currency ?? "USD",
 		verifyVerdict: meta?.verify_result?.verdict ?? null,
 	};
 }
