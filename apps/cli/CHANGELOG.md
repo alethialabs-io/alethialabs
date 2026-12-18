@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.20.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.19.0...cli-v0.20.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** PX-L3 CLI matrix — generated cases for all 183 runnable commands, both substrates ([#9460](https://github.com/alethialabs-io/alethialabs/issues/9460)) ([f007da4](https://github.com/alethialabs-io/alethialabs/commit/f007da43bd6d2f2b7b812ed45f356b2d20a581c2))
+* **exercise:** product-exercise seams — inventory + drift check, perf-budgets.yaml, findings ledger, alethia mcp -o json ([#9414](https://github.com/alethialabs-io/alethialabs/issues/9414)) ([a4d4a48](https://github.com/alethialabs-io/alethialabs/commit/a4d4a48f9b6b3d3a67786d0ab2a6fb316ed12d71))
+
+
+### Bug Fixes
+
+* **cli:** a success answer without its record is refused, not a nil-pointer panic ([#9472](https://github.com/alethialabs-io/alethialabs/issues/9472)) ([7c14272](https://github.com/alethialabs-io/alethialabs/commit/7c14272f5c32ab56f70062e4317f979570c05d1c)), refs [#9464](https://github.com/alethialabs-io/alethialabs/issues/9464)
+
 ## [0.19.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.18.0...cli-v0.19.0) (2026-12-15)
 
 
