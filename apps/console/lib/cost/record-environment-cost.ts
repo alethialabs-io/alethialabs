@@ -45,7 +45,7 @@ export async function recordEnvironmentCost(input: {
 		environment_id: input.environmentId,
 		plan_job_id: input.planJobId,
 		total_monthly: summary.totalMonthlyCost,
-		currency: "USD",
+		currency: summary.currency,
 		resources,
 	});
 

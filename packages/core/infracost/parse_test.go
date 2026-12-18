@@ -164,3 +164,18 @@ func TestParseFloat(t *testing.T) {
 		}
 	}
 }
+
+// Summarize gives a breakdown built in Go the same summary ParseCostBreakdown gives a parsed one.
+func TestSummarize(t *testing.T) {
+	b := &CostBreakdown{
+		TotalMonthlyCost: "20.0000",
+		Projects: []CostProject{{Breakdown: ProjectBreakdown{Resources: []CostResource{
+			{Name: "a", MonthlyCost: "19.5"},
+			{Name: "b", MonthlyCost: ""},
+		}}}},
+	}
+	Summarize(b)
+	if b.Summary == nil || b.Summary.TotalMonthly != 20 || b.Summary.ResourcesWithCost != 1 || b.Summary.ResourcesFree != 1 {
+		t.Errorf("summary = %+v, want total 20, 1 priced, 1 free", b.Summary)
+	}
+}

@@ -172,7 +172,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 						{plan.monthly != null && (
 							<>
 								<span aria-hidden>·</span>
-								<span className="text-foreground">{formatMonthlyRate(plan.monthly, "exact")} est.</span>
+								<span className="text-foreground">{formatMonthlyRate(plan.monthly, "exact", plan.currency)} est.</span>
 							</>
 						)}
 						<span aria-hidden>·</span>

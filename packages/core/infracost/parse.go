@@ -9,6 +9,7 @@ import (
 	"strconv"
 )
 
+// ParseCostBreakdown parses Infracost's JSON breakdown and computes its summary.
 func ParseCostBreakdown(data []byte) (*CostBreakdown, error) {
 	var breakdown CostBreakdown
 	if err := json.Unmarshal(data, &breakdown); err != nil {
@@ -19,6 +20,14 @@ func ParseCostBreakdown(data []byte) (*CostBreakdown, error) {
 	return &breakdown, nil
 }
 
+// Summarize sets b.Summary from b's totals and resources, as ParseCostBreakdown does. It is for a
+// breakdown built in Go rather than parsed from Infracost's output (packages/core/hcloudcost), so
+// both carry the same summary.
+func Summarize(b *CostBreakdown) {
+	b.Summary = computeSummary(b)
+}
+
+// computeSummary derives the headline totals and the priced/free resource counts of a breakdown.
 func computeSummary(b *CostBreakdown) *CostSummary {
 	s := &CostSummary{}
 
@@ -41,6 +50,7 @@ func computeSummary(b *CostBreakdown) *CostSummary {
 	return s
 }
 
+// parseFloat reads an Infracost decimal string; blank or unparseable reads as 0.
 func parseFloat(s string) float64 {
 	if s == "" {
 		return 0
