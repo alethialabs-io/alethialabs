@@ -453,6 +453,11 @@ jobs:
     # first by its own unchanged go-timeout. The EXTENDED pair is unchanged: azure day2 + fabric +
     # every rider now needs job 369, past GitHub's 360m ceiling, so — like full + fabric + riders —
     # cmd/t2budget refuses that one stack before spend instead of a cap containing it.
+    #
+    # Unchanged by #9265: hetzner's max-config (`full`) teardown window is 30m, not the floor's 15m
+    # (maxConfigTeardownTimeout in test/e2e/t2_providers.go; run 50271412145 had seven servers still
+    # destroying at 14m+). That moves hetzner `full` from step 151 / job 166 to 166 / 181 — inside
+    # 215/230 — and leaves every floor ladder alone. TestArgoBudgetCeilingFitsTheWorkflowCaps checks it.
     timeout-minutes: ${{ (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '' || inputs.keyless_db != '' || inputs.secrets_xacct || inputs.xacct_registry || vars.E2E_KEYLESS_DB != '' || vars.E2E_SECRETS_XACCT != '' || vars.E2E_XACCT_REGISTRY != '') && 350 || 230 }}
     # Serialize PER PROVIDER: never let two nightly runs provision into the SAME shared
     # cloud account at once — but let DIFFERENT providers run concurrently (they share no
