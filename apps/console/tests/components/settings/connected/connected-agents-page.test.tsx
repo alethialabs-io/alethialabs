@@ -52,9 +52,11 @@ vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme" }),
 }));
 
+import { SCOPE_WORDS } from "@/components/settings/connected/connected-agents-board";
 import { ConnectedAgentsPage } from "@/components/settings/connected/connected-agents-page";
 import { AGENT_APPS, agentAppIdentity } from "@/lib/agents/catalog";
 import type { ConnectedAgent } from "@/lib/agents/grants";
+import { AGENT_SCOPES } from "@/lib/approvals/scopes";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 
 const realReplace = window.history.replaceState.bind(window.history);
@@ -226,6 +228,28 @@ describe("ConnectedAgentsPage — the manage sheet and Disconnect", () => {
 		await user.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Cursor" })).toBeNull());
 		expect(window.location.search).toBe("");
+	});
+
+	it("a grant holding every scope lists every one, destroy included, each once (#9288)", async () => {
+		// Driven by the scope union itself, not a hand-written list: a scope added to AGENT_SCOPES
+		// is asserted here the day it lands, and SCOPE_WORDS is a Record over the union, so it cannot
+		// be added without words to show.
+		const everything = grant("44444444-4444-4444-8444-444444444444", "https://agent-path.example/client.json", {
+			identity: agentAppIdentity({ clientId: "https://agent-path.example/client.json", name: "Agent path", icon: null }),
+			scopes: [...AGENT_SCOPES],
+		});
+		answers.connected = async () => boardRead([everything]);
+		renderPage(`?selected=${everything.grantId}`);
+		const sheet = await screen.findByRole("dialog", { name: "Agent path" });
+		const can = within(sheet).getByRole("heading", { name: "Can" }).closest("section");
+		if (!can) throw new Error("the Can section is missing");
+		const items = within(can).getAllByRole("listitem");
+		expect(items).toHaveLength(AGENT_SCOPES.length);
+		AGENT_SCOPES.forEach((scope, i) => {
+			expect(items[i]).toHaveTextContent(SCOPE_WORDS[scope].label);
+			expect(items[i]).toHaveTextContent(SCOPE_WORDS[scope].detail);
+		});
+		expect(within(can).getByText("Ask to destroy")).toBeTruthy();
 	});
 
 	it("a link with ?selected= reopens the sheet; all projects reads as including new ones", async () => {
