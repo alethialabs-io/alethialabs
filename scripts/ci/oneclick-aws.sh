@@ -153,13 +153,13 @@ cmd_assert() {
 	oc_log "assert: selfhost-assert.sh on $instance by SSM Run Command"
 	wait_for_ssm "$instance" || oc_fail "the SSM agent on $instance never came online, so nothing can be asserted on it"
 	out="$(mktemp)"
-	oc_assert_script >"$out.sh"
+	oc_assert_script "https://$ip" >"$out.sh"
 	ssm_run "$instance" "$out.sh" "$out" 900 || { cat "$out"; oc_fail "the assertion did not complete on $instance"; }
 	cat "$out"
 	rc="$(oc_assert_rc "$out")"
 	[ "$rc" = 0 ] || oc_fail "selfhost-assert.sh failed on the VM (exit $rc)"
 	oc_pass "selfhost-assert.sh passed on the VM"
-	oc_mcp_outside "http://$ip"
+	oc_mcp_outside "https://$ip"
 }
 
 cmd_collect() {

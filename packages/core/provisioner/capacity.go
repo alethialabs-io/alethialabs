@@ -35,6 +35,11 @@ import (
 // region/zone. Please retry after some time." Both arrive through the long-running-operation poller:
 // Azure ACCEPTED the create and failed it afterwards.
 //
+// AKS has its own code, and it arrives the other way: a synchronous `unexpected status 400 …
+// "code": "AKSCapacityHeavyUsage"` on the CreateOrUpdate PUT ("Creating a new cluster is unavailable
+// at this time in region swedencentral"), so nothing was created. Run 50366981533 (#9259) hit it on
+// both attempts; without the marker, the retry read as "failed for a different reason".
+//
 // This file does two things with that:
 //
 //  1. ClassifyCapacityError recognises the failure from the provider's own error CODE, and the deploy
@@ -100,6 +105,12 @@ type capacityMarker struct {
 // specific code is listed before a code it contains (RegionalAllocationFailed before
 // AllocationFailed). Error codes, not prose: the codes are API contract, the messages are not.
 var capacityMarkers = []capacityMarker{
+	// AKS refuses a NEW cluster in a region under heavy load with a synchronous 400 on the
+	// CreateOrUpdate PUT — before any long-running operation exists, so nothing was created and the
+	// retry cannot double-create it (azurerm's kubernetes_cluster create also GETs first and refuses
+	// an existing cluster with tf.ImportAsExistsError, like the Flexible Server above).
+	{Code: "AKSCapacityHeavyUsage", Cloud: "azure", Retryable: true,
+		Source: "captured: azurerm_kubernetes_cluster, swedencentral, run 50366981533 attempts 1 and 2 (`unexpected status 400 … \"code\": \"AKSCapacityHeavyUsage\"`)"},
 	{Code: "RegionalAllocationFailed", Cloud: "azure", Retryable: true,
 		Source: "captured: Postgres Flexible Server, swedencentral, runs 47315731817 and 50018272929 attempt 1"},
 	{Code: "ZonalAllocationFailed", Cloud: "azure", Retryable: true,
@@ -152,16 +163,30 @@ func (f CapacityFinding) Hint() string {
 // code. PURE: no cloud calls.
 func ClassifyCapacityError(text string) (CapacityFinding, bool) {
 	for _, m := range capacityMarkers {
-		if strings.Contains(text, m.Code) {
+		if i := strings.Index(text, m.Code); i >= 0 {
 			return CapacityFinding{
 				Code:      m.Code,
 				Cloud:     m.Cloud,
-				Address:   firstSubmatch(reWithAddress, text),
+				Address:   withAddressAfter(text, i),
 				Retryable: m.Retryable,
 			}, true
 		}
 	}
 	return CapacityFinding{}, false
+}
+
+// withAddressAfter returns the address of the resource whose error contains offset i: tofu prints
+// `with <address>,` BENEATH each error, so it is the first such line after i. An apply that failed
+// on several resources prints one block per resource, and the FIRST `with` line of the whole text
+// names whichever failed first — run 50366981533 reported the Flexible Server's CapacityNotAvailable
+// "on module.aks[0]…". Falls back to the first address anywhere when none follows i.
+func withAddressAfter(text string, i int) string {
+	if i >= 0 && i <= len(text) {
+		if addr := firstSubmatch(reWithAddress, text[i:]); addr != "" {
+			return addr
+		}
+	}
+	return firstSubmatch(reWithAddress, text)
 }
 
 // ApplyCapacityError is a deploy that failed because the cloud had no capacity for the requested
