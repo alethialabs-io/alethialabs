@@ -15,8 +15,9 @@ import (
 // It is not a guess and it is not configurable here: the ceiling arrives as
 // DeployParams.CostCeilingMonthlyUSD, read from ALETHIA_COST_CEILING_MONTHLY_USD, and the estimate
 // it is compared against is infracost's `totalMonthlyCost`, which this repo never asks for in any
-// other currency (nothing sets INFRACOST_CURRENCY, and CostBreakdown.Currency — parsed at
-// infracost/types.go:8 — has no production reader). Naming the currency is what makes that standing
+// other currency (nothing sets INFRACOST_CURRENCY). The Hetzner list-price breakdown
+// (packages/core/hcloudcost) is in EUR, so costCeilingBlock reads CostBreakdown.Currency and refuses
+// a figure in any other currency rather than compare it. Naming the currency is what makes that standing
 // assumption visible: the day the estimate is priced in something else, this constant is the line
 // that has to change, rather than a `$` welded into a sentence.
 const costCeilingCurrency = "USD"
@@ -44,6 +45,15 @@ func costCeilingBlock(cb *infracost.CostBreakdown, ceilingUSD float64) (bool, st
 			"cost ceiling BLOCKED apply: a %s ceiling is set but no Infracost estimate could be "+
 				"produced (is INFRACOST_API_KEY set and did `infracost breakdown` succeed?) — refusing to "+
 				"apply an unpriced plan", format.MonthlyRate(ceilingUSD, format.Exact, costCeilingCurrency))
+	}
+	// A breakdown in another currency cannot be compared with a USD ceiling: a Hetzner list-price
+	// breakdown is in EUR (packages/core/hcloudcost). Such a figure must not read as under the
+	// ceiling, so it refuses, like the no-estimate case above. Infracost writes "USD"; empty is
+	// read as USD, its default.
+	if cb.Currency != "" && cb.Currency != costCeilingCurrency {
+		return true, fmt.Sprintf(
+			"cost ceiling BLOCKED apply: the estimate is in %s and the ceiling is in %s, so the two "+
+				"cannot be compared — refusing to apply a plan the ceiling did not check", cb.Currency, costCeilingCurrency)
 	}
 	if cb.Summary.TotalMonthly > ceilingUSD {
 		// format.Exact, not Estimate: a ceiling and the figure that breached it are both exact

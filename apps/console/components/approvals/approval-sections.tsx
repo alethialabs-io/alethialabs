@@ -96,6 +96,8 @@ export function RequestSection({ approval }: { approval: ApprovalDetail }) {
 interface PlanFacts {
 	counts: { create: number; update: number; replace: number; delete: number } | null;
 	monthly: number | null;
+	/** The ISO 4217 code `monthly` is in. */
+	currency: string;
 	verdict: VerifyStatus | null;
 	/**
 	 * The addresses a destroy-mode plan removes, in plan order, or null when the job is not a destroy
@@ -137,9 +139,11 @@ function teardownOf(planResult: Record<string, unknown>): string[] {
 /** The facts of a plan job's execution metadata; nulls where the runner reported nothing readable. */
 function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFacts {
 	// parsePlanJSON / parseCostBreakdown are lenient: a malformed output reads as nothing, never throws.
+	const cost = meta?.cost_breakdown ? parseCostBreakdown(meta.cost_breakdown) : null;
 	return {
 		counts: meta?.plan_result ? parsePlanJSON(meta.plan_result).counts : null,
-		monthly: meta?.cost_breakdown ? parseCostBreakdown(meta.cost_breakdown).totalMonthlyCost : null,
+		monthly: cost?.totalMonthlyCost ?? null,
+		currency: cost?.currency ?? "USD",
 		verdict: meta?.verify_result?.verdict ?? null,
 		teardown: meta?.destroy_plan && meta.plan_result ? teardownOf(meta.plan_result) : null,
 	};
@@ -308,7 +312,7 @@ function ReviewedPlanSection({
 							<Skeleton className="h-4 w-32" />
 						) : facts?.monthly != null ? (
 							<>
-								<span className="font-mono">{formatMonthlyRate(facts.monthly, "exact")}</span>{" "}
+								<span className="font-mono">{formatMonthlyRate(facts.monthly, "exact", facts.currency)}</span>{" "}
 								<span className="text-text-secondary">estimated after this deploy</span>
 							</>
 						) : (

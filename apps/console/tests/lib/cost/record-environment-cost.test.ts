@@ -82,4 +82,33 @@ describe("recordEnvironmentCost", () => {
 		expect(result).toEqual({ totalMonthly: 0 });
 		expect(fake.inserts[0].row).toMatchObject({ total_monthly: 0, resources: [] });
 	});
+
+	it("records the breakdown's own currency: a Hetzner plan is priced in EUR (#9321)", async () => {
+		const result = await recordEnvironmentCost({
+			projectId: "p1",
+			environmentId: "env-1",
+			planJobId: "plan-3",
+			costBreakdown: {
+				currency: "EUR",
+				totalMonthlyCost: "39.9800",
+				projects: [
+					{
+						breakdown: {
+							resources: [
+								{ name: "hcloud_server.workers[\"worker-1\"]", resourceType: "hcloud_server", monthlyCost: "19.4900" },
+								{ name: "hcloud_primary_ip.worker_ipv4[0]", resourceType: "hcloud_primary_ip", monthlyCost: "0.5000" },
+							],
+						},
+					},
+				],
+			},
+		});
+		expect(result).toEqual({ totalMonthly: 39.98 });
+		expect(fake.inserts[0].row).toMatchObject({ total_monthly: 39.98, currency: "EUR" });
+	});
+
+	it("falls back to USD when the breakdown names no currency or not an ISO code", async () => {
+		await recordEnvironmentCost({ projectId: "p1", environmentId: "env-1", planJobId: "plan-4", costBreakdown: { currency: "euro" } });
+		expect(fake.inserts[0].row).toMatchObject({ currency: "USD" });
+	});
 });
