@@ -21,8 +21,17 @@
 //   4. the callback's `state` is compared in constant time, and its `iss` (RFC 9207) checked;
 //   5. the code is exchanged, with the verifier and the same `resource`.
 //
-// THE TOKEN. It is returned to the caller and goes nowhere else: it is never printed, never written
-// to a file, never put in an environment variable, and no error message carries it. A token
+// THE REFRESH (#9287). A client that asks for it (`client.refresh`, the agent-path run's) and whose
+// document declares the `refresh_token` grant and the `offline_access` scope also asks for
+// `offline_access`. The authorization server then issues a refresh token beside the access token,
+// and `login` hands back a `refresh()` that trades it for a new access token without a browser.
+// The server rotates the refresh token on every use and treats a second use of a rotated one as
+// theft, revoking the whole family, so `refresh()` keeps only the newest one and runs one exchange
+// at a time. It sends no `scope`, so the new token carries the grant's scopes and never more.
+//
+// THE TOKENS. The access token is returned to the caller and goes nowhere else: it is never
+// printed, never written to a file, never put in an environment variable, and no error message
+// carries it. The refresh token is not even returned: it lives inside `refresh()`. A token
 // endpoint error is reported by its `error` and `error_description` fields only. The browser's
 // callback page says nothing but whether to close the tab.
 //
@@ -47,6 +56,8 @@ export const MATRIX_SCOPES = ["read", "plan", "apply"];
 export const AGENT_PATH_CLIENT_PATH = "/api/oauth/clients/agent-path.json";
 /** The agent scopes the agent-path run asks for. No scope approves: apply and destroy still wait for a person. */
 export const AGENT_PATH_SCOPES = ["read", "design", "plan", "apply", "destroy"];
+/** The OpenID Connect scope that asks the authorization server for a refresh token. */
+export const OFFLINE_ACCESS_SCOPE = "offline_access";
 /** How long `--login` waits for the person to answer in the browser, by default. */
 export const DEFAULT_LOGIN_TIMEOUT_S = 300;
 
@@ -186,6 +197,25 @@ export async function checkClientDocument(clientId, fetchImpl = fetch) {
 	return doc;
 }
 
+/**
+ * True when a client document lets its client hold a refresh token: it declares the `refresh_token`
+ * grant and the `offline_access` scope. The server refuses a scope the document does not list, so
+ * asking for `offline_access` without it would fail the whole sign-in.
+ */
+export function documentOffersRefresh(doc) {
+	const grants = Array.isArray(doc?.grant_types) ? doc.grant_types : [];
+	const scopes = typeof doc?.scope === "string" ? doc.scope.split(" ") : [];
+	return grants.includes("refresh_token") && scopes.includes(OFFLINE_ACCESS_SCOPE);
+}
+
+/**
+ * The scopes one sign-in asks for: the client's agent scopes, plus `offline_access` when the client
+ * wants a refresh token and its document offers one.
+ */
+export function scopesToRequest(scopes, wantRefresh, doc) {
+	return wantRefresh && documentOffersRefresh(doc) ? [...scopes, OFFLINE_ACCESS_SCOPE] : [...scopes];
+}
+
 /** The authorize URL for one login attempt. */
 export function buildAuthorizeUrl({ authorizationEndpoint, clientId, redirectUri, scopes, state, codeChallenge, resource }) {
 	const url = new URL(authorizationEndpoint);
@@ -223,18 +253,11 @@ export function readCallback(searchParams, { state, issuer, issParameterSupporte
 }
 
 /**
- * Exchanges `code` at the token endpoint. Returns the access token and the scope granted. An error
- * names the endpoint's `error` and `error_description` and nothing else from the response.
+ * Posts one form to the token endpoint and reads the answer. Returns the access token, the refresh
+ * token when one was issued, the scope granted and the lifetime. `what` names the grant in an
+ * error, which carries the endpoint's `error` and `error_description` and nothing else.
  */
-export async function exchangeCode({ tokenEndpoint, code, verifier, redirectUri, clientId, resource }, fetchImpl = fetch) {
-	const body = new URLSearchParams({
-		grant_type: "authorization_code",
-		code,
-		redirect_uri: redirectUri,
-		client_id: clientId,
-		code_verifier: verifier,
-		resource,
-	});
+async function requestToken(tokenEndpoint, body, what, fetchImpl) {
 	let response;
 	try {
 		response = await fetchImpl(tokenEndpoint, {
@@ -256,7 +279,7 @@ export async function exchangeCode({ tokenEndpoint, code, verifier, redirectUri,
 	if (!response.ok) {
 		const error = typeof parsed?.error === "string" ? parsed.error : `HTTP ${response.status}`;
 		const description = typeof parsed?.error_description === "string" ? `: ${parsed.error_description.slice(0, 300)}` : "";
-		throw new LoginError(`the token endpoint refused the code: ${error}${description}`);
+		throw new LoginError(`the token endpoint refused the ${what}: ${error}${description}`);
 	}
 	const accessToken = parsed?.access_token;
 	if (typeof accessToken !== "string" || accessToken.length === 0) throw new LoginError("the token endpoint answered without an access token");
@@ -265,8 +288,67 @@ export async function exchangeCode({ tokenEndpoint, code, verifier, redirectUri,
 	}
 	return {
 		accessToken,
+		refreshToken: typeof parsed.refresh_token === "string" && parsed.refresh_token.length > 0 ? parsed.refresh_token : null,
 		scope: typeof parsed.scope === "string" ? parsed.scope : null,
 		expiresIn: typeof parsed.expires_in === "number" ? parsed.expires_in : null,
+	};
+}
+
+/**
+ * Exchanges `code` at the token endpoint. Returns the access token, the refresh token when one was
+ * issued, and the scope granted. An error names the endpoint's `error` and `error_description` and
+ * nothing else from the response.
+ */
+export async function exchangeCode({ tokenEndpoint, code, verifier, redirectUri, clientId, resource }, fetchImpl = fetch) {
+	const body = new URLSearchParams({
+		grant_type: "authorization_code",
+		code,
+		redirect_uri: redirectUri,
+		client_id: clientId,
+		code_verifier: verifier,
+		resource,
+	});
+	return requestToken(tokenEndpoint, body, "code", fetchImpl);
+}
+
+/**
+ * Trades `refreshToken` for a new access token (RFC 6749 §6) as the public client `clientId`. It
+ * sends no `scope`, so the new token carries exactly the grant's scopes; the server refuses a
+ * request for more. The answer's `refreshToken` is the rotated one, and the one sent is dead.
+ */
+export async function refreshAccessToken({ tokenEndpoint, refreshToken, clientId, resource }, fetchImpl = fetch) {
+	const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId, resource });
+	return requestToken(tokenEndpoint, body, "refresh token", fetchImpl);
+}
+
+/**
+ * A `refresh()` that holds a rotating refresh token: each call trades the newest one for a new
+ * access token and keeps the refresh token that came back. Calls made while one is in flight share
+ * its answer, so the same refresh token is never sent twice (the server would read that as theft
+ * and revoke the family). A refusal is final: the token is forgotten and every later call fails.
+ */
+export function createRefresher({ tokenEndpoint, refreshToken, clientId, resource }, fetchImpl = fetch) {
+	let current = refreshToken;
+	let inFlight = null;
+	return () => {
+		if (inFlight) return inFlight;
+		if (current === null) return Promise.reject(new LoginError("no refresh token left: sign in again"));
+		inFlight = refreshAccessToken({ tokenEndpoint, refreshToken: current, clientId, resource }, fetchImpl)
+			.then(
+				(token) => {
+					// RFC 6749 §6 lets a server keep the old refresh token; this one always rotates.
+					if (token.refreshToken !== null) current = token.refreshToken;
+					return token.accessToken;
+				},
+				(error) => {
+					current = null;
+					throw error;
+				},
+			)
+			.finally(() => {
+				inFlight = null;
+			});
+		return inFlight;
 	};
 }
 
@@ -421,7 +503,9 @@ export async function startCallbackListener(expect) {
  * before calling this, which accepts loopback http only so the self-test can drive it against a
  * fake server. `openBrowser(url)` defaults to the system browser; `log(line)` gets progress lines,
  * none of which carry a secret. `client` names the published client to sign in as (its document's
- * path, the scopes to ask for, the name to log); the matrix's by default.
+ * path, the scopes to ask for, the name to log, and `refresh: true` to ask for a refresh token);
+ * the matrix's by default. Resolves with `refresh` too: a function that returns a new access token
+ * without a browser, or null when no refresh token was issued.
  */
 export async function login({
 	resource,
@@ -433,7 +517,8 @@ export async function login({
 }) {
 	const discovered = await discoverAuthorization(resource, fetchImpl);
 	const clientId = matrixClientId(resource, client.path);
-	await checkClientDocument(clientId, fetchImpl);
+	const doc = await checkClientDocument(clientId, fetchImpl);
+	const scopes = scopesToRequest(client.scopes, client.refresh === true, doc);
 
 	const pkce = createPkcePair();
 	const state = createState();
@@ -445,12 +530,12 @@ export async function login({
 			authorizationEndpoint: discovered.authorizationEndpoint,
 			clientId,
 			redirectUri,
-			scopes: client.scopes,
+			scopes,
 			state,
 			codeChallenge: pkce.challenge,
 			resource: discovered.resource,
 		});
-		log(`signing in as the ${client.name} client (scopes: ${client.scopes.join(" ")}).`);
+		log(`signing in as the ${client.name} client (scopes: ${scopes.join(" ")}).`);
 		log(`if no browser opens, open this URL yourself:\n  ${authorizeUrl}`);
 		if (!(await openBrowser(authorizeUrl))) log("could not open a browser; use the URL above.");
 		log(`waiting up to ${Math.round(timeoutMs / 1000)}s for you to answer in the browser…`);
@@ -462,7 +547,12 @@ export async function login({
 		const granted = token.scope === null ? null : token.scope.split(" ").filter(Boolean);
 		const missing = granted === null ? [] : client.scopes.filter((s) => !granted.includes(s));
 		log(`signed in${granted ? `; granted: ${granted.join(" ")}` : ""}.${missing.length > 0 ? ` Not granted: ${missing.join(" ")}, so the steps that need it will be refused.` : ""}`);
-		return { accessToken: token.accessToken, scope: token.scope };
+		if (client.refresh === true && token.refreshToken === null) log("no refresh token was issued: when the access token expires, sign in again.");
+		const refresh =
+			token.refreshToken === null
+				? null
+				: createRefresher({ tokenEndpoint: discovered.tokenEndpoint, refreshToken: token.refreshToken, clientId, resource: discovered.resource }, fetchImpl);
+		return { accessToken: token.accessToken, scope: token.scope, expiresIn: token.expiresIn, refresh };
 	} finally {
 		clearTimeout(timer);
 		// A rejected `result` that lost the race to the timeout must not surface as unhandled.
