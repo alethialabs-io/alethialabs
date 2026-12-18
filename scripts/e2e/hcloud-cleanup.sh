@@ -289,6 +289,13 @@ purge() {
 		fi
 		local attempt=1 delay=3 ok=0
 		while [ "$attempt" -le "$DELETE_RETRIES" ]; do
+			# A primary IP can stay ASSIGNED to a server that is already deleted (measured on run
+			# 50271412145: four IPs still named two deleted servers as assignee, and every delete was
+			# refused `must_be_unassigned`). Unassigning first is idempotent and harmless on an
+			# unassigned IP, so it runs before every attempt; its failure is not a verdict, the delete's is.
+			if [ "$resource" = "primary-ip" ]; then
+				hcloud primary-ip unassign "$id" >/dev/null 2>&1 || true
+			fi
 			if hcloud "$resource" delete "$id" >/dev/null 2>&1; then
 				echo "      deleted ${resource} ${id}"
 				ok=1
@@ -1781,6 +1788,34 @@ if [ "$SELF_TEST" = "1" ]; then
 		'[{"labels":{"alethia_project-id":"3e9d7e82-6bfc-4faa-9006-7c1e27d72249","alethia_e2e-run":"e2e-1-1","cluster":"selftest-cluster"}}]' \
 		""
 	ST_SERVERS=""
+
+	# ── A PRIMARY IP STILL ASSIGNED TO A DELETED SERVER (run 50271412145, issue #9565). The delete is
+	#    refused until the IP is unassigned; purge must unassign first rather than retry into a leak. ──
+	# Its own stub: the cases above each redefine `hcloud`, so the shared one is not in force here.
+	hcloud() {
+		case "$1 ${2:-}" in
+		"primary-ip list") echo "171121781" ;;
+		"primary-ip unassign") ST_PIP_UNASSIGNED=1 ;;
+		"primary-ip delete") [ "${ST_PIP_UNASSIGNED:-0}" = "1" ] || return 1; ST_PIP_DELETED=1 ;;
+		"primary-ip describe") [ "${ST_PIP_DELETED:-0}" = "1" ] && return 1; return 0 ;;
+		*) : ;;
+		esac
+	}
+	ST_PIP_UNASSIGNED=0
+	ST_PIP_DELETED=0
+	# purge runs in THIS shell (not a $(…) subshell), so the stub's ST_PIP_DELETED is visible after it.
+	st_pip_log="$(mktemp)"
+	DELETE_RETRIES=1 DRY_RUN=0 purge primary-ip "primary IPs" >"$st_pip_log" 2>&1 || true
+	st_pip_out="$(cat "$st_pip_log")"
+	rm -f "$st_pip_log"
+	if [ "$ST_PIP_DELETED" = "1" ] && printf '%s' "$st_pip_out" | grep -q "deleted primary-ip"; then
+		echo "  ✓ a primary IP still assigned to a deleted server is unassigned, then deleted"
+	else
+		echo "  ✗ a stuck-assigned primary IP was not deleted — got [${st_pip_out}]" >&2
+		st_fails=$((st_fails + 1))
+	fi
+	ST_PIP_UNASSIGNED=""
+	ST_PIP_DELETED=""
 
 	unset -f hcloud
 
