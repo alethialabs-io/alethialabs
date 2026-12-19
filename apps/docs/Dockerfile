@@ -8,7 +8,7 @@
 
 # Pinned by digest, at the same base as apps/console/Dockerfile (#9026); Dependabot's docker ecosystem
 # (.github/dependabot.yml) moves the digest with the tag.
-FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
+FROM node:22-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS base
 RUN corepack enable
 WORKDIR /app
 
@@ -25,7 +25,7 @@ RUN pnpm --filter docs build
 # chart-release.sh scan) counted in this image, so it is removed here, and the base's packages are
 # brought up to the Alpine index on the day of the build: a digest-pinned base is frozen at its publish
 # date.
-FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runner
+FROM node:22-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runner
 RUN apk upgrade --no-cache \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
               /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
