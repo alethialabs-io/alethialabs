@@ -6,7 +6,7 @@
 # dependency installation and is absent from both the build and runtime.
 
 # Pinned by digest (#9026); see the `runtime` stage below.
-FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
+FROM node:22-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS base
 RUN corepack enable
 WORKDIR /app
 
@@ -39,7 +39,7 @@ RUN pnpm --filter console build
 # removed here, and the base's packages are brought up to the Alpine index on the day of the build:
 # a digest-pinned base is frozen at its publish date. Pinned by digest for a reproducible rebuild;
 # Dependabot's docker ecosystem (.github/dependabot.yml) moves the digest with the tag.
-FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runtime
+FROM node:22-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
 RUN apk upgrade --no-cache \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
               /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
