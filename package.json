@@ -134,10 +134,10 @@
     "release:pack": "node scripts/release/stage-public-packages.mjs && node scripts/release/publish-public-packages.mjs --dry-run"
   },
   "devDependencies": {
-    "@changesets/cli": "3.1.0",
+    "@changesets/cli": "3.2.0",
     "istanbul-lib-coverage": "3.2.2",
-    "prettier": "^3.10.2",
-    "turbo": "^2.11.14",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.16",
     "typescript": "5.9.3"
   },
   "packageManager": "pnpm@9.15.0",
