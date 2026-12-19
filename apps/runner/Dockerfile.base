@@ -81,7 +81,7 @@ RUN : "${TARGETARCH:?TARGETARCH must be set by buildx — build with --platform}
 # behind, and a minimal base is only minimal while it is current: what ships is the base PLUS whatever
 # its package index had on the day of the build. Dependabot's docker ecosystem moves the digest with
 # the tag; a new Alpine minor is a hand edit here.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Bring the base's own packages up to the index first: a digest-pinned base is frozen at its publish
 # date, and the release gate (scripts/release/chart-release.sh scan) refuses any fixable finding in it.
