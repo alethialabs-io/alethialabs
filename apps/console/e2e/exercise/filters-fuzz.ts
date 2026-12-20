@@ -302,8 +302,12 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 	}
 
 	const facets = await discoverFacets(page);
-	const choices = facets.flatMap((facet) => facet.options.filter((o) => !o.pressed && o.count > 0).map((option) => ({ facet, option })));
-	if (choices.length === 0) return notMeasured("no facet offered an unselected option with a count above zero", facets.length);
+	// An option is found again BY ITS LABEL, so a label two options share (two projects' "production"
+	// environments) cannot be driven: the click could land on the other one, and its count would be
+	// compared with the wrong rows. Such options are left out of every draw.
+	const unique = (facet: Facet) => facet.options.filter((o) => facet.options.filter((x) => x.label === o.label).length === 1);
+	const choices = facets.flatMap((facet) => unique(facet).filter((o) => !o.pressed && o.count > 0).map((option) => ({ facet, option })));
+	if (choices.length === 0) return notMeasured("no facet offered an unselected, uniquely labelled option with a count above zero", facets.length);
 	steps.push(`${facets.length} facet(s), ${choices.length} option(s) with rows`);
 
 	// ── round 1: one option
@@ -370,7 +374,7 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 	}
 	const picked = order.slice(0, Math.min(2, order.length));
 	for (const facet of picked) {
-		const options = facet.options.filter((o) => !o.pressed && o.count > 0);
+		const options = unique(facet).filter((o) => !o.pressed && o.count > 0);
 		if (options.length === 0) continue;
 		const option = rng.pick(options);
 		steps.push(`combine "${option.label}"`);
