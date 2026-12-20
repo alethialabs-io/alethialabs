@@ -141,3 +141,91 @@ func TestVaultBootstrapExplainsTheUnopenableVault(t *testing.T) {
 		t.Errorf("message names no remedy:\n%s", msg)
 	}
 }
+
+// ctxState is a state store whose writes fail once their context is done, as kubectl under
+// exec.CommandContext does — so a persist on a cancelled context is observable as a lost key.
+type ctxState struct{ *memState }
+
+func (s ctxState) Write(ctx context.Context, data map[string]string) error {
+	if err := ctx.Err(); err != nil {
+		s.writeAttempts++
+		return err
+	}
+	return s.memState.Write(ctx, data)
+}
+
+// terminatedDuringInit is a Vault whose init completes while the bootstrap is being terminated: the
+// termination signal lands after the request was sent.
+type terminatedDuringInit struct {
+	*fakeVault
+	terminate context.CancelFunc
+}
+
+func (v terminatedDuringInit) Init(ctx context.Context) (string, string, error) {
+	v.terminate()
+	if err := ctx.Err(); err != nil {
+		// A request on a cancelled context is abandoned by the client — and Vault may still have
+		// initialised. Model the worst case: initialised, key never returned.
+		v.initialized = true
+		return "", "", err
+	}
+	return v.fakeVault.Init(ctx)
+}
+
+// A bootstrap terminated after it sent Vault's init must still capture the key: the init request and
+// the persist run on a context termination does not cancel. This is the aws full-bar failure (run
+// 50656345595), where an evicted first attempt initialised Vault and stored nothing.
+func TestVaultBootstrapCapturesTheKeyWhenTerminatedDuringInit(t *testing.T) {
+	noBackoff(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fv := terminatedDuringInit{fakeVault: newFakeVault(), terminate: cancel}
+	st := ctxState{newMemState(nil)}
+
+	_ = vaultBootstrap(ctx, vaultOpts(), fv, st, func(context.Context, string) error { return nil })
+	if !slices.Contains(fv.calls, "init") {
+		t.Fatalf("init was never called: %v", fv.calls)
+	}
+	if st.data[vaultUnsealKeyField] != fv.initKey || st.data[vaultInitializedField] != "true" {
+		t.Fatalf("the unseal key was lost to the termination: state=%v", st.data)
+	}
+}
+
+// Once told to stop, a bootstrap must not START an init: an uninitialised Vault is recoverable by the
+// next attempt, one initialised by a dying process is not.
+func TestVaultBootstrapDoesNotInitialiseOnceToldToStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	fv := newFakeVault()
+	st := newMemState(nil)
+
+	err := vaultBootstrap(ctx, vaultOpts(), fv, st, func(context.Context, string) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "left uninitialised") {
+		t.Fatalf("want a refusal that says Vault was left uninitialised, got %v", err)
+	}
+	if slices.Contains(fv.calls, "init") || fv.initialized {
+		t.Fatalf("Vault was initialised by a bootstrap already told to stop: %v", fv.calls)
+	}
+	if len(st.writes) != 0 {
+		t.Fatalf("state was written: %v", st.writes)
+	}
+}
+
+// The detached section is bounded: the Job's grace period has to outlast it.
+func TestVaultCriticalContextIgnoresCancellationButIsBounded(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	cancel()
+	ctx, release := vaultCriticalContext(parent)
+	defer release()
+	if ctx.Err() != nil {
+		t.Fatal("the critical context inherited the parent's cancellation")
+	}
+	dl, ok := ctx.Deadline()
+	if !ok || time.Until(dl) > vaultCriticalBudget {
+		t.Fatalf("the critical context is unbounded or exceeds its budget: %v %v", dl, ok)
+	}
+	// The Job's terminationGracePeriodSeconds (90, packages/core/argocd) must exceed the budget.
+	if vaultCriticalBudget >= 90*time.Second {
+		t.Fatalf("vaultCriticalBudget %s does not fit inside the Job's 90s grace period", vaultCriticalBudget)
+	}
+}

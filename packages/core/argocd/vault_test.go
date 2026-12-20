@@ -484,3 +484,31 @@ func TestPerCloudSecretStoreNameAgreesWithManifestsStoreNameFor(t *testing.T) {
 			manifests.StoreNameFor("hetzner"))
 	}
 }
+
+// TestVaultBootstrapJobsSurviveDiskPressureAndTermination pins the two scheduling facts both Vault
+// bootstrap Jobs need. Vault shows the unseal key exactly once, so a bootstrap pod killed between
+// init and the key's write leaves a Vault nobody can open: the aws full bar (run 50656345595) lost
+// its add-on Vault that way, to an ephemeral-storage eviction. The request keeps the Job behind
+// every pod that sets none when the kubelet picks what to evict; the grace period gives a
+// terminated bootstrap time to finish the write it is in.
+func TestVaultBootstrapJobsSurviveDiskPressureAndTermination(t *testing.T) {
+	hetzner, err := HetznerVaultBootstrapJobManifest(HetznerVault{Secrets: []HetznerVaultSecret{{Name: "api-key", Generate: true}}}, "runner:v1")
+	if err != nil {
+		t.Fatalf("render hetzner: %v", err)
+	}
+	addon, err := AddOnBootstrapManifest(vaultBootstrapInstall(), "runner:v1")
+	if err != nil {
+		t.Fatalf("render add-on: %v", err)
+	}
+	for name, y := range map[string]string{"hetzner": hetzner, "add-on": addon} {
+		for _, want := range []string{"ephemeral-storage: 64Mi", "terminationGracePeriodSeconds: 90"} {
+			if !strings.Contains(y, want) {
+				t.Errorf("%s Vault bootstrap Job lacks %q:\n%s", name, want, y)
+			}
+		}
+		// A LIMIT would be an eviction of its own making.
+		if strings.Contains(y, "limits:") {
+			t.Errorf("%s Vault bootstrap Job sets a resource limit; only a request is wanted:\n%s", name, y)
+		}
+	}
+}
