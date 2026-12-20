@@ -96,6 +96,13 @@
 #                      three hours, and three hours of that VM is about EUR 0.30. EUR 1 is C-SELFHOST's
 #                      figure for the same shape, so the two are priced alike. Priced BEFORE the workflows
 #                      exist (PLANNED_WORKFLOWS below), so no dispatch can ever be the unpriced first one.
+#   C-BROWSER-AGENT 700 × runs   `gh workflow run browser-agent-acceptance.yml` — the beta acceptance bar
+#                      (#9617): per run, a fresh production account, one small Hetzner cluster for
+#                      15-30 minutes (EUR 0.05-0.30) and Claude model tokens (USD 4-8 measured shape,
+#                      hard-capped by the workflow's max_usd_per_run, default USD 15). EUR 7 a run;
+#                      multiplied by the `runs` input (default 3 → 2100). A `runs` the guard cannot read
+#                      as a positive integer is priced at the default 3. A rerun, or a raw `gh api`
+#                      dispatch whose inputs are unread, is charged the default 2100.
 #   C-LOCALE2E  1500   scripts/e2e/{provisioning,keyless-db,registry,secrets}-e2e.sh run locally:
 #                      the same real-cloud applies as one heavy nightly leg.
 #   C-HCLOUD     100   `hcloud --context alethia-e2e|alethia-sandbox <resource> create` — the
@@ -207,6 +214,7 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #   drill    C-DRILL
 #   selfhost C-SELFHOST
 #   oneclick C-ONECLICK
+#   browseragent C-BROWSER-AGENT (priced from its `runs` input)
 #
 # The table matches a workflow by FILE NAME, so it also prices a dispatch or rerun of the same file
 # in alethialabs-io/ops (`gh workflow run restore-drill.yml --repo alethialabs-io/ops`). These moved
@@ -241,6 +249,7 @@ wf_class() {
 	restore-drill.yml) echo drill ;;
 	selfhost-nightly.yml) echo selfhost ;;
 	oneclick-aws.yml | oneclick-azure.yml | selfhost-stack-proof.yml) echo oneclick ;;
+	browser-agent-acceptance.yml) echo browseragent ;;
 	*) echo unknown ;;
 	esac
 }
@@ -641,6 +650,18 @@ rule_workflow() {
 		charge C-ONECLICK 100 "gh workflow run $file"
 		return 0
 	fi
+	if [ "$class" = browseragent ]; then
+		# 700 per run × the `runs` input (default 3). Anything not a positive integer is priced at the
+		# default, never below it.
+		local runs=3
+		for a in "${inputs[@]}"; do
+			case "$a" in
+			runs=[1-9] | runs=[1-9][0-9]) runs="${a#runs=}" ;;
+			esac
+		done
+		charge C-BROWSER-AGENT $((700 * runs)) "gh workflow run $file (runs=$runs × EUR 7)"
+		return 0
+	fi
 	# nightly
 	local heavy=0 keyless=0 providers=1 names="" maxcfg=0 provider=""
 	for a in "${inputs[@]}"; do
@@ -797,6 +818,11 @@ rule_rerun() {
 		charge C-RERUN 100 "gh run rerun $id ($wf)"
 		return 0
 		;;
+	browseragent)
+		# A run object carries no inputs: priced at the default runs=3.
+		charge C-RERUN 2100 "gh run rerun $id ($wf, runs unread → 3 × EUR 7)"
+		return 0
+		;;
 	esac
 	# nightly: one charge per Provision job the rerun runs again
 	gh_lookup jobs run view "$id" ${RERUN_REPO:+-R "$RERUN_REPO"} --json jobs \
@@ -850,6 +876,7 @@ rule_gh() {
 			drill) charge C-DRILL 100 "gh api …/workflows/$f/dispatches" ;;
 			selfhost) charge C-SELFHOST 100 "gh api …/workflows/$f/dispatches" ;;
 			oneclick) charge C-ONECLICK 100 "gh api …/workflows/$f/dispatches" ;;
+			browseragent) charge C-BROWSER-AGENT 2100 "gh api …/workflows/$f/dispatches (runs unread → 3)" ;;
 			esac
 			charge C-UNKNOWN 100 "gh api …/workflows/$f/dispatches (inputs unread, or workflow not in the table)"
 		fi
@@ -1057,6 +1084,7 @@ case "$*" in
 *actions/runs/114*) echo ".github/workflows/selfhost-nightly.yml schedule" ;;
 *actions/runs/115*) echo ".github/workflows/oneclick-aws.yml workflow_dispatch" ;;
 *actions/runs/116*) echo ".github/workflows/selfhost-stack-proof.yml workflow_dispatch" ;;
+*actions/runs/117*) echo ".github/workflows/browser-agent-acceptance.yml workflow_dispatch" ;;
 *actions/runs/106*) echo '{"message":"Not Found","documentation_url":"x","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
 "run view 104 "*)
 	printf '1\tsuccess\tResolve dimension\n5551\tfailure\tProvision + verify + teardown (real cloud) (hetzner)\n'
@@ -1158,6 +1186,15 @@ STUB
 	c 100 'gh workflow run selfhost-stack-proof.yml -f cloud=aws'
 	c 100 'gh run rerun 115'
 	c 100 'gh run rerun 116 --failed'
+	# the beta acceptance bar (#9617): EUR 7 a run × the runs input, C-BROWSER-AGENT
+	c 2100 'gh workflow run browser-agent-acceptance.yml -f channel_issue=1 -f approvers=a'
+	c 700 'gh workflow run browser-agent-acceptance.yml -f runs=1'
+	c 3500 'gh workflow run browser-agent-acceptance.yml -f runs=5 --ref dev'
+	c 2100 'gh workflow run browser-agent-acceptance.yml -f runs=0'
+	c 2100 'gh workflow run browser-agent-acceptance.yml -f runs=lots'
+	c 2200 'gh workflow run browser-agent-acceptance.yml --json'
+	c 2100 'gh run rerun 117'
+	c 2200 'gh api -X POST repos/o/r/actions/workflows/browser-agent-acceptance.yml/dispatches -f ref=dev'
 	# what the guard cannot price is charged C-UNKNOWN, never refused
 	c 100 'gh workflow run not-in-the-table.yml'
 	c 100 'gh workflow run 123456'
@@ -1576,7 +1613,9 @@ mutation_test() {
 	trap 'rm -rf "$dir"' EXIT
 	mkdir -p "$dir/lib"
 	cp "${self%/*}/lib/cmdline.sh" "$dir/lib/"
-	ids="$(grep -vE '^[[:space:]]*#' "$self" | grep -oE '(refuse|charge) [RC]-[A-Z0-9]+' | awk '{print $2}' | sort -u)"
+	# A rule id may carry more than one hyphen (C-BROWSER-AGENT): read the whole id, or the mutant
+	# would disable a prefix nothing matches and report a survivor that never existed.
+	ids="$(grep -vE '^[[:space:]]*#' "$self" | grep -oE '(refuse|charge) [RC]-[A-Z0-9]+(-[A-Z0-9]+)*' | awk '{print $2}' | sort -u)"
 	for id in $ids; do
 		copy="$dir/guard-spend.sh"
 		sed -E "s/(refuse|charge) $id( |\$)/true $id\\2/g" "$self" >"$copy"

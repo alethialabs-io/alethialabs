@@ -205,6 +205,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
     "@aws-sdk/client-sesv2": "^3.1189.0",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
