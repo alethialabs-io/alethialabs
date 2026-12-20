@@ -20,7 +20,10 @@ module "cluster" {
 
   # #1987: [] unless the project set a network allow-list, in which case modules/network created a
   # group for it. Brownfield has no such group, which checks_network.tf reports rather than drops.
-  security_group_ids = try(module.network[0].operator_allow_list_security_group_ids, null) != null ? module.network[0].operator_allow_list_security_group_ids : []
+  # #9626: the length is decided by the plan-known predicate modules/network counts the group on
+  # (local.operator_allow_list_enabled, network.tf); the probe decides only the element, since a
+  # probe choosing the whole list is unknown at plan.
+  security_group_ids = local.operator_allow_list_enabled ? [try(module.network[0].operator_allow_list_security_group_ids, null) != null ? one(module.network[0].operator_allow_list_security_group_ids) : null] : []
 
   instance_types    = var.ack_instance_types
   node_min_size     = var.ack_node_min_size
