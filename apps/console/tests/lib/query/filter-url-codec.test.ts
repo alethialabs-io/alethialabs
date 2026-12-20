@@ -44,6 +44,56 @@ describe("the codec", () => {
 		expect(decodeFilterValue("a,b", "")).toBe("a,b");
 	});
 
+	it("keeps a comma INSIDE an array item as one item through the URL round trip (#9621)", () => {
+		const providers = ["Amazon Web Services, Inc.", "Google LLC"];
+		const encoded = encodeFilterValue(providers);
+		expect(encoded).toBe("Amazon Web Services%2C Inc.,Google LLC");
+		// The trip the hook makes: set on URLSearchParams, serialize, parse back, decode.
+		const params = new URLSearchParams();
+		params.set("providers", encoded);
+		const reread = new URLSearchParams(params.toString());
+		expect(filtersFromUrl(reread, { providers: [] })).toEqual({ providers });
+		expect(decodeFilterValue(encoded, [])).toEqual(providers);
+	});
+
+	it("still decodes a plain comma list written before the escape, exactly as before", () => {
+		expect(decodeFilterValue("aws,gcp,azure", [])).toEqual(["aws", "gcp", "azure"]);
+		expect(decodeFilterValue("a,,b,", [])).toEqual(["a", "b"]);
+		expect(filtersFromUrl(new URLSearchParams("statuses=ACTIVE,FAILED"), { statuses: [] })).toEqual({
+			statuses: ["ACTIVE", "FAILED"],
+		});
+		// A value with nothing to escape encodes to the same string it always did.
+		expect(encodeFilterValue(["aws", "gcp"])).toBe("aws,gcp");
+	});
+
+	it("round-trips the edge values: `%`, a literal `%2C`, a lone comma, and empties", () => {
+		const cases: string[][] = [
+			["50%"],
+			["%2C"],
+			["%252C", "%25"],
+			[","],
+			[",,", "a,", ",b"],
+			["Amazon Web Services, Inc.", "x%y,z"],
+			[],
+		];
+		for (const value of cases) {
+			const params = new URLSearchParams();
+			params.set("v", encodeFilterValue(value));
+			const raw = new URLSearchParams(params.toString()).get("v");
+			expect(raw === null ? null : decodeFilterValue(raw, [])).toEqual(value);
+		}
+		// An empty item carries nothing and drops, as it did before.
+		expect(decodeFilterValue(encodeFilterValue(["", "a"]), [])).toEqual(["a"]);
+		expect(decodeFilterValue("", [])).toEqual([]);
+		// Lower-case escapes (a hand-typed link) read the same.
+		expect(decodeFilterValue("a%2cb", [])).toEqual(["a,b"]);
+	});
+
+	it("never escapes or splits a string-shaped filter", () => {
+		expect(encodeFilterValue("a, b%2C")).toBe("a, b%2C");
+		expect(decodeFilterValue("a, b%2C", "")).toBe("a, b%2C");
+	});
+
 	it("reads an array as default regardless of order, and a string by equality", () => {
 		expect(isDefaultFilterValue(["b", "a"], ["a", "b"])).toBe(true);
 		expect(isDefaultFilterValue(["a"], [])).toBe(false);
