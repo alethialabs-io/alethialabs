@@ -3,12 +3,9 @@
 
 import type { Folder, Item, Node } from 'fumadocs-core/page-tree';
 import { source } from '@/lib/source';
-import { type IndexEntry, type IndexSection, renderLlmsIndex } from './render-index';
+import { type IndexEntry, type IndexSection, renderLlmsIndex, SUMMARY } from './render-index';
 
 export const revalidate = false;
-
-const SUMMARY =
-  'Alethia is a multi-cloud Kubernetes control plane: design infrastructure on a canvas or in alethia.yaml, review a verified plan, and apply it to AWS, GCP, Azure or Hetzner through a runner. These docs cover the console, the alethia CLI, the runner and self-hosting.';
 
 /** The index entry for one page node, read from the page's own frontmatter. */
 function entryFor(node: Item): IndexEntry | null {
