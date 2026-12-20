@@ -116,6 +116,26 @@ spec:
                so the blast radius inside the parent zone is unchanged. */}}
         extraArgs:
           - --aws-zone-match-parent
+        {{- if .Route53ZoneID }}
+        {{- /* ...and that SAME widening reaches zones the controller may not touch. The IAM
+               policy (modules/eks/irsa.tf, aws_iam_policy.external_dns) grants record access on
+               exactly ONE zone, route53_zone_id. When the template creates the environment's own
+               zone (`<env>.example.com`) and the account ALSO holds its parent (`example.com`) —
+               the usual way a delegated subdomain is set up — zone-match-parent discovers both,
+               external-dns lists the parent's records, Route53 answers AccessDenied, and the
+               controller exits FATAL on every start: CrashLoopBackOff, Application Degraded.
+
+               MEASURED on the aws full bar, run 50656345595: domainFilter
+               50656345595-1.e2e.alethialabs.io, the template's zone Z07430796DX8KXZCKX0, and
+               "not authorized to perform: route53:ListResourceRecordSets on resource:
+               arn:aws:route53:::hostedzone/Z09360501NE3C789O2OAY" — the e2e.alethialabs.io parent.
+
+               zoneIdFilters is applied BEFORE the domain match in zone discovery, so with it the
+               controller sees only the zone it is allowed to write. A customer zone passed as
+               dns_hosted_zone is the same value, so the parent-zone case above keeps working. */}}
+        zoneIdFilters:
+          - {{ .Route53ZoneID }}
+        {{- end }}
         {{- end }}
         txtOwnerId: {{ .Environment }}-{{ .Region }}-{{ .DNSZoneID }}
   destination:

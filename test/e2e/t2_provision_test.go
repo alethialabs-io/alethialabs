@@ -800,6 +800,11 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	//     remintBefore with a certificate minted by the runner binary's own `talos-kubeconfig`
 	//     (#5339); the runner's own write is what its deploy steps used, and is exercised there.
 	kc := assertT2KubeconfigNodesReady(t, ctx)
+	// Keep the cluster's git repository Secrets on a live token for the rest of the test. The
+	// product's in-cluster refresher cannot reach this stand-in console, so the harness renews them
+	// itself (t2_git_cred_renew.go); without it ArgoCD's git reads fail an hour after the deploy job
+	// fetched its token.
+	t.Cleanup(startArgoRepoCredRenewal(ctx, kc, t.Logf))
 
 	// (6) GitOps actually CONVERGED (BYOC A0.2): every ArgoCD Application the deploy
 	//     is on record as having shipped — derived from the persisted infra_services +
