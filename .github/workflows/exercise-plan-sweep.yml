@@ -159,15 +159,23 @@ jobs:
 
       # Uploaded whenever a target was measured, and then all three files are mandatory: the driver
       # writes them on every run that got past its arguments (the ledger empty when nothing failed),
-      # so a missing one is a defect.
+      # so a missing one is a defect. One path per upload: if-no-files-found is checked once over all
+      # of a step's paths, so two paths in one step would let either stand in for the other.
       - name: Upload the report
         if: ${{ !cancelled() && steps.target.outputs.measured == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: exercise-plan-sweep-report
-          path: |
-            plan-sweep-report.json
-            plan-sweep-summary.md
+          path: plan-sweep-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the summary
+        if: ${{ !cancelled() && steps.target.outputs.measured == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-plan-sweep-summary
+          path: plan-sweep-summary.md
           if-no-files-found: error
           retention-days: 30
 
