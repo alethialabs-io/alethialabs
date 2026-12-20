@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.10](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.9...v1.0.0-alpha.10) (2026-12-20)
+
+
+### Bug Fixes
+
+* **oneclick:** with no domain, serve HTTPS on the public IP so MCP discovery works from outside ([#9584](https://github.com/alethialabs-io/alethialabs/issues/9584)) ([c605b2c](https://github.com/alethialabs-io/alethialabs/commit/c605b2c5f7915889de450ec6def3df5d82f8e4d3)), refs [#9289](https://github.com/alethialabs-io/alethialabs/issues/9289)
+
 ## [1.0.0-alpha.9](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.8...v1.0.0-alpha.9) (2026-12-18)
 
 
