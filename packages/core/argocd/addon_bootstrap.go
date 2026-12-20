@@ -238,6 +238,10 @@ spec:
     spec:
       serviceAccountName: %[1]s
       restartPolicy: Never
+      # Time for a bootstrap that is told to stop between Vault's init and the write of the unseal
+      # key to finish that write (vault_bootstrap.go persists it on a context termination does not
+      # cancel, retrying for ~15s). Vault shows the key exactly once; see vaultUnsealGrace.
+      terminationGracePeriodSeconds: 90
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -252,6 +256,16 @@ spec:
             - --api-base=%[5]s
             - --state-secret=%[6]s
             - --state-namespace=%[2]s
+          # An ephemeral-storage REQUEST, deliberately with no limit. Under node disk pressure the
+          # kubelet evicts first the pods whose usage exceeds their request, and a pod with no
+          # request exceeds it with its first byte. This Job was exactly that pod on the aws full
+          # bar (run 50656345595): evicted for ephemeral-storage five seconds before Vault finished
+          # initialising, so the unseal key was never written and every retry found an initialised
+          # Vault it could not open. The Job writes a few kilobytes; with the request it ranks
+          # behind every chart pod that sets none. A limit would add an eviction of its own.
+          resources:
+            requests:
+              ephemeral-storage: 64Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

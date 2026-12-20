@@ -15,9 +15,11 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -153,6 +155,13 @@ func RunVaultBootstrap(ctx context.Context, args []string) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
+	// Termination CANCELS the context instead of killing the process. Go's default for SIGTERM is to
+	// exit on the spot, which is the one thing this Job must not do between Vault's init and the
+	// write of the unseal key: vaultBootstrap refuses to START an init once told to stop, and
+	// finishes the init-and-persist it is already in on a context termination does not cancel
+	// (vaultCriticalContext). The Job's terminationGracePeriodSeconds is sized for that write.
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
+	defer stop()
 	client := &vaultAPI{base: strings.TrimRight(o.APIBase, "/"), http: &http.Client{Timeout: vaultHTTPTimeout}}
 	return vaultBootstrap(ctx, o, client, &kubeSecretStore{namespace: o.StateNamespace, name: o.StateSecret},
 		func(ctx context.Context, token string) error {
@@ -224,6 +233,23 @@ const vaultPersistAttempts = 5
 // A var, not a const, so tests can drive the retry logic without sleeping. Nothing else writes it.
 var vaultPersistBackoff = time.Second
 
+// vaultCriticalBudget bounds Vault's init plus the unseal key's write once they are detached from
+// termination: the init request (vaultHTTPTimeout) and every persist attempt with its backoff, with
+// slack. The Job's terminationGracePeriodSeconds (packages/core/argocd) must exceed it, or the kubelet
+// kills the process mid-write anyway.
+const vaultCriticalBudget = 75 * time.Second
+
+// vaultCriticalContext returns the context for the init-and-persist section: it keeps the parent's
+// values but NOT its cancellation, and ends after vaultCriticalBudget instead.
+//
+// A termination that lands after Init was sent cannot be allowed to abort the request (Vault may
+// complete the init after the client gave up) or the write that captures the key — either way the
+// key is lost and the Vault can never be opened. Every other step of the bootstrap is safely
+// repeatable and keeps the cancellable context.
+func vaultCriticalContext(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(parent), vaultCriticalBudget)
+}
+
 // persistVaultState writes the state Secret, retrying because losing this write loses the Vault.
 //
 // Returns the LAST error, with the attempt count, so a log reader can tell one refusal from five —
@@ -291,7 +317,21 @@ func vaultBootstrap(
 
 	rootToken := ""
 	if !initialized {
-		key, root, iErr := client.Init(ctx)
+		// Init is the point of no return: from here the only copy of the unseal key is in this
+		// process until it is written. So it is never STARTED by a bootstrap that has been told to
+		// stop — an eviction, a node drain, a deleted Job. Left uninitialised, the next attempt
+		// initialises it cleanly; initialised by a process about to die, no attempt ever can.
+		//
+		// Measured on the aws full bar (run 50656345595): the first bootstrap pod was evicted for
+		// node ephemeral-storage pressure at 17:56:47, Vault logged "root token generated" at
+		// 17:56:52, and every later attempt found an initialised Vault and no stored key.
+		if cErr := ctx.Err(); cErr != nil {
+			return fmt.Errorf("vault-bootstrap: told to stop before initialising Vault, so it is left "+
+				"uninitialised for the next attempt: %w", cErr)
+		}
+		critical, release := vaultCriticalContext(ctx)
+		defer release()
+		key, root, iErr := client.Init(critical)
 		if iErr != nil {
 			return fmt.Errorf("vault-bootstrap: init: %w", iErr)
 		}
@@ -301,7 +341,7 @@ func vaultBootstrap(
 		// Persist BEFORE unsealing. Vault shows these exactly once; a crash between init and write
 		// leaves a Vault nobody can ever unseal, which is unrecoverable rather than merely broken.
 		stored = map[string]string{vaultUnsealKeyField: key, vaultInitializedField: "true"}
-		if wErr := persistVaultState(ctx, state, stored); wErr != nil {
+		if wErr := persistVaultState(critical, state, stored); wErr != nil {
 			return fmt.Errorf("vault-bootstrap: persist unseal key: %w", wErr)
 		}
 		rootToken = root
