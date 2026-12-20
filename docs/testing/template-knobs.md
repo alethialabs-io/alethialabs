@@ -18,7 +18,7 @@ provisioned.
 | Cloud | knobs | reachable | settable (offered) | declared-and-dead |
 |---|---:|---:|---:|---:|
 | alibaba | 63 | 45 | 10 | 1 |
-| aws | 170 | 133 | 62 | 0 |
+| aws | 170 | 134 | 63 | 0 |
 | azure | 100 | 74 | 33 | 1 |
 | gcp | 110 | 90 | 38 | 0 |
 | hetzner | 40 | 30 | 8 | 1 |
@@ -36,12 +36,12 @@ by no resource or module argument — the shape a raw variable count cannot tell
 |---|---:|---:|---:|---:|---:|
 | bucket | 0 / 2 | 3 / 16 | 1 / 9 | 5 / 12 | 0 / 9 |
 | cache | 0 / 6 | 5 / 18 | 3 / 6 | 3 / 11 | — |
-| cluster | 8 / 17 | 21 / 32 | 14 / 22 | 13 / 23 | 6 / 15 |
+| cluster | 8 / 17 | 20 / 31 | 14 / 22 | 13 / 23 | 6 / 15 |
 | database | 0 / 8 | 4 / 11 | 8 / 16 | 10 / 17 | — |
 | dns | 1 / 5 | 7 / 16 | 4 / 8 | 3 / 7 | 2 / 5 |
-| network | 1 / 6 | 1 / 4 | 0 / 5 | 2 / 7 | 0 / 6 |
+| network | 1 / 6 | 3 / 6 | 0 / 5 | 2 / 7 | 0 / 6 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | 2 / 4 | — |
-| platform | 0 / 6 | 0 / 22 | 0 / 9 | 0 / 10 | 0 / 5 |
+| platform | 0 / 6 | 0 / 21 | 0 / 9 | 0 / 10 | 0 / 5 |
 | queue | 0 / 2 | 0 / 4 | 0 / 3 | 0 / 2 | — |
 | registry | 0 / 7 | 10 / 15 | 2 / 3 | 0 / 6 | — |
 | secret | 0 / 1 | 3 / 11 | 0 / 8 | 0 / 7 | — |
