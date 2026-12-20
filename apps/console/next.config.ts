@@ -277,8 +277,16 @@ const nextConfig: NextConfig = withNextIntl({
 				},
 			],
 		);
+		// The public documents an AI agent probes a site for (lib/ai/agent-discovery). `beforeFiles`
+		// for the same reason as the OAuth documents: without these the `/{org}` wildcard claimed
+		// all three paths and redirected an agent to /login.
+		const agentDiscovery = [
+			{ source: "/llms.txt", destination: "/api/agent-discovery/llms.txt" },
+			{ source: "/AGENTS.md", destination: "/api/agent-discovery/agents.md" },
+			{ source: "/.well-known/mcp.json", destination: "/api/mcp/server-card" },
+		];
 		return {
-			beforeFiles: [...getHost, ...oauthMetadata],
+			beforeFiles: [...getHost, ...oauthMetadata, ...agentDiscovery],
 			afterFiles: [...docs, ...posthog],
 		};
 	},
