@@ -777,6 +777,53 @@ func keysOf(files map[string]string) []string {
 	return out
 }
 
+// TestExternalDNS_AWSIsPinnedToTheZoneItMayWrite is the guard for the other half of
+// --aws-zone-match-parent: the widened discovery also finds a parent zone the IAM policy grants
+// nothing on, and external-dns exits FATAL on the AccessDenied. Measured on the aws full bar, run
+// 50656345595 (template zone for the environment, parent zone in the same account, CrashLoopBackOff).
+// The pin is the root output route53_zone_id — the zone eks.tf hands the IAM policy.
+func TestExternalDNS_AWSIsPinnedToTheZoneItMayWrite(t *testing.T) {
+	outputs := map[string]interface{}{
+		"eks_cluster_name":          "eks-demo",
+		"karpenter_sa_role":         testKarpenterRoleArn,
+		"eks_irsa_external_dns_arn": "arn:aws:iam::acct-123:role/x",
+		"route53_zone_id":           "Z07430796DX8KXZCKX0",
+	}
+	facts := BuildFromOutputs(outputs, cfg("aws"))
+	if facts.Route53ZoneID != "Z07430796DX8KXZCKX0" {
+		t.Fatalf("Route53ZoneID = %q, want the route53_zone_id output", facts.Route53ZoneID)
+	}
+	aws := renderAll(t, facts)["external-dns.yaml"]
+	if aws == "" {
+		t.Fatal("aws external-dns did not render at all")
+	}
+	if !strings.Contains(aws, "zoneIdFilters:\n          - Z07430796DX8KXZCKX0") {
+		t.Errorf("aws external-dns must be pinned to the zone its IAM policy grants:\n%s", aws)
+	}
+	// txtOwnerId keeps the CUSTOMER zone id (cfg's "zone-1"), not the output: changing the owner id
+	// of an existing environment would orphan every record it already wrote.
+	if !strings.Contains(aws, "txtOwnerId: development-us-east-1-zone-1") {
+		t.Errorf("txtOwnerId must not move to the output zone id:\n%s", aws)
+	}
+
+	// No output (an older state, or a stack that exports none) renders no filter — an EMPTY
+	// zoneIdFilters entry would match no zone at all.
+	delete(outputs, "route53_zone_id")
+	if body := renderAll(t, BuildFromOutputs(outputs, cfg("aws")))["external-dns.yaml"]; strings.Contains(body, "zoneIdFilters") {
+		t.Errorf("no route53_zone_id output must render no zoneIdFilters:\n%s", body)
+	}
+
+	// Another cloud never reads the aws output, so it never gets the filter.
+	gcp := renderAll(t, BuildFromOutputs(map[string]interface{}{
+		"gke_cluster_name":             "gke-demo",
+		"external_dns_service_account": "extdns@proj.iam.gserviceaccount.com",
+		"route53_zone_id":              "Z07430796DX8KXZCKX0",
+	}, cfg("gcp")))["external-dns.yaml"]
+	if gcp == "" || strings.Contains(gcp, "zoneIdFilters") {
+		t.Errorf("gcp external-dns must render, without the aws zone filter:\n%s", gcp)
+	}
+}
+
 // TestExternalDNS_AWSMatchesTheParentZone is the regression guard for the defect that made every
 // AWS Ingress unresolvable while external-dns reported Healthy.
 //
