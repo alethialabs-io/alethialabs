@@ -30,7 +30,15 @@
 # Env: ALETHIA_DIR (default /opt/alethia; compose), BASE_URL (default http://localhost for compose, URL
 #      for kubernetes), NAMESPACE and RELEASE (kubernetes; see selfhost-helm-lib.sh), RUNNER_SINCE (a UTC
 #      time, YYYY-MM-DDTHH:MM:SSZ: only a heartbeat after it counts — after a restore or an upgrade
-#      the table holds the previous runner's recent heartbeats, which prove nothing about this one).
+#      the table holds the previous runner's recent heartbeats, which prove nothing about this one),
+#      CONNECT_TO (a curl --connect-to value, HOST:PORT:CONNECT_HOST:CONNECT_PORT: the health check
+#      connects there instead of to BASE_URL's own address, while the URL, and so the TLS name the
+#      certificate is verified against, stays BASE_URL. The one-click legs run this ON the VM against
+#      https://<its public IP>, and a VM cannot always reach its own public address: an Azure VM's
+#      request to it never answered in one-click Azure run 50607654757 (#9289), while the same request
+#      from EC2 did. So there the check goes to 127.0.0.1:443, still through Caddy and its certificate
+#      for the IP, and the public path is proved from outside the VM instead. Not applied to the MCP
+#      check, so it requires --skip-mcp).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -77,9 +85,17 @@ else
 	trap diagnostics_on_failure EXIT
 fi
 
+health_curl=(curl -fs -o /dev/null)
+if [ -n "${CONNECT_TO:-}" ]; then
+	[ "$MCP" -eq 0 ] || ci_fail "CONNECT_TO is applied to the health check only; the MCP check would still use BASE_URL's own address, so pass --skip-mcp and prove MCP from where that address is reachable"
+	[[ "$CONNECT_TO" =~ ^[0-9A-Za-z.-]*:[0-9]*:[0-9A-Za-z.-]+:[0-9]+$ ]] || ci_fail "CONNECT_TO is not HOST:PORT:CONNECT_HOST:CONNECT_PORT: $CONNECT_TO"
+	health_curl+=(--connect-to "$CONNECT_TO")
+	VIA="$VIA, connecting to ${CONNECT_TO#*:*:}"
+fi
+
 ci_log "1. console health through $VIA ($BASE_URL/api/health, up to ${HEALTH_TIMEOUT}s)"
 waited=0
-until target_reach && curl -fs -o /dev/null "$BASE_URL/api/health"; do
+until target_reach && "${health_curl[@]}" "$BASE_URL/api/health"; do
 	[ "$waited" -lt "$HEALTH_TIMEOUT" ] || ci_fail "/api/health did not answer 200 within ${HEALTH_TIMEOUT}s"
 	sleep 5
 	waited=$((waited + 5))
