@@ -126,7 +126,10 @@ export async function readRows(page: Page): Promise<Rows> {
 		const fold = (el: Element) =>
 			(el instanceof HTMLElement ? el.innerText : (el.textContent ?? ""))
 				.toLowerCase()
-				.replace(/\b(just now|yesterday|today|an? (second|minute|hour|day|week|month|year)s? ago|in an? (second|minute|hour|day))\b/g, "~")
+				// A relative time, WITH its qualifier: "less than a minute ago" and "1 minute ago" are the
+				// same row read a minute apart (date-fns' formatDistance wording, which the console uses).
+				.replace(/\b(?:less than |about |over |almost |nearly )?(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?(?: ago)?\b/g, "~")
+				.replace(/\bin ~|~ ago|\bjust now\b|\byesterday\b|\btoday\b/g, "~")
 				.replace(/\d+/g, "#")
 				.replace(/\s+/g, " ")
 				.trim()
@@ -273,7 +276,8 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 	const record = (check: CheckId, ok: boolean, detail: string) => checks.push({ check, ok, detail });
 	const facetParams = [...new Set(target.surfaces.flatMap((s) => s.params.filter((p) => p.array).map((p) => p.param)))];
 	const allParams = [...new Set(target.surfaces.flatMap((s) => s.params.map((p) => p.param)))];
-	const hasSearch = target.surfaces.some((s) => s.searchParam !== null);
+	const searchParams = target.surfaces.flatMap((s) => (s.searchParam === null ? [] : [s.searchParam]));
+	const hasSearch = searchParams.length > 0;
 	const notMeasured = (reason: string, facets = 0): FuzzOutcome => ({ status: "not-measured", reason, facets, checks, steps });
 
 	await page.goto(target.url, { waitUntil: "domcontentloaded" });
@@ -378,7 +382,9 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 	if (searched) {
 		steps.push(`search "${SEARCH_TOKEN}"`);
 		await input.fill(SEARCH_TOKEN);
-		await page.waitForTimeout(800);
+		// The search reaches the URL once its debounce fires; only then is the list's answer the search's.
+		await waitForUrl(page, (u) => searchParams.some((p) => new URL(u).searchParams.get(p) === SEARCH_TOKEN), 5_000);
+		await page.waitForTimeout(300);
 	}
 	await settle(page);
 	const combined = await readRows(page);
@@ -387,8 +393,11 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 		const empty = await readEmptyState(page);
 		const error = await errorShowing(page);
 		record("empty", empty.rendered && empty.handRolledOutside === 0 && error === null, `EmptyState ${empty.rendered ? "rendered" : "missing"}; ${empty.handRolledOutside} hand-rolled "no results"; ${error === null ? "no error" : `error: ${error}`}`);
-	} else if (searched) {
+	} else if (searched && combined.singleList) {
 		record("empty", false, `a nonsense search ("${SEARCH_TOKEN}") with the combination still shows ${combined.keys.length} row(s)`);
+	} else if (searched) {
+		// A page of several lists (the alerts hub) searches ONE of them; the others keep their rows.
+		steps.push(`the search left ${combined.keys.length} row(s) across several lists, so no zero-row state was asked`);
 	} else {
 		steps.push(`the combination left ${combined.keys.length} row(s) and the bar has no search, so no zero-row state was reached`);
 	}
