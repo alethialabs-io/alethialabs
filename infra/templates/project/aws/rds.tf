@@ -12,7 +12,7 @@ module "rds_maindb" {
   project_name   = var.project_name
 
   rds_vpc_id  = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
-  rds_subnets = try(module.common_vpc[0].database_subnets, null) != null ? module.common_vpc[0].database_subnets : var.vpc_private_subnet_ids
+  rds_subnets = local.database_subnet_ids
   # The cluster's node security group is what the DB admits traffic from — but a database is
   # provisionable WITHOUT a cluster (`create_rds = true, provision_eks = false`), and the unguarded
   # [0] failed the whole plan there (#1772). An empty list means "no cluster to admit";

@@ -121,15 +121,36 @@
  *
  * So a probe whose TRUE ARM is a LIST LITERAL is its own finding, whatever consumes it.
  *
- * NOT a finding: `probe ? module.x[0].names : []`, where the output is ITSELF the list. The
- * comparison is unknown only when the output is WHOLLY unknown (a known list holding unknown
- * elements compares to null as known-true — cty asks only the top-level value), and then the true
- * arm has an unknown length anyway; the probe loses nothing that was there. Eleven root outputs and
- * alibaba/cluster.tf's `security_group_ids` have that shape. It is the literal that manufactures a
- * known length out of a scalar, and so the literal that the probe can make unknown.
+ * A PROBE THAT CHOOSES A WHOLE LIST IS THE SAME FINDING, and this paragraph used to say the
+ * opposite. It read: `probe ? module.x[0].names : []` is safe because "a known list holding unknown
+ * elements compares to null as known-true — cty asks only the top-level value". cty does; `try()`
+ * never lets it. HCL's try() returns a WHOLLY unknown value whenever anything its argument reads is
+ * not WHOLLY known (ext/tryfunc, `dependsOnUnknowns`), so `try(module.vpc[0].database_subnets, null)`
+ * on a fresh VPC — three subnets, ids known after apply — is unknown, `!= null` is unknown, and the
+ * conditional's result is a list of UNKNOWN LENGTH although the module's own output had a known one.
+ * aws/elasticache.tf passed exactly that into cloudposse/elasticache-redis, whose subnet group is
+ * `count = … length(var.subnets) > 0 ? 1 : 0`, and every fresh aws stack with a cache failed its
+ * first plan from #3573 (2026-09-01) until #9626 — found by the full bar on 2026-12-20 (run
+ * 50631523684), because the last cache-bearing aws run was the maxconfig PASS of 2026-08-26.
+ * Measured on OpenTofu 1.12.3 with nothing but terraform_data: the list-choosing probe fails the
+ * plan "Invalid count argument", the same list built per element plans.
+ *
+ * So, outside an `output` block, a probe is ALSO a finding when it can be seen to choose a list:
+ * its true arm is a list function over the output (`slice(`, `concat(`, `compact(` …), or its
+ * fallback is a list — a `[` literal or a `var.` declared `list(`/`set(`/`tuple(` in the same module
+ * directory. A root output is a graph leaf: nothing can count it, and an unknown length there costs
+ * nothing, which is why the eleven root outputs of that shape stay clean. What it CANNOT see is a
+ * fallback wrapped onto the next line (alibaba/network.tf's `vswitch_ids`) or a fallback that is a
+ * local; both are left to the author, as the typed fallback is.
+ *
  * The rewrite gates the length on something plan-known and keeps the probe on the element:
  *
  *     var.provision_x ? [try(module.x[0].out, null) != null ? module.x[0].out : null] : []
+ *
+ * and, for a list output, indexes it across a plan-known range (aws/networking.tf's
+ * `vpc_*_subnet_ids` locals carry the worked form):
+ *
+ *     var.provision_x ? [for i in range(N) : try(module.x[0].outs, null) != null ? (length(module.x[0].outs) > i ? module.x[0].outs[i] : null) : null] : var.fallback
  *
  * A consumer that only renders the list (a jsonencode()d policy) would have survived the unknown
  * length; it is reported anyway, because the guard reads lines, not sinks, and the element-probing
@@ -438,16 +459,67 @@ function isModuleProbeGuarded(line, address, column) {
  * list's LENGTH, which is unknown at plan whenever the output is known-after-apply. Returns the
  * probed addresses. Positional, like `ternaryArm`: the question is only what the arm STARTS with.
  */
-function lengthChoosingProbes(line) {
+function lengthChoosingProbes(line, listVars = new Set(), inOutput = false) {
 	const out = [];
 	const probe = /try\((module\.[a-z0-9_]+)\[0\]\.[a-z0-9_]+, null\) != null/gi;
 	let m;
 	while ((m = probe.exec(line))) {
 		const arm = ternaryArm(line, m.index + m[0].length);
 		if (arm === null) continue;
-		if (line.slice(arm.question + 1).trimStart().startsWith("[")) out.push(m[1]);
+		const trueArm = line.slice(arm.question + 1, arm.colon).trimStart();
+		if (trueArm.startsWith("[")) {
+			out.push(m[1]);
+			continue;
+		}
+		// The whole-list forms (#9626). A root output is a leaf nothing can count, so it is exempt.
+		if (inOutput) continue;
+		if (LIST_FUNCTION.test(trueArm)) {
+			out.push(m[1]);
+			continue;
+		}
+		const falseArm = line.slice(arm.colon + 1).trimStart();
+		const fallbackVar = /^var\.([a-z0-9_]+)(?![\w.[])/i.exec(falseArm);
+		if (
+			falseArm.startsWith("[") ||
+			(fallbackVar !== null && listVars.has(fallbackVar[1]))
+		) {
+			out.push(m[1]);
+		}
 	}
 	return out;
+}
+
+/** A true arm that builds a list out of the probed output — its length is the probe's to lose. */
+const LIST_FUNCTION =
+	/^(slice|concat|compact|flatten|distinct|tolist|toset|sort|reverse|setunion|setintersection|chunklist)\(/;
+
+/** Names of the variables declared `list(`/`set(`/`tuple(` in one module directory's source. */
+function listVariables(src) {
+	const names = new Set();
+	const decl = /^variable\s+"([^"]+)"\s*\{/gm;
+	let m;
+	while ((m = decl.exec(src))) {
+		const opening = m.index + m[0].length - 1;
+		const closing = closingBrace(src, opening);
+		if (closing < 0) continue;
+		if (/^\s*type\s*=\s*(list|set|tuple)\(/m.test(src.slice(opening + 1, closing)))
+			names.add(m[1]);
+	}
+	return names;
+}
+
+/**
+ * The kind of the top-level block a line sits in (`output`, `locals`, `module` …), or null.
+ *
+ * Reads the nearest line at or above that starts in column 0 with a word — `tofu fmt` puts every
+ * top-level block header there and nothing else.
+ */
+function enclosingBlockKind(lines, index) {
+	for (let i = index; i >= 0; i--) {
+		const m = /^([a-z_]+)\b/.exec(lines[i]);
+		if (m) return m[1];
+	}
+	return null;
 }
 
 /** Every `module.x[*]` splat on a line — the whole-module edge that closes cycles (#3509). */
@@ -510,11 +582,14 @@ function scanRoot(root) {
 		const tfFiles = fs.readdirSync(dir).filter((f) => f.endsWith(".tf"));
 		/** address → its `count` expression, for every counted block in this directory. */
 		const countedBlocks = new Map();
+		/** Variables declared list/set/tuple in this directory — a fallback that marks a probe as list-choosing. */
+		const listVars = new Set();
 
 		for (const file of tfFiles) {
 			const raw = fs.readFileSync(path.join(dir, file), "utf8");
 			const src = stripComments(raw);
 			const code = stripNonCode(raw);
+			for (const name of listVariables(src)) listVars.add(name);
 			const blocks =
 				/^(resource|data|module)\s+"([^"]+)"(?:\s+"([^"]+)")?\s*\{/gm;
 			let block;
@@ -581,7 +656,8 @@ function scanRoot(root) {
 				// probe only exists for counted modules, and an uncounted one written this way has the
 				// same unknown length.
 				if (!isNonEvaluatedContext(lines, i)) {
-					for (const address of lengthChoosingProbes(line)) {
+					const inOutput = enclosingBlockKind(lines, i) === "output";
+					for (const address of lengthChoosingProbes(line, listVars, inOutput)) {
 						lengths.push(
 							`${path.join(dir, file)}:${i + 1}: ${address} probe chooses a list's length`,
 						);
@@ -618,6 +694,14 @@ function scanRoot(root) {
 // cannot tell "found nothing" from "asks nothing".
 
 const FIXTURE = `
+variable "ids" {
+  type = list(string)
+}
+
+variable "name" {
+  type = string
+}
+
 resource "azurerm_user_assigned_identity" "aks" {
   count = local.encrypt ? 1 : 0
 }
@@ -674,6 +758,12 @@ resource "consumer" "c" {
   mod_manysplat = one(module.pool[*].id)
   mod_listlen = try(module.cluster[0].sg, null) != null ? [module.cluster[0].sg] : []
   mod_listelem = var.provision ? [try(module.cluster[0].sg, null) != null ? module.cluster[0].sg : null] : []
+  mod_slice  = try(module.cluster[0].ids, null) != null ? slice(module.cluster[0].ids, 0, 2) : var.ids
+  mod_listvar = try(module.cluster[0].ids, null) != null ? module.cluster[0].ids : var.ids
+  mod_emptylist = try(module.cluster[0].ids, null) != null ? module.cluster[0].ids : []
+  mod_scalarvar = try(module.cluster[0].id, null) != null ? module.cluster[0].id : var.name
+  mod_varindex = try(module.cluster[0].id, null) != null ? module.cluster[0].id : var.ids[0]
+  mod_perelem = var.provision ? [for i in range(3) : try(module.cluster[0].ids, null) != null ? (length(module.cluster[0].ids) > i ? module.cluster[0].ids[i] : null) : null] : var.ids
   mod_nocolon = try(module.cluster[0].id, null) != null ? module.cluster[0].id
   fallback_on_the_next_line = ""
   url         = "https://\${data.example_item.url[0].id}"
@@ -694,6 +784,10 @@ resource "heredoc_consumer" "c" {
 moved {
   from = azurerm_user_assigned_identity.aks[0]
   to   = azurerm_user_assigned_identity.dns[0]
+}
+
+output "leaf_ids" {
+  value = try(module.cluster[0].ids, null) != null ? module.cluster[0].ids : []
 }
 `;
 
@@ -807,11 +901,32 @@ function selfTest() {
 		result.lengths.some((m) => m.includes(`:${fixtureLine(needle)}: `));
 	check(
 		"a probe choosing a list's length is a finding; the probe on the element is not",
-		result.lengths.length === 1 &&
-			lengthReported("mod_listlen") &&
+		lengthReported("mod_listlen") &&
 			!lengthReported("mod_listelem") &&
 			!reported("mod_listlen") &&
 			!reported("mod_listelem"),
+		`lengths: ${JSON.stringify(result.lengths)}; modules: ${JSON.stringify(result.modules)}`,
+	);
+	// #9626, the aws full bar: try() is WHOLLY unknown over a list with unknown elements, so a probe
+	// that chooses the WHOLE list — sliced, or against a list fallback — loses the length too. Each
+	// clean line differs from a flagged one on one axis: a scalar fallback, an indexed list variable,
+	// the per-element form, and a root output (a leaf nothing can count).
+	check(
+		"a probe choosing a whole list is a finding — via slice(), a list variable or []",
+		result.lengths.length === 4 &&
+			lengthReported("mod_slice") &&
+			lengthReported("mod_listvar") &&
+			lengthReported("mod_emptylist"),
+		`lengths: ${JSON.stringify(result.lengths)}`,
+	);
+	check(
+		"a scalar fallback, an indexed list variable, the per-element form and a root output are not",
+		!lengthReported("mod_scalarvar") &&
+			!lengthReported("mod_varindex") &&
+			!lengthReported("mod_perelem") &&
+			!lengthReported("leaf_ids") &&
+			!reported("mod_perelem") &&
+			!reported("leaf_ids"),
 		`lengths: ${JSON.stringify(result.lengths)}; modules: ${JSON.stringify(result.modules)}`,
 	);
 	check(
@@ -896,6 +1011,18 @@ function selfTest() {
 			"mod_listlen = var.provision ? [try(module.cluster[0].sg, null) != null ? module.cluster[0].sg : null] : []",
 		)
 		.replace(
+			"mod_slice  = try(module.cluster[0].ids, null) != null ? slice(module.cluster[0].ids, 0, 2) : var.ids",
+			"mod_slice  = var.provision ? slice([for i in range(3) : try(module.cluster[0].ids, null) != null ? module.cluster[0].ids[i] : null], 0, 2) : var.ids",
+		)
+		.replace(
+			"mod_listvar = try(module.cluster[0].ids, null) != null ? module.cluster[0].ids : var.ids",
+			"mod_listvar = var.provision ? [for i in range(3) : try(module.cluster[0].ids, null) != null ? module.cluster[0].ids[i] : null] : var.ids",
+		)
+		.replace(
+			"mod_emptylist = try(module.cluster[0].ids, null) != null ? module.cluster[0].ids : []",
+			"mod_emptylist = var.provision ? [for i in range(3) : try(module.cluster[0].ids, null) != null ? module.cluster[0].ids[i] : null] : []",
+		)
+		.replace(
 			"mod_nocolon = try(module.cluster[0].id, null) != null ? module.cluster[0].id\n  fallback_on_the_next_line = \"\"",
 			'mod_nocolon = try(module.cluster[0].id, null) != null ? module.cluster[0].id : ""',
 		);
@@ -925,6 +1052,7 @@ function selfTest() {
 			shown.includes(`main.tf:${fixtureLine("from_mod")}:`) &&
 			shown.includes(`main.tf:${fixtureLine("mod_splat")}:`) &&
 			shown.includes(`main.tf:${fixtureLine("mod_listlen")}:`) &&
+			shown.includes(`main.tf:${fixtureLine("mod_slice")}:`) &&
 			shown.includes(`main.tf:${fixtureLine("identity   =")}:`) &&
 			shown.includes("try(module.x[0].out, null) != null"),
 		`status ${cli.status}; output: ${JSON.stringify(shown.slice(0, 400))}`,
@@ -1011,6 +1139,13 @@ if (process.argv.includes("--self-test")) {
 		console.error("");
 		console.error(
 			"  var.provision_x ? [try(module.x[0].out, null) != null ? module.x[0].out : null] : []",
+		);
+		console.error("");
+		console.error(
+			"A LIST output is no exception: try() is wholly unknown over a list with unknown elements",
+		);
+		console.error(
+			"(#9626). Index it across a plan-known range — aws/networking.tf's subnet-id locals.",
 		);
 		console.error("");
 	}

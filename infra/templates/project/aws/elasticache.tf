@@ -16,8 +16,10 @@ module "elasticache" {
   redis_default_user_id     = local.aws_redis_default_user_id
   aws_elasticache_user_name = var.aws_elasticache_user_name
 
+  # subnet_ids has a plan-known length (#9626): cloudposse counts its subnet group on
+  # length(var.subnets). networking.tf says why the probe shape could not give it one.
   vpc_id        = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
-  subnet_ids    = try(module.common_vpc[0].database_subnets, null) != null ? slice(module.common_vpc[0].database_subnets, 0, 2) : var.vpc_private_subnet_ids
+  subnet_ids    = local.cache_subnet_ids
   cluster_size  = var.redis_cluster_size
   instance_type = var.redis_instance_type
 

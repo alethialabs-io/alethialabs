@@ -21,8 +21,8 @@ module "eks" {
   cluster_log_retention_in_days = var.cluster_log_retention_in_days
 
   vpc_id                   = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
-  subnet_ids               = try(module.common_vpc[0].private_subnets, null) != null ? module.common_vpc[0].private_subnets : var.vpc_private_subnet_ids
-  control_plane_subnet_ids = try(module.common_vpc[0].public_subnets, null) != null ? module.common_vpc[0].public_subnets : var.vpc_public_subnet_ids
+  subnet_ids               = local.private_subnet_ids
+  control_plane_subnet_ids = local.public_subnet_ids
 
 
   eks_ami_type       = var.eks_ami_type
