@@ -66,12 +66,32 @@ oc_wait_for_images() {
 # BASE_URL is the instance's public origin, https://<public IP> when the template had no domain:
 # Caddy then serves only that site, so the health check goes through it and its certificate, the
 # way the self-host nightly's public-IP leg does.
+#
+# The health check is made to that URL but CONNECTED to Caddy on the VM's loopback (selfhost-assert.sh's
+# CONNECT_TO): the request still names https://<ip>, and the certificate is still verified for <ip>,
+# but it never leaves the VM. A VM asking for its own public address is a hairpin, and whether one is
+# answered is the cloud network's choice, not the install's: EC2 answered it (one-click AWS run
+# 50607651813), Azure did not (run 50607654757: /api/health through https://<ip> never answered from
+# the VM in 420 s, while the install's own check inside the app container had passed). The public path
+# is what the outside check (oc_mcp_outside, from the Actions runner) proves. The hairpin is still
+# tried once and its result printed, gating nothing, so a run says which of the two it was.
+#
 # Its output has every instance secret redacted and every workflow command neutralised, and it ends
 # with one line `ONECLICK_ASSERT_RC=<n>`, which is how the caller learns the result through an API
-# (Azure's Run Command) that reports no exit code.
+# (Azure's Run Command) that reports no exit code. Azure returns only the last 4 KiB of that output,
+# and a failing assertion dumps every container's log after its own lines, which pushed the line that
+# said WHICH check failed out of the 4 KiB (run 50607654757). So the container logs are printed first
+# and the assertion's own lines last, next to the result.
 oc_assert_script() {
-	local base_url="${1:?oc_assert_script BASE_URL}" bundle
+	local base_url="${1:?oc_assert_script BASE_URL}" bundle hostport host port
 	[[ "$base_url" =~ ^https?://[0-9A-Za-z.:-]+$ ]] || oc_fail "oc_assert_script: not an origin: $base_url"
+	hostport="${base_url#*://}"
+	host="${hostport%%:*}"
+	port="${hostport#"$host"}"
+	port="${port#:}"
+	if [ -z "$port" ]; then
+		case "$base_url" in https://*) port=443 ;; *) port=80 ;; esac
+	fi
 	bundle="$(tar -C "$ONECLICK_ROOT" -czf - scripts/ci/selfhost-assert.sh scripts/ci/selfhost-lib.sh | base64 | tr -d '\n')"
 	cat <<EOF
 #!/bin/bash
@@ -79,8 +99,12 @@ set -u
 work="\$(mktemp -d)"
 printf '%s' '$bundle' | base64 -d | tar -C "\$work" -xzf -
 out="\$work/assert.log"
-ALETHIA_DIR=/opt/alethia BASE_URL=$base_url bash "\$work/scripts/ci/selfhost-assert.sh" --skip-mcp >"\$out" 2>&1
+ALETHIA_DIR=/opt/alethia BASE_URL=$base_url CONNECT_TO=$host:$port:127.0.0.1:$port \\
+	bash "\$work/scripts/ci/selfhost-assert.sh" --skip-mcp >"\$out" 2>&1
 rc=\$?
+# The hairpin, for the record only: the same request without CONNECT_TO, to the VM's own public address.
+hairpin="\$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$base_url/api/health" 2>/dev/null)"
+echo "hairpin (not asserted): $base_url/api/health from the VM answered HTTP \${hairpin:-000} (000: no answer)" >>"\$out"
 # The instance secrets, read the way selfhost-lib.sh's mask_instance_secrets reads them, are
 # replaced in the output before any of it is returned.
 secrets="\$work/secrets"
@@ -93,7 +117,15 @@ fi
 python3 - "\$secrets" "\$out" <<'PY'
 import sys
 secrets = [s.rstrip("\n") for s in open(sys.argv[1]) if len(s.strip()) >= 4]
-for line in open(sys.argv[2], errors="replace"):
+lines = list(open(sys.argv[2], errors="replace"))
+# The container logs (from the first "── diagnostics:" header to the end of the assertion's own output)
+# first, then the assertion's lines and the hairpin line, so they are what the 4 KiB tail keeps.
+hair = [l for l in lines if l.startswith("hairpin (not asserted):")]
+body = [l for l in lines if l not in hair]
+diag = next((i for i, l in enumerate(body) if "── diagnostics:" in l), None)
+if diag is not None:
+    body = body[diag:] + body[:diag]
+for line in body + hair:
     for s in secrets:
         line = line.replace(s, "***")
     if line.startswith("::"):
