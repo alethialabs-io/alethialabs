@@ -118,11 +118,11 @@ directions — so where this table and the config disagree, the config is right 
 | `hero` | `hero-happy-path.spec.ts` | `ci.yml` → **E2E (browser · Playwright hero path)** · `release-gate.yml` → **Release gate (hero)** |
 | `elench-ai` | `elench-ai.spec.ts`, `elench-ux.spec.ts` | `ci.yml` → **E2E (browser · Elench AI journeys · scripted model)** · `release-gate.yml` → **Release gate (elench-ai)** |
 | `elench-live` | `elench-live.spec.ts` | `e2e-ai-nightly.yml` — real model, never gating |
-| `canvas` | `architecture-canvas.spec.ts` | `release-gate.yml` → **Release gate (canvas)** |
+| `canvas` | `architecture-canvas.spec.ts`, `exercise/canvas-*.spec.ts` (PX-L2: seeded 10/50/200-card sequences, 200-card budgets) | `release-gate.yml` → **Release gate (canvas)** |
 | `console` | `account-settings`, `activity`, `billing`, `connectors`, `elench-agent`, `evidence`, `usage` | `release-gate.yml` → **Release gate (console)** |
 | `qa` | `flows/*.spec.ts` | `release-gate.yml` → **Release gate (qa)** |
-| `audit` | `audit/*.spec.ts` except `audit/destructive.spec.ts` | `ci.yml` → **UI conformance audit (console · non-required)**, nightly · `release-gate.yml` → **Release gate (audit)** |
-| `audit-interaction` | `audit/destructive.spec.ts` | `release-gate.yml` → **Release gate (audit-interaction)** |
+| `audit` | `audit/*.spec.ts` except `audit/destructive.spec.ts`, `audit/filters.spec.ts`, `audit/inert.spec.ts` | `ci.yml` → **UI conformance audit (console · non-required)**, nightly · `release-gate.yml` → **Release gate (audit)** |
+| `audit-interaction` | `audit/destructive.spec.ts`, `audit/filters.spec.ts`, `audit/inert.spec.ts`, `exercise/filters-fuzz.spec.ts` (PX-L2 filter fuzz) | `release-gate.yml` → **Release gate (audit-interaction)** |
 
 `hero` and `elench-ai` are twice-homed on purpose, and the `ci.yml` copies skip themselves on a PR
 into `main` or `staging` (`github.base_ref`), so a promotion does not boot the same console twice.
