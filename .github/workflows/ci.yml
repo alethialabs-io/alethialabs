@@ -4178,14 +4178,20 @@ jobs:
             exit 1
           fi
           echo "podman rootless: $rootless"
+          # ECR Public first (no Docker Hub rate limit), then two mirrors of the same official
+          # image: ECR Public's anonymous data limit is shared by the runner's egress IP, and when
+          # it trips ("Data limit exceeded") every retry against it fails the same way.
           for attempt in 1 2 3; do
-            if podman pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
-              podman tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
-              exit 0
-            fi
-            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+            for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20 docker.io/library/alpine:3.20; do
+              if podman pull --quiet "$ref"; then
+                [ "$ref" = docker.io/library/alpine:3.20 ] || podman tag "$ref" docker.io/library/alpine:3.20
+                exit 0
+              fi
+              echo "pull of $ref failed (attempt $attempt)"
+            done
+            sleep $((attempt * 10))
           done
-          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull alpine:3.20 from ECR Public, mirror.gcr.io or Docker Hub after 3 attempts"; exit 1
       # ROOTFUL DOCKER, AS A SELF-HOSTED OPERATOR MAY RUN IT. The runner image's docker daemon runs
       # as root and the CI user reaches it through the docker group. Refuse unless the daemon
       # reports neither `name=rootless` nor `name=userns` — this leg exists to prove the rootful
@@ -4202,14 +4208,20 @@ jobs:
             echo "::error::docker reports a rootless or userns-remapped daemon — this leg must run against rootful docker"
             exit 1
           fi
+          # ECR Public first (no Docker Hub rate limit), then two mirrors of the same official
+          # image: ECR Public's anonymous data limit is shared by the runner's egress IP, and when
+          # it trips ("Data limit exceeded") every retry against it fails the same way.
           for attempt in 1 2 3; do
-            if docker pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
-              docker tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
-              exit 0
-            fi
-            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+            for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20 docker.io/library/alpine:3.20; do
+              if docker pull --quiet "$ref"; then
+                [ "$ref" = docker.io/library/alpine:3.20 ] || docker tag "$ref" docker.io/library/alpine:3.20
+                exit 0
+              fi
+              echo "pull of $ref failed (attempt $attempt)"
+            done
+            sleep $((attempt * 10))
           done
-          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull alpine:3.20 from ECR Public, mirror.gcr.io or Docker Hub after 3 attempts"; exit 1
       - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
         working-directory: packages/core
         env:
