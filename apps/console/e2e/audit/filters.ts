@@ -76,6 +76,10 @@
 //
 // Nothing here presses a confirm or submits a form: the only things activated are facet options,
 // the openers that show them, the search input and the bar's own Reset.
+//
+// The opener, overlay, URL and Reset primitives are exported for `e2e/exercise/filters-fuzz.ts`
+// (PX-L2, #9380), which drives random facet combinations through the SAME readings, so the fuzz and
+// F8–F10 cannot come to disagree about what a facet option, a list's size or a settled list is.
 
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -375,7 +379,7 @@ export async function markFacetOptions(page: Page): Promise<FacetOption[]> {
  * too, and the popover it opens can hold a confirm; a filter bar is never inside any of the four.
  * Re-marked before every use, in document order, so an index survives a re-render or a fresh load.
  */
-async function markOpeners(page: Page): Promise<number> {
+export async function markOpeners(page: Page): Promise<number> {
 	return page.evaluate(() => {
 		for (const el of document.querySelectorAll("[data-filter-opener]")) el.removeAttribute("data-filter-opener");
 		const main = document.querySelector("main");
@@ -393,10 +397,10 @@ async function markOpeners(page: Page): Promise<number> {
 }
 
 /** How many openers one route may try before the bar is reported as not found. */
-const OPENER_BUDGET = 12;
+export const OPENER_BUDGET = 12;
 
 /** Close whatever the last step opened, without activating anything. */
-async function closeOverlays(page: Page): Promise<void> {
+export async function closeOverlays(page: Page): Promise<void> {
 	await page.keyboard.press("Escape").catch(() => {});
 	await page.evaluate(() => {
 		const active = document.activeElement;
@@ -419,7 +423,7 @@ export interface FacetProbe {
  * funnel's own trigger (its `SlidersHorizontal` icon): that panel lists facets, and nothing else in
  * the console guarantees its first button is not an action.
  */
-async function openProbe(page: Page, probe: FacetProbe): Promise<boolean> {
+export async function openProbe(page: Page, probe: FacetProbe): Promise<boolean> {
 	if (probe.opener === null) return true;
 	if (probe.opener >= (await markOpeners(page))) return false;
 	const opener = page.locator(`[data-filter-opener="${probe.opener}"]`);
@@ -473,7 +477,7 @@ export async function discoverFacet(page: Page, full: number | null): Promise<{ 
 }
 
 /** Every non-empty URL param among `params`, as `name=value`. */
-function presentParams(url: string, params: readonly string[]): Map<string, string> {
+export function presentParams(url: string, params: readonly string[]): Map<string, string> {
 	const search = new URL(url).searchParams;
 	const out = new Map<string, string>();
 	for (const p of params) {
@@ -484,7 +488,7 @@ function presentParams(url: string, params: readonly string[]): Map<string, stri
 }
 
 /** Poll `page.url()` for up to `ms` until `pred` holds. */
-async function waitForUrl(page: Page, pred: (url: string) => boolean, ms = 3_000): Promise<boolean> {
+export async function waitForUrl(page: Page, pred: (url: string) => boolean, ms = 3_000): Promise<boolean> {
 	const start = Date.now();
 	while (Date.now() - start < ms) {
 		if (pred(page.url())) return true;
@@ -494,7 +498,7 @@ async function waitForUrl(page: Page, pred: (url: string) => boolean, ms = 3_000
 }
 
 /** The bar's own "Reset · N" button, if it is showing. */
-function resetButton(page: Page) {
+export function resetButton(page: Page) {
 	return page.locator("main button").filter({ hasText: /^\s*Reset\s*·\s*\d+\s*$/ }).first();
 }
 
@@ -617,7 +621,7 @@ export async function measureRoundTrip(
 }
 
 /** The shared search input: `@repo/ui`'s `FilterSearch` is an input beside a lucide search icon. */
-function searchInput(page: Page) {
+export function searchInput(page: Page) {
 	return page.locator("main div:has(> svg.lucide-search) > input").first();
 }
 
