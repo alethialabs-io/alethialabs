@@ -797,7 +797,9 @@ func TestExternalDNS_AWSIsPinnedToTheZoneItMayWrite(t *testing.T) {
 	if aws == "" {
 		t.Fatal("aws external-dns did not render at all")
 	}
-	if !strings.Contains(aws, "zoneIdFilters:\n          - Z07430796DX8KXZCKX0") {
+	// A FLAG, not a chart value: external-dns chart 1.15.0 has no zoneIdFilters key, so a value of
+	// that name is silently dropped (measured on run 50680622227).
+	if !strings.Contains(aws, "- --aws-zone-match-parent\n          - --zone-id-filter=Z07430796DX8KXZCKX0") {
 		t.Errorf("aws external-dns must be pinned to the zone its IAM policy grants:\n%s", aws)
 	}
 	// txtOwnerId keeps the CUSTOMER zone id (cfg's "zone-1"), not the output: changing the owner id
@@ -806,11 +808,15 @@ func TestExternalDNS_AWSIsPinnedToTheZoneItMayWrite(t *testing.T) {
 		t.Errorf("txtOwnerId must not move to the output zone id:\n%s", aws)
 	}
 
+	if strings.Contains(aws, "zoneIdFilters") {
+		t.Errorf("zoneIdFilters is not a value of the pinned chart and must not render:\n%s", aws)
+	}
+
 	// No output (an older state, or a stack that exports none) renders no filter — an EMPTY
-	// zoneIdFilters entry would match no zone at all.
+	// --zone-id-filter would match no zone at all.
 	delete(outputs, "route53_zone_id")
-	if body := renderAll(t, BuildFromOutputs(outputs, cfg("aws")))["external-dns.yaml"]; strings.Contains(body, "zoneIdFilters") {
-		t.Errorf("no route53_zone_id output must render no zoneIdFilters:\n%s", body)
+	if body := renderAll(t, BuildFromOutputs(outputs, cfg("aws")))["external-dns.yaml"]; strings.Contains(body, "zone-id-filter") {
+		t.Errorf("no route53_zone_id output must render no --zone-id-filter:\n%s", body)
 	}
 
 	// Another cloud never reads the aws output, so it never gets the filter.
@@ -819,7 +825,7 @@ func TestExternalDNS_AWSIsPinnedToTheZoneItMayWrite(t *testing.T) {
 		"external_dns_service_account": "extdns@proj.iam.gserviceaccount.com",
 		"route53_zone_id":              "Z07430796DX8KXZCKX0",
 	}, cfg("gcp")))["external-dns.yaml"]
-	if gcp == "" || strings.Contains(gcp, "zoneIdFilters") {
+	if gcp == "" || strings.Contains(gcp, "zone-id-filter") {
 		t.Errorf("gcp external-dns must render, without the aws zone filter:\n%s", gcp)
 	}
 }
