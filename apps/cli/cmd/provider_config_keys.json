@@ -40,8 +40,7 @@
         "karpenter_instance_categories",
         "karpenter_instance_families",
         "karpenter_node_labels",
-        "karpenter_node_taints",
-        "vpc_public_subnet_ids"
+        "karpenter_node_taints"
       ],
       "container_registries": [
         "ecr_create_lifecycle_policy",

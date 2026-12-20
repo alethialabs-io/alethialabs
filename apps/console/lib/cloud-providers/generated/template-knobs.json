@@ -16,8 +16,8 @@
 		},
 		"aws": {
 			"declared": 170,
-			"reachable": 133,
-			"settable": 62,
+			"reachable": 134,
+			"settable": 63,
 			"dead": 0
 		},
 		"azure": {
@@ -2678,29 +2678,6 @@
 		},
 		{
 			"cloud": "aws",
-			"component": "cluster",
-			"name": "vpc_public_subnet_ids",
-			"kind": "list",
-			"typeExpr": "list(string)",
-			"required": false,
-			"description": "External VPC public subnet IDs",
-			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:94",
-			"readBy": [
-				"aws",
-				"aws/modules/eks"
-			],
-			"reportedByOutput": false,
-			"ceiling": false,
-			"reachable": true,
-			"ownedByProvider": false,
-			"typed": false,
-			"default": [
-				""
-			]
-		},
-		{
-			"cloud": "aws",
 			"component": "database",
 			"name": "aws_account_id",
 			"kind": "string",
@@ -3311,6 +3288,50 @@
 			"description": "External VPC private route table IDs",
 			"sensitive": false,
 			"declaredAt": "infra/templates/project/aws/variables.tf:100",
+			"readBy": [
+				"aws"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": [
+				""
+			]
+		},
+		{
+			"cloud": "aws",
+			"component": "network",
+			"name": "vpc_private_subnet_ids",
+			"kind": "list",
+			"typeExpr": "list(string)",
+			"required": false,
+			"description": "External VPC private subnet IDs",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/aws/variables.tf:88",
+			"readBy": [
+				"aws"
+			],
+			"reportedByOutput": true,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": [
+				""
+			]
+		},
+		{
+			"cloud": "aws",
+			"component": "network",
+			"name": "vpc_public_subnet_ids",
+			"kind": "list",
+			"typeExpr": "list(string)",
+			"required": false,
+			"description": "External VPC public subnet IDs",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/aws/variables.tf:94",
 			"readBy": [
 				"aws"
 			],
@@ -4200,32 +4221,6 @@
 			"ownedByProvider": false,
 			"typed": false,
 			"default": ""
-		},
-		{
-			"cloud": "aws",
-			"component": "platform",
-			"name": "vpc_private_subnet_ids",
-			"kind": "list",
-			"typeExpr": "list(string)",
-			"required": false,
-			"description": "External VPC private subnet IDs",
-			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:88",
-			"readBy": [
-				"aws",
-				"aws/modules/eks",
-				"aws/modules/rds",
-				"aws/modules/redis",
-				"aws/modules/valkey"
-			],
-			"reportedByOutput": true,
-			"ceiling": false,
-			"reachable": false,
-			"ownedByProvider": false,
-			"typed": false,
-			"default": [
-				""
-			]
 		},
 		{
 			"cloud": "aws",

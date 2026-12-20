@@ -158,12 +158,40 @@ module "common_vpc" {
 
 }
 
+# The VPC's subnet and route-table ids, for every consumer, as lists whose LENGTH IS KNOWN AT PLAN
+# (#9626). The ids themselves are known only after apply; how many there are is not — it is the
+# subnet plan above. Consumers count these lists: cloudposse/elasticache-redis creates its subnet
+# group under `count = … length(var.subnets) > 0 ? 1 : 0`.
+#
+# The shape every site used to have, `try(module.common_vpc[0].database_subnets, null) != null ?
+# module.common_vpc[0].database_subnets : var.vpc_private_subnet_ids`, threw that length away: HCL's
+# try() returns a WHOLLY unknown value when anything it reads is not wholly known, so on a fresh VPC
+# the probe, and with it the chosen list, were unknown — and the AWS full bar died at `tofu plan`
+# with "Invalid count argument" (run 50631523684). scripts/check-templates-refresh-safe.mjs now
+# reports that shape; its header carries the measurement.
+#
+# Here the length comes from var.provision_vpc and the subnet plan, and the probe only decides each
+# ELEMENT. `length(…) > i` keeps a refresh-only plan of a stack whose VPC was never applied (its
+# subnet outputs are then empty) from indexing past the end. The route-table count mirrors
+# terraform-aws-modules/vpc 5.5's `nat_gateway_count`: one table with a single NAT gateway, one per
+# AZ otherwise (one_nat_gateway_per_az = !single_nat_gateway above).
+locals {
+  private_subnet_ids      = var.provision_vpc ? [for i in range(length(local.vpc_private_subnet_cidrs)) : try(module.common_vpc[0].private_subnets, null) != null ? (length(module.common_vpc[0].private_subnets) > i ? module.common_vpc[0].private_subnets[i] : null) : null] : var.vpc_private_subnet_ids
+  public_subnet_ids       = var.provision_vpc ? [for i in range(length(local.vpc_public_subnet_cidrs)) : try(module.common_vpc[0].public_subnets, null) != null ? (length(module.common_vpc[0].public_subnets) > i ? module.common_vpc[0].public_subnets[i] : null) : null] : var.vpc_public_subnet_ids
+  database_subnet_ids     = var.provision_vpc ? [for i in range(length(local.vpc_database_subnet_cidrs)) : try(module.common_vpc[0].database_subnets, null) != null ? (length(module.common_vpc[0].database_subnets) > i ? module.common_vpc[0].database_subnets[i] : null) : null] : var.vpc_private_subnet_ids
+  private_route_table_ids = var.provision_vpc ? [for i in range(var.vpc_single_nat_gateway ? 1 : length(local.azs)) : try(module.common_vpc[0].private_route_table_ids, null) != null ? (length(module.common_vpc[0].private_route_table_ids) > i ? module.common_vpc[0].private_route_table_ids[i] : null) : null] : var.vpc_private_route_table_ids
+
+  # ElastiCache (redis and valkey) takes the first two subnets of whichever list applies — a
+  # managed VPC's database subnets, or every private subnet of a brought one, as before.
+  cache_subnet_ids = var.provision_vpc ? slice(local.database_subnet_ids, 0, 2) : var.vpc_private_subnet_ids
+}
+
 resource "aws_vpc_endpoint" "s3_gateway" {
   count = var.provision_vpc ? 1 : 0
 
   vpc_id            = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = try(module.common_vpc[0].private_route_table_ids, null) != null ? module.common_vpc[0].private_route_table_ids : var.vpc_private_route_table_ids
+  route_table_ids   = local.private_route_table_ids
   tags              = merge(local.aws_default_tags, { Name = "${local.vpc_s3_endpoint_name}" })
 }

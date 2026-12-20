@@ -38,6 +38,10 @@ module "network" {
 }
 
 locals {
+  # Whether modules/network creates the operator allow-list security group — the same predicate as
+  # its `count`, so cluster.tf can size security_group_ids at plan (#9626).
+  operator_allow_list_enabled = var.provision_network && length(var.network_allowed_cidr_blocks) > 0
+
   # Vswitch ids used by ACK / RDS / KVStore — from the new VPC when greenfield, otherwise from the
   # existing VPC. On brownfield prefer the user's explicit, ORDERED selection (var.subnet_ids,
   # #1352); RDS/KVStore take [0], so an ordered selection makes that deterministic instead of

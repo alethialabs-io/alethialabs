@@ -279,9 +279,12 @@ const projects = [
 	},
 
 	// The Architecture canvas journeys, on the shared `setup` persona. A leg of release-gate.yml.
+	// It also carries the product exercise's canvas specs (`e2e/exercise/canvas-*.spec.ts`, PX-L2
+	// #9380): seeded 10/50/200-card sequences and the 200-card interaction budgets — spec §4.1 names
+	// this leg for them, and they need exactly this persona and nothing the other legs start.
 	{
 		name: "canvas",
-		testMatch: /architecture-canvas\.spec\.ts/,
+		testMatch: /(^|\/)(architecture-canvas|exercise\/canvas-[a-z0-9-]+)\.spec\.ts$/,
 		dependencies: ["setup"],
 		use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
 	},
@@ -378,9 +381,13 @@ const projects = [
 	// each other's rows, and a retry would let a control that confirms only sometimes report green.
 	// `inert.spec.ts` (R8, #4277) and `filters.spec.ts` (F8–F10, #4278) share it for the same reason:
 	// both activate controls, and both write `test-results/ui-audit-interaction.json` under one org.
+	//
+	// `exercise/filters-fuzz.spec.ts` (PX-L2, #9380) joins it for the same reason as F8–F10: it
+	// ACTIVATES facet options on every filter-standard list. Its path sorts after `audit/`, so in this
+	// serial project it runs after R8 has counted its controls, and the rows it seeds cannot move them.
 	{
 		name: "audit-interaction",
-		testMatch: /(^|\/)audit\/(destructive|filters|inert)\.spec\.ts$/,
+		testMatch: /(^|\/)(audit\/(destructive|filters|inert)|exercise\/filters-fuzz)\.spec\.ts$/,
 		fullyParallel: false,
 		workers: 1,
 		retries: 0,

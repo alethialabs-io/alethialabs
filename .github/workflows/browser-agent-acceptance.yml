@@ -1,0 +1,178 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The beta acceptance bar as a CI run (#9617; programme-2027 05-beta-agent-ready.md §4): an AI agent
+# drives the product in a browser, sign-up → connect a cloud → plan → apply → receipt, with at most
+# two human interventions, `runs` times IN A ROW. The harness is
+# apps/console/scripts/browser-agent/run.mjs; read its header for what is real and what counts.
+#
+# DISPATCH ONLY, NO SCHEDULE, on purpose: every run creates a fresh production account, deploys a
+# real Hetzner cluster and spends model tokens, and every run needs a person to answer the sign-in
+# code and the apply approval on the channel issue. The coordinator dispatches it after the spend
+# guard has priced it.
+#
+# WHAT IT SPENDS, per run: one small Hetzner cluster for ~15-30 minutes (cents; the project is
+# DEDICATED to this harness and is swept empty after every run, and again by the always() step), and
+# model tokens, capped by `max_usd_per_run` (the run stops and fails at the cap).
+#
+# THE PERSON. The run posts each request as a comment on `channel_issue` in `channel_repo` and waits
+# (30 min) for `/ba <nonce> <answer>` from a login in `approvers`. A sign-in code is refused on a
+# PUBLIC channel repository, so the default channel is the private harness repo.
+#
+# Needs (a missing one fails the preflight and names it; nothing is created):
+#   secrets.ANTHROPIC_API_KEY            the model
+#   secrets.BROWSER_AGENT_HCLOUD_TOKEN   Read & Write token of a Hetzner project used by nothing else
+#   secrets.BROWSER_AGENT_CHANNEL_TOKEN  can read and comment on issues of `channel_repo`
+#   vars.BROWSER_AGENT_EMAIL_TEMPLATE    the sign-up address, with {run} for the run id
+#                                        (e.g. qa+ba-{run}@<a mailbox the approver reads>)
+
+name: Browser-agent acceptance (beta bar)
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Console origin to run against (production, or a branch env URL)"
+        required: false
+        default: "https://alethialabs.io"
+      runs:
+        description: "Consecutive runs required to pass (stops at the first fail)"
+        required: false
+        default: "3"
+      channel_issue:
+        description: "Issue number the run asks the person on"
+        required: true
+      channel_repo:
+        description: "Repository of that issue (must be private for sign-in codes)"
+        required: false
+        default: "alethialabs-io/harness"
+      approvers:
+        description: "Comma-separated GitHub logins whose answers count"
+        required: true
+      model:
+        description: "Claude model id"
+        required: false
+        default: "claude-opus-5-5"
+      effort:
+        description: "low | medium | high | xhigh | max"
+        required: false
+        default: "medium"
+      max_usd_per_run:
+        description: "Model spend cap per run, USD"
+        required: false
+        default: "15"
+
+permissions:
+  contents: read
+
+# One at a time: the Hetzner project is shared by every run and must start empty.
+concurrency:
+  group: browser-agent-acceptance
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    name: Agent drives sign-up → receipt (${{ inputs.runs }}× consecutive)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BROWSER_AGENT_HCLOUD_TOKEN: ${{ secrets.BROWSER_AGENT_HCLOUD_TOKEN }}
+      BROWSER_AGENT_CHANNEL_TOKEN: ${{ secrets.BROWSER_AGENT_CHANNEL_TOKEN }}
+      EMAIL_TEMPLATE: ${{ vars.BROWSER_AGENT_EMAIL_TEMPLATE }}
+      TARGET_URL: ${{ inputs.url }}
+      RUNS: ${{ inputs.runs }}
+      CHANNEL_ISSUE: ${{ inputs.channel_issue }}
+      CHANNEL_REPO: ${{ inputs.channel_repo }}
+      APPROVERS: ${{ inputs.approvers }}
+      MODEL: ${{ inputs.model }}
+      EFFORT: ${{ inputs.effort }}
+      MAX_USD: ${{ inputs.max_usd_per_run }}
+    steps:
+      - name: Preflight (every secret and input present; nothing is created)
+        run: |
+          set -u
+          missing=""
+          [ -n "$ANTHROPIC_API_KEY" ] || missing="$missing secrets.ANTHROPIC_API_KEY"
+          [ -n "$BROWSER_AGENT_HCLOUD_TOKEN" ] || missing="$missing secrets.BROWSER_AGENT_HCLOUD_TOKEN"
+          [ -n "$BROWSER_AGENT_CHANNEL_TOKEN" ] || missing="$missing secrets.BROWSER_AGENT_CHANNEL_TOKEN"
+          [ -n "$EMAIL_TEMPLATE" ] || missing="$missing vars.BROWSER_AGENT_EMAIL_TEMPLATE"
+          if [ -n "$missing" ]; then
+            echo "::error title=Browser-agent run not configured::missing:$missing"
+            exit 1
+          fi
+          case "$RUNS" in ''|*[!0-9]*) echo "::error::runs must be a number"; exit 1 ;; esac
+          if [ "$RUNS" -lt 1 ]; then echo "::error::runs must be at least 1"; exit 1; fi
+
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install the console's dependencies (Playwright, the Anthropic SDK)
+        run: pnpm install --frozen-lockfile --filter console
+
+      - name: Install Chromium
+        run: pnpm -C apps/console exec playwright install --with-deps chromium
+
+      # The instrument's own proof first: a planted self-approval, a third intervention, a missing or
+      # unconfirmed receipt, a leftover resource and a public-channel sign-in code must each fail.
+      - name: Self-test the harness
+        run: node apps/console/scripts/browser-agent/run.mjs --self-test
+
+      - name: Runs
+        id: runs
+        run: |
+          set -uo pipefail
+          passed=0
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::run $i of $RUNS"
+            code=0
+            node apps/console/scripts/browser-agent/run.mjs \
+              --url "$TARGET_URL" --email "$EMAIL_TEMPLATE" \
+              --channel github-issue --channel-repo "$CHANNEL_REPO" --channel-issue "$CHANNEL_ISSUE" --approvers "$APPROVERS" \
+              --model "$MODEL" --effort "$EFFORT" --max-usd "$MAX_USD" --max-human 2 \
+              --run-id "gh${GITHUB_RUN_ID}-${i}" --out-dir browser-agent-out || code=$?
+            echo "::endgroup::"
+            if [ "$code" -ne 0 ]; then
+              echo "run $i: exit $code (0 pass · 1 fail · 2 could not run)"
+              break
+            fi
+            passed=$((passed + 1))
+          done
+          {
+            echo "## Browser-agent acceptance: $passed of $RUNS consecutive runs passed"
+            echo
+            echo "Target \`$TARGET_URL\` · model \`$MODEL\` (effort $EFFORT) · bar: ≤ 2 human interventions, receipt confirmed, nothing left standing"
+            echo
+            for f in browser-agent-out/*/verdict.json; do
+              [ -f "$f" ] || continue
+              # shellcheck disable=SC2016 # the single quotes hold JavaScript, not shell
+              node -e 'const v=require("./"+process.argv[1]); console.log(`- \`${v.runId}\` **${v.verdict}** · receipt ${v.receiptJobId ?? "none"} ${v.receiptDigest ?? ""} · human ${v.humanInterventions} · actions ${v.actions} · $${v.usd} · build ${v.buildSha ?? "?"}${v.reasons.length ? " · " + v.reasons.join("; ") : ""}`)' "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$passed" -eq "$RUNS" ]
+
+      # Second net under the harness's own teardown: whatever happened above (a crash, a cancel, the
+      # job timing out), the dedicated project is swept empty and listed again.
+      - name: Sweep the dedicated Hetzner project
+        if: ${{ always() && steps.checkout.outcome == 'success' && env.BROWSER_AGENT_HCLOUD_TOKEN != '' }}
+        run: node apps/console/scripts/browser-agent/run.mjs --sweep-only
+
+      - name: Upload verdicts and transcripts
+        if: ${{ !cancelled() && steps.runs.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-agent-acceptance
+          path: browser-agent-out
+          if-no-files-found: error
+          retention-days: 30
