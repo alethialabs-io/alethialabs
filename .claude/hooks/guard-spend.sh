@@ -1613,7 +1613,9 @@ mutation_test() {
 	trap 'rm -rf "$dir"' EXIT
 	mkdir -p "$dir/lib"
 	cp "${self%/*}/lib/cmdline.sh" "$dir/lib/"
-	ids="$(grep -vE '^[[:space:]]*#' "$self" | grep -oE '(refuse|charge) [RC]-[A-Z0-9]+' | awk '{print $2}' | sort -u)"
+	# A rule id may carry more than one hyphen (C-BROWSER-AGENT): read the whole id, or the mutant
+	# would disable a prefix nothing matches and report a survivor that never existed.
+	ids="$(grep -vE '^[[:space:]]*#' "$self" | grep -oE '(refuse|charge) [RC]-[A-Z0-9]+(-[A-Z0-9]+)*' | awk '{print $2}' | sort -u)"
 	for id in $ids; do
 		copy="$dir/guard-spend.sh"
 		sed -E "s/(refuse|charge) $id( |\$)/true $id\\2/g" "$self" >"$copy"
