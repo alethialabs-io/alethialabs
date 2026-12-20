@@ -43,7 +43,7 @@ function escapeItem(item: string): string {
 
 /** Undo `escapeItem` in ONE pass, so an escaped `%2C` literal (`%252C`) comes back as `%2C`, not `,`. */
 function unescapeItem(item: string): string {
-	return item.replace(/%(?:2C|25)/gi, (escape) => (escape === "%25" ? "%" : ","));
+	return item.replace(/%(?:2C|25)/gi, (token) => (token === "%25" ? "%" : ","));
 }
 
 /** Encode one filter value for the URL (array items are escaped, then joined with commas). */
