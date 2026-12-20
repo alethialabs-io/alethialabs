@@ -10,13 +10,13 @@
 // it through e2eGitToken, so a job that starts late in the run is served a fresh one rather than
 // the token minted at minute 0.
 //
-// What this does NOT cover, stated so nobody infers it does: the runner fetches the token once, at
-// the start of each job, and writes it into the cluster's ArgoCD repository Secret. That in-cluster
-// copy is only replaced by the NEXT deploy job. So ArgoCD can re-read git for about 50 minutes after
-// a job starts (60 minutes minus at most one refresh interval); an assertion that needs ArgoCD to
-// pull from git more than that long after the last deploy job began would see the credential
-// expire. The product has the same property for every customer whose console mints installation
-// tokens, which is a product question, not a harness one.
+// The runner fetches the token once, at the start of each job, and writes it into the cluster's
+// ArgoCD repository Secrets. In production the in-cluster refresher (#9423) renews those Secrets
+// from the console; in T2 it cannot, because the stand-in console registers no credential binding
+// and the cluster has no route to it, so the deploy removes the refresher. The T2 test therefore
+// renews the Secrets itself from this same token source once the deploy job is done
+// (t2_git_cred_renew.go). Before it did, a full-bar run lost ArgoCD's git access an hour after the
+// deploy job began (aws, run 50656345595).
 package e2e
 
 import (
