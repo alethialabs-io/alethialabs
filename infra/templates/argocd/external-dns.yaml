@@ -130,11 +130,16 @@ spec:
                "not authorized to perform: route53:ListResourceRecordSets on resource:
                arn:aws:route53:::hostedzone/Z09360501NE3C789O2OAY" — the e2e.alethialabs.io parent.
 
-               zoneIdFilters is applied BEFORE the domain match in zone discovery, so with it the
-               controller sees only the zone it is allowed to write. A customer zone passed as
-               dns_hosted_zone is the same value, so the parent-zone case above keeps working. */}}
-        zoneIdFilters:
-          - {{ .Route53ZoneID }}
+               --zone-id-filter is applied BEFORE the domain match in zone discovery, so with it
+               the controller sees only the zone it is allowed to write. A customer zone passed as
+               dns_hosted_zone is the same value, so the parent-zone case above keeps working.
+
+               It MUST be a flag in extraArgs. Chart 1.15.0 has no `zoneIdFilters` value: a
+               top-level key of that name renders into the Application, Helm ignores it, and the
+               controller crashes exactly as before. MEASURED on the aws full bar, run 50680622227,
+               where `zoneIdFilters: [Z0463581J3MGNAE2P2IG]` was present and the same AccessDenied
+               on the parent zone came back. */}}
+          - --zone-id-filter={{ .Route53ZoneID }}
         {{- end }}
         {{- end }}
         txtOwnerId: {{ .Environment }}-{{ .Region }}-{{ .DNSZoneID }}
