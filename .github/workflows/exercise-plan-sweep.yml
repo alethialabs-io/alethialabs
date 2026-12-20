@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# THE DESIGN-AND-PLAN SWEEP (product exercise PX-L7, #9385; wave spec §3.2.1, §4.6, §5.2).
+#
+# WHAT IT MEASURES. scripts/exercise/plan-sweep.mjs: every project shape in docs/exercise/inventory.json
+# (5 clouds × 7 starting points × 3 placements × 2 management modes = 210) created on one organization
+# and PLANNED — never applied — through the real `alethia` binary built from this commit, and through
+# the public MCP endpoint for the `ai` starting point. Each shape ends with one outcome; the report,
+# the step summary and the findings ledger say which and why. How each shape is built, and which ones
+# cannot be built by a script at all, is in the script's header and docs/exercise/rotation.md.
+#
+# DISPATCH ONLY, deliberately. No `schedule:` and no `pull_request:`. The spec runs the sweep weekly on
+# production; a weekly cron is one line added together with its declaration in
+# scripts/check-scheduled-measurements.mjs (another unit's file) once a dispatch has come back clean.
+# A schedule fires the DEFAULT branch's copy of this file and of the script.
+#
+# THE TARGET IS NEVER IMPLIED. It is the dispatch's `url` input, else the repository variable
+# EXERCISE_SWEEP_URL; with neither, the run self-tests the driver and reports NOT MEASURED (green:
+# nothing was asked of it). Pointing it at production is the maintainer's decision, made by
+# dispatching with that URL.
+#
+# WHAT IT NEEDS (none of it is printed; a missing piece makes the shapes that need it `blocked`):
+#   secrets.EXERCISE_SWEEP_TOKEN      a CLI service token of the production TEST organization
+#                                     (`test_organization`, ruling D1). Required to measure anything.
+#   secrets.EXERCISE_SWEEP_MCP_TOKEN  an MCP access token for that organization with the read and design
+#                                     scopes, for the 30 `ai` shapes. It lives an hour, so it is set just
+#                                     before a dispatch; without it the ai shapes read `blocked`.
+#   accounts input / vars.EXERCISE_SWEEP_ACCOUNTS   cloud=<cloud account id>,… of that organization.
+#   vars.EXERCISE_SWEEP_CHART_REPO, _CHART_PATH     the BYO Helm fixture (byo-helm shapes).
+#   vars.EXERCISE_SWEEP_IAC_REPO, _IAC_PATH         the BYO OpenTofu fixture (byo-iac shapes).
+#   vars.EXERCISE_SWEEP_GIT_REPO                    owner/name the git-managed shapes switch to (R4).
+#
+# SPEND: EUR 0 in cloud money — a plan reads the cloud and creates nothing (§5.2). GitHub-hosted
+# runners on this public repository. The plans run on production's managed runners, at most four at
+# a time, and the sweep stops at the first runner-capacity refusal (§9). Dispatch it off-peak.
+#
+# OUTCOMES. 0 all 210 measured and passed · 1 findings or driver errors · 2 blind (nothing measured, or
+# authentication refused) · 3 incomplete (no failure, but some shapes blocked or not run). Every
+# non-zero code fails the job; ruling D2 makes this layer report-only, so nothing gates on it.
+
+name: Exercise · plan sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Console origin to sweep (default: the EXERCISE_SWEEP_URL variable; none = self-test only)"
+        required: false
+        default: ""
+      accounts:
+        description: "cloud=<cloud account id>,… of the test organization (default: the EXERCISE_SWEEP_ACCOUNTS variable)"
+        required: false
+        default: ""
+      only:
+        description: "Narrow the sweep, e.g. cloud=hetzner or cloud=aws,source=standard (blank = all 210 shapes)"
+        required: false
+        default: ""
+      parallel:
+        description: "Shapes in flight (at most 4, spec §9)"
+        type: choice
+        options: ["4", "3", "2", "1"]
+        default: "4"
+      cleanup:
+        description: "Delete each project the run created once its shape is recorded (design-only projects; nothing was applied)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One sweep at a time against production's runners; a second dispatch waits rather than cancelling
+# a sweep that is part-way through its plans.
+concurrency:
+  group: exercise-plan-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Design-and-plan sweep
+    runs-on: ubuntu-latest
+    # 210 shapes, four at a time, each a create plus at most a scan and a plan.
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The instrument's own proof first: a correct fake control plane passes, each planted defect (no
+      # estimate, no verify report, a failed plan, a refusal with no reason) is caught, the first
+      # runner-capacity refusal stops the sweep, and nothing it runs can apply, destroy or approve.
+      - name: Self-test the sweep driver
+        run: node scripts/exercise/plan-sweep.mjs --self-test
+
+      - name: Resolve the target
+        id: target
+        env:
+          TARGET_URL: ${{ inputs.url || vars.EXERCISE_SWEEP_URL || '' }}
+          HAS_TOKEN: ${{ secrets.EXERCISE_SWEEP_TOKEN != '' }}
+        run: |
+          if [ -z "$TARGET_URL" ]; then
+            echo "## Plan sweep: NOT MEASURED — no target (set the url input or EXERCISE_SWEEP_URL)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::a target was given but secrets.EXERCISE_SWEEP_TOKEN is not set: nothing can be created or planned"
+            exit 2
+          fi
+          echo "measured=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v7
+        if: ${{ steps.target.outputs.measured == 'true' }}
+        with:
+          go-version-file: go.work
+          cache-dependency-path: apps/cli/go.sum
+
+      - name: Build the binary under test
+        if: ${{ steps.target.outputs.measured == 'true' }}
+        run: go build -C apps/cli -o "$RUNNER_TEMP/alethia" .
+
+      # `|| code=$?`: a `run:` step is `bash -e`, and the exit code here MEANS something.
+      - name: Sweep
+        id: sweep
+        if: ${{ steps.target.outputs.measured == 'true' }}
+        env:
+          TARGET_URL: ${{ inputs.url || vars.EXERCISE_SWEEP_URL }}
+          ACCOUNTS: ${{ inputs.accounts || vars.EXERCISE_SWEEP_ACCOUNTS || '' }}
+          ONLY: ${{ inputs.only }}
+          PARALLEL: ${{ inputs.parallel || '4' }}
+          CLEANUP: ${{ inputs.cleanup }}
+          CHART_REPO: ${{ vars.EXERCISE_SWEEP_CHART_REPO || '' }}
+          CHART_PATH: ${{ vars.EXERCISE_SWEEP_CHART_PATH || '' }}
+          IAC_REPO: ${{ vars.EXERCISE_SWEEP_IAC_REPO || '' }}
+          IAC_PATH: ${{ vars.EXERCISE_SWEEP_IAC_PATH || '' }}
+          GIT_REPO: ${{ vars.EXERCISE_SWEEP_GIT_REPO || '' }}
+          ALETHIA_TOKEN: ${{ secrets.EXERCISE_SWEEP_TOKEN }}
+          ALETHIA_MCP_TOKEN: ${{ secrets.EXERCISE_SWEEP_MCP_TOKEN }}
+        run: |
+          set -uo pipefail
+          args=(--url "$TARGET_URL" --binary "$RUNNER_TEMP/alethia" --parallel "$PARALLEL"
+                --report plan-sweep-report.json --summary plan-sweep-summary.md --ledger plan-sweep-findings.jsonl)
+          [ -n "$ACCOUNTS" ] && args+=(--accounts "$ACCOUNTS")
+          [ -n "$ONLY" ] && args+=(--only "$ONLY")
+          [ "$CLEANUP" = "true" ] && args+=(--cleanup)
+          [ -n "$CHART_REPO" ] && args+=(--chart-repo "$CHART_REPO")
+          [ -n "$CHART_PATH" ] && args+=(--chart-path "$CHART_PATH")
+          [ -n "$IAC_REPO" ] && args+=(--iac-repo "$IAC_REPO")
+          [ -n "$IAC_PATH" ] && args+=(--iac-path "$IAC_PATH")
+          [ -n "$GIT_REPO" ] && args+=(--git-repo "$GIT_REPO")
+          code=0
+          node scripts/exercise/plan-sweep.mjs "${args[@]}" || code=$?
+          if [ -f plan-sweep-summary.md ]; then cat plan-sweep-summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "Exit $code (0 pass · 1 findings · 2 blind · 3 incomplete)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      # Uploaded whenever a target was measured, and then all three files are mandatory: the driver
+      # writes them on every run that got past its arguments (the ledger empty when nothing failed),
+      # so a missing one is a defect.
+      - name: Upload the report
+        if: ${{ !cancelled() && steps.target.outputs.measured == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-plan-sweep-report
+          path: |
+            plan-sweep-report.json
+            plan-sweep-summary.md
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the findings ledger
+        if: ${{ !cancelled() && steps.target.outputs.measured == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: exercise-plan-sweep-findings
+          path: plan-sweep-findings.jsonl
+          if-no-files-found: error
+          retention-days: 30
