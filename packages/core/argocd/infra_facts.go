@@ -89,8 +89,15 @@ type InfraFacts struct {
 	// application WAF switch (root output `waf_webacl_arn`, null when the switch is off).
 	// A REFERENCE, not a credential. Empty ⇒ no `wafv2-acl-arn` annotation is emitted at
 	// all: the ALB controller rejects an empty annotation value and wedges the ingress.
-	WAFWebACLArn           string
-	IRSAExternalDNSArn     string
+	WAFWebACLArn       string
+	IRSAExternalDNSArn string
+	// Route53ZoneID is the ONE hosted zone the external-dns IAM policy grants record access to (root
+	// output `route53_zone_id`: the zone the template created when cloud_dns_enabled, else the
+	// customer's dns_hosted_zone — the same expression eks.tf hands the policy). external-dns.yaml
+	// pins the controller to it with zoneIdFilters. Kept apart from DNSZoneID, which is the
+	// customer-supplied id only and feeds txtOwnerId: changing that would orphan every record an
+	// existing environment already owns.
+	Route53ZoneID          string
 	IRSAALBControllerArn   string
 	IRSAExternalSecretsArn string // IRSA role for the external-secrets operator (gates secretstore-aws)
 	NodeIAMRoleName        string
@@ -567,6 +574,7 @@ func BuildFromOutputs(outputs map[string]interface{}, vc *types.ProjectConfig) *
 		// is exactly the "attach nothing" signal wafDecision and the ingress annotation want.
 		f.WAFWebACLArn = ExtractOutput(outputs, "waf_webacl_arn")
 		f.IRSAExternalDNSArn = ExtractOutput(outputs, "eks_irsa_external_dns_arn")
+		f.Route53ZoneID = ExtractOutput(outputs, "route53_zone_id")
 		f.IRSAALBControllerArn = ExtractOutput(outputs, "eks_irsa_alb_controller_arn")
 		f.IRSAExternalSecretsArn = ExtractOutput(outputs, "eks_irsa_external_secrets_arn")
 		f.NodeIAMRoleName = ExtractOutput(outputs, "node_iam_role_name")
