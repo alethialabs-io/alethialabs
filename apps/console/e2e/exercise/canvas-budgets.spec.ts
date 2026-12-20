@@ -9,16 +9,20 @@
 //   canvas-connect-to-render  p95 from choosing a target to the line drawn    target 100 ms
 //   canvas-undo               p95 from ⌘Z to the board redrawn                target 100 ms
 //
-// ── WHY THIS TEST LAUNCHES ITS OWN BROWSER ──────────────────────────────────────────────────────
+// ── WHAT "DRAG FRAME TIME" IS HERE, AND WHY NOT A rAF INTERVAL ───────────────────────────────────
 //
-// A browser paints at most once per vsync, so a frame interval read from `requestAnimationFrame` in an
-// ordinary page is 16.7 ms whether the frame took 2 ms of work or 16 — the 16 ms target could never be
-// met and a 15 ms regression could never be seen. This test launches Chromium with
-// `--disable-frame-rate-limit --disable-gpu-vsync`, under which frames are produced as fast as the
-// main thread allows, so the interval between two frames IS the frame's cost. It does not trust the
-// flags: an idle board is sampled first, and when its median interval is not well under one vsync the
-// cap was not lifted and drag-frame is NOT MEASURED, which fails the test — a column of NOT MEASURED
-// is not a pass. The context is signed in with the same `setup` persona the canvas leg uses.
+// A browser paints at most once per vsync, so a frame interval read from `requestAnimationFrame` is
+// 16.7 ms whether the frame cost 2 ms of work or 16: the 16 ms target could never be met, and a 15 ms
+// regression could never be seen. The first version of this spec launched Chromium with
+// `--disable-frame-rate-limit --disable-gpu-vsync` so intervals would be uncapped; on the second gate
+// run the flags did not take (an idle board ticked at 17.3 ms where the first run's ticked at 1.9 ms),
+// so a number that depends on them is not a number the gate can hold.
+//
+// So the frame cost is read from the main thread instead: Chrome's own `TaskDuration` (CDP
+// `Performance.getMetrics`, seconds of main-thread task time) is read before and after each drag, and
+// divided by the frames painted during it. That is the main-thread time a dragged frame costs — input
+// handling, React, React Flow, style, layout and paint — independent of the refresh rate. One drag
+// gives one number; a round's number is the p95 of its drags.
 //
 // The two latencies are measured IN THE PAGE: a capture-phase listener stamps the gesture
 // (`pointerup` on a connect-menu row, `keydown` ⌘Z/Ctrl+Z), a MutationObserver on `.react-flow` sees
@@ -38,10 +42,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { chromium, expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
 import { effectiveCeiling, loadLabBudgets, median } from "../audit/vitals";
-import { STORAGE_STATE } from "../fixtures/auth";
 import { breachMessage, watchPage } from "../helpers/deploy-guard";
 import { SEED_KINDS, seedCanvasDesign } from "../helpers/seed-canvas";
 import { addCard, connectFrom, dragFrom, dragHandle, landOrg, openBlankBoard, readBoard, undo } from "./canvas";
@@ -53,12 +56,9 @@ const CARDS = 200;
 const ROUNDS = 3;
 const PER_ROUND = 6;
 
-/** An idle board's median frame interval must be under this for the frame cap to count as lifted. */
-const UNCAPPED_IDLE_MS = 8;
-
 /** The three budget rows, and what each measures. */
 const METRICS = {
-	"canvas-drag-frame": "drag frame time",
+	"canvas-drag-frame": "main-thread time per frame while dragging",
 	"canvas-connect-to-render": "connect to render",
 	"canvas-undo": "undo to render",
 } as const;
@@ -164,7 +164,14 @@ async function nextSample(page: Page, kind: "connect" | "undo", before: number):
 	return false;
 }
 
-test("200 cards: drag frame, connect-to-render and undo measured against perf-budgets.yaml", async ({}, testInfo) => {
+/** Chrome's cumulative main-thread task time, in seconds (CDP `Performance.getMetrics` → `TaskDuration`). */
+async function taskSeconds(cdp: CDPSession): Promise<number | null> {
+	const { metrics } = await cdp.send("Performance.getMetrics");
+	const found = metrics.find((m) => m.name === "TaskDuration");
+	return found === undefined ? null : found.value;
+}
+
+test("200 cards: drag frame, connect-to-render and undo measured against perf-budgets.yaml", async ({ page }, testInfo) => {
 	test.setTimeout(900_000);
 	const seed = seedFor("canvas-budgets");
 	const rng = createRng(seed);
@@ -172,123 +179,113 @@ test("200 cards: drag frame, connect-to-render and undo measured against perf-bu
 	console.log(`PX-L2 canvas budgets seed ${seed} — replay: ${replay}`);
 	testInfo.annotations.push({ type: "seed", description: `${seed} — ${replay}` });
 
-	const baseURL = testInfo.project.use.baseURL;
-	const browser = await chromium.launch({ args: ["--disable-frame-rate-limit", "--disable-gpu-vsync"] });
-	try {
-		const context = await browser.newContext({ storageState: STORAGE_STATE, baseURL, viewport: { width: 1280, height: 800 } });
-		const page = await context.newPage();
-		const orgSlug = await landOrg(page);
-		await openBlankBoard(page, orgSlug, `px-canvas-budgets-${testInfo.workerIndex}-${Date.now()}`);
-		const guard = watchPage(page);
-		for (const kind of SEED_KINDS) await addCard(page, kind);
-		await seedCanvasDesign(page, CARDS, rng);
-		await installLatency(page);
+	const orgSlug = await landOrg(page);
+	await openBlankBoard(page, orgSlug, `px-canvas-budgets-${testInfo.workerIndex}-${Date.now()}`);
+	const guard = watchPage(page);
+	for (const kind of SEED_KINDS) await addCard(page, kind);
+	await seedCanvasDesign(page, CARDS, rng);
+	await installLatency(page);
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Performance.enable");
 
-		// Is the frame cap really lifted? An idle board answers.
-		await startFrames(page);
-		await page.waitForTimeout(1_000);
-		const idle = await stopFrames(page);
-		const idleMedian = idle.length > 0 ? median(idle) : null;
-		const uncapped = idleMedian !== null && idleMedian < UNCAPPED_IDLE_MS;
-
-		const rounds: Record<MetricId, number[]> = { "canvas-drag-frame": [], "canvas-connect-to-render": [], "canvas-undo": [] };
-		const missing: string[] = [];
-		for (let round = 0; round < ROUNDS; round += 1) {
-			// Drag frame time: every frame painted while a card is dragged.
-			const frames: number[] = [];
-			for (let i = 0; i < PER_ROUND; i += 1) {
-				const board = await readBoard(page);
-				const ids = (board.store?.nodes ?? []).map((n) => n.id);
-				if (ids.length === 0) break;
-				const from = await dragHandle(page, rng.pick(ids));
-				if (from === null) continue;
-				// Sampling starts at the press, so the frames are the drag's and nothing before it.
-				await startFrames(page);
-				await dragFrom(page, from, 60 + rng.int(120), 40 + rng.int(80), 30);
-				await page.waitForTimeout(100);
-				frames.push(...(await stopFrames(page)));
-			}
-			if (uncapped && frames.length > 0) rounds["canvas-drag-frame"].push(p95(frames));
-
-			// Connect to render, then undo each connection: two latencies per pair.
-			const connect: number[] = [];
-			const undone: number[] = [];
-			for (let i = 0; i < PER_ROUND; i += 1) {
-				const board = await readBoard(page);
-				const services = (board.store?.nodes ?? []).filter((n) => n.kind === "service").map((n) => n.id);
-				if (services.length === 0) break;
-				const before = (await latencySamples(page, "connect")).length;
-				const chosen = await connectFrom(page, rng.pick(services), rng);
-				if (chosen === null) continue;
-				if (await nextSample(page, "connect", before)) {
-					const all = await latencySamples(page, "connect");
-					connect.push(all[all.length - 1]);
-				} else {
-					missing.push(`round ${round + 1}: a connect to ${chosen} drew no line inside 5 s`);
-				}
-				const beforeUndo = (await latencySamples(page, "undo")).length;
-				await undo(page);
-				if (await nextSample(page, "undo", beforeUndo)) {
-					const all = await latencySamples(page, "undo");
-					undone.push(all[all.length - 1]);
-				} else {
-					missing.push(`round ${round + 1}: undoing the connect to ${chosen} removed no line inside 5 s`);
-				}
-			}
-			if (connect.length > 0) rounds["canvas-connect-to-render"].push(p95(connect));
-			if (undone.length > 0) rounds["canvas-undo"].push(p95(undone));
+	const rounds: Record<MetricId, number[]> = { "canvas-drag-frame": [], "canvas-connect-to-render": [], "canvas-undo": [] };
+	const missing: string[] = [];
+	for (let round = 0; round < ROUNDS; round += 1) {
+		// Drag frame time: main-thread task time over the frames painted while a card is dragged.
+		const perDrag: number[] = [];
+		for (let i = 0; i < PER_ROUND; i += 1) {
+			const board = await readBoard(page);
+			const ids = (board.store?.nodes ?? []).map((n) => n.id);
+			if (ids.length === 0) break;
+			const from = await dragHandle(page, rng.pick(ids));
+			if (from === null) continue;
+			await startFrames(page);
+			const before = await taskSeconds(cdp);
+			await dragFrom(page, from, 60 + rng.int(120), 40 + rng.int(80), 30);
+			await page.waitForTimeout(50);
+			const after = await taskSeconds(cdp);
+			const frames = (await stopFrames(page)).length;
+			if (before !== null && after !== null && frames > 0) perDrag.push(((after - before) * 1000) / frames);
+			else missing.push(`round ${round + 1}: a drag gave no frame count or no TaskDuration (${frames} frame(s))`);
 		}
+		if (perDrag.length > 0) rounds["canvas-drag-frame"].push(p95(perDrag));
 
-		const budgets = loadLabBudgets();
-		const measured: Partial<Record<MetricId, number>> = {};
-		const findings: FindingDraft[] = [];
-		const problems: string[] = [];
-		const lines: string[] = [];
-		for (const id of Object.keys(METRICS)) {
-			if (id !== "canvas-drag-frame" && id !== "canvas-connect-to-render" && id !== "canvas-undo") continue;
-			const row = budgets.rows.get(id);
-			if (row === undefined) {
-				problems.push(`apps/console/perf-budgets.yaml has no ${id} row — the seam lost a row this unit consumes`);
-				continue;
+		// Connect to render, then undo each connection: two latencies per pair.
+		const connect: number[] = [];
+		const undone: number[] = [];
+		for (let i = 0; i < PER_ROUND; i += 1) {
+			const board = await readBoard(page);
+			const services = (board.store?.nodes ?? []).filter((n) => n.kind === "service").map((n) => n.id);
+			if (services.length === 0) break;
+			const before = (await latencySamples(page, "connect")).length;
+			const chosen = await connectFrom(page, rng.pick(services), rng);
+			if (chosen === null) continue;
+			if (await nextSample(page, "connect", before)) {
+				const all = await latencySamples(page, "connect");
+				connect.push(all[all.length - 1]);
+			} else {
+				missing.push(`round ${round + 1}: a connect to ${chosen} drew no line inside 5 s`);
 			}
-			const values = rounds[id];
-			if (values.length < ROUNDS) {
-				const why = id === "canvas-drag-frame" && !uncapped ? `the frame cap was not lifted (idle median ${idleMedian ?? "none"} ms, needs < ${UNCAPPED_IDLE_MS})` : `${values.length} of ${ROUNDS} rounds produced a sample`;
-				problems.push(`${id} NOT MEASURED: ${why}`);
-				lines.push(`${id}: NOT MEASURED — ${why}`);
-				continue;
-			}
-			const value = Math.round(median(values) * 10) / 10;
-			measured[id] = value;
-			const ceiling = effectiveCeiling(row);
-			const over = value > ceiling;
-			lines.push(`${id}: ${value} ${row.unit} (rounds ${values.map((v) => v.toFixed(1)).join(", ")}) vs ${row.status === "MEASURED" ? "ceiling" : "target"} ${ceiling} ${row.unit}${over ? " — OVER" : ""}`);
-			if (over) {
-				findings.push({
-					title: `Canvas at 200 cards: ${METRICS[id]} p95 is over its ${row.status === "MEASURED" ? "ceiling" : "target"}`,
-					ref: CANVAS_ROUTE,
-					severity: "sev:3",
-					repro: [`seed ${seed}: ${replay}`, `measure ${METRICS[id]} over ${ROUNDS} rounds of ${PER_ROUND} gestures on a 200-card board`],
-					evidence: [`${id}: ${value} ${row.unit} vs ${ceiling} ${row.unit} (${row.status}); rounds ${values.join(", ")}`],
-				});
-				if (row.status === "MEASURED") problems.push(`${id} ${value} ${row.unit} is over its committed ceiling ${ceiling} ${row.unit}`);
+			const beforeUndo = (await latencySamples(page, "undo")).length;
+			await undo(page);
+			if (await nextSample(page, "undo", beforeUndo)) {
+				const all = await latencySamples(page, "undo");
+				undone.push(all[all.length - 1]);
+			} else {
+				missing.push(`round ${round + 1}: undoing the connect to ${chosen} removed no line inside 5 s`);
 			}
 		}
-
-		const out = { seed, cards: CARDS, rounds: ROUNDS, perRound: PER_ROUND, idleMedianMs: idleMedian, uncapped, samples: rounds, measured, missing };
-		const dir = path.join(process.cwd(), "test-results");
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(path.join(dir, "exercise-canvas-budgets.json"), `${JSON.stringify(out, null, 2)}\n`);
-		await testInfo.attach("exercise-canvas-budgets.json", { body: JSON.stringify(out, null, 2), contentType: "application/json" });
-		writeLedger("canvas-budgets", toLedgerLines("canvasbudget", findings));
-		console.log(`PX-L2 canvas budgets at ${CARDS} cards:\n  ${lines.join("\n  ")}${missing.length > 0 ? `\n  missing: ${missing.join("; ")}` : ""}`);
-		console.log(`PX-L2-MEASURED ${JSON.stringify(measured)}`);
-
-		const crossed = guard.stop();
-		expect(crossed, breachMessage(crossed)).toHaveLength(0);
-		await context.close();
-		expect(problems, `the 200-card budgets were not all measured, or a MEASURED ceiling was missed:\n  ${lines.join("\n  ")}`).toEqual([]);
-	} finally {
-		await browser.close();
+		if (connect.length > 0) rounds["canvas-connect-to-render"].push(p95(connect));
+		if (undone.length > 0) rounds["canvas-undo"].push(p95(undone));
 	}
+	await cdp.detach().catch(() => {});
+
+	const budgets = loadLabBudgets();
+	const measured: Partial<Record<MetricId, number>> = {};
+	const findings: FindingDraft[] = [];
+	const problems: string[] = [];
+	const lines: string[] = [];
+	for (const id of Object.keys(METRICS)) {
+		if (id !== "canvas-drag-frame" && id !== "canvas-connect-to-render" && id !== "canvas-undo") continue;
+		const row = budgets.rows.get(id);
+		if (row === undefined) {
+			problems.push(`apps/console/perf-budgets.yaml has no ${id} row — the seam lost a row this unit consumes`);
+			continue;
+		}
+		const values = rounds[id];
+		if (values.length < ROUNDS) {
+			const why = `${values.length} of ${ROUNDS} rounds produced a sample`;
+			problems.push(`${id} NOT MEASURED: ${why}`);
+			lines.push(`${id}: NOT MEASURED — ${why}`);
+			continue;
+		}
+		const value = Math.round(median(values) * 10) / 10;
+		measured[id] = value;
+		const ceiling = effectiveCeiling(row);
+		const over = value > ceiling;
+		lines.push(`${id}: ${value} ${row.unit} (rounds ${values.map((v) => v.toFixed(1)).join(", ")}) vs ${row.status === "MEASURED" ? "ceiling" : "target"} ${ceiling} ${row.unit}${over ? " — OVER" : ""}`);
+		if (over) {
+			findings.push({
+				title: `Canvas at 200 cards: ${METRICS[id]} p95 is over its ${row.status === "MEASURED" ? "ceiling" : "target"}`,
+				ref: CANVAS_ROUTE,
+				severity: "sev:3",
+				repro: [`seed ${seed}: ${replay}`, `measure ${METRICS[id]} over ${ROUNDS} rounds of ${PER_ROUND} gestures on a 200-card board`],
+				evidence: [`${id}: ${value} ${row.unit} vs ${ceiling} ${row.unit} (${row.status}); rounds ${values.map((v) => v.toFixed(1)).join(", ")}`],
+			});
+			if (row.status === "MEASURED") problems.push(`${id} ${value} ${row.unit} is over its committed ceiling ${ceiling} ${row.unit}`);
+		}
+	}
+
+	const out = { seed, cards: CARDS, rounds: ROUNDS, perRound: PER_ROUND, samples: rounds, measured, missing };
+	const dir = path.join(process.cwd(), "test-results");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(path.join(dir, "exercise-canvas-budgets.json"), `${JSON.stringify(out, null, 2)}\n`);
+	await testInfo.attach("exercise-canvas-budgets.json", { body: JSON.stringify(out, null, 2), contentType: "application/json" });
+	writeLedger("canvas-budgets", toLedgerLines("canvasbudget", findings));
+	console.log(`PX-L2 canvas budgets at ${CARDS} cards:\n  ${lines.join("\n  ")}${missing.length > 0 ? `\n  missing: ${missing.join("; ")}` : ""}`);
+	console.log(`PX-L2-MEASURED ${JSON.stringify(measured)}`);
+
+	const crossed = guard.stop();
+	expect(crossed, breachMessage(crossed)).toHaveLength(0);
+	expect(problems, `the 200-card budgets were not all measured, or a MEASURED ceiling was missed:\n  ${lines.join("\n  ")}`).toEqual([]);
 });
