@@ -19,17 +19,49 @@ export interface ParamReader {
 	get(name: string): string | null;
 }
 
-/** Encode one filter value for the URL (arrays join with commas). */
-export function encodeFilterValue(value: UrlFilterValue): string {
-	return Array.isArray(value) ? value.join(",") : value;
+// ── Array values: comma-joined, with the comma INSIDE a value escaped (#9621) ─────────────────────
+//
+// An array param is one comma-joined string (`?providers=aws,gcp`), the form every link written so
+// far carries. A facet value can itself hold a comma ("Amazon Web Services, Inc."), and splitting
+// that on `,` turned one option into two, so a fresh tab or Back showed other rows and the option
+// could not be un-selected. Each ITEM therefore escapes `%` as `%25` and `,` as `%2C` before the
+// join (URLSearchParams then percent-encodes the `%` again on the wire, and undoes it on read).
+//
+// Why escaping and not repeated params: `ParamReader` (and `paramReader`, over Next's
+// `searchParams`) reads ONE value per name, and every existing link is comma-joined. Escaping keeps
+// both: a plain comma list decodes exactly as before, because only `%2C` and `%25` are rewritten
+// and neither occurs in a value that never needed escaping. The one link that reads differently is
+// one whose value literally contains `%2C` or `%25` after URL decoding — none of the console's
+// facet values are spelled that way.
+//
+// A string-shaped filter (search) is never split, so it is written and read verbatim.
+
+/** Escape one array item so its commas survive the comma join. `%` first, so the escape is reversible. */
+function escapeItem(item: string): string {
+	return item.replace(/%/g, "%25").replace(/,/g, "%2C");
 }
 
-/** Decode one URL param back into the filter's shape (array-ness follows the default). */
+/** Undo `escapeItem` in ONE pass, so an escaped `%2C` literal (`%252C`) comes back as `%2C`, not `,`. */
+function unescapeItem(item: string): string {
+	return item.replace(/%(?:2C|25)/gi, (token) => (token === "%25" ? "%" : ","));
+}
+
+/** Encode one filter value for the URL (array items are escaped, then joined with commas). */
+export function encodeFilterValue(value: UrlFilterValue): string {
+	return Array.isArray(value) ? value.map(escapeItem).join(",") : value;
+}
+
+/**
+ * Decode one URL param back into the filter's shape (array-ness follows the default). An array
+ * splits on the unescaped commas and drops empty items, so `a,,b` and a trailing comma read as before.
+ */
 export function decodeFilterValue(
 	raw: string,
 	defaultValue: UrlFilterValue,
 ): UrlFilterValue {
-	return Array.isArray(defaultValue) ? raw.split(",").filter(Boolean) : raw;
+	return Array.isArray(defaultValue)
+		? raw.split(",").filter(Boolean).map(unescapeItem)
+		: raw;
 }
 
 /** True when a value equals its default (order-insensitive for arrays). */

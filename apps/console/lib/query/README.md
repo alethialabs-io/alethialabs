@@ -190,8 +190,9 @@ zustand store  →  debounce  →  normalize  →  TanStack key  →  server act
    page, nor in another org. A `persist: true` store keys its storage on `<name>:<pathname>`
    as well, and reads and writes nothing until a scope is entered.
 2. **URL sync** — `useFilterUrlSync(store, defaults)` (`hooks/use-filter-url-sync.ts`)
-   mirrors non-default filters into the search params (arrays comma-joined) so filtered
-   views are shareable. **On mount the link REPLACES the store; it is never patched over it
+   mirrors non-default filters into the search params (arrays comma-joined, a comma inside an
+   item escaped as `%2C` and a `%` as `%25`, so "Amazon Web Services, Inc." stays one option —
+   #9621; a plain comma list decodes as it always did) so filtered views are shareable. **On mount the link REPLACES the store; it is never patched over it
    (#6814).** The store becomes `filterStateFromUrl`: the defaults with the link's filter
    params applied. A param the link does not carry is that filter's default, whatever the
    store held — so `?statuses=CANCELLED` is that one status and nothing else, and a bare URL
