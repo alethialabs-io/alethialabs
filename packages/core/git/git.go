@@ -313,14 +313,21 @@ func (g *GIT) Clone(ctx context.Context, branch string, force bool) error {
 // wrong code. Every attempt starts from an empty directory, and ctx bounds every network call.
 func (g *GIT) cloneRef(ctx context.Context, ref string, auth transport.AuthMethod) (*gogit.Repository, error) {
 	clone := func(opts *gogit.CloneOptions) (*gogit.Repository, error) {
-		_ = os.RemoveAll(g.LocalPath)
-		if err := os.MkdirAll(g.LocalPath, 0755); err != nil {
-			return nil, fmt.Errorf("failed to create clone directory '%s': %w", g.LocalPath, err)
-		}
 		opts.URL = g.RepoURL
 		opts.Progress = os.Stdout
 		opts.Auth = auth
-		return gogit.PlainCloneContext(ctx, g.LocalPath, false, opts)
+		var repo *gogit.Repository
+		// A transient network error is tried again from an empty directory (retry.go).
+		err := withNetworkRetry(ctx, "Clone of "+g.redactedURL(), g.RepoURL, func() error {
+			_ = os.RemoveAll(g.LocalPath)
+			if err := os.MkdirAll(g.LocalPath, 0755); err != nil {
+				return fmt.Errorf("failed to create clone directory '%s': %w", g.LocalPath, err)
+			}
+			var err error
+			repo, err = gogit.PlainCloneContext(ctx, g.LocalPath, false, opts)
+			return err
+		})
+		return repo, err
 	}
 	shallow := func(name plumbing.ReferenceName) (*gogit.Repository, error) {
 		return clone(&gogit.CloneOptions{ReferenceName: name, SingleBranch: true, Depth: 1})
@@ -344,7 +351,9 @@ func (g *GIT) cloneRef(ctx context.Context, ref string, auth transport.AuthMetho
 	case isFullCommitSHA(ref):
 		if repo, err := g.fetchCommitShallow(ctx, ref, auth); err == nil {
 			return repo, nil
-		} else if ctx.Err() != nil {
+		} else if ctx.Err() != nil || isTransientNetworkError(err) {
+			// Cancelled, or a network error that outlasted its retries: a full clone would only
+			// meet the same network.
 			return nil, mapCloneError(g.RepoURL, err)
 		}
 		// The host refused the exact-SHA want (it does not advertise allow-*-sha1-in-want, or the
@@ -400,15 +409,22 @@ func (g *GIT) fetchCommitShallow(ctx context.Context, sha string, auth transport
 		return nil, err
 	}
 	pinned := plumbing.ReferenceName("refs/remotes/origin/alethia-pinned")
-	err = repo.FetchContext(ctx, &gogit.FetchOptions{
-		RemoteName: "origin",
-		RefSpecs:   []config.RefSpec{config.RefSpec(sha + ":" + pinned.String())},
-		Depth:      1,
-		Tags:       gogit.NoTags,
-		Auth:       auth,
-		Progress:   os.Stdout,
+	// A fetch writes only into this fresh repository, so a retry after a network error is safe.
+	err = withNetworkRetry(ctx, "Fetch of "+g.redactedURL(), g.RepoURL, func() error {
+		err := repo.FetchContext(ctx, &gogit.FetchOptions{
+			RemoteName: "origin",
+			RefSpecs:   []config.RefSpec{config.RefSpec(sha + ":" + pinned.String())},
+			Depth:      1,
+			Tags:       gogit.NoTags,
+			Auth:       auth,
+			Progress:   os.Stdout,
+		})
+		if errors.Is(err, gogit.NoErrAlreadyUpToDate) {
+			return nil
+		}
+		return err
 	})
-	if err != nil && !errors.Is(err, gogit.NoErrAlreadyUpToDate) {
+	if err != nil {
 		return nil, err
 	}
 	g.Repo = repo
@@ -474,11 +490,9 @@ func (g *GIT) CloneAndCheckoutCommit(ctx context.Context, ref, commitSHA string,
 
 	// FULL history (no Depth): a shallow clone only carries the ref tip, which would
 	// break a pinned checkout the moment the ref advanced past commitSHA.
+	// Each attempt starts from an empty directory, and one that fails on a transient network error
+	// is tried again after a wait (retry.go, #9265).
 	tryClone := func(refName plumbing.ReferenceName) (*gogit.Repository, error) {
-		_ = os.RemoveAll(g.LocalPath)
-		if err := os.MkdirAll(g.LocalPath, 0755); err != nil {
-			return nil, err
-		}
 		opts := &gogit.CloneOptions{
 			URL:      g.RepoURL,
 			Progress: os.Stdout,
@@ -488,7 +502,17 @@ func (g *GIT) CloneAndCheckoutCommit(ctx context.Context, ref, commitSHA string,
 			opts.ReferenceName = refName
 			opts.SingleBranch = true
 		}
-		return gogit.PlainCloneContext(ctx, g.LocalPath, false, opts)
+		var repo *gogit.Repository
+		err := withNetworkRetry(ctx, "Clone of "+g.redactedURL(), g.RepoURL, func() error {
+			_ = os.RemoveAll(g.LocalPath)
+			if err := os.MkdirAll(g.LocalPath, 0755); err != nil {
+				return err
+			}
+			var err error
+			repo, err = gogit.PlainCloneContext(ctx, g.LocalPath, false, opts)
+			return err
+		})
+		return repo, err
 	}
 
 	var (
@@ -498,9 +522,11 @@ func (g *GIT) CloneAndCheckoutCommit(ctx context.Context, ref, commitSHA string,
 	switch {
 	case ref != "":
 		// Try the ref as a branch, then a tag; last-resort clone the default branch
-		// (the pinned SHA must still be reachable or Checkout fails hard below).
-		if repo, cloneErr = tryClone(plumbing.NewBranchReferenceName(ref)); cloneErr != nil {
-			if repo, cloneErr = tryClone(plumbing.NewTagReferenceName(ref)); cloneErr != nil {
+		// (the pinned SHA must still be reachable or Checkout fails hard below). A network error
+		// that outlasted its retries says nothing about the ref, so it is returned rather than
+		// spent again on the next guess (run 50371744200 made all three connects inside ~130 ms).
+		if repo, cloneErr = tryClone(plumbing.NewBranchReferenceName(ref)); cloneErr != nil && !isTransientNetworkError(cloneErr) {
+			if repo, cloneErr = tryClone(plumbing.NewTagReferenceName(ref)); cloneErr != nil && !isTransientNetworkError(cloneErr) {
 				repo, cloneErr = tryClone("")
 			}
 		}

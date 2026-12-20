@@ -22,6 +22,11 @@
 #       by cfn-signal for exactly that resource.
 #   D4  the Azure mirror: a synchronous runCommands child whose failure fails the deployment, no port
 #       22 rule by default and never from the internet, Standard_D2s_v5 by default, no tracing.
+#   D5  the origin: with no domain, both boot scripts give the installer the public IP the template
+#       allocates as DOMAIN, so the instance origin is https://<ip> with a Let's Encrypt IP-address
+#       certificate, and the URL output says so. Without it the installer kept .env.example's
+#       http://localhost:3000 origin, which the MCP discovery documents advertise (one-click AWS run
+#       50351792875, #9289); and an http:// origin off loopback cannot carry MCP at all.
 #
 # The self-test is the reason a green result means something: a matcher that silently stopped
 # matching would pass every template, so each assertion is proved to fire on a copy with exactly that
@@ -50,6 +55,10 @@ INSTALLER = "raw.githubusercontent.com/alethialabs-io/alethialabs/v$VERSION/depl
 OPEN_V4 = {"0.0.0.0/0"}
 OPEN_V6 = {"::/0"}
 AZ_OPEN = {"*", "0.0.0.0/0", "internet", "any", "::/0"}
+# D5: the run command's script is the pinned head, then PUBLIC_IP from the template's own public IP
+# resource (reference() is not allowed in variables, so it is bound here), then the body.
+AZ_PIP_ADDRESS = "reference(resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip')), '2024-05-01').ipAddress"
+AZ_RUN_SCRIPT = "[concat(variables('installScript'), 'PUBLIC_IP=\"', " + AZ_PIP_ADDRESS + ", '\"\n', variables('installScriptBody'))]"
 
 
 class CfnLoader(yaml.SafeLoader):
@@ -132,6 +141,10 @@ def check_script(r, prefix, script, version_line):
             'the installer is not run with ALETHIA_VERSION="$VERSION"')
     r.check(prefix + "-no-main", not re.search(r"/main/|REF=\"?main\b|ALETHIA_VERSION=\"?latest\b", script),
             "the boot script names `main` or `latest`: it must install exactly the pinned release")
+    r.check(prefix + "-ip-as-domain", '[ -n "$INSTALL_DOMAIN" ] || INSTALL_DOMAIN="$PUBLIC_IP"' in script
+            and ' DOMAIN="$INSTALL_DOMAIN" ACME_EMAIL=' in script,
+            "with no domain, the installer must be given the public IP as DOMAIN"
+            " (INSTALL_DOMAIN falls back to $PUBLIC_IP), or the origin stays http://localhost:3000")
     traced = re.search(r"^\s*set\s+-[A-Za-z]*x|^\s*set\s+-o\s+xtrace|^#!.*\s-[A-Za-z]*x", script, re.M)
     r.check(prefix + "-no-trace", not traced,
             "the boot script turns on shell tracing (-x), which copies the run into the instance log")
@@ -157,6 +170,11 @@ def check_aws(r, path):
     r.check("aws-instance", len(instances) == 1, f"expected one AWS::EC2::Instance, found {len(instances)}")
     script = "".join(user_data_script(i) for i in instances.values())
     check_script(r, "aws", script, "VERSION='${AlethiaVersion}'")
+    r.check("aws-public-ip-bound", "PUBLIC_IP='${EIP}'" in script,
+            "the boot script does not bind PUBLIC_IP from the stack's Elastic IP (PUBLIC_IP='${EIP}')")
+    url = doc.get("Outputs", {}).get("URL", {}).get("Value")
+    r.check("aws-url-https", "http://" not in json.dumps(url) and "https://${EIP}" in json.dumps(url),
+            "the URL output must be https://${EIP} with no domain (the installer serves HTTPS on the IP)")
 
     # D2: ingress.
     rules = []
@@ -255,8 +273,11 @@ def check_azure(r, path):
             f"alethiaVersion's default {default!r} is not a release version")
     body = str(variables.get("installScriptBody", ""))
     head = str(variables.get("installScript", ""))
-    r.check("az-version-wired", "base64(parameters('alethiaVersion'))" in head and "variables('installScriptBody')" in head,
-            "installScript does not prepend the alethiaVersion parameter to installScriptBody")
+    r.check("az-version-wired", "base64(parameters('alethiaVersion'))" in head,
+            "installScript does not bind VERSION from the alethiaVersion parameter")
+    url = str(doc.get("outputs", {}).get("url", {}).get("value", ""))
+    r.check("az-url-https", "http://" not in url and "concat('https://', reference(" in url,
+            "the url output must be https://<public IP> with no domain (the installer serves HTTPS on the IP)")
     check_script(r, "az", body, "")
 
     r.check("az-ssh-cidr-empty", params.get("allowedSshCidr", {}).get("defaultValue", None) == "",
@@ -298,8 +319,9 @@ def check_azure(r, path):
                 "the runCommands resource must run synchronously (asyncExecution false)")
         r.check("az-run-command-fails", p.get("treatFailureAsDeploymentFailure") is True,
                 "the runCommands resource must fail the deployment when it fails (treatFailureAsDeploymentFailure)")
-        r.check("az-run-command-script", p.get("source", {}).get("script") == "[variables('installScript')]",
-                "the runCommands resource must run variables('installScript')")
+        r.check("az-run-command-script", p.get("source", {}).get("script") == AZ_RUN_SCRIPT,
+                "the runCommands resource must run variables('installScript'), then PUBLIC_IP from the"
+                " template's public IP, then variables('installScriptBody')")
 
 
 def check_release_please(r, path):
@@ -377,6 +399,10 @@ AWS_MUTATIONS = [
     ("aws-creation-policy", text_sub("    CreationPolicy:\n      ResourceSignal:\n        Count: 1\n        Timeout: PT30M\n", "")),
     ("aws-signal-timeout", text_sub("Timeout: PT30M", "Timeout: PT2H")),
     ("aws-cfn-signal", text_sub("--resource BootComplete", "--resource Instance")),
+    ("aws-public-ip-bound", text_sub("PUBLIC_IP='${EIP}'", "PUBLIC_IP=127.0.0.1")),
+    ("aws-ip-as-domain", text_sub('DOMAIN="$INSTALL_DOMAIN" ACME_EMAIL', 'DOMAIN="$DOMAIN" ACME_EMAIL')),
+    ("aws-ip-as-domain", text_sub('[ -n "$INSTALL_DOMAIN" ] || INSTALL_DOMAIN="$PUBLIC_IP"', ":")),
+    ("aws-url-https", text_sub('!Sub "https://${EIP}"', '!Sub "http://${EIP}"')),
 ]
 
 AZURE_MUTATIONS = [
@@ -406,6 +432,14 @@ AZURE_MUTATIONS = [
         treatFailureAsDeploymentFailure=False))),
     ("az-run-command-script", json_edit(lambda d: az_res(d, "Microsoft.Compute/virtualMachines/runCommands")["properties"].update(
         source={"script": "echo ok"}))),
+    ("az-run-command-script", json_edit(lambda d: az_res(d, "Microsoft.Compute/virtualMachines/runCommands")["properties"].update(
+        source={"script": AZ_RUN_SCRIPT.replace(AZ_PIP_ADDRESS, "'127.0.0.1'")}))),
+    ("az-ip-as-domain", json_edit(lambda d: d["variables"].update(
+        installScriptBody=d["variables"]["installScriptBody"].replace('DOMAIN="$INSTALL_DOMAIN" ACME_EMAIL', 'DOMAIN="$DOMAIN" ACME_EMAIL')))),
+    ("az-ip-as-domain", json_edit(lambda d: d["variables"].update(
+        installScriptBody=d["variables"]["installScriptBody"].replace('[ -n "$INSTALL_DOMAIN" ] || INSTALL_DOMAIN="$PUBLIC_IP"', ":")))),
+    ("az-url-https", json_edit(lambda d: d["outputs"]["url"].update(
+        value=d["outputs"]["url"]["value"].replace("concat('https://', reference(", "concat('http://', reference(")))),
 ]
 
 
@@ -483,7 +517,7 @@ def main():
     if failures:
         print(f"one-click policy: {len(failures)} failure(s)")
         return 1
-    print("✓ one-click policy: both templates hold D1-D4 (pinned, hardened, able to fail)")
+    print("✓ one-click policy: both templates hold D1-D5 (pinned, hardened, able to fail, a public HTTPS origin)")
     return 0
 
 

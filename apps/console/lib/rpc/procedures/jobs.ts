@@ -4,15 +4,16 @@
 import "server-only";
 
 import { presetRange } from "@repo/ui/range";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { JOB_FINISHED_STATUSES, JOB_LOG_SETTLE_MS } from "@/components/jobs/job-log-contract";
 import { ActionRefusal } from "@/lib/actions/result";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor, BulkCheck } from "@/lib/authz/types";
-import { withScope } from "@/lib/db";
-import { applyApprovals, jobLogs, jobs, projectEnvironments, projects } from "@/lib/db/schema";
+import { deploymentMode } from "@/lib/billing/config";
+import { getServiceDb, withScope } from "@/lib/db";
+import { applyApprovals, jobLogs, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -174,8 +175,46 @@ async function readJobControls(
 }
 
 /**
- * One job as its own PAGE reads it: {@link readJob}'s row, plus the two things only the page needs.
+ * Who ran a job, as its page names it (#9322): the org's OWN runner (`self`) or an Alethia-operated
+ * one (`managed`), and the runner's name when this reader may see it.
  *
+ * `name` is null for a managed runner on the hosted control plane. A managed runner belongs to
+ * Alethia's fleet, and a hosted tenant never sees that fleet's names (`readManagedRunners` in
+ * lib/rpc/procedures/runners.ts returns `[]` there for the same reason) — so the page says
+ * "Alethia-hosted" and the short id, nothing more. On a self-managed deployment the operator of the
+ * fleet IS the customer, so its name is theirs to read.
+ */
+export interface JobRunner {
+	operator: (typeof runners.$inferSelect)["operator"];
+	name: string | null;
+}
+
+/**
+ * The runner a job ran on, or null when it has none or none this reader may name.
+ *
+ * The org's own runner arrives already joined (`ownName`), through the tenant path: RLS and the
+ * join's own org predicate keep another org's runner out. Only when that join found nothing is the
+ * managed fleet asked, through the service path (managed rows have no org, so RLS hides them) — and
+ * that read is pinned to `operator = 'managed'` with no org, so it can never return another
+ * tenant's runner. A runner that is neither (deleted, or not this org's) is null: the page then
+ * shows the short id alone.
+ */
+async function readJobRunner(runnerId: string | null, ownName: string | null): Promise<JobRunner | null> {
+	if (runnerId === null) return null;
+	if (ownName !== null) return { operator: "self", name: ownName };
+	const [managed] = await getServiceDb()
+		.select({ name: runners.name })
+		.from(runners)
+		.where(and(eq(runners.id, runnerId), eq(runners.operator, "managed"), isNull(runners.org_id)))
+		.limit(1);
+	if (!managed) return null;
+	return { operator: "managed", name: deploymentMode() === "hosted" ? null : managed.name };
+}
+
+/**
+ * One job as its own PAGE reads it: {@link readJob}'s row, plus the things only the page needs.
+ *
+ * - `runner` — who ran it ({@link JobRunner}), or null.
  * - `can` — what this reader may do to the job ({@link JobControls}).
  * - `approval` — for a succeeded PLAN, the newest request to deploy or destroy from it, or null
  *   when nobody has asked. A request waits for a person for up to the organization's approval
@@ -196,10 +235,21 @@ export async function readJobDetail(jobId: string) {
 				project_name: projects.project_name,
 				project_slug: projects.slug,
 				environment_name: projectEnvironments.name,
+				runner_name: runners.name,
 			})
 			.from(jobs)
 			.leftJoin(projects, eq(jobs.project_id, projects.id))
 			.leftJoin(projectEnvironments, eq(jobs.environment_id, projectEnvironments.id))
+			// The org's OWN runner only. RLS already hides another org's; the predicate says so here
+			// too, so the join cannot name a foreign runner even on a path that bypasses RLS.
+			.leftJoin(
+				runners,
+				and(
+					eq(jobs.runner_id, runners.id),
+					eq(runners.operator, "self"),
+					or(eq(runners.org_id, actor.orgId), eq(runners.org_id, actor.userId)),
+				),
+			)
 			.where(and(eq(jobs.id, jobId), visible))
 			.limit(1);
 		if (!row) return null;
@@ -235,11 +285,13 @@ export async function readJobDetail(jobId: string) {
 	if (found === null) return null;
 	// Asked of the row as stored: the target a permission names can sit in the snapshot.
 	const can = await readJobControls(actor, found.row.job);
+	const runner = await readJobRunner(found.row.job.runner_id ?? null, found.row.runner_name ?? null);
 	return {
 		...redactJobRow(found.row.job),
 		project_name: found.row.project_name ?? null,
 		project_slug: found.row.project_slug ?? null,
 		environment_name: found.row.environment_name ?? null,
+		runner,
 		approval: found.approval,
 		can,
 	};
