@@ -2250,6 +2250,15 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-vocabulary.mjs --self-test
+      # The console's Bulgarian addresses the reader formally („Вие“, plural imperatives), as B2B
+      # software in Bulgarian does. apps/console/i18n/glossary.bg.md holds the rules and the product
+      # terms that stay English; this flags the informal forms it can recognise.
+      - name: Bulgarian copy addresses the reader formally
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:bg-tone
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-bg-tone.mjs --self-test
       # The product has one loader, the [·] mark (#7869): a lucide `Loader2` or an `animate-spin`
       # anywhere in apps/ or packages/ outside the two loader homes fails here, with no allowlist.
       - name: The product has one loader (no hand-rolled spinner)
