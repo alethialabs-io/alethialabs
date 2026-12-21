@@ -155,6 +155,8 @@ func backReferenceRoots(rc *tfjson.ResourceChange, before, after map[string]any,
 		roots = awsBackReferenceRoots(rc, before, after, st)
 	case strings.HasSuffix(rc.ProviderName, googleProviderSuffix):
 		roots = gcpBackReferenceRoots(rc, before, after, st)
+	case strings.HasSuffix(rc.ProviderName, azurermProviderSuffix):
+		roots = azureBackReferenceRoots(rc, before, after, st)
 	}
 	if len(roots) == 0 {
 		return nil
