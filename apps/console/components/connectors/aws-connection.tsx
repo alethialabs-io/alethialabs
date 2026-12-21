@@ -178,7 +178,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 						<Step n={1} title="Apply the Terraform module">
 							<p className="max-w-sm text-muted-foreground text-xs">
 								Creates the IAM OIDC provider + role that trust the Alethia issuer, pinned to this
-								organization. Apply it with the command below — it names this organization&apos;s subject.
+								organization. Run the command below — it names this organization&apos;s subject.
 							</p>
 							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
 								<span className="min-w-0 break-all">{terraformCmd}</span>

@@ -6,6 +6,7 @@
 // path anymore: connections are platform-managed (hosted = Alethia's account; OSS = the operator's).
 
 import type { CloudIdentity, CloudProvider } from "@/lib/db/schema";
+import { cloudNeedsPublicIssuer } from "@/lib/oidc/keyless-readiness";
 import { probeAlibabaHealth } from "./alibaba";
 import { probeAwsHealth } from "./aws";
 import { probeAzureHealth } from "./azure";
@@ -52,9 +53,6 @@ export function canProbeHealth(
 	return true;
 }
 
-/** The clouds that federate with the issuer's connector subject (keyless). */
-const FEDERATED = new Set(["aws", "azure", "gcp", "alibaba"]);
-
 /**
  * An upper bound on when a connection could still have been set up with the trust the setup commands
  * wrote before the connector subject named the organization (`alethia:connector:org:<id>`). That
@@ -82,7 +80,7 @@ export async function probeHealth(identity: ProbeIdentity): Promise<HealthResult
 	const result = await probeProvider(identity);
 	if (
 		result?.status === "disconnected" &&
-		FEDERATED.has(identity.provider) &&
+		cloudNeedsPublicIssuer(identity.provider) &&
 		identity.created_at &&
 		identity.created_at.getTime() < ORGANIZATION_SUBJECT_REQUIRED_SINCE.getTime()
 	) {

@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONNECTOR_SUBJECT_PATTERN, connectorWorkloadSubject } from "@repo/workload-identity";
 import { describe, expect, it } from "vitest";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -21,8 +22,19 @@ function read(path: string): string {
 	return readFileSync(join(REPO, path), "utf8");
 }
 
-/** The exact subject pattern the scripts, modules and template validate against. */
-const SUBJECT_PATTERN = "alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/**
+ * The subject pattern the scripts, modules and template validate against: the issuer's own
+ * (`CONNECTOR_SUBJECT_PATTERN`), unanchored. A setup that accepted a different shape would write a
+ * trust the console's assertions could never satisfy, or one they were never meant to.
+ */
+const SUBJECT_PATTERN = CONNECTOR_SUBJECT_PATTERN.source.replace(/^\^/, "").replace(/\$$/, "");
+
+describe("the subject pattern", () => {
+	it("is the issuer's pattern, and accepts what the issuer mints", () => {
+		expect(CONNECTOR_SUBJECT_PATTERN.source).toBe(`^${SUBJECT_PATTERN}$`);
+		expect(new RegExp(`^${SUBJECT_PATTERN}$`).test(connectorWorkloadSubject("0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10"))).toBe(true);
+	});
+});
 
 const SCRIPTS = [
 	"infra/connector/aws/alethia-aws-setup.sh",
