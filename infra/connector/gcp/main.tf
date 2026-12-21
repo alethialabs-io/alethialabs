@@ -54,8 +54,10 @@ variable "service_account_name" {
 terraform {
   required_providers {
     google = {
-      source  = "hashicorp/google"
-      version = "~> 5.0"
+      source = "hashicorp/google"
+      # Bounded, and every major in it validated credential-free in CI
+      # (.github/workflows/infra-connector-assets.yml, job `connector-modules`; #9686).
+      version = ">= 5.0, < 9.0"
     }
   }
 }

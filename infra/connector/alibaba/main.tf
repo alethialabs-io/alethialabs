@@ -13,12 +13,15 @@
 terraform {
   required_providers {
     alicloud = {
-      source  = "aliyun/alicloud"
-      version = ">= 1.230"
+      source = "aliyun/alicloud"
+      # Bounded: an open `>= 1.230` resolves 2.x today, and an open `>=` is how the Azure module
+      # broke on a provider major (#9686). Both majors are validated credential-free in CI
+      # (.github/workflows/infra-connector-assets.yml, job `connector-modules`).
+      version = ">= 1.230, < 3.0"
     }
     tls = {
       source  = "hashicorp/tls"
-      version = ">= 4.0"
+      version = ">= 4.0, < 5.0"
     }
   }
 }

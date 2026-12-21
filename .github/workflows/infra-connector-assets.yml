@@ -67,9 +67,14 @@ jobs:
   # range each one declares. Nothing ran `tofu validate` on them before #9686, so when azurerm 5.0
   # removed `parent_id` / `resource_group_name` from the federated credential, the Azure module's
   # `>= 3.80` pin resolved 5.x on every fresh init and no customer could apply it — and nothing here
-  # went red. Each leg pins one end of the declared range with an override file (OpenTofu merges
-  # `*_override.tf` over the module, replacing the version constraint), so a module that only works
-  # at one end of its own range fails here instead of on a customer's laptop. No backend, no creds.
+  # went red. Each leg pins every provider to one point of the declared range with an override file
+  # (OpenTofu merges `*_override.tf` over the module, replacing the version constraint), so a module
+  # that only works at one end of its own range fails here instead of on a customer's laptop.
+  #
+  # `pins` is `name=namespace/type@constraint` entries separated by `;`. An empty `pins` is the leg
+  # with no override: the module's own constraints, i.e. what a customer's fresh `tofu init` gets.
+  # Every module MUST declare a bounded range for every provider it names, or the "declared" leg is
+  # only measuring today's latest major. No backend, no credentials.
   connector-modules:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -77,11 +82,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Floor of `>= 4.65, < 6.0`: 4.65 is the first release with `user_assigned_identity_id`.
-          - { dir: infra/connector/azure, provider: azurerm, pin: "= 4.65.0", leg: azurerm-4.65-floor }
-          - { dir: infra/connector/azure, provider: azurerm, pin: "~> 4.65", leg: azurerm-4.x-latest }
-          # Empty pin: the module's own constraint, i.e. what a customer's fresh `tofu init` gets.
-          - { dir: infra/connector/azure, provider: azurerm, pin: "", leg: azurerm-declared-range }
+          # Azure connector: `>= 4.65, < 6.0`. 4.65 is the first release with
+          # `user_assigned_identity_id` on the federated credential.
+          - { dir: infra/connector/azure, leg: azure-floor, pins: "azurerm=hashicorp/azurerm@= 4.65.0" }
+          - { dir: infra/connector/azure, leg: azure-4.x-latest, pins: "azurerm=hashicorp/azurerm@~> 4.65" }
+          - { dir: infra/connector/azure, leg: azure-declared, pins: "" }
+          # Azure cross-subscription Key Vault grant: azurerm `>= 4.0, < 6.0`, azuread `>= 2.47, < 4.0`.
+          - { dir: infra/connector/azure/secrets-xacct, leg: azure-xacct-floor, pins: "azurerm=hashicorp/azurerm@= 4.0.0;azuread=hashicorp/azuread@= 2.47.0" }
+          - { dir: infra/connector/azure/secrets-xacct, leg: azure-xacct-prev-major-latest, pins: "azurerm=hashicorp/azurerm@~> 4.0;azuread=hashicorp/azuread@~> 2.47" }
+          - { dir: infra/connector/azure/secrets-xacct, leg: azure-xacct-declared, pins: "" }
+          # AWS connector: aws `>= 5.0, < 7.0`, tls `>= 4.0, < 5.0`.
+          - { dir: infra/connector/aws, leg: aws-floor, pins: "aws=hashicorp/aws@= 5.0.0;tls=hashicorp/tls@= 4.0.0" }
+          - { dir: infra/connector/aws, leg: aws-5.x-latest, pins: "aws=hashicorp/aws@~> 5.0" }
+          - { dir: infra/connector/aws, leg: aws-declared, pins: "" }
+          # GCP connector: google `>= 5.0, < 9.0`, archive `>= 2.0, < 3.0` (events.tf).
+          - { dir: infra/connector/gcp, leg: gcp-floor, pins: "google=hashicorp/google@= 5.0.0;archive=hashicorp/archive@= 2.0.0" }
+          - { dir: infra/connector/gcp, leg: gcp-5.x-latest, pins: "google=hashicorp/google@~> 5.0" }
+          - { dir: infra/connector/gcp, leg: gcp-6.x-latest, pins: "google=hashicorp/google@~> 6.0" }
+          - { dir: infra/connector/gcp, leg: gcp-7.x-latest, pins: "google=hashicorp/google@~> 7.0" }
+          - { dir: infra/connector/gcp, leg: gcp-declared, pins: "" }
+          # Alibaba connector: alicloud `>= 1.230, < 3.0`, tls `>= 4.0, < 5.0`, archive `>= 2.0, < 3.0`.
+          - { dir: infra/connector/alibaba, leg: alibaba-floor, pins: "alicloud=aliyun/alicloud@= 1.230.0;tls=hashicorp/tls@= 4.0.0;archive=hashicorp/archive@= 2.0.0" }
+          - { dir: infra/connector/alibaba, leg: alibaba-1.x-latest, pins: "alicloud=aliyun/alicloud@~> 1.230" }
+          - { dir: infra/connector/alibaba, leg: alibaba-declared, pins: "" }
     name: Connector module validate (${{ matrix.leg }})
     steps:
       - uses: actions/checkout@v7
@@ -93,23 +116,24 @@ jobs:
         working-directory: ${{ matrix.dir }}
         run: tofu fmt -check
 
-      - name: Pin the provider for this leg
-        if: matrix.pin != ''
+      - name: Pin the providers for this leg
+        if: matrix.pins != ''
         working-directory: ${{ matrix.dir }}
         env:
-          PROVIDER: ${{ matrix.provider }}
-          PIN: ${{ matrix.pin }}
+          PINS: ${{ matrix.pins }}
         run: |
-          cat > ci_pin_override.tf <<EOF
-          terraform {
-            required_providers {
-              ${PROVIDER} = {
-                source  = "hashicorp/${PROVIDER}"
-                version = "${PIN}"
-              }
-            }
-          }
-          EOF
+          {
+            echo 'terraform {'
+            echo '  required_providers {'
+            IFS=';' read -ra entries <<< "$PINS"
+            for entry in "${entries[@]}"; do
+              name="${entry%%=*}"; rest="${entry#*=}"
+              printf '    %s = {\n      source  = "%s"\n      version = "%s"\n    }\n' "$name" "${rest%%@*}" "${rest#*@}"
+            done
+            echo '  }'
+            echo '}'
+          } > ci_pin_override.tf
+          cat ci_pin_override.tf
 
       - name: OpenTofu validate (no backend, no creds)
         working-directory: ${{ matrix.dir }}

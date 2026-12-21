@@ -11,6 +11,17 @@
 # The console ingester + the normalized contract are live; this is the in-project forwarder half.
 
 # project_id / pool_id / provider_id / service_account_name are declared in main.tf (same module).
+# The forwarder zip is built by the archive provider; bounded like every provider in this module
+# (validated in CI, .github/workflows/infra-connector-assets.yml, job `connector-modules`).
+terraform {
+  required_providers {
+    archive = {
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
+    }
+  }
+}
+
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
