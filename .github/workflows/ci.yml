@@ -5861,7 +5861,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do docker pull --quiet "$IMAGE" && break; sleep $((attempt * 10)); done
           # shellcheck disable=SC2016 # $(id -u) expands inside the runner container, not here
-          probe='for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20; do podman pull --quiet "$ref" >/dev/null 2>&1 && break; done; podman run --rm --memory 2g --pids-limit 512 --userns keep-id --user "$(id -u):$(id -g)" alpine:3.20 sh -c "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max"'
+          probe='for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20; do podman pull --quiet "$ref" >/dev/null 2>&1 && break; done; podman run --rm --network none --memory 2g --pids-limit 512 --userns keep-id --user "$(id -u):$(id -g)" alpine:3.20 sh -c "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max"'
           flags=(--rm --cgroupns private --cap-add SYS_ADMIN --user 0:0 --device /dev/fuse
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined
             -v "$RUNNER_TEMP/runner:/usr/local/bin/runner:ro" --entrypoint runner "$IMAGE")
@@ -5869,6 +5869,8 @@ jobs:
           echo "nested job container limits:"; echo "$out"
           [ "$(echo "$out" | sed -n 1p)" = 2147483648 ] || { echo "::error::memory.max is not 2g inside the nested job container"; exit 1; }
           [ "$(echo "$out" | sed -n 2p)" = 512 ] || { echo "::error::pids.max is not 512 inside the nested job container"; exit 1; }
+          # The job container runs `--network none`, as a per-job-egress or no-egress stage does: the
+          # question here is its cgroup, not its network.
           # Control: the same container without cgroup-init must fail to set limits (production's error).
           if docker run --rm --cgroupns private --device /dev/fuse --security-opt seccomp=unconfined \
               --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
