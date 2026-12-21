@@ -159,16 +159,10 @@ services:
       - caddy-data:/data
       - caddy-config:/config
 
-  # Keep Postgres + object storage on the internal network only. OpenFGA and pgweb too: a port
-  # published on the host answers on the Docker bridge gateway, which the hosted runner's job
-  # containers can reach, so nothing the console uses internally is published here.
+  # Keep Postgres + object storage on the internal network only.
   postgres:
     ports: !reset []
   seaweedfs:
-    ports: !reset []
-  openfga:
-    ports: !reset []
-  pgweb:
     ports: !reset []
 
 networks:

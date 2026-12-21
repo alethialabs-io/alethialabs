@@ -1,6 +1,6 @@
 # Hosted runner: job network separation and per-job egress allowlist
 
-Status: step 1 shipped with this file; step 2 is the design below, not yet built.
+Status: step 1 ships with this file; step 2 is built behind `ALETHIA_SANDBOX_EGRESS=per-job` (#9702) and is off until the rollout below.
 
 ## Where this starts
 
@@ -15,8 +15,8 @@ namespace (`ALETHIA_SANDBOX_NETWORK=host`), so whatever the runner can reach, a 
   the runner nor a job can open a connection to the console, Postgres, the object store, OpenFGA or
   Redis.
 - The runner reaches the console by its public address, as a runner in a customer's cloud does.
-- No internal service publishes a host port in production, because a published port answers on the
-  bridge gateway that `runner-jobs` can reach.
+- No internal service publishes a host port in production (#9699), because a published port answers on
+  the bridge gateway that `runner-jobs` can reach.
 - The deploy keeps every container off the cloud metadata address (a `DOCKER-USER` rule, re-applied after
   every Docker start).
 - Before a new runner replaces the running one, the deploy runs `runner sandbox-canary --must-not-reach
