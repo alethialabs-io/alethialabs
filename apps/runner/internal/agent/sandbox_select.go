@@ -15,6 +15,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/version"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -134,21 +135,27 @@ func sandboxPreflight(operator string, sb sandbox.Sandbox, metadataUp func() boo
 		if operator == "self" {
 			return fmt.Sprintf("job isolation: per-job container (%s)", s.Runtime), nil
 		}
-		if !s.EgressEnforced && !s.NetworkSeparated {
+		if !s.EgressEnforced && !s.NetworkSeparated && !s.EgressPerJob {
 			return "", fmt.Errorf(
 				"this hosted runner (operator=%q) has the container backend but no network control for its "+
 					"jobs, so the backend would refuse every job. Run it on a network with no route to the "+
 					"host's private services or the metadata service and set ALETHIA_SANDBOX_NETWORK_SEPARATED=1, "+
 					"or behind the default-deny egress proxy with ALETHIA_SANDBOX_EGRESS_ENFORCED=1", operator)
 		}
-		if metadataUp() {
+		// A per-job-egress job container has no network namespace route at all, and the proxy
+		// admits public addresses only; the runner's own network then shares nothing with a job.
+		perJobOnly := s.EgressPerJob && !s.EgressEnforced && !s.NetworkSeparated
+		if !perJobOnly && metadataUp() {
 			return "", fmt.Errorf(
 				"this hosted runner (operator=%q) declares network control for its jobs, but the cloud metadata "+
 					"service (%s) answers from its network. Block it for containers on the host "+
 					"(iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP) before starting the runner", operator, metadataAddr)
 		}
 		mode := "separated network"
-		if s.EgressEnforced {
+		switch {
+		case s.EgressPerJob:
+			mode = "per-job egress proxy"
+		case s.EgressEnforced:
 			mode = "egress allowlist"
 		}
 		return fmt.Sprintf("job isolation: per-job container (%s), %s", s.Runtime, mode), nil
@@ -211,7 +218,9 @@ func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, 
 		Kind: string(sandbox.StageCanary), JobID: "sandbox-canary", WorkDir: workDir, Stage: stage,
 		// The canary runs no customer code; it is held to the rule bundled-template jobs are.
 		Trusted: true,
-		Stdout:  stdout, Stderr: stderr,
+		// Under per-job egress it may reach nothing: the stage checks a direct connection fails.
+		Egress: &egress.Policy{},
+		Stdout: stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stderr, "[sandbox] "+s) },
 	}, func(context.Context) error { return runCanaryStage(workDir, payload) }); err != nil {
 		return fmt.Errorf("the canary job container did not complete: %w", err)
@@ -237,6 +246,11 @@ func runCanaryStage(workDir string, p stageCanaryPayload) error {
 	if len(reached) > 0 {
 		stageErr = fmt.Errorf("a job container can open a connection to %s", strings.Join(reached, ", "))
 	}
+	// Behind the per-job egress proxy the container must have no route of its own: a direct
+	// connection to a public address fails, whatever the proxy would have said.
+	if stageErr == nil && os.Getenv(sandbox.EnvEgressSocket) != "" && directPublicReachable() {
+		stageErr = fmt.Errorf("a job container behind the per-job egress proxy can connect to %s directly", canaryPublicAddr)
+	}
 	return writeStageResult(workDir, stageResult{}, stageErr)
 }
 
@@ -249,4 +263,13 @@ func tcpReachable(addr string) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// canaryPublicAddr is a public address that answers on 443 from any network with a route out.
+const canaryPublicAddr = "1.1.1.1:443"
+
+// directPublicReachable reports whether a TCP connection to canaryPublicAddr succeeds without a
+// proxy. A plain dial ignores HTTP(S)_PROXY.
+func directPublicReachable() bool {
+	return tcpReachable(canaryPublicAddr)
 }

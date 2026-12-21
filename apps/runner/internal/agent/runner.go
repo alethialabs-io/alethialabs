@@ -831,6 +831,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	runErr := w.sandbox.Run(stageCtx, sandbox.Spec{
 		Kind: "deploy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
 		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1188,6 +1189,7 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
 		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1349,6 +1351,7 @@ func (w *Runner) executeDestroy(ctx context.Context, job *Job, provider string, 
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "destroy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
 		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1433,6 +1436,7 @@ func (w *Runner) executeDestroyPlan(ctx context.Context, job *Job, provider stri
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
 		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },

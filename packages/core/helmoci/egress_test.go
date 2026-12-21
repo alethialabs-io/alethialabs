@@ -8,6 +8,8 @@ import (
 	"net"
 	"strings"
 	"testing"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 )
 
 // allowLocalRegistriesForTest opens the test-only escape hatch for the duration of one test, so the
@@ -153,5 +155,24 @@ func TestRegistryClientKeepsTLSByDefault(t *testing.T) {
 	}
 	if repo.PlainHTTP {
 		t.Fatal("PlainHTTP is set for a public registry — the credential would go out unencrypted")
+	}
+}
+
+// TestCheckRegistryDial_BehindTheEgressProxy: inside a stage behind the per-job egress proxy the
+// proxy's own loopback address may be dialed (the proxy checks the registry), and every other
+// loopback or metadata address is still refused.
+func TestCheckRegistryDial_BehindTheEgressProxy(t *testing.T) {
+	if err := checkRegistryDial(egress.LoopbackProxyAddr, false); err == nil {
+		t.Fatal("outside a proxied stage the loopback proxy address must be refused like any loopback")
+	}
+	t.Setenv(egress.ProxiedEnv, "1")
+	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "1")
+	if err := checkRegistryDial(egress.LoopbackProxyAddr, false); err != nil {
+		t.Errorf("the stage's egress proxy must be dialable: %v", err)
+	}
+	for _, addr := range []string{"127.0.0.1:9", "169.254.169.254:80", "10.0.0.1:443"} {
+		if err := checkRegistryDial(addr, false); err == nil {
+			t.Errorf("%s must still be refused behind the proxy", addr)
+		}
 	}
 }

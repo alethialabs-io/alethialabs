@@ -105,6 +105,7 @@ func (w *Runner) executeStateSurgery(ctx context.Context, job *Job, stdout, stde
 	return w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: string(sandbox.StageStateImport), JobID: job.ID, Provider: string(provider), WorkDir: workDir, Stage: stage,
 		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: string(provider), Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },

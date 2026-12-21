@@ -19,6 +19,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 )
 
 // Job is the untrusted unit of work to run inside the sandbox. The Passthrough
@@ -103,6 +105,10 @@ type Spec struct {
 	// stage run on a separated network instead of the egress allowlist. The zero value is
 	// untrusted, so a call site that does not set it gets the strict rule.
 	Trusted bool
+	// Egress is what this stage may reach when the container backend serves it a per-job egress
+	// proxy (Container.EgressPerJob). Such a stage without a policy is refused. Other backends and
+	// modes ignore it.
+	Egress *egress.Policy
 	// Secrets is THIS job's secret material, keyed by the env var the re-exec'd stage child
 	// reads it back from (the Env* constants below). It is the only channel by which a
 	// per-job secret crosses the isolation boundary: the container backend injects each

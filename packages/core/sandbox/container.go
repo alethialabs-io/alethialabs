@@ -52,6 +52,11 @@ type Container struct {
 	// runner it admits a stage the runner marked Trusted (a bundled template), never untrusted
 	// work. The runner verifies the metadata half at start-up before it accepts any job.
 	NetworkSeparated bool
+	// EgressPerJob runs every egress-permitted stage with no network of its own (--network none)
+	// and serves that stage alone a proxy on a Unix socket in its workdir, admitting only what
+	// Spec.Egress allows (ALETHIA_SANDBOX_EGRESS=per-job; docs/design/hosted-runner-egress.md). It
+	// is egress enforcement: it admits untrusted work on a managed runner like EgressEnforced.
+	EgressPerJob bool
 	// Network is the --network value (e.g. an egress-filtered net name on the fleet, or
 	// "none" for a no-egress stage). Empty uses the runtime default.
 	Network string
@@ -117,6 +122,7 @@ func NewContainerFromEnv(operator string) (Container, error) {
 		EgressEnforced: envTrue("ALETHIA_SANDBOX_EGRESS_ENFORCED"),
 		// Declared by the deployment; the runner re-checks its metadata half at start-up.
 		NetworkSeparated: envTrue("ALETHIA_SANDBOX_NETWORK_SEPARATED"),
+		EgressPerJob:     strings.EqualFold(strings.TrimSpace(os.Getenv(EnvSandboxEgress)), EgressModePerJob),
 		Network:          strings.TrimSpace(os.Getenv("ALETHIA_SANDBOX_NETWORK")),
 		PidsLimit:        512,
 		MemLimit:         envOr("ALETHIA_SANDBOX_MEMORY", "2g"),
@@ -158,7 +164,7 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 	// metadata service). A no-egress stage (chart_scan) is exempt because it gets
 	// --network none. Spec.Trusted defaults to false, so a call site that does not say
 	// gets the strict rule.
-	networkControlled := c.EgressEnforced || (spec.Trusted && c.NetworkSeparated)
+	networkControlled := c.EgressEnforced || c.EgressPerJob || (spec.Trusted && c.NetworkSeparated)
 	if c.Operator == "managed" && !spec.NoEgress && !networkControlled {
 		return fmt.Errorf(
 			"container sandbox: refusing to run %q job %s on a managed runner without egress enforcement "+
@@ -184,6 +190,16 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 			return fmt.Errorf("container sandbox: %w", err)
 		}
 		childEnv = append(childEnv, EnvEngineCacheDir+"="+filepath.Clean(c.Engines.Dir))
+		sort.Strings(childEnv)
+	}
+	if c.perJobEgress(spec) {
+		stop, socket, consoleEnv, err := serveJobNetwork(spec)
+		if err != nil {
+			return fmt.Errorf("container sandbox: %w", err)
+		}
+		defer stop()
+		childEnv = append(childEnv, EnvEgressSocket+"="+socket)
+		childEnv = append(childEnv, consoleEnv...)
 		sort.Strings(childEnv)
 	}
 	if err := assertNoSecrets(childEnv); err != nil {
@@ -458,7 +474,8 @@ func (c Container) buildArgsWithEngine(spec Spec, childEnv []string, engineDir s
 	// Network: an explicit no-egress stage gets --network none; otherwise use the
 	// configured (egress-filtered) net, or the runtime default.
 	switch {
-	case spec.NoEgress:
+	case spec.NoEgress, c.perJobEgress(spec):
+		// A per-job-egress stage reaches the network only through its socket.
 		args = append(args, "--network", "none")
 	case c.Network != "":
 		args = append(args, "--network", c.Network)
