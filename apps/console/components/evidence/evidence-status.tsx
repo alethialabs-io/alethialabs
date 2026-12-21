@@ -172,10 +172,25 @@ export function driftMark(drift: EvidenceDrift | null): Mark {
 	};
 }
 
-/** Security posture → mark. `scanned=false` is "Not scanned", never a misleading all-clear. */
-export function securityMark(security: EvidenceSecurity | null): Mark {
-	if (!security?.scanned)
+/**
+ * Security posture → mark. `scanned=false` is "Not scanned", never a misleading all-clear — and,
+ * when it is known, it says why (beta run 2026-12-21: a bare "Not scanned" after a successful deploy
+ * read as a failure). Scanning is the Trivy Operator add-on, opt-in on every plan: without it the
+ * mark says so; with it and nothing read yet, the scan is pending. A scan that found the CRD but no
+ * report yet is not "Clean": Trivy scans asynchronously after it is installed.
+ */
+export function securityMark(
+	security: EvidenceSecurity | null,
+	scanner?: "installed" | "absent",
+): Mark {
+	if (!security?.scanned) {
+		if (scanner === "absent")
+			return { iconKey: "shield-question", label: "Not scanned · no Trivy Operator", tone: "muted" };
+		if (scanner === "installed") return { iconKey: "clock", label: "Scan pending", tone: "muted" };
 		return { iconKey: "shield-question", label: "Not scanned", tone: "muted" };
+	}
+	if (security.reportCount === 0)
+		return { iconKey: "clock", label: "No reports yet", tone: "muted" };
 	if (security.critical > 0)
 		return {
 			iconKey: "shield-alert",

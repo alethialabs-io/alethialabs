@@ -18,6 +18,7 @@ import {
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { TEMPLATE_OPTIONS, type TemplateId } from "@/components/create-project/templates";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
+import type { EnvironmentStatus } from "@/lib/canvas/component-status";
 
 
 /**
@@ -35,6 +36,59 @@ export interface AppliedTemplateNote {
 	templateId: TemplateId;
 	cloud: string;
 	starter: { name: string; url: string } | null;
+}
+
+/**
+ * What the environment already holds in the cloud, which decides what the guide's heading says. A
+ * board with nothing to draw but the cluster is not "nothing designed" once that cluster exists: the
+ * beta run of 2026-12-21 showed "Nothing designed yet" over a cluster-only project whose deploy had
+ * created 96 resources before it was cancelled.
+ * - `none`: nothing deployed, nothing left behind.
+ * - `deployed`: a deploy succeeded; the cluster runs.
+ * - `partial`: a deploy stopped part-way on an environment nothing deployed to completion.
+ */
+export type BoardStanding =
+	| { readonly kind: "none" }
+	| { readonly kind: "deployed" }
+	| { readonly kind: "partial"; readonly outcome: "failed" | "cancelled" };
+
+/**
+ * What the environment already holds, from its status read: a partial deploy first (nothing finished,
+ * but resources exist), then a deploy that finished. The board's own design cannot say either. Only a
+ * deploy state that says so reads `deployed`; anything else — including a status not read yet — is
+ * `none`, the guide's original words.
+ */
+export function boardStanding(
+	status: Partial<Pick<EnvironmentStatus, "deployState" | "partialDeploy">>,
+): BoardStanding {
+	if (status.partialDeploy) return { kind: "partial", outcome: status.partialDeploy.outcome };
+	return status.deployState === "in-sync" || status.deployState === "ahead"
+		? { kind: "deployed" }
+		: { kind: "none" };
+}
+
+/** The environment's cluster as the guide names it once it exists: "EKS · Kubernetes 1.35 · eu-west-1". */
+export interface ClusterFacts {
+	/** The cloud's managed Kubernetes service (`PROVIDERS[slug].clusterService`); null with no cloud. */
+	service: string | null;
+	/** The cluster's Kubernetes version; null when the design leaves it to the provider's default. */
+	version: string | null;
+	/** Where it runs: the cluster's own region, else the project's; null when neither is set. */
+	region: string | null;
+}
+
+/** The cluster's facts from what the design holds. The cluster's own region wins; NULL inherits the project's. */
+export function clusterFacts(input: {
+	provider: CloudProviderSlug | null;
+	version: string | null | undefined;
+	clusterRegion: string | null | undefined;
+	projectRegion: string | null | undefined;
+}): ClusterFacts {
+	return {
+		service: input.provider ? PROVIDERS[input.provider].clusterService : null,
+		version: input.version || null,
+		region: input.clusterRegion || input.projectRegion || null,
+	};
 }
 
 /** Everything the guide draws and every start it offers. It holds no board state of its own. */
@@ -55,6 +109,10 @@ export interface BoardGuideViewProps {
 	onOpenCluster: () => void;
 	/** The template applied to the board right now, if one is. */
 	applied?: AppliedTemplateNote | null;
+	/** What the environment already holds; absent reads as `none`. */
+	standing?: BoardStanding;
+	/** The cluster the design holds, named as the board's content once it is deployed (or part of it is). */
+	cluster?: ClusterFacts | null;
 }
 
 /** Why the template buttons cannot be used, or null when they can. */
@@ -116,6 +174,8 @@ export function BoardGuideView({
 	onAttachIac,
 	onOpenCluster,
 	applied,
+	standing = { kind: "none" },
+	cluster = null,
 }: BoardGuideViewProps) {
 	// The cloud picked for a project that has none. Until one is picked it is the first offered.
 	const t = useTranslations("design.boardGuide");
@@ -131,9 +191,42 @@ export function BoardGuideView({
 				<EmptyMedia variant="icon">
 					<Boxes aria-hidden />
 				</EmptyMedia>
-				<EmptyTitle>{t("title")}</EmptyTitle>
-				<EmptyDescription>{t("sentence")}</EmptyDescription>
+				<EmptyTitle>
+					{standing.kind === "partial"
+						? t("partial.title")
+						: standing.kind === "deployed"
+							? t("deployed.title")
+							: t("title")}
+				</EmptyTitle>
+				<EmptyDescription>
+					{standing.kind === "partial"
+						? t("partial.sentence", { outcome: standing.outcome })
+						: standing.kind === "deployed"
+							? t("deployed.sentence")
+							: t("sentence")}
+				</EmptyDescription>
 			</EmptyHeader>
+			{/* Once the cluster exists it IS the environment's content: named here, with its settings one
+			    press away, rather than an empty board's invitation (beta run 2026-12-21). */}
+			{standing.kind !== "none" && cluster && (
+				<div
+					data-testid="board-guide-cluster"
+					className="flex w-full max-w-xl flex-wrap items-center justify-between gap-2 border border-border bg-background px-3 py-2 text-left"
+				>
+					<span className="min-w-0 font-mono text-ui-sm text-foreground wrap-anywhere">
+						{[
+							cluster.service,
+							cluster.version ? t("clusterVersion", { version: cluster.version }) : null,
+							cluster.region,
+						]
+							.filter((part): part is string => part !== null && part !== "")
+							.join(" · ") || t("clusterUnnamed")}
+					</span>
+					<Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={onOpenCluster}>
+						{t("openCluster")}
+					</Button>
+				</div>
+			)}
 			<EmptyContent className="max-w-xl items-stretch gap-3">
 				<ul
 					aria-label={t("waysToStart")}

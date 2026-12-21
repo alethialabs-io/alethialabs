@@ -21,6 +21,7 @@ import type { FakeHandler } from "@/tests/helpers/fake-orpc";
 const h = vi.hoisted(() => ({
 	handlers: {} as Record<string, FakeHandler>,
 	deleteEnvironment: vi.fn(),
+	destroyEnvironmentAction: vi.fn(),
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
 // The blocker list (#6927) is its own unit (tests/components/deletion/); nothing blocks here.
@@ -53,6 +54,7 @@ vi.mock("@/app/server/actions/promotions", () => ({
 	rejectPromotion: vi.fn(),
 }));
 vi.mock("@/app/server/actions/protection", () => ({ setProtectionRules: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ destroyEnvironmentAction: h.destroyEnvironmentAction }));
 // The classification chips are their own unit's read; here they are empty.
 vi.mock("@/lib/query/use-classification-query", () => ({
 	useAssignmentsForKind: () => ({ data: {} }),
@@ -220,5 +222,49 @@ describe("EnvironmentsView — deleting an environment (#6800)", () => {
 		);
 		expect(screen.getByRole("alertdialog")).toHaveTextContent("cannot be deleted: destroy it first.");
 		expect(h.toast.success).not.toHaveBeenCalled();
+	});
+});
+
+// Beta run 2026-12-21: Destroy was reachable only from Architecture → More → Environment settings →
+// the Danger zone. The row's menu now opens the same destroy confirmation, the default environment's
+// included, over the destroy tree read fresh.
+describe("EnvironmentsView — destroying an environment from its row", () => {
+	it("the default environment's menu offers Destroy, which reads the tree and queues the destroy it confirms", async () => {
+		h.handlers["canvas.destroyTree"] = async () => ({
+			environmentId: "env-dev",
+			tree: [
+				{
+					environment_id: "env-dev",
+					name: "development",
+					placement_mode: "dedicated",
+					status: "ACTIVE",
+					owns_fabric: true,
+					waiting_on: [],
+				},
+			],
+		});
+		h.destroyEnvironmentAction.mockResolvedValue({ ok: true, data: { environmentId: "env-dev", queued: 1 } });
+		const user = userEvent.setup();
+		renderView();
+		await user.click(screen.getByRole("button", { name: "Environment actions for development" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Destroy environment/ }));
+
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("Destroy this environment?");
+		const field = await within(dialog).findByRole("textbox");
+		const primary = within(dialog).getByRole("button", { name: "Destroy environment" });
+		expect(primary).toBeDisabled();
+		await user.type(field, "development");
+		await waitFor(() => expect(primary).toBeEnabled());
+		await user.click(primary);
+
+		await waitFor(() =>
+			expect(h.destroyEnvironmentAction).toHaveBeenCalledWith({
+				projectId: PROJECT_ID,
+				environmentId: "env-dev",
+				cascade: false,
+			}),
+		);
+		expect(h.deleteEnvironment).not.toHaveBeenCalled();
 	});
 });
