@@ -10,11 +10,13 @@
 // `footer`, so the feed pages exactly as every other keyset list does (LST-10, #7492).
 
 import { ScrollText } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { type ReactNode, useMemo } from "react";
 import type { ActivityRow } from "@/app/server/actions/activity";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { userInitials } from "@/lib/user-display";
-import { formatDate, formatRelative } from "@repo/format";
+import { type DateLocale, formatDate, formatRelative } from "@repo/format";
 import { EmptyState } from "@repo/ui/empty";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -27,10 +29,14 @@ import { type ActivityContext, describeEvent } from "./humanize-event";
  * and a month named in the server's zone and again in the browser's is text React refuses to
  * hydrate (#418). The browser's own zone takes over a commit later.
  */
-function byMonth(rows: ActivityRow[], timeZone?: string): { month: string; rows: ActivityRow[] }[] {
+function byMonth(
+	rows: ActivityRow[],
+	timeZone: string | undefined,
+	locale: DateLocale,
+): { month: string; rows: ActivityRow[] }[] {
 	const out: { month: string; rows: ActivityRow[] }[] = [];
 	for (const row of rows) {
-		const month = formatDate(row.ts, "month", timeZone);
+		const month = formatDate(row.ts, "month", timeZone, locale);
 		const last = out[out.length - 1];
 		if (last && last.month === month) last.rows.push(row);
 		else out.push({ month, rows: [row] });
@@ -62,8 +68,13 @@ export function ActivityFeed({
 	 */
 	footer?: ReactNode;
 }) {
+	const t = useTranslations("settings.activity");
+	const dateLocale = dateLocaleFor(useLocale());
 	const hydrated = useHydrated();
-	const groups = useMemo(() => byMonth(rows, hydrated ? undefined : "UTC"), [rows, hydrated]);
+	const groups = useMemo(
+		() => byMonth(rows, hydrated ? undefined : "UTC", dateLocale),
+		[rows, hydrated, dateLocale],
+	);
 
 	if (rows.length === 0) {
 		if (empty !== undefined) return <>{empty}</>;
@@ -75,7 +86,7 @@ export function ActivityFeed({
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<ScrollText />}
-				title="No activity matches these filters."
+				title={t("noMatchTitle")}
 			/>
 		);
 	}
@@ -125,7 +136,7 @@ export function ActivityFeed({
 												<StatusBadge
 													status="denied"
 													tier="failed"
-													label="Denied"
+													label={t("denied")}
 													className="mr-1.5 align-middle"
 												/>
 											)}
@@ -158,7 +169,7 @@ export function ActivityFeed({
 									    width, so the row does not reflow when they land. */}
 									<time
 										dateTime={row.ts}
-										title={hydrated ? formatDate(row.ts, "datetime") : undefined}
+										title={hydrated ? formatDate(row.ts, "datetime", undefined, dateLocale) : undefined}
 										className="inline-grid shrink-0 whitespace-nowrap font-mono text-ui-xs text-text-tertiary"
 									>
 										<span aria-hidden className="invisible col-start-1 row-start-1">

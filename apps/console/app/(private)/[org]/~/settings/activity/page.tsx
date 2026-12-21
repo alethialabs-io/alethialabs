@@ -12,12 +12,14 @@ import { settledReadOf } from "@/components/settings/members/people-reads";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readActivityPermissions } from "@/lib/rpc/procedures/activity";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Activity · Settings",
-	description: "Recorded access decisions and audit history for your organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("activityTitle"), description: t("activityDescription") });
+}
 
 /**
  * `/{org}/~/settings/activity` — the PDP's recorded access decisions (#6129, the jobs slice's
@@ -51,13 +53,14 @@ export default async function ActivityPage({
 	]);
 	if (forbidden) return <ActivityNoAccess />;
 	const { org } = await params;
+	const t = await getTranslations("settings.page");
 
 	return (
 		<HydrationBoundary
 			state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("activity", "members", "auditStream") })}
 		>
 			<AuditStreamSection orgSlug={org} />
-			<SectionHeading title="Events" className="mb-3" />
+			<SectionHeading title={t("events")} className="mb-3" />
 			<ActivityLog exportPermitted={canExport} exportEntitled={exportEntitled} defaultWindow={defaultWindow} />
 		</HydrationBoundary>
 	);

@@ -10,12 +10,14 @@ import { deploymentMode } from "@/lib/billing/config";
 import { readLicensePage } from "@/lib/license/read";
 import type { LicensePageRead } from "@/lib/license/types";
 import { globalHref } from "@/lib/routing";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "License · Settings",
-	description: "The Enterprise license this instance runs under.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("licenseTitle"), description: t("licenseDescription") });
+}
 
 /**
  * `/{org}/~/settings/license` — the instance's Enterprise license (EDN-E4, #6939). Self-managed only:
@@ -33,7 +35,10 @@ export default async function LicenseRoute({ params }: { params: Promise<{ org: 
 	try {
 		read = await readLicensePage();
 	} catch (err) {
-		if (err instanceof ForbiddenError) return <RegionRefusal refusal="forbidden" subject="the license" />;
+		if (err instanceof ForbiddenError) {
+			const t = await getTranslations("settings.page");
+			return <RegionRefusal refusal="forbidden" subject={t("licenseSubject")} />;
+		}
 		return <LicenseReadFailed />;
 	}
 	return <LicensePage read={read} orgSlug={org} now={new Date().toISOString()} />;
