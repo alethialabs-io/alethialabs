@@ -17,6 +17,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/imagebuild"
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -327,7 +328,7 @@ func (w *Runner) waitForJob(ctx context.Context, name, namespace string, stdout,
 func (w *Runner) runKubectl(ctx context.Context, stderr *JobLogger, args ...string) error {
 	cctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "kubectl", append(args, "--request-timeout=30s")...)
+	cmd := kubectlCommand(cctx, append(args, "--request-timeout=30s")...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		fmt.Fprintf(stderr, "kubectl %s: %s\n", strings.Join(args, " "), strings.TrimSpace(string(out)))
 		return fmt.Errorf("kubectl %s: %w", args[0], err)
@@ -335,11 +336,22 @@ func (w *Runner) runKubectl(ctx context.Context, stderr *JobLogger, args ...stri
 	return nil
 }
 
+// kubectlCommand is the one way this package starts kubectl against a tenant's cluster. The process
+// gets the job's credential settings, its kubeconfig and the toolchain (sandbox.AllowlistedEnv), not
+// the runner's environment: it talks to an API server the tenant controls, and it must not be able
+// to read the runner's own secrets whatever that server answers. job_isolation_test.go holds every
+// kubectl start in the in-process job handlers to this function.
+func kubectlCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "kubectl", args...)
+	cmd.Env = sandbox.AllowlistedEnv(os.Environ(), "KUBECONFIG", "HOME", "USER", "XDG_CACHE_HOME", "XDG_CONFIG_HOME")
+	return cmd
+}
+
 // kubectlOutput runs one bounded kubectl invocation and returns its stdout.
 func (w *Runner) kubectlOutput(ctx context.Context, args ...string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "kubectl", append(args, "--request-timeout=30s")...).Output()
+	out, err := kubectlCommand(cctx, append(args, "--request-timeout=30s")...).Output()
 	if err != nil {
 		// `.Output()` fills ExitError.Stderr and nothing was reading it, so a missing CRD, an RBAC
 		// refusal and an unreachable API server all reached the operator as `exit status 1` — three
@@ -361,7 +373,7 @@ func (w *Runner) kubectlOutput(ctx context.Context, args ...string) (string, err
 func (w *Runner) kubectlApplyManifest(ctx context.Context, manifest string, stderr *JobLogger) error {
 	cctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "kubectl", "apply", "-f", "-", "--request-timeout=30s")
+	cmd := kubectlCommand(cctx, "apply", "-f", "-", "--request-timeout=30s")
 	cmd.Stdin = strings.NewReader(manifest)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		fmt.Fprintf(stderr, "kubectl apply: %s\n", strings.TrimSpace(string(out)))
