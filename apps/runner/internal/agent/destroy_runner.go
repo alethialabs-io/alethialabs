@@ -79,7 +79,7 @@ func (w *Runner) executeDestroyRunner(ctx context.Context, job *Job, provider st
 	// Resolve the SAME version deploy_runner uses (ALETHIA_IAC_VERSION → DefaultIaCVersion) so the
 	// runner's infra is destroyed with the OpenTofu it was created with — never a hardcoded literal.
 	// Like the deploy, it runs through the sandbox seam.
-	if _, err := w.runRunnerLifecycle(ctx, job.ID, tmpRoot, stageRunnerLifecyclePayload{
+	if _, err := w.runRunnerLifecycle(ctx, job.ID, cfg.CloudProvider, tmpRoot, stageRunnerLifecyclePayload{
 		Mode: runnerLifecycleDestroy, TofuDir: workDir, VarFile: varFile, BackendFile: backendFile,
 		IacVersion: tofu.ResolvedIaCVersion(),
 	}, stateToken, stdout, stderr); err != nil {

@@ -60,6 +60,7 @@ func (w *Runner) executeAnalyzeRepo(ctx context.Context, job *Job, stdout, stder
 		Kind: string(sandbox.StageAnalyzeRepo), JobID: job.ID, WorkDir: workDir, Stage: stage,
 		// Clone and parse only: no repository code runs.
 		Trusted: true,
+		Egress:  w.jobEgressPolicy(ctx, egressInput{RepoURLs: []string{repoURL}}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },

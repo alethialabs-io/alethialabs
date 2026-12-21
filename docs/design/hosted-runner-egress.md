@@ -75,10 +75,30 @@ egress allowlist (`ALETHIA_SANDBOX_EGRESS_ENFORCED`) and is refused on a runner 
 
 1. Build the proxy and the in-container forwarder behind `ALETHIA_SANDBOX_EGRESS=per-job`; the canary
    gains a check that a direct connection to a public address fails from inside the job container.
-2. Run the full end-to-end bar on every cloud with it on (Hetzner and GKE are the two that exercise
-   bare-IP endpoints), and compare refused-destination logs against the allowlist.
-3. Turn it on for the hosted runner; then `ALETHIA_SANDBOX_EGRESS_ENFORCED` can be set there, which is
-   what admits bring-your-own IaC on a hosted runner.
+2. Run the end-to-end legs below with the `e2e-nightly` dispatch input `sandbox_egress=true` (never a
+   variable): the T2 runner then runs every job in a container of the image the run builds, behind the
+   per-job proxy. A leg passes when the run is green and each `egress: refused` line in its job logs is
+   explained.
+
+   | Leg | Dispatch | Proves |
+   |---|---|---|
+   | 1 | `provider=hetzner` | bare-IP Talos endpoints, admitted from the job's own state, including ones the first deploy creates |
+   | 2 | `provider=gcp` | GKE's bare-IP endpoint and the Google API domains |
+   | 3 | `provider=aws` | EKS by name, STS and ECR |
+   | 4 | `provider=azure` | AKS and Entra endpoints |
+   | 5 | `provider=hetzner`, `dimension=addons` | chart registries, OCI and Helm, through the chart pull guard and the proxy |
+   | 6 | `provider=hetzner`, `dimension=byo-iac` | an untrusted stage: Git through the proxy, no address endpoints |
+   | 7 | `provider=hetzner`, `dimension=gitops` | the apps repository and a bring-your-own chart |
+   | 8 | `provider=hetzner`, `dimension=day2` | drift with the cluster inspection inside the stage, and the probe |
+
+   Legs 1 and 2 first: they are the two that reach a cluster by address. Alibaba waits for its credits.
+3. Turn it on for the hosted runner: `ALETHIA_SANDBOX_EGRESS: per-job` on the runner in
+   `deploy/prod/docker-compose.prod.yml`. The deploy's canary checks, before the switch, that a job
+   container has no direct route, and the running runner keeps serving if it does not pass. Bring-your-own
+   IaC is then admitted on the hosted runner, because per-job egress is egress enforcement.
+
+Known limits of per-job mode: a repository given as an ssh remote is refused (use its https URL), and a
+tool that ignores proxy settings has no route at all, which shows as a connection error in the job log.
 
 ### Alternatives considered
 

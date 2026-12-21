@@ -312,3 +312,37 @@ func TestJobIsolation_StateOutputsReadStartsNoProcess(t *testing.T) {
 		}
 	}
 }
+
+// TestJobIsolation_KubeaccessStaysOutOfStages: the kubeconfig mint's endpoint classifier and dial
+// guard (packages/core/kubeaccess) resolve names themselves, which a stage behind the per-job egress
+// proxy cannot do. That is safe only while kubeaccess runs in the runner process alone: this fails if
+// any non-test file outside the mint's own imports it.
+func TestJobIsolation_KubeaccessStaysOutOfStages(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..")
+	fset := token.NewFileSet()
+	for _, dir := range []string{filepath.Join(root, "apps", "runner"), filepath.Join(root, "packages", "core")} {
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") ||
+				strings.Contains(p, string(filepath.Separator)+"kubeaccess"+string(filepath.Separator)) {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, imp := range f.Imports {
+				if strings.HasSuffix(strings.Trim(imp.Path.Value, `"`), "/core/kubeaccess") &&
+					!strings.HasPrefix(filepath.Base(p), "kubeconfig_mint") {
+					t.Errorf("%s imports kubeaccess: only the in-process kubeconfig mint may", p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

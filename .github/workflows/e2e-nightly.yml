@@ -104,6 +104,10 @@ on:
         description: "CLI-DEMO GRID (#4227). Requires dimension=cli-demo; IGNORES `provider`. Runs hetzner → aws → gcp → azure ONE AT A TIME and stops at the first red leg (a later leg is cancelled before it buys anything). Each managed leg proves the E2E assertion broker path before any spend, and green-skips while that cloud's broker trust is not wired (vars.E2E_ISSUER_URL + E2E_ISSUER_GITHUB_AUDIENCE, and on gcp E2E_GCP_BROKER_WIF_AUDIENCE). Alibaba is excluded by maintainer ruling. Dispatch from dev: the broker admits e2e-nightly.yml@refs/heads/dev only."
         type: boolean
         default: false
+      sandbox_egress:
+        description: "PER-JOB EGRESS for THIS RUN ONLY. The T2 runner runs every job in its own container (the container backend, docker, the image this run builds) with ALETHIA_SANDBOX_EGRESS=per-job: no network of its own, only the runner's per-job proxy. Every refused destination is in the job log as `egress: refused`. A dispatch input, never a variable, so it cannot reach the scheduled nightly. The switch-on plan for the hosted runner is in docs/design/hosted-runner-egress.md."
+        type: boolean
+        default: false
       fabric_demo:
         description: "FABRIC DEMO (#845) for THIS RUN ONLY. Same effect as setting vars.E2E_FABRIC_DEMO, without the variable: a repo variable reaches every later run, including the scheduled nightly on main (the 2026-09-25 leak ran fabric on all four clouds). A dispatch input dies with the run. The variable still works as the maintainer's standing switch."
         type: boolean
@@ -189,6 +193,7 @@ jobs:
           RIDER_KEYLESS_DB: ${{ github.event.inputs.keyless_db }}
           RIDER_SECRETS_XACCT: ${{ github.event.inputs.secrets_xacct }}
           RIDER_XACCT_REGISTRY: ${{ github.event.inputs.xacct_registry }}
+          RIDER_SANDBOX_EGRESS: ${{ github.event.inputs.sandbox_egress }}
           VAR_KEYLESS_DB: ${{ vars.E2E_KEYLESS_DB }}
           VAR_XACCT_REGISTRY: ${{ vars.E2E_XACCT_REGISTRY }}
           DISPATCH_PROVIDER: ${{ github.event.inputs.provider }}
@@ -238,6 +243,8 @@ jobs:
           # the variable judged by t2Truthy; cli-demo withholds both, so it never needs the build.
           truthy() { case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in 1 | true | yes | on) return 0 ;; esac; return 1; }
           runner_image="$heavy"
+          # Per-job egress runs every job in a container of the runner image this run builds.
+          [ "${RIDER_SANDBOX_EGRESS:-false}" = "true" ] && runner_image=true
           if [ "$dim" != "cli-demo" ]; then
             if [ -n "${RIDER_KEYLESS_DB:-}" ] || truthy "${VAR_KEYLESS_DB:-}" \
               || [ "${RIDER_XACCT_REGISTRY:-false}" = "true" ] || truthy "${VAR_XACCT_REGISTRY:-}"; then
@@ -2050,6 +2057,9 @@ jobs:
           #    empty ⇒ a clean skip, so these lines change nothing until then. Real-apply is
           #    main-gated, so this exercises meaningfully only from `main`. ──
           ALETHIA_E2E_FABRIC_DEMO: ${{ inputs.fabric_demo && '1' || vars.E2E_FABRIC_DEMO }}
+          # ── Per-job egress (dispatch input only): the T2 runner isolates every job in a container
+          #    behind its per-job proxy. t2_provision_test.go reads it. ──
+          ALETHIA_E2E_SANDBOX_EGRESS: ${{ inputs.sandbox_egress && '1' || '' }}
           ALETHIA_E2E_FABRIC_DEMO_REPO: ${{ vars.E2E_FABRIC_DEMO_REPO }}
           ALETHIA_E2E_FABRIC_DEMO_OVERLAYS: ${{ vars.E2E_FABRIC_DEMO_OVERLAYS }}
           ALETHIA_E2E_FABRIC_DEMO_VCLUSTER: ${{ vars.E2E_FABRIC_DEMO_VCLUSTER }}

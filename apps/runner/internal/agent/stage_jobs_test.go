@@ -62,7 +62,7 @@ func TestRunnerLifecycle_HandsTofuToTheSandbox(t *testing.T) {
 	defer stderr.Close()
 
 	root := t.TempDir()
-	outputs, err := w.runRunnerLifecycle(context.Background(), "j-rl", root, stageRunnerLifecyclePayload{
+	outputs, err := w.runRunnerLifecycle(context.Background(), "j-rl", "aws", root, stageRunnerLifecyclePayload{
 		Mode: runnerLifecycleApply, TofuDir: filepath.Join(root, "work"), IacVersion: "1.9.0",
 	}, "state-tok", stdout, stderr)
 	if err != nil {
@@ -80,7 +80,7 @@ func TestRunnerLifecycle_HandsTofuToTheSandbox(t *testing.T) {
 	}
 
 	// A destroy reads no outputs back.
-	if out, err := w.runRunnerLifecycle(context.Background(), "j-rl", root, stageRunnerLifecyclePayload{Mode: runnerLifecycleDestroy}, "s", stdout, stderr); err != nil || out != nil {
+	if out, err := w.runRunnerLifecycle(context.Background(), "j-rl", "aws", root, stageRunnerLifecyclePayload{Mode: runnerLifecycleDestroy}, "s", stdout, stderr); err != nil || out != nil {
 		t.Errorf("destroy = %v, %v; want no outputs and no error", out, err)
 	}
 }
