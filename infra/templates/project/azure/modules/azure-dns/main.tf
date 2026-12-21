@@ -2,7 +2,13 @@ resource "azurerm_dns_zone" "this" {
   name                = var.domain
   resource_group_name = var.resource_group_name
 
-  tags = var.tags
+  # Azure DNS stores a zone's tags as zone METADATA, whose names cannot hold ':'. It accepts
+  # `alethia:e2e-run` and saves it as `alethia_x003A_e2e-run`, so every later read disagrees with
+  # the config and the zone reports drift forever (MEASURED: azure full bar run 50736478590, the
+  # soak's only failure — "new: module.azure_dns[0].azurerm_dns_zone.this (modified) — attrs:
+  # tags.alethia:e2e-run, …, tags.alethia_x003A_e2e-run, …"). Sending Azure's own encoding writes
+  # exactly what is stored today, so anything already reading these tags sees no change.
+  tags = { for k, v in var.tags : replace(k, ":", "_x003A_") => v }
 }
 
 # ── There is deliberately NO certificate resource here (#1825) ──────────────────────────
