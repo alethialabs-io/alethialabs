@@ -13,6 +13,19 @@
 # GSA email (the `gcp-sm-xacct` connector shows it, or read the project's
 # `external_secrets_service_account` output).
 
+# Bounded provider ranges: an open or missing constraint resolves whatever major is newest on your
+# first `tofu init`, which is how the Azure connector module broke (#9686). Every point of each range
+# is validated credential-free in CI (.github/workflows/infra-connector-assets.yml, job
+# `connector-modules`).
+terraform {
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 5.0, < 9.0"
+    }
+  }
+}
+
 variable "cluster_external_secrets_sa" {
   description = "The Alethia cluster's external-secrets Google service account email (from the project's external_secrets_service_account output). Granted secretAccessor on the target secrets below."
   type        = string
