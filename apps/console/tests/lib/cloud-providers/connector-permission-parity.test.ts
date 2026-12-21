@@ -55,7 +55,7 @@ describe("AWS connector permission set parity", () => {
 	it("the setup script writes every policy document verbatim", () => {
 		for (const p of SOURCE.policies) {
 			const m = script.match(new RegExp(`cat >"\\$\\{TMPD\\}/${p.key}\\.json" <<'JSON'\\n([\\s\\S]*?)\\nJSON\\n`));
-			expect(parseIn(`script ${p.key}`, m?.[1]), p.key).toEqual(p.document);
+			expect(parseIn(`script ${p.key}`, m?.[1])).toEqual(p.document);
 		}
 		expect(script).toContain(
 			`CONNECTOR_POLICIES="${SOURCE.policies.map((p) => `${p.key}:${p.suffix}`).join(" ")}"`,
@@ -67,7 +67,7 @@ describe("AWS connector permission set parity", () => {
 			const m = tofu.match(
 				new RegExp(`resource "aws_iam_policy" "${p.key}" \\{[\\s\\S]*?policy = <<-JSON\\n([\\s\\S]*?)\\n\\s*JSON\\n`),
 			);
-			expect(parseIn(`tofu ${p.key}`, m?.[1]), p.key).toEqual(p.document);
+			expect(parseIn(`tofu ${p.key}`, m?.[1])).toEqual(p.document);
 			expect(tofu).toContain(`name   = "\${var.role_name}-${p.suffix}"`);
 		}
 	});
@@ -77,7 +77,7 @@ describe("AWS connector permission set parity", () => {
 			const m = cfn.match(
 				new RegExp(`\\n  AlethiaPolicy${p.suffix}:\\n[\\s\\S]*?\\n      PolicyDocument: (\\{.*\\})\\n`),
 			);
-			expect(parseIn(`cfn ${p.key}`, m?.[1]), p.key).toEqual(p.document);
+			expect(parseIn(`cfn ${p.key}`, m?.[1])).toEqual(p.document);
 		}
 		expect(cfn).not.toMatch(/AdministratorAccess'?\s*$/m);
 		expect(cfn).not.toMatch(/^\s+Policies:\s*$/m);

@@ -109,11 +109,16 @@ export async function connectorPermissionRefusalFor(
 
 /**
  * The plan/deploy gate's entry: loads the identity a job is about to carry and asks
- * {@link connectorPermissionRefusalFor}. The caller has already authorised the identity for this actor.
+ * {@link connectorPermissionRefusalFor}. The caller has already authorised the identity for this actor
+ * and passes its provider.
  */
 export async function connectorPermissionRefusalForIdentityId(
 	identityId: string,
+	provider: CloudIdentity["provider"],
 ): Promise<string | null> {
+	// Nothing to check for a cloud without a versioned set, or on an instance that cannot federate —
+	// decided before the identity is read, so neither case costs a query.
+	if (provider !== "aws" || !awsConfigured()) return null;
 	const [identity] = await getServiceDb()
 		.select({
 			id: cloudIdentities.id,

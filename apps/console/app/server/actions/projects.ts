@@ -46,6 +46,7 @@ import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { iacEngineSnapshot } from "@/lib/runners/snapshot-capabilities";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
 import { connectorPermissionRefusalForIdentityId } from "@/lib/cloud-providers/permissions/preflight";
+import type { CloudProvider } from "@/lib/db/schema/enums";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
 import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
@@ -2247,11 +2248,11 @@ async function buildConfigSnapshot(
  * whose modules need their own permissions, not Alethia's template set.
  */
 async function assertConnectorPermissionsCurrent(
-	identityId: string,
+	identity: { id: string; provider: CloudProvider },
 	iacSource: typeof projectIacSources.$inferSelect | null,
 ): Promise<void> {
 	if (iacSource) return;
-	const refusal = await connectorPermissionRefusalForIdentityId(identityId);
+	const refusal = await connectorPermissionRefusalForIdentityId(identity.id, identity.provider);
 	if (refusal) throw new JobRefusalError(refusal);
 }
 
@@ -2672,7 +2673,7 @@ export async function planProject(
 		);
 	assertIacSourceQueueable(iacSource, "plan");
 	// A destroy plan tears down what exists; refusing it over a missing create permission would strand it.
-	if (!destroyPlan) await assertConnectorPermissionsCurrent(identity.id, iacSource);
+	if (!destroyPlan) await assertConnectorPermissionsCurrent(identity, iacSource);
 	// A promotion deploys this plan's own snapshot (promotions/lifecycle.ts), so a plan whose deploy
 	// would push a GitOps add-on to a read-only apps repo is refused here, before anyone approves it.
 	// A destroy plan is never deployed, so the delivery gate does not apply to it.
@@ -2762,7 +2763,7 @@ export async function planPullRequestCandidate(prPlanId: string): Promise<PullRe
 	);
 	assertIacSourceQueueable(iacSource, "plan");
 	assertGitopsDeliveryQueueable(configSnapshot);
-	await assertConnectorPermissionsCurrent(identity.id, iacSource);
+	await assertConnectorPermissionsCurrent(identity, iacSource);
 
 	const result = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
 		const job = await insertJobOnce(
@@ -2972,7 +2973,7 @@ export async function provisionProject(
 		);
 	assertIacSourceQueueable(iacSource, "deploy");
 	assertGitopsDeliveryQueueable(configSnapshot);
-	await assertConnectorPermissionsCurrent(identity.id, iacSource);
+	await assertConnectorPermissionsCurrent(identity, iacSource);
 
 	// The configuration this deploy would apply now; a named plan is current only when it was
 	// planned from exactly this (lib/approvals/plan-binding.ts).
