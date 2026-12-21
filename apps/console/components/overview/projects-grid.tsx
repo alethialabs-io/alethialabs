@@ -11,6 +11,7 @@ import { type UseQueryResult, useIsFetching } from "@tanstack/react-query";
 import { Boxes, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
@@ -24,7 +25,6 @@ import { ListFooter } from "@/components/list/list-footer";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { useRealtimeConnection } from "@/hooks/use-realtime";
-import { CLOUD_ACCOUNT, PROJECT, sentenceStart } from "@/lib/copy/vocabulary";
 import type { ProjectsFacets } from "@/lib/queries/projects";
 import type { KeysetList } from "@/lib/query/use-keyset-list";
 import { globalHref } from "@/lib/routing";
@@ -33,11 +33,11 @@ import type { OverviewProjectsSummary } from "@/lib/rpc/procedures/overview";
 import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useFavoriteProjectIds, useProjectsStore } from "@/lib/stores/use-projects-store";
 import { type OverviewState, isFiltered } from "./overview-state";
-import { cloudNotOfferedReason } from "./project-cloud";
+import { cloudNotOffered } from "./project-cloud";
 import { ProjectCard } from "./project-card";
 import { ProjectRow } from "./project-row";
 import { ProjectTableHeader, ProjectsSkeleton } from "./projects-skeleton";
-import { createProjectReason, starredFirst, useStarredProjects } from "./use-overview-projects";
+import { type CreateProjectBlock, createProjectBlock, starredFirst, useStarredProjects } from "./use-overview-projects";
 
 /** Where a new project is created. */
 function newProjectHref(orgSlug: string): string {
@@ -73,11 +73,15 @@ export function ProjectsGrid({
 	summary: UseQueryResult<OverviewProjectsSummary>;
 	onClearFilters: () => void;
 }) {
+	const t = useTranslations("overview.projects");
 	const userId = useViewer().viewer?.id ?? null;
 	const favoriteIds = useFavoriteProjectIds(userId);
 	const toggleFavorite = useProjectsStore((store) => store.toggleFavorite);
 	const starred = useStarredProjects(state, favoriteIds);
 	const refreshing = useIsFetching({ queryKey: orpc.overview.projects.page.key() }) > 0;
+
+	const createKey = createReasonKey(createProjectBlock(summary));
+	const createReason = createKey === null ? null : t(createKey);
 
 	const ordered = useMemo(
 		() => starredFirst(list.rows, favoriteIds, starred.data?.rows),
@@ -87,12 +91,12 @@ export function ProjectsGrid({
 	if (list.query.data === undefined) {
 		const refusal = list.query.isError ? readRefusalOf(list.query.error) : null;
 		// Refused is not failed: the same question gets the same answer, so there is no retry.
-		if (refusal) return <RegionRefusal refusal={refusal} subject={PROJECT.many} />;
+		if (refusal) return <RegionRefusal refusal={refusal} subject={t("noun")} />;
 		if (list.query.isError) {
 			return (
 				<RegionError
-					title="Couldn't load projects"
-					description="Something went wrong loading this organization's projects."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 			);
@@ -107,8 +111,10 @@ export function ProjectsGrid({
 	// Unknown until the summary answers: no cloud is called "not offered" and no logo greyed on a guess.
 	const connected = summary.data?.connectedProviders ?? [];
 	const offered = summary.data?.offeredClouds;
-	const unavailable = (project: ProjectListItem) =>
-		offered === undefined ? null : cloudNotOfferedReason(project.cloud_provider, offered);
+	const unavailable = (project: ProjectListItem) => {
+		const cloud = offered === undefined ? null : cloudNotOffered(project.cloud_provider, offered);
+		return cloud === null ? null : t("cloudNotOffered", { cloud });
+	};
 	const onToggleFavorite = (project: ProjectListItem) =>
 		userId ? () => toggleFavorite(userId, project.id) : undefined;
 
@@ -119,8 +125,8 @@ export function ProjectsGrid({
 				// A failed REFRESH keeps the last answer on screen, and says that it is the last one.
 				<GridNotice
 					role="alert"
-					text="Couldn't refresh projects. This is the last list that loaded."
-					action="Try again"
+					text={t("refreshFailed")}
+					action={t("tryAgain")}
 					busy={refreshing}
 					onAction={() => void list.query.refetch()}
 				/>
@@ -133,7 +139,7 @@ export function ProjectsGrid({
 					list.universeEmpty === true || !isFiltered(state) ? (
 						<FirstProject
 							orgSlug={orgSlug}
-							createReason={createProjectReason(summary)}
+							createReason={createReason}
 							// `null` means the connected accounts could not be read: say nothing about them.
 							needsCloudAccount={
 								summary.data !== undefined &&
@@ -144,7 +150,7 @@ export function ProjectsGrid({
 					) : (
 						// The organization HAS projects; this view resolved to none. "No projects yet"
 						// here would read as data loss.
-						<FilterEmpty noun="projects" onClear={onClearFilters} />
+						<FilterEmpty noun={t("noun")} onClear={onClearFilters} />
 					)
 				) : state.view === "table" ? (
 					<div className="overflow-x-auto rounded-xl border border-border/60">
@@ -203,11 +209,12 @@ function FirstProject({
 	createReason: string | null;
 	needsCloudAccount: boolean;
 }) {
+	const t = useTranslations("overview.projects");
 	const variant = needsCloudAccount ? "outline" : "default";
 	const label = (
 		<>
 			<Plus aria-hidden />
-			Create a {PROJECT.one}
+			{t("create")}
 		</>
 	);
 	const create = createReason === null ? (
@@ -225,17 +232,13 @@ function FirstProject({
 		<EmptyState
 			data-state="first-run"
 			icon={<Boxes aria-hidden />}
-			title={`No ${PROJECT.many} yet`}
-			description={
-				needsCloudAccount
-					? `Connect a ${CLOUD_ACCOUNT.one}, then create a ${PROJECT.one} to design, plan and deploy your infrastructure in it.`
-					: `Create a ${PROJECT.one} to design, plan and deploy your infrastructure.`
-			}
+			title={t("emptyTitle")}
+			description={needsCloudAccount ? t("emptyNeedsCloud") : t("emptyDescription")}
 			action={
 				<div className="flex flex-wrap items-center justify-center gap-2">
 					{needsCloudAccount ? (
 						<Button size="sm" nativeButton={false} render={<Link href={connectCloudHref(orgSlug)} />}>
-							Connect a {CLOUD_ACCOUNT.one}
+							{t("connectCloud")}
 						</Button>
 					) : null}
 					{create}
@@ -255,13 +258,14 @@ function FirstProject({
  * longer the viewer's: the shell handles both.
  */
 function LiveUpdatesNotice({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) {
+	const t = useTranslations("overview.projects");
 	const { state, noticeable } = useRealtimeConnection();
 	if (!noticeable || state === "live" || state === "signed-out" || state === "removed") return null;
 	return (
 		<GridNotice
 			role="status"
-			text={`Live updates are disconnected, so a ${PROJECT.one}'s status here may be out of date.`}
-			action="Refresh"
+			text={t("liveDisconnected")}
+			action={t("refresh")}
 			busy={refreshing}
 			onAction={onRefresh}
 		/>
@@ -282,6 +286,7 @@ function GridNotice({
 	busy: boolean;
 	onAction: () => void;
 }) {
+	const t = useTranslations("overview.projects");
 	return (
 		<div
 			role={role}
@@ -290,11 +295,18 @@ function GridNotice({
 		>
 			<span className="text-ui-sm text-muted-foreground">{text}</span>
 			<Button variant="outline" size="xs" disabled={busy} onClick={onAction}>
-				{busy ? "Refreshing…" : action}
+				{busy ? t("refreshing") : action}
 			</Button>
 		</div>
 	);
 }
 
 /** The heading over the grid: the vocabulary's noun, as a heading. */
-export const PROJECTS_HEADING = sentenceStart(PROJECT.many);
+/**
+ * The `overview.projects` message that words a create block from `createProjectBlock`, or `null`
+ * when the viewer may create a project.
+ */
+export function createReasonKey(block: CreateProjectBlock | null): "createPending" | "createDenied" | null {
+	if (block === null) return null;
+	return block === "pending" ? "createPending" : "createDenied";
+}

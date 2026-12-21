@@ -11,16 +11,18 @@ import type { EvidenceEnvRow } from "../evidence-derive";
 import { EVIDENCE_HELP } from "../evidence-help";
 import { kindTone, TONE_TEXT } from "../evidence-status";
 import { TabEmpty } from "./tab-empty";
+import { useTranslations } from "next-intl";
 
 /** The Drift tab body. */
 export function DriftTab({ row }: { row: EvidenceEnvRow }) {
+	const t = useTranslations("evidence.driftTab");
 	const drift = row.drift;
 	if (!drift) {
 		return (
 			<TabEmpty
 				icon="rotate"
-				title="No drift scan recorded"
-				description="Drift posture appears once a refresh-only plan runs against this environment and compares the cloud with the provisioned state."
+				title={t("emptyTitle")}
+				description={t("emptyDescription")}
 				docsHref={EVIDENCE_HELP.drift.docsHref}
 			/>
 		);
@@ -30,8 +32,8 @@ export function DriftTab({ row }: { row: EvidenceEnvRow }) {
 		<div className="flex flex-col gap-3">
 			<div className="font-mono text-ui-xs text-text-secondary">
 				{drift.inSync
-					? `In sync — no managed resource has drifted. Scanned ${formatRelative(drift.scannedAt)}.`
-					: `${drift.drifted} resource${drift.drifted === 1 ? "" : "s"} diverged from the provisioned state. Scanned ${formatRelative(drift.scannedAt)}.`}
+					? t("inSync", { when: formatRelative(drift.scannedAt) })
+					: t("diverged", { count: drift.drifted, when: formatRelative(drift.scannedAt) })}
 			</div>
 			{drift.details.length > 0 && (
 				<div className="flex flex-col overflow-hidden rounded-md border">

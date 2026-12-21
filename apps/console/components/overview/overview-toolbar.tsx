@@ -12,6 +12,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownUp, Cloud, GitBranch, Plus } from "lucide-react";
 import { Button } from "@repo/ui/button";
@@ -32,17 +33,9 @@ import type { OverviewState } from "@/components/overview/overview-state";
 import { providerLabel } from "@/components/overview/project-cloud";
 import { overviewUsageQuery } from "@/components/overview/usage-card";
 import { UpgradeDialog } from "@/components/settings/upgrade/upgrade-dialog";
-import { CLOUD_ACCOUNT, ORGANIZATION, PROJECT, sentenceStart } from "@/lib/copy/vocabulary";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { globalHref } from "@/lib/routing";
-
-/** The reason on "Organization member" while the plan read that decides it has not answered. */
-export const INVITE_PENDING_REASON = "Checking your plan.";
-
-/** The reason on "Organization member" when that read failed: the Usage card on this page retries it. */
-export const INVITE_UNKNOWN_REASON =
-  "Couldn't check your plan. Retry the Usage card.";
 
 /** The filter dims Reset clears (view + sort are not filters, so they don't count). */
 const FILTER_DEFAULTS = {
@@ -86,20 +79,21 @@ export function OverviewToolbar({
   }, [draft, state.q, onChange]);
 
   const { inputRef, shortcut } = useListSearchShortcut();
+  const t = useTranslations("overview.toolbar");
 
   return (
     <ListToolbar
       search={{
         value: draft,
         onChange: setDraft,
-        placeholder: "Search projects…",
-        ariaLabel: "Search projects",
+        placeholder: t("searchPlaceholder"),
+        ariaLabel: t("searchLabel"),
         inputRef,
         shortcut,
       }}
       facets={[
         {
-          label: "Cloud",
+          label: t("cloud"),
           icon: Cloud,
           options: facets.clouds.map((c) => ({
             value: c.value,
@@ -111,9 +105,9 @@ export function OverviewToolbar({
           formatValue: providerLabel,
         },
         {
-          label: "Repository",
+          label: t("repository"),
           icon: GitBranch,
-          searchPlaceholder: "Search repositories…",
+          searchPlaceholder: t("searchRepositories"),
           options: facets.repos.map((r) => ({
             value: r.url,
             label: r.label,
@@ -146,11 +140,11 @@ export function OverviewToolbar({
   );
 }
 
-/** What each sort order is called, on its menu item and on the trigger. */
-const SORT_LABELS: Record<OverviewState["sort"], string> = {
-  activity: "Activity",
-  name: "Name",
-};
+/** The message that names each sort order, on its menu item and on the trigger. */
+const SORT_LABELS = {
+  activity: "sortActivity",
+  name: "sortName",
+} as const satisfies Record<OverviewState["sort"], string>;
 
 /** Narrows a menu value to one of the grid's two sort orders. */
 function isSortOrder(value: unknown): value is OverviewState["sort"] {
@@ -168,19 +162,20 @@ function SortMenu({
   sort: OverviewState["sort"];
   onChange: (next: Partial<OverviewState>) => void;
 }) {
+  const t = useTranslations("overview.toolbar");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="sm" className="gap-1.5" aria-label={`Sort by ${SORT_LABELS[sort]}`}>
+          <Button variant="outline" size="sm" className="gap-1.5" aria-label={t("sortByLabel", { order: t(SORT_LABELS[sort]) })}>
             <ArrowDownUp aria-hidden className="size-3.5" />
-            {SORT_LABELS[sort]}
+            {t(SORT_LABELS[sort])}
           </Button>
         }
       />
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuLabel className="font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
-          Sort by
+          {t("sortBy")}
         </DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={sort}
@@ -188,8 +183,8 @@ function SortMenu({
             if (isSortOrder(value)) onChange({ sort: value });
           }}
         >
-          <DropdownMenuRadioItem value="activity">{SORT_LABELS.activity}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="name">{SORT_LABELS.name}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="activity">{t(SORT_LABELS.activity)}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="name">{t(SORT_LABELS.name)}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -211,6 +206,7 @@ function CreateMenu({
   orgSlug: string;
   createProjectReason: string | null;
 }) {
+  const t = useTranslations("overview.toolbar");
   const router = useRouter();
   // Dialogs render outside the menu so they survive it closing.
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -226,8 +222,8 @@ function CreateMenu({
     canInvite !== undefined
       ? null
       : usage.isError
-        ? INVITE_UNKNOWN_REASON
-        : INVITE_PENDING_REASON;
+        ? t("inviteUnknown")
+        : t("invitePending");
 
   return (
     <>
@@ -236,26 +232,26 @@ function CreateMenu({
           render={
             <Button size="default" className="gap-1.5">
               <Plus aria-hidden className="h-4 w-4" />
-              Create
+              {t("create")}
             </Button>
           }
         />
         <DropdownMenuContent align="end" className="w-64">
           <DropdownMenuLabel className="font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
-            Create
+            {t("create")}
           </DropdownMenuLabel>
           <DropdownMenuItem
             disabledReason={createProjectReason}
             onSelect={() => router.push(globalHref(orgSlug, "new"))}
           >
-            {sentenceStart(PROJECT.one)}
+            {t("newProject")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() =>
               router.push(`${globalHref(orgSlug, "connectors")}?type=cloud`)
             }
           >
-            {sentenceStart(CLOUD_ACCOUNT.one)}
+            {t("newCloudAccount")}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabledReason={inviteReason}
@@ -263,7 +259,7 @@ function CreateMenu({
               canInvite ? setInviteOpen(true) : setUpsellOpen(true)
             }
           >
-            {sentenceStart(ORGANIZATION.one)} member
+            {t("newMember")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

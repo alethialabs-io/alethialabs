@@ -9,6 +9,7 @@
 
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
 import { captureException } from "@/lib/analytics/track";
@@ -24,6 +25,7 @@ export default function ApprovalsError({
 	error: Error & { digest?: string };
 	reset: () => void;
 }) {
+	const t = useTranslations("approvals.error");
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
 
@@ -41,12 +43,12 @@ export default function ApprovalsError({
 
 	return (
 		<ErrorState
-			title="Approvals didn't load"
-			description="We couldn't read your approvals just now. Requests are safe, and nothing was decided."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("retry")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">

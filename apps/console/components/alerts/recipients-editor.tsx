@@ -8,6 +8,7 @@
 
 import { X } from "lucide-react";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { z } from "zod";
 
 const emailSchema = z.string().email();
@@ -24,12 +25,13 @@ export function RecipientsEditor({
 	editable,
 	onChange,
 }: RecipientsEditorProps) {
+	const t = useTranslations("alerts.recipients");
 	const [value, setValue] = useState("");
 	const [error, setError] = useState<string | null>(null);
 
 	if (!editable) {
 		return recipients.length === 0 ? (
-			<p className="text-muted-foreground text-sm">No recipients.</p>
+			<p className="text-muted-foreground text-sm">{t("none")}</p>
 		) : (
 			<div className="flex flex-wrap gap-2">
 				{recipients.map((r) => (
@@ -59,7 +61,7 @@ export function RecipientsEditor({
 		}
 		onChange(next);
 		if (invalid.length > 0) {
-			setError(`Not a valid email: ${invalid.join(", ")}`);
+			setError(t("invalid", { emails: invalid.join(", ") }));
 			setValue(invalid.join(", "));
 		} else {
 			setError(null);
@@ -85,14 +87,14 @@ export function RecipientsEditor({
 							type="button"
 							onClick={() => onChange(recipients.filter((x) => x !== r))}
 							className="text-muted-foreground hover:text-foreground"
-							aria-label={`Remove recipient ${r}`}
+							aria-label={t("remove", { email: r })}
 						>
 							<X className="size-3" />
 						</button>
 					</span>
 				))}
 				<input
-					aria-label="Add recipient email"
+					aria-label={t("add")}
 					value={value}
 					onChange={(e) => {
 						setValue(e.target.value);
@@ -118,7 +120,7 @@ export function RecipientsEditor({
 							commit(text);
 						}
 					}}
-					placeholder={recipients.length === 0 ? "name@acme.cloud" : "Add another…"}
+					placeholder={recipients.length === 0 ? "name@acme.cloud" : t("addAnother")}
 					className="min-w-[160px] flex-1 bg-transparent p-1 text-sm outline-none placeholder:text-muted-foreground"
 				/>
 			</div>

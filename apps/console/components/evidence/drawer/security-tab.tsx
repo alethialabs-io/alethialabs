@@ -8,24 +8,32 @@
 
 import { formatRelative } from "@repo/format";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { envHref } from "@/lib/routing";
 import type { EvidenceEnvRow } from "../evidence-derive";
 import { EVIDENCE_HELP } from "../evidence-help";
-import { securityMark } from "../evidence-status";
+import { type MarkTranslator, securityMark } from "../evidence-status";
 import { TabEmpty } from "./tab-empty";
 
 /** The four severities, in order, with their counts. */
-function severityCounts(security: NonNullable<EvidenceEnvRow["security"]>): Array<[string, number]> {
+function severityCounts(
+	security: NonNullable<EvidenceEnvRow["security"]>,
+): Array<["critical" | "high" | "medium" | "low", number]> {
 	return [
-		["Critical", security.critical],
-		["High", security.high],
-		["Medium", security.medium],
-		["Low", security.low],
+		["critical", security.critical],
+		["high", security.high],
+		["medium", security.medium],
+		["low", security.low],
 	];
 }
 
 /** The Security tab body. */
 export function SecurityTab({ org, row }: { org: string; row: EvidenceEnvRow }) {
+	const t = useTranslations("evidence.securityTab");
+	const tm = useTranslations("evidence.marks");
+	const mt: MarkTranslator = (key, values) => tm(key, values);
+	const formatLocale = useFormatLocale();
 	const security = row.security;
 	const addOnsHref = row.projectSlug ? envHref(org, row.projectSlug, row.environmentId) : null;
 
@@ -34,8 +42,8 @@ export function SecurityTab({ org, row }: { org: string; row: EvidenceEnvRow }) 
 			return (
 				<TabEmpty
 					icon="shield-question"
-					title="Not scanned: no Trivy Operator"
-					description="Security findings come from the Trivy Operator add-on's vulnerability reports. This environment does not have it, so nothing has been scanned. It is available on every plan: add it from the environment's add-ons and deploy, and its first reports appear here."
+					title={t("absentTitle")}
+					description={t("absentDescription")}
 					docsHref={EVIDENCE_HELP.security.docsHref}
 					action={
 						addOnsHref ? (
@@ -43,7 +51,7 @@ export function SecurityTab({ org, row }: { org: string; row: EvidenceEnvRow }) 
 								href={addOnsHref}
 								className="font-mono text-ui-xs text-text-secondary underline underline-offset-2 hover:text-text-primary"
 							>
-								Open the environment to add it
+								{t("openToAdd")}
 							</Link>
 						) : undefined
 					}
@@ -53,34 +61,36 @@ export function SecurityTab({ org, row }: { org: string; row: EvidenceEnvRow }) 
 		return (
 			<TabEmpty
 				icon="clock"
-				title={row.securityScanner === "installed" ? "Scan pending" : "Not scanned"}
+				title={row.securityScanner === "installed" ? t("pendingTitle") : t("notScannedTitle")}
 				description={
 					row.securityScanner === "installed"
-						? "Trivy Operator is installed on this environment. It scans the cluster's workloads in the background; the next deploy or drift check reads its reports."
-						: "No security scan has been recorded for this environment."
+						? t("pendingDescription")
+						: t("notScannedDescription")
 				}
 				docsHref={EVIDENCE_HELP.security.docsHref}
 			/>
 		);
 	}
 
-	const mark = securityMark(security, row.securityScanner);
+	const mark = securityMark(security, row.securityScanner, mt);
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="font-mono text-ui-xs text-text-secondary">
-				{mark.label} — {security.reportCount} report{security.reportCount === 1 ? "" : "s"} read{" "}
-				{formatRelative(security.scannedAt)}.
+				{t("summary", {
+					mark: mark.label,
+					count: security.reportCount,
+					when: formatRelative(security.scannedAt, undefined, formatLocale),
+				})}
 			</div>
 			{security.reportCount === 0 ? (
 				<p className="text-ui-sm text-text-tertiary">
-					Trivy Operator is installed but has not written a vulnerability report yet. That is not an
-					all-clear: it scans in the background, and the next deploy or drift check reads what it found.
+					{t("noReports")}
 				</p>
 			) : (
 				<dl className="grid grid-cols-4 gap-2 rounded-md border px-3 py-2.5 font-mono text-ui-xs">
-					{severityCounts(security).map(([label, n]) => (
-						<div key={label}>
-							<dt className="text-text-tertiary">{label}</dt>
+					{severityCounts(security).map(([severity, n]) => (
+						<div key={severity}>
+							<dt className="text-text-tertiary">{t(`severity.${severity}`)}</dt>
 							<dd className="text-text-primary">{n}</dd>
 						</div>
 					))}

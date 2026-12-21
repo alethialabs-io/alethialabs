@@ -13,6 +13,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { formatRelative } from "@repo/format";
 import { BellOff, Lock, Zap } from "lucide-react";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
@@ -38,17 +39,18 @@ const DELIVERY_TIER: Record<string, StatusTier> = {
 
 /** The card's frame and header strip — shared by every render, the route skeleton included. */
 function AlertsFrame({ orgSlug, caption, children }: { orgSlug?: string; caption?: string; children: ReactNode }) {
+	const t = useTranslations("overview.alerts");
 	return (
-		<section aria-label="Alerts" className="rounded-lg border bg-card shadow-sm">
+		<section aria-label={t("title")} className="rounded-lg border bg-card shadow-sm">
 			<div className="flex min-h-[50px] items-center gap-2 border-b px-4 py-2.5">
-				<span className="font-display text-sm font-semibold">Alerts</span>
+				<span className="font-display text-sm font-semibold">{t("title")}</span>
 				{caption ? <span className="font-mono text-ui-2xs text-muted-foreground">{caption}</span> : null}
 				{orgSlug ? (
 					<Link
 						href={globalHref(orgSlug, "alerts")}
 						className="ml-auto font-mono text-ui-xs text-muted-foreground transition-colors hover:text-foreground"
 					>
-						Manage →
+						{t("manage")}
 					</Link>
 				) : null}
 			</div>
@@ -116,6 +118,7 @@ export function AlertsCardSkeleton({ gated = false }: { gated?: boolean }) {
 
 /** Recent alert deliveries for the org. */
 export function AlertsCard({ orgSlug }: { orgSlug: string }) {
+	const t = useTranslations("overview.alerts");
 	const alerts = useQuery(orpc.overview.alerts.queryOptions({ retry: retryUnlessRefused }));
 
 	if (alerts.data === undefined) {
@@ -126,8 +129,8 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 					<EmptyState
 						className={CARD_EMPTY}
 						icon={<Lock />}
-						title="You don't have access to alerts."
-						description="Ask an organization admin for a role that can view alerts."
+						title={t("forbiddenTitle")}
+						description={t("forbiddenDescription")}
 					/>
 				</AlertsFrame>
 			);
@@ -136,8 +139,8 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 			return (
 				<AlertsFrame orgSlug={orgSlug}>
 					<RegionError
-						title="Couldn't load alerts"
-						description="Something went wrong loading recent alert deliveries."
+						title={t("loadFailedTitle")}
+						description={t("loadFailedDescription")}
 						onRetry={() => alerts.refetch()}
 					/>
 				</AlertsFrame>
@@ -158,9 +161,9 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 	}
 
 	return (
-		<AlertsFrame orgSlug={orgSlug} caption={`${deliveries.length} recent`}>
+		<AlertsFrame orgSlug={orgSlug} caption={t("recent", { count: deliveries.length })}>
 			{deliveries.length === 0 ? (
-				<EmptyState className={CARD_EMPTY} title="No recent alerts." />
+				<EmptyState className={CARD_EMPTY} title={t("empty")} />
 			) : (
 				deliveries.map((d) => (
 					// A link to the Alerts page, where the delivery ledger says what was sent and why one
@@ -189,17 +192,18 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 
 /** The plan gate: alerting is not on this organization's plan. */
 function AlertingUpsell() {
+	const t = useTranslations("overview.alerts");
 	const { openUpgrade } = useUpgradeSheet();
 	return (
 		<EmptyState
 			className={CARD_EMPTY}
 			icon={<BellOff />}
-			title="Alerting is a Pro feature"
-			description="Notification channels and policies unlock on the Pro plan."
+			title={t("gateTitle")}
+			description={t("gateDescription")}
 			action={
 				<Button variant="outline" size="xs" className="gap-1.5 text-xs" onClick={openUpgrade}>
 					<Zap className="h-3 w-3" />
-					Upgrade
+					{t("upgrade")}
 				</Button>
 			}
 		/>
