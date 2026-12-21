@@ -11,7 +11,8 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
-	"github.com/alethialabs-io/alethialabs/packages/core/scanner"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 // executeAnalyzeRepo clones the target repo and produces a STATIC RepoDigest (no
@@ -35,33 +36,45 @@ func (w *Runner) executeAnalyzeRepo(ctx context.Context, job *Job, stdout, stder
 	}
 
 	fetched := w.fetchRepoToken(job.ID, repoURL, stderr)
-	token := fetched.Token
-	if token == "" {
+	if fetched.Token == "" {
 		fmt.Fprintln(stderr, "No git token; attempting public clone.")
 	}
 
-	dir, err := os.MkdirTemp("", "alethia-scan-")
+	// The clone and the scan read a repository the tenant controls, so they run through the
+	// sandbox seam: in a job container on a hosted runner, with the token on that container's env.
+	workDir, err := newJobWorkDir(job.ID)
 	if err != nil {
 		return fmt.Errorf("create temp dir: %w", err)
 	}
-	defer os.RemoveAll(dir)
-
-	var repo *git.GIT
-	if token != "" {
-		repo = git.NewGITWithToken(repoURL, dir, false, token, fetched.Provider)
-	} else {
-		repo = git.NewGIT(repoURL, dir, false)
+	defer os.RemoveAll(workDir)
+	payload := stageAnalyzeRepoPayload{
+		RepoURL: repoURL, Ref: ref, GitProvider: fetched.Provider,
+		GitAllowedHosts: os.Getenv(git.AllowedHostsEnv),
 	}
-
-	fmt.Fprintln(stdout, "Cloning…")
-	if err := repo.Clone(ctx, ref, true); err != nil {
-		return fmt.Errorf("clone failed: %w", err)
-	}
-
-	fmt.Fprintln(stdout, "Scanning files (static analysis; no code executed)…")
-	digest, err := scanner.Scan(dir, repoURL, ref, func(m string) { fmt.Fprintln(stdout, m) })
+	stage, err := newStage(sandbox.StageAnalyzeRepo, payload)
 	if err != nil {
-		return fmt.Errorf("scan failed: %w", err)
+		return err
+	}
+	sec := stageSecrets{GitToken: fetched.Token}
+	if err := w.sandbox.Run(ctx, sandbox.Spec{
+		Kind: string(sandbox.StageAnalyzeRepo), JobID: job.ID, WorkDir: workDir, Stage: stage,
+		// Clone and parse only: no repository code runs.
+		Trusted: true,
+		Secrets: sec.specSecrets(),
+		Stdout:  stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
+	}, func(ctx context.Context) error {
+		return runAnalyzeRepoStage(ctx, payload, sec, workDir, stdout)
+	}); err != nil {
+		return err
+	}
+	res, err := readStageResult(workDir)
+	if err != nil {
+		return fmt.Errorf("read the analysis result: %w", err)
+	}
+	var digest types.RepoDigest
+	if err := json.Unmarshal(res.RepoDigest, &digest); err != nil {
+		return fmt.Errorf("decode digest: %w", err)
 	}
 
 	// JSON round-trip → map[string]any for execution_metadata.

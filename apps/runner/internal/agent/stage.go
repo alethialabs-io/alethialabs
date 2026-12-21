@@ -128,6 +128,13 @@ type stageDriftPayload struct {
 	CategoriesDir   string               `json:"categories_dir,omitempty"`
 	StateConsoleURL string               `json:"state_console_url"`
 	JobID           string               `json:"job_id"`
+	// Bundled is a drift run over Alethia's bundled templates rather than a BYO module: it also
+	// reads the cluster's evidence for the drift classification and runs the day-2 inspection, and
+	// hands that inspection back in result.json (DayTwo). Both need the workspace outputs, which
+	// therefore never leave the stage.
+	Bundled bool `json:"bundled,omitempty"`
+	// ConnectorCredentials is ProjectConfig.ConnectorCredentials, which JSON drops.
+	ConnectorCredentials []types.ConnectorCredential `json:"connector_credentials,omitempty"`
 }
 
 // stageSecrets are per-job secrets sourced by the caller: the parent fills them from its
@@ -217,6 +224,13 @@ type stageResult struct {
 	// ClusterKeys is a cluster_keys stage's read of the cluster's ServiceAccount issuer and public
 	// keys (#9522).
 	ClusterKeys json.RawMessage `json:"cluster_keys,omitempty"`
+	// RepoDigest is an analyze_repo stage's static digest of the repository (types.RepoDigest).
+	RepoDigest json.RawMessage `json:"repo_digest,omitempty"`
+	// TofuOutputs are a runner_lifecycle apply's OpenTofu outputs.
+	TofuOutputs json.RawMessage `json:"tofu_outputs,omitempty"`
+	// DayTwo is a bundled drift run's day-2 inspection: addon_status, security_report and
+	// gitops_status, each present only when the inspection produced it.
+	DayTwo json.RawMessage `json:"day_two,omitempty"`
 	// EngineNeeded is the OpenTofu version a sandboxed stage resolved but does not have
 	// (tofu.EngineNeededError). The container backend verifies it into the runner's engine cache
 	// and restarts the stage with that version mounted read-only (sandbox.EngineCache).
@@ -594,8 +608,11 @@ func runDriftStage(ctx context.Context, p stageDriftPayload, sec stageSecrets, w
 	vc.CloudAccountID = p.CloudAccountID
 	vc.GitAccessToken = sec.GitToken
 	vc.GitProviders = p.GitProviders
+	if p.ConnectorCredentials != nil {
+		vc.ConnectorCredentials = p.ConnectorCredentials
+	}
 
-	posture, _, err := provisioner.RunDriftDetection(ctx, provisioner.DriftParams{
+	params := provisioner.DriftParams{
 		ProjectConfig:  vc,
 		Provider:       p.Provider,
 		TemplatesDir:   p.TemplatesDir,
@@ -604,12 +621,40 @@ func runDriftStage(ctx context.Context, p stageDriftPayload, sec stageSecrets, w
 		GitAccessToken: sec.GitToken,
 		Stdout:         stdout,
 		Stderr:         stderr,
-	})
+	}
+	if p.Bundled {
+		// Maintainer ruling 2026-09-30: an AWS Load Balancer Controller security-group rule that
+		// traces to a TargetGroupBinding existing in the cluster is kubernetes_owned, not drift.
+		// Only the cluster can say whether the binding exists. Nil for other providers.
+		params.ClusterEvidence = provisioner.ClusterEvidenceReader(vc, p.Provider, stdout)
+	}
+	posture, outputs, err := provisioner.RunDriftDetection(ctx, params)
 	res := stageResult{}
 	if posture != nil {
 		res.DriftPosture, _ = json.Marshal(posture)
 	}
-	return writeStageResult(workDir, res, err)
+	if err != nil || !p.Bundled {
+		return writeStageResult(workDir, res, err)
+	}
+
+	// Day-2 continuous refresh (best-effort): while the stage has the cluster's creds, read the live
+	// ArgoCD add-on health, the Trivy security posture and the GitOps status. The workspace outputs
+	// it needs (alibaba's `kubeconfig`, hetzner's `talosconfig` — #5330) stay in this stage.
+	addonStatus, security, gitops := provisioner.InspectCluster(ctx, vc, p.Provider, outputs, mintFromTalosconfig, stdout, stderr)
+	dayTwo := map[string]any{}
+	if len(addonStatus) > 0 {
+		dayTwo["addon_status"] = addonStatus
+	}
+	if security != nil {
+		dayTwo["security_report"] = security
+	}
+	if gitops != nil {
+		dayTwo["gitops_status"] = gitops
+	}
+	if len(dayTwo) > 0 {
+		res.DayTwo, _ = json.Marshal(dayTwo)
+	}
+	return writeStageResult(workDir, res, nil)
 }
 
 // toIacFindings converts iacsafety findings to the console-contract IacScanFinding shape.

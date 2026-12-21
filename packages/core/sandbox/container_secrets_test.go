@@ -268,3 +268,22 @@ func TestContainerRun_ConcurrentJobsSeeOnlyTheirOwnSecrets(t *testing.T) {
 		}
 	}
 }
+
+// TestAllowlistedEnv_KeepsOnlyCredentialAndToolchainKeys pins the host-side scrub: the runner's own
+// secrets never pass, the allowlist and the named extras do.
+func TestAllowlistedEnv_KeepsOnlyCredentialAndToolchainKeys(t *testing.T) {
+	parent := []string{
+		"PATH=/usr/bin", "AWS_CONFIG_FILE=/creds/aws/config", "KUBECONFIG=/work/kubeconfig", "HOME=/home/runner",
+		"ALETHIA_RUNNER_TOKEN=secret-runner", "ALETHIA_RECEIPT_SIGNING_KEY=secret-key",
+		"ALETHIA_DB_PASSWORD=secret-db", "AWS_SECRET_ACCESS_KEY=secret-static", "NOT_A_PAIR",
+	}
+	got := strings.Join(AllowlistedEnv(parent, "KUBECONFIG", "HOME"), "\n")
+	for _, want := range []string{"PATH=/usr/bin", "AWS_CONFIG_FILE=/creds/aws/config", "KUBECONFIG=/work/kubeconfig", "HOME=/home/runner"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "secret") {
+		t.Errorf("a runner secret passed the scrub: %q", got)
+	}
+}

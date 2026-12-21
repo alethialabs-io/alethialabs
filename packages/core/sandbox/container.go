@@ -681,6 +681,27 @@ func buildChildEnv(parentEnv []string, workDir string, secrets map[string]string
 	return out
 }
 
+// AllowlistedEnv returns the entries of parentEnv a job may see — the cloud credential settings,
+// the egress proxy settings and the toolchain (credAllowKeys) — plus any extraKeys the caller names.
+// It is for a tool the runner starts outside a job container that talks to a tenant's systems (a
+// kubectl against the tenant's cluster): that tool gets the job's credentials and nothing of the
+// runner's own environment. Never pass a runner secret's name as an extra key.
+func AllowlistedEnv(parentEnv []string, extraKeys ...string) []string {
+	extra := make(map[string]bool, len(extraKeys))
+	for _, k := range extraKeys {
+		extra[k] = true
+	}
+	var out []string
+	for _, kv := range parentEnv {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && (credAllowKeys[k] || extra[k]) {
+			out = append(out, kv)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // credMountDirs returns the deduped set of absolute directories to RO-bind-mount: the
 // parent of every allowlisted file-path env value that is NOT already under the RW
 // workdir mount.
