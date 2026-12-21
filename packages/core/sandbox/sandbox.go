@@ -46,6 +46,13 @@ const (
 	// result, and checks from inside the job container that the cloud metadata service does not
 	// answer. The runner's `sandbox-canary` subcommand runs it before a hosted runner is replaced.
 	StageCanary StageKind = "canary"
+	// StageAnalyzeRepo clones a repository and writes its static digest; no repository code runs.
+	StageAnalyzeRepo StageKind = "analyze_repo"
+	// StageRunnerLifecycle runs OpenTofu over Alethia's runner templates to deploy, update or
+	// destroy a runner in a customer's cloud.
+	StageRunnerLifecycle StageKind = "runner_lifecycle"
+	// StageStateImport is the break-glass import of one orphaned resource into an environment's state.
+	StageStateImport StageKind = "state_import"
 )
 
 // Stage is the serialized, self-contained description of the untrusted work. The
@@ -88,8 +95,10 @@ type Spec struct {
 	// local chart and needs no network). Backends that can't enforce it must fail closed
 	// rather than silently allow egress.
 	NoEgress bool
-	// Trusted marks a stage that runs only Alethia's own bundled templates — no customer
-	// IaC, chart or repository code. It relaxes nothing about isolation (the stage still runs
+	// Trusted marks a stage that executes no customer-supplied code: it runs only Alethia's own
+	// bundled templates and tools, though it may read customer data (a repository it only parses,
+	// the variables of a bundled template). Customer IaC, a customer chart rendered with its own
+	// templates, or anything that runs a customer's providers is untrusted. It relaxes nothing about isolation (the stage still runs
 	// in its own container with a scrubbed environment); on a managed runner it only lets the
 	// stage run on a separated network instead of the egress allowlist. The zero value is
 	// untrusted, so a call site that does not set it gets the strict rule.

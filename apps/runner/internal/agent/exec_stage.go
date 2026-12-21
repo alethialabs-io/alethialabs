@@ -100,6 +100,24 @@ func RunExecStage(parent context.Context) error {
 		return runIacScanStage(ctx, p, workDir, os.Stdout, os.Stderr)
 	case sandbox.StageCanary:
 		return runCanaryStage(workDir)
+	case sandbox.StageAnalyzeRepo:
+		var p stageAnalyzeRepoPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse analyze-repo payload: %w", err)
+		}
+		return runAnalyzeRepoStage(ctx, p, sec, workDir, os.Stdout)
+	case sandbox.StageRunnerLifecycle:
+		var p stageRunnerLifecyclePayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse runner-lifecycle payload: %w", err)
+		}
+		return runRunnerLifecycleStage(ctx, p, sec, workDir, os.Stdout, os.Stderr)
+	case sandbox.StageStateImport:
+		var p stageStateImportPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse state-import payload: %w", err)
+		}
+		return runStateImportStage(ctx, p, sec, workDir, os.Stdout, os.Stderr)
 	case sandbox.StageClusterKeys:
 		var p stageClusterKeysPayload
 		if err := json.Unmarshal(st.Payload, &p); err != nil {
