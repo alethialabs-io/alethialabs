@@ -57,6 +57,7 @@ export function isLocale(value: unknown): value is Locale {
 const ACCEPT_LANGUAGE_ROUTES: readonly RegExp[] = [
 	/^\/start(?:\/|$)/, // the public "Start free trial" hand-off into checkout
 	/^\/checkout(?:\/|$)/, // the card payment's 3-D Secure return
+	/^\/accept-terms(?:\/|$)/, // the Terms a buyer accepts before Checkout (/start sends a new account there)
 	/^\/[^/]+\/~\/settings\/billing(?:\/|$)/, // plans, payment, invoices and фактури
 ];
 

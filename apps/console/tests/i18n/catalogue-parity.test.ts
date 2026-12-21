@@ -91,6 +91,7 @@ describe("resolveLocale", () => {
 		expect(resolveLocale(undefined, "bg-BG", `${BILLING}/invoices`)).toBe("bg");
 		expect(resolveLocale(undefined, "bg-BG", "/checkout/return")).toBe("bg");
 		expect(resolveLocale(undefined, "bg-BG", "/start")).toBe("bg");
+		expect(resolveLocale(undefined, "bg-BG", "/accept-terms")).toBe("bg");
 		expect(resolveLocale(undefined, "de-DE,bg;q=0.7,en;q=0.9", BILLING)).toBe("en");
 		expect(resolveLocale(undefined, "de-DE,bg;q=0.7", BILLING)).toBe("bg");
 	});
