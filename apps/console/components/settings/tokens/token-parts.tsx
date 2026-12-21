@@ -7,19 +7,14 @@
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import { cn } from "@repo/ui/utils";
 import type { ReactNode } from "react";
-
-/** What each stage is called on a pill. */
-const STAGE_LABEL: Record<EnvironmentStage, string> = {
-	development: "Development",
-	staging: "Staging",
-	production: "Production",
-};
+import { useTranslations } from "next-intl";
 
 /**
  * An environment's stage as a mono pill. Production is the one FILLED ink pill — seriousness without
  * colour (design §0) — so it reads differently from the other two at a glance and in grayscale.
  */
 export function StagePill({ stage, className }: { stage: EnvironmentStage; className?: string }) {
+	const t = useTranslations("settings.tokens.stage");
 	return (
 		<span
 			data-stage={stage}
@@ -31,7 +26,7 @@ export function StagePill({ stage, className }: { stage: EnvironmentStage; class
 				className,
 			)}
 		>
-			{STAGE_LABEL[stage]}
+			{t(stage)}
 		</span>
 	);
 }

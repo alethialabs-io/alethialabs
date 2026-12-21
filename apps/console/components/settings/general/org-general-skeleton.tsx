@@ -7,7 +7,7 @@
 //
 // It is built from the form's own primitives (`SettingsColumns`, `SettingsSection`, `SettingsPanel`,
 // `SettingsField`, `SettingsCardFoot`, `SettingsDangerRow`) with the form's own copy
-// (`org-general-copy.ts`), so its rows take the form's responsive geometry by construction: stacked
+// (the `settings.general` messages), so its rows take the form's responsive geometry by construction: stacked
 // below the panel's 32rem container step, a 200px label column beside the control from it (#6135).
 // A side-by-side row's height is set by whichever column is taller: the label column, where a hint
 // wraps at 200px to two or three lines, or the control column, which can be under 200px wide in a
@@ -22,6 +22,7 @@
 
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
+import { useTranslations } from "next-intl";
 import {
 	SettingsCardFoot,
 	SettingsColumns,
@@ -30,13 +31,6 @@ import {
 	SettingsPanel,
 	SettingsSection,
 } from "@/components/settings/settings-ui";
-import {
-	ORG_CONTROL_NOTES,
-	ORG_DANGER_ROWS,
-	ORG_GENERAL_SECTIONS,
-	ORG_PROFILE_ROWS,
-	ORG_PROFILE_SAVE_NOTE,
-} from "./org-general-copy";
 
 /** A fixed note under a control, typeset as the form's (`font-mono text-ui-2xs`). */
 function ControlNote({ children }: { children: string }) {
@@ -57,68 +51,65 @@ function LineSkeleton({ className, bar }: { className: string; bar: string }) {
  * band, then the three-row Danger zone, which is the page's final layout. No title above it.
  */
 export function OrgGeneralSkeleton() {
+	const t = useTranslations("settings.general");
 	return (
 		<div data-slot="org-general-skeleton" aria-hidden>
 			<SettingsColumns>
-				<SettingsSection title={ORG_GENERAL_SECTIONS.profile}>
+				<SettingsSection title={t("sections.profile")}>
 					<SettingsPanel>
 						<div className="py-1">
-							<SettingsField label={ORG_PROFILE_ROWS.logo.label} hint={ORG_PROFILE_ROWS.logo.hint}>
+							<SettingsField label={t("rows.logo.label")} hint={t("rows.logo.hint")}>
 								{/* `OrgLogoUpload`: the 56px avatar beside its Upload button. */}
 								<div className="flex items-center gap-4">
 									<Skeleton className="size-14 shrink-0 rounded-lg" />
 									<Skeleton className="h-8 w-28" />
 								</div>
 							</SettingsField>
-							<SettingsField label={ORG_PROFILE_ROWS.name.label} hint={ORG_PROFILE_ROWS.name.hint}>
+							<SettingsField label={t("rows.name.label")} hint={t("rows.name.hint")}>
 								<Skeleton className="h-[38px] rounded-sm" />
 							</SettingsField>
-							<SettingsField label={ORG_PROFILE_ROWS.slug.label} hint={ORG_PROFILE_ROWS.slug.hint}>
+							<SettingsField label={t("rows.slug.label")} hint={t("rows.slug.hint")}>
 								<Skeleton className="h-[38px] rounded-sm" />
-								<ControlNote>{ORG_CONTROL_NOTES.slug}</ControlNote>
+								<ControlNote>{t("slugNote")}</ControlNote>
 							</SettingsField>
 							<SettingsField
-								label={ORG_PROFILE_ROWS.description.label}
-								hint={ORG_PROFILE_ROWS.description.hint}
+								label={t("rows.description.label")}
+								hint={t("rows.description.hint")}
 							>
 								{/* The textarea's `min-h-16`: two rows of text and its padding fall under it. */}
 								<Skeleton className="h-16 rounded-sm" />
 							</SettingsField>
-							<SettingsField label={ORG_PROFILE_ROWS.address.label} hint={ORG_PROFILE_ROWS.address.hint}>
+							<SettingsField label={t("rows.address.label")} hint={t("rows.address.hint")}>
 								<LineSkeleton className="font-mono text-ui-xs" bar="w-3/4" />
 							</SettingsField>
 						</div>
-						<SettingsCardFoot note={ORG_PROFILE_SAVE_NOTE}>
+						<SettingsCardFoot note={t("saveNote")}>
 							<Skeleton className="h-8 w-28" />
 						</SettingsCardFoot>
 					</SettingsPanel>
 				</SettingsSection>
 			</SettingsColumns>
 
-			<SettingsSection title={ORG_GENERAL_SECTIONS.danger} className="mb-0">
+			<SettingsSection title={t("sections.danger")} className="mb-0">
 				<SettingsPanel danger>
 					<SettingsDangerRow
-						title={ORG_DANGER_ROWS.transfer.title}
-						description={ORG_DANGER_ROWS.transfer.description}
+						title={t("danger.transferTitle")}
+						description={t("danger.transferDescription")}
 					>
 						<Skeleton className="h-8 w-20" />
 					</SettingsDangerRow>
 					<SettingsDangerRow
-						title={ORG_DANGER_ROWS.leave.title}
-						description={ORG_DANGER_ROWS.leave.description}
+						title={t("danger.leaveTitle")}
+						description={t("danger.leaveDescription")}
 					>
 						<Skeleton className="h-8 w-20" />
 					</SettingsDangerRow>
 					<SettingsDangerRow
-						title={ORG_DANGER_ROWS.delete.title}
-						description={
-							<>
-								{ORG_DANGER_ROWS.delete.before}{" "}
-								{/* The org's name, which the form writes here: one word's width, inline. */}
-								<Skeleton className="inline-block h-3 w-20 align-middle" />{" "}
-								{ORG_DANGER_ROWS.delete.after}
-							</>
-						}
+						title={t("danger.deleteTitle")}
+						description={t.rich("danger.deleteDescription", {
+							// The org's name, which the form writes here: one word's width, inline.
+							name: () => <Skeleton className="inline-block h-3 w-20 align-middle" />,
+						})}
 					>
 						<Skeleton className="h-8 w-20" />
 					</SettingsDangerRow>

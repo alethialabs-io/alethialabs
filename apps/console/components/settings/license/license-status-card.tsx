@@ -9,7 +9,7 @@ import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import type { ReactNode } from "react";
 import type { LicenseStatusView } from "@/lib/license/types";
 import type { InstanceCapability, InstanceLicenseState } from "@/types/edition.types";
-import { CAPABILITY_LABELS, dateWithDistance, LICENSE, licenseDay } from "./license-copy";
+import { useLicenseCopy } from "./license-copy";
 
 /** The badge tier each state draws with: filled, a ring with a dot, half, a ring, dashed. */
 const STATE_TIER: Record<InstanceLicenseState, StatusTier> = {
@@ -24,6 +24,7 @@ const STATE_TIER: Record<InstanceLicenseState, StatusTier> = {
 
 /** The state's badge. */
 function LicenseStateBadge({ state }: { state: InstanceLicenseState }) {
+	const LICENSE = useLicenseCopy();
 	return <StatusBadge status={state} tier={STATE_TIER[state]} label={LICENSE.badge[state]} />;
 }
 
@@ -44,11 +45,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** The capability chips, in display order. */
 function CapabilityList({ capabilities }: { capabilities: readonly InstanceCapability[] }) {
+	const LICENSE = useLicenseCopy();
 	return (
 		<ul className="flex flex-wrap gap-1.5" aria-label={LICENSE.unlocks}>
 			{capabilities.map((capability) => (
 				<li key={capability} className="rounded-sm border border-border bg-surface-sunken px-2 py-0.5 text-ui-sm text-text-secondary">
-					{CAPABILITY_LABELS[capability]}
+					{LICENSE.capability(capability)}
 				</li>
 			))}
 		</ul>
@@ -57,30 +59,31 @@ function CapabilityList({ capabilities }: { capabilities: readonly InstanceCapab
 
 /** The rows of a license whose claims are known: active, expiring, grace or expired. */
 function DatedRows({ status, now }: { status: LicenseStatusView; now: Date }) {
+	const LICENSE = useLicenseCopy();
 	const { state, expiresAt, graceEndsAt } = status;
 	if (state === "grace" && expiresAt !== null && graceEndsAt !== null) {
 		return (
 			<>
-				<Row label={LICENSE.ended}>{dateWithDistance(expiresAt, now)}</Row>
-				<Row label={LICENSE.graceEnds}>{dateWithDistance(graceEndsAt, now)}</Row>
+				<Row label={LICENSE.ended}>{LICENSE.dateWithDistance(expiresAt, now)}</Row>
+				<Row label={LICENSE.graceEnds}>{LICENSE.dateWithDistance(graceEndsAt, now)}</Row>
 			</>
 		);
 	}
 	if (state === "expired") {
 		return (
 			<Row label={LICENSE.ended}>
-				{expiresAt === null ? "—" : licenseDay(expiresAt)}
-				{graceEndsAt === null ? null : ` · ${LICENSE.graceEndedOn(licenseDay(graceEndsAt))}`}
+				{expiresAt === null ? "—" : LICENSE.day(expiresAt)}
+				{graceEndsAt === null ? null : ` · ${LICENSE.graceEndedOn(LICENSE.day(graceEndsAt))}`}
 			</Row>
 		);
 	}
 	return (
 		<>
-			<Row label={LICENSE.expires}>{expiresAt === null ? LICENSE.noEnd : dateWithDistance(expiresAt, now)}</Row>
+			<Row label={LICENSE.expires}>{expiresAt === null ? LICENSE.noEnd : LICENSE.dateWithDistance(expiresAt, now)}</Row>
 			{expiresAt !== null && graceEndsAt !== null ? (
 				<Row label={LICENSE.gracePeriod}>
 					{state === "expiring"
-						? LICENSE.graceUntil(licenseDay(graceEndsAt))
+						? LICENSE.graceUntil(LICENSE.day(graceEndsAt))
 						: LICENSE.graceAfterEnd(daysBetween(expiresAt, graceEndsAt))}
 				</Row>
 			) : null}
@@ -90,6 +93,7 @@ function DatedRows({ status, now }: { status: LicenseStatusView; now: Date }) {
 
 /** What the license unlocks, or the sentence for a state that unlocks nothing. */
 function UnlocksRow({ status }: { status: LicenseStatusView }) {
+	const LICENSE = useLicenseCopy();
 	switch (status.state) {
 		case "invalid":
 			return <Row label={LICENSE.unlocks}>{LICENSE.unlocksNothingInvalid}</Row>;
@@ -112,6 +116,7 @@ function UnlocksRow({ status }: { status: LicenseStatusView }) {
  * `license:manage`: without it there is no "Licensed to" row at all (A11, Q8).
  */
 export function LicenseStatusCard({ status, now, showLicensee }: { status: LicenseStatusView; now: Date; showLicensee: boolean }) {
+	const LICENSE = useLicenseCopy();
 	const claimsKnown = status.state !== "invalid" && status.state !== "unknown";
 	return (
 		<dl className="divide-y divide-border rounded-sm border border-border bg-surface px-4" data-slot="license-status">

@@ -9,7 +9,8 @@
 // invalidated when it settles. The dialog closes only once the rename has succeeded.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useId, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { TeamRow } from "@/app/server/actions/teams";
@@ -29,11 +30,16 @@ import {
 } from "@repo/ui/dialog";
 import { cn } from "@repo/ui/utils";
 
-/** A team's name: what Create team and Rename team both validate. */
-export const teamNameSchema = z.object({
-	name: z.string().trim().min(1, "Name the team").max(120, "Use 120 characters or fewer"),
-});
-export type TeamNameInput = z.infer<typeof teamNameSchema>;
+/** The `settings.teams` translator the schema is built with. */
+export type TeamsT = ReturnType<typeof useTranslations<"settings.teams">>;
+
+/** A team's name: what Create team and Rename team both validate, with refusals in the interface language. */
+export function teamNameSchema(t: TeamsT) {
+	return z.object({
+		name: z.string().trim().min(1, t("nameRequired")).max(120, t("nameTooLong")),
+	});
+}
+export type TeamNameInput = z.infer<ReturnType<typeof teamNameSchema>>;
 
 /** Every read that shows a team's name: the teams page and the member lists' team chips. */
 const TEAM_READS = [orpc.members.key()];
@@ -46,11 +52,13 @@ export function RenameTeamDialog({
 	team: TeamRow | null;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const t = useTranslations("settings.teams");
 	const nameId = useId();
 	const errorId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
+	const schema = useMemo(() => teamNameSchema(t), [t]);
 	const form = useForm<TeamNameInput>({
-		resolver: zodResolver(teamNameSchema),
+		resolver: zodResolver(schema),
 		defaultValues: { name: team?.name ?? "" },
 	});
 
@@ -66,7 +74,7 @@ export function RenameTeamDialog({
 			viaAuth(() => authClient.organization.updateTeam({ teamId: id, data: { name } })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: "Team renamed",
+			successMessage: t("renamedToast"),
 			closes: onOpenChange,
 			onRefusal: (error) => setRefusal(error.message),
 		},
@@ -96,15 +104,15 @@ export function RenameTeamDialog({
 		>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Rename team</DialogTitle>
+					<DialogTitle>{t("rename")}</DialogTitle>
 					<DialogDescription>
-						Grants made to the team stay with it; only the name people see changes.
+						{t("renameDescription")}
 					</DialogDescription>
 				</DialogHeader>
 				<form noValidate onSubmit={(e) => void submit(e)} className="grid gap-4">
 					<div className="grid gap-1.5">
 						<label htmlFor={nameId} className="text-ui-xs text-text-tertiary">
-							Team name
+							{t("nameLabel")}
 						</label>
 						<input
 							id={nameId}
@@ -129,10 +137,10 @@ export function RenameTeamDialog({
 							disabled={rename.isPending}
 							onClick={() => onOpenChange(false)}
 						>
-							Cancel
+							{t("cancel")}
 						</Button>
 						<Button type="submit" size="sm" disabled={rename.isPending} aria-busy={rename.isPending}>
-							{rename.isPending ? "Saving…" : "Save name"}
+							{rename.isPending ? t("saving") : t("saveName")}
 						</Button>
 					</DialogFooter>
 				</form>
