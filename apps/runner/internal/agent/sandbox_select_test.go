@@ -6,6 +6,8 @@ package agent
 import (
 	"errors"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -227,5 +229,46 @@ func TestSandboxPreflight_PerJobEgress(t *testing.T) {
 	desc, err := sandboxPreflight("managed", sandbox.Container{Runtime: "podman", EgressPerJob: true}, func() bool { return true })
 	if err != nil || !strings.Contains(desc, "per-job egress") {
 		t.Fatalf("want a start described as per-job egress, got %q, %v", desc, err)
+	}
+}
+
+// TestCheckJobLimits: the canary passes only when the job container's own cgroup carries the
+// memory and pids limits the backend set; a missing cgroup or an unlimited one fails it, named.
+func TestCheckJobLimits(t *testing.T) {
+	p := stageCanaryPayload{ExpectMemoryMax: 2 << 30, ExpectPidsMax: 512}
+	write := func(dir, mem, pids string) {
+		_ = os.WriteFile(filepath.Join(dir, "memory.max"), []byte(mem+"\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "pids.max"), []byte(pids+"\n"), 0o644)
+	}
+	ok := t.TempDir()
+	write(ok, "2147483648", "512")
+	if err := checkJobLimits(ok, p); err != nil {
+		t.Errorf("limits in force must pass: %v", err)
+	}
+	unlimited := t.TempDir()
+	write(unlimited, "max", "512")
+	if err := checkJobLimits(unlimited, p); err == nil || !strings.Contains(err.Error(), "memory.max") {
+		t.Errorf("an unlimited memory.max must fail the canary, got %v", err)
+	}
+	if err := checkJobLimits(t.TempDir(), p); err == nil || !strings.Contains(err.Error(), "cannot read") {
+		t.Errorf("a container with no cgroup of its own must fail the canary, got %v", err)
+	}
+	if err := checkJobLimits(t.TempDir(), stageCanaryPayload{}); err != nil {
+		t.Errorf("no expectation, nothing to check: %v", err)
+	}
+}
+
+// TestParseMemLimit pins the binary units the engine uses.
+func TestParseMemLimit(t *testing.T) {
+	for in, want := range map[string]int64{"2g": 2 << 30, "512m": 512 << 20, "64k": 64 << 10, "100b": 100, "1073741824": 1 << 30, "": 0, " 8G ": 8 << 30} {
+		got, err := parseMemLimit(in)
+		if err != nil || got != want {
+			t.Errorf("parseMemLimit(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"g", "-1g", "two", "1.5g"} {
+		if _, err := parseMemLimit(bad); err == nil {
+			t.Errorf("parseMemLimit(%q) must fail", bad)
+		}
 	}
 }
