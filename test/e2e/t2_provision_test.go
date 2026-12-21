@@ -594,6 +594,17 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 			t.Log(line)
 		}
 		tdMint := &t2TeardownMinter{mint: t2RunnerBinaryMinter(runnerBin)}
+		// The destroy runs tofu in THIS process, with the alibaba STS keys the nightly exported at
+		// minute 0 — a 2h session, and this can be hour 3+. Renew them from the refreshed OIDC token
+		// file first (alibaba_sts_refresh.go). A no-op on every other cloud and outside the nightly;
+		// a failure is logged and the destroy still runs, so its own error names what broke.
+		if provider == "alibaba" {
+			if did, rerr := refreshAlibabaSTS(dctx); rerr != nil {
+				t.Logf("teardown: could not renew the alibaba STS keys before the destroy (continuing on the original session): %v", rerr)
+			} else if did != "" {
+				t.Logf("teardown: %s", did)
+			}
+		}
 		derr := teardownT2Cluster(dctx, cp.URL(), jobID, tdProject, tdEnv, provider, region, stagedTemplate, tdMint.Mint, t2LogWriter{t})
 		if line := t2TeardownMintFailureLine(provider, tdMint); line != "" {
 			t.Errorf("%s", line)
