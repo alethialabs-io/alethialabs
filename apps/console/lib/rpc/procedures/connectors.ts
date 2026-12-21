@@ -7,6 +7,7 @@ import { asc, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	CloudAccount,
+	CloudAccountSetup,
 	CloudAccountStatus,
 	ConnectorCategory,
 	ConnectorGroup,
@@ -25,6 +26,7 @@ import { authorizeRead, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
 import { identityWasConfigured } from "@/lib/cloud-providers/identity-configured";
+import { needsTrustUpgrade } from "@/lib/cloud-providers/trust-upgrade";
 import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup";
 import { keylessReadiness, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
@@ -149,6 +151,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 						status: cloudIdentities.status,
 						last_error: cloudIdentities.last_error,
 						missing_permissions: cloudIdentities.missing_permissions,
+						created_at: cloudIdentities.created_at,
 					})
 					.from(cloudIdentities)
 					// Bound to the addressed org: a personal account the caller created in ANOTHER org is
@@ -211,6 +214,29 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 		}
 	}
 
+	/** The public identifiers a keyless account was set up with, for "Re-run setup" (identifiers only). */
+	const accountSetup = (
+		provider: string,
+		creds: (typeof cloudIdentityRows)[number]["credentials"],
+	): CloudAccountSetup | undefined => {
+		const pick = (v: string | null | undefined) => v || undefined;
+		switch (provider) {
+			case "aws":
+			case "alibaba":
+				return { roleArn: pick(creds?.role_arn) };
+			case "gcp":
+				return { projectId: pick(creds?.project_id), projectNumber: pick(creds?.project_number) };
+			case "azure":
+				return {
+					tenantId: pick(creds?.tenant_id),
+					clientId: pick(creds?.client_id),
+					subscriptionId: pick(creds?.subscription_id),
+				};
+			default:
+				return undefined;
+		}
+	};
+
 	/** Builds the short account descriptor shown on a cloud account row. */
 	const accountLabel = (creds: (typeof cloudIdentityRows)[number]["credentials"]) =>
 		creds?.account_id ?? creds?.project_id ?? creds?.subscription_id ?? undefined;
@@ -246,6 +272,8 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				status: accountStatus(ci.status),
 				missingPermissions: ci.missing_permissions ?? undefined,
 				lastError: ci.last_error ?? undefined,
+				needsResetup: (ci.status === "disconnected" || ci.status === "failed") && needsTrustUpgrade(ci),
+				setup: accountSetup(ci.provider, ci.credentials),
 			}));
 
 			// A `degraded` account authenticated fine — it just can't see everything we provision into.

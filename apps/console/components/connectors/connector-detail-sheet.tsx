@@ -48,6 +48,7 @@ import {
 	Pencil,
 	Plus,
 	RefreshCw,
+	RotateCcw,
 	Unlink,
 	X,
 } from "lucide-react";
@@ -211,6 +212,12 @@ interface ConnectorDetailSheetProps {
 	onDisconnectAccount: (identityId: string) => void;
 	/** Re-run verification for a specific cloud account against its stored configuration. */
 	onReverifyAccount: (identityId: string) => Promise<void>;
+	/**
+	 * Re-run a keyless account's setup: the connect sheet for THIS account, filled in with its
+	 * identifiers and showing the organization's setup command, verifying again on Connect. Offered
+	 * as the row's primary action when the account still needs it (`CloudAccount.needsResetup`).
+	 */
+	onResetupAccount?: (account: CloudAccount) => void;
 }
 
 /**
@@ -238,6 +245,7 @@ export function ConnectorDetailSheet({
 	onDisconnectConnector,
 	onDisconnectAccount,
 	onReverifyAccount,
+	onResetupAccount,
 }: ConnectorDetailSheetProps) {
 	const t = useTranslations("connectors");
 	const [reverifyingId, setReverifyingId] = useState<string | null>(null);
@@ -440,6 +448,24 @@ export function ConnectorDetailSheet({
 													<p className="mt-1 text-ui-2xs leading-relaxed text-destructive">
 														{acc.lastError}
 													</p>
+												)}
+												{/* The fix for an account still on the earlier shared subject is to re-run its
+												    setup; the row offers exactly that, in place, rather than leaving it to be found
+												    under "Add another account". */}
+												{acc.needsResetup && onResetupAccount && (
+													<DisabledReason reason={denied} className="mt-1.5 flex">
+														<Button
+															size="sm"
+															className="h-7 text-xs"
+															title={t("detail.resetupTitle", { name: acc.name })}
+															aria-label={t("detail.resetupLabel", { name: acc.name })}
+															data-slot="account-resetup"
+															onClick={() => onResetupAccount(acc)}
+														>
+															<RotateCcw className="mr-1.5 size-3.5" aria-hidden />
+															{t("detail.resetup")}
+														</Button>
+													</DisabledReason>
 												)}
 												{acc.status === "degraded" &&
 													(acc.missingPermissions?.length ?? 0) > 0 && (
