@@ -1,3 +1,19 @@
+# Bounded provider ranges: an open `>=` resolves whatever major is newest on a customer's first
+# `tofu init`, which is how the Azure module broke (#9686). Every point of each range is validated
+# credential-free in CI (.github/workflows/infra-connector-assets.yml, job `connector-modules`).
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.0, < 7.0"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = ">= 4.0, < 5.0"
+    }
+  }
+}
+
 variable "issuer_url" {
   type        = string
   default     = "https://alethialabs.io/api/oidc"
