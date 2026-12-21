@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -128,5 +129,22 @@ func TestServeJobNetwork_ConsoleForward(t *testing.T) {
 	b, _ := io.ReadAll(conn)
 	if !strings.Contains(string(b), "console says hi") {
 		t.Fatalf("console forward answered %q", b)
+	}
+}
+
+// TestServeJobNetwork_ConsoleSocketFailureStopsTheProxy: when the console socket cannot be created
+// the stage does not run, and the egress socket already started is torn down.
+func TestServeJobNetwork_ConsoleSocketFailureStopsTheProxy(t *testing.T) {
+	dir := shortWorkDir(t)
+	blocker := filepath.Join(dir, "console.sock")
+	if err := os.MkdirAll(filepath.Join(blocker, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := serveJobNetwork(Spec{WorkDir: dir, Egress: &egress.Policy{ConsoleLoopback: "127.0.0.1:1"}})
+	if err == nil || !strings.Contains(err.Error(), "console socket") {
+		t.Fatalf("want the console-socket refusal, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "egress.sock")); !os.IsNotExist(statErr) {
+		t.Errorf("the egress socket must be removed when the stage cannot start: %v", statErr)
 	}
 }
