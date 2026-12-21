@@ -1225,6 +1225,9 @@ func (c *Client) GetCloudIdentities() ([]CloudIdentity, error) {
 type InitIdentityResponse struct {
 	IdentityID string `json:"identity_id"`
 	ExternalID string `json:"external_id"`
+	// ConnectorSubject is the organization's connector subject (alethia:connector:org:<id>). The
+	// setup the CLI runs pins it in the trust it writes, so the trust accepts this organization only.
+	ConnectorSubject string `json:"connector_subject"`
 }
 
 // ConnectIdentityResponse is the SYNCHRONOUS result of submitting credentials — the

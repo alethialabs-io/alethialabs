@@ -47,6 +47,9 @@ func shellArgsFile(t *testing.T) func() string {
 	}
 }
 
+// testSubject is an organization's connector subject, as the control plane returns it.
+const testSubject = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10"
+
 // shellMarkerScript wraps body in the installer's START/END CONFIG markers.
 func shellMarkerScript(body string) string {
 	return "printf '%s' \"$1\" > \"$ALETHIA_STUB_ARGS\"\n" +
@@ -148,7 +151,7 @@ echo '{"type":"external_account"}'
 echo '--- END CONFIG ---'`)
 
 	script := "echo hello-gcp"
-	wif, err := RunGcpSetupInCloudShell(script, "my-project")
+	wif, err := RunGcpSetupInCloudShell(script, "my-project", testSubject)
 	if err != nil {
 		t.Fatalf("RunGcpSetupInCloudShell() error = %v", err)
 	}
@@ -161,6 +164,7 @@ echo '--- END CONFIG ---'`)
 		"cloud-shell", "ssh", "--authorize-session",
 		base64.StdEncoding.EncodeToString([]byte(script)),
 		"'my-project'",
+		"ALETHIA_CONNECTOR_SUBJECT='" + testSubject + "'",
 	} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("gcloud argv %q missing %q", argv, want)
@@ -184,7 +188,7 @@ func TestShell_RunGcpSetupInCloudShellFailures(t *testing.T) {
 			dir := shellStubDir(t)
 			shellStub(t, dir, "gcloud", tt.stub)
 
-			wif, err := RunGcpSetupInCloudShell("echo hi", "p")
+			wif, err := RunGcpSetupInCloudShell("echo hi", "p", testSubject)
 			if err == nil {
 				t.Fatalf("RunGcpSetupInCloudShell() = %q, want error", wif)
 			}
@@ -201,7 +205,7 @@ func TestShell_RunAlibabaSetupReturnsRoleArn(t *testing.T) {
 	readArgs := shellArgsFile(t)
 	script := shellMarkerScript(`echo 'role_arn=acs:ram::123456789:role/alethia'`)
 
-	arn, err := RunAlibabaSetup(script, "https://issuer.example")
+	arn, err := RunAlibabaSetup(script, "https://issuer.example", testSubject)
 	if err != nil {
 		t.Fatalf("RunAlibabaSetup() error = %v", err)
 	}
@@ -228,7 +232,7 @@ func TestShell_RunAlibabaSetupFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shellArgsFile(t)
-			arn, err := RunAlibabaSetup(tt.script, "https://issuer.example")
+			arn, err := RunAlibabaSetup(tt.script, "https://issuer.example", testSubject)
 			if err == nil {
 				t.Fatalf("RunAlibabaSetup() = %q, want error", arn)
 			}
@@ -245,7 +249,7 @@ func TestShell_RunAwsSetupScriptReturnsRoleArn(t *testing.T) {
 	readArgs := shellArgsFile(t)
 	script := shellMarkerScript(`echo 'role_arn=arn:aws:iam::123456789012:role/alethia'`)
 
-	arn, err := RunAwsSetupScript(script, "https://issuer.example")
+	arn, err := RunAwsSetupScript(script, "https://issuer.example", testSubject)
 	if err != nil {
 		t.Fatalf("RunAwsSetupScript() error = %v", err)
 	}
@@ -254,6 +258,38 @@ func TestShell_RunAwsSetupScriptReturnsRoleArn(t *testing.T) {
 	}
 	if got := readArgs(); got != "https://issuer.example" {
 		t.Errorf("installer $1 = %q, want the issuer URL", got)
+	}
+}
+
+// TestShell_SetupScriptsReceiveTheConnectorSubject pins that every local installer is run with the
+// organization's connector subject in ALETHIA_CONNECTOR_SUBJECT — the value the trust it writes pins.
+func TestShell_SetupScriptsReceiveTheConnectorSubject(t *testing.T) {
+	recordSubject := "printf '%s' \"$ALETHIA_CONNECTOR_SUBJECT\" > \"$ALETHIA_STUB_ARGS\"\n" +
+		"echo '--- START CONFIG (machine-readable) ---'\n" +
+		"echo 'role_arn=arn:aws:iam::123456789012:role/alethia'\n" +
+		"echo 'tenant_id=t'\necho 'client_id=c'\necho 'subscription_id=s'\n" +
+		"echo '--- END CONFIG ---'\n"
+	runs := map[string]func() error{
+		"aws": func() error {
+			_, err := RunAwsSetupScript(recordSubject, "https://issuer.example", testSubject)
+			return err
+		},
+		"alibaba": func() error {
+			_, err := RunAlibabaSetup(recordSubject, "https://issuer.example", testSubject)
+			return err
+		},
+		"azure": func() error { _, err := RunAzureSetup(recordSubject, "s", testSubject); return err },
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			readArgs := shellArgsFile(t)
+			if err := run(); err != nil {
+				t.Fatalf("setup error = %v", err)
+			}
+			if got := readArgs(); got != testSubject {
+				t.Errorf("ALETHIA_CONNECTOR_SUBJECT = %q, want %q", got, testSubject)
+			}
+		})
 	}
 }
 
@@ -271,7 +307,7 @@ func TestShell_RunAwsSetupScriptFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shellArgsFile(t)
-			arn, err := RunAwsSetupScript(tt.script, "https://issuer.example")
+			arn, err := RunAwsSetupScript(tt.script, "https://issuer.example", testSubject)
 			if err == nil {
 				t.Fatalf("RunAwsSetupScript() = %q, want error", arn)
 			}
@@ -288,7 +324,7 @@ func TestShell_RunAzureSetupReturnsFederatedIDs(t *testing.T) {
 	readArgs := shellArgsFile(t)
 	script := shellMarkerScript("echo 'tenant_id=tenant-1'\necho 'client_id=client-2'\necho 'subscription_id=sub-3'")
 
-	ids, err := RunAzureSetup(script, "sub-3")
+	ids, err := RunAzureSetup(script, "sub-3", testSubject)
 	if err != nil {
 		t.Fatalf("RunAzureSetup() error = %v", err)
 	}
@@ -316,7 +352,7 @@ func TestShell_RunAzureSetupFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shellArgsFile(t)
-			ids, err := RunAzureSetup(tt.script, "sub-3")
+			ids, err := RunAzureSetup(tt.script, "sub-3", testSubject)
 			if err == nil {
 				t.Fatalf("RunAzureSetup() = %+v, want error", ids)
 			}
@@ -357,7 +393,7 @@ func TestShell_RunAwsBootstrapDeploysAndReadsRoleArn(t *testing.T) {
 			readArgs := shellArgsFile(t)
 			shellStub(t, dir, "aws", awsBootstrapStub)
 
-			arn, err := RunAwsBootstrap("Resources: {}", "https://issuer.example", tt.region, "AlethiaRole", "alethia-stack")
+			arn, err := RunAwsBootstrap("Resources: {}", "https://issuer.example", testSubject, tt.region, "AlethiaRole", "alethia-stack")
 			if err != nil {
 				t.Fatalf("RunAwsBootstrap() error = %v", err)
 			}
@@ -371,6 +407,7 @@ func TestShell_RunAwsBootstrapDeploysAndReadsRoleArn(t *testing.T) {
 				"--stack-name", "alethia-stack",
 				"CAPABILITY_NAMED_IAM",
 				"IssuerUrl=https://issuer.example",
+				"WorkloadSubject=" + testSubject,
 				"RoleName=AlethiaRole",
 			} {
 				if !strings.Contains(argv, want) {
@@ -419,7 +456,7 @@ esac`,
 			dir := shellStubDir(t)
 			shellStub(t, dir, "aws", tt.stub)
 
-			arn, err := RunAwsBootstrap("Resources: {}", "https://issuer.example", "", "AlethiaRole", "alethia-stack")
+			arn, err := RunAwsBootstrap("Resources: {}", "https://issuer.example", testSubject, "", "AlethiaRole", "alethia-stack")
 			if err == nil {
 				t.Fatalf("RunAwsBootstrap() = %q, want error", arn)
 			}
@@ -439,7 +476,7 @@ deploy) echo ok ;;
 *) echo 'ValidationError: Stack with id alethia-stack does not exist' >&2 ; exit 254 ;;
 esac`)
 
-	if _, err := RunAwsBootstrap("Resources: {}", "https://i", "", "R", "alethia-stack"); err == nil {
+	if _, err := RunAwsBootstrap("Resources: {}", "https://i", testSubject, "", "R", "alethia-stack"); err == nil {
 		t.Fatal("RunAwsBootstrap() = nil error, want one")
 	} else if !strings.Contains(err.Error(), "ValidationError") {
 		t.Errorf("error = %v, want the CLI's stderr text", err)
@@ -475,16 +512,16 @@ func TestShell_SetupsFailWhenTempFileCannotBeCreated(t *testing.T) {
 	if _, _, err := writeTemp("alethia-shell-cov-*.sh", "body"); err == nil {
 		t.Error("writeTemp() = nil error, want one")
 	}
-	if _, err := RunAlibabaSetup("echo hi", "https://i"); err == nil {
+	if _, err := RunAlibabaSetup("echo hi", "https://i", testSubject); err == nil {
 		t.Error("RunAlibabaSetup() = nil error, want one")
 	}
-	if _, err := RunAwsBootstrap("Resources: {}", "https://i", "", "R", "S"); err == nil {
+	if _, err := RunAwsBootstrap("Resources: {}", "https://i", testSubject, "", "R", "S"); err == nil {
 		t.Error("RunAwsBootstrap() = nil error, want one")
 	}
-	if _, err := RunAwsSetupScript("echo hi", "https://i"); err == nil {
+	if _, err := RunAwsSetupScript("echo hi", "https://i", testSubject); err == nil {
 		t.Error("RunAwsSetupScript() = nil error, want one")
 	}
-	if _, err := RunAzureSetup("echo hi", "sub"); err == nil {
+	if _, err := RunAzureSetup("echo hi", "sub", testSubject); err == nil {
 		t.Error("RunAzureSetup() = nil error, want one")
 	}
 }

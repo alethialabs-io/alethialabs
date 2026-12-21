@@ -31,7 +31,7 @@ public material so any cloud can verify them:
 | Discovery | `/api/oidc/.well-known/openid-configuration` |
 | JWKS | `/api/oidc/jwks` |
 | Signing alg | `RS256` (widest cloud-federation compatibility) |
-| Subject (`sub`) | `alethia-connector` (single, stable, non-secret) |
+| Subject (`sub`) | `alethia:connector:org:<organization id>` (one per organization, non-secret) |
 | Max token TTL | 600 seconds |
 | Signing key | `ALETHIA_OIDC_SIGNING_KEY` (PKCS8, vault-held) `+ ALETHIA_OIDC_SIGNING_KEY_PREVIOUS` for zero-downtime rotation |
 
@@ -42,7 +42,7 @@ anywhere on the Alethia side** — revocation is the customer deleting the trust
 
 <Mermaid chart={`
 flowchart LR
-  ISS[Alethia OIDC issuer<br/>api/oidc  RS256] -->|mint sub=alethia-connector| TOK[Short-lived JWT]
+  ISS[Alethia OIDC issuer<br/>api/oidc  RS256] -->|"mint sub=alethia:connector:org:id"| TOK[Short-lived JWT]
   TOK --> AWS[AWS STS<br/>AssumeRoleWithWebIdentity]
   TOK --> GCP[GCP STS<br/>Workload Identity Federation]
   TOK --> AZ[Azure Entra<br/>federated credential]
@@ -85,15 +85,17 @@ Connection validation asserts the audience contains `workloadIdentityPools` (`co
 Identity** in their **own** subscription with a **federated-identity credential** trusting the Alethia
 issuer — there is no platform Entra app and no `ALETHIA_AZURE_CLIENT_ID`. The console authenticates
 **as that customer identity** (its `client_id` is stored per-connection) via a client assertion (the
-minted JWT) — keyless, no client secret. The federated-credential `subject` must equal
-`alethia-connector` and its `audience` `api://AzureADTokenExchange`.
+minted JWT) — keyless, no client secret. The federated-credential `subject` must equal the
+organization's subject `alethia:connector:org:<organization id>` and its `audience`
+`api://AzureADTokenExchange`.
 
 </Tab>
 <Tab value="Alibaba Cloud">
 
 `apps/console/lib/cloud-providers/session/alibaba.ts`. The customer registers a **RAM OIDC provider**
 named `alethia` that trusts the Alethia issuer (client id `sts.aliyuncs.com`), and a **RAM role**
-whose trust policy pins `oidc:sub = alethia-connector` and `oidc:aud = sts.aliyuncs.com`. The console
+whose trust policy pins `oidc:sub = alethia:connector:org:<organization id>` and
+`oidc:aud = sts.aliyuncs.com`. The console
 calls STS `AssumeRoleWithOIDC`, an anonymous action authenticated by the minted assertion itself —
 **no platform Alibaba Cloud account, no AccessKey**. Only the role ARN is stored; the provider ARN is
 derived from it.

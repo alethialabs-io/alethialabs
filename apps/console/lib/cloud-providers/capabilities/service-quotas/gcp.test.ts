@@ -59,6 +59,7 @@ describe("normalizeGcpQuotas", () => {
 describe("syncGcpQuotaCapabilities (best-effort guard)", () => {
 	it("returns without throwing when project_id is absent", async () => {
 		const identity: CapabilityIdentity = {
+			org_id: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
 			id: "id-1",
 			provider: "gcp",
 			credentials: {},

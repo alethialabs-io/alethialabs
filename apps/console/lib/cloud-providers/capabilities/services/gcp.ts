@@ -43,6 +43,7 @@ import { softRemoveUnseen } from "../../inventory/upsert";
 import { externalAccountClientFromWif } from "../../session/gcp";
 import { dedupeVersionsDesc, sortVersionsDesc } from "./version";
 import type { CapabilityIdentity, SyncServiceCapabilities } from "../types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const TIMEOUT_MS = 15_000;
 // GCP managed-service versions/engines are region-uniform; anchor the account-global rows to one real
@@ -273,7 +274,7 @@ export function normalizeGcpServices(
 async function gcpToken(identity: CapabilityIdentity): Promise<string> {
 	const wif = identity.credentials.wif_config;
 	if (!wif) throw new Error("No GCP WIF config");
-	const client = externalAccountClientFromWif(wif);
+	const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
 	if (!client) throw new Error("Retired AWS-hub GCP setup — reconnect it.");
 	const at = await client.getAccessToken();
 	if (!at.token) throw new Error("GCP token acquisition returned no token");

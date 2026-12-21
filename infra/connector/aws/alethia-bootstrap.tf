@@ -10,10 +10,14 @@ variable "issuer_audience" {
   description = "The audience the minted assertion carries (pinned in the trust policy). Do not change."
 }
 
-variable "workload_subject" {
+variable "alethia_connector_subject" {
   type        = string
-  default     = "alethia-connector"
-  description = "The fixed workload subject Alethia mints (pinned in the trust policy). Do not change."
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
 }
 
 variable "role_name" {
@@ -40,8 +44,9 @@ resource "aws_iam_openid_connect_provider" "alethia" {
   thumbprint_list = [data.tls_certificate.issuer.certificates[length(data.tls_certificate.issuer.certificates) - 1].sha1_fingerprint]
 }
 
-# Trust ONLY Alethia's issuer, pinned to the fixed workload subject + audience the console mints — no
-# external id, no trust in an Alethia AWS account. A wrong sub/aud is rejected.
+# Trust ONLY Alethia's issuer, pinned to YOUR organization's connector subject + the audience the
+# console mints — no external id, no trust in an Alethia AWS account. A wrong sub/aud is rejected,
+# including an assertion Alethia mints for any other organization.
 data "aws_iam_policy_document" "trust" {
   statement {
     effect  = "Allow"
@@ -58,7 +63,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = [var.workload_subject]
+      values   = [var.alethia_connector_subject]
     }
   }
 }

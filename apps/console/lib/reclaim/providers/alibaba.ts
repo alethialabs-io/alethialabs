@@ -345,9 +345,9 @@ const credentialCache = new Map<
 /** Loads the Alibaba identity's connection metadata. Filtered by provider — never cross-provider. */
 async function identityFor(
 	identityId: string,
-): Promise<Pick<CloudIdentity, "credentials">> {
+): Promise<Pick<CloudIdentity, "credentials" | "org_id">> {
 	const [identity] = await getServiceDb()
-		.select({ credentials: cloudIdentities.credentials })
+		.select({ credentials: cloudIdentities.credentials, org_id: cloudIdentities.org_id })
 		.from(cloudIdentities)
 		.where(
 			and(

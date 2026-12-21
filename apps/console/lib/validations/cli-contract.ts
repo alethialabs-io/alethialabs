@@ -273,6 +273,8 @@ export const signingKeyWire = z.object({
 export const initIdentityWire = z.object({
 	identity_id: z.string(),
 	external_id: z.string().nullable().optional(),
+	/** The organization's connector subject the setup pins in the trust it writes (null when unavailable). */
+	connector_subject: z.string().nullable().optional(),
 });
 
 /** Credential submission (POST /api/cli/providers/:provider/connect). The server

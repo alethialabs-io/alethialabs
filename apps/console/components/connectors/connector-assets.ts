@@ -83,6 +83,33 @@ export function useConnectorAssets(): ConnectorAssets {
 	};
 }
 
+/** The environment variable every connector setup script reads the connector subject from. */
+export const CONNECTOR_SUBJECT_ENV = "ALETHIA_CONNECTOR_SUBJECT";
+
+/** The OpenTofu/Terraform variable every connector module reads the connector subject from. */
+export const CONNECTOR_SUBJECT_VAR = "alethia_connector_subject";
+
+/**
+ * What a command shows when this organization's subject has not loaded. The setup scripts and
+ * modules refuse it (it is not a subject), so a command copied too early fails before it changes
+ * anything rather than writing a trust nobody can use.
+ */
+const SUBJECT_UNAVAILABLE = "RELOAD_THE_PAGE_TO_LOAD_THIS_ORGANIZATIONS_SUBJECT";
+
+/**
+ * The `ALETHIA_CONNECTOR_SUBJECT=… ` assignment a setup script is run with. The subject is the
+ * organization's connector subject (`alethia:connector:org:<id>`), which the trust the script writes
+ * pins — so a role set up from this sheet accepts this organization and no other.
+ */
+export function connectorSubjectAssignment(subject: string | null): string {
+	return `${CONNECTOR_SUBJECT_ENV}=${subject ?? SUBJECT_UNAVAILABLE} `;
+}
+
+/** The `-var "alethia_connector_subject=…"` argument a connector module is applied with. */
+export function connectorSubjectVar(subject: string | null): string {
+	return `-var "${CONNECTOR_SUBJECT_VAR}=${subject ?? SUBJECT_UNAVAILABLE}"`;
+}
+
 // Azure needs NO platform app id: the customer's setup script creates a User-Assigned Managed
 // Identity in their own subscription and returns its client id, which the connect form collects
 // alongside the tenant + subscription ids. Azure federates off the same issuer

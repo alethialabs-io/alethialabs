@@ -46,6 +46,8 @@ const legacyWif: WifCredentialConfig = {
 	credential_source: { environment_id: "aws1", region_url: "http://169.254.169.254/…" },
 };
 
+const SUBJECT = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+
 beforeEach(() => {
 	identityPoolCtor.mockReset();
 	mintFn.mockClear();
@@ -53,7 +55,7 @@ beforeEach(() => {
 
 describe("externalAccountClientFromWif", () => {
 	it("builds an IdentityPoolClient with a minting supplier for a direct-OIDC config", async () => {
-		externalAccountClientFromWif(oidcWif);
+		externalAccountClientFromWif(oidcWif, SUBJECT);
 		expect(identityPoolCtor).toHaveBeenCalledOnce();
 
 		const opts = identityPoolCtor.mock.calls[0][0] as {
@@ -66,14 +68,15 @@ describe("externalAccountClientFromWif", () => {
 		expect(opts.subject_token_type).toBe("urn:ietf:params:oauth:token-type:jwt");
 		expect(opts.service_account_impersonation_url).toBe(oidcWif.service_account_impersonation_url);
 
-		// The supplier mints a fresh Alethia assertion scoped to the fixed GCP audience.
+		// The supplier mints a fresh Alethia assertion scoped to the GCP audience and to the
+		// connection's organization subject, which the pool's service-account binding pins.
 		const tok = await opts.subject_token_supplier.getSubjectToken({});
 		expect(tok).toBe("minted.jwt");
-		expect(mintFn).toHaveBeenCalledWith({ audience: GCP_TOKEN_AUDIENCE });
+		expect(mintFn).toHaveBeenCalledWith({ audience: GCP_TOKEN_AUDIENCE, subject: SUBJECT });
 	});
 
 	it("returns null for a retired legacy AWS-hub config (no client built)", () => {
-		expect(externalAccountClientFromWif(legacyWif)).toBeNull();
+		expect(externalAccountClientFromWif(legacyWif, SUBJECT)).toBeNull();
 		expect(identityPoolCtor).not.toHaveBeenCalled();
 		expect(mintFn).not.toHaveBeenCalled();
 	});

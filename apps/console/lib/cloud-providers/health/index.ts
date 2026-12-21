@@ -52,10 +52,47 @@ export function canProbeHealth(
 	return true;
 }
 
-/** Probes a connection's health server-side, or null when there is nothing we can probe. */
-export async function probeHealth(
-	identity: Pick<CloudIdentity, "provider" | "credentials">,
-): Promise<HealthResult | null> {
+/** The clouds that federate with the issuer's connector subject (keyless). */
+const FEDERATED = new Set(["aws", "azure", "gcp", "alibaba"]);
+
+/**
+ * An upper bound on when a connection could still have been set up with the trust the setup commands
+ * wrote before the connector subject named the organization (`alethia:connector:org:<id>`). That
+ * trust does not accept the organization's subject, so such a connection reads as disconnected until
+ * its setup is re-run once. There is deliberately no fallback to the earlier subject: the issuer no
+ * longer mints it. The bound is generous on purpose — a newer connection that fails for another
+ * reason also sees the hint, which costs a sentence; a missed older one would cost a support thread.
+ */
+export const ORGANIZATION_SUBJECT_REQUIRED_SINCE = new Date("2027-01-01T00:00:00Z");
+
+/** What a disconnected connection from before that instant is told to do. */
+export const RESETUP_HINT =
+	"Connections set up before the organization-scoped connector trust must re-run the setup command once: open the connect sheet, run the command it shows (it pins the trust to this organization), then re-verify.";
+
+/** The probe's identity input, plus when the connection was created (drives the re-setup hint). */
+export type ProbeIdentity = Pick<CloudIdentity, "provider" | "credentials" | "org_id"> & {
+	created_at?: Date | null;
+};
+
+/**
+ * Probes a connection's health server-side, or null when there is nothing we can probe. A federated
+ * connection from before `ORGANIZATION_SUBJECT_REQUIRED_SINCE` that fails is told how to upgrade.
+ */
+export async function probeHealth(identity: ProbeIdentity): Promise<HealthResult | null> {
+	const result = await probeProvider(identity);
+	if (
+		result?.status === "disconnected" &&
+		FEDERATED.has(identity.provider) &&
+		identity.created_at &&
+		identity.created_at.getTime() < ORGANIZATION_SUBJECT_REQUIRED_SINCE.getTime()
+	) {
+		return { ...result, error: result.error ? `${result.error} ${RESETUP_HINT}` : RESETUP_HINT };
+	}
+	return result;
+}
+
+/** Dispatches to the provider's probe. */
+async function probeProvider(identity: ProbeIdentity): Promise<HealthResult | null> {
 	if (!canProbeHealth(identity)) return null;
 	switch (identity.provider) {
 		case "aws":

@@ -8,6 +8,7 @@ import type {
 import {
   brokerAssertionResponseSchema,
   MAX_ASSERTION_TTL_SECONDS,
+  connectorWorkloadSubject,
   WORKLOAD_SUBJECT,
   type WorkloadProvider,
 } from "@repo/workload-identity";
@@ -32,9 +33,39 @@ export const localAssertionSource: WorkloadAssertionSource = {
 export function assertionSourceForProvider(
   provider: WorkloadProvider,
 ): WorkloadAssertionSource {
-  return process.env[BROKER_URL_ENV]
+  return brokerSourceActive()
     ? brokerAssertionSource(provider)
     : localAssertionSource;
+}
+
+/**
+ * The workload subject an assertion for `organizationId`'s connectors carries:
+ * `alethia:connector:org:<organization id>`, which is what that organization's cloud trust pins. Throws when there is no organization —
+ * an assertion is never minted for work that belongs to nobody.
+ *
+ * Under the E2E broker (CI only; the broker's issuer is trusted solely by Alethia's own E2E accounts)
+ * the subject is the broker's single fixed one, because the broker mints no other.
+ */
+export function workloadSubjectFor(organizationId: string | null | undefined): string {
+  if (!organizationId) {
+    throw new Error("This connection belongs to no organization, so no workload subject can be minted for it.");
+  }
+  if (brokerSourceActive()) return WORKLOAD_SUBJECT;
+  return connectorWorkloadSubject(organizationId);
+}
+
+/**
+ * Whether the assertion source can mint a subject other than the connection's own — what the
+ * connect-time trust check (`lib/cloud-providers/trust-binding.ts`) needs to show that a trust names
+ * this organization and no other. False under the E2E broker, which mints one fixed subject.
+ */
+export function subjectBindingCheckable(): boolean {
+  return !brokerSourceActive();
+}
+
+/** Whether assertions come from the E2E broker rather than this console's own issuer. */
+function brokerSourceActive(): boolean {
+  return Boolean(process.env[BROKER_URL_ENV]);
 }
 
 /** Whether either the local issuer or a complete broker runtime is configured. */
@@ -62,6 +93,11 @@ function brokerAssertionSource(
 ): WorkloadAssertionSource {
   return {
     async getAssertion(request: WorkloadAssertionRequest): Promise<string> {
+      // The broker mints exactly one subject; a request for any other is a caller that did not go
+      // through `workloadSubjectFor`, and is refused rather than silently re-subjected.
+      if (request.subject !== WORKLOAD_SUBJECT) {
+        throw new Error("The E2E assertion broker mints only its own fixed subject.");
+      }
       const config = brokerConfig();
       const githubToken = await requestGithubToken(
         config.githubRequestUrl,
@@ -77,7 +113,7 @@ function brokerAssertionSource(
         body: JSON.stringify({
           provider,
           audience: request.audience,
-          subject: request.subject ?? WORKLOAD_SUBJECT,
+          subject: request.subject,
           ttlSeconds: request.ttlSeconds,
           run: config.run,
         }),
@@ -180,7 +216,7 @@ function validateBrokerAssertion(
   } catch {
     throw new Error("E2E assertion broker returned a malformed assertion.");
   }
-  const expectedSubject = request.subject ?? WORKLOAD_SUBJECT;
+  const expectedSubject = request.subject;
   const expectedTtl = request.ttlSeconds ?? MAX_ASSERTION_TTL_SECONDS;
   const expiresAt = Math.floor(Date.parse(response.expiresAt) / 1000);
   const now = Math.floor(Date.now() / 1000);

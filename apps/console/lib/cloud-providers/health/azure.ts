@@ -12,6 +12,7 @@
 import type { CloudIdentity } from "@/lib/db/schema";
 import { assumeAzureIdentity } from "../session/azure";
 import { type HealthResult, errorMessage } from "./types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const TIMEOUT_MS = 12_000;
 const ARM = "https://management.azure.com";
@@ -81,7 +82,7 @@ const CAPABILITY_PROBES: {
  * subscription's locations (proves access to the customer subscription), then probe the reads our
  * templates need (DEGRADED when denied). Never throws. */
 export async function probeAzureHealth(
-	identity: Pick<CloudIdentity, "credentials">,
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
 ): Promise<HealthResult> {
 	const subscriptionId = identity.credentials.subscription_id;
 	if (!subscriptionId) return disconnected("This Azure connection has no subscription id.");
@@ -95,7 +96,7 @@ export async function probeAzureHealth(
 
 	let token: string;
 	try {
-		const cred = assumeAzureIdentity(tenantId, clientId);
+		const cred = assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity.org_id));
 		const t = await cred.getToken("https://management.azure.com/.default");
 		if (!t?.token) return disconnected("Azure token acquisition returned no token.");
 		token = t.token;
