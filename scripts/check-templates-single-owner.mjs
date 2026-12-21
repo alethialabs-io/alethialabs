@@ -54,6 +54,16 @@ const PAIRS = {
 		["redrive_allow_policy", ["aws_sqs_queue_redrive_allow_policy"]],
 	],
 	aws_sns_topic: [["policy", ["aws_sns_topic_policy"]]],
+	// azurerm: a virtual network's inline `subnet` and azurerm_subnet; an NSG's inline `security_rule`
+	// and azurerm_network_security_rule; a route table's inline `route` and azurerm_route; a subnet's
+	// own NSG / route-table argument and the association resource (azurerm 5 has both forms).
+	azurerm_virtual_network: [["subnet", ["azurerm_subnet"]]],
+	azurerm_network_security_group: [["security_rule", ["azurerm_network_security_rule"]]],
+	azurerm_route_table: [["route", ["azurerm_route"]]],
+	azurerm_subnet: [
+		["network_security_group_id", ["azurerm_subnet_network_security_group_association"]],
+		["route_table_id", ["azurerm_subnet_route_table_association"]],
+	],
 	aws_s3_bucket: [
 		["policy", ["aws_s3_bucket_policy"]],
 		["versioning", ["aws_s3_bucket_versioning"]],
@@ -263,6 +273,9 @@ function selfTest() {
 		["a commented-out block is not a block", `resource "aws_route_table" "a" {\n  # route {\n  /* route { } */\n  vpc_id = "x"\n}\n`, 0],
 		["a heredoc mentioning route is not a block", `resource "aws_route_table" "a" {\n  description = <<EOT\nroute {\nEOT\n}\n`, 0],
 		["a string holding a brace does not end the block", `resource "aws_sqs_queue" "q" {\n  name = "a}b"\n  policy = "\${jsonencode({ x = "}" })}"\n}\nresource "aws_sqs_queue_policy" "p" {}\n`, 1],
+		["azure vnet inline subnet AND azurerm_subnet", `resource "azurerm_virtual_network" "v" {\n  subnet {\n    name = "a"\n  }\n}\nresource "azurerm_subnet" "s" {\n  virtual_network_name = azurerm_virtual_network.v.name\n}\n`, 1],
+		["azure subnet nsg argument AND association", `resource "azurerm_subnet" "s" {\n  network_security_group_id = "x"\n}\nresource "azurerm_subnet_network_security_group_association" "a" {}\n`, 1],
+		["azure vnet with azurerm_subnet only", `resource "azurerm_virtual_network" "v" {\n  name = "v"\n}\nresource "azurerm_subnet" "s" {}\n`, 0],
 		["a resource header inside a comment is not a resource", `# resource "aws_route_table" "a" {\n#   route {}\n# }\n`, 0],
 	];
 	let failures = 0;
