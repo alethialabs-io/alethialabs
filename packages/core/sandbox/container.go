@@ -158,7 +158,8 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 	// metadata service). A no-egress stage (chart_scan) is exempt because it gets
 	// --network none. Spec.Trusted defaults to false, so a call site that does not say
 	// gets the strict rule.
-	if c.Operator == "managed" && !spec.NoEgress && !c.EgressEnforced && !(spec.Trusted && c.NetworkSeparated) {
+	networkControlled := c.EgressEnforced || (spec.Trusted && c.NetworkSeparated)
+	if c.Operator == "managed" && !spec.NoEgress && !networkControlled {
 		return fmt.Errorf(
 			"container sandbox: refusing to run %q job %s on a managed runner without egress enforcement "+
 				"(set ALETHIA_SANDBOX_EGRESS_ENFORCED=1 once the default-deny egress net is wired; "+
