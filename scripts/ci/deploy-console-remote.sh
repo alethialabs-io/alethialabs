@@ -79,6 +79,32 @@ cat > deploy/seaweedfs/s3.json <<JSON
 { "identities": [ { "name": "alethia", "credentials": [ { "accessKey": "${AK}", "secretKey": "${SK}" } ], "actions": ["Admin", "Read", "Write", "List", "Tagging"] } ] }
 JSON
 cf="-f docker-compose.yml -f deploy/prod/docker-compose.prod.yml -f deploy/prod/docker-compose.tunnel.yml"
+# CONTAINERS STAY OFF THE CLOUD METADATA SERVICE (169.254.169.254), now and after every reboot.
+# The hosted runner runs each job in its own container on the runner's network
+# (deploy/prod/docker-compose.prod.yml, ALETHIA_SANDBOX_NETWORK_SEPARATED=1), and checks at start-up
+# that the metadata service does not answer there: if it does, the runner refuses to start
+# (apps/runner/internal/agent/sandbox_select.go). The rule sits in DOCKER-USER, the chain Docker
+# evaluates for container traffic and never flushes, so it covers every bridge network and leaves
+# the host's own traffic alone. A oneshot unit re-adds it after every Docker start, because a reboot
+# loses iptables rules. Not fatal here: a failure leaves the runner stopped with that reason in its
+# log, and every other service deploys as before.
+metadata_rule='iptables -N DOCKER-USER 2>/dev/null; iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP'
+metadata_unit=/etc/systemd/system/alethia-metadata-block.service
+if printf '%s\n' \
+    '[Unit]' \
+    'Description=Keep containers off the cloud metadata service (Alethia hosted runner)' \
+    'After=docker.service' 'Requires=docker.service' 'PartOf=docker.service' \
+    '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+    "ExecStart=/bin/sh -c '$metadata_rule'" \
+    '[Install]' 'WantedBy=docker.service' > "$metadata_unit.new" &&
+  { cmp -s "$metadata_unit.new" "$metadata_unit" || { mv -f "$metadata_unit.new" "$metadata_unit" && systemctl daemon-reload; }; } &&
+  systemctl enable alethia-metadata-block.service >/dev/null 2>&1 &&
+  sh -c "$metadata_rule"; then
+  echo "metadata block: in place for containers (and re-applied after every Docker start)"
+else
+  echo "::warning::could not block the metadata service for containers; the hosted runner will refuse to start until it is"
+fi
+rm -f "$metadata_unit.new"
 # THE CLOUDFLARED TO FALL BACK TO (#9546), recorded before anything changes. Whatever image the
 # current cloudflared container was created from is tagged alethia-local/cloudflared:previous, so
 # the prune below cannot take it and the final step can start it again if the new one does not
@@ -110,6 +136,29 @@ docker compose $cf pull
 # naming the others cannot start it as a dependency.
 services="$(docker compose $cf config --services | grep -vx cloudflared || true)"
 [ -n "$services" ] || { echo "::error::compose lists no services to deploy"; exit 1; }
+# THE RUNNER CANARY, before the running runner is replaced. The hosted runner runs every job in its
+# own container and refuses to start when it cannot (apps/runner/internal/agent/sandbox_select.go).
+# So the new image is run ONCE first, as a one-off container of the `runner` service — the same
+# image, environment, devices, security options and network the new runner would get — doing
+# nothing but `runner sandbox-canary`: the start-up checks, then one trivial job container end to
+# end, which also checks from inside it that the metadata service does not answer. If it fails, the
+# runner is left out of this deploy: the runner already running keeps serving jobs, every other
+# service deploys, and the deploy is failed at the end with the canary's own message.
+canary_subcommand=sandbox-canary
+runner_held=""
+if printf '%s\n' "$services" | grep -qx runner; then
+  echo "::group::runner canary (new image, production sandbox options)"
+  canary_rc=0
+  timeout 1800 docker compose $cf run --rm --no-deps -T runner "$canary_subcommand" || canary_rc=$?
+  echo "::endgroup::"
+  if [ "$canary_rc" = 0 ]; then
+    echo "✓ runner canary passed: the new runner can isolate jobs on this box"
+  else
+    runner_held="the new runner image failed its sandbox canary (exit $canary_rc; its output is in the group above)"
+    echo "::error::${runner_held}. The running runner is kept and keeps serving jobs; every other service deploys."
+    services="$(printf '%s\n' "$services" | grep -vx runner || true)"
+  fi
+fi
 echo "services in the main up: $(printf '%s' "$services" | tr '\n' ' ')"
 # If `up` fails, the culprit is almost always the one-shot `migrate` service (the app is
 # gated on it via depends_on: service_completed_successfully). compose only prints an opaque
@@ -225,6 +274,10 @@ if [ "$cf_up_rc" != 0 ] || ! cloudflared_ready; then
   else
     echo "::error::the tunnel is still down after the fallback. Recover from the Hetzner web console: cd /opt/alethia && docker compose $cf up -d cloudflared"
   fi
+  exit 1
+fi
+if [ -n "$runner_held" ]; then
+  echo "::error::deploy incomplete: ${runner_held}. The previous runner is still the one serving jobs. Fix the box or the image, then re-run this deploy."
   exit 1
 fi
 docker image prune -f

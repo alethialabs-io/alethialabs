@@ -259,3 +259,46 @@ func TestFailClosed_ManagedContainerRefusesWithoutEgressEnforcement(t *testing.T
 		t.Errorf("expected an egress-enforcement refusal, got: %v", err)
 	}
 }
+
+// TestFailClosed_ManagedSeparatedNetworkAdmitsOnlyTrustedStages pins what a separated network
+// (NetworkSeparated, no allowlist) is enough for on a managed runner: a stage the runner marked
+// Trusted passes the egress gate, and an unmarked stage — the zero value, so any call site that
+// forgets — is refused exactly as before. NON-VACUOUS both ways: dropping the Trusted condition
+// fails the second case; dropping NetworkSeparated from the gate fails the first.
+func TestFailClosed_ManagedSeparatedNetworkAdmitsOnlyTrustedStages(t *testing.T) {
+	c := Container{Runtime: "alethia-no-such-container-cli", Image: "alethia/runner:test", Operator: "managed", NetworkSeparated: true}
+	run := func(trusted bool) error {
+		spec := Spec{
+			Kind: "deploy", JobID: "sec-sep", WorkDir: t.TempDir(), Trusted: trusted,
+			Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")},
+		}
+		return c.Run(context.Background(), spec, func(context.Context) error {
+			t.Fatal("the container backend never calls the in-process closure")
+			return nil
+		})
+	}
+
+	// Trusted: past the gate; it then fails only because the runtime CLI does not exist.
+	if err := run(true); err == nil || strings.Contains(err.Error(), "egress enforcement") {
+		t.Errorf("a trusted stage on a separated network must pass the egress gate, got: %v", err)
+	}
+	// Untrusted (the zero value): still refused by the gate.
+	if err := run(false); err == nil || !strings.Contains(err.Error(), "egress enforcement") {
+		t.Errorf("an untrusted stage needs the egress allowlist, not a separated network, got: %v", err)
+	}
+}
+
+// TestFailClosed_TrustedStageStillNeedsSomeNetworkControl pins that Trusted alone relaxes nothing:
+// a managed runner with neither the egress allowlist nor a separated network refuses a trusted
+// stage too.
+func TestFailClosed_TrustedStageStillNeedsSomeNetworkControl(t *testing.T) {
+	c := Container{Runtime: "alethia-no-such-container-cli", Image: "alethia/runner:test", Operator: "managed"}
+	spec := Spec{
+		Kind: "deploy", JobID: "sec-trusted", WorkDir: t.TempDir(), Trusted: true,
+		Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")},
+	}
+	err := c.Run(context.Background(), spec, nil)
+	if err == nil || !strings.Contains(err.Error(), "egress enforcement") {
+		t.Errorf("a trusted stage with no network control must be refused, got: %v", err)
+	}
+}

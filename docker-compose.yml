@@ -232,6 +232,10 @@ services:
       ALETHIA_WEB_ORIGIN: "http://app:3000"
       ALETHIA_STORAGE_ENDPOINT: "http://seaweedfs:8333"
       ALETHIA_RUNNER_MODE: self-hosted
+      # A local, single-organization runner with no container engine inside it: jobs run
+      # in-process. The hosted overlay (deploy/prod) replaces this with the container backend; the
+      # runner refuses passthrough on any runner that is not self-operated.
+      ALETHIA_SANDBOX_BACKEND: passthrough
       # Concurrent jobs per runner (default 1). >1 runs N isolated worker subprocesses.
       # ALETHIA_RUNNER_SLOTS: "2"
     # service_healthy, not service_started: the runner registers with the console the moment it
