@@ -3368,6 +3368,12 @@ jobs:
       - name: Cloud CLI re-sign-in from a fresh GitHub OIDC token (azure, aws)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/lib/cloud-cli-reauth.sh --self-test
+      # The nightly's OIDC token file that the aws web-identity profile and the alibaba re-exchange
+      # read for the whole job: atomic writes, a failed mint never clobbers a good token, and the
+      # background loop really re-mints. Hermetic — curl is a stub on PATH.
+      - name: OIDC token file refresher (aws web identity, alibaba re-exchange)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/oidc-token-file.sh --self-test
       - name: Orphan reaper result contract is secret-free and fail-closed (#2465)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/e2e/reaper-result.mjs --self-test
