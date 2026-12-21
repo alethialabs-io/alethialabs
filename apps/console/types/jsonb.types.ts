@@ -1212,6 +1212,22 @@ export interface VerifyReport {
 	provider: string;
 	controls: VerifyControlResult[];
 	summary: VerifySummary;
+	/**
+	 * "applied" on a report evaluated after the apply, against the state it wrote (an apply job's
+	 * `verify_result`, and a receipt's `post_apply.report`). Absent on a report evaluated on the plan.
+	 */
+	phase?: "applied";
+}
+
+// Mirrors the Go `verify.PostApplyEvidence` — the verdict on what an apply produced, sealed into
+// the receipt as `post_apply` and signed with it. The receipt's own `verdict`/`report` stay the
+// pre-apply decision. Not a receipt-1 key, so `canonicalReceiptJson` encodes it sorted at every depth.
+export interface VerifyPostApplyEvidence {
+	/** SHA-256 of the state JSON the report was evaluated against. */
+	state_sha256: string;
+	verdict: VerifyStatus;
+	report: VerifyReport;
+	evaluated_at?: string;
 }
 
 // A waiver recorded in the receipt when an apply proceeded despite a failing
@@ -1261,6 +1277,8 @@ export interface VerifyReceiptBody {
 	exception?: RecordedException;
 	runner?: string;
 	evaluated_at?: string;
+	/** The post-apply verdict (Go `PostApplyEvidence`); absent on plan receipts and older ones. */
+	post_apply?: VerifyPostApplyEvidence;
 }
 
 // Mirrors the Go `verify.SignedReceipt`. `algorithm` is "ed25519" when signed or

@@ -292,6 +292,25 @@ func TestStateResources_WalksChildModules(t *testing.T) {
 	}
 }
 
+// TestShowStateJSON_DecodesWithoutStreamingIt covers the state read the post-apply verification
+// gate depends on: it decodes the whole state (child modules included) and restores the lifecycle
+// writer, because state JSON carries every attribute in plaintext.
+func TestShowStateJSON_DecodesWithoutStreamingIt(t *testing.T) {
+	tf, logBuf, _ := fakeTofuCLI(t)
+
+	state, err := tf.ShowStateJSON(context.Background())
+	if err != nil {
+		t.Fatalf("ShowStateJSON: %v\nlog: %s", err, logBuf)
+	}
+	if state == nil || state.Values == nil || state.Values.RootModule == nil ||
+		len(state.Values.RootModule.ChildModules) == 0 {
+		t.Fatalf("ShowStateJSON = %+v, want the root module and its child module", state)
+	}
+	if tf.stdout != io.Writer(logBuf) {
+		t.Fatal("ShowStateJSON did not restore the lifecycle writer")
+	}
+}
+
 // TestShowPlanJSON_ParsesTheProposedChanges covers the plan read: the wrapper must decode
 // the plan file the elench gate verifies.
 func TestShowPlanJSON_ParsesTheProposedChanges(t *testing.T) {
