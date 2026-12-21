@@ -4,7 +4,7 @@
   "tofu_version": "1.9.0",
   "tofu_version_requested": "1.11.4",
   "tofu_version_resolved": "1.13.11",
-  "tofu_version_reason": "pinned on this environment — raised from 1.11.4: this environment was last applied with 1.13.11, and Alethia never applies an older engine",
+  "tofu_version_reason": "pinned on this environment \u2014 raised from 1.11.4: this environment was last applied with 1.13.11, and Alethia never applies an older engine",
   "tofu_version_note": "requested 1.11.4, ran 1.9.0: this runner runs the OpenTofu on its PATH (the engine baked into the runner image); per-version selection is not available yet, so the requested version was recorded, not honoured",
   "provider_versions": {
     "registry.opentofu.org/hashicorp/aws": "5.62.0"
@@ -22,7 +22,9 @@
         "title": "IAM policies avoid wildcard administrative grants",
         "severity": "high",
         "status": "fail",
-        "frameworks": ["CIS-1.16"],
+        "frameworks": [
+          "CIS-1.16"
+        ],
         "provider": "aws",
         "findings": [
           {
@@ -41,11 +43,42 @@
     }
   },
   "exception": {
-    "controls": ["LEASTPRIV-001"],
+    "controls": [
+      "LEASTPRIV-001"
+    ],
     "reason": "waived for the migration window, tracked in ALE-4821",
     "by": "user_01J8QK3ZTA",
     "expiry": "2026-09-30T00:00:00Z"
   },
   "runner": "runner_01J8QK4T2P",
-  "evaluated_at": "2026-08-30T09:41:00Z"
+  "evaluated_at": "2026-08-30T09:41:00Z",
+  "post_apply": {
+    "state_sha256": "9f2c1e0b7a54d3c2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8",
+    "verdict": "pass",
+    "report": {
+      "verdict": "pass",
+      "catalog_version": "elench-controls-0.6.0",
+      "provider": "aws",
+      "controls": [
+        {
+          "id": "OIDC-001",
+          "title": "Federated trust is bound to a specific subject",
+          "severity": "high",
+          "status": "pass",
+          "frameworks": [
+            "SOC2-CC6.1"
+          ],
+          "provider": "aws"
+        }
+      ],
+      "summary": {
+        "pass": 1,
+        "fail": 0,
+        "warn": 0,
+        "not_evaluable": 0
+      },
+      "phase": "applied"
+    },
+    "evaluated_at": "2026-08-30T09:58:00Z"
+  }
 }
