@@ -169,6 +169,28 @@ CLUSTER_ID=""                      # the ACK cluster id — the secondary (out-o
 #    so a call can never silently hit the wrong (or a default) region. ──
 ali() { aliyun "$@" --region "$REGION"; }
 
+# ── Switch THIS script's aliyun CLI to OIDC mode when the nightly kept a token file fresh.
+#    The STS keys the nightly exported at minute 0 die with their session (DurationSeconds 7200), and
+#    this sweeper runs at the END of a T2 step that may last 335 minutes. In OIDC mode the CLI runs
+#    AssumeRoleWithOIDC from ALIBABA_CLOUD_OIDC_TOKEN_FILE on every call (aliyun-cli
+#    config/profile.go, AutoModeRecognition) — but only when no AccessKey is set, because an AK wins
+#    there. So the keys are unset in this process alone; the job's environment keeps them for the
+#    OpenTofu provider, which has no OIDC-from-environment path without a provider block. Outside the
+#    nightly (the orphan reaper, a hand run) ALETHIA_E2E_ALIBABA_* is unset and nothing changes. ──
+if [ "$SELF_TEST" != "1" ] && [ -n "${ALETHIA_E2E_ALIBABA_OIDC_TOKEN_FILE:-}" ] &&
+	[ -s "${ALETHIA_E2E_ALIBABA_OIDC_TOKEN_FILE}" ] && [ -n "${ALETHIA_E2E_ALIBABA_ROLE_ARN:-}" ] &&
+	[ -n "${ALETHIA_E2E_ALIBABA_OIDC_PROVIDER_ARN:-}" ]; then
+	export ALIBABA_CLOUD_OIDC_TOKEN_FILE="$ALETHIA_E2E_ALIBABA_OIDC_TOKEN_FILE"
+	export ALIBABA_CLOUD_ROLE_ARN="$ALETHIA_E2E_ALIBABA_ROLE_ARN"
+	export ALIBABA_CLOUD_OIDC_PROVIDER_ARN="$ALETHIA_E2E_ALIBABA_OIDC_PROVIDER_ARN"
+	export ALIBABA_CLOUD_ROLE_SESSION_NAME="e2e-${GITHUB_RUN_ID:-local}-sweep"
+	unset ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_CLOUD_SECURITY_TOKEN \
+		ALICLOUD_ACCESS_KEY ALICLOUD_SECRET_KEY ALICLOUD_SECURITY_TOKEN \
+		ALIBABACLOUD_ACCESS_KEY_ID ALIBABACLOUD_ACCESS_KEY_SECRET ALIBABACLOUD_SECURITY_TOKEN \
+		ALICLOUD_ACCESS_KEY_ID ALICLOUD_ACCESS_KEY_SECRET ACCESS_KEY_ID ACCESS_KEY_SECRET SECURITY_TOKEN
+	echo "  (aliyun CLI in OIDC mode from the refreshed token file)"
+fi
+
 # The per-run banner is for the normal (belt-and-suspenders) path; PREFLIGHT prints its own below.
 if [ "$PREFLIGHT" != "1" ] && [ "$SELF_TEST" != "1" ]; then
 	echo "→ alibaba belt-and-suspenders cleanup in ${REGION}, scope ${TAGK}=${PROJECT_ID_TAG}"

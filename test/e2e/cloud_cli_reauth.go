@@ -12,11 +12,11 @@
 //	       run 50857767023 passed every product assertion and went red only because the BYO-IaC
 //	       out-of-band mutation, at 18:39, presented an assertion that had expired at 17:40
 //	       (AADSTS700024).
-//	aws    configure-aws-credentials exports static keys for one `role-duration-seconds: 7200`
-//	       session, the role's own ceiling. The full bars so far finished inside an hour; nothing
-//	       bounds a leg to two hours.
+//	alibaba the nightly exchanges once for STS keys of a 7200s session; refreshCloudCLI renews them
+//	       through refreshAlibabaSTS (alibaba_sts_refresh.go).
 //
-// gcp needs nothing: google-github-actions/auth's external_account config names the
+// aws needs nothing here: the nightly gives it a web-identity profile whose token file stays fresh,
+// so the SDK and the CLI re-assume by themselves (e2e-nightly.yml). gcp needs nothing either: google-github-actions/auth's external_account config names the
 // ACTIONS_ID_TOKEN_REQUEST_URL itself as its credential_source, so gcloud fetches a new GitHub token
 // on every exchange. hetzner uses a static API token.
 //
@@ -39,14 +39,8 @@ import (
 )
 
 const (
-	// envAWSReassumeRoleARN opts a job into re-assuming the aws role. Only the nightly sets it, so a
-	// local run keeps the developer's own session.
-	envAWSReassumeRoleARN = "ALETHIA_E2E_AWS_REASSUME_ROLE_ARN"
 	// azureFederatedAudience is the audience Entra ID requires on a federated client assertion.
 	azureFederatedAudience = "api://AzureADTokenExchange"
-	// awsWebIdentityAudience is the audience configure-aws-credentials mints for, and the e2e role
-	// trusts.
-	awsWebIdentityAudience = "sts.amazonaws.com"
 )
 
 // errNoActionsOIDC means this process cannot mint a GitHub OIDC token: it is not an Actions job
@@ -56,7 +50,6 @@ var errNoActionsOIDC = errors.New("ACTIONS_ID_TOKEN_REQUEST_URL/_TOKEN are unset
 // cloudCLIReauth holds what the re-sign-in reads from outside, so the pure test can replace each.
 type cloudCLIReauth struct {
 	getenv     func(string) string
-	setenv     func(string, string) error
 	httpClient *http.Client
 	// run executes a CLI and returns its stdout. Its error must never carry the argv, which holds a
 	// token.
@@ -67,7 +60,6 @@ type cloudCLIReauth struct {
 func defaultCloudCLIReauth() cloudCLIReauth {
 	return cloudCLIReauth{
 		getenv:     os.Getenv,
-		setenv:     os.Setenv,
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, name, args...)
@@ -93,6 +85,9 @@ func firstArgs(args []string, n int) string {
 // refreshCloudCLI signs provider's CLI in again from a GitHub OIDC token minted now, using the real
 // environment. It returns what it did, for the log; an error means it applied and failed.
 func refreshCloudCLI(ctx context.Context, provider string) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(provider), "alibaba") {
+		return refreshAlibabaSTS(ctx)
+	}
 	return defaultCloudCLIReauth().refresh(ctx, provider)
 }
 
@@ -102,8 +97,6 @@ func (r cloudCLIReauth) refresh(ctx context.Context, provider string) (string, e
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "azure":
 		return r.azure(ctx)
-	case "aws":
-		return r.aws(ctx)
 	}
 	return "", nil
 }
@@ -184,61 +177,4 @@ func (r cloudCLIReauth) azure(ctx context.Context) (string, error) {
 		}
 	}
 	return "az CLI re-signed-in from " + src, nil
-}
-
-// aws re-assumes the e2e role from a token minted now and puts the new session's keys in this
-// process's environment, which every later CLI call inherits. AssumeRoleWithWebIdentity is an
-// unsigned call, so it succeeds when the exported keys have already expired.
-func (r cloudCLIReauth) aws(ctx context.Context) (string, error) {
-	role := r.getenv(envAWSReassumeRoleARN)
-	if role == "" {
-		return "", nil
-	}
-	tok, err := r.githubOIDCToken(ctx, awsWebIdentityAudience)
-	if errors.Is(err, errNoActionsOIDC) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	session := "e2e-" + r.getenv("GITHUB_RUN_ID") + "-reauth"
-	out, err := r.run(ctx, "aws", "sts", "assume-role-with-web-identity", "--role-arn", role,
-		"--role-session-name", session, "--web-identity-token", tok, "--duration-seconds", "3600", "--output", "json")
-	if err != nil {
-		return "", err
-	}
-	var parsed struct {
-		Credentials struct {
-			AccessKeyID     string `json:"AccessKeyId"`
-			SecretAccessKey string `json:"SecretAccessKey"`
-			SessionToken    string `json:"SessionToken"`
-		} `json:"Credentials"`
-	}
-	if err := json.Unmarshal(out, &parsed); err != nil {
-		return "", fmt.Errorf("parse assume-role-with-web-identity output: %w", err)
-	}
-	c := parsed.Credentials
-	if c.AccessKeyID == "" || c.SecretAccessKey == "" || c.SessionToken == "" {
-		return "", errors.New("assume-role-with-web-identity returned no credentials")
-	}
-	maskActionsSecret(r.getenv, c.SecretAccessKey)
-	maskActionsSecret(r.getenv, c.SessionToken)
-	for k, v := range map[string]string{
-		"AWS_ACCESS_KEY_ID":     c.AccessKeyID,
-		"AWS_SECRET_ACCESS_KEY": c.SecretAccessKey,
-		"AWS_SESSION_TOKEN":     c.SessionToken,
-	} {
-		if err := r.setenv(k, v); err != nil {
-			return "", fmt.Errorf("set %s: %w", k, err)
-		}
-	}
-	return "aws CLI re-assumed the e2e role from a freshly minted GitHub OIDC token", nil
-}
-
-// maskActionsSecret announces v to the Actions log masker. Outside Actions it prints nothing,
-// because the line would otherwise be the secret in plain text.
-func maskActionsSecret(getenv func(string) string, v string) {
-	if getenv("GITHUB_ACTIONS") == "true" && v != "" {
-		fmt.Fprintf(os.Stdout, "::add-mask::%s\n", v)
-	}
 }
