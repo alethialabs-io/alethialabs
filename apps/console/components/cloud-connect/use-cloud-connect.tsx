@@ -37,7 +37,11 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { BookOpen, ExternalLink } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
+import type {
+	CloudAccount,
+	CloudAccountSetup,
+	ConnectorWithConnection,
+} from "@/app/server/actions/connectors";
 import { startCloudConnect } from "@/app/server/actions/identities";
 import { CLOUD_CONNECT_WIZARD_ID } from "@/components/cloud-connect/cloud-connect.wizard";
 import type { ConnectSession } from "@/components/cloud-connect/use-connect-wizard";
@@ -244,6 +248,12 @@ export interface CloudConnectResult {
 	/** Opens the connect sheet for a cloud connector, when the cloud is offered. */
 	openConnect: (integration: ConnectorWithConnection) => Promise<void>;
 	/**
+	 * Opens the connect sheet to re-run ONE existing account's setup: it saves into that account,
+	 * starts from the identifiers it was set up with, shows the organization's setup command, and
+	 * verifies again on Connect.
+	 */
+	openResetup: (integration: ConnectorWithConnection, account: CloudAccount) => void;
+	/**
 	 * A slug whose connect is starting. Opening is now immediate — the session starts on Connect —
 	 * so this is always `null`; it stays for the hosts that still read it.
 	 */
@@ -274,6 +284,12 @@ export function useCloudConnect({
 	// Seeds already connected: the next connect of that cloud starts a fresh session.
 	const [consumed, setConsumed] = useState<readonly ConnectableCloudSlug[]>([]);
 	const [verified, setVerified] = useState(false);
+	// The account a "Re-run setup" opened the sheet for, or null for an ordinary connect.
+	const [resetup, setResetup] = useState<{
+		cloud: ConnectableCloudSlug;
+		identityId: string;
+		setup: CloudAccountSetup | undefined;
+	} | null>(null);
 
 	/** Applies a URL change: `push` for the person's open and close, `replace` after a finish. */
 	const navigate = (mode: "push" | "replace", patch: Readonly<Record<string, string | null>>) => {
@@ -287,6 +303,8 @@ export function useCloudConnect({
 
 	/** The seeded pending identity for `cloud`, unless it was used or this connect adds another account. */
 	const seedFor = (cloud: ConnectableCloudSlug): Seed => {
+		// A re-run saves into the account it was opened for, connected cloud or not.
+		if (resetup?.cloud === cloud) return { identityId: resetup.identityId };
 		if (consumed.includes(cloud) || bySlug(cloud)?.connected) return null;
 		if (cloud === "aws") return awsSetup;
 		if (cloud === "gcp") return gcpSetup;
@@ -297,12 +315,23 @@ export function useCloudConnect({
 	const openConnect = async (integration: ConnectorWithConnection): Promise<void> => {
 		const slug = integration.slug;
 		if (!isConnectableCloudSlug(slug) || !offered.clouds.includes(slug)) return;
+		setResetup(null);
+		setVerified(false);
+		navigate("push", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
+	};
+
+	/** Opens the sheet to re-run one account's setup (see `CloudConnectResult.openResetup`). */
+	const openResetup = (integration: ConnectorWithConnection, account: CloudAccount): void => {
+		const slug = integration.slug;
+		if (!isConnectableCloudSlug(slug)) return;
+		setResetup({ cloud: slug, identityId: account.identityId, setup: account.setup });
 		setVerified(false);
 		navigate("push", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
 	};
 
 	/** Leaves the sheet. After a finish the URL is already clean; after a verify it is replaced. */
 	const close = (finished: boolean) => {
+		setResetup(null);
 		if (!finished) {
 			navigate(verified ? "replace" : "push", { [WIZARD_PARAM]: null, [STEP_PARAM]: null });
 		}
@@ -313,8 +342,11 @@ export function useCloudConnect({
 	/** The session one cloud's form saves through. */
 	const sessionFor = (cloud: ConnectableCloudSlug, scope: string): ConnectSession => ({
 		provider: cloud,
-		scope,
+		// A re-run keeps its own draft, so an unfinished ordinary connect cannot overwrite the
+		// identifiers it starts from (and the other way round).
+		scope: resetup?.cloud === cloud ? `${scope}:resetup:${resetup.identityId}` : scope,
 		trustSubject: offered.subject,
+		prefill: resetup?.cloud === cloud ? resetup.setup : undefined,
 		identity: async (): Promise<ActionResult<{ identityId: string }>> => {
 			const seed = seedFor(cloud);
 			if (!seed) return startCloudConnect({ provider: cloud });
@@ -360,7 +392,7 @@ export function useCloudConnect({
 		</Sheet>
 	);
 
-	return { openConnect, connectingSlug: null, sheets };
+	return { openConnect, openResetup, connectingSlug: null, sheets };
 }
 
 /** An offered cloud's sheet: its header over its form, the readiness wait, or the not-reachable state. */

@@ -134,7 +134,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 /** Connect Alibaba Cloud with a RAM role. Pasting the setup's whole output keeps only the ARN. */
 export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	const [method, setMethod] = useState<"cli" | "terraform">("cli");
-	const flow = useConnectWizard(alibabaConnectWizard, { roleArn: "" }, {
+	const flow = useConnectWizard(alibabaConnectWizard, { roleArn: session.prefill?.roleArn ?? "" }, {
 		session,
 		toInput: (values, identityId) => ({ method: "alibaba", identityId, roleArn: values.roleArn }),
 	});

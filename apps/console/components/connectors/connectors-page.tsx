@@ -9,6 +9,7 @@ import {
 	verifyCloudAccount,
 } from "@/app/server/actions/identities";
 import {
+	type CloudAccount,
 	deleteConnectorCredential,
 	type ConnectorWithConnection,
 } from "@/app/server/actions/connectors";
@@ -383,6 +384,17 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		await runConnect(integration);
 	};
 
+	/**
+	 * Re-runs one cloud account's setup from its row in the manage sheet: the connect sheet for that
+	 * account, filled in with its identifiers. The same rule as connecting: managers only, offered
+	 * clouds only.
+	 */
+	const handleResetupAccount = (integration: ConnectorWithConnection, account: CloudAccount) => {
+		if (!canManage || !acceptsNewConnections(integration, offeredClouds)) return;
+		setDetailOpen(false);
+		cloudConnect.openResetup(integration, account);
+	};
+
 	/** Opens the manage sheet for one connector. */
 	const openManage = (integration: ConnectorWithConnection) => {
 		setSelectedSlug(integration.slug);
@@ -747,6 +759,9 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					setDisconnectTarget({ integration: selectedIntegration, identityId })
 				}
 				onReverifyAccount={handleReverifyAccount}
+				onResetupAccount={(account) =>
+					selectedIntegration && handleResetupAccount(selectedIntegration, account)
+				}
 			/>
 
 			{cloudConnect.sheets}

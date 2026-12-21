@@ -8,6 +8,7 @@
 // (soft-removed). No runner, no jobs.
 
 import { and, eq, lt, ne, or, sql } from "drizzle-orm";
+import { recordTrustSubject } from "@/lib/cloud-providers/trust-subject-record";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { persistableErrorText } from "@/lib/errors";
@@ -105,12 +106,16 @@ export async function claimDueConnection(id: string): Promise<boolean> {
 
 /** Persists a health probe result onto the identity (status + freshness). */
 async function persistHealth(
-	identityId: string,
+	identity: { id: string; provider: string; org_id: string | null },
 	result: NonNullable<Awaited<ReturnType<typeof probeHealth>>>,
 ): Promise<void> {
+	const identityId = identity.id;
+	// A verify that authenticated records the subject its trust accepted (trust-upgrade.ts).
+	const trustSubject = result.status !== "disconnected" ? recordTrustSubject(identity) : undefined;
 	await getServiceDb()
 		.update(cloudIdentities)
 		.set({
+			...(trustSubject ? { credentials: trustSubject } : {}),
 			is_verified: result.status !== "disconnected",
 			status: result.status,
 			last_error: persistableErrorText(result.error),
@@ -152,7 +157,7 @@ export async function runConnectionSweep(): Promise<{
 				if (!(await claimDueConnection(identity.id))) return;
 				const result = await probeHealth(identity).catch(() => null);
 				if (result) {
-					await persistHealth(identity.id, result);
+					await persistHealth(identity, result);
 					if (result.status === "disconnected") disconnected += 1;
 					// Only re-inventory while we still have access.
 					if (
