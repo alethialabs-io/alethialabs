@@ -64,7 +64,13 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	// not read the clipboard at all: `navigator.clipboard` is undefined outside a secure context
 	// (a self-host over plain HTTP), and a paste into a field still works there.
 	const [pasteHint, setPasteHint] = useState<"none" | "missed" | "unreadable">("none");
-	const flow = useConnectWizard(azureConnectWizard, DEFAULTS, {
+	// A re-run of an existing account's setup starts from the ids it was set up with.
+	const defaults: AzureConnectValues = {
+		subscriptionId: session.prefill?.subscriptionId ?? DEFAULTS.subscriptionId,
+		tenantId: session.prefill?.tenantId ?? DEFAULTS.tenantId,
+		clientId: session.prefill?.clientId ?? DEFAULTS.clientId,
+	};
+	const flow = useConnectWizard(azureConnectWizard, defaults, {
 		session,
 		// Every id is the customer's own — the tenant, their managed-identity client id, and the subscription.
 		toInput: (values, identityId) => ({ method: "azure", identityId, ...values }),

@@ -90,6 +90,10 @@ export interface CloudCredentials {
 	// Alibaba (RAM role via AssumeRoleWithOIDC) — keyless + account-free: the role_arn above plus the
 	// customer's RAM OIDC provider ARN. Zero stored credentials (the assertion is minted per-call).
 	oidc_provider_arn?: string | null;
+	// The workload subject this connection's trust last verified with (keyless clouds), written on a
+	// successful verify. Absent on a connection whose trust has never accepted its organization's
+	// subject — what lib/cloud-providers/trust-upgrade.ts reads as "set up before the per-org subject".
+	trust_subject?: string | null;
 	// DigitalOcean / Hetzner / Civo — no role-federation exists for these clouds, so a
 	// scoped API token is stored ENCRYPTED at rest (decrypted only on the runner at claim).
 	token?: EncryptedSecret | null;
