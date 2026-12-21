@@ -30,9 +30,9 @@ export function CaseTime({
 	const hydrated = useHydrated();
 	const locale = dateLocaleFor(useLocale());
 	const sizer = SIZERS[style];
-	// Absolute dates render in the interface language. `formatRelative` takes no language yet, so
-	// "3 minutes ago" stays English until @repo/format offers one.
-	const text = style === "relative" ? formatRelative(value) : formatDate(value, style, undefined, locale);
+	// Both the relative and the absolute forms render in the interface language.
+	const text =
+		style === "relative" ? formatRelative(value, undefined, locale) : formatDate(value, style, undefined, locale);
 	return (
 		<span className={cn("inline-grid whitespace-nowrap", className)}>
 			<span aria-hidden className="invisible col-start-1 row-start-1">

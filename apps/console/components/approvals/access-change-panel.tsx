@@ -21,6 +21,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useApprovalWords } from "./approval-words";
 import { useRef } from "react";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ACCESS_CHANGE_PARAM } from "@/lib/approvals/access-change/vocabulary";
 import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
 import { orpc } from "@/lib/rpc/client";
@@ -32,6 +33,7 @@ import { requesterName } from "./approval-vocabulary";
 export function AccessChangePanel() {
 	const t = useTranslations("approvals.access");
 	const words = useApprovalWords();
+	const formatLocale = useFormatLocale();
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
@@ -73,7 +75,7 @@ export function AccessChangePanel() {
 											{row.feature_label} · {row.summary}
 										</span>
 										<span className="block text-ui-sm text-text-secondary">
-											{requesterName(row, words)} · {formatRelative(row.created_at)}
+											{requesterName(row, words)} · {formatRelative(row.created_at, undefined, formatLocale)}
 										</span>
 									</span>
 									<ChevronRight aria-hidden className="size-4 shrink-0 text-text-tertiary" />

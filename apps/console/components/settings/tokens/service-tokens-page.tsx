@@ -19,6 +19,7 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { CreatedServiceToken } from "@/app/server/actions/agents/service-tokens";
 import { DataTable } from "@/components/data-table";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { RegionError } from "@repo/ui/region-error";
 import { ListFooter } from "@/components/list/list-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -45,6 +46,7 @@ import { TokensNoAccess } from "./tokens-no-access";
 /** The service tokens page. `canManageAgents` is the PDP's answer, asked by the route. */
 export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolean }) {
 	const t = useTranslations("settings.tokens");
+	const formatLocale = useFormatLocale();
 	const filters = useServiceTokenFilters((s) => s.filters);
 	const set = useServiceTokenFilters((s) => s.set);
 	const reset = useServiceTokenFilters((s) => s.reset);
@@ -63,7 +65,10 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 		null,
 	);
 
-	const columns = useMemo(() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }, t), [t]);
+	const columns = useMemo(
+		() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }, t, formatLocale),
+		[t, formatLocale],
+	);
 
 	const firstRun = !list.isPending && list.universeEmpty === true;
 	const noMatch = !list.isPending && list.universeEmpty === false && list.rows.length === 0;

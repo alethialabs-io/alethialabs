@@ -14,7 +14,7 @@ import { formatRelative } from "@repo/format";
 import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { revokeScimCredential } from "@/app/server/actions/scim";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import type { Locale } from "@/i18n/locales";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
 import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimCredentialRow } from "@/lib/rpc/procedures/scim";
@@ -49,7 +49,7 @@ export function RevokeCredentialDialog({ target, onClose }: { target: RevokeTarg
 		successMessage: t("success"),
 	});
 	const used = target?.credential.lastUsedAt
-		? t("lastUsed", { when: formatRelative(target.credential.lastUsedAt) })
+		? t("lastUsed", { when: formatRelative(target.credential.lastUsedAt, undefined, dateLocaleFor(locale)) })
 		: t("neverUsed");
 	return (
 		<ConfirmAction<{ connectionId: string; credentialId: string }>

@@ -310,6 +310,7 @@ function AdmissionRow({ ns }: { ns: ByoAdmissionNamespaceReport }) {
 /** The Deploy tab's content — null status means the read hasn't landed yet. */
 export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
 	const t = useTranslations("agent.deploy");
+	const formatLocale = useFormatLocale();
 	if (!status) {
 		return <EmptyState className={PANEL_EMPTY} title={t("loading")} />;
 	}
@@ -319,7 +320,7 @@ export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
 	// render carries a status: the artifact panel fetches it in an effect (null on the server),
 	// and the canvas inspector mounts only for a node the user opened. A mount that prefetches a
 	// status on the server must gate this behind `useHydrated()` (see `jobs/columns.tsx`).
-	const lastDeploy = status.lastDeployAt ? formatRelative(status.lastDeployAt) : null;
+	const lastDeploy = status.lastDeployAt ? formatRelative(status.lastDeployAt, undefined, formatLocale) : null;
 
 	return (
 		<div className="space-y-4">
