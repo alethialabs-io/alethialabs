@@ -737,6 +737,7 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	// endpoint. A file that fails any of the three is refused with a stated reason and the destroy
 	// behaves exactly as it does today. Before #3416 an ambient KUBECONFIG was trusted on sight and
 	// this would have been the wrong shape.
+	t2KubeconfigFromStateUnderSandbox(t, ctx, cp.URL(), jobID, provider, region, clusterName)
 	exportT2KubeconfigForTeardown(t)
 
 	_, metaRaw, err := cp.JobState(ctx, jobID)
@@ -1489,4 +1490,44 @@ func t2SandboxEnv(t *testing.T) []string {
 		"ALETHIA_SANDBOX_IMAGE=" + image,
 		"ALETHIA_SANDBOX_EGRESS=per-job",
 	}
+}
+
+// t2KubeconfigFromStateUnderSandbox writes the host-usable kubeconfig the rest of T2 reads
+// (t2RunnerKubeconfigPath), when the runner ran its jobs in containers (ALETHIA_E2E_SANDBOX_EGRESS=1).
+//
+// In process, the deploy stage's ConfigureKubeconfig wrote ~/.alethia/kubeconfig of the runner's
+// own HOME, which is this test's HOME, and every later step reads it. A job container has a HOME of
+// its own under its workdir, removed with the job, so nothing lands here. The product never reads
+// that file across jobs — each job configures its own access — so the test makes the same call from
+// the environment's outputs, with the same exec plugin it already re-enters (kube-token). Best
+// effort: a failure is logged and step (5) still decides whether the cluster is reachable.
+func t2KubeconfigFromStateUnderSandbox(t *testing.T, ctx context.Context, cpURL, jobID, provider, region, clusterName string) {
+	t.Helper()
+	if os.Getenv("ALETHIA_E2E_SANDBOX_EGRESS") != "1" {
+		return
+	}
+	if _, err := os.Stat(t2RunnerKubeconfigPath()); err == nil {
+		return
+	}
+	outputs, err := provisioner.ReadStateOutputs(ctx, provisioner.ReadStateOutputsParams{
+		StateBackend: &cloud.HTTPBackendConfig{ConsoleURL: cpURL, JobID: jobID, Token: "e2e-kubeconfig"},
+		Stdout:       io.Discard,
+	})
+	if err != nil {
+		t.Logf("sandbox: could not read the environment's outputs for a kubeconfig: %v", err)
+		return
+	}
+	cp, err := cloud.NewCloudProvider(provider)
+	if err != nil {
+		t.Logf("sandbox: no cloud provider %q for a kubeconfig: %v", provider, err)
+		return
+	}
+	// The account the deploy resolved from ambient credentials, as the teardown reconstructs it.
+	vc := &types.ProjectConfig{Region: region, CloudAccountID: t2AmbientAccountID(provider)}
+	vc.Cluster.ClusterName = clusterName
+	if err := cp.ConfigureKubeconfig(ctx, vc, outputs, t2LogWriter{t}); err != nil {
+		t.Logf("sandbox: could not write a kubeconfig from the environment's outputs: %v", err)
+		return
+	}
+	t.Logf("sandbox: wrote %s from the environment's outputs (the job container's own was removed with it)", t2RunnerKubeconfigPath())
 }
