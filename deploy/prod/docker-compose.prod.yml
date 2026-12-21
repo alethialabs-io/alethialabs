@@ -78,8 +78,9 @@ services:
       # The child is this very image: it re-execs the runner binary for one stage.
       ALETHIA_SANDBOX_IMAGE: "ghcr.io/alethialabs-io/runner:${ALETHIA_IMAGE_TAG:-latest}"
       # The child shares this container's network namespace, which is the `runner-jobs` network
-      # below: the console and the internet, but none of the data services, and (metadata-block.sh)
-      # not the cloud metadata service. The runner verifies the last part at start-up.
+      # below: the console and the internet, but none of the data services, and (the deploy unit,
+      # scripts/ci/deploy-console-remote.sh) not the cloud metadata service. The runner verifies the
+      # last part at start-up.
       ALETHIA_SANDBOX_NETWORK: host
       ALETHIA_SANDBOX_NETWORK_SEPARATED: "1"
     # Nested rootless podman needs a FUSE device for fuse-overlayfs and the default seccomp,

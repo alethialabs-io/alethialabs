@@ -79,12 +79,32 @@ cat > deploy/seaweedfs/s3.json <<JSON
 { "identities": [ { "name": "alethia", "credentials": [ { "accessKey": "${AK}", "secretKey": "${SK}" } ], "actions": ["Admin", "Read", "Write", "List", "Tagging"] } ] }
 JSON
 cf="-f docker-compose.yml -f deploy/prod/docker-compose.prod.yml -f deploy/prod/docker-compose.tunnel.yml"
-# Containers stay off the cloud metadata service, now and after every reboot. The hosted runner
-# checks this at start-up and refuses to start without it (deploy/prod/metadata-block.sh says why).
-# Not fatal here: a failure leaves the runner stopped with that reason in its log, and every other
-# service deploys as before.
-bash deploy/prod/metadata-block.sh --install ||
+# CONTAINERS STAY OFF THE CLOUD METADATA SERVICE (169.254.169.254), now and after every reboot.
+# The hosted runner runs each job in its own container on the runner's network
+# (deploy/prod/docker-compose.prod.yml, ALETHIA_SANDBOX_NETWORK_SEPARATED=1), and checks at start-up
+# that the metadata service does not answer there: if it does, the runner refuses to start
+# (apps/runner/internal/agent/sandbox_select.go). The rule sits in DOCKER-USER, the chain Docker
+# evaluates for container traffic and never flushes, so it covers every bridge network and leaves
+# the host's own traffic alone. A oneshot unit re-adds it after every Docker start, because a reboot
+# loses iptables rules. Not fatal here: a failure leaves the runner stopped with that reason in its
+# log, and every other service deploys as before.
+metadata_rule='iptables -N DOCKER-USER 2>/dev/null; iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP'
+metadata_unit=/etc/systemd/system/alethia-metadata-block.service
+if printf '%s\n' \
+    '[Unit]' \
+    'Description=Keep containers off the cloud metadata service (Alethia hosted runner)' \
+    'After=docker.service' 'Requires=docker.service' 'PartOf=docker.service' \
+    '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' \
+    "ExecStart=/bin/sh -c '$metadata_rule'" \
+    '[Install]' 'WantedBy=docker.service' > "$metadata_unit.new" &&
+  { cmp -s "$metadata_unit.new" "$metadata_unit" || { mv -f "$metadata_unit.new" "$metadata_unit" && systemctl daemon-reload; }; } &&
+  systemctl enable alethia-metadata-block.service >/dev/null 2>&1 &&
+  sh -c "$metadata_rule"; then
+  echo "metadata block: in place for containers (and re-applied after every Docker start)"
+else
   echo "::warning::could not block the metadata service for containers; the hosted runner will refuse to start until it is"
+fi
+rm -f "$metadata_unit.new"
 # THE CLOUDFLARED TO FALL BACK TO (#9546), recorded before anything changes. Whatever image the
 # current cloudflared container was created from is tagged alethia-local/cloudflared:previous, so
 # the prune below cannot take it and the final step can start it again if the new one does not

@@ -139,7 +139,7 @@ carries. So on the managed fleet the child gets **no route of its own**:
   runs with `--network none` (deny-all) and zero secrets.
 - **Separated network** (`ALETHIA_SANDBOX_NETWORK_SEPARATED=1`) is the weaker posture the hosted
   control-plane runner uses (`deploy/prod/docker-compose.prod.yml`): the job shares a network with the
-  console only — none of the data services — and `deploy/prod/metadata-block.sh` keeps every container
+  console only — none of the data services — and the deploy unit (`scripts/ci/deploy-console-remote.sh`) keeps every container
   off the metadata service, which the runner re-checks at start-up. It admits only a stage the runner
   marked `Spec.Trusted` (no bring-your-own IaC); untrusted work still needs the egress allowlist, and
   `Spec.Trusted`'s zero value is untrusted.
