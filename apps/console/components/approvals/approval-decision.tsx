@@ -370,6 +370,9 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 	const isYou = approval.approver_user_id !== null && approval.approver_user_id === viewerId;
 	const approver = isYou ? t("you") : (approval.approver_name ?? t("aTeammate"));
 	const approverAfter = isYou ? t("youLower") : approver;
+	// Whether the reader decided it: Bulgarian conjugates the verb for a formal „Вие“ („одобрихте“), so
+	// the sentence selects on this rather than taking "you" as a third-person subject.
+	const self = isYou ? "yes" : "no";
 	const subject = approvalSubject(approval);
 	const action =
 		approval.operation === "delete_project"
@@ -386,7 +389,7 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 	let extra: React.ReactNode = null;
 	switch (approval.status) {
 		case "approved":
-			body = t("approvedBody", { approver, at: at(approval.decided_at), via, action, until });
+			body = t("approvedBody", { self, approver, at: at(approval.decided_at), via, action, until });
 			sub = t("approvedSub", { until });
 			break;
 		case "consumed":
@@ -418,7 +421,7 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 			) : null;
 			break;
 		case "rejected":
-			body = t("deniedBody", { approver, at: at(approval.decided_at) });
+			body = t("deniedBody", { self, approver, at: at(approval.decided_at) });
 			extra = approval.decision_reason ? (
 				<figure className="rounded-md border border-dashed p-3">
 					<figcaption className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
@@ -432,7 +435,7 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 			break;
 		case "expired":
 			body = approval.approver_user_id
-				? t("expiredApproved", { approver, until })
+				? t("expiredApproved", { self, approver, until })
 				: t("expiredUndecided", { until });
 			sub = t("expiredSub", { via });
 			break;

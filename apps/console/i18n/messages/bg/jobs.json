@@ -14,7 +14,7 @@
 		},
 		"DEPLOY_RUNNER": {
 			"label": "Deploy на runner",
-			"description": "Пуска runner в cloud акаунта ти"
+			"description": "Пуска runner във Вашия cloud акаунт"
 		},
 		"UPDATE_RUNNER": {
 			"label": "Обновяване на runner",
@@ -34,15 +34,15 @@
 		},
 		"AUDIT": {
 			"label": "Одит",
-			"description": "Одит на твой IaC (OpenTofu/Terraform plan или Kubernetes манифести) с elench"
+			"description": "Одит на Ваш IaC (OpenTofu/Terraform plan или Kubernetes манифести) с elench"
 		},
 		"CHART_SCAN": {
 			"label": "Сканиране на chart",
-			"description": "Проверява твой Helm chart за проблеми със сигурността (elench verify)"
+			"description": "Проверява Ваш Helm chart за проблеми със сигурността (elench verify)"
 		},
 		"IAC_SCAN": {
 			"label": "Сканиране на IaC",
-			"description": "Валидира твой IaC модул и закрепва commit-а, от който се деплойва"
+			"description": "Валидира Ваш IaC модул и закрепва commit-а, от който се деплойва"
 		},
 		"STATE_SURGERY": {
 			"label": "Ремонт на state",
@@ -81,8 +81,8 @@
 	},
 	"error": {
 		"title": "Jobs не се заредиха",
-		"description": "Точно сега не успяхме да прочетем jobs-ите ти. Останалата част от конзолата работи, и нито един job не е пуснат или спрян.",
-		"retry": "Опитай пак",
+		"description": "Точно сега не успяхме да прочетем Вашите jobs. Останалата част от конзолата работи, и нито един job не е пуснат или спрян.",
+		"retry": "Опитайте отново",
 		"ref": "ref {digest}"
 	},
 	"notFound": {
@@ -92,16 +92,16 @@
 	},
 	"list": {
 		"failedTitle": "Jobs не се заредиха",
-		"failedDescription": "Нещо се обърка при зареждането на jobs. Провери връзката си и опитай пак.",
+		"failedDescription": "Нещо се обърка при зареждането на jobs. Проверете връзката си и опитайте отново.",
 		"refusalSubject": "jobs",
 		"projectEmptyTitle": "Още няма jobs за този проект",
-		"projectEmptyDescription": "Job е едно изпълнение на plan, deploy или destroy. Пусни plan или deploy на проекта от неговата Архитектура и изпълнението ще се появи тук.",
-		"openArchitecture": "Отвори Архитектура",
-		"emptyTitle": "Още нямаш jobs",
-		"emptyDescription": "Job е едно изпълнение на plan, deploy или destroy. Първият ще се появи тук, когато пуснеш plan или deploy на проект.",
-		"createProject": "Създай проект",
-		"searchPlaceholder": "Филтрирай по проект, среда или грешка…",
-		"searchLabel": "Търси в jobs",
+		"projectEmptyDescription": "Job е едно изпълнение на plan, deploy или destroy. Пуснете plan или deploy на проекта от неговата Архитектура и изпълнението ще се появи тук.",
+		"openArchitecture": "Отворете Архитектура",
+		"emptyTitle": "Още нямате jobs",
+		"emptyDescription": "Job е едно изпълнение на plan, deploy или destroy. Първият ще се появи тук, когато пуснете plan или deploy на проект.",
+		"createProject": "Създайте проект",
+		"searchPlaceholder": "Филтрирайте по проект, среда или грешка…",
+		"searchLabel": "Търсете в jobs",
 		"noun": "jobs"
 	},
 	"facets": {
@@ -118,7 +118,7 @@
 		"runner": "Runner",
 		"environment": "Среда",
 		"initiated": "Пуснат",
-		"openProject": "Отвори проекта"
+		"openProject": "Отворете проекта"
 	},
 	"duration": {
 		"neverStarted": "Не е стартирал",
@@ -144,12 +144,12 @@
 		"toastDeploy": "Deploy job-ът е създаден",
 		"refusalSubject": "този job",
 		"failedTitle": "Този job не се зареди",
-		"failedDescription": "Нещо се обърка при зареждането на job-а. Провери връзката си и опитай пак.",
-		"cancel": "Спри",
+		"failedDescription": "Нещо се обърка при зареждането на job-а. Проверете връзката си и опитайте отново.",
+		"cancel": "Спрете",
 		"cancelling": "Спираме…",
 		"deploy": "Deploy",
 		"deploying": "Деплойваме…",
-		"rerun": "Пусни пак",
+		"rerun": "Пуснете пак",
 		"rerunning": "Пускаме пак…",
 		"jobFailed": "Job-ът се провали",
 		"jobCancelled": "Job-ът е спрян",
@@ -165,14 +165,14 @@
 		"noConfig": "За този job не е записана снимка на конфигурацията.",
 		"noMetadata": "За този job не са записани метаданни от изпълнението.",
 		"cancelTitle": "Да спрем ли този job?",
-		"cancelStarted": "Job-ът се маркира като спрян и runner-ът му получава сигнал да прекъсне текущото изпълнение. Каквото вече е приложено, не се връща назад, а спрян job не може да продължи — ако го пуснеш пак, тръгва нов.",
-		"cancelQueued": "Този job още не е стартирал — никой runner не го е поел и нищо не е приложено. Маркира се като спрян и няма да тръгне. Спрян job не може да продължи — ако го пуснеш пак, тръгва нов.",
-		"cancelConfirm": "Спри job-а",
+		"cancelStarted": "Job-ът се маркира като спрян и runner-ът му получава сигнал да прекъсне текущото изпълнение. Каквото вече е приложено, не се връща назад, а спрян job не може да продължи — ако го пуснете пак, тръгва нов.",
+		"cancelQueued": "Този job още не е стартирал — никой runner не го е поел и нищо не е приложено. Маркира се като спрян и няма да тръгне. Спрян job не може да продължи — ако го пуснете пак, тръгва нов.",
+		"cancelConfirm": "Спрете job-а",
 		"rerunTitle": "Да пуснем ли пак този job?",
-		"rerunConfirm": "Пусни job-а пак",
+		"rerunConfirm": "Пуснете job-а пак",
 		"completed": "Job-ът завърши успешно.",
 		"runnerOperator": {
-			"self": "Твоят runner",
+			"self": "Вашият runner",
 			"managed": "Хостван от Alethia",
 			"unknown": "Runner"
 		}
@@ -185,11 +185,11 @@
 		"approved": "{operation} от този plan е одобрен{ago}. Job-ът му ще се появи тук, когато тръгне.",
 		"startedTitle": "Одобрено — {operation} тръгна",
 		"started": "Заявката е одобрена и използвана.",
-		"viewJob": "Виж {operation} job-а",
+		"viewJob": "Вижте {operation} job-а",
 		"rejectedTitle": "Одобрението е отказано",
 		"rejected": "Поисканият от този plan {operation} е отказан. Нищо не е променено.",
 		"expiredTitle": "Заявката за одобрение изтече",
-		"expired": "Никой не реши заявката навреме, затова {operation} не тръгна и нищо не е променено. Поискай го отново, за да продължиш.",
+		"expired": "Никой не реши заявката навреме, затова {operation} не тръгна и нищо не е променено. Поискайте го отново, за да продължите.",
 		"supersededTitle": "Заявката за одобрение е заменена",
 		"superseded": "По-нов plan или промяна в проекта замени тази заявка, преди да бъде използвана. Нищо не е променено."
 	},
@@ -207,8 +207,8 @@
 		"unmanagedUnchecked": "Неуправлявани ресурси: refresh-only сканирането не ги проверява",
 		"driftedList": "Ресурси с drift",
 		"more": "… още {count}",
-		"showFewer": "Покажи по-малко",
-		"showAll": "Покажи всички {count}",
+		"showFewer": "Покажете по-малко",
+		"showAll": "Покажете всички {count}",
 		"noChanges": "Няма промени — инфраструктурата съвпада с конфигурацията.",
 		"planned": "{count, plural, one {Планирана е # промяна} other {Планирани са # промени}}",
 		"planLabel": "Резултат от plan",
@@ -217,7 +217,7 @@
 		"costTotal": "Очаквано общо <value></value>",
 		"warningsLabel": "Предупреждения от deploy",
 		"warnings": "{count, plural, one {# предупреждение от deploy} other {# предупреждения от deploy}}",
-		"warningsIntro": "Runner-ът продължи без тях, докато генерираше манифестите. Deploy може да мине успешно, дори ако част от поисканото липсва, така че провери всяко.",
+		"warningsIntro": "Runner-ът продължи без тях, докато генерираше манифестите. Deploy може да мине успешно, дори ако част от поисканото липсва, така че проверете всяко.",
 		"warningsList": "Предупреждения",
 		"unreadableTitle": {
 			"drift": "Обобщението за drift не е налично",
@@ -233,8 +233,8 @@
 		"waitingTitle": "Чакаме runner",
 		"waitingDescription": "Job-ът е в опашката. Runner ще го поеме, щом се освободи, и изходът ще се появи тук.",
 		"stillWaitingTitle": "Все още чакаме runner",
-		"stillWaitingDescription": "Никой runner не е поел този job за {waited}. Остава в опашката, докато някой не го поеме: провери дали има runner онлайн, който може да го вземе.",
-		"viewRunners": "Виж runners",
+		"stillWaitingDescription": "Никой runner не е поел този job за {waited}. Остава в опашката, докато някой не го поеме: проверете дали има runner онлайн, който може да го вземе.",
+		"viewRunners": "Вижте runners",
 		"queuedAgo": "в опашката от {duration}",
 		"claimedTitle": "Runner пое този job",
 		"claimedDescription": "Подготвя изпълнението. Изходът ще се появи тук, когато тръгне.",
@@ -247,19 +247,19 @@
 		"live": "На живо",
 		"disconnected": "Логът на живо прекъсна",
 		"restFailed": "Останалата част от лога не се зареди",
-		"reconnect": "Свържи се пак",
-		"retry": "Опитай пак",
+		"reconnect": "Свържете се пак",
+		"retry": "Опитайте отново",
 		"label": "Лог на job-а",
-		"showEarlier": "Покажи по-ранните редове",
+		"showEarlier": "Покажете по-ранните редове",
 		"earlierHidden": "{count, plural, one {# по-ранен ред не е показан} other {# по-ранни реда не са показани}}",
 		"jumpToLatest": "Към най-новото"
 	},
 	"failureSummary": {
 		"andMore": " и още {count}",
 		"byCause": "Грешки по причина",
-		"showMoreCauses": "Покажи още {count, plural, one {# причина} other {# причини}}",
-		"hideRaw": "Скрий суровата грешка",
-		"showRaw": "Покажи суровата грешка",
+		"showMoreCauses": "Покажете още {count, plural, one {# причина} other {# причини}}",
+		"hideRaw": "Скрийте суровата грешка",
+		"showRaw": "Покажете суровата грешка",
 		"everyLine": "Всеки ред е в лога по-долу."
 	},
 	"engine": {
