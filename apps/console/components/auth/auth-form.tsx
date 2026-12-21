@@ -56,6 +56,7 @@ import {
 	PASSKEY_AUTOCOMPLETE,
 	shouldReportPasskeyFailure,
 } from "@/components/auth/passkey/passkey-sign-in";
+import { clearPrefillEmail, readPrefillEmail, writePrefillEmail } from "@/components/auth/prefill-email";
 import {
 	clearSentCode,
 	readLatestSentCode,
@@ -616,8 +617,14 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	/** Replaces the code field's value (a paste, a reset). */
 	const setCode = (value: string) => form.setValue("code", value);
 
-	// Pre-fill the remembered address once, after mount, and only when the field is
-	// still empty — a `?email=` param, or anything already typed, wins.
+	// Pre-fill the address once, after mount, and only when the field is still empty.
+	//
+	// Three sources, in order. An inbound `?email=` (an invitation, a marketing link) is already in
+	// the field: it is moved to this tab's hand-off record (`prefill-email.ts`) and taken out of the
+	// address bar, so it reaches no further page view, log line or `Referer`, yet survives the
+	// switch to the other auth page. Otherwise the address the other auth page handed over in this
+	// tab ("no account" → Create an account, the switch link) fills the field and opens the email
+	// step, as `?email=` did. Otherwise the remembered address fills the field, the value only:
 	//
 	// The VALUE only. The step is the URL's, and feeding remembered state into it would
 	// move a returning user off the provider tiles and onto the email form a beat after the
@@ -628,9 +635,22 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	useEffect(() => {
 		if (!mounted || emailSeeded.current) return;
 		emailSeeded.current = true;
-		if (!prefillEmail && rememberedEmail && !form.getValues("email")) {
-			form.setValue("email", rememberedEmail);
+		// A URL that names no step but carries `?email=` reads as the email step; keep it there.
+		const stepless = baseLocation.read(STEP_PARAM) === null;
+		if (prefillEmail) {
+			writePrefillEmail(prefillEmail);
+			baseLocation.replace(stepless ? { email: null, [STEP_PARAM]: SIGN_IN_STEPS.email } : { email: null });
+			return;
 		}
+		if (form.getValues("email")) return;
+		const handed = readPrefillEmail();
+		if (handed !== null) {
+			form.setValue("email", handed);
+			if (stepless) baseLocation.replace({ [STEP_PARAM]: SIGN_IN_STEPS.email });
+			return;
+		}
+		if (rememberedEmail) form.setValue("email", rememberedEmail);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount; baseLocation is rebuilt every render
 	}, [mounted, prefillEmail, rememberedEmail, form]);
 
 	// SSO entry (A-13): a slug field revealed under the provider tiles, which hands off to the
@@ -1008,6 +1028,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		track("login_succeeded", { method: "otp" });
 		// The sign-in is done; the record of its code has nothing left to guard.
 		clearSentCode();
+		clearPrefillEmail();
 		// Verified, so this address is worth keeping — see the note on `lastEmail`.
 		remember("email", email);
 		// On an OAuth resume the verify's answer is the server's next step (the client's redirect_uri
@@ -1233,12 +1254,8 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 
 	// No account for this email (login only) — we emailed a sign-up prompt.
 	if (step === SIGN_IN_STEPS.noAccount) {
-		const signupParams = new URLSearchParams();
-		if (email) signupParams.set("email", email);
-		if (next) signupParams.set("next", next);
-		const signupHref = signupParams.toString()
-			? `/signup?${signupParams.toString()}`
-			: "/signup";
+		// The address goes to /signup through this tab's hand-off record, never the URL.
+		const signupHref = next ? `/signup?${new URLSearchParams({ next }).toString()}` : "/signup";
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
@@ -1257,7 +1274,10 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				<div className="space-y-4">
 					<PrimaryButton
 						type="button"
-						onClick={() => router.push(signupHref)}
+						onClick={() => {
+							writePrefillEmail(email);
+							router.push(signupHref);
+						}}
 						loadingLabel={t("noAccount.redirecting")}
 					>
 						{t("noAccount.create")}

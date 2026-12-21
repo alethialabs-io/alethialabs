@@ -10,7 +10,7 @@ import { getOwner } from "@/lib/auth/owner";
 import { safeNext } from "@/lib/auth/safe-next";
 
 interface LoginPageProps {
-	searchParams: Promise<{ next?: string; email?: string }>;
+	searchParams: Promise<{ next?: string }>;
 }
 
 /**
@@ -24,16 +24,17 @@ function passkeysOffered(): boolean {
 
 /** `/login`: the sign-in form, or `next` for someone already signed in. */
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-	const { next, email } = await searchParams;
+	const { next } = await searchParams;
 
 	// Already signed in (validated — a stale/expired cookie resolves to null and falls
 	// through to the form) → honor `next`, else land in the console.
 	if (await getOwner()) redirect(safeNext(next) ?? "/dashboard");
 
 	// Carry intent onto the "create an account" switch link.
+	// The address is NOT carried: it would reach logs, analytics and `Referer` headers. The form hands
+	// it over in this tab's sessionStorage (components/auth/prefill-email.ts).
 	const qs = new URLSearchParams();
 	if (next) qs.set("next", next);
-	if (email) qs.set("email", email);
 	const switchHref = qs.toString() ? `/signup?${qs.toString()}` : "/signup";
 	const t = await getTranslations("auth.pages");
 
