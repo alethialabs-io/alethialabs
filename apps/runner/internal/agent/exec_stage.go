@@ -228,17 +228,26 @@ func startStageEgress(ctx context.Context, socket string) error {
 			return fmt.Errorf("start the console forwarder: %w", err)
 		}
 	}
-	proxy := "http://" + egress.LoopbackProxyAddr
-	for k, v := range map[string]string{
-		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
-		"NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
-		// The repository URL rule then leaves name resolution to the proxy, which checks every
-		// address it connects to (packages/core/git).
-		git.EgressProxiedEnv: "1",
-	} {
+	for k, v := range stageEgressEnv() {
 		if err := os.Setenv(k, v); err != nil {
 			return fmt.Errorf("set %s: %w", k, err)
 		}
 	}
 	return nil
+}
+
+// stageEgressEnv is the environment a proxied stage sets for every tool it starts.
+func stageEgressEnv() map[string]string {
+	proxy := "http://" + egress.LoopbackProxyAddr
+	return map[string]string{
+		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
+		"NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
+		// The repository URL rule then leaves name resolution to the proxy, which checks every
+		// address it connects to (packages/core/git).
+		git.EgressProxiedEnv: "1",
+		// The proxy refuses the instance metadata service; tell the AWS SDK (and the OpenTofu aws
+		// provider, which uses it) not to try it, so a missing credential is a clear error rather
+		// than a metadata fallback that can only be refused.
+		"AWS_EC2_METADATA_DISABLED": "true",
+	}
 }
