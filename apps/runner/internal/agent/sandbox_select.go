@@ -173,13 +173,22 @@ func metadataReachable() bool {
 // sandbox path (the stage user, the read-only root, the re-exec, result.json), whose stage checks
 // from inside the job container that the metadata service does not answer. A nil return means a
 // runner started with this image and this environment would accept and isolate jobs.
-func RunSandboxCanary(ctx context.Context, operator string, stdout, stderr io.Writer) error {
+//
+// mustNotReach lists further host:port addresses a job container must not be able to open a
+// connection to — the other services on the runner's host. A name that does not resolve from the
+// job's network counts as unreachable.
+func RunSandboxCanary(ctx context.Context, operator string, mustNotReach []string, stdout, stderr io.Writer) error {
 	sb := selectSandbox(Config{Operator: operator})
-	return runSandboxCanary(ctx, operator, sb, metadataReachable, stdout, stderr)
+	return runSandboxCanary(ctx, operator, sb, metadataReachable, mustNotReach, stdout, stderr)
+}
+
+// stageCanaryPayload is what the canary stage checks from inside the job container.
+type stageCanaryPayload struct {
+	MustNotReach []string `json:"must_not_reach,omitempty"`
 }
 
 // runSandboxCanary is RunSandboxCanary with the backend and the metadata probe passed in.
-func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, metadataUp func() bool, stdout, stderr io.Writer) error {
+func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, metadataUp func() bool, mustNotReach []string, stdout, stderr io.Writer) error {
 	desc, err := sandboxPreflight(operator, sb, metadataUp)
 	if err != nil {
 		return err
@@ -193,7 +202,8 @@ func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, 
 		return fmt.Errorf("create the canary workdir: %w", err)
 	}
 	defer os.RemoveAll(workDir)
-	stage, err := newStage(sandbox.StageCanary, struct{}{})
+	payload := stageCanaryPayload{MustNotReach: mustNotReach}
+	stage, err := newStage(sandbox.StageCanary, payload)
 	if err != nil {
 		return err
 	}
@@ -203,19 +213,40 @@ func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, 
 		Trusted: true,
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stderr, "[sandbox] "+s) },
-	}, func(context.Context) error { return nil }); err != nil {
+	}, func(context.Context) error { return runCanaryStage(workDir, payload) }); err != nil {
 		return fmt.Errorf("the canary job container did not complete: %w", err)
 	}
 	fmt.Fprintln(stdout, "sandbox canary: a job container ran end to end")
 	return nil
 }
 
-// runCanaryStage is the canary stage inside the job container: it fails if the metadata service
-// answers from the job's own network, and otherwise writes an empty result.
-func runCanaryStage(workDir string) error {
-	var stageErr error
+// runCanaryStage is the canary stage inside the job container: it fails if the metadata service, or
+// any address the payload names, accepts a connection from the job's own network, and otherwise
+// writes an empty result.
+func runCanaryStage(workDir string, p stageCanaryPayload) error {
+	var reached []string
 	if metadataReachable() {
-		stageErr = fmt.Errorf("the cloud metadata service (%s) answers from inside the job container", metadataAddr)
+		reached = append(reached, metadataAddr+" (cloud metadata)")
+	}
+	for _, addr := range p.MustNotReach {
+		if addr = strings.TrimSpace(addr); addr != "" && tcpReachable(addr) {
+			reached = append(reached, addr)
+		}
+	}
+	var stageErr error
+	if len(reached) > 0 {
+		stageErr = fmt.Errorf("a job container can open a connection to %s", strings.Join(reached, ", "))
 	}
 	return writeStageResult(workDir, stageResult{}, stageErr)
+}
+
+// tcpReachable reports whether a TCP connection to addr succeeds within two seconds. A name that
+// does not resolve is unreachable.
+func tcpReachable(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }

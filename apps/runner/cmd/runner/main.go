@@ -73,9 +73,7 @@ var subcommands = map[string]func(context.Context, []string) error{
 	// One-shot: the production deploy runs the NEW runner image with the production sandbox options
 	// once, before it replaces the running runner (scripts/ci/deploy-console-remote.sh). It passes
 	// only if this runner could start AND a trivial job container runs end to end.
-	"sandbox-canary": func(ctx context.Context, _ []string) error {
-		return agent.RunSandboxCanary(ctx, runnerOperator(), os.Stdout, os.Stderr)
-	},
+	"sandbox-canary": runSandboxCanary,
 }
 
 // dispatchSubcommand runs the subcommand named by args[0], if there is one.
@@ -277,4 +275,23 @@ func runnerProviders() []string {
 		}
 	}
 	return out
+}
+
+// runSandboxCanary is the `sandbox-canary` subcommand: `runner sandbox-canary [--must-not-reach
+// host:port,host:port]`. The list names the other services on the runner's host that a job
+// container must not be able to connect to.
+func runSandboxCanary(ctx context.Context, args []string) error {
+	var mustNotReach []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--must-not-reach" && i+1 < len(args):
+			mustNotReach = append(mustNotReach, strings.Split(args[i+1], ",")...)
+			i++
+		case strings.HasPrefix(args[i], "--must-not-reach="):
+			mustNotReach = append(mustNotReach, strings.Split(strings.TrimPrefix(args[i], "--must-not-reach="), ",")...)
+		default:
+			return fmt.Errorf("sandbox-canary: unknown argument %q (usage: sandbox-canary [--must-not-reach host:port,...])", args[i])
+		}
+	}
+	return agent.RunSandboxCanary(ctx, runnerOperator(), mustNotReach, os.Stdout, os.Stderr)
 }
