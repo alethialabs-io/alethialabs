@@ -25,6 +25,7 @@ import (
 //	aws_iam_role.*                  managed_policy_arns  null/[] -> [the attached policy ARNs]
 //	aws_security_group.cluster|node ingress, egress      []      -> [the aws_security_group_rule rules]
 //	aws_route_table.private|public  route                []      -> [the aws_route routes]
+//	aws_sqs_queue.this              policy               ""      -> the aws_sqs_queue_policy document (awssqs.go)
 //	aws_eip.nat                     association_id, network_interface, private_ip  null -> the NAT's
 //	aws_default_network_acl.this    subnet_ids           [5]     -> [9]: the subnets created after it
 //	                                ingress/egress[*].icmp_code|icmp_type  null -> 0, protocol "-1"
@@ -97,6 +98,8 @@ func awsBackReferenceRoots(rc *tfjson.ResourceChange, before, after map[string]a
 		return awsEIPNATAssociation(before, after, sib)
 	case "aws_default_network_acl":
 		return awsDefaultNACLSubnets(before, after, sib)
+	case "aws_sqs_queue":
+		return awsSQSQueueAttachments(before, after, sib)
 	}
 	return nil
 }
@@ -389,18 +392,32 @@ func awsRouteTableRoutes(before, after map[string]any, sib siblingScope) []strin
 	return []string{"route"}
 }
 
-// routeDestinations and routeTargets are the inline route element's fields (provider v5.100.0,
-// aws_route_table.route), split by role. The element has exactly these; an aws_route names the
-// first two destinations destination_cidr_block and destination_ipv6_cidr_block.
+// routeDestinations and routeTargets are the inline route element's fields (provider v6.75.0,
+// aws_route_table.route — internal/service/ec2/vpc_route_table.go), split by role. An aws_route
+// names the first two destinations destination_cidr_block and destination_ipv6_cidr_block.
+//
+// odb_network_arn (an Oracle Database@AWS network target) arrived in provider 6.x. Before it was
+// listed here, every route element on 6.x carried a key this tier did not know, routeElementKeys
+// refused the whole set, and every AWS route table read "modified" on the first drift check after a
+// clean apply (prod, 2026-12-21: aws_route_table.private[0] and .public[0], minutes after the
+// deploy). See routeElementKeys for how a future provider field is now read.
 var (
 	routeDestinations = []string{"cidr_block", "destination_prefix_list_id", "ipv6_cidr_block"}
 	routeTargets      = []string{
 		"carrier_gateway_id", "core_network_arn", "egress_only_gateway_id", "gateway_id", "local_gateway_id",
-		"nat_gateway_id", "network_interface_id", "transit_gateway_id", "vpc_endpoint_id", "vpc_peering_connection_id",
+		"nat_gateway_id", "network_interface_id", "odb_network_arn", "transit_gateway_id", "vpc_endpoint_id",
+		"vpc_peering_connection_id",
 	}
 )
 
 // routeElementKeys renders each inline route element as a routeKey. null is the empty set.
+//
+// A field this tier does not know is read by its VALUE, not refused by its name. Empty ("" or null)
+// it names nothing — the provider writes every schema field on every element, so a new target type
+// is an empty key on every route that does not use it — and is ignored. Set, it may be the route's
+// only target or a second one, which a routeKey cannot express, so the element (and with it the
+// whole set) is refused and the table stays drift. A provider upgrade can therefore only make this
+// tier refuse a route that uses a new target, never accept one it cannot compare.
 func routeElementKeys(v any) (map[string]struct{}, bool) {
 	out := map[string]struct{}{}
 	if v == nil {
@@ -419,8 +436,11 @@ func routeElementKeys(v any) (map[string]struct{}, bool) {
 		if !ok {
 			return nil, false
 		}
-		for k := range m {
-			if !known[k] {
+		for k, val := range m {
+			if known[k] {
+				continue
+			}
+			if s, ok := stringOrNull(val); !ok || s != "" {
 				return nil, false
 			}
 		}
