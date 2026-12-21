@@ -72,30 +72,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/agent-artifact-gallery.tsx
-    phrase: "team"
-    count: 1
-    reason: "a team you belong to: the Teams object, a share target"
-  - file: apps/console/components/agent/agent-knowledge-panel.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/approval-card.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/artifact-share-popover.tsx
-    phrase: "team"
-    count: 1
-    reason: "the Teams object, a share target"
-  - file: apps/console/components/agent/elench/elench-empty-landing.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/elench/elench-suggestions.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/alerts/channel-form.ts
     phrase: "integration"
     count: 1
@@ -312,10 +288,6 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object, an activity category"
-  - file: apps/console/components/settings/agents/agent-policy-page.tsx
-    phrase: "team"
-    count: 1
-    reason: "teams across time zones: people, not tenancy"
   - file: apps/console/components/settings/connected/connected-agents-board.ts
     phrase: "identity"
     count: 1
@@ -500,6 +472,18 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/i18n/messages/en/agent.json
+    phrase: "infrastructure"
+    count: 6
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/agent.json
+    phrase: "team"
+    count: 3
+    reason: "the Teams object as a share target, and teams across time zones: people, not tenancy"
+  - file: apps/console/i18n/messages/en/agent.json
+    phrase: "workspace"
+    count: 2
+    reason: "the AI guard's refusal sentences (lib/billing/ai-guard.ts), mirrored byte for byte so the chat error can recognise and translate them"
   - file: apps/console/i18n/messages/en/billing-settings.json
     phrase: "Apply"
     count: 1
