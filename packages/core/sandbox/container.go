@@ -185,6 +185,14 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		return fmt.Errorf("container sandbox: %w", err)
 	}
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
+	awsEnv, err := selfAWSCredentials(c.Operator, os.Environ(), spec.WorkDir)
+	if err != nil {
+		return fmt.Errorf("container sandbox: %w", err)
+	}
+	if len(awsEnv) > 0 {
+		childEnv = append(childEnv, awsEnv...)
+		sort.Strings(childEnv)
+	}
 	if c.Engines != nil {
 		if err := c.Engines.validate(spec.WorkDir); err != nil {
 			return fmt.Errorf("container sandbox: %w", err)
