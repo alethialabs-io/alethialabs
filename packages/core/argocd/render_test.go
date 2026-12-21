@@ -704,7 +704,7 @@ func TestRender_AzureApplicationGatewayIngress(t *testing.T) {
 	}
 	for _, want := range []string{
 		"name: ingress-azure",
-		"chart: ingress-azure",
+		"repoURL: oci://mcr.microsoft.com/azure-application-gateway/charts/ingress-azure",
 		"fullnameOverride: ingress-azure",
 		"subscriptionId: 00000000-0000-0000-0000-000000000001",
 		"resourceGroup: rg-demo-development",
