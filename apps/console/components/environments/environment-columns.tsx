@@ -90,11 +90,13 @@ export interface EnvironmentColumnsOptions {
 	onEditRules: (env: EnvRow) => void;
 	onEditAdmission: (env: EnvRow) => void;
 	onDuplicate: (env: EnvRow) => void;
+	/** Open the destroy confirmation for `env` (the same one its settings card opens). */
+	onDestroy: (env: EnvRow) => void;
 	onDelete: (env: EnvRow) => void;
 }
 
 /** What a row's menu needs: the environment, its project, where its board is, and the page's handlers. */
-interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project" | "manageDenied" | "onEditAdmission" | "onDuplicate" | "onDelete"> {
+interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project" | "manageDenied" | "onEditAdmission" | "onDuplicate" | "onDestroy" | "onDelete"> {
 	env: EnvRow;
 	projectId: string;
 }
@@ -104,7 +106,7 @@ interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project"
  * cell, so it is on screen at every width: as a last column it was pushed past the table's clipped
  * edge and could not be pressed.
  */
-function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, onDuplicate, onDelete }: RowMenuProps) {
+function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, onDuplicate, onDestroy, onDelete }: RowMenuProps) {
 	// Held here, not in the item: the menu closes on the click, and the item with it.
 	const handover = useHandoverDownload();
 	const released = env.status === "RELEASED";
@@ -142,6 +144,20 @@ function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, 
 				<DropdownMenuItem disabledReason={manageDenied} onClick={() => onDuplicate(env)}>
 					Duplicate
 				</DropdownMenuItem>
+				{/* Destroy tears down what the environment runs in the cloud; it is offered for every
+				    environment, the default one included — it was reachable only from the Architecture
+				    page's settings card (beta run 2026-12-21). A released environment is no longer
+				    Alethia's to tear down (#6927), so it says so. */}
+				<DropdownMenuItem
+					className="text-destructive focus:text-destructive"
+					disabledReason={
+						manageDenied ??
+						(released ? "This environment was released: Alethia no longer manages its resources." : null)
+					}
+					onClick={() => onDestroy(env)}
+				>
+					Destroy environment…
+				</DropdownMenuItem>
 				{/* The default environment is the project's anchor and has no delete: the item is
 				    absent for it, as it always was, not offered and refused. */}
 				{!env.is_default && (
@@ -170,6 +186,7 @@ export function buildEnvironmentColumns({
 	onEditRules,
 	onEditAdmission,
 	onDuplicate,
+	onDestroy,
 	onDelete,
 }: EnvironmentColumnsOptions): ColumnDef<EnvironmentRow>[] {
 	return [
@@ -200,6 +217,7 @@ export function buildEnvironmentColumns({
 								manageDenied={manageDenied}
 								onEditAdmission={onEditAdmission}
 								onDuplicate={onDuplicate}
+								onDestroy={onDestroy}
 								onDelete={onDelete}
 							/>
 							{env.is_default && (

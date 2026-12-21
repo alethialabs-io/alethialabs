@@ -883,6 +883,11 @@ export interface ExecutionMetadata {
 	// update_job_status flags orphan_risk on that runner's later outcome or apply-started report.
 	recovery_failed_at?: string;
 	recovery_failed_reason?: "max_attempts" | "apply_started";
+	// FAILED jobs: the runner's classification of why (apps/runner withCapacityFailure /
+	// withPermissionFailure) — `cloud_capacity` or `cloud_permission` — and the user's next step as a
+	// clause. Read by the job page's failure summary (jobs/[id]/job-failure-summary.tsx).
+	failure_class?: string;
+	failure_hint?: string;
 	// DEPLOY + DETECT_DRIFT jobs (#574): GitOps wiring outcome + apps-Application health
 	// snapshot. On a wiring hard-fail the runner posts a PARTIAL result carrying which step
 	// died; absent on pre-#574 jobs. Mirrors the Go `argocd.GitopsStatus`.

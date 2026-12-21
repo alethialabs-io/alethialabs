@@ -154,6 +154,24 @@ describe("securityMark", () => {
 		});
 		expect(securityMark(null)).toMatchObject({ label: "Not scanned", tone: "muted" });
 	});
+
+	// Beta run 2026-12-21: "Security: Not scanned" after a successful cluster-only deploy, with no
+	// word on why. Scanning is the Trivy Operator add-on, opt-in on every plan.
+	it("says why it is not scanned when the scanner is known", () => {
+		expect(securityMark(null, "absent")).toMatchObject({
+			label: "Not scanned · no Trivy Operator",
+			tone: "muted",
+		});
+		expect(securityMark(null, "installed")).toMatchObject({ label: "Scan pending", tone: "muted" });
+		const unscanned: EvidenceSecurity = { ...base, scanned: false, critical: 0, high: 0, medium: 0, low: 0 };
+		expect(securityMark(unscanned, "absent").label).toBe("Not scanned · no Trivy Operator");
+	});
+
+	it("a scan with no report yet is not an all-clear", () => {
+		const empty: EvidenceSecurity = { ...base, reportCount: 0, critical: 0, high: 0, medium: 0, low: 0 };
+		expect(securityMark(empty)).toMatchObject({ label: "No reports yet", tone: "muted" });
+		expect(securityMark(empty)).not.toMatchObject({ label: "Clean" });
+	});
 });
 
 describe("receiptMark", () => {

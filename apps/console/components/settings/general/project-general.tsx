@@ -17,6 +17,8 @@
 // and the reason beside it; one who may not delete sees Delete disabled with the reason. Nothing is
 // left enabled only to be refused, and nothing is hidden without a word.
 
+import Link from "next/link";
+import { projectGlobalHref } from "@/lib/routing";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -68,7 +70,7 @@ const DELETE_RULE = "This permanently deletes the project. This cannot be undone
 /** What the typed delete confirmation lists above the name field. */
 const DELETE_CONSEQUENCES = [
   "Its environments, design, and promotion history are removed.",
-  "Provisioned cloud resources are not touched — destroy the environments first.",
+  "Provisioned cloud resources are not touched — destroy the environments first, from each one's menu on the Environments page.",
 ] as const;
 
 /**
@@ -235,8 +237,15 @@ function ProjectGeneralForm({
                 Permanently delete{" "}
                 {/* A name with no spaces in it must still wrap inside the card (F014). */}
                 <span className="[overflow-wrap:anywhere]">{project.project_name}</span>, its
-                environments, design, and history. This destroys no cloud resources — destroy the
-                environments first. Cannot be undone.
+                environments, design, and history. This destroys no cloud resources —{" "}
+                {/* Where Destroy is: each environment's row menu (beta run 2026-12-21). */}
+                <Link
+                  href={projectGlobalHref(orgSlug, project.slug ?? project.id, "environments")}
+                  className="underline underline-offset-2"
+                >
+                  destroy the environments first
+                </Link>
+                . Cannot be undone.
               </>
             }
           >

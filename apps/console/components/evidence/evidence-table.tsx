@@ -205,7 +205,7 @@ function EnvRow({
 				<PostureCell mark={driftMark(row.drift)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={securityMark(row.security)} />
+				<PostureCell mark={securityMark(row.security, row.securityScanner)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
 				<PostureCell mark={receiptMark(row.verify)} />

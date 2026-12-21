@@ -30,7 +30,7 @@ export const EVIDENCE_HELP: Record<
 	},
 	security: {
 		title: "Security scan",
-		body: "Reads Trivy-Operator vulnerability reports from the cluster and rolls up critical / high / medium / low findings. “Not scanned” means the Trivy-Operator add-on isn’t installed — never a silent all-clear.",
+		body: "Reads Trivy-Operator vulnerability reports from the cluster and rolls up critical / high / medium / low findings. “Not scanned · no Trivy Operator” means the add-on isn’t installed on that environment — scanning is opt-in on every plan; add Trivy Operator from the environment’s add-ons. “Scan pending” and “No reports yet” mean it is installed and has not reported yet. Never a silent all-clear.",
 		docsHref: `${DOCS}/security-scanning`,
 	},
 	receipt: {
