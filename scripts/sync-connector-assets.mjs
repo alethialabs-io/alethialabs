@@ -75,6 +75,12 @@ const PAIRS = [
 		"infra/connector/alibaba/main.tf",
 		"apps/console/public/connector-terraform/alibaba.tf",
 	],
+	// The CLI's embedded module (`alethia connector alibaba --terraform` writes it out). It had drifted
+	// to the System *FullAccess policies, so it never carried the versioned permission set.
+	[
+		"infra/connector/alibaba/main.tf",
+		"apps/cli/internal/connector/alibaba-connector.tf",
+	],
 ];
 
 let synced = 0;
