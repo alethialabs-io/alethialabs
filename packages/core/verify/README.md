@@ -70,7 +70,7 @@ no-controls allowlist: an Alibaba plan is genuinely inspected.
 | ID | Title | Hard-fail on |
 |----|-------|--------------|
 | `KEYLESS-001` | No static IAM access keys | creating an `aws_iam_access_key` (use OIDC federation instead) |
-| `OIDC-001` | Federated trust bound to a specific subject | a federated role — trust `Action` covering `sts:AssumeRoleWithWebIdentity`, literally or via a wildcard grant (`sts:*`, `*`) — whose trust **lacks a `:sub` condition**, or binds `sub` only with a **`StringLike` wildcard** (the "any repo can assume" footgun) |
+| `OIDC-001` | Federated trust bound to a specific subject | a federated role — trust `Action` covering `sts:AssumeRoleWithWebIdentity`, literally or via a wildcard grant (`sts:*`, `*`) — whose trust **lacks a `:sub` condition**, or binds `sub` only with a **`StringLike` wildcard** (the "any repo can assume" footgun). A trust computed until apply — every IRSA role of a fresh cluster, whose OIDC provider the same apply creates — is judged from its deferred `aws_iam_policy_document` read when the policy is exactly that document's `json`; with the condition keys still unknown, only for the exact pinned module versions in `irsaTrustModules` (`deferred_trust.go`), else **not_evaluable** |
 | `LEASTPRIV-001` | No over-broad IAM grants (named patterns) | `Action:"*"` + `Resource:"*"`; `Allow` + `NotAction`; attaching `AdministratorAccess`/`PowerUserAccess`/`IAMFullAccess`. **Warns** on sensitive service wildcards (`iam:*`,`kms:*`,…) with `Resource:"*"`. **Not-evaluable** when the policy body is computed or only referenced by ARN. |
 
 **GCP**

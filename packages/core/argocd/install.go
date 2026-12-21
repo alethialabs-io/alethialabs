@@ -5,6 +5,7 @@ package argocd
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -688,28 +689,16 @@ func isCRDPendingEstablishment(kubectlOutput string) bool {
 // bounded by externalSecretsStoreMaxWait in total, so this wait cannot double the deploy's worst case.
 func awaitClusterSecretStoreCRD(deadline time.Time, stdout, stderr io.Writer) bool {
 	fmt.Fprintf(stdout, "Waiting for the %s CRD to become Established...\n", clusterSecretStoreCRD)
-	for attempt := 1; ; attempt++ {
-		// Both streams are captured: kubectl writes `Error from server (NotFound)` to stderr, but
-		// classifying on one stream is how a diagnostic ends up reading a failure it never saw.
-		var captured bytes.Buffer
-		err := waitForCRDEstablished(clusterSecretStoreCRD,
-			io.MultiWriter(stdout, &captured), io.MultiWriter(stderr, &captured))
-		if err == nil {
-			fmt.Fprintf(stdout, "  ✓ %s is Established.\n", clusterSecretStoreCRD)
-			return true
-		}
-		if !isCRDPendingEstablishment(captured.String()) || !time.Now().Before(deadline) {
-			fmt.Fprintf(stderr, "Warning: could not confirm the %s CRD is Established (%v) — "+
-				"NOT treating that as ready. Applying the store anyway; its retry still absorbs a CRD "+
-				"that is mid-registration, and the apply's own outcome decides this step.\n",
-				clusterSecretStoreCRD, err)
-			return false
-		}
-		fmt.Fprintf(stdout, "  %s isn't Established yet (attempt %d) — waiting %s for ArgoCD to "+
-			"finish installing the external-secrets operator...\n",
-			clusterSecretStoreCRD, attempt, clusterSecretStoreCRDPollInterval)
-		time.Sleep(clusterSecretStoreCRDPollInterval)
+	err := AwaitCRDsEstablished(context.Background(), []string{clusterSecretStoreCRD}, deadline,
+		clusterSecretStoreCRDPollInterval, stdout)
+	if err == nil {
+		return true
 	}
+	fmt.Fprintf(stderr, "Warning: could not confirm the %s CRD is Established (%v) — "+
+		"NOT treating that as ready. Applying the store anyway; its retry still absorbs a CRD "+
+		"that is mid-registration, and the apply's own outcome decides this step.\n",
+		clusterSecretStoreCRD, err)
+	return false
 }
 
 // applyStoreAwaitingOperator waits for the ClusterSecretStore CRD to be Established, then applies a
@@ -765,12 +754,26 @@ func applyStoreAwaitingOperator(manifest string, stdout, stderr io.Writer) error
 // (crash-looping) and the unguarded AWS ClusterSecretStore applied on every cloud. Deletes are
 // best-effort + idempotent (--ignore-not-found); deleting the Application cascades removal of
 // the controller through its resources-finalizer.
-func CleanupSkippedInfraServices(facts *InfraFacts, stdout, stderr io.Writer) {
+//
+// A reaper whose KIND the cluster does not serve has nothing to reap: on a cluster that never
+// installed cert-manager there is no ClusterIssuer CRD, and `kubectl delete clusterissuer` fails with
+// "the server doesn't have a resource type" even with --ignore-not-found. That is success, not a
+// warning (deleteIfKindServed, #9661).
+//
+// It returns one sentence per delete that really failed, in a stable order, for the deploy's
+// warnings: an orphan we could not remove is something the operator should see without reading the
+// log. Each is also written to stderr, as before.
+func CleanupSkippedInfraServices(facts *InfraFacts, stdout, stderr io.Writer) []string {
+	var warnings []string
+	warn := func(msg string) {
+		fmt.Fprintf(stderr, "Warning: %s\n", msg)
+		warnings = append(warnings, msg)
+	}
 	if !facts.DNSEnabled || facts.DomainName == "" || facts.DNSProvider() == "" {
 		cmd := "kubectl delete application external-dns -n argocd --ignore-not-found --timeout=60s"
-		fmt.Fprintln(stdout, "external-dns is not rendered for this configuration — removing any stale install...")
+		fmt.Fprintln(stdout, "external-dns is not rendered for this configuration (no DNS domain, or no DNS provider for it) — removing any stale install...")
 		if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
-			fmt.Fprintf(stderr, "Warning: could not remove stale external-dns application: %v\n", err)
+			warn(fmt.Sprintf("could not remove stale external-dns application: %v", err))
 		}
 	}
 	// The cert-manager ClusterIssuer, when cert-manager no longer renders for this deploy (the
@@ -790,20 +793,25 @@ func CleanupSkippedInfraServices(facts *InfraFacts, stdout, stderr io.Writer) {
 	// stale issuer standing on exactly the deploys that never create one.
 	if !facts.CertManagerIssuerEnabled() {
 		cmd := fmt.Sprintf("kubectl delete clusterissuer %s --ignore-not-found --timeout=60s", CertManagerIssuerName)
-		if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
-			fmt.Fprintf(stderr, "Warning: could not remove stale cert-manager ClusterIssuer %s: %v\n", CertManagerIssuerName, err)
+		if err := deleteIfKindServed(cmd, stdout, stderr); err != nil {
+			warn(fmt.Sprintf("could not remove stale cert-manager ClusterIssuer %s: %v", CertManagerIssuerName, err))
 		}
 	}
 	esoStores := clusterSecretStoreRenderSet(facts)
+	names := make([]string, 0, len(esoStores))
 	for name, renders := range esoStores {
-		if renders {
-			continue
-		}
-		cmd := fmt.Sprintf("kubectl delete clustersecretstore %s --ignore-not-found --timeout=60s", name)
-		if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
-			fmt.Fprintf(stderr, "Warning: could not remove stale ClusterSecretStore %s: %v\n", name, err)
+		if !renders {
+			names = append(names, name)
 		}
 	}
+	sort.Strings(names)
+	for _, name := range names {
+		cmd := fmt.Sprintf("kubectl delete clustersecretstore %s --ignore-not-found --timeout=60s", name)
+		if err := deleteIfKindServed(cmd, stdout, stderr); err != nil {
+			warn(fmt.Sprintf("could not remove stale ClusterSecretStore %s: %v", name, err))
+		}
+	}
+	return warnings
 }
 
 // ApplyManifest kubectl-applies a single in-memory manifest (e.g. a hardened BYO AppProject) via

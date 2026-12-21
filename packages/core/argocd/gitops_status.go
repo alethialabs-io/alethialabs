@@ -62,9 +62,12 @@ type GitopsStatus struct {
 	// secret. They explain why a rendered service may boot misconfigured — surfaced so the
 	// operator sees them without digging through raw deploy logs. The add-on stage appends one more
 	// kind: a BYO chart the runner refused to deploy because its namespace is malformed or reserved
-	// for the platform (#6439). Contains NO secret values (env/kind/facet/provider names, add-on ids
-	// and namespaces only). Empty ⇒ generation was clean and no BYO chart was refused (generation is
-	// skipped for a bring-your-own manifests repo).
+	// for the platform (#6439). The post-apply cluster bootstrap prepends its own (#9661): an
+	// optional step that did not complete (the external-secrets store, the cert-manager issuer, a
+	// stale object it could not remove) and, on a failed deploy, the required step that failed it.
+	// Contains NO secret values (env/kind/facet/provider names, add-on ids
+	// and namespaces only). Empty ⇒ generation was clean, no BYO chart was refused and every bootstrap
+	// step completed (generation is skipped for a bring-your-own manifests repo).
 	ManifestWarnings []string `json:"manifest_warnings,omitempty"`
 	// ByoAdmission is each bring-your-own namespace's admission mode as this deploy left it, and what
 	// its rules refuse there (#6541). Empty when the environment has no BYO chart, or when the deploy
