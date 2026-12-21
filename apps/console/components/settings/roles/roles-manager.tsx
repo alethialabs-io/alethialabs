@@ -14,7 +14,7 @@
 import { Lock, Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { createTranslator, useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { planMeta } from "@repo/plan-catalog";
 import { deleteRole, type RoleRow } from "@/app/server/actions/roles";
@@ -22,8 +22,6 @@ import { ClassificationChips } from "@/components/classification/classification-
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { roleDisplayName } from "@/lib/authz/registry";
-import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { manageReason } from "@/components/errors/manage-gate";
 import { FEATURE_UPSELLS } from "@/components/settings/upgrade/feature-catalog";
@@ -141,11 +139,12 @@ export const CUSTOM_ROLES_PLAN_REASON = `Custom roles are available on the ${pla
  * the viewer's role. One answer, shown on the disabled button — it used to be an enabled button that
  * opened an upgrade dialog, beside Edit and Delete disabled with no reason at all (R6 E-09).
  */
-export function createRoleReason(entitled: boolean, canManage: boolean, locale: Locale = "en"): string | null {
-	if (!entitled) {
-		const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.roles.manager" });
-		return t("planReason", { plan: planMeta(FEATURE_UPSELLS.roles.requiredPlan).name });
-	}
+export function createRoleReason(
+	entitled: boolean,
+	canManage: boolean,
+	planReason: string = CUSTOM_ROLES_PLAN_REASON,
+): string | null {
+	if (!entitled) return planReason;
 	return manageReason({ canManage });
 }
 
@@ -157,7 +156,6 @@ export function RolesManager() {
 	const catalog = useRoleCatalogQuery();
 	const t = useTranslations("access.roles.manager");
 	const tRoles = useTranslations("access.roles");
-	const locale = useLocale();
 	const builtin = catalog.data?.builtin ?? NO_BUILTINS;
 	const canManage = catalog.data?.canManage === true;
 	const storeEntitled = useEntitlement("customRoles");
@@ -211,7 +209,13 @@ export function RolesManager() {
 	const [deleting, setDeleting] = useState<RoleRow | null>(null);
 	// The name the delete confirmation is RENDERING, which outlives `deleting` by one close.
 	const [deletingName, setDeletingName] = useState("");
-	const createReason = createRoleReason(entitled, canManage, locale);
+	// The plan sentence in the interface language, from the hook: the catalogue index is not imported
+	// here, so the roles page does not carry every namespace in both languages (R10).
+	const createReason = createRoleReason(
+		entitled,
+		canManage,
+		t("planReason", { plan: planMeta(FEATURE_UPSELLS.roles.requiredPlan).name }),
+	);
 
 	// Built-ins ship with the page bootstrap, not the query, so they are narrowed by the pure
 	// `filterBuiltins` predicate rather than a server round-trip.
