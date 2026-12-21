@@ -39,9 +39,12 @@ services:
     image: "ghcr.io/alethialabs-io/runner:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
     # Not the box's .env: runner.env holds only the settings the runner reads, written from .env by
-    # the deploy (scripts/ci/deploy-console-remote.sh says which and why).
+    # the deploy (scripts/ci/deploy-console-remote.sh says which and why) before any compose command
+    # runs. Not `required` only so the overlay renders where no deploy has run (CI's static checks);
+    # a runner started without it has no registration and does not come up.
     env_file: !override
-      - runner.env
+      - path: runner.env
+        required: false
     environment:
       # PRODUCTION CANNOT PROVISION AWS OR GCP WITHOUT THIS (#3348).
       #
