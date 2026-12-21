@@ -91,6 +91,15 @@ export function StatusCallout({
   );
 }
 
+/** How many missing permissions the callout names before it counts the rest. */
+const NAMED_MISSING = 8;
+
+/** Names the first few missing permissions and counts the rest, so a long list stays one line. */
+function summarizeMissing(missing: readonly string[]): string {
+  if (missing.length <= NAMED_MISSING) return missing.join(", ");
+  return `${missing.slice(0, NAMED_MISSING).join(", ")} and ${missing.length - NAMED_MISSING} more`;
+}
+
 /**
  * Where a connect press stands, said once in one place under the form: verifying (with a Cancel,
  * so the flow can never get stuck), verified — a fully CONNECTED account or a DEGRADED one
@@ -111,12 +120,14 @@ export function ConnectStatus({
   if (state.phase === "success") {
     if (state.status === "degraded") {
       const missing = state.missingPermissions?.length
-        ? ` (${state.missingPermissions.join(", ")})`
+        ? ` (${summarizeMissing(state.missingPermissions)})`
         : "";
+      // A role made by an older setup script is the usual cause, and the fix is the command above:
+      // re-running it upgrades the role in place. Plans and deploys are refused until it is current.
       return (
         <StatusCallout live variant="pending" title="Connected — limited permissions">
-          {successText} Some provisioning permissions look missing{missing} —
-          provisioning may fail until the role is widened.
+          {successText} Some provisioning permissions are missing{missing}. Re-run the setup
+          command above to upgrade the connection; plans and deploys are refused until it is.
         </StatusCallout>
       );
     }
