@@ -17,7 +17,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Bell } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
+import { useTranslations } from "next-intl";
+import { usePolicyFormMessages } from "@/components/alerts/alerts-labels";
 import { useForm, useWatch } from "react-hook-form";
 import { createPolicy } from "@/app/server/actions/alerts";
 import type { AlertsHub } from "@/components/alerts/alerts-hub";
@@ -84,6 +86,10 @@ export function PolicySheet({
 	onGoChannels,
 }: PolicySheetProps) {
 	const { categories, channels, advancedAlerting, conditionOptions } = hub;
+	const t = useTranslations("alerts.policySheet");
+	const tp = useTranslations("alerts.policies");
+	const formMessages = usePolicyFormMessages();
+	const schema = useMemo(() => policyFormSchema(formMessages), [formMessages]);
 	const wasOpen = useRef(false);
 	// The switch's name is the visible row title, by reference — `role="switch"` takes its name
 	// from the author only, so the text beside it names nothing unless it is pointed at (#4352).
@@ -91,7 +97,7 @@ export function PolicySheet({
 	const enableDescId = useId();
 
 	const form = useForm<PolicyFormValues>({
-		resolver: zodResolver(policyFormSchema),
+		resolver: zodResolver(schema),
 		defaultValues: NEW_POLICY_FORM,
 		mode: "onChange",
 	});
@@ -114,7 +120,7 @@ export function PolicySheet({
 
 	const mutation = useActionMutation(createPolicy, {
 		invalidates: alertsKeys(),
-		successMessage: "Policy created",
+		successMessage: t("created"),
 		closes: onOpenChange,
 		// The server's validation lands on the field it names; anything else in the root error
 		// under the form, never lost.
@@ -145,10 +151,10 @@ export function PolicySheet({
 						</span>
 						<div>
 							<SheetTitle className="font-display text-base">
-								New alert policy
+								{t("title")}
 							</SheetTitle>
 							<SheetDescription className="text-xs">
-								Watch a set of events and route them to your channels.
+								{t("description")}
 							</SheetDescription>
 						</div>
 					</div>
@@ -158,10 +164,10 @@ export function PolicySheet({
 					{/* details */}
 					<section className="space-y-4">
 						<div className="space-y-2">
-							<Label htmlFor="policy-name">Name</Label>
+							<Label htmlFor="policy-name">{t("name")}</Label>
 							<Input
 								id="policy-name"
-								placeholder="Production deploy failures"
+								placeholder={t("namePlaceholder")}
 								{...form.register("name")}
 							/>
 							{errors.name && (
@@ -169,21 +175,21 @@ export function PolicySheet({
 							)}
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="policy-desc">Description (optional)</Label>
+							<Label htmlFor="policy-desc">{t("descriptionLabel")}</Label>
 							<Textarea
 								id="policy-desc"
 								rows={2}
-								placeholder="What this policy watches and why"
+								placeholder={tp("descriptionPlaceholder")}
 								{...form.register("description")}
 							/>
 						</div>
 						<div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
 							<div>
 								<div id={enableLabelId} className="text-sm">
-									Enable on create
+									{t("enableOnCreate")}
 								</div>
 								<div id={enableDescId} className="text-muted-foreground text-xs">
-									Start routing matching events immediately.
+									{t("enableOnCreateHint")}
 								</div>
 							</div>
 							<Switch
@@ -201,16 +207,15 @@ export function PolicySheet({
 					<section className="space-y-3">
 						<div className="flex items-center gap-1.5">
 							<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-								Trigger · events
+								{tp("trigger")}
 							</span>
-							<FieldHelp title="Events">
-								Each event is a key (e.g.{" "}
-								<code className="font-mono">system.job.failed</code>); the policy
-								fires when any selected event occurs. Security (PDP) events require
-								an Enterprise plan.
+							<FieldHelp title={t("events")}>
+								{t.rich("eventsHelp", {
+									code: (chunks) => <code className="font-mono">{chunks}</code>,
+								})}
 							</FieldHelp>
 							<span className="ml-auto font-mono text-ui-2xs text-muted-foreground">
-								{eventPatterns.length} selected
+								{t("selected", { count: eventPatterns.length })}
 							</span>
 						</div>
 						<EventMatrix
@@ -239,12 +244,9 @@ export function PolicySheet({
 					<section className="space-y-3">
 						<div className="flex items-center gap-1.5">
 							<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-								Routing · channels
+								{tp("routing")}
 							</span>
-							<FieldHelp title="Routing">
-								Bind one or more channels. Optionally give a channel a severity
-								floor so it only receives, say, critical events.
-							</FieldHelp>
+							<FieldHelp title={t("routingHelpTitle")}>{t("routingHelp")}</FieldHelp>
 						</div>
 						<ChannelRouting
 							channels={channels}
@@ -265,7 +267,7 @@ export function PolicySheet({
 					{/* conditions */}
 					<section className="space-y-3">
 						<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-							Conditions
+							{tp("conditions")}
 						</span>
 						<PolicyConditions
 							options={conditionOptions}
@@ -292,12 +294,8 @@ export function PolicySheet({
 					{/* throttle */}
 					<section className="space-y-2">
 						<div className="flex items-center gap-1.5">
-							<Label>Notify at most once per</Label>
-							<FieldHelp title="Throttle & grouping">
-								Repeats of the same event subject within this window collapse into a
-								single notification, so a flapping condition will not spam your
-								channels.
-							</FieldHelp>
+							<Label>{tp("notifyOnce")}</Label>
+							<FieldHelp title={t("throttleTitle")}>{t("throttleHelp")}</FieldHelp>
 						</div>
 						<ThrottleField
 							value={throttleSeconds}
@@ -314,19 +312,19 @@ export function PolicySheet({
 						onClick={() => requestOpenChange(false)}
 						disabled={saving}
 					>
-						Cancel
+						{t("cancel")}
 					</Button>
 					<Button size="sm" onClick={onSubmit} disabled={saving}>
-						{saving ? "Creating…" : "Create policy"}
+						{saving ? t("creating") : t("create")}
 					</Button>
 				</SheetFooter>
 			</SheetContent>
 		</Sheet>
 		<DiscardPrompt
 			{...unsaved.prompt}
-			title="Discard this policy?"
-			description="What you entered has not been saved."
-			confirmLabel="Discard"
+			title={t("discardTitle")}
+			description={t("discardDescription")}
+			confirmLabel={t("discard")}
 		/>
 		</>
 	);

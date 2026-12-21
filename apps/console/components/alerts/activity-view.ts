@@ -15,6 +15,7 @@
 
 import { useMemo } from "react";
 import type { DeliveryDTO } from "@/app/server/actions/alerts";
+import { useAlertsLabels } from "@/components/alerts/alerts-labels";
 import {
 	labelled,
 	NO_OPTIONS,
@@ -23,7 +24,6 @@ import {
 import {
 	ACTIVITY_URL_PARAMS,
 	DEFAULT_ACTIVITY_FILTERS,
-	DELIVERY_STATUS_LABEL,
 	type FacetCount,
 	normalizeActivityQuery,
 } from "@/components/alerts/alerts-query";
@@ -56,6 +56,7 @@ export interface ActivityView {
  * key and a filter change starts the walk again at page one.
  */
 export function useActivityView(): ActivityView {
+	const labels = useAlertsLabels();
 	const filters = useAlertActivityFilters((s) => s.filters);
 	const urlRead = useFilterUrlSync(
 		useAlertActivityFilters,
@@ -70,9 +71,9 @@ export function useActivityView(): ActivityView {
 	const list = useKeysetList(orpc.alerts.deliveries, query);
 	const facets = useMemo(
 		() => ({
-			status: labelled(list.facets?.status ?? NO_OPTIONS, DELIVERY_STATUS_LABEL),
+			status: labelled(list.facets?.status ?? NO_OPTIONS, labels.deliveryStatus),
 		}),
-		[list.facets],
+		[list.facets, labels],
 	);
 	return {
 		list,

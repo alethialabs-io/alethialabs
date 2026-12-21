@@ -20,6 +20,7 @@ import {
 	EmptyTitle,
 } from "@repo/ui/empty";
 import { EvIcon, type IconKey } from "../evidence-status";
+import { useTranslations } from "next-intl";
 
 /** A purposeful empty state for one drawer tab: icon, headline, one honest sentence, and a
  * "Learn more →" docs link so the term is never a dead-end. */
@@ -37,6 +38,7 @@ export function TabEmpty({
 	docsHref?: string;
 	action?: React.ReactNode;
 }) {
+	const t = useTranslations("evidence.drawer");
 	return (
 		<Empty className="gap-3 rounded-md border border-dashed px-6 py-10 md:p-10">
 			<EmptyHeader className="gap-1">
@@ -57,7 +59,7 @@ export function TabEmpty({
 							href={docsHref}
 							className="inline-flex items-center gap-1 border-b border-border-strong pb-0.5 font-mono text-ui-xs text-text-secondary transition-colors hover:border-text-primary hover:text-text-primary"
 						>
-							Learn more
+							{t("learnMore")}
 							<EvIcon name="arrow-right" size={11} />
 						</a>
 					)}

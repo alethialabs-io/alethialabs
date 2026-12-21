@@ -7,6 +7,7 @@
 // narrows — empty means "all". Shared by the policy create sheet and the inline editor.
 
 import { Boxes, ListChecks, Workflow } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ConditionOptions } from "@/lib/rpc/procedures/alerts";
 import { FieldHelp } from "@/components/alerts/field-help";
 import {
@@ -47,23 +48,22 @@ export function PolicyConditions({
 	options,
 	editable,
 }: PolicyConditionsProps) {
+	const t = useTranslations("alerts.conditions");
 	const patch = (p: Partial<ConditionsValue>) => onChange({ ...value, ...p });
 	const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 
 	if (!editable) {
 		const parts: string[] = [];
-		const sevLabel = MIN_SEV_OPTIONS.find(
-			(o) => o.value === value.min_severity,
-		)?.label;
-		if (value.min_severity !== "any" && sevLabel) parts.push(sevLabel);
-		if (value.project_ids.length) parts.push(`${value.project_ids.length} project(s)`);
-		if (value.job_types.length) parts.push(`${value.job_types.length} job type(s)`);
+		const sevOption = MIN_SEV_OPTIONS.find((o) => o.value === value.min_severity);
+		if (value.min_severity !== "any" && sevOption) parts.push(t(sevOption.label));
+		if (value.project_ids.length) parts.push(t("projectCount", { count: value.project_ids.length }));
+		if (value.job_types.length) parts.push(t("jobTypeCount", { count: value.job_types.length }));
 		if (value.resource_types.length)
-			parts.push(`${value.resource_types.length} resource type(s)`);
-		if (value.actions.length) parts.push(`${value.actions.length} action(s)`);
+			parts.push(t("resourceTypeCount", { count: value.resource_types.length }));
+		if (value.actions.length) parts.push(t("actionCount", { count: value.actions.length }));
 		return (
 			<p className="text-muted-foreground text-xs">
-				{parts.length ? parts.join(" · ") : "Fires on every matching event."}
+				{parts.length ? parts.join(" · ") : t("everyEvent")}
 			</p>
 		);
 	}
@@ -72,11 +72,8 @@ export function PolicyConditions({
 		<div className="space-y-4">
 			<div className="space-y-2">
 				<div className="flex items-center gap-1.5">
-					<Label>Minimum severity</Label>
-					<FieldHelp title="Minimum severity">
-						Only fire when the event severity is at or above this level — useful to
-						mute info-level noise across many events.
-					</FieldHelp>
+					<Label>{t("minSeverity")}</Label>
+					<FieldHelp title={t("minSeverity")}>{t("minSeverityHelp")}</FieldHelp>
 				</div>
 				<Select
 					value={value.min_severity}
@@ -88,7 +85,7 @@ export function PolicyConditions({
 					<SelectContent>
 						{MIN_SEV_OPTIONS.map((o) => (
 							<SelectItem key={o.value} value={o.value}>
-								{o.label}
+								{t(o.label)}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -97,47 +94,42 @@ export function PolicyConditions({
 
 			<div className="space-y-2">
 				<div className="flex items-center gap-1.5">
-					<Label>Scope</Label>
-					<FieldHelp title="Scope filters">
-						Narrow the policy to specific resources. Each filter is an AND
-						constraint; leaving one empty means it matches everything. Job/project
-						filters apply to deploy events; resource/action filters apply to access
-						(PDP) events.
-					</FieldHelp>
+					<Label>{t("scope")}</Label>
+					<FieldHelp title={t("scopeFilters")}>{t("scopeHelp")}</FieldHelp>
 				</div>
 				<div className="flex flex-wrap gap-2">
 					<FacetFilter
-						label="Projects"
+						label={t("projects")}
 						icon={Boxes}
 						options={options.projects}
 						value={value.project_ids}
 						onChange={(v) => patch({ project_ids: v })}
-						searchPlaceholder="Search projects…"
-						emptyText="No projects."
+						searchPlaceholder={t("searchProjects")}
+						emptyText={t("noProjects")}
 					/>
 					<FacetFilter
-						label="Job types"
+						label={t("jobTypes")}
 						icon={Workflow}
 						options={opts(options.jobTypes)}
 						value={value.job_types}
 						onChange={(v) => patch({ job_types: v })}
-						searchPlaceholder="Search job types…"
+						searchPlaceholder={t("searchJobTypes")}
 					/>
 					<FacetFilter
-						label="Resource types"
+						label={t("resourceTypes")}
 						icon={Boxes}
 						options={opts(options.resourceTypes)}
 						value={value.resource_types}
 						onChange={(v) => patch({ resource_types: v })}
-						searchPlaceholder="Search resource types…"
+						searchPlaceholder={t("searchResourceTypes")}
 					/>
 					<FacetFilter
-						label="Actions"
+						label={t("actions")}
 						icon={ListChecks}
 						options={opts(options.actions)}
 						value={value.actions}
 						onChange={(v) => patch({ actions: v })}
-						searchPlaceholder="Search actions…"
+						searchPlaceholder={t("searchActions")}
 					/>
 				</div>
 			</div>

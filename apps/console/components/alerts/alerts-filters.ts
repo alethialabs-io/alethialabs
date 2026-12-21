@@ -39,18 +39,16 @@
 // maps are not in the database.
 
 import { useMemo } from "react";
+import { useAlertsLabels } from "@/components/alerts/alerts-labels";
 import type { ChannelDTO, PolicyDTO } from "@/app/server/actions/alerts";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
-	CHANNEL_STATUS_LABEL,
 	CHANNEL_URL_PARAMS,
 	DEFAULT_CHANNEL_FILTERS,
 	DEFAULT_POLICY_FILTERS,
 	type FacetCount,
 	normalizeChannelsQuery,
 	normalizePoliciesQuery,
-	POLICY_KIND_LABEL,
-	POLICY_STATUS_LABEL,
 	POLICY_URL_PARAMS,
 } from "@/components/alerts/alerts-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -151,6 +149,7 @@ export const NO_OPTIONS: FacetOption[] = [];
 
 /** Channels: URL-synced, debounced filters resolved by `alerts.channels(query)`. */
 export function useChannelsView(): ChannelsView {
+	const labels = useAlertsLabels();
 	const filters = useAlertChannelFilters((s) => s.filters);
 	const urlRead = useFilterUrlSync(
 		useAlertChannelFilters,
@@ -168,10 +167,10 @@ export function useChannelsView(): ChannelsView {
 			types: labelled(page.data?.facets.types ?? NO_OPTIONS),
 			status: labelled(
 				page.data?.facets.status ?? NO_OPTIONS,
-				CHANNEL_STATUS_LABEL,
+				labels.channelStatus,
 			),
 		}),
-		[page.data],
+		[page.data, labels],
 	);
 	return {
 		rows: page.data?.rows ?? [],
@@ -188,6 +187,7 @@ export function useChannelsView(): ChannelsView {
 
 /** Policies: URL-synced, debounced filters resolved by `alerts.policies(query)`. */
 export function usePoliciesView(): PoliciesView {
+	const labels = useAlertsLabels();
 	const filters = useAlertPolicyFilters((s) => s.filters);
 	const urlRead = useFilterUrlSync(
 		useAlertPolicyFilters,
@@ -204,12 +204,12 @@ export function usePoliciesView(): PoliciesView {
 		() => ({
 			status: labelled(
 				page.data?.facets.status ?? NO_OPTIONS,
-				POLICY_STATUS_LABEL,
+				labels.policyStatus,
 			),
-			kinds: labelled(page.data?.facets.kinds ?? NO_OPTIONS, POLICY_KIND_LABEL),
+			kinds: labelled(page.data?.facets.kinds ?? NO_OPTIONS, labels.policyKind),
 			channels: labelled(page.data?.facets.channels ?? NO_OPTIONS),
 		}),
-		[page.data],
+		[page.data, labels],
 	);
 	return {
 		rows: page.data?.rows ?? [],

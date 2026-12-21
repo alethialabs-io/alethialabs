@@ -12,16 +12,19 @@ import { AgentIcon } from "@/components/agents/agent-icon";
 import { agentAppFor } from "@/lib/agents/catalog";
 import type { ApprovalOperation, ApprovalStatus } from "@/lib/approvals/types";
 import type { CredentialKind } from "@/lib/authz/types";
-import { APPROVAL_STATUS, CREDENTIAL_LABEL, OPERATION_LABEL } from "./approval-vocabulary";
+import { useTranslations } from "next-intl";
+import { APPROVAL_STATUS } from "./approval-vocabulary";
 
 /** An approval's effective status. */
 export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
-	const { label, tier } = APPROVAL_STATUS[status];
-	return <StatusBadge status={status} tier={tier} label={label} />;
+	const t = useTranslations("approvals.words.status");
+	const { tier } = APPROVAL_STATUS[status];
+	return <StatusBadge status={status} tier={tier} label={t(status)} />;
 }
 
 /** The operation: Destroy and Release (both end what Alethia manages) are filled ink tags, Deploy an outlined one. */
 export function OperationTag({ operation }: { operation: ApprovalOperation }) {
+	const t = useTranslations("approvals.words.operation");
 	return (
 		<span
 			data-operation={operation}
@@ -30,16 +33,17 @@ export function OperationTag({ operation }: { operation: ApprovalOperation }) {
 				operation !== "deploy" ? "border-foreground bg-foreground text-background" : "border-border text-text-secondary",
 			)}
 		>
-			{OPERATION_LABEL[operation]}
+			{t(operation)}
 		</span>
 	);
 }
 
 /** The Production stage pill: filled ink, the one stage that is marked. */
 export function ProductionPill() {
+	const t = useTranslations("approvals.marks");
 	return (
 		<span className="inline-flex shrink-0 items-center rounded-full bg-foreground px-2 font-mono text-ui-2xs uppercase tracking-wide text-background">
-			Production
+			{t("production")}
 		</span>
 	);
 }
@@ -77,13 +81,14 @@ export function RequesterMark({
 	size?: number;
 	className?: string;
 }) {
+	const tc = useTranslations("approvals.words.credential");
 	if (approval.requester_credential === "agent_oauth") {
 		const app = approval.requester_credential_ref ? agentAppFor(approval.requester_credential_ref) : null;
 		return (
 			<AgentIcon
 				mark={app?.mark ?? null}
 				icon={app ? null : approval.requester_credential_icon}
-				name={app?.name ?? approval.requester_credential_name ?? CREDENTIAL_LABEL.agent_oauth}
+				name={app?.name ?? approval.requester_credential_name ?? tc("agent_oauth")}
 				size={size}
 				decorative
 				className={className}

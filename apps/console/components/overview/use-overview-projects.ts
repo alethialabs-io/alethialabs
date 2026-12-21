@@ -4,7 +4,6 @@
 
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import type { ProjectListItem } from "@/app/server/actions/projects";
-import { MANAGE_DENIED_REASON, MANAGE_PENDING_REASON } from "@/components/errors/manage-gate";
 import { KEYSET_MAX_LIMIT } from "@/lib/queries/keyset";
 import type { ProjectsFacets, ProjectsPage } from "@/lib/queries/projects";
 import { type KeysetList, useKeysetList } from "@/lib/query/use-keyset-list";
@@ -77,12 +76,15 @@ export function starredFirst<Row extends { id: string }>(
 	return [...lead, ...rows.filter((row) => !shown.has(row.id))];
 }
 
+/** Why the viewer cannot create a project yet: the access read is pending, or it said no. */
+export type CreateProjectBlock = "pending" | "denied";
+
 /**
  * Why the viewer cannot create a project yet, or `null` when they can. Disabled with a reason until
  * the server has said the viewer may; a read that FAILED says nothing either way, so the entry is
- * left usable and `~/new` decides for itself.
+ * left usable and `~/new` decides for itself. The caller words the reason in the interface language.
  */
-export function createProjectReason(summary: UseQueryResult<OverviewProjectsSummary>): string | null {
-	if (summary.data === undefined) return summary.isError ? null : MANAGE_PENDING_REASON;
-	return summary.data.canCreate ? null : MANAGE_DENIED_REASON;
+export function createProjectBlock(summary: UseQueryResult<OverviewProjectsSummary>): CreateProjectBlock | null {
+	if (summary.data === undefined) return summary.isError ? null : "pending";
+	return summary.data.canCreate ? null : "denied";
 }

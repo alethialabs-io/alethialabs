@@ -14,16 +14,17 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { cn } from "@repo/ui/utils";
 import { AlertsCard } from "@/components/overview/alerts-card";
 import { type OverviewState, overviewSearch } from "@/components/overview/overview-state";
 import { OverviewToolbar } from "@/components/overview/overview-toolbar";
-import { PROJECTS_HEADING, ProjectsGrid } from "@/components/overview/projects-grid";
+import { ProjectsGrid, createReasonKey } from "@/components/overview/projects-grid";
 import { RecentJobsCard } from "@/components/overview/recent-jobs-card";
 import { UsageCard } from "@/components/overview/usage-card";
 import {
-	createProjectReason,
+	createProjectBlock,
 	useOverviewProjects,
 	useOverviewProjectsSummary,
 } from "@/components/overview/use-overview-projects";
@@ -45,11 +46,13 @@ export function OverviewClient({
 	 */
 	jobsPrefetched?: boolean;
 }) {
+	const t = useTranslations("overview.projects");
 	const router = useRouter();
 	const pathname = usePathname();
 	const [navigating, startTransition] = useTransition();
 	const list = useOverviewProjects(state);
 	const summary = useOverviewProjectsSummary();
+	const createKey = createReasonKey(createProjectBlock(summary));
 
 	// Merge a partial change into the address. The route re-reads the grid for the new address and
 	// hands it down, so the browser's read of the same input is answered from that.
@@ -68,7 +71,7 @@ export function OverviewClient({
 				orgSlug={orgSlug}
 				state={state}
 				facets={list.facets ?? NO_FACETS}
-				createProjectReason={createProjectReason(summary)}
+				createProjectReason={createKey === null ? null : t(createKey)}
 				onChange={onChange}
 			/>
 
@@ -84,8 +87,8 @@ export function OverviewClient({
 				{/* Right column: the projects. "Projects" names a SECTION of the overview, not the route
 				    (the breadcrumb says "Overview"). No count beside it: the list carries none
 				    (lib/query/README.md → "Counts", the maintainer's 2026-11-24 ruling, #7481). */}
-				<section aria-label={PROJECTS_HEADING}>
-					<SectionHeading title={PROJECTS_HEADING} className="mb-3" />
+				<section aria-label={t("heading")}>
+					<SectionHeading title={t("heading")} className="mb-3" />
 					<div className={cn("transition-opacity", navigating && "opacity-60")}>
 						<ProjectsGrid
 							orgSlug={orgSlug}

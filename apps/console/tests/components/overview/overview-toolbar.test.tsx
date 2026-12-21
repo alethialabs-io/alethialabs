@@ -31,11 +31,11 @@ vi.mock("@/components/org/upgrade-sheet-provider", () => ({
 
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import type { OverviewState } from "@/components/overview/overview-state";
-import {
-	INVITE_PENDING_REASON,
-	INVITE_UNKNOWN_REASON,
-	OverviewToolbar,
-} from "@/components/overview/overview-toolbar";
+import { OverviewToolbar } from "@/components/overview/overview-toolbar";
+
+/** The member entry's reasons, as the English catalogue words them (`overview.toolbar`). */
+const INVITE_PENDING_REASON = "Checking your plan.";
+const INVITE_UNKNOWN_REASON = "Couldn't check your plan. Retry the Usage card.";
 import { never, reads, renderWithReads } from "./rpc-fake";
 
 const PRISTINE: OverviewState = { q: "", clouds: [], repos: [], sort: "activity", view: "card" };

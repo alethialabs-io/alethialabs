@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,7 +27,6 @@ import {
 import { cn } from "@repo/ui/utils";
 import type { ProjectListItem } from "@/app/server/actions/projects";
 import { DuplicateProjectDialog } from "@/components/projects/duplicate-project-dialog";
-import { ARCHITECTURE } from "@/lib/copy/vocabulary";
 import { projectGlobalHref, projectHref } from "@/lib/routing";
 
 /** The project actions dropdown. `triggerClassName` positions/reveals the trigger per surface. */
@@ -44,6 +44,7 @@ export function ProjectActionsMenu({
   onToggleFavorite?: () => void;
   triggerClassName?: string;
 }) {
+  const t = useTranslations("overview.menu");
   const router = useRouter();
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const slug = project.slug;
@@ -52,7 +53,7 @@ export function ProjectActionsMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={`${project.project_name} actions`}
+          aria-label={t("trigger", { name: project.project_name })}
           className={cn(
             "grid size-6 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[popup-open]:bg-muted data-[popup-open]:text-foreground",
             triggerClassName,
@@ -66,7 +67,7 @@ export function ProjectActionsMenu({
             onSelect={() => slug && router.push(projectHref(orgSlug, slug))}
           >
             <Waypoints className="mr-2 h-3.5 w-3.5" />
-            {ARCHITECTURE}
+            {t("architecture")}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!slug}
@@ -75,7 +76,7 @@ export function ProjectActionsMenu({
             }
           >
             <ClipboardList className="mr-2 h-3.5 w-3.5" />
-            Jobs
+            {t("jobs")}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!slug}
@@ -84,14 +85,14 @@ export function ProjectActionsMenu({
             }
           >
             <Settings className="mr-2 h-3.5 w-3.5" />
-            Settings
+            {t("settings")}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!slug}
             onSelect={() => setDuplicateOpen(true)}
           >
             <Copy className="mr-2 h-3.5 w-3.5" />
-            Duplicate to another cloud…
+            {t("duplicate")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -101,7 +102,7 @@ export function ProjectActionsMenu({
             <Star
               className={cn("mr-2 h-3.5 w-3.5", isFavorite && "fill-current")}
             />
-            {isFavorite ? "Remove from favourites" : "Add to favourites"}
+            {isFavorite ? t("unfavourite") : t("favourite")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
