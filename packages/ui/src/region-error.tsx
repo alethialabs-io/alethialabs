@@ -1,8 +1,9 @@
+"use client";
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// No "use client": it renders from server and client components alike. `onRetry` is a function,
-// so a server component cannot pass one, and a retry is always a client concern anyway.
+// A client component: it reads its default words from `UiWordsProvider` (./ui-words). `onRetry` is a
+// function, so a server component could never pass one anyway — a retry is a client concern.
 
 import { CircleAlert } from "lucide-react";
 
@@ -16,6 +17,7 @@ import {
 	EmptyTitle,
 } from "./empty";
 import { cn } from "./utils";
+import { useUiWords } from "./ui-words";
 
 interface RegionErrorProps {
 	/** What failed, in the reader's terms. Defaults to a generic "Couldn't load this". */
@@ -55,11 +57,12 @@ interface RegionErrorProps {
  *   return <RegionError title="Couldn't load runners" onRetry={() => query.refetch()} />;
  */
 export function RegionError({
-	title = "Couldn't load this",
-	description = "Something went wrong while loading.",
+	title,
+	description,
 	onRetry,
 	className,
 }: RegionErrorProps) {
+	const words = useUiWords();
 	return (
 		<Empty
 			data-slot="region-error"
@@ -71,12 +74,14 @@ export function RegionError({
 				<EmptyMedia variant="icon">
 					<CircleAlert aria-hidden />
 				</EmptyMedia>
-				<EmptyTitle className="text-ui-lg">{title}</EmptyTitle>
-				<EmptyDescription className="text-ui-md leading-relaxed">{description}</EmptyDescription>
+				<EmptyTitle className="text-ui-lg">{title ?? words.regionErrorTitle}</EmptyTitle>
+				<EmptyDescription className="text-ui-md leading-relaxed">
+					{description ?? words.regionErrorDescription}
+				</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent>
 				<Button variant="outline" size="sm" onClick={onRetry}>
-					Try again
+					{words.tryAgain}
 				</Button>
 			</EmptyContent>
 		</Empty>

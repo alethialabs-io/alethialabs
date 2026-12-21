@@ -4,11 +4,51 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@repo/ui/utils";
 import type { DrillId, NavBadge, NavItem } from "./nav-config";
 
+/**
+ * The shell's own nav labels, as the builders in `nav-config.ts` write them (in English, because
+ * they are also React keys and test anchors). Anything else that renders through `NavRow` — the
+ * settings drill's items — arrives already in the interface language and passes through.
+ */
+const NAV_LABELS = [
+	"Overview",
+	"Clusters",
+	"Jobs",
+	"Approvals",
+	"Evidence",
+	"Connectors",
+	"Alerts",
+	"Runners",
+	"Usage",
+	"Support",
+	"Settings",
+	"Architecture",
+	"Environments",
+	"Policies",
+	"Channels",
+	"Activity",
+] as const;
+
+type NavLabel = (typeof NAV_LABELS)[number];
+
+/** Narrows a nav label to one of the shell's own. */
+function isNavLabel(label: string): label is NavLabel {
+	return NAV_LABELS.some((known) => known === label);
+}
+
+/** A translator for nav labels and drill titles: the shell's own in the interface language, others as given. */
+export function useNavLabel(): (label: string) => string {
+	const t = useTranslations("shell.nav");
+	return useCallback((label: string) => (isNavLabel(label) ? t(label) : label), [t]);
+}
+
 /** The small uppercase Beta/Soon tag shown on the right of a nav row. */
 function NavItemBadge({ badge }: { badge: NavBadge }) {
+	const t = useTranslations("shell.nav.badge");
 	return (
 		<span
 			className={cn(
@@ -21,7 +61,7 @@ function NavItemBadge({ badge }: { badge: NavBadge }) {
 						"border border-dashed text-text-tertiary",
 			)}
 		>
-			{badge.text}
+			{t(badge.tone)}
 		</span>
 	);
 }
@@ -44,6 +84,7 @@ export function NavRow({
 	/** Intercepts a navigable row's click (e.g. to anchor-scroll on the same page). */
 	onClick?: (e: React.MouseEvent) => void;
 }) {
+	const navLabel = useNavLabel();
 	const Icon = item.icon;
 	// The active row says so in the accessibility tree, not only in a class. `bg-muted` is how the
 	// row LOOKS; `aria-current="page"` is what it IS, and it is the only half a screen reader — or
@@ -63,7 +104,7 @@ export function NavRow({
 	const inner = (
 		<>
 			<Icon className="h-4 w-4 shrink-0 opacity-90" />
-			<span className="flex-1 truncate text-left">{item.label}</span>
+			<span className="flex-1 truncate text-left">{navLabel(item.label)}</span>
 			{item.badge && <NavItemBadge badge={item.badge} />}
 			{item.drill && (
 				<ChevronRight className="h-[15px] w-[15px] shrink-0 text-text-tertiary" />

@@ -4,6 +4,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertTitle } from "@repo/ui/alert";
 import {
 	AlertDialog,
@@ -67,13 +68,14 @@ export function SessionEnded() {
 /** The dialog form. `onStay` is its secondary "Stay on this page" action. */
 function SessionEndedDialog({ onStay }: { onStay: () => void }) {
 	const href = useSignInHref();
+	const t = useTranslations("shell.session");
 	return (
 		<AlertDialog open>
 			<AlertDialogContent data-slot="session-ended">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Your session has ended</AlertDialogTitle>
+					<AlertDialogTitle>{t("endedTitle")}</AlertDialogTitle>
 					<AlertDialogDescription>
-						Sign in again to continue. You will come back to this page.
+						{t("endedDescription")}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				{/* "Sign in" is FIRST in the DOM: the dialog focuses its first focusable element when it
@@ -81,10 +83,10 @@ function SessionEndedDialog({ onStay }: { onStay: () => void }) {
 				    primary one: on top when the buttons stack, rightmost when they sit in a row. */}
 				<AlertDialogFooter className="flex-col sm:flex-row-reverse sm:justify-start">
 					<Button nativeButton={false} render={<a href={href} />}>
-						Sign in
+						{t("signIn")}
 					</Button>
 					<Button variant="outline" onClick={onStay}>
-						Stay on this page
+						{t("stay")}
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>
@@ -99,15 +101,16 @@ function SessionEndedDialog({ onStay }: { onStay: () => void }) {
  */
 function SessionEndedBanner() {
 	const href = useSignInHref();
+	const t = useTranslations("shell.session");
 	return (
 		<div className="pointer-events-none fixed inset-x-0 top-0 z-[var(--z-toast)] flex justify-center p-2">
 			<Alert
 				data-slot="session-ended-banner"
 				className="pointer-events-auto flex w-auto items-center gap-3 shadow-sm"
 			>
-				<AlertTitle>Your session has ended. Sign in to continue.</AlertTitle>
+				<AlertTitle>{t("endedBanner")}</AlertTitle>
 				<Button size="sm" nativeButton={false} render={<a href={href} />}>
-					Sign in
+					{t("signIn")}
 				</Button>
 			</Alert>
 		</div>

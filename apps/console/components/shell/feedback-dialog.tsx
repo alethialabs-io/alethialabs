@@ -5,12 +5,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Angry, Frown, Laugh, Meh, Smile } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { submitFeedback } from "@/app/server/actions/feedback";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import {
 	type FeedbackInput,
-	FEEDBACK_TOPIC_LABELS,
 	FEEDBACK_TOPICS,
 	feedbackSchema,
 } from "@/lib/validations/feedback";
@@ -35,11 +35,11 @@ import { Textarea } from "@repo/ui/textarea";
 
 /** The 1–5 satisfaction faces, low → high. */
 const RATING_FACES = [
-	{ value: 1, icon: Angry, label: "Very unhappy" },
-	{ value: 2, icon: Frown, label: "Unhappy" },
-	{ value: 3, icon: Meh, label: "Neutral" },
-	{ value: 4, icon: Smile, label: "Happy" },
-	{ value: 5, icon: Laugh, label: "Very happy" },
+	{ value: 1, icon: Angry, label: "veryUnhappy" },
+	{ value: 2, icon: Frown, label: "unhappy" },
+	{ value: 3, icon: Meh, label: "neutral" },
+	{ value: 4, icon: Smile, label: "happy" },
+	{ value: 5, icon: Laugh, label: "veryHappy" },
 ] as const;
 
 /** The toast a sent message earns: the dialog closes, so nothing else on screen says it went. */
@@ -65,6 +65,7 @@ interface FeedbackDialogProps {
  * move the choice and a screen reader hears the question with each face's name.
  */
 export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
+	const t = useTranslations("shell.feedback");
 	const form = useForm<FeedbackInput>({
 		resolver: zodResolver(feedbackSchema),
 		defaultValues: { topic: "idea", rating: 5, message: "" },
@@ -79,7 +80,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 	const send = useActionMutation(submitFeedback, {
 		invalidates: [],
 		form: { instance: form, fields: FEEDBACK_FIELDS },
-		successMessage: FEEDBACK_SENT_MESSAGE,
+		successMessage: t("sent"),
 		closes: onOpenChange,
 		onSuccess: () => reset(),
 	});
@@ -91,16 +92,15 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Share feedback</DialogTitle>
+					<DialogTitle>{t("title")}</DialogTitle>
 					<DialogDescription>
-						Tell us what&apos;s working and what isn&apos;t — we read every
-						message.
+						{t("description")}
 					</DialogDescription>
 				</DialogHeader>
 
 				<form onSubmit={onSubmit} className="space-y-4">
 					<div className="space-y-2">
-						<Label htmlFor="feedback-topic">Topic</Label>
+						<Label htmlFor="feedback-topic">{t("topic")}</Label>
 						<Controller
 							control={control}
 							name="topic"
@@ -112,7 +112,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 									<SelectContent>
 										{FEEDBACK_TOPICS.map((topic) => (
 											<SelectItem key={topic} value={topic}>
-												{FEEDBACK_TOPIC_LABELS[topic]}
+												{t(`topics.${topic}`)}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -127,7 +127,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 						render={({ field }) => (
 							<fieldset className="space-y-2">
 								<legend className="text-sm font-medium leading-none">
-									How was your experience?
+									{t("ratingQuestion")}
 								</legend>
 								<div className="flex items-center gap-1.5">
 									{RATING_FACES.map(({ value, icon: Icon, label }) => (
@@ -136,7 +136,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 												type="radio"
 												name={field.name}
 												value={value}
-												aria-label={label}
+												aria-label={t(`rating.${label}`)}
 												checked={field.value === value}
 												onChange={() => field.onChange(value)}
 												onBlur={field.onBlur}
@@ -159,17 +159,21 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 					/>
 
 					<div className="space-y-2">
-						<Label htmlFor="feedback-message">Message</Label>
+						<Label htmlFor="feedback-message">{t("message")}</Label>
 						<Textarea
 							id="feedback-message"
 							rows={4}
-							placeholder="Describe your experience…"
+							placeholder={t("messagePlaceholder")}
 							aria-invalid={errors.message ? true : undefined}
 							{...register("message")}
 						/>
 						{errors.message && (
 							<p className="text-xs text-destructive">
-								{errors.message.message}
+								{errors.message.type === "too_small"
+									? t("messageRequired")
+									: errors.message.type === "too_big"
+										? t("messageTooLong")
+										: errors.message.message}
 							</p>
 						)}
 					</div>
@@ -178,7 +182,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 
 					<DialogFooter>
 						<Button type="submit" disabled={send.isPending} aria-busy={send.isPending}>
-							{send.isPending ? "Sending…" : "Send"}
+							{send.isPending ? t("sending") : t("send")}
 						</Button>
 					</DialogFooter>
 				</form>
