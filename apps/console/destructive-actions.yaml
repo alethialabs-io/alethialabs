@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 68 controls — 68 confirmed
+#   census: 69 controls — 69 confirmed
 
 version: 1
 
@@ -289,6 +289,26 @@ controls:
     confirm_action: "Destroy environment"
     dialog_title: "Destroy this environment?"
     fixture: project
+    persona: owner
+    status: confirmed
+    prod-qa: open-cancel
+
+  # The SAME destroy, offered from the Environments list (beta run 2026-12-21: it was reachable only
+  # through Architecture → More → Environment settings). The row's menu item opens the same
+  # `DestroyEnvironmentDialog` over a freshly read destroy tree. Every row has it, the default
+  # environment's included; `audit-staging` is the row `env.delete` already reaches.
+  - id: env.destroy.from-list
+    route: /[org]/[project]/environments
+    surface: apps/console/components/environments/environment-columns.tsx
+    mutation_surface: apps/console/components/environments/destroy-environment-from-list.tsx
+    mutation: destroyEnvironmentAction
+    reach: [{ menu: "Environment actions for audit-staging" }]
+    control: { role: menuitem, name: "Destroy environment…" }
+    confirm: typed
+    class: destroy
+    confirm_action: "Destroy environment"
+    dialog_title: "Destroy this environment?"
+    fixture: project-with-two-environments
     persona: owner
     status: confirmed
     prod-qa: open-cancel

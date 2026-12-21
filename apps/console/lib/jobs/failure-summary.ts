@@ -19,11 +19,16 @@
 // prints no `Error:` (a runner crash, a refused claim) produces no groups, and the page keeps showing
 // the raw message, which is the right answer for text this cannot read.
 
+import type { CloudProviderSlug } from "@/lib/cloud-providers";
+
 /** What a group of errors is about, which decides what the person is told to do. */
 export type FailureCause = "permission" | "capacity" | "other";
 
-/** The cloud a permission or capacity error came from, read from the shape of what it names. */
-export type FailureCloud = "aws" | "azure" | "gcp" | null;
+/**
+ * The cloud a permission or capacity error came from, read from the shape of what it names; null when
+ * the error does not say. Only the clouds whose error shapes this reads ever appear.
+ */
+export type FailureCloud = CloudProviderSlug | null;
 
 /** One cause, and every resource it hit. */
 export interface FailureGroup {
@@ -261,7 +266,7 @@ export function summarizeFailure(text: string): FailureSummary {
 }
 
 /** Who holds the cloud permissions for a connection, per cloud. */
-const IDENTITY: Record<Exclude<FailureCloud, null>, string> = {
+const IDENTITY: Partial<Record<CloudProviderSlug, string>> = {
 	aws: "role",
 	azure: "service principal",
 	gcp: "service account",
@@ -279,7 +284,8 @@ export function groupTitle(group: FailureGroup): string {
 /** What to do about a group, in a sentence; null when the error itself is all there is to say. */
 export function groupAdvice(group: FailureGroup): string | null {
 	if (group.cause === "permission") {
-		const holder = group.cloud ? `The connected ${IDENTITY[group.cloud]}` : "The connected cloud identity";
+		const noun = group.cloud ? IDENTITY[group.cloud] : undefined;
+		const holder = noun ? `The connected ${noun}` : "The connected cloud identity";
 		const missing = group.action ? `is missing ${group.action}` : "was refused";
 		return `${holder} ${missing}. Re-run the connection setup so it has the permission, then deploy again.`;
 	}
