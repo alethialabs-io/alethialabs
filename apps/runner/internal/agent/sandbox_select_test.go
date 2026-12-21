@@ -4,41 +4,194 @@
 package agent
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
-// selectSandbox's DEFAULT (no-container) path must stay a plain Passthrough today, and
-// gain EnforceManaged ONLY when ALETHIA_SANDBOX_ENFORCE_MANAGED is set — the config-driven
-// kill-switch the maintainer flips fleet-wide once the container backend is proven (3b).
-func TestSelectSandbox_EnforceManagedLever(t *testing.T) {
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "") // default (no isolation) path
+// containerOK is a container factory whose engine initializes; it records that it was asked.
+func containerOK(called *bool) containerFactory {
+	return func(op string) (sandbox.Sandbox, error) {
+		*called = true
+		return sandbox.Container{Runtime: "podman", Image: "img", Operator: op}, nil
+	}
+}
 
-	t.Run("default: EnforceManaged off (trusted managed provisioning unaffected)", func(t *testing.T) {
-		t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
-		s := selectSandbox(Config{Operator: "managed"})
-		p, ok := s.(sandbox.Passthrough)
-		if !ok {
-			t.Fatalf("expected Passthrough, got %T", s)
-		}
-		if p.EnforceManaged {
-			t.Error("EnforceManaged must be false by default (else prod managed provisioning breaks)")
-		}
-	})
+// containerMissing is a container factory whose engine is not there.
+func containerMissing(_ string) (sandbox.Sandbox, error) {
+	return nil, errors.New(`sandbox runtime "podman" not found on PATH`)
+}
 
-	t.Run("lever set: EnforceManaged on (refuses managed-unsandboxed)", func(t *testing.T) {
-		t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "1")
-		s := selectSandbox(Config{Operator: "managed"})
-		p, ok := s.(sandbox.Passthrough)
-		if !ok {
-			t.Fatalf("expected Passthrough, got %T", s)
+// TestChooseSandbox_HostedNeverPassthrough is the core guarantee: for every operator that is not
+// exactly "self", every backend setting, and either engine state, a published runner never gets a
+// backend that runs a job in-process. The operator list includes the miscased and empty strings a
+// misconfiguration produces, because only the exact "self" is single-tenant.
+func TestChooseSandbox_HostedNeverPassthrough(t *testing.T) {
+	for _, op := range []string{"managed", "", "Managed", "SELF", "self ", "hosted"} {
+		for _, backend := range []string{"", "container", "passthrough", "PASSTHROUGH", " passthrough ", "none", "microvm"} {
+			for name, factory := range map[string]containerFactory{
+				"engine present": containerOK(new(bool)),
+				"engine missing": containerMissing,
+			} {
+				sb := chooseSandbox(op, backend, false, factory)
+				if _, ok := sb.(sandbox.Passthrough); ok {
+					t.Errorf("operator=%q backend=%q (%s): a hosted runner got Passthrough", op, backend, name)
+				}
+			}
 		}
-		if !p.EnforceManaged {
-			t.Error("EnforceManaged must be true when ALETHIA_SANDBOX_ENFORCE_MANAGED=1")
+	}
+}
+
+// TestChooseSandbox_HostedUsesTheContainer pins that a hosted runner with no backend named, or
+// with the container named, gets the container backend — the default is isolation, not a choice.
+func TestChooseSandbox_HostedUsesTheContainer(t *testing.T) {
+	for _, backend := range []string{"", "container", " Container "} {
+		called := false
+		sb := chooseSandbox("managed", backend, false, containerOK(&called))
+		if _, ok := sb.(sandbox.Container); !ok || !called {
+			t.Errorf("backend=%q: hosted runner got %T (factory called: %v), want the container backend", backend, sb, called)
 		}
-		if p.Operator != "managed" {
-			t.Errorf("Operator = %q, want managed", p.Operator)
+	}
+}
+
+// TestChooseSandbox_RefusalsNameTheCause pins that each refusal says what to change, so the
+// start-up preflight that prints it is actionable.
+func TestChooseSandbox_RefusalsNameTheCause(t *testing.T) {
+	cases := []struct {
+		name, op, backend string
+		factory           containerFactory
+		want              []string
+	}{
+		{"hosted passthrough", "managed", "passthrough", containerOK(new(bool)), []string{"not allowed", "container"}},
+		{"hosted engine missing", "managed", "", containerMissing, []string{"hosted runner", "not found on PATH", "no in-process fallback"}},
+		{"self engine missing", "self", "", containerMissing, []string{"self-operated", "ALETHIA_SANDBOX_BACKEND=passthrough"}},
+		{"self container requested but missing", "self", "container", containerMissing, []string{"self-operated"}},
+		{"unknown backend", "self", "chroot", containerOK(new(bool)), []string{`"chroot"`, "names no isolation backend"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, ok := chooseSandbox(tc.op, tc.backend, false, tc.factory).(sandbox.Refusing)
+			if !ok {
+				t.Fatalf("want Refusing, got %T", chooseSandbox(tc.op, tc.backend, false, tc.factory))
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(r.Reason, w) {
+					t.Errorf("reason %q does not contain %q", r.Reason, w)
+				}
+			}
+		})
+	}
+}
+
+// TestChooseSandbox_PassthroughOnlyByExplicitOptIn pins the two ways in-process execution is
+// reachable — a self-operated runner, or a development build, that names passthrough — and that
+// neither happens without the explicit setting.
+func TestChooseSandbox_PassthroughOnlyByExplicitOptIn(t *testing.T) {
+	if _, ok := chooseSandbox("self", "passthrough", false, containerMissing).(sandbox.Passthrough); !ok {
+		t.Error("a self-operated runner that opts in must get Passthrough")
+	}
+	if _, ok := chooseSandbox("managed", "passthrough", true, containerMissing).(sandbox.Passthrough); !ok {
+		t.Error("a development build that opts in must get Passthrough")
+	}
+	// Without the setting: the container, or a refusal — never in-process.
+	for _, devBuild := range []bool{false, true} {
+		for _, op := range []string{"self", "managed"} {
+			if _, ok := chooseSandbox(op, "", devBuild, containerMissing).(sandbox.Passthrough); ok {
+				t.Errorf("operator=%q devBuild=%v: Passthrough without an explicit opt-in", op, devBuild)
+			}
 		}
-	})
+	}
+}
+
+// TestSandboxPreflight pins the start-up check: what lets a runner start and what stops it.
+func TestSandboxPreflight(t *testing.T) {
+	up := func() bool { return true }
+	down := func() bool { return false }
+	cases := []struct {
+		name     string
+		op       string
+		sb       sandbox.Sandbox
+		metadata func() bool
+		wantErr  string
+	}{
+		{"refusing backend stops the runner", "managed", sandbox.Refusing{Reason: "no engine"}, down, "no engine"},
+		{"self passthrough starts", "self", sandbox.Passthrough{Operator: "self"}, up, ""},
+		{"self container starts", "self", sandbox.Container{Runtime: "docker"}, up, ""},
+		{"hosted container without network control stops", "managed", sandbox.Container{Runtime: "podman"}, down, "no network control"},
+		{"hosted separated network starts", "managed", sandbox.Container{Runtime: "podman", NetworkSeparated: true}, down, ""},
+		{"hosted egress allowlist starts", "managed", sandbox.Container{Runtime: "podman", EgressEnforced: true}, down, ""},
+		{"hosted separated network with metadata reachable stops", "managed", sandbox.Container{Runtime: "podman", NetworkSeparated: true}, up, "metadata"},
+		{"hosted allowlist with metadata reachable stops", "managed", sandbox.Container{Runtime: "podman", EgressEnforced: true}, up, "metadata"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			desc, err := sandboxPreflight(tc.op, tc.sb, tc.metadata)
+			if tc.wantErr == "" {
+				if err != nil || desc == "" {
+					t.Fatalf("want a start with a description, got %q, %v", desc, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want one containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestBundledTemplatesOnly pins which projects mark their stages Trusted: only a parsed config
+// with no bring-your-own IaC source.
+func TestBundledTemplatesOnly(t *testing.T) {
+	if bundledTemplatesOnly(nil) {
+		t.Error("a missing config must not be trusted")
+	}
+	if !bundledTemplatesOnly(&types.ProjectConfig{}) {
+		t.Error("a bundled-template project must be trusted")
+	}
+	if bundledTemplatesOnly(&types.ProjectConfig{IacSource: &types.ProjectIacSourceConfig{}}) {
+		t.Error("a bring-your-own IaC project must not be trusted")
+	}
+}
+
+// TestRunSandboxCanary pins the canary's two outcomes that need no container engine: a runner that
+// could not start fails the canary with the preflight's reason, and an in-process runner passes
+// without starting anything.
+func TestRunSandboxCanary(t *testing.T) {
+	var out, errOut strings.Builder
+	down := func() bool { return false }
+
+	err := runSandboxCanary(t.Context(), "managed", sandbox.Refusing{Reason: "no engine here"}, down, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "no engine here") {
+		t.Errorf("a refusing backend must fail the canary with its reason, got %v", err)
+	}
+	err = runSandboxCanary(t.Context(), "managed", sandbox.Container{Runtime: "podman"}, down, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "no network control") {
+		t.Errorf("a hosted container without network control must fail the canary, got %v", err)
+	}
+	if err := runSandboxCanary(t.Context(), "self", sandbox.Passthrough{Operator: "self"}, down, &out, &errOut); err != nil {
+		t.Errorf("an in-process self-operated runner has no job container to start, got %v", err)
+	}
+}
+
+// TestRunCanaryStage pins the stage half: it always leaves result.json (the proof the stage ran),
+// with an error only when the metadata service answers.
+func TestRunCanaryStage(t *testing.T) {
+	dir := t.TempDir()
+	err := runCanaryStage(dir)
+	b, rerr := readStageResultFile(dir)
+	if rerr != nil {
+		t.Fatalf("the canary stage left no result.json: %v", rerr)
+	}
+	if metadataReachable() {
+		if err == nil || !strings.Contains(string(b), "metadata") {
+			t.Errorf("metadata answers here, so the stage must fail and say so: %v %s", err, b)
+		}
+		return
+	}
+	if err != nil {
+		t.Errorf("metadata does not answer here, so the stage must pass: %v", err)
+	}
 }

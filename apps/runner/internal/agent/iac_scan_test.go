@@ -75,8 +75,8 @@ output "name" {
 // (operator=self, so the scan runs in-process without a container).
 func runnerForScan(t *testing.T, api JobAPI) *Runner {
 	t.Helper()
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")         // default Passthrough
-	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "") // don't refuse
+	t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough") // a self-operated runner that opts in
+	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
 	return NewWithAPI(Config{Operator: "self", AlethiaURL: "https://console.test"}, api)
 }
 

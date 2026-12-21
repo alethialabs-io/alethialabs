@@ -426,3 +426,28 @@ func TestDispatchSubcommandRunsTheNamedModeAndReportsItsError(t *testing.T) {
 		t.Fatalf("handled=%v err=%v, want handled with an error", handled, err)
 	}
 }
+
+// TestDeployCanarySubcommandIsDispatched reads the subcommand the production deploy runs as the
+// runner canary out of the deploy script, and asserts the table dispatches it. A rename on either
+// side would otherwise surface only on a production deploy: the canary would boot the agent, fail,
+// and hold every runner rollout back.
+func TestDeployCanarySubcommandIsDispatched(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "ci", "deploy-console-remote.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^canary_subcommand=([a-z-]+)$`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("scripts/ci/deploy-console-remote.sh no longer declares canary_subcommand — this guard reads nothing")
+	}
+	if subcommands[string(m[1])] == nil {
+		t.Errorf("the deploy runs `runner %s` as its canary, but the table does not dispatch it", m[1])
+	}
+	rollback, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "ci", "deploy-console-rollback.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rollback), "runner "+string(m[1])) {
+		t.Errorf("the rollback does not run the same canary subcommand %q", m[1])
+	}
+}

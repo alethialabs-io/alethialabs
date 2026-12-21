@@ -228,7 +228,7 @@ func TestScanPaths_RequestTheTargetReposTokenAndLogItsHostOnly(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
+			t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough")
 			t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
 			rec := &tokenRecorder{}
 			api := newCovRunAPI()
