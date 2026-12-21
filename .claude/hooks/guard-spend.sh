@@ -88,7 +88,7 @@
 #                      disposable VMs (cx33, EUR 0.0136/h gross; cpx32 fallback, EUR 0.0569/h) for one
 #                      to two hours each, deleted by the run (scripts/ci/selfhost-hcloud-vm.sh). Under
 #                      EUR 0.25 a run in fact; priced at the editions spec's EUR 1.00 (section 7).
-#   C-ONECLICK   100   `gh workflow run oneclick-aws.yml|oneclick-azure.yml|selfhost-stack-proof.yml` — a
+#   C-ONECLICK   100   `gh workflow run oneclick-aws.yml|oneclick-azure.yml|selfhost-stack-proof.yml|runner-template-proof.yml` — a
 #                      one-click template (CloudFormation / ARM) or a direct-mode self-host stack applied
 #                      for real, asserted and torn down (editions-selfhost-h9-h11 spec, section 2.3 D8 and
 #                      section 3 D7). The measured shape is about 45 minutes of one 8 GiB VM: EUR 0.07–0.10
@@ -96,6 +96,9 @@
 #                      three hours, and three hours of that VM is about EUR 0.30. EUR 1 is C-SELFHOST's
 #                      figure for the same shape, so the two are priced alike. Priced BEFORE the workflows
 #                      exist (PLANNED_WORKFLOWS below), so no dispatch can ever be the unpriced first one.
+#                      runner-template-proof.yml applies the self-deployed runner template (one 0.5 vCPU
+#                      Fargate task, about 15 minutes) in the e2e AWS account and destroys it; priced
+#                      with the one-click class so it is never an unpriced dispatch.
 #   C-BROWSER-AGENT 700 × runs   `gh workflow run browser-agent-acceptance.yml` — the beta acceptance bar
 #                      (#9617): per run, a fresh production account, one small Hetzner cluster for
 #                      15-30 minutes (EUR 0.05-0.30) and Claude model tokens (USD 4-8 measured shape,
@@ -248,7 +251,7 @@ wf_class() {
 	byo-users-managed-mysql.yml) echo byomysql ;;
 	restore-drill.yml) echo drill ;;
 	selfhost-nightly.yml) echo selfhost ;;
-	oneclick-aws.yml | oneclick-azure.yml | selfhost-stack-proof.yml) echo oneclick ;;
+	oneclick-aws.yml | oneclick-azure.yml | selfhost-stack-proof.yml | runner-template-proof.yml) echo oneclick ;;
 	browser-agent-acceptance.yml) echo browseragent ;;
 	*) echo unknown ;;
 	esac
