@@ -21,11 +21,22 @@ import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations
 import type { AuditStreamS3Trust } from "@/lib/rpc/procedures/audit-stream";
 import type { AuditStreamConfig } from "@/types/jsonb.types";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { ACCESS_MESSAGES } from "@/i18n/messages/access";
+import bgAuditStreamCopy from "@/i18n/messages/bg/audit-stream-copy.json";
+import enAuditStreamCopy from "@/i18n/messages/en/audit-stream-copy.json";
+
+/**
+ * This helper's words, per language: only its own namespace file, not the catalogue index or the whole
+ * `access` namespace. Organization pages (members, teams, activity, approvals) import these helpers,
+ * so whatever they import rides in those routes' first-load JS (R10, `apps/console/perf-budgets.yaml`).
+ */
+const AUDIT_STREAM_COPY: Readonly<Record<Locale, { auditStreamCopy: typeof enAuditStreamCopy }>> = {
+	en: { auditStreamCopy: enAuditStreamCopy },
+	bg: { auditStreamCopy: bgAuditStreamCopy },
+};
 
 /** The audit-streaming copy's translator for one interface language. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.audit.copy" });
+	return createTranslator({ locale, messages: AUDIT_STREAM_COPY[locale], namespace: "auditStreamCopy.copy" });
 }
 
 /** A destination's kind. */
