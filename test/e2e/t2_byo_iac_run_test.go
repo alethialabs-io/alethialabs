@@ -275,8 +275,9 @@ func runT2ByoIac(t *testing.T, ctx context.Context, cp *ControlPlane, p byoIacPa
 	mctx, mcancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer mcancel()
 	// This runs an hour or more into the job, after the CLI's minute-0 login has expired on azure
-	// (run 50857767023: AADSTS700024) and can have on aws. Sign it in again from a token minted
-	// now. Best-effort: on a failure the mutation still runs and reports its own error.
+	// (run 50857767023: AADSTS700024) and can have on alibaba (a 7200s STS session). Sign it in
+	// again from a token minted now; aws renews itself from its web-identity profile. Best-effort:
+	// on a failure the mutation still runs and reports its own error.
 	if did, rerr := refreshCloudCLI(mctx, p.provider); rerr != nil {
 		t.Logf("byo-iac: could not re-sign the %s CLI in before the mutation (continuing on the original session): %v", p.provider, rerr)
 	} else if did != "" {
