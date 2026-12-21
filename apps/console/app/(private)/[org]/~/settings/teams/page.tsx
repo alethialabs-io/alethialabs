@@ -15,12 +15,14 @@ import { member } from "@/lib/db/schema";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Teams · Settings",
-	description: "Teams and their members within your organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("teamsTitle"), description: t("teamsDescription") });
+}
 
 /**
  * What this viewer may change on the page, decided from their ACTIVE membership role with the same

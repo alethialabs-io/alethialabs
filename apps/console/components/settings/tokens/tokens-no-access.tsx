@@ -6,6 +6,7 @@
 
 import { EmptyState } from "@repo/ui/empty";
 import { ShieldOff } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 /**
  * The service tokens page for a viewer without `org:manage_tokens` — its own render, distinct from an
@@ -13,14 +14,15 @@ import { ShieldOff } from "lucide-react";
  * says which permission it is, never asks who may.
  */
 export function TokensNoAccess() {
+	const t = useTranslations("settings.tokens");
 	return (
 		<EmptyState
 			className="border border-border bg-surface-sunken"
 			data-state="forbidden"
 			icon={<ShieldOff />}
 			level={2}
-			title="You can't manage service tokens"
-			description="Listing and creating them needs the Manage tokens permission, which your role doesn't include. Ask someone who manages roles if you need it."
+			title={t("noAccessTitle")}
+			description={t("noAccessDescription")}
 		/>
 	);
 }

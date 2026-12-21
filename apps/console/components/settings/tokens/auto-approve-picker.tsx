@@ -21,6 +21,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { Info, Lock } from "lucide-react";
 import { useId } from "react";
+import { useTranslations } from "next-intl";
 import { PICKER_RULES } from "./token-vocab";
 import { RuleList, StagePill, TokenNotice } from "./token-parts";
 
@@ -47,9 +48,9 @@ export interface AutoApprovePickerProps {
 }
 
 /** The hint under one environment row, rewritten for its current state. */
-function rowHint(production: boolean, checked: boolean): string {
-	if (production) return "Production always needs a person.";
-	return checked ? "Deploys go ahead without asking anyone." : "Each deploy waits for a person.";
+function rowHint(production: boolean, checked: boolean): "productionHint" | "goesAhead" | "waits" {
+	if (production) return "productionHint";
+	return checked ? "goesAhead" : "waits";
 }
 
 /** The "Deploy without approval" fieldset. */
@@ -62,6 +63,7 @@ export function AutoApprovePicker({
 	noProjectChosen = false,
 	editing = false,
 }: AutoApprovePickerProps) {
+	const t = useTranslations("settings.tokens");
 	const baseId = useId();
 	const hintId = `${baseId}-hint`;
 	const noticeId = `${baseId}-notice`;
@@ -79,43 +81,39 @@ export function AutoApprovePicker({
 			aria-describedby={locked ? `${hintId} ${noticeId}` : hintId}
 			data-locked={locked || undefined}
 		>
-			<legend className="mb-1 text-ui-sm font-medium text-text-primary">Deploy without approval</legend>
+			<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("picker.legend")}</legend>
 			<p id={hintId} className="text-ui-sm text-text-tertiary">
-				Choose environments where this token&apos;s deploys go ahead without a person approving each one. For CI
-				pipelines that deploy to staging on every merge.
+				{t("picker.hint")}
 			</p>
 
 			{!canManageAgents ? (
-				<TokenNotice id={noticeId} icon={<Lock />} title="You can't choose these environments">
-					Choosing them needs the Manage agents permission, which your role doesn&apos;t include. You can create the
-					token now; someone with that permission can add environments later.
+				<TokenNotice id={noticeId} icon={<Lock />} title={t("picker.noManageTitle")}>
+					{t("picker.noManageBody")}
 				</TokenNotice>
 			) : !canDeploy ? (
-				<TokenNotice id={noticeId} icon={<Info />} title="Needs the Deploy permission">
-					{editing
-						? "This token can't ask to deploy, so there are no environments to choose. To change what it can do, create a new token."
-						: "Turn on Deploy above to choose environments."}
+				<TokenNotice id={noticeId} icon={<Info />} title={t("picker.needsDeployTitle")}>
+					{editing ? t("picker.needsDeployEditing") : t("picker.needsDeployCreating")}
 				</TokenNotice>
 			) : null}
 
 			<div aria-disabled={locked || undefined} className="grid gap-2">
 				{noProjectChosen ? (
-					<p className="text-ui-sm text-text-tertiary">Choose at least one project first.</p>
+					<p className="text-ui-sm text-text-tertiary">{t("picker.chooseProject")}</p>
 				) : choices.state === "loading" ? (
-					<div className="grid gap-2" aria-busy="true" aria-label="Loading environments">
+					<div className="grid gap-2" aria-busy="true" aria-label={t("picker.loading")}>
 						<Skeleton className="h-9 w-full" />
 						<Skeleton className="h-9 w-full" />
 						<Skeleton className="h-9 w-full" />
 					</div>
 				) : choices.state === "error" ? (
 					<div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border-strong px-3 py-2.5 text-ui-sm text-text-secondary">
-						<span>Couldn&apos;t load the environments.</span>
+						<span>{t("picker.loadFailed")}</span>
 						<Button type="button" variant="ghost" size="xs" onClick={choices.retry}>
-							Try again
+							{t("picker.retry")}
 						</Button>
 					</div>
 				) : choices.projects.length === 0 ? (
-					<p className="text-ui-sm text-text-tertiary">These projects have no environments yet.</p>
+					<p className="text-ui-sm text-text-tertiary">{t("picker.noEnvironments")}</p>
 				) : (
 					choices.projects.map((project) => (
 						<div key={project.projectId} className="overflow-hidden rounded-sm border border-border">
@@ -125,7 +123,7 @@ export function AutoApprovePicker({
 							>
 								{project.projectName}
 							</div>
-							<ul aria-label={`${project.projectName} environments`}>
+							<ul aria-label={t("picker.environmentsLabel", { project: project.projectName })}>
 								{project.environments.map((env) => {
 									const production = env.stage === "production";
 									const checked = !production && chosen.has(env.id);
@@ -163,7 +161,7 @@ export function AutoApprovePicker({
 													</span>
 													<span id={whyId} className="mt-0.5 flex items-center gap-1 text-ui-sm text-text-tertiary">
 														{production ? <Lock className="size-3" aria-hidden /> : null}
-														{rowHint(production, checked)}
+														{t(`picker.${rowHint(production, checked)}`)}
 													</span>
 												</span>
 											</label>
@@ -178,7 +176,7 @@ export function AutoApprovePicker({
 
 			<RuleList className="mt-1">
 				{PICKER_RULES.map((rule) => (
-					<li key={rule}>{rule}</li>
+					<li key={rule}>{t(`rules.${rule}`)}</li>
 				))}
 			</RuleList>
 		</fieldset>
