@@ -5,10 +5,14 @@
 //
 //   A-21  the login heading says "Sign in", the verb the rest of the product uses — not "Log in";
 //   A-25  a refresh on "Enter your code" used to drop the person back on the provider grid. Sending
-//         the code now records `?email=…&step=code`, and a form opened on that address in the tab
-//         that sent the code starts on the code step. Since #6953 the step is the wizard engine's,
-//         and the code step is behind the email step's gate: a tab that sent that address nothing
-//         lands on the email step with the address filled in, and sends nothing until asked.
+//         the code now records `?step=code`, and a form opened on it in the tab that sent the code
+//         starts on the code step. Since #6953 the step is the wizard engine's, and the code step is
+//         behind the email step's gate: a tab that sent that address nothing lands on the email step
+//         with the address filled in, and sends nothing until asked.
+//
+//   The address is NOT in the code step's URL (2026-12-21): an email in a URL reaches server logs,
+//   analytics page views and `Referer` headers. The tab's record of the send (`sent-code.ts`) holds
+//   it, and a refresh reads it back from there, so "We sent a code to <address>" and Change work.
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,8 +83,40 @@ describe("the code step survives a refresh (A-25)", () => {
 		await waitFor(() => expect(screen.getByText(/we sent a 6-digit code/i)).toBeTruthy());
 		const params = new URLSearchParams(window.location.search);
 		expect(params.get(STEP_PARAM)).toBe("code");
-		expect(params.get("email")).toBe("ada@example.com");
+		expect(params.get("email")).toBeNull();
+		expect(window.location.search).not.toContain("example.com");
 		expect(window.location.pathname).toBe("/login");
+	});
+
+	it("a refresh of the code step, with no address in the URL, still says where the code went", async () => {
+		writeSentCode("signup", "ada@example.com", "code");
+		h.search = "step=code";
+		render(<AuthForm mode="signup" />);
+		await booted();
+		await waitFor(() => expect(screen.getByRole("heading", { name: /enter your code/i })).toBeInTheDocument());
+		expect(screen.getByText("ada@example.com")).toBeInTheDocument();
+		expect(window.location.search).not.toContain("example.com");
+		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
+	});
+
+	it("Change, after that refresh, opens the email step with the address filled in", async () => {
+		writeSentCode("signup", "ada@example.com", "code");
+		h.search = "step=code";
+		render(<AuthForm mode="signup" />);
+		await booted();
+		await waitFor(() => expect(screen.getByRole("heading", { name: /enter your code/i })).toBeInTheDocument());
+		fireEvent.click(screen.getByRole("button", { name: "Change" }));
+		await waitFor(() => expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com"));
+		expect(new URLSearchParams(window.location.search).get(STEP_PARAM)).toBe("email");
+		expect(window.location.search).not.toContain("example.com");
+	});
+
+	it("a record for the other page never stands in for this one's address", async () => {
+		writeSentCode("login", "ada@example.com", "code");
+		h.search = "step=code";
+		render(<AuthForm mode="signup" />);
+		await booted();
+		expect(screen.queryByText(/we sent a 6-digit code/i)).toBeNull();
 	});
 
 	it("an address carrying the step opens on the code field once this tab sent that address a code", async () => {

@@ -175,7 +175,8 @@ describe("browser Back moves between steps", () => {
 		await waitFor(() => expect(h.sendVerificationOtp).toHaveBeenCalledTimes(2));
 		await onCode();
 		expect(screen.getByText("grace@example.com")).toBeInTheDocument();
-		expect(new URLSearchParams(window.location.search).get("email")).toBe("grace@example.com");
+		// The address is the tab's record's, never the URL's (no personal data in the address bar).
+		expect(new URLSearchParams(window.location.search).get("email")).toBeNull();
 	});
 
 	it("'Change' is a step of its own: Back returns to the code", async () => {

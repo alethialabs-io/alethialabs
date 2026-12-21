@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	clearSentCode,
+	readLatestSentCode,
 	readSentCode,
 	RESEND_COOLDOWNS_S,
 	resendCooldownLeft,
@@ -98,5 +99,19 @@ describe("the Resend wait (#8271)", () => {
 			30, 60, 120, 300,
 		]);
 		expect(resendCooldownLeft({ sentAt: NOW, resends: 9 }, NOW)).toBe(300);
+	});
+});
+
+describe("readLatestSentCode — where a refreshed code step learns its address", () => {
+	it("answers with the address for this mode, so the URL never has to carry it", () => {
+		writeSentCode("signup", " Ada@Example.com ", "code", NOW);
+		expect(readLatestSentCode("signup", NOW + 1000)).toMatchObject({ email: "ada@example.com", route: "code" });
+	});
+
+	it("never answers for the other mode, an expired code, or an empty tab", () => {
+		expect(readLatestSentCode("signup", NOW)).toBeNull();
+		writeSentCode("login", "ada@example.com", "code", NOW);
+		expect(readLatestSentCode("signup", NOW)).toBeNull();
+		expect(readLatestSentCode("login", NOW + SENT_CODE_TTL_MS + 1)).toBeNull();
 	});
 });
