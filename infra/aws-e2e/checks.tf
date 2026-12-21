@@ -163,14 +163,20 @@ check "spend_reporter_sub_does_not_reach_the_nightly_role" {
   }
 }
 
+# The leak list's describe calls (alethialabs-io/ops scripts/spend-report/src/sources/aws.ts,
+# describeProbe): named one by one so a wildcard or a write cannot slip in beside them.
+locals {
+  spend_reporter_leak_verify_actions = ["ec2:DescribeInstances", "ec2:DescribeLaunchTemplates", "ec2:DescribeNatGateways", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVolumes", "ec2:DescribeVpcEndpoints", "ec2:DescribeVpcs", "eks:DescribeCluster", "events:DescribeRule", "iam:GetPolicy", "iam:GetRole", "kms:DescribeKey", "logs:DescribeLogGroups", "rds:DescribeDBSubnetGroups"]
+}
+
 check "spend_reporter_policy_is_read_only" {
   assert {
     # No secretsmanager:GetSecretValue here, unlike the platform reporter: the SES sender key is read there.
     condition = alltrue([
       for a in flatten([for st in jsondecode(data.aws_iam_policy_document.spend_reporter.json).Statement : flatten([st.Action])]) :
-      contains(["ce:GetCostAndUsage", "ce:GetCostForecast", "tag:GetResources"], a)
+      contains(concat(["ce:GetCostAndUsage", "ce:GetCostForecast", "tag:GetResources"], local.spend_reporter_leak_verify_actions), a)
     ])
-    error_message = "the e2e alethia-spend-reporter may hold only ce:GetCostAndUsage, ce:GetCostForecast and tag:GetResources."
+    error_message = "the e2e alethia-spend-reporter may hold only ce:GetCostAndUsage, ce:GetCostForecast, tag:GetResources and the leak-verify Describe/Get reads."
   }
 }
 
