@@ -5991,10 +5991,10 @@ jobs:
               *) echo "::error::$job concluded '$result'. Open that job for the failure; this one only aggregates."; bad=1 ;;
             esac
           done < <(jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<<"$NEEDS")
-          # A parse that read nothing must not pass: twelve needs are declared above.
+          # A parse that read nothing must not pass: thirteen needs are declared above.
           n=$(jq 'length' <<<"$NEEDS")
-          if [ "$n" -ne 12 ]; then
-            echo "::error::expected 12 needs, read $n — this job's list and its count disagree"
+          if [ "$n" -ne 13 ]; then
+            echo "::error::expected 13 needs, read $n — this job's list and its count disagree"
             bad=1
           fi
           exit "$bad"
