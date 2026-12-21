@@ -445,15 +445,15 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 20,
-			"fail": 1,
+			"pass": 21,
+			"fail": 0,
 			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
 				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
-			"score": 0.9524
+			"score": 1
 		},
 		"F6": {
 			"family": "F",
@@ -3114,11 +3114,11 @@
 				"F": {
 					"instrumented": 10,
 					"of": 10,
-					"pass": 9,
-					"fail": 1,
+					"pass": 10,
+					"fail": 0,
 					"na": 0,
 					"notMeasured": 0,
-					"score": 0.9
+					"score": 1
 				},
 				"R": {
 					"instrumented": 11,
@@ -3140,11 +3140,11 @@
 				}
 			},
 			"overall": {
-				"pass": 36,
-				"fail": 1,
+				"pass": 37,
+				"fail": 0,
 				"na": 1,
 				"notMeasured": 7,
-				"score": 0.973
+				"score": 1
 			}
 		},
 		{
@@ -12213,8 +12213,7 @@
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F5",
-			"verdict": "FAIL",
-			"detail": "useSsoFilters: \"N of M\" / \"Showing …\" prose around the list — totals exist only as facet option counts"
+			"verdict": "PASS"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
