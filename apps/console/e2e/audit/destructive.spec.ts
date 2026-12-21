@@ -87,6 +87,7 @@ import path from "node:path";
 import { expect, test, type Browser, type JSHandle, type Locator, type Page, type Request } from "@playwright/test";
 
 import { db, closeDb } from "../helpers/db";
+import { englishAriaLabelBefore } from "./source-label";
 import { restoreContext, materialize, resolveOrgSlug, resolveOwner, saveContext, seedRouteFixtures, type AuditContext } from "./context";
 import {
 	controlsByCoverage,
@@ -2834,8 +2835,13 @@ test("self-test — a control mounted only by the assistant MODAL reaches throug
 
 	// The step's NAME is read off the button that calls `maximize`, so a relabel fails here rather
 	// than turning every entry below back into a silent withhold.
-	const expand = /aria-label="([^"]+)"\s*onClick=\{maximize\}/.exec(panelSrc)?.[1];
-	expect(expand, "elench-panel.tsx has no `aria-label` on a button whose onClick is `maximize` — the reach step cannot be named").toBeTruthy();
+	// Either form: the literal, or `aria-label={t("key")}` resolved through the panel's namespace in the
+	// ENGLISH catalogue (the audit runs in English), so translating the panel does not blind this.
+	const expand = englishAriaLabelBefore(panelSrc, "onClick=\\{maximize\\}");
+	expect(
+		expand,
+		"elench-panel.tsx has no `aria-label` (literal, or a translator key the English catalogue holds) on a button whose onClick is `maximize` — the reach step cannot be named",
+	).toBeTruthy();
 
 	const modalOnly = modalOnlySurfaces(modalSrc, panelSrc);
 	expect(modalOnly.has("apps/console/components/agent/thread-rail.tsx"), "the thread rail is no longer modal-only — re-read #5640 before trusting this test").toBe(true);
