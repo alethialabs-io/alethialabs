@@ -13,12 +13,22 @@
 terraform {
   required_providers {
     alicloud = {
-      source  = "aliyun/alicloud"
-      version = ">= 1.230"
+      source = "aliyun/alicloud"
+      # 1.252 is the floor: it added `role_name` / `assume_role_policy_document` on alicloud_ram_role,
+      # which this module and events.tf use. Bounded above: an open `>=` resolves 2.x today, and an
+      # open `>=` is how the Azure module broke on a provider major (#9686). Both majors are validated
+      # credential-free in CI (.github/workflows/infra-connector-assets.yml, job `connector-modules`).
+      version = ">= 1.252, < 3.0"
     }
     tls = {
       source  = "hashicorp/tls"
-      version = ">= 4.0"
+      version = ">= 4.0, < 5.0"
+    }
+    archive = {
+      # Used only by events.tf (the forwarder zip). Declared here because a module may have one
+      # `required_providers` block.
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
     }
   }
 }
