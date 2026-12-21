@@ -136,6 +136,29 @@ docker compose $cf pull
 # naming the others cannot start it as a dependency.
 services="$(docker compose $cf config --services | grep -vx cloudflared || true)"
 [ -n "$services" ] || { echo "::error::compose lists no services to deploy"; exit 1; }
+# THE RUNNER CANARY, before the running runner is replaced. The hosted runner runs every job in its
+# own container and refuses to start when it cannot (apps/runner/internal/agent/sandbox_select.go).
+# So the new image is run ONCE first, as a one-off container of the `runner` service — the same
+# image, environment, devices, security options and network the new runner would get — doing
+# nothing but `runner sandbox-canary`: the start-up checks, then one trivial job container end to
+# end, which also checks from inside it that the metadata service does not answer. If it fails, the
+# runner is left out of this deploy: the runner already running keeps serving jobs, every other
+# service deploys, and the deploy is failed at the end with the canary's own message.
+canary_subcommand=sandbox-canary
+runner_held=""
+if printf '%s\n' "$services" | grep -qx runner; then
+  echo "::group::runner canary (new image, production sandbox options)"
+  canary_rc=0
+  timeout 1800 docker compose $cf run --rm --no-deps -T runner "$canary_subcommand" || canary_rc=$?
+  echo "::endgroup::"
+  if [ "$canary_rc" = 0 ]; then
+    echo "✓ runner canary passed: the new runner can isolate jobs on this box"
+  else
+    runner_held="the new runner image failed its sandbox canary (exit $canary_rc; its output is in the group above)"
+    echo "::error::${runner_held}. The running runner is kept and keeps serving jobs; every other service deploys."
+    services="$(printf '%s\n' "$services" | grep -vx runner || true)"
+  fi
+fi
 echo "services in the main up: $(printf '%s' "$services" | tr '\n' ' ')"
 # If `up` fails, the culprit is almost always the one-shot `migrate` service (the app is
 # gated on it via depends_on: service_completed_successfully). compose only prints an opaque
@@ -251,6 +274,10 @@ if [ "$cf_up_rc" != 0 ] || ! cloudflared_ready; then
   else
     echo "::error::the tunnel is still down after the fallback. Recover from the Hetzner web console: cd /opt/alethia && docker compose $cf up -d cloudflared"
   fi
+  exit 1
+fi
+if [ -n "$runner_held" ]; then
+  echo "::error::deploy incomplete: ${runner_held}. The previous runner is still the one serving jobs. Fix the box or the image, then re-run this deploy."
   exit 1
 fi
 docker image prune -f

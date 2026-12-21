@@ -155,3 +155,43 @@ func TestBundledTemplatesOnly(t *testing.T) {
 		t.Error("a bring-your-own IaC project must not be trusted")
 	}
 }
+
+// TestRunSandboxCanary pins the canary's two outcomes that need no container engine: a runner that
+// could not start fails the canary with the preflight's reason, and an in-process runner passes
+// without starting anything.
+func TestRunSandboxCanary(t *testing.T) {
+	var out, errOut strings.Builder
+	down := func() bool { return false }
+
+	err := runSandboxCanary(t.Context(), "managed", sandbox.Refusing{Reason: "no engine here"}, down, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "no engine here") {
+		t.Errorf("a refusing backend must fail the canary with its reason, got %v", err)
+	}
+	err = runSandboxCanary(t.Context(), "managed", sandbox.Container{Runtime: "podman"}, down, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "no network control") {
+		t.Errorf("a hosted container without network control must fail the canary, got %v", err)
+	}
+	if err := runSandboxCanary(t.Context(), "self", sandbox.Passthrough{Operator: "self"}, down, &out, &errOut); err != nil {
+		t.Errorf("an in-process self-operated runner has no job container to start, got %v", err)
+	}
+}
+
+// TestRunCanaryStage pins the stage half: it always leaves result.json (the proof the stage ran),
+// with an error only when the metadata service answers.
+func TestRunCanaryStage(t *testing.T) {
+	dir := t.TempDir()
+	err := runCanaryStage(dir)
+	b, rerr := readStageResultFile(dir)
+	if rerr != nil {
+		t.Fatalf("the canary stage left no result.json: %v", rerr)
+	}
+	if metadataReachable() {
+		if err == nil || !strings.Contains(string(b), "metadata") {
+			t.Errorf("metadata answers here, so the stage must fail and say so: %v %s", err, b)
+		}
+		return
+	}
+	if err != nil {
+		t.Errorf("metadata does not answer here, so the stage must pass: %v", err)
+	}
+}

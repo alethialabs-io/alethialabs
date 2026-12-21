@@ -42,6 +42,10 @@ const (
 	// StageClusterKeys reads a cluster's ServiceAccount issuer and public keys in a fresh stage that
 	// runs no customer code, for the GitOps credential binding of a bring-your-own IaC deploy (#9522).
 	StageClusterKeys StageKind = "cluster_keys"
+	// StageCanary runs no work at all: it proves a job container starts, dispatches and writes its
+	// result, and checks from inside the job container that the cloud metadata service does not
+	// answer. The runner's `sandbox-canary` subcommand runs it before a hosted runner is replaced.
+	StageCanary StageKind = "canary"
 )
 
 // Stage is the serialized, self-contained description of the untrusted work. The

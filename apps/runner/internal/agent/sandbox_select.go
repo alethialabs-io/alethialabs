@@ -4,8 +4,10 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -164,4 +166,56 @@ func metadataReachable() bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// RunSandboxCanary is the `sandbox-canary` subcommand. It runs the same checks SandboxPreflight runs
+// at start-up and then, on the container backend, one trivial job container through the real
+// sandbox path (the stage user, the read-only root, the re-exec, result.json), whose stage checks
+// from inside the job container that the metadata service does not answer. A nil return means a
+// runner started with this image and this environment would accept and isolate jobs.
+func RunSandboxCanary(ctx context.Context, operator string, stdout, stderr io.Writer) error {
+	sb := selectSandbox(Config{Operator: operator})
+	return runSandboxCanary(ctx, operator, sb, metadataReachable, stdout, stderr)
+}
+
+// runSandboxCanary is RunSandboxCanary with the backend and the metadata probe passed in.
+func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, metadataUp func() bool, stdout, stderr io.Writer) error {
+	desc, err := sandboxPreflight(operator, sb, metadataUp)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, desc)
+	if _, ok := sb.(sandbox.Container); !ok {
+		return nil // no job container to start: an in-process runner (self-operated, by name)
+	}
+	workDir, err := newJobWorkDir("sandbox-canary")
+	if err != nil {
+		return fmt.Errorf("create the canary workdir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+	stage, err := newStage(sandbox.StageCanary, struct{}{})
+	if err != nil {
+		return err
+	}
+	if err := sb.Run(ctx, sandbox.Spec{
+		Kind: string(sandbox.StageCanary), JobID: "sandbox-canary", WorkDir: workDir, Stage: stage,
+		// The canary runs no customer code; it is held to the rule bundled-template jobs are.
+		Trusted: true,
+		Stdout:  stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stderr, "[sandbox] "+s) },
+	}, func(context.Context) error { return nil }); err != nil {
+		return fmt.Errorf("the canary job container did not complete: %w", err)
+	}
+	fmt.Fprintln(stdout, "sandbox canary: a job container ran end to end")
+	return nil
+}
+
+// runCanaryStage is the canary stage inside the job container: it fails if the metadata service
+// answers from the job's own network, and otherwise writes an empty result.
+func runCanaryStage(workDir string) error {
+	var stageErr error
+	if metadataReachable() {
+		stageErr = fmt.Errorf("the cloud metadata service (%s) answers from inside the job container", metadataAddr)
+	}
+	return writeStageResult(workDir, stageResult{}, stageErr)
 }
