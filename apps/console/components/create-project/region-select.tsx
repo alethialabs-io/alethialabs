@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	type CloudProviderSlug,
 	REGION_LABELS,
@@ -35,6 +36,7 @@ export function RegionSelect({
 	onChange,
 	disabled,
 }: RegionSelectProps) {
+	const t = useTranslations("projects.create.fields");
 	const groups = groupRegions(
 		Object.keys(REGION_LABELS[provider] ?? {}),
 		provider,
@@ -42,8 +44,8 @@ export function RegionSelect({
 
 	return (
 		<Select value={value} onValueChange={onChange} disabled={disabled}>
-			<SelectTrigger className="w-full max-w-[280px]" aria-label="Region">
-				<SelectValue placeholder="Select a region" />
+			<SelectTrigger className="w-full max-w-[280px]" aria-label={t("region")}>
+				<SelectValue placeholder={t("selectRegion")} />
 			</SelectTrigger>
 			<SelectContent>
 				{groups.map((g) => (

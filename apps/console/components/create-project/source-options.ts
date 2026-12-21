@@ -9,11 +9,9 @@ import type { LucideIcon } from "lucide-react";
 
 import type { CreateSource } from "./create-project.wizard";
 
-/** One starting point, as the screen lists it. */
+/** One starting point, as the screen lists it. Its title and description are `projects.create.sources.<value>`. */
 export interface SourceOption {
 	readonly value: CreateSource;
-	readonly title: string;
-	readonly description: string;
 	readonly icon: LucideIcon;
 }
 
@@ -29,40 +27,28 @@ export function sourceOptions(flags: {
 	return [
 		{
 			value: "import",
-			title: "Import a repository",
-			description: "Scan a git repository; Alethia infers the stack.",
 			icon: GitBranch,
 		},
 		{
 			value: "standard",
-			title: "Standard",
-			description: "A cluster and an apps repository for ArgoCD.",
 			icon: Cpu,
 		},
 		{
 			value: "ai",
-			title: "AI workloads",
-			description: "The same cluster with a CPU-only RAG stack.",
 			icon: Sparkles,
 		},
 		{
 			value: "blank",
-			title: "Blank",
-			description: "An empty Architecture; add components yourself.",
 			icon: Square,
 		},
 		{
 			value: "custom",
-			title: "Cluster only",
-			description: "The cluster, and no starter repository.",
 			icon: Boxes,
 		},
 		...(flags.byoHelmEnabled
 			? [
 					{
 						value: "byo-helm" as const,
-						title: "Your Helm chart",
-						description: "Deploy a chart from git through ArgoCD.",
 						icon: Package,
 					},
 				]
@@ -71,8 +57,6 @@ export function sourceOptions(flags: {
 			? [
 					{
 						value: "byo-iac" as const,
-						title: "Your IaC module",
-						description: "Plan, verify and apply an OpenTofu module.",
 						icon: FileCode2,
 					},
 				]
