@@ -1723,6 +1723,12 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, e
 	result.VerifyReceipt = signReceipt(receipt, stdout)
 }
 
+// SignReceipt is signReceipt for the runner process: a sandboxed stage holds no signing key, so the
+// runner signs the receipt a trusted stage built (apps/runner/internal/agent).
+func SignReceipt(receipt verify.Receipt, stdout io.Writer) *verify.SignedReceipt {
+	return signReceipt(receipt, stdout)
+}
+
 // signReceipt signs a receipt with the runner's key when one is configured, and otherwise returns
 // it unsigned (Algorithm "none"). A key or signing error is logged and also yields an unsigned
 // receipt: the receipt is evidence, never a precondition for the apply.
