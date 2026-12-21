@@ -533,6 +533,14 @@ func (t *TofuCLI) ShowPlanJSON(ctx context.Context, planFile string) (*tfjson.Pl
 	return t.tf.ShowPlanFile(ctx, planFile)
 }
 
+// ShowStateJSON decodes the workspace's current state (`tofu show -json` with no plan file). It is
+// SILENCED for the reason StateResources is: state JSON carries every attribute and output value
+// in plaintext, so it must never reach the lifecycle writer.
+func (t *TofuCLI) ShowStateJSON(ctx context.Context) (*tfjson.State, error) {
+	defer t.silenceStdout()()
+	return t.tf.Show(ctx)
+}
+
 // ProvidersSchema returns the schema of every provider the workdir uses. The workdir must
 // already be initialised — this is a local plugin RPC against the downloaded provider
 // binaries, so it costs no network egress and no cloud API call.

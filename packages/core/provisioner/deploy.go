@@ -1073,6 +1073,15 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	// yet persisted" — the true orphan window.
 	writePhase(params.PhaseFile, "applied")
 
+	// Post-apply verification: the same controls over the resources this plan changed, read from
+	// the state the apply just wrote, where values the plan could only call "known after apply" (an
+	// IRSA trust policy's OIDC issuer) now exist. Sealed into the receipt as post_apply; the
+	// receipt's own verdict stays the pre-apply decision.
+	if err := verifyApplied(ctx, tf, planJSON, &result, params.VerifyOverride, stdout, stderr); err != nil {
+		telemetry.GateBlocked(ctx, provider.Name())
+		return &result, err
+	}
+
 	outputs, err := tf.Output(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get tofu outputs: %w", err)
@@ -1711,22 +1720,79 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, e
 		EvaluatedAt:          time.Now().UTC().Format(time.RFC3339),
 	})
 
+	result.VerifyReceipt = signReceipt(receipt, stdout)
+}
+
+// signReceipt signs a receipt with the runner's key when one is configured, and otherwise returns
+// it unsigned (Algorithm "none"). A key or signing error is logged and also yields an unsigned
+// receipt: the receipt is evidence, never a precondition for the apply.
+func signReceipt(receipt verify.Receipt, stdout io.Writer) *verify.SignedReceipt {
 	priv, keyID, ok, err := verify.SigningKeyFromEnv()
 	if err != nil {
 		fmt.Fprintf(stdout, "Warning: receipt signing key invalid: %v — attaching unsigned receipt\n", err)
 	}
 	if ok {
-		if signed, sErr := verify.Sign(receipt, priv, keyID); sErr != nil {
+		signed, sErr := verify.Sign(receipt, priv, keyID)
+		if sErr != nil {
 			fmt.Fprintf(stdout, "Warning: receipt signing failed: %v — attaching unsigned receipt\n", sErr)
-			result.VerifyReceipt = &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
-		} else {
-			result.VerifyReceipt = signed
-			fmt.Fprintf(stdout, "Evidence receipt signed (key %s, plan sha256 %s)\n", keyID, shortHash(receipt.PlanSHA256))
+			return &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
 		}
-		return
+		fmt.Fprintf(stdout, "Evidence receipt signed (key %s, plan sha256 %s)\n", keyID, shortHash(receipt.PlanSHA256))
+		return signed
 	}
-	result.VerifyReceipt = &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
 	fmt.Fprintf(stdout, "Evidence receipt built (unsigned — set %s to sign)\n", verify.SigningKeyEnv)
+	return &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
+}
+
+// appliedStateReader reads the state an apply wrote (tofu.TofuCLI.ShowStateJSON).
+type appliedStateReader interface {
+	ShowStateJSON(ctx context.Context) (*tfjson.State, error)
+}
+
+// verifyApplied evaluates the applied state (verify.EvaluateApplied), makes that report the job's
+// verify result, seals it into the receipt as post_apply and re-signs the receipt.
+//
+// A state that cannot be read, or a report that cannot be built, is logged and leaves the pre-apply
+// report in place: the apply has happened, the pre-apply gate decided it, and an unreadable state is
+// not evidence that anything is wrong. An evaluated post-apply report with an unwaived FAILING control
+// fails the job: the apply produced something the gate would have refused had the plan shown it.
+func verifyApplied(ctx context.Context, tf appliedStateReader, planJSON *tfjson.Plan, result *PlanResult, override *verify.Override, stdout, stderr io.Writer) error {
+	if planJSON == nil || result.VerifyReport == nil {
+		return nil
+	}
+	state, err := tf.ShowStateJSON(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: post-apply verification skipped (state unreadable: %v)\n", err)
+		return nil
+	}
+	rep, err := verify.EvaluateApplied(ctx, planJSON, state, verify.Options{})
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: post-apply verification failed to run: %v\n", err)
+		return nil
+	}
+	fmt.Fprintf(stdout, "Verification after apply: verdict=%s (pass=%d fail=%d warn=%d not_evaluable=%d, catalog %s)\n",
+		rep.Verdict, rep.Summary.Pass, rep.Summary.Fail, rep.Summary.Warn, rep.Summary.NotEvaluable, rep.CatalogVersion)
+	for _, c := range rep.Controls {
+		if c.Status == verify.StatusFail || c.Status == verify.StatusWarn {
+			for _, f := range c.Findings {
+				fmt.Fprintf(stdout, "  [%s/%s] %s: %s\n", c.ID, c.Status, f.Address, f.Message)
+			}
+		}
+		if c.Coverage != "" {
+			fmt.Fprintf(stdout, "  [%s] coverage: %s\n", c.ID, c.Coverage)
+		}
+	}
+	result.VerifyReport = rep
+	if result.VerifyReceipt != nil {
+		receipt := result.VerifyReceipt.Receipt
+		receipt.PostApply = verify.NewPostApplyEvidence(rep, state, time.Now().UTC().Format(time.RFC3339))
+		result.VerifyReceipt = signReceipt(receipt, stdout)
+	}
+	if unresolved := rep.Unwaived(override); len(unresolved) > 0 {
+		return fmt.Errorf("verification after apply FAILED: controls %v fail on the applied state (catalog %s). The apply completed and the infrastructure exists — fix the configuration and re-apply, or destroy it",
+			unresolved, rep.CatalogVersion)
+	}
+	return nil
 }
 
 func shortHash(h string) string {

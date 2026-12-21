@@ -59,8 +59,12 @@ research- and red-team-backed rationale.
 - **Deterministic gate** over the OpenTofu plan JSON, run between `tofu plan` and `tofu apply` in
   `provisioner.RunDeployV2`. **Fail-closed**: a hard control failure blocks apply unless an authorized
   `verify.Override` waives it. Honest `not_evaluable` for anything the plan can't show (computed bodies,
-  managed-policy-by-ARN) — never a silent pass.
-- **Controls (catalog `elench-controls-0.5.2`), provider-selected:**
+  an AWS-managed policy outside the vendored catalog `aws_managed_policies.json`) — never a silent pass.
+- **Post-apply verdict** — after a successful apply, `EvaluateApplied` re-runs the controls over the
+  resources the plan changed, reading them from the state the apply wrote (an IRSA trust policy on a
+  new EKS cluster is unknown at plan). Sealed into the receipt as `post_apply` and re-signed; a failing
+  control there fails the job. The receipt's top-level verdict stays the pre-apply decision.
+- **Controls (catalog `elench-controls-0.6.0`), provider-selected:**
   - AWS — `KEYLESS-001`, `OIDC-001` (rejects missing/`StringLike`-wildcard `sub`; wildcard-aware trust-action match, so `sts:*` grants stay in scope), `LEASTPRIV-001`.
   - GCP — `GCP-KEYLESS-001`, `GCP-WIF-001`, `GCP-LEASTPRIV-001`.
   - Azure — `AZURE-KEYLESS-001`, `AZURE-FED-001`, `AZURE-LEASTPRIV-001`.

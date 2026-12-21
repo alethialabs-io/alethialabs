@@ -19,8 +19,13 @@ package verify
 // CatalogVersion identifies the control set that produced a Report. It is part of
 // the evidence: an old receipt is only meaningful against the controls + schema
 // that produced it, so this version is recorded and must be bumped whenever a
-// control's logic changes in a way that could alter a verdict.
-const CatalogVersion = "elench-controls-0.5.2"
+// control's logic changes in a way that could alter a verdict — and whenever the
+// vendored AWS-managed policy snapshot (aws_managed_policies.json) changes, since
+// LEASTPRIV-001 judges those documents.
+//
+// 0.6.0: LEASTPRIV-001 judges AWS-managed attachments in the vendored catalog
+// instead of reporting them as coverage gaps (snapshot 2026-12-21).
+const CatalogVersion = "elench-controls-0.6.0"
 
 // Status is the outcome of a single control (or the overall verdict).
 type Status string
@@ -107,6 +112,9 @@ type Report struct {
 	Provider string          `json:"provider"`
 	Controls []ControlResult `json:"controls"`
 	Summary  Summary         `json:"summary"`
+	// Phase is PhaseApplied on a report EvaluateApplied produced from the state an apply wrote, and
+	// empty on a report evaluated on the plan. Added after receipt-1; the canonical rule places it.
+	Phase string `json:"phase,omitempty"`
 }
 
 // Blocking reports whether this report should stop a real apply (fail-closed).
