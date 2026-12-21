@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { loadRedeemView } from "@/components/gifts/redeem/load-redeem-view";
 import { RedeemScreen } from "@/components/gifts/redeem/redeem-screen";
@@ -9,10 +11,11 @@ import { pageMetadata } from "@/lib/seo/page-metadata";
 /** The link's state, the session and the person's organizations are read on every request. */
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMetadata({
-	title: "Guest pass",
-	description: "Start 14 days of Alethia Pro with a guest pass.",
-});
+/** The tab title and link preview, in the visitor's language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("auth.meta.pass");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 interface PassPageProps {
 	params: Promise<{ code: string }>;
