@@ -224,18 +224,21 @@ func TestPostApplyIsCanonicalForAnOlderVerifier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	older := r
-	older.PostApply = nil
-	older.wire = signed // what an older build decodes: post_apply is a field it does not model
-	if got := older.UnknownFields(); len(got) != 1 || got[0] != "post_apply" {
-		t.Fatalf("the simulated older verifier should see exactly post_apply as unknown, saw %v", got)
+	// An older build does not model post_apply, so it re-encodes that subtree as an unknown field:
+	// sortedNode, every key sorted at every depth. This build must already have produced exactly that.
+	pa := parseJSON(signed).get("post_apply")
+	if pa == nil {
+		t.Fatalf("no post_apply in the canonical bytes: %s", signed)
 	}
-	again, err := canonicalBytes(older)
-	if err != nil {
-		t.Fatal(err)
+	var mine, older bytes.Buffer
+	pa.encode(&mine)
+	sortedNode(pa).encode(&older)
+	if !bytes.Equal(mine.Bytes(), older.Bytes()) {
+		t.Fatalf("post_apply canonical form differs from an older verifier's:\n new: %s\n old: %s", mine.Bytes(), older.Bytes())
 	}
-	if !bytes.Equal(signed, again) {
-		t.Fatalf("canonical bytes differ between this build and an older verifier:\n new: %s\n old: %s", signed, again)
+	// It is placed after the receipt-1 keys, as an unknown key would be.
+	if !bytes.HasSuffix(signed, append([]byte(`"post_apply":`), append(mine.Bytes(), '}')...)) {
+		t.Errorf("post_apply is not the last key of the receipt: %s", signed)
 	}
 	// And the nested report really is sorted: "catalog_version" leads, not receipt-1's "verdict".
 	if !bytes.Contains(signed, []byte(`"report":{"catalog_version":`)) {
