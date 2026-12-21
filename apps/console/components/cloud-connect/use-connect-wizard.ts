@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from "react";
 import type { DefaultValues, FieldValues } from "react-hook-form";
+import type { CloudAccountSetup } from "@/app/server/actions/connectors";
 import { type CloudVerifyResult, connectCloudAccount } from "@/app/server/actions/identities";
 import {
 	type ConnTestState,
@@ -52,6 +53,11 @@ export interface ConnectSession {
 	 * command and module pins in the trust it writes. `null` until the server has said it.
 	 */
 	readonly trustSubject: string | null;
+	/**
+	 * When the sheet re-runs an existing account's setup: the identifiers it was set up with, which
+	 * the form starts from. Undefined for an ordinary connect.
+	 */
+	readonly prefill?: CloudAccountSetup;
 	/** The pending identity to save into: the host's seed, or a connect session started now. */
 	readonly identity: () => Promise<ActionResult<{ identityId: string }>>;
 	/** A verified connect, with the identity it was saved to. */

@@ -33,7 +33,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	// OIDC-only + cloud-shell, at GCP parity: the browser CloudShell script is the default path,
 	// Terraform for IaC teams.
 	const [method, setMethod] = useState<"terraform" | "cli">("cli");
-	const flow = useConnectWizard(awsConnectWizard, { roleArn: "" }, {
+	const flow = useConnectWizard(awsConnectWizard, { roleArn: session.prefill?.roleArn ?? "" }, {
 		session,
 		toInput: (values, identityId) => ({ method: "aws", identityId, roleArn: values.roleArn }),
 	});
