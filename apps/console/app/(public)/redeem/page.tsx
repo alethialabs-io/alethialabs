@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { TypedCodeForm } from "@/components/gifts/redeem/typed-code-form";
@@ -10,10 +12,11 @@ import { pageMetadata } from "@/lib/seo/page-metadata";
 /** Whether the deployment has hosted plans is read at request time. */
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMetadata({
-	title: "Redeem a code",
-	description: "Enter a gift code or a guest pass for Alethia Pro.",
-});
+/** The tab title and link preview, in the visitor's language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("auth.meta.redeem");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 /**
  * Redeem a code typed by hand (#8003, gift-design SPEC §2.1). Signed in or not: the form opens the

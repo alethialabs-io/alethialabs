@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { headers } from "next/headers";
 import { AuthCard, AuthShell } from "@/components/auth/auth-shell";
 import { auth } from "@/lib/auth";
@@ -10,10 +12,11 @@ import { CliAccountProvider } from "./cli-session";
 
 // The page itself is a client component (it owns the approval gesture and its stages), so it
 // cannot export metadata. This layout is where the route's title lives.
-export const metadata = pageMetadata({
-	title: "Approve CLI sign-in",
-	description: "Confirm the device code your terminal printed to sign the Alethia CLI in.",
-});
+/** The tab title and link preview, in the visitor's language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("cli.meta");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 /**
  * Which account an approval on this page would bind — read here, on the server, so the
@@ -54,7 +57,7 @@ async function signedInEmail(): Promise<string | null> {
  * instead of over a bare viewport.
  *
  * `AuthShell` is a client component; rendering one from a server layout is ordinary, and it is
- * what keeps `metadata` above exportable.
+ * what keeps `generateMetadata` above exportable.
  */
 export default function CliLoginLayout({
 	children,
