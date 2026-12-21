@@ -1,0 +1,234 @@
+{
+	"version": 1,
+	"versionMarker": "alethia:connector-version",
+	"digests": {
+		"1": "9583a7e32779d67857b2c0362312d5604415a4338b9b8bd615acda5f3f934b02"
+	},
+	"apis": [
+		"iam.googleapis.com",
+		"sts.googleapis.com",
+		"iamcredentials.googleapis.com",
+		"compute.googleapis.com",
+		"container.googleapis.com",
+		"dns.googleapis.com",
+		"cloudresourcemanager.googleapis.com",
+		"sqladmin.googleapis.com",
+		"redis.googleapis.com",
+		"secretmanager.googleapis.com",
+		"artifactregistry.googleapis.com",
+		"servicenetworking.googleapis.com",
+		"pubsub.googleapis.com",
+		"firestore.googleapis.com",
+		"storage.googleapis.com",
+		"cloudkms.googleapis.com"
+	],
+	"predefinedRoles": [
+		{
+			"role": "roles/container.admin",
+			"purpose": "GKE clusters and node pools (Google maintains this set as GKE changes).",
+			"probe": [
+				"container.clusters.create",
+				"container.clusters.update",
+				"container.clusters.delete",
+				"container.operations.get"
+			]
+		},
+		{
+			"role": "roles/compute.networkAdmin",
+			"purpose": "VPC, subnets, router, NAT, global addresses.",
+			"probe": [
+				"compute.networks.create",
+				"compute.subnetworks.create",
+				"compute.routers.create",
+				"compute.globalAddresses.create"
+			]
+		},
+		{
+			"role": "roles/compute.securityAdmin",
+			"purpose": "Firewall rules, Cloud Armor, SSL certificates.",
+			"probe": [
+				"compute.firewalls.create",
+				"compute.firewalls.delete",
+				"compute.securityPolicies.create",
+				"compute.sslCertificates.create"
+			]
+		},
+		{
+			"role": "roles/servicenetworking.networksAdmin",
+			"purpose": "Private-services peering (Cloud SQL, Memorystore).",
+			"probe": [
+				"servicenetworking.services.addPeering"
+			]
+		},
+		{
+			"role": "roles/cloudsql.admin",
+			"purpose": "Cloud SQL.",
+			"probe": [
+				"cloudsql.instances.create",
+				"cloudsql.instances.delete",
+				"cloudsql.databases.create",
+				"cloudsql.users.create"
+			]
+		},
+		{
+			"role": "roles/redis.admin",
+			"purpose": "Memorystore.",
+			"probe": [
+				"redis.instances.create",
+				"redis.instances.delete"
+			]
+		},
+		{
+			"role": "roles/dns.admin",
+			"purpose": "Cloud DNS managed zones. Not setIamPolicy: see alethiaDnsZoneIam.",
+			"probe": [
+				"dns.managedZones.create",
+				"dns.managedZones.delete",
+				"dns.changes.create"
+			]
+		},
+		{
+			"role": "roles/artifactregistry.admin",
+			"purpose": "Artifact Registry.",
+			"probe": [
+				"artifactregistry.repositories.create",
+				"artifactregistry.repositories.delete",
+				"artifactregistry.repositories.setIamPolicy"
+			]
+		},
+		{
+			"role": "roles/secretmanager.admin",
+			"purpose": "Secret Manager. Kept predefined: the provider's secret-version refresh needs secretmanager.versions.access.",
+			"probe": [
+				"secretmanager.secrets.create",
+				"secretmanager.secrets.delete",
+				"secretmanager.secrets.setIamPolicy",
+				"secretmanager.versions.access"
+			]
+		},
+		{
+			"role": "roles/cloudkms.admin",
+			"purpose": "The CMK for GKE Secrets encryption (#2092, on by default). The setup script lacked this grant until permission set v1.",
+			"probe": [
+				"cloudkms.keyRings.create",
+				"cloudkms.cryptoKeys.create",
+				"cloudkms.cryptoKeys.setIamPolicy"
+			]
+		},
+		{
+			"role": "roles/iam.serviceAccountUser",
+			"purpose": "actAs the node and add-on service accounts.",
+			"probe": [
+				"iam.serviceAccounts.actAs"
+			]
+		}
+	],
+	"customRoles": [
+		{
+			"key": "dns_zone_iam",
+			"id": "alethiaDnsZoneIam",
+			"title": "Alethia DNS Zone IAM Binder",
+			"description": "Set/get IAM policy on Cloud DNS managed zones — the zone-scoped external-dns binding. roles/dns.admin does NOT include setIamPolicy; only roles/owner does.",
+			"grantee": "provisioner",
+			"permissions": [
+				"dns.managedZones.getIamPolicy",
+				"dns.managedZones.setIamPolicy"
+			]
+		},
+		{
+			"key": "dns_zone_list",
+			"id": "alethiaDnsZoneList",
+			"title": "Alethia DNS Zone Lister",
+			"description": "List Cloud DNS managed zones project-wide — the one permission external-dns needs that cannot be granted at zone scope. No record read, no write anywhere.",
+			"grantee": "external_dns",
+			"permissions": [
+				"dns.managedZones.list"
+			]
+		},
+		{
+			"key": "storage_provisioner",
+			"id": "alethiaStorageProvisioner",
+			"title": "Alethia Storage Bucket Provisioner",
+			"description": "Create/manage GCS buckets + bucket IAM; NO object data access (replaces roles/storage.admin).",
+			"grantee": "provisioner",
+			"permissions": [
+				"storage.buckets.create",
+				"storage.buckets.delete",
+				"storage.buckets.get",
+				"storage.buckets.list",
+				"storage.buckets.update",
+				"storage.buckets.getIamPolicy",
+				"storage.buckets.setIamPolicy"
+			]
+		},
+		{
+			"key": "firestore_provisioner",
+			"id": "alethiaFirestoreProvisioner",
+			"title": "Alethia Firestore Provisioner",
+			"description": "Create/manage Firestore databases + indexes; NO entity data access (replaces roles/datastore.owner).",
+			"grantee": "provisioner",
+			"permissions": [
+				"datastore.databases.create",
+				"datastore.databases.delete",
+				"datastore.databases.get",
+				"datastore.databases.getMetadata",
+				"datastore.databases.list",
+				"datastore.databases.update",
+				"datastore.indexes.create",
+				"datastore.indexes.delete",
+				"datastore.indexes.get",
+				"datastore.indexes.list",
+				"datastore.indexes.update",
+				"datastore.operations.get",
+				"datastore.operations.list"
+			]
+		},
+		{
+			"key": "pubsub_provisioner",
+			"id": "alethiaPubSubProvisioner",
+			"title": "Alethia Pub/Sub Provisioner",
+			"description": "Create/manage topics + subscriptions; NO publish/consume (replaces roles/pubsub.admin).",
+			"grantee": "provisioner",
+			"permissions": [
+				"pubsub.topics.create",
+				"pubsub.topics.delete",
+				"pubsub.topics.get",
+				"pubsub.topics.list",
+				"pubsub.topics.update",
+				"pubsub.topics.attachSubscription",
+				"pubsub.subscriptions.create",
+				"pubsub.subscriptions.delete",
+				"pubsub.subscriptions.get",
+				"pubsub.subscriptions.list",
+				"pubsub.subscriptions.update"
+			]
+		},
+		{
+			"key": "sa_provisioner",
+			"id": "alethiaServiceAccountProvisioner",
+			"title": "Alethia Add-on SA Provisioner",
+			"description": "Create/manage the add-on GSAs (external-dns/external-secrets) + their IAM (replaces roles/iam.serviceAccountAdmin; drops undelete/enable/disable).",
+			"grantee": "provisioner",
+			"permissions": [
+				"iam.serviceAccounts.create",
+				"iam.serviceAccounts.delete",
+				"iam.serviceAccounts.get",
+				"iam.serviceAccounts.list",
+				"iam.serviceAccounts.update",
+				"iam.serviceAccounts.getIamPolicy",
+				"iam.serviceAccounts.setIamPolicy"
+			]
+		},
+		{
+			"key": "project_reader",
+			"id": "alethiaProjectReader",
+			"title": "Alethia Project Reader",
+			"description": "Read project metadata and service-enablement state (replaces roles/browser; no folder/org hierarchy reads).",
+			"grantee": "provisioner",
+			"permissions": [
+				"resourcemanager.projects.get",
+				"serviceusage.services.get"
+			]
+		}
+	]
+}

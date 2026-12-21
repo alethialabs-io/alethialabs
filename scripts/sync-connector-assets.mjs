@@ -34,6 +34,12 @@ const PAIRS = [
 		"infra/connector/gcp/alethia-gcp-setup.sh",
 		"apps/console/public/alethia-gcp-setup.sh",
 	],
+	// The CLI's embedded copy (`alethia connector gcp` runs it in Cloud Shell). It had drifted to
+	// six APIs and no least-privilege roles at all, so it never carried the versioned permission set.
+	[
+		"infra/connector/gcp/alethia-gcp-setup.sh",
+		"apps/cli/internal/connector/gcp-setup.sh",
+	],
 	[
 		"infra/connector/aws/alethia-bootstrap.yaml",
 		"apps/console/public/alethia-bootstrap.yaml",
