@@ -98,6 +98,8 @@ func RunExecStage(parent context.Context) error {
 			return fmt.Errorf("parse iac-scan payload: %w", err)
 		}
 		return runIacScanStage(ctx, p, workDir, os.Stdout, os.Stderr)
+	case sandbox.StageCanary:
+		return runCanaryStage(workDir)
 	case sandbox.StageClusterKeys:
 		var p stageClusterKeysPayload
 		if err := json.Unmarshal(st.Payload, &p); err != nil {

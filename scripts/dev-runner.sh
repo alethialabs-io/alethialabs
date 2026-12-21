@@ -180,6 +180,13 @@ fi
 
 OPERATOR="$([[ "$CRED" == "bootstrap" ]] && echo managed || echo self)"
 
+# Job isolation. A development runner serves one developer's environment, so it runs jobs
+# in-process unless told otherwise (ALETHIA_SANDBOX_BACKEND=container in the environment). The
+# runner allows that for a self-operated runner and for a development build; a PUBLISHED image
+# (RUNNER_IMAGE) running as managed refuses it and does not start — exactly as a hosted runner
+# would (apps/runner/internal/agent/sandbox_select.go). Use native mode, or CRED=self, there.
+SANDBOX_BACKEND="${ALETHIA_SANDBOX_BACKEND:-passthrough}"
+
 # ── Docker mode: build the runner image once (it bakes tofu + cloud CLIs + templates) ──
 if [[ "$MODE" == "docker" ]]; then
   if ! docker info >/dev/null 2>&1; then
@@ -245,6 +252,7 @@ for i in $(seq 1 "$RUNNERS"); do
       -e ALETHIA_STORAGE_ACCESS_KEY_ID="${ALETHIA_STORAGE_ACCESS_KEY_ID:-}"
       -e ALETHIA_STORAGE_SECRET_ACCESS_KEY="${ALETHIA_STORAGE_SECRET_ACCESS_KEY:-}"
       -e ALETHIA_RUNNER_OPERATOR="$OPERATOR"
+      -e ALETHIA_SANDBOX_BACKEND="$SANDBOX_BACKEND"
       -e ALETHIA_RUNNER_SLOTS="$SLOTS"
     )
     # Native mode inherits the whole parent environment (it runs `env ... sh -c`), docker
@@ -277,6 +285,7 @@ for i in $(seq 1 "$RUNNERS"); do
       ALETHIA_STORAGE_ACCESS_KEY_ID="${ALETHIA_STORAGE_ACCESS_KEY_ID:-}"
       ALETHIA_STORAGE_SECRET_ACCESS_KEY="${ALETHIA_STORAGE_SECRET_ACCESS_KEY:-}"
       ALETHIA_RUNNER_OPERATOR="$OPERATOR"
+      ALETHIA_SANDBOX_BACKEND="$SANDBOX_BACKEND"
       ALETHIA_RUNNER_SLOTS="$SLOTS"
     )
     [[ -n "${PROVIDERS:-}" ]] && env_args+=( ALETHIA_RUNNER_PROVIDERS="$PROVIDERS" )

@@ -9,12 +9,13 @@ import (
 )
 
 // Passthrough runs the Job in-process with the host's full environment — i.e. NO
-// isolation. It reproduces today's behavior exactly and is the default backend until
-// an isolating backend is proven. Because it is fail-OPEN, it is deliberately loud
-// (emits a per-job warning) and can be made to REFUSE on any non-self runner — where
-// untrusted BYO code will eventually run and real isolation is mandatory — by setting
-// EnforceManaged once a real backend is available. EnforceManaged is left false today
-// so existing managed provisioning (trusted templates only) is unaffected.
+// isolation. The runner's policy (apps/runner/internal/agent/sandbox_select.go) hands it
+// only to a self-operated runner whose configuration asks for it by name, or to a
+// development build that does; a hosted runner never gets one. Because it is fail-OPEN,
+// it is deliberately loud (emits a per-job warning), and EnforceManaged makes it REFUSE
+// on any runner that is not an explicit self operator, as a second line behind that policy.
+// The re-exec'd container child also runs its stage behind a Passthrough: there the
+// container is the boundary.
 type Passthrough struct {
 	// Operator is the runner operator ("managed" | "self"); consulted by EnforceManaged.
 	Operator string

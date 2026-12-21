@@ -108,7 +108,7 @@ func (s *covDriftSandbox) Run(ctx context.Context, spec sandbox.Spec, job sandbo
 // the double as its isolation backend.
 func covDriftRunner(t *testing.T, api JobAPI, operator string, sb sandbox.Sandbox) *Runner {
 	t.Helper()
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
+	t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough")
 	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
 	w := NewWithAPI(Config{Operator: operator, AlethiaURL: "https://console.test"}, api)
 	if sb != nil {

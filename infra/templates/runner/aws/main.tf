@@ -172,6 +172,9 @@ resource "aws_ecs_task_definition" "runner" {
       { name = "ALETHIA_RUNNER_TOKEN", value = var.runner_token },
       { name = "ALETHIA_WEB_ORIGIN", value = var.alethia_url },
       { name = "ALETHIA_RUNNER_MODE", value = "self-hosted" },
+      # One organization's runner in its own account, on Fargate (no container engine): jobs run
+      # in-process. The runner refuses this setting on any runner that is not self-operated.
+      { name = "ALETHIA_SANDBOX_BACKEND", value = "passthrough" },
     ]
 
     logConfiguration = {
