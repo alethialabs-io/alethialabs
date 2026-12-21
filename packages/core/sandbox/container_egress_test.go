@@ -79,3 +79,16 @@ func TestPerJobEgress_NetworkNoneAndSocket(t *testing.T) {
 		t.Errorf("an address the policy does not hold must be refused, got %q", buf[:n])
 	}
 }
+
+// TestServeJobEgress_RefusesWhatItCannotServe: a socket path past the Unix limit, and a workdir the
+// socket cannot be created in, are refusals, not a stage without a proxy.
+func TestServeJobEgress_RefusesWhatItCannotServe(t *testing.T) {
+	long := Spec{WorkDir: "/" + strings.Repeat("d", 120), Egress: &egress.Policy{}}
+	if _, _, err := serveJobEgress(long); err == nil || !strings.Contains(err.Error(), "Unix socket allows") {
+		t.Errorf("want the socket-length refusal, got %v", err)
+	}
+	missing := Spec{WorkDir: "/no-such-dir-for-egress", Egress: &egress.Policy{}}
+	if _, _, err := serveJobEgress(missing); err == nil || !strings.Contains(err.Error(), "listen on the egress socket") {
+		t.Errorf("want the listen refusal, got %v", err)
+	}
+}

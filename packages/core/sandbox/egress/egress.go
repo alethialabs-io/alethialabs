@@ -142,7 +142,7 @@ func (s *Server) serveConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	// Bytes the client sent after the CONNECT head are already buffered: hand them on first.
 	if n := buf.Reader.Buffered(); n > 0 {
-		pending, _ := buf.Reader.Peek(n)
+		pending, _ := buf.Peek(n)
 		if _, err := upstream.Write(pending); err != nil {
 			_ = client.Close()
 			_ = upstream.Close()
