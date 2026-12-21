@@ -19,6 +19,30 @@
 # The cluster's external-secrets managed-identity client id — the `azure-kv-xacct` connector shows it, or
 # read the project's `external_secrets_client_id` output.
 
+# Bounded provider ranges, each validated credential-free in CI
+# (.github/workflows/infra-connector-assets.yml, job `connector-modules`; #9686). azuread 2.47 is the
+# floor because `client_id` on the service-principal data source replaced `application_id` in 2.x.
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 4.0, < 6.0"
+    }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = ">= 2.47, < 4.0"
+    }
+  }
+}
+
+# azurerm requires a `features` block, and from 4.0 an explicit subscription. The grant lives in the
+# vault's own subscription (B), which the vault id already names, so it is read from there rather than
+# asked for twice: /subscriptions/<sub-b>/resourceGroups/... -> <sub-b>.
+provider "azurerm" {
+  features {}
+  subscription_id = split("/", var.target_key_vault_id)[2]
+}
+
 variable "cluster_workload_identity_client_id" {
   description = "The Alethia cluster's external-secrets workload-identity client id (from the project's external_secrets_client_id output). Its service principal is granted Key Vault Secrets User on the target vault."
   type        = string

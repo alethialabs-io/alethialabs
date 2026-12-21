@@ -11,6 +11,8 @@
 # The console ingester + the normalized contract are live; this is the in-project forwarder half.
 
 # project_id / pool_id / provider_id / service_account_name are declared in main.tf (same module).
+# The archive provider that zips the forwarder is declared (bounded) in main.tf: a module may have
+# only one `required_providers` block.
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
