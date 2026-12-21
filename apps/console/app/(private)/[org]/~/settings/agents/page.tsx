@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getTranslations } from "next-intl/server";
 import { HydrationBoundary, type Query, dehydrate } from "@tanstack/react-query";
 import { AgentPolicyPage } from "@/components/settings/agents/agent-policy-page";
 import { getQueryClient } from "@/lib/query/client";
@@ -8,10 +9,11 @@ import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Agents · Settings",
-	description: "What agents may do in this organization, and how approvals work.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("agent.policy");
+	return pageMetadata({ title: t("metaTitle"), description: t("metaDescription") });
+}
 
 /** Whether a cached query is this page's own settled read. */
 function isAgentPolicyRead(query: Pick<Query, "queryKey" | "state">): boolean {

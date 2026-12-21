@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { toError } from "@/lib/errors";
 import { Button } from "@repo/ui/button";
 import {
@@ -474,6 +475,7 @@ export const CodeBlockCopyButton = ({
   className,
   ...props
 }: CodeBlockCopyButtonProps) => {
+  const t = useTranslations("agent.codeBlock");
   const [isCopied, setIsCopied] = useState(false);
   const timeoutRef = useRef<number>(0);
   const { code } = useContext(CodeBlockContext);
@@ -483,7 +485,7 @@ export const CodeBlockCopyButton = ({
       if (!isCopied) {
         // Falls back to a selection copy where the Clipboard API is absent (plain HTTP).
         if (!(await copyText(code))) {
-          onError?.(new Error("The text could not be copied. Select it and copy it manually."));
+          onError?.(new Error(t("copyFailed")));
           return;
         }
         setIsCopied(true);
@@ -496,7 +498,7 @@ export const CodeBlockCopyButton = ({
     } catch (error) {
       onError?.(toError(error));
     }
-  }, [code, onCopy, onError, timeout, isCopied]);
+  }, [code, onCopy, onError, timeout, isCopied, t]);
 
   useEffect(
     () => () => {
@@ -513,6 +515,7 @@ export const CodeBlockCopyButton = ({
       onClick={copyToClipboard}
       size="icon"
       variant="ghost"
+      aria-label={isCopied ? t("copied") : t("copy")}
       {...props}
     >
       {children ?? <Icon size={14} />}

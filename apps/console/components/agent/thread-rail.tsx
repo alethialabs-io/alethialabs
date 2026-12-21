@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { BookOpen, LayoutDashboard, Plus, Search, Trash2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@repo/ui/button";
@@ -12,7 +13,7 @@ import { ConfirmAction } from "@/components/confirm/confirm-action";
 import {
 	type ConversationDraftFacts,
 	type UnsentConversation,
-	unsentNoteText,
+	useUnsentNoteText,
 } from "@/components/agent/elench/use-elench-threads";
 import type { AgentThread } from "@/lib/db/schema";
 import { cn } from "@repo/ui/utils";
@@ -58,31 +59,24 @@ interface DeleteCount {
 	facts: ConversationDraftFacts | null;
 }
 
-const DELETE_BASE =
-	"This permanently deletes the conversation and everything in it — the transcript, its widgets and its approvals. This cannot be undone.";
-
-/** "1 organization" / "2 organizations". */
-function plural(n: number, one: string, many: string): string {
-	return `${n} ${n === 1 ? one : many}`;
-}
+/** The rail's translator. */
+type RailT = ReturnType<typeof useTranslations<"agent.rail">>;
 
 /**
  * The delete confirm's description (§6.3): what the delete removes, then the drafts of the
  * conversation it removes with it — in how many organizations, and whether one is being sent right
  * now — once the count has answered.
  */
-function deleteDescription(count: DeleteCount | null): string {
-	if (count === null) return DELETE_BASE;
-	if (!count.done) return `${DELETE_BASE} Counting its unsent messages…`;
+function deleteDescription(count: DeleteCount | null, t: RailT): string {
+	const base = t("deleteBase");
+	if (count === null) return base;
+	if (!count.done) return `${base} ${t("counting")}`;
 	const f = count.facts;
-	if (f === null) return `${DELETE_BASE} Its unsent messages could not be counted; any it has are deleted with it.`;
-	const parts = [DELETE_BASE];
+	if (f === null) return `${base} ${t("countFailed")}`;
+	const parts = [base];
 	// One user holds at most one draft of a conversation per org, so the count IS the org count.
-	if (f.orgs > 0)
-		parts.push(
-			`It also deletes your unsent draft of this conversation in ${plural(f.orgs, "organization", "organizations")}.`,
-		);
-	if (f.sending) parts.push("A message in this conversation is being sent right now.");
+	if (f.orgs > 0) parts.push(t("alsoDrafts", { count: f.orgs }));
+	if (f.sending) parts.push(t("sendingNow"));
 	return parts.join(" ");
 }
 
@@ -104,13 +98,13 @@ function bucketOf(updatedAt: Date, todayStart: number): Bucket {
 	return "Earlier";
 }
 
-function relTime(d: Date): string {
+function relTime(d: Date, t: RailT): string {
 	const m = Math.floor((Date.now() - d.getTime()) / 60_000);
-	if (m < 1) return "now";
-	if (m < 60) return `${m}m ago`;
+	if (m < 1) return t("now");
+	if (m < 60) return t("minutesAgo", { count: m });
 	const h = Math.floor(m / 60);
-	if (h < 24) return `${h}h ago`;
-	return `${Math.floor(h / 24)}d ago`;
+	if (h < 24) return t("hoursAgo", { count: h });
+	return t("daysAgo", { count: Math.floor(h / 24) });
 }
 
 /**
@@ -133,6 +127,8 @@ export function ThreadRail({
 	threadNotes = {},
 	countDrafts,
 }: ThreadRailProps) {
+	const t = useTranslations("agent.rail");
+	const unsentNoteText = useUnsentNoteText();
 	const [q, setQ] = useState("");
 	// The thread a delete has been REQUESTED for. A chat carries its whole transcript and there is
 	// no undo, and the trigger is a small icon (hover-revealed where a pointer can hover) a hand's
@@ -142,13 +138,13 @@ export function ThreadRail({
 	const unsentHeadingId = useId();
 
 	/** Opens the delete confirm for `t`, and asks for its draft count (§6.3) while it is open. */
-	const requestDelete = (t: AgentThread) => {
-		setPendingDelete(t);
+	const requestDelete = (thread: AgentThread) => {
+		setPendingDelete(thread);
 		if (countDrafts === undefined) return setDeleteCount(null);
-		setDeleteCount({ id: t.id, done: false, facts: null });
-		void countDrafts(t.id).then(
-			(facts) => setDeleteCount((cur) => (cur?.id === t.id ? { id: t.id, done: true, facts } : cur)),
-			() => setDeleteCount((cur) => (cur?.id === t.id ? { id: t.id, done: true, facts: null } : cur)),
+		setDeleteCount({ id: thread.id, done: false, facts: null });
+		void countDrafts(thread.id).then(
+			(facts) => setDeleteCount((cur) => (cur?.id === thread.id ? { id: thread.id, done: true, facts } : cur)),
+			() => setDeleteCount((cur) => (cur?.id === thread.id ? { id: thread.id, done: true, facts: null } : cur)),
 		);
 	};
 
@@ -165,9 +161,9 @@ export function ThreadRail({
 			Yesterday: [],
 			Earlier: [],
 		};
-		for (const t of threads) {
-			if (needle && !t.title.toLowerCase().includes(needle)) continue;
-			map[bucketOf(new Date(t.updated_at), todayStart)].push(t);
+		for (const thread of threads) {
+			if (needle && !thread.title.toLowerCase().includes(needle)) continue;
+			map[bucketOf(new Date(thread.updated_at), todayStart)].push(thread);
 		}
 		return BUCKETS.filter((b) => map[b].length > 0).map((b) => ({
 			label: b,
@@ -189,7 +185,7 @@ export function ThreadRail({
 					onClick={onNew}
 				>
 					<Plus className="h-3.5 w-3.5" />
-					New chat
+					{t("newChat")}
 				</Button>
 				{onOpenArtifacts && (
 					<button
@@ -201,7 +197,7 @@ export function ThreadRail({
 						)}
 					>
 						<LayoutDashboard className="h-3.5 w-3.5 text-muted-foreground" />
-						Artifacts
+						{t("artifacts")}
 					</button>
 				)}
 				{onOpenKnowledge && (
@@ -214,7 +210,7 @@ export function ThreadRail({
 						)}
 					>
 						<BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
-						Knowledge
+						{t("knowledge")}
 					</button>
 				)}
 			</div>
@@ -225,10 +221,10 @@ export function ThreadRail({
 				<div className="flex items-center gap-2 border border-border bg-background px-2.5 py-1 focus-within:ring-3 focus-within:ring-ring/25">
 					<Search className="h-3.5 w-3.5 flex-none text-muted-foreground" />
 					<Input
-						aria-label="Search chats"
+						aria-label={t("searchChats")}
 						value={q}
 						onChange={(e) => setQ(e.target.value)}
-						placeholder="Search chats"
+						placeholder={t("searchChats")}
 						className="h-7 rounded-none border-0 bg-transparent px-1.5 text-xs shadow-none focus-visible:ring-0"
 					/>
 				</div>
@@ -242,7 +238,7 @@ export function ThreadRail({
 								id={unsentHeadingId}
 								className="vx-eyebrow flex items-center justify-between px-2 pb-1.5 pt-3 text-ui-3xs"
 							>
-								<span>Unsent</span>
+								<span>{t("unsent")}</span>
 								<span className="font-mono">{shownUnsent.length}</span>
 							</div>
 							{shownUnsent.map((u) => (
@@ -273,44 +269,44 @@ export function ThreadRail({
 						   words stay shared, only the scale is local. */
 						<EmptyState
 							className="gap-2 p-6 md:p-6 [&_[data-slot=empty-title]]:text-xs [&_[data-slot=empty-title]]:font-normal [&_[data-slot=empty-title]]:text-muted-foreground"
-							title="No chats yet."
+							title={t("noChats")}
 						/>
 					)}
 					{groups.map((g) => (
 						<div key={g.label}>
 							<div className="vx-eyebrow px-2 pb-1.5 pt-3 text-ui-3xs">
-								{g.label}
+								{t(`bucket.${g.label}`)}
 							</div>
-							{g.items.map((t) => (
+							{g.items.map((thread) => (
 								/* The row is a button and the delete is a SIBLING of it, not a child.
 								   The trash used to be a bare `<svg onClick>` inside the row button —
 								   it had no role, so nothing keyboard-driven (and no `getByRole`)
 								   could reach it, and a real <button> nested inside another is
 								   invalid. The wrapper carries `group` so the hover reveal is
 								   unchanged, and the row button keeps its testid and its classes. */
-								<div key={t.id} className="group relative">
+								<div key={thread.id} className="group relative">
 									<button
 										type="button"
 										data-testid="thread-rail-row"
-										onClick={() => onSelect(t.id)}
+										onClick={() => onSelect(thread.id)}
 										className={cn(
 											"flex w-full flex-col gap-0.5 border-l-2 border-transparent px-2.5 py-2 text-left transition-colors hover:bg-muted",
-											activeId === t.id && "border-l-foreground bg-muted",
+											activeId === thread.id && "border-l-foreground bg-muted",
 										)}
 									>
 										<span className="flex min-w-0 items-center gap-2 pr-5">
 											<span
-												title={t.title}
+												title={thread.title}
 												className="min-w-0 flex-1 truncate text-ui-sm text-foreground"
 											>
-												{t.title}
+												{thread.title}
 											</span>
 										</span>
 										<span className="flex items-center gap-1.5 font-mono text-ui-3xs text-muted-foreground">
 											<span className="h-1 w-1 rounded-full bg-muted-foreground/60" />
-											{relTime(new Date(t.updated_at))}
-											{threadNotes[t.id] !== undefined && (
-												<span data-testid="thread-rail-row-note">· {threadNotes[t.id]}</span>
+											{relTime(new Date(thread.updated_at), t)}
+											{threadNotes[thread.id] !== undefined && (
+												<span data-testid="thread-rail-row-note">· {threadNotes[thread.id]}</span>
 											)}
 										</span>
 									</button>
@@ -337,8 +333,8 @@ export function ThreadRail({
 									    The ink is a named tier at full strength; no alpha. */}
 									<button
 										type="button"
-										aria-label={`Delete chat ${t.title}`}
-										onClick={() => requestDelete(t)}
+										aria-label={t("deleteChat", { title: thread.title })}
+										onClick={() => requestDelete(thread)}
 										className="absolute right-2 top-2 flex size-4 items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:opacity-100"
 									>
 										<Trash2 className="h-3 w-3" />
@@ -358,9 +354,9 @@ export function ThreadRail({
 						setDeleteCount(null);
 					}
 				}}
-				title={`Delete ${pendingDelete?.title ?? "this chat"}?`}
-				description={deleteDescription(deleteCount)}
-				confirmLabel="Delete chat"
+				title={t("deleteTitle", { title: pendingDelete?.title ?? t("thisChat") })}
+				description={deleteDescription(deleteCount, t)}
+				confirmLabel={t("deleteConfirm")}
 				severity={{ level: "confirm" }}
 				run={() => {
 					if (pendingDelete) onDelete(pendingDelete.id);
