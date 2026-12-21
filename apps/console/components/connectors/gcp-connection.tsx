@@ -44,7 +44,13 @@ const DEFAULTS: GcpConnectValues = { mode: "ids", projectId: "", projectNumber: 
  */
 export function GcpConnection({ session }: { session: ConnectSession }) {
 	const [method, setMethod] = useState<"gcloud" | "terraform">("gcloud");
-	const flow = useConnectWizard(gcpConnectWizard, DEFAULTS, {
+	// A re-run of an existing account's setup starts from the ids it was set up with.
+	const defaults: GcpConnectValues = {
+		...DEFAULTS,
+		projectId: session.prefill?.projectId ?? "",
+		projectNumber: session.prefill?.projectNumber ?? "",
+	};
+	const flow = useConnectWizard(gcpConnectWizard, defaults, {
 		session,
 		toInput: (values, identityId) =>
 			values.mode === "config"

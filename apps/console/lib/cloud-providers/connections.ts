@@ -15,6 +15,7 @@ import type { ConnectableCloudSlug } from "@/lib/cloud-providers/generated/catal
 import { probeHealth, type HealthStatus } from "@/lib/cloud-providers/health";
 import { deriveOidcProviderArn } from "@/lib/cloud-providers/session/alibaba";
 import { checkTrustBinding, TRUST_NOT_BOUND_ERROR } from "@/lib/cloud-providers/trust-binding";
+import { recordTrustSubject } from "@/lib/cloud-providers/trust-subject-record";
 import {
 	purgeCloudInventory,
 	syncCloudInventory,
@@ -303,9 +304,13 @@ async function verifyConnectionInline(
 	// The ONE form of the probe's error that is stored, logged and returned: a message quoting raw
 	// response bytes (a NUL) would otherwise fail this UPDATE and reach the user as a SQL error.
 	const lastError = persistableErrorText(result.error);
+	// A verify that authenticated records the subject its trust accepted (trust-upgrade.ts), so a
+	// later failure is not mistaken for a connection still on the earlier shared subject.
+	const trustSubject = ok ? recordTrustSubject(identity) : undefined;
 	await db
 		.update(cloudIdentities)
 		.set({
+			...(trustSubject ? { credentials: trustSubject } : {}),
 			is_verified: ok,
 			status: result.status, // connected | degraded | disconnected
 			last_error: lastError,
