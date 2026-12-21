@@ -27,14 +27,14 @@ import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { useQuery } from "@tanstack/react-query";
 import { RadioTower } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import { orpc } from "@/lib/rpc/client";
 import type { AuditStreamBootstrap } from "@/lib/rpc/procedures/audit-stream";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { AUDIT_STREAM_UPSELL } from "@/lib/validations/audit-stream-config";
-import { AUDIT_STREAMING_DOCS, limitReason, MEMBER_LINE, SECTION_DESCRIPTION } from "./audit-stream-copy";
+import { AUDIT_STREAMING_DOCS, limitReason, memberLine, sectionDescription } from "./audit-stream-copy";
 import { AuditStreamSkeleton } from "./audit-stream-skeleton";
 import { DestinationRow } from "./destination-row";
 import { DestinationSheet } from "./destination-sheet";
@@ -54,18 +54,19 @@ export function AuditStreamSection({ orgSlug }: { orgSlug: string }) {
 		...orpc.auditStream.destinations.queryOptions({ input: undefined, retry: retryUnlessRefused }),
 		enabled: canManage,
 	});
-
+	const t = useTranslations("access.audit.section");
+	const locale = useLocale();
 	// A viewer the bootstrap refuses (no `member:view`) is shown nothing here: the feed below is theirs.
 	if (readRefusalOf(boot.error) === "forbidden") return null;
 
 	return (
-		<section id={STREAMING_ANCHOR} aria-label="Streaming" className="mb-8 space-y-3">
+		<section id={STREAMING_ANCHOR} aria-label={t("streaming")} className="mb-8 space-y-3">
 			{boot.isError && !boot.data ? (
 				<>
-					<SectionHeading title="Streaming" />
+					<SectionHeading title={t("streaming")} />
 					<RegionError
-						title="Couldn't load audit-log streaming"
-						description="Something went wrong reading this organization's streaming settings."
+						title={t("loadFailedTitle")}
+						description={t("loadFailedDescription")}
 						onRetry={() => void boot.refetch()}
 					/>
 				</>
@@ -73,8 +74,8 @@ export function AuditStreamSection({ orgSlug }: { orgSlug: string }) {
 				<AuditStreamSkeleton />
 			) : !canManage ? (
 				<>
-					<SectionHeading title="Streaming" />
-					<p className="text-ui-sm text-text-secondary">{MEMBER_LINE}</p>
+					<SectionHeading title={t("streaming")} />
+					<p className="text-ui-sm text-text-secondary">{memberLine(locale)}</p>
 				</>
 			) : (
 				<ManagedSection
@@ -108,24 +109,29 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 	const [sheet, setSheet] = useState<SheetState>(null);
 	const { openUpgrade } = useUpgradeSheet();
 	const now = useMemo(() => (updatedAt > 0 ? new Date(updatedAt) : new Date()), [updatedAt]);
-
+	const t = useTranslations("access.audit.section");
+	const locale = useLocale();
 	const rows = destinations ?? [];
 	const atLimit = rows.length >= bootstrap.maxDestinations;
-	const addReason = !bootstrap.entitled ? AUDIT_STREAM_UPSELL : atLimit ? limitReason(bootstrap.maxDestinations) : null;
+	const addReason = !bootstrap.entitled
+		? t("upsell")
+		: atLimit
+			? limitReason(bootstrap.maxDestinations, locale)
+			: null;
 	// The header carries Add once there is something to add to, or a plan to add with.
 	const showAdd = bootstrap.entitled || rows.length > 0;
 	const addButton = showAdd ? (
 		<DisabledReason reason={addReason}>
 			<Button size="sm" onClick={() => setSheet({ mode: "add" })}>
-				Add destination
+				{t("add")}
 			</Button>
 		</DisabledReason>
 	) : undefined;
 
 	const heading = (
 		<SectionHeading
-			title="Streaming"
-			description={rows.length > 0 ? SECTION_DESCRIPTION : undefined}
+			title={t("streaming")}
+			description={rows.length > 0 ? sectionDescription(locale) : undefined}
 			actions={addButton}
 		/>
 	);
@@ -134,8 +140,8 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 	if (failed) {
 		body = (
 			<RegionError
-				title="Couldn't load the destinations"
-				description="Something went wrong reading where this organization's activity log is streamed."
+				title={t("destLoadFailedTitle")}
+				description={t("destLoadFailedDescription")}
 				onRetry={onRetry}
 			/>
 		);
@@ -149,18 +155,20 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 				{!bootstrap.entitled ? (
 					<Alert>
 						<AlertDescription>
-							Your plan no longer includes audit-log streaming. These destinations keep streaming. You can pause or
-							delete them; adding, editing, re-validating or resuming needs an Enterprise plan.{" "}
-							<button type="button" onClick={openUpgrade} className="underline underline-offset-2">
-								See Enterprise
-							</button>
+							{t.rich("lapsed", {
+								upgrade: (chunks) => (
+									<button type="button" onClick={openUpgrade} className="underline underline-offset-2">
+										{chunks}
+									</button>
+								),
+							})}
 						</AlertDescription>
 					</Alert>
 				) : null}
 				{atLimit && bootstrap.entitled ? (
-					<p className="text-ui-sm text-text-secondary">{limitReason(bootstrap.maxDestinations)}</p>
+					<p className="text-ui-sm text-text-secondary">{limitReason(bootstrap.maxDestinations, locale)}</p>
 				) : null}
-				<ul aria-label="Streaming destinations" className="rounded-lg border border-border bg-surface shadow-sm">
+				<ul aria-label={t("destinations")} className="rounded-lg border border-border bg-surface shadow-sm">
 					{rows.map((dest) => (
 						<DestinationRow
 							key={dest.id}
@@ -198,9 +206,10 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 
 /** The three empty states: community build, not entitled, and entitled with nothing added yet. */
 function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootstrap; onUpgrade: () => void }) {
+	const t = useTranslations("access.audit.section");
 	const howItWorks = (
 		<a href={AUDIT_STREAMING_DOCS} target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
-			How streaming works
+			{t("howItWorks")}
 		</a>
 	);
 	if (bootstrap.instance === "community") {
@@ -208,11 +217,11 @@ function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootst
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<RadioTower />}
-				title="Audit-log streaming is part of Alethia Enterprise"
-				description="This instance runs the community edition. Export the log as CSV instead, or ask your operator about an Enterprise licence."
+				title={t("communityTitle")}
+				description={t("communityDescription")}
 				action={
 					<a href="/docs/editions" target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
-						Editions
+						{t("editions")}
 					</a>
 				}
 			/>
@@ -223,12 +232,12 @@ function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootst
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<RadioTower />}
-				title="Send the activity log to your SIEM or an S3 bucket"
-				description={`Webhook, Splunk HEC, Datadog Logs or Amazon S3. Every event is delivered at least once, with a stable id. ${AUDIT_STREAM_UPSELL}`}
+				title={t("upsellTitle")}
+				description={t("upsellDescription", { upsell: t("upsell") })}
 				action={
 					<div className="flex flex-wrap items-center justify-center gap-3">
 						<Button size="sm" variant="outline" onClick={onUpgrade}>
-							See Enterprise
+							{t("seeEnterprise")}
 						</Button>
 						{howItWorks}
 					</div>
@@ -240,8 +249,8 @@ function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootst
 		<EmptyState
 			className="bg-surface-sunken"
 			icon={<RadioTower />}
-			title="No destinations"
-			description={`Add up to ${bootstrap.maxDestinations}. Streaming starts when you save; events written before that are not sent. If a destination is down, events are kept and sent when it recovers.`}
+			title={t("noDestinations")}
+			description={t("noDestinationsDescription", { max: String(bootstrap.maxDestinations) })}
 			action={howItWorks}
 		/>
 	);

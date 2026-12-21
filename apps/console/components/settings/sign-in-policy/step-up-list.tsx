@@ -7,10 +7,11 @@
 // more"), never paged: the read is capped on the server, and the confirmation is not where the
 // members list lives. A viewer who is not told (`null`) gets the sentence without a number, never "0".
 
+import { useLocale, useTranslations } from "next-intl";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import type { SignInStepUp } from "@/lib/rpc/procedures/sign-in-policy";
-import { membersCount, STEP_UP_REASON_LABELS } from "./policy-copy";
+import { stepUpReasonLabel } from "./policy-copy";
 
 /** The props of {@link StepUpList}. */
 export interface StepUpListProps {
@@ -22,17 +23,19 @@ export interface StepUpListProps {
 
 /** The count, the table of the named, and "and N more". */
 export function StepUpList({ stepUp, orgName }: StepUpListProps) {
+	const t = useTranslations("access.signIn.stepUp");
+	const locale = useLocale();
 	if (stepUp === null) {
 		return (
 			<p className="text-ui-md text-text-secondary" data-slot="step-up-unknown">
-				Members without a second factor will be asked at their next request.
+				{t("unknown")}
 			</p>
 		);
 	}
 	if (stepUp.count === 0) {
 		return (
 			<p className="text-ui-md text-text-secondary" data-slot="step-up-none">
-				Every member of {orgName} already holds a factor this accepts. Nobody is asked anything new.
+				{t("none", { org: orgName })}
 			</p>
 		);
 	}
@@ -40,15 +43,18 @@ export function StepUpList({ stepUp, orgName }: StepUpListProps) {
 	return (
 		<div className="space-y-2" data-slot="step-up-list">
 			<p className="text-ui-md text-text-primary">
-				<span className="font-medium">{membersCount(stepUp.count)}</span> will be asked to set up or confirm a second
-				factor at their next request in {orgName}. Nobody is signed out now.
+				{t.rich("lead", {
+					count: stepUp.count,
+					org: orgName,
+					strong: (chunks) => <span className="font-medium">{chunks}</span>,
+				})}
 			</p>
 			<div className="rounded-md border border-border">
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>Member</TableHead>
-							<TableHead>Why</TableHead>
+							<TableHead>{t("member")}</TableHead>
+							<TableHead>{t("why")}</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -56,7 +62,7 @@ export function StepUpList({ stepUp, orgName }: StepUpListProps) {
 							<TableRow key={m.userId} data-list-item="">
 								<TableCell className="align-top">
 									<span className={m.name ? "block text-text-primary" : "block text-text-tertiary"}>
-										{m.name ?? "(no name)"}
+										{m.name ?? t("noName")}
 									</span>
 									<span className="block font-mono text-ui-xs text-text-secondary" data-ph-mask>
 										{m.email}
@@ -66,7 +72,7 @@ export function StepUpList({ stepUp, orgName }: StepUpListProps) {
 									<StatusBadge
 										status={m.reason}
 										tier={m.reason === "no_second_factor" ? "idle" : "pending"}
-										label={STEP_UP_REASON_LABELS[m.reason]}
+										label={stepUpReasonLabel(m.reason, locale)}
 									/>
 								</TableCell>
 							</TableRow>
@@ -74,7 +80,7 @@ export function StepUpList({ stepUp, orgName }: StepUpListProps) {
 					</TableBody>
 				</Table>
 			</div>
-			{unnamed > 0 ? <p className="text-ui-sm text-text-secondary">And {unnamed} more.</p> : null}
+			{unnamed > 0 ? <p className="text-ui-sm text-text-secondary">{t("more", { count: unnamed })}</p> : null}
 		</div>
 	);
 }

@@ -24,7 +24,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -36,11 +37,11 @@ import type { GroupMappingRow } from "@/lib/rpc/procedures/sso-group-mapping";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import {
 	emptyGroupWarning,
-	LINK_LEAD,
 	linkConfirmLabel,
+	linkLead,
 	linkSummary,
 	linkTick,
-	OWNERS_STAY,
+	ownersStay,
 	reconcileSummary,
 	removalAdvice,
 } from "./group-mapping-copy";
@@ -48,14 +49,15 @@ import { type GroupOption, GroupPicker, sourceOfOption } from "./group-picker";
 import { LinkPreviewLists } from "./link-preview-lists";
 
 /** The form: a team, a group, and the tick removals need. */
-const linkForm = z.object({
-	teamId: z.string().min(1, "Pick a team"),
-	group: z.string().min(1, "Pick a group"),
-	understood: z.boolean(),
-});
+const linkForm = (pickTeam: string, pickGroup: string) =>
+	z.object({
+		teamId: z.string().min(1, pickTeam),
+		group: z.string().min(1, pickGroup),
+		understood: z.boolean(),
+	});
 
 /** The form's values. */
-type LinkInput = z.input<typeof linkForm>;
+type LinkInput = z.input<ReturnType<typeof linkForm>>;
 
 /** The most teams the picker lists for one search. */
 const TEAMS_SHOWN = 50;
@@ -64,8 +66,8 @@ const TEAMS_SHOWN = 50;
 const PREVIEW_STALE = "PREVIEW_STALE";
 
 /** A linked team's name from its mapping, or a generic phrase. */
-function linkedTeamName(mapping: GroupMappingRow | undefined): string {
-	return mapping?.target.kind === "team" ? mapping.target.teamName : "the team";
+function linkedTeamName(mapping: GroupMappingRow | undefined, fallback: string): string {
+	return mapping?.target.kind === "team" ? mapping.target.teamName : fallback;
 }
 
 /** The props of {@link LinkTeamDialog}. */
@@ -101,8 +103,11 @@ function LinkTeamForm({
 	const [search, setSearch] = useState("");
 	const [stale, setStale] = useState<{ message: string; previous: ReadonlySet<string> } | null>(null);
 	const [refusal, setRefusal] = useState<string | null>(null);
+	const t = useTranslations("access.groupMapping.link");
+	const locale = useLocale();
+	const schema = useMemo(() => linkForm(t("pickTeam"), t("pickGroup")), [t]);
 	const form = useForm<LinkInput>({
-		resolver: zodResolver(linkForm),
+		resolver: zodResolver(schema),
 		defaultValues: { teamId: "", group: "", understood: false },
 	});
 	const teamId = useWatch({ control: form.control, name: "teamId" });
@@ -128,7 +133,7 @@ function LinkTeamForm({
 		staleTime: 0,
 	});
 
-	const teamName = teams.data?.rows.find((t) => t.id === teamId)?.name ?? linkedTeamName(linkedTeams.get(teamId));
+	const teamName = teams.data?.rows.find((row) => row.id === teamId)?.name ?? linkedTeamName(linkedTeams.get(teamId), t("theTeam"));
 	const groupOption = groups.find((g) => g.value === group);
 	const data = preview.data;
 	const removals = data?.wouldRemove ?? [];
@@ -146,8 +151,11 @@ function LinkTeamForm({
 		},
 		closes: () => onDone(),
 		onSuccess: (result) => {
-			toast.success(`${teamName} is linked to ${groupOption?.name ?? "the group"}`, {
-				description: `${result.removed} taken off. ${reconcileSummary(result.reconciled)}`,
+			toast.success(t("linked", { team: teamName, group: groupOption?.name ?? t("theGroup") }), {
+				description: t("linkedDescription", {
+					count: String(result.removed),
+					summary: reconcileSummary(result.reconciled, locale),
+				}),
 			});
 		},
 	});
@@ -167,14 +175,14 @@ function LinkTeamForm({
 	return (
 		<form noValidate onSubmit={(e) => void submit(e)} className="grid gap-4">
 			<DialogHeader>
-				<DialogTitle>Link a team to a group</DialogTitle>
-				<DialogDescription>{LINK_LEAD}</DialogDescription>
+				<DialogTitle>{t("title")}</DialogTitle>
+				<DialogDescription>{linkLead(locale)}</DialogDescription>
 			</DialogHeader>
 
 			{stale ? (
 				<Alert variant="destructive">
 					<AlertDescription>
-						{stale.message} Nothing was linked and nobody was taken off. The preview below is the new one.
+						{t("stale", { message: stale.message })}
 					</AlertDescription>
 				</Alert>
 			) : null}
@@ -186,11 +194,11 @@ function LinkTeamForm({
 
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="grid gap-1.5">
-					<span className="text-ui-xs text-text-tertiary">Team</span>
+					<span className="text-ui-xs text-text-tertiary">{t("team")}</span>
 					<input
 						type="search"
-						aria-label="Find a team"
-						placeholder="Find a team"
+						aria-label={t("findTeam")}
+						placeholder={t("findTeam")}
 						className={cn(settingsControl, settingsControlSize)}
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
@@ -201,7 +209,7 @@ function LinkTeamForm({
 						render={({ field, fieldState }) => (
 							<>
 								<SettingsSelect
-									aria-label="Team"
+									aria-label={t("team")}
 									value={field.value}
 									onChange={(next) => {
 										setStale(null);
@@ -209,10 +217,10 @@ function LinkTeamForm({
 										form.setValue("understood", false);
 										field.onChange(next);
 									}}
-									placeholder="Pick a team"
-									options={(teams.data?.rows ?? []).map((t) => ({
-										value: t.id,
-										label: t.managedBy ? `${t.name} (linked)` : t.name,
+									placeholder={t("pickTeam")}
+									options={(teams.data?.rows ?? []).map((row) => ({
+										value: row.id,
+										label: row.managedBy ? t("teamLinked", { name: row.name }) : row.name,
 									}))}
 								/>
 								{fieldState.error?.message ? (
@@ -229,7 +237,7 @@ function LinkTeamForm({
 					name="group"
 					render={({ field, fieldState }) => (
 						<GroupPicker
-							label="Group"
+							label={t("group")}
 							groups={groups}
 							value={field.value}
 							onChange={(next) => {
@@ -246,42 +254,49 @@ function LinkTeamForm({
 			</div>
 
 			{teamId !== "" && source !== null ? (
-				<section aria-label="What linking changes" aria-live="polite" className="space-y-3">
+				<section aria-label={t("whatChanges")} aria-live="polite" className="space-y-3">
 					{preview.isError && !data ? (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{preview.error instanceof Error ? preview.error.message : "Couldn't work out what linking would change."}
+								{preview.error instanceof Error ? preview.error.message : t("previewFailed")}
 							</AlertDescription>
 						</Alert>
 					) : !data || (preview.isFetching && !stale) ? (
 						<div className="space-y-2" data-state="loading">
-							<p className="text-ui-sm text-text-secondary">Working out who would be put on and taken off…</p>
+							<p className="text-ui-sm text-text-secondary">{t("working")}</p>
 							<Skeleton className="h-16 w-full" />
 							<Skeleton className="h-16 w-full" />
 						</div>
 					) : data.alreadyLinked ? (
 						<Alert>
 							<AlertDescription>
-								This team is already linked to a group.
-								{alreadyLinked ? ` It follows “${alreadyLinked.source.kind === "claim" ? alreadyLinked.source.label : (alreadyLinked.source.displayName ?? "a SCIM group")}”.` : null}{" "}
-								A team follows one group. Remove that link first to link it to another.
+								{t("alreadyLinked")}
+								{alreadyLinked
+									? t("follows", {
+											group:
+												alreadyLinked.source.kind === "claim"
+													? alreadyLinked.source.label
+													: (alreadyLinked.source.displayName ?? t("aScimGroup")),
+										})
+									: null}{" "}
+								{t("oneGroup")}
 							</AlertDescription>
 						</Alert>
 					) : (
 						<>
 							<p className="text-ui-sm text-text-primary">
-								{linkSummary(teamName, data.wouldAdd.length, data.wouldRemove.length)}
+								{linkSummary(teamName, data.wouldAdd.length, data.wouldRemove.length, locale)}
 							</p>
 							{data.groupMembers === 0 && groupOption ? (
 								<Alert>
-									<AlertDescription>{emptyGroupWarning(groupOption.name, groupOption.kind, teamName)}</AlertDescription>
+									<AlertDescription>{emptyGroupWarning(groupOption.name, groupOption.kind, teamName, locale)}</AlertDescription>
 								</Alert>
 							) : null}
 							<LinkPreviewLists
 								wouldAdd={data.wouldAdd}
 								wouldRemove={data.wouldRemove}
 								previousRemovals={stale?.previous}
-								removalNote={groupOption ? removalAdvice(groupOption.name) : undefined}
+								removalNote={groupOption ? removalAdvice(groupOption.name, locale) : undefined}
 							/>
 							{needsTick ? (
 								<Controller
@@ -295,14 +310,14 @@ function LinkTeamForm({
 												className="mt-0.5"
 											/>
 											<span>
-												{linkTick(teamName, removals)} {OWNERS_STAY}
+												{linkTick(teamName, removals, locale)} {ownersStay(locale)}
 											</span>
 										</label>
 									)}
 								/>
 							) : (
 								<p className="text-ui-sm text-text-secondary">
-									Nobody is taken off: everyone on {teamName} is in the group. {OWNERS_STAY}
+									{t("nobodyOff", { team: teamName })} {ownersStay(locale)}
 								</p>
 							)}
 						</>
@@ -313,11 +328,11 @@ function LinkTeamForm({
 			<DialogFooter>
 				{data && !data.alreadyLinked ? (
 					<Button type="button" variant="ghost" size="sm" disabled={link.isPending} onClick={() => void preview.refetch()}>
-						Preview again
+						{t("previewAgain")}
 					</Button>
 				) : null}
 				<Button type="button" variant="ghost" size="sm" disabled={link.isPending} onClick={onDone}>
-					Cancel
+					{t("cancel")}
 				</Button>
 				<Button
 					type="submit"
@@ -326,7 +341,7 @@ function LinkTeamForm({
 					disabled={!canConfirm}
 					pending={link.isPending}
 				>
-					{link.isPending ? "Linking…" : linkConfirmLabel(removals.length)}
+					{link.isPending ? t("linking") : linkConfirmLabel(removals.length, locale)}
 				</Button>
 			</DialogFooter>
 		</form>

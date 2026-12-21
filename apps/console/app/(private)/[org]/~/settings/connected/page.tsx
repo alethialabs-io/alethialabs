@@ -7,11 +7,13 @@ import { getQueryClient } from "@/lib/query/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "Connected agents · Settings",
-	description: "The AI apps you've let act for you in this organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("connectedTitle"), description: t("connectedDescription") });
+}
 
 /** Whether a cached query is one of this page's own settled reads (the board and the project names). */
 function isConnectedAgentsRead(query: Pick<Query, "queryKey" | "state">): boolean {

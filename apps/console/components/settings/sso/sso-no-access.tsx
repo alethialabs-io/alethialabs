@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 
 /**
@@ -10,14 +11,12 @@ import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
  * pages use.
  */
 export function SsoNoAccess() {
+	const t = useTranslations("access.sso.noAccess");
 	return (
 		<div className="p-6">
 			<Alert>
-				<AlertTitle>No access to SSO settings</AlertTitle>
-				<AlertDescription>
-					You don&apos;t have permission to view single sign-on for this organization. Ask an owner or
-					admin for access.
-				</AlertDescription>
+				<AlertTitle>{t("title")}</AlertTitle>
+				<AlertDescription>{t("description")}</AlertDescription>
 			</Alert>
 		</div>
 	);

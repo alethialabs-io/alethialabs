@@ -11,6 +11,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "next-intl";
 import type { AccessChangeJson } from "@/lib/db/schema/access-change";
 import { useSsoProvidersQuery } from "@/lib/query/use-sso-query";
 import { orpc } from "@/lib/rpc/client";
@@ -30,26 +31,28 @@ export function asksToEnforceSso(feature: string, change: AccessChangeJson): boo
 export function ApprovalLockout() {
 	const read = useQuery(orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const { data: providers = [] } = useSsoProvidersQuery();
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === s.activeOrgId)?.name) ?? "this organization";
+	const t = useTranslations("access.ssoPolicy.approval");
+	const locale = useLocale();
+	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === s.activeOrgId)?.name) ?? t("thisOrg");
 
 	const state = read.data;
 	// Already on: approving changes nothing, and nobody is newly locked out. Not told who would be
 	// (no `member:manage_members`): say nothing rather than "nobody".
 	if (state && (state.enforced || state.wouldLockOut === null)) return null;
 	return (
-		<section aria-label="Who would be locked out" className="space-y-2" data-slot="access-change-sso-lockout">
-			<SectionHeading level={3} title="Who would be locked out" />
+		<section aria-label={t("title")} className="space-y-2" data-slot="access-change-sso-lockout">
+			<SectionHeading level={3} title={t("title")} />
 			{state?.wouldLockOut ? (
 				<LockoutList
 					lockout={state.wouldLockOut}
 					orgName={orgName}
-					providerLabel={providerLabelOf(providers.filter((p) => p.domainVerified).map((p) => p.providerId))}
+					providerLabel={providerLabelOf(providers.filter((p) => p.domainVerified).map((p) => p.providerId), locale)}
 					domains={state.verifiedDomains}
 				/>
 			) : read.isError ? (
 				<RegionError
-					title="Couldn't load who would be locked out"
-					description="Something went wrong reading this organization's members. Nothing was decided."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void read.refetch()}
 				/>
 			) : (
