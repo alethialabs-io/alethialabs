@@ -1,5 +1,13 @@
 # docs
 
+## 0.0.40
+
+### Patch Changes
+
+- Updated dependencies [1f0079e]
+  - @repo/ui@0.7.0
+  - @repo/brand@0.5.13
+
 ## 0.0.39
 
 ### Patch Changes
