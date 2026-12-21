@@ -1190,7 +1190,7 @@ export function MembersTable() {
              a fixed facet popover — the same split the standard draws for authors/projects. */
           Object.keys(counts.teams).length > 0 ? (
             <MultiCombobox
-              placeholder={t("allTeams")}
+              placeholder="All teams"
               icon={Users}
               className="w-[180px]"
               options={Object.keys(counts.teams)

@@ -337,6 +337,10 @@ entries:
     phrase: "workspace"
     count: 2
     reason: "the AI guard's refusal sentences (lib/billing/ai-guard.ts), mirrored byte for byte so the chat error can recognise and translate them"
+  - file: apps/console/components/settings/members/members-table.tsx
+    phrase: "team"
+    count: 1
+    reason: "the Teams object: the members table's team filter, whose placeholder stays a literal for the e2e locator guard (scripts/ci/check-e2e-filter-locators.mjs)"
   - file: apps/console/i18n/messages/en/billing-settings.json
     phrase: "Apply"
     count: 1
@@ -459,7 +463,7 @@ entries:
     reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
   - file: apps/console/i18n/messages/en/settings.json
     phrase: "team"
-    count: 43
+    count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
   - file: apps/console/components/gifts/redeem/redeem-copy.ts
   - file: apps/console/components/gifts/redeem/redeem-copy.ts
