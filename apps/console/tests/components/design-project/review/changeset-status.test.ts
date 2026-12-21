@@ -23,7 +23,7 @@ import {
 	type DeployFacts,
 	type PlanPhase,
 } from "@/components/design-project/canvas/review/changeset-status";
-import { RELEASED_REFUSAL, type ReviewPlan } from "@/lib/canvas/component-status";
+import { type PartialDeploy, RELEASED_REFUSAL, type ReviewPlan } from "@/lib/canvas/component-status";
 import type { DeployGate } from "@/lib/canvas/store/derive";
 import type { PendingChange } from "@/lib/canvas/store/types";
 
@@ -66,6 +66,7 @@ function bar(over: Partial<BarFacts> = {}): BarFacts {
 		deployState: "never",
 		activeJob: null,
 		recentJobs: [],
+		partialDeploy: null,
 		...over,
 	};
 }
@@ -105,6 +106,43 @@ describe("barState: the bar's states", () => {
 			label: "Not deployed yet",
 			reviewIsPrimary: true,
 		});
+	});
+
+	// Beta run 2026-12-21: 96 resources created, then the deploy was cancelled, and the bar said
+	// "Not deployed yet" — the plan already counted only the 16 left to add.
+	it("a deploy that stopped part-way on a never-deployed environment is partial, not 'Not deployed yet'", () => {
+		const state = barState(
+			bar({
+				deployState: "never",
+				partialDeploy: { jobId: "job-7", outcome: "cancelled" },
+				// Plans ran since: the cancelled deploy is no longer the newest job.
+				recentJobs: [{ id: "plan-2", type: "PLAN", status: "SUCCESS", createdAt: "2026-12-21T10:00:00Z" }],
+			}),
+		);
+		expect(state).toMatchObject({
+			kind: "partial",
+			label: "Partially deployed",
+			detail: "Last deploy cancelled",
+			tier: "failed",
+			jobId: "job-7",
+			reviewIsPrimary: true,
+		});
+		expect(state.label).not.toBe("Not deployed yet");
+	});
+
+	it("a failed partial deploy says it failed", () => {
+		expect(barState(bar({ partialDeploy: { jobId: "job-8", outcome: "failed" } }))).toMatchObject({
+			kind: "partial",
+			detail: "Last deploy failed",
+		});
+	});
+
+	it("pending edits and a job in flight still come before a partial deploy", () => {
+		const partialDeploy: PartialDeploy = { jobId: "job-7", outcome: "cancelled" };
+		expect(barState(bar({ partialDeploy, changes: [change("new", "a")] })).kind).toBe("pending");
+		expect(
+			barState(bar({ partialDeploy, activeJob: { id: "job-9", type: "PLAN", status: "PROCESSING" } })).kind,
+		).toBe("running");
 	});
 
 	it("clean, saved ahead of what is deployed", () => {

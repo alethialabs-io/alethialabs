@@ -55,7 +55,7 @@ import { downloadReceipt } from "./receipt-download";
 const EVIDENCE_TAB_PARAM = "tab";
 
 /** The drawer's tabs, in order; anything else in the URL falls back to the row's default. */
-const DRAWER_TABS = ["report", "receipt", "drift"] as const;
+const DRAWER_TABS = ["report", "receipt", "drift", "security"] as const;
 
 /** Narrows a URL value to one of the drawer's tabs. */
 function isDrawerTab(value: string | null): value is (typeof DRAWER_TABS)[number] {

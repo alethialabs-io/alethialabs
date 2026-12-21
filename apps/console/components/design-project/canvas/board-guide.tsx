@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 import type { TemplateId } from "@/components/create-project/templates";
 import type { CanvasNode, NodeKind } from "@/components/design-project/canvas/graph/types";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
+import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { useBoard, useIdentities } from "@/lib/canvas/store/canvas-store-provider";
 import { effectiveProvider } from "@/lib/canvas/store/derive";
 import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
@@ -22,6 +23,8 @@ import { orpc } from "@/lib/rpc/client";
 import {
 	BoardGuideView,
 	type AppliedTemplateNote,
+	boardStanding,
+	clusterFacts,
 	type CloudChoices,
 } from "./empty/board-guide-view";
 import {
@@ -60,7 +63,6 @@ export function boardIsEmpty(
 ): boolean {
 	return others.length === 0 && !designNodes.some((n) => !SUBSTRATE.has(n.data.kind));
 }
-
 
 interface BoardGuideProps {
 	/** The project and environment the board is drawing: which cards beside the design to read. */
@@ -116,6 +118,7 @@ export function BoardGuide({
 	noticeRegion,
 }: BoardGuideProps) {
 	const board = useBoard();
+	const env = useEnvironmentStatus();
 	const t = useTranslations("design.seed");
 	const identities = useIdentities();
 	const router = useRouter();
@@ -132,6 +135,14 @@ export function BoardGuide({
 	const empty = boardIsEmpty(designNodes, others);
 	const showGuide = empty && !governed && proposal?.state !== "scanning";
 	const projectCloud = effectiveProvider(designNodes, PROJECT_NODE_ID, identities);
+	const clusterNode = designNodes.find((n) => n.data.kind === "cluster");
+	const projectNode = designNodes.find((n) => n.data.kind === "project");
+	const cluster = clusterFacts({
+		provider: projectCloud,
+		version: clusterNode?.data.kind === "cluster" ? clusterNode.data.config.cluster_version : null,
+		clusterRegion: clusterNode?.data.kind === "cluster" ? clusterNode.data.config.region : null,
+		projectRegion: projectNode?.data.kind === "project" ? projectNode.data.config.region : null,
+	});
 	const wire = searchParams.get(CANVAS_SEED_PARAM);
 
 	// The clouds this deployment offers, from the server — the list a seed is checked against and a
@@ -287,6 +298,8 @@ export function BoardGuide({
 						onAttachIac={onAttachIac}
 						onOpenCluster={() => board.view.getState().openCard({ kind: "env-settings" })}
 						applied={applied}
+						standing={boardStanding(env)}
+						cluster={cluster}
 					/>
 				</div>
 			)}

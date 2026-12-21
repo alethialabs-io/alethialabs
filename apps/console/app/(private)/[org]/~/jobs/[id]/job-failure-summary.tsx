@@ -1,0 +1,134 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Button } from "@repo/ui/button";
+import { useMemo, useState } from "react";
+import { z } from "zod";
+import type { JobLogEntry } from "@/hooks/use-job-log-stream";
+import { type FailureGroup, groupAdvice, groupTitle, summarizeFailure } from "@/lib/jobs/failure-summary";
+
+/** How many causes are listed before the rest are counted. */
+const CAUSES_SHOWN = 5;
+/** How many resource addresses a cause lists before the rest are counted. */
+const ADDRESSES_SHOWN = 3;
+/**
+ * How many log lines, from the end, are read for errors. A failed apply prints its errors last, and
+ * the head of a long log is the plan and the creates that worked.
+ */
+const LOG_TAIL_LINES = 2000;
+
+// The runner's own classification of the failure (packages/core/provisioner, #9543 and the
+// permission classifier): `failure_hint` is a sentence it decided, not prose to parse. Read through a
+// schema because the column is typed, not validated (job-result.ts).
+const failureHintSchema = z.object({ failure_hint: z.string().min(1) });
+
+/** The runner's failure hint on a job, or null when it recorded none. */
+function readFailureHint(executionMetadata: unknown): string | null {
+	const parsed = failureHintSchema.safeParse(executionMetadata);
+	return parsed.success ? parsed.data.failure_hint : null;
+}
+
+/** `text` with its first letter capitalised: the runner's hints are clauses, the page shows sentences. */
+function sentence(text: string): string {
+	const trimmed = text.trim();
+	const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
+/** The text a failure is read from: the end of the log, else the job's error message. */
+function failureText(logs: readonly JobLogEntry[], errorMessage: string | null): string {
+	const tail = logs.slice(-LOG_TAIL_LINES).map((l) => l.log_chunk).join("\n");
+	return /(?<![A-Za-z])Error: /.test(tail) ? tail : (errorMessage ?? "");
+}
+
+/** One cause: how many errors, what, and which resources. */
+function CauseRow({ group }: { group: FailureGroup }) {
+	const shown = group.addresses.slice(0, ADDRESSES_SHOWN);
+	const more = group.addresses.length - shown.length;
+	return (
+		<li className="min-w-0 py-1">
+			<p className="text-ui-sm text-text-primary">
+				<span className="font-mono tabular-nums text-text-secondary">{group.count}×</span> {groupTitle(group)}
+			</p>
+			{shown.length > 0 && (
+				<p className="min-w-0 break-all font-mono text-ui-xs text-text-tertiary">
+					{shown.join(", ")}
+					{more > 0 && <span className="font-sans"> and {more} more</span>}
+				</p>
+			)}
+		</li>
+	);
+}
+
+/**
+ * What a failed or cancelled job's errors come to, above its raw error (beta run 2026-12-21): the first
+ * cause a person can act on as a sentence, then one line per cause with how many resources it hit,
+ * then the raw error behind a disclosure. The log below the header keeps every line.
+ *
+ * The sentence is the runner's `failure_hint` when it recorded one, else the advice for the first
+ * actionable cause read from the log. A failure with no `Error:` block to read shows the raw error as
+ * it always did.
+ */
+export function JobFailureSummary({
+	logs,
+	errorMessage,
+	executionMetadata,
+}: {
+	logs: readonly JobLogEntry[];
+	errorMessage: string | null;
+	executionMetadata: unknown;
+}) {
+	const [showRaw, setShowRaw] = useState(false);
+	const [showAllCauses, setShowAllCauses] = useState(false);
+	const summary = useMemo(() => summarizeFailure(failureText(logs, errorMessage)), [logs, errorMessage]);
+	const hint = readFailureHint(executionMetadata);
+	const advice = hint ? sentence(hint) : summary.primary ? groupAdvice(summary.primary) : null;
+	const causes = showAllCauses ? summary.groups : summary.groups.slice(0, CAUSES_SHOWN);
+	const hiddenCauses = summary.groups.length - causes.length;
+
+	if (summary.groups.length === 0 && advice === null) {
+		return errorMessage ? (
+			<p className="mt-1 max-h-24 overflow-y-auto break-all pl-6 text-ui-xs text-text-tertiary">{errorMessage}</p>
+		) : null;
+	}
+
+	return (
+		<div data-slot="job-failure-summary" className="mt-1 min-w-0 space-y-1.5 pl-6">
+			{advice && (
+				<p data-testid="failure-advice" className="text-ui-md text-text-primary">
+					{advice}
+				</p>
+			)}
+			{summary.groups.length > 0 && (
+				<ul aria-label="Errors by cause" className="divide-y divide-border/40">
+					{causes.map((group) => (
+						<CauseRow key={`${group.cause}|${group.code}|${group.action}|${group.operation}`} group={group} />
+					))}
+				</ul>
+			)}
+			<div className="flex flex-wrap items-center gap-x-3 text-ui-sm text-text-tertiary">
+				{hiddenCauses > 0 && (
+					<Button variant="link" size="sm" className="h-auto px-0" onClick={() => setShowAllCauses(true)}>
+						Show {hiddenCauses} more {hiddenCauses === 1 ? "cause" : "causes"}
+					</Button>
+				)}
+				{errorMessage && (
+					<Button
+						variant="link"
+						size="sm"
+						className="h-auto px-0"
+						aria-expanded={showRaw}
+						onClick={() => setShowRaw((v) => !v)}
+					>
+						{showRaw ? "Hide the raw error" : "Show the raw error"}
+					</Button>
+				)}
+				<span>Every line is in the log below.</span>
+			</div>
+			{showRaw && errorMessage && (
+				<p className="max-h-48 overflow-y-auto break-all font-mono text-ui-xs text-text-tertiary">{errorMessage}</p>
+			)}
+		</div>
+	);
+}
