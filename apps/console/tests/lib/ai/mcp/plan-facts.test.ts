@@ -33,6 +33,22 @@ function scopeTo(...rowSets: unknown[][]) {
 	return tx;
 }
 
+/**
+ * A plan job row as `pricedPlan` selects it: the stored breakdown in the runner's shape (decimal
+ * strings). A null total is a breakdown that states only a change.
+ */
+function planRow(total: number | null, currency: string) {
+	return {
+		environment_id: "e1",
+		metadata: {
+			cost_breakdown:
+				total === null
+					? { currency, diffTotalMonthlyCost: "1.0000" }
+					: { currency, totalMonthlyCost: String(total), diffTotalMonthlyCost: String(total) },
+		},
+	};
+}
+
 const APPLIED = { deployJobId: "d1", planJobId: "plan-0", planSha256: null, createdAt: new Date() };
 
 beforeEach(() => {
@@ -57,36 +73,52 @@ describe("planCounts", () => {
 
 describe("planCostDelta", () => {
 	it("is the plan's total minus the deployed plan's total, in minor units", async () => {
-		scopeTo([{ environment_id: "e1", total_monthly: 120.5, currency: "USD" }], [{ environment_id: "e1", total_monthly: 100.25, currency: "USD" }]);
+		scopeTo([planRow(120.5, "USD")], [planRow(100.25, "USD")]);
 		vi.mocked(appliedState).mockResolvedValue(APPLIED);
 		expect(await planCostDelta(ACTOR, "plan-1")).toEqual({ amount_minor: 2025, currency: "USD" });
 	});
 
 	it("is the plan's whole total when nothing was deployed", async () => {
-		scopeTo([{ environment_id: "e1", total_monthly: 40, currency: "EUR" }]);
+		scopeTo([planRow(40, "EUR")]);
 		vi.mocked(appliedState).mockResolvedValue(null);
 		expect(await planCostDelta(ACTOR, "plan-1")).toEqual({ amount_minor: 4000, currency: "EUR" });
+	});
+
+	it("prices the plan from the breakdown recorded on the job, as the job page does (prod plan ec989e29)", async () => {
+		scopeTo([
+			{
+				environment_id: "e1",
+				metadata: { cost_breakdown: { currency: "USD", totalMonthlyCost: "250.2400", diffTotalMonthlyCost: "250.2400" } },
+			},
+		]);
+		vi.mocked(appliedState).mockResolvedValue(null);
+		expect(await planCostDelta(ACTOR, "plan-1")).toEqual({ amount_minor: 25024, currency: "USD" });
+	});
+
+	it("is null for a plan job with no breakdown", async () => {
+		scopeTo([{ environment_id: "e1", metadata: { plan_result: {} } }]);
+		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 	});
 
 	it("is null when it cannot be known", async () => {
 		scopeTo([]);
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 
-		scopeTo([{ environment_id: "e1", total_monthly: null, currency: "USD" }]);
+		scopeTo([planRow(null, "USD")]);
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 
-		scopeTo([{ environment_id: "e1", total_monthly: 10, currency: "USD" }]);
+		scopeTo([planRow(10, "USD")]);
 		vi.mocked(appliedState).mockResolvedValue({ ...APPLIED, planJobId: null });
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 
 		vi.mocked(appliedState).mockResolvedValue(APPLIED);
-		scopeTo([{ environment_id: "e1", total_monthly: 10, currency: "USD" }], []);
+		scopeTo([planRow(10, "USD")], []);
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 
-		scopeTo([{ environment_id: "e1", total_monthly: 10, currency: "USD" }], [{ environment_id: "e1", total_monthly: null, currency: "USD" }]);
+		scopeTo([planRow(10, "USD")], [planRow(null, "USD")]);
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 
-		scopeTo([{ environment_id: "e1", total_monthly: 10, currency: "USD" }], [{ environment_id: "e1", total_monthly: 5, currency: "EUR" }]);
+		scopeTo([planRow(10, "USD")], [planRow(5, "EUR")]);
 		expect(await planCostDelta(ACTOR, "plan-1")).toBeNull();
 	});
 });

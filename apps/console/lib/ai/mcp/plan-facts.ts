@@ -6,14 +6,15 @@
 // cost moves if it is applied, and the OpenTofu engine it asked for, ran and why (IAC-P2f).
 
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { appliedState } from "@/lib/approvals/binding";
 import { currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { type Tx, withActorScope } from "@/lib/db";
-import { environmentCost, projects } from "@/lib/db/schema";
+import { jobs } from "@/lib/db/schema";
 import { planIacEngine } from "@/lib/iac-engine/metadata";
 import { readUnpricedReason } from "@/lib/plan/cost-estimate";
+import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 import type { PlanFacts } from "./reads";
@@ -37,20 +38,21 @@ export function planCounts(planResult: Record<string, unknown> | undefined): Pic
 	}
 }
 
-/** The latest priced total of plan `planJobId` in the actor's org, or null. */
+/**
+ * The priced total of plan `planJobId` in the actor's org, read from the breakdown the runner stored
+ * on the plan job through lib/plan/plan-cost.ts — the reader the job page and the board's review
+ * panel use. Null when there is no such plan in the org or it is not priced.
+ */
 async function pricedPlan(tx: Tx, actor: Actor, planJobId: string) {
 	const [row] = await tx
-		.select({
-			environment_id: environmentCost.environment_id,
-			total_monthly: environmentCost.total_monthly,
-			currency: environmentCost.currency,
-		})
-		.from(environmentCost)
-		.innerJoin(projects, eq(environmentCost.project_id, projects.id))
-		.where(and(eq(environmentCost.plan_job_id, planJobId), eq(projects.org_id, actor.orgId)))
-		.orderBy(desc(environmentCost.captured_at))
+		.select({ environment_id: jobs.environment_id, metadata: jobs.execution_metadata })
+		.from(jobs)
+		.where(and(eq(jobs.id, planJobId), eq(jobs.org_id, actor.orgId)))
 		.limit(1);
-	return row ?? null;
+	if (!row?.environment_id) return null;
+	const totals = readPlanCostTotals(row.metadata?.cost_breakdown);
+	if (!totals) return null;
+	return { environment_id: row.environment_id, total_monthly: totals.totalMonthly, currency: totals.currency };
 }
 
 /**

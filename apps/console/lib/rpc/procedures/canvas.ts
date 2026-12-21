@@ -77,6 +77,7 @@ import {
 } from "@/lib/queries/destroy-tree";
 import { serviceBindingsByOwner } from "@/lib/db/normalized-reads";
 import { readUnpricedReason } from "@/lib/plan/cost-estimate";
+import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { queryEnvironmentJobsPage } from "@/lib/queries/environment-jobs";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
@@ -85,7 +86,6 @@ import {
 	account,
 	auditLog,
 	cloudIdentities,
-	environmentCost,
 	environmentDrift,
 	environmentProbes,
 	gitPrPlans,
@@ -1135,23 +1135,10 @@ export async function readReviewPlan(
 			),
 		)
 		.limit(1);
-	const [cost] = await db
-		.select({
-			total_monthly: environmentCost.total_monthly,
-			currency: environmentCost.currency,
-		})
-		.from(environmentCost)
-		.innerJoin(projects, eq(environmentCost.project_id, projects.id))
-		.where(
-			and(
-				eq(environmentCost.plan_job_id, plan.id),
-				eq(environmentCost.project_id, projectId),
-				eq(environmentCost.environment_id, envId),
-				eq(projects.org_id, actor.orgId),
-			),
-		)
-		.orderBy(desc(environmentCost.captured_at))
-		.limit(1);
+	// The plan's own stored breakdown, through the reader the job page and MCP share
+	// (lib/plan/plan-cost.ts) — not a second copy of it that may never have been written.
+	const totals = readPlanCostTotals(plan.metadata?.cost_breakdown);
+	const cost = totals && totals.totalMonthly !== null ? { totalMonthly: totals.totalMonthly, currency: totals.currency } : null;
 
 	const receiptDigest = plan.metadata?.verify_receipt?.receipt?.plan_sha256;
 	const staleReason = planStaleReason({
@@ -1166,7 +1153,7 @@ export async function readReviewPlan(
 		status: plan.status,
 		createdAt: plan.created_at.toISOString(),
 		summary: planCounts(plan.metadata?.plan_result),
-		cost: cost ? { totalMonthly: cost.total_monthly, currency: cost.currency } : null,
+		cost,
 		costUnpricedReason: cost ? null : readUnpricedReason(plan.metadata?.cost_estimate),
 		designRevision,
 		savedRevision,
