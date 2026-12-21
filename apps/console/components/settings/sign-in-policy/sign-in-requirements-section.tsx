@@ -34,6 +34,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -55,28 +56,29 @@ import {
 } from "@/lib/validations/sign-in-policy";
 import {
 	CUSTOM,
-	IDLE_HINT,
 	IDLE_PRESETS,
+	idleHint,
 	idleLabel,
 	type LifetimeChange,
 	type LifetimePreset,
 	lifetimeChangeLines,
-	MAX_AGE_HINT,
 	MAX_AGE_PRESETS,
+	maxAgeHint,
 	maxAgeLabel,
 	PLAN_LABEL,
 	POLICY_SWITCHES,
 	type PolicySwitch,
+	presetLabel,
 	presetValueOf,
 	shortens,
-	SWITCH_COPY,
+	switchCopy,
 } from "./policy-copy";
 import { StepUpList } from "./step-up-list";
 
-/** The owner refusals the section answers with a way to fix them. */
-const OWNER_REFUSALS: Record<string, string> = {
-	OWNER_NEEDS_PASSKEY: "Add a passkey",
-	OWNER_NEEDS_SECOND_FACTOR: "Set up a second factor",
+/** The owner refusals the section answers with a way to fix them, and the words of that way. */
+const OWNER_REFUSALS: Record<string, "ownerNeedsPasskey" | "ownerNeedsSecondFactor"> = {
+	OWNER_NEEDS_PASSKEY: "ownerNeedsPasskey",
+	OWNER_NEEDS_SECOND_FACTOR: "ownerNeedsSecondFactor",
 };
 
 /** The props of {@link SignInRequirementsSection}. */
@@ -91,12 +93,13 @@ export interface SignInRequirementsSectionProps {
 export function SignInRequirementsSection({ orgId, orgSlug }: SignInRequirementsSectionProps) {
 	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
 	const read = useQuery(orpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
+	const t = useTranslations("access.signIn.section");
 	if (readRefusalOf(read.error) === "forbidden") return null;
 	if (read.isError && !read.data) {
 		return (
 			<RegionError
-				title="Couldn't load the sign-in policy"
-				description={`Something went wrong reading what ${orgName} requires to sign in.`}
+				title={t("loadFailedTitle")}
+				description={t("loadFailedDescription", { org: orgName })}
 				onRetry={() => void read.refetch()}
 			/>
 		);
@@ -140,7 +143,8 @@ function PolicyRow({
 
 /** On or Off, as a badge. */
 function OnOff({ on }: { on: boolean }) {
-	return <StatusBadge status={on ? "on" : "off"} tier={on ? "active" : "idle"} label={on ? "On" : "Off"} />;
+	const t = useTranslations("access.signIn.section");
+	return <StatusBadge status={on ? "on" : "off"} tier={on ? "active" : "idle"} label={on ? t("on") : t("off")} />;
 }
 
 /** The plan a setting needs, as a badge. */
@@ -151,59 +155,73 @@ function PlanBadge({ plan }: { plan: string }) {
 /** A member's view: the values as text and badges, no control, no list. */
 export function SignInRequirementsReadOnly({ boot }: { boot: SignInPolicyBootstrap }) {
 	const { policy } = boot;
+	const t = useTranslations("access.signIn.section");
+	const locale = useLocale();
 	return (
 		<div className="rounded-lg border border-border bg-surface shadow-sm" data-slot="sign-in-requirements-readonly">
 			<p className="border-b border-border px-4 py-3 text-ui-sm text-text-secondary">
-				Only an owner of this organization can change its sign-in policy.
+				{t("ownersOnly")}
 			</p>
 			<dl className="divide-y divide-border">
 				{POLICY_SWITCHES.map((key) => (
 					<div key={key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-						<dt className="text-text-primary">{SWITCH_COPY[key].title}</dt>
+						<dt className="text-text-primary">{switchCopy(key, locale).title}</dt>
 						<dd>
 							<OnOff on={policy[key]} />
 						</dd>
 					</div>
 				))}
 				<div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-					<dt className="text-text-primary">Session lifetime</dt>
-					<dd className="text-text-secondary">{maxAgeLabel(policy.sessionMaxAgeMinutes, boot.instanceSessionMaxAgeMinutes)}</dd>
+					<dt className="text-text-primary">{t("sessionLifetime")}</dt>
+					<dd className="text-text-secondary">
+						{maxAgeLabel(policy.sessionMaxAgeMinutes, boot.instanceSessionMaxAgeMinutes, locale)}
+					</dd>
 				</div>
 				<div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-					<dt className="text-text-primary">Idle timeout</dt>
-					<dd className="text-text-secondary">{idleLabel(policy.sessionIdleMinutes)}</dd>
+					<dt className="text-text-primary">{t("idleTimeout")}</dt>
+					<dd className="text-text-secondary">{idleLabel(policy.sessionIdleMinutes, locale)}</dd>
 				</div>
 			</dl>
 		</div>
 	);
 }
 
-/** The lifetimes form: a preset or a custom number of minutes for each. */
-const lifetimesSchema = z
-	.object({
-		maxAge: z.string(),
-		maxAgeCustom: z.string(),
-		idle: z.string(),
-		idleCustom: z.string(),
-	})
-	.superRefine((v, ctx) => {
-		const check = (preset: string, custom: string, path: "maxAgeCustom" | "idleCustom", bounds: { min: number; max: number }, what: string) => {
-			if (preset !== CUSTOM) return;
-			const n = Number(custom);
-			if (custom.trim() === "" || !Number.isInteger(n) || n < bounds.min || n > bounds.max) {
-				ctx.addIssue({
-					code: "custom",
-					path: [path],
-					message: `${what} is a whole number of minutes from ${bounds.min} to ${bounds.max}.`,
-				});
-			}
-		};
-		check(v.maxAge, v.maxAgeCustom, "maxAgeCustom", SESSION_MAX_AGE_MINUTES, "The session lifetime");
-		check(v.idle, v.idleCustom, "idleCustom", SESSION_IDLE_MINUTES, "The idle timeout");
-	});
+/**
+ * The lifetimes form: a preset or a custom number of minutes for each. `invalid` words the refusal
+ * of a custom value out of bounds, in the interface language.
+ */
+const lifetimesSchema = (invalid: (field: "maxAge" | "idle", bounds: { min: number; max: number }) => string) =>
+	z
+		.object({
+			maxAge: z.string(),
+			maxAgeCustom: z.string(),
+			idle: z.string(),
+			idleCustom: z.string(),
+		})
+		.superRefine((v, ctx) => {
+			const check = (
+				preset: string,
+				custom: string,
+				path: "maxAgeCustom" | "idleCustom",
+				bounds: { min: number; max: number },
+				field: "maxAge" | "idle",
+			) => {
+				if (preset !== CUSTOM) return;
+				const n = Number(custom);
+				if (custom.trim() === "" || !Number.isInteger(n) || n < bounds.min || n > bounds.max) {
+					ctx.addIssue({
+						code: "custom",
+						path: [path],
+						message: invalid(field, bounds),
+					});
+				}
+			};
+			check(v.maxAge, v.maxAgeCustom, "maxAgeCustom", SESSION_MAX_AGE_MINUTES, "maxAge");
+			check(v.idle, v.idleCustom, "idleCustom", SESSION_IDLE_MINUTES, "idle");
+		});
 
 /** What the lifetimes form holds. */
-type LifetimesValues = z.infer<typeof lifetimesSchema>;
+type LifetimesValues = z.infer<ReturnType<typeof lifetimesSchema>>;
 
 /** The form's values for a policy. */
 function lifetimesOf(policy: SignInPolicyView): LifetimesValues {
@@ -255,8 +273,21 @@ export function SignInRequirementsEditor({
 	const [refusal, setRefusal] = useState<{ message: string; code: string | null; plan: boolean } | null>(null);
 	const [accountOpen, setAccountOpen] = useState(false);
 	const [salesOpen, setSalesOpen] = useState(false);
+	const t = useTranslations("access.signIn.section");
+	const locale = useLocale();
 
-	const form = useForm<LifetimesValues>({ resolver: zodResolver(lifetimesSchema), values: lifetimesOf(policy) });
+	const form = useForm<LifetimesValues>({
+		resolver: zodResolver(
+			lifetimesSchema((field, bounds) =>
+				t("customInvalid", {
+					what: field === "maxAge" ? t("whatLifetime") : t("whatIdle"),
+					min: String(bounds.min),
+					max: String(bounds.max),
+				}),
+			),
+		),
+		values: lifetimesOf(policy),
+	});
 	const maxAgeChoice = useWatch({ control: form.control, name: "maxAge" });
 	const idleChoice = useWatch({ control: form.control, name: "idle" });
 
@@ -274,7 +305,7 @@ export function SignInRequirementsEditor({
 		},
 		onSuccess: () => {
 			setRefusal(null);
-			toast.success("Sign-in policy saved");
+			toast.success(t("saved"));
 		},
 	});
 
@@ -300,12 +331,12 @@ export function SignInRequirementsEditor({
 		else save.submit(change);
 	});
 
-	const secondFactorReason = !policy.requireSecondFactor ? "Turn on Require a second factor first." : null;
+	const secondFactorReason = !policy.requireSecondFactor ? t("secondFactorFirst") : null;
 
 	/** One switch's row. */
 	const switchRow = (key: PolicySwitch) => {
 		const on = policy[key];
-		const copy = SWITCH_COPY[key];
+		const copy = switchCopy(key, locale);
 		const sub = key !== "requireSecondFactor";
 		if (!entitlements.requireSecondFactor && !on) {
 			return (
@@ -315,10 +346,17 @@ export function SignInRequirementsEditor({
 					badge={<PlanBadge plan={PLAN_LABEL.requireSecondFactor} />}
 					description={
 						<>
-							{copy.description} Part of the Pro plan.{" "}
-							<Link href={`/${orgSlug}/~/settings/billing`} className="underline underline-offset-2 hover:text-text-primary">
-								Upgrade
-							</Link>
+							{t.rich("partOfPro", {
+								description: copy.description,
+								link: (chunks) => (
+									<Link
+										href={`/${orgSlug}/~/settings/billing`}
+										className="underline underline-offset-2 hover:text-text-primary"
+									>
+										{chunks}
+									</Link>
+								),
+							})}
 						</>
 					}
 				/>
@@ -332,7 +370,7 @@ export function SignInRequirementsEditor({
 				badge={<OnOff on={on} />}
 				description={
 					lapsed
-						? `Your plan no longer includes this. It stays on until you switch it off; you cannot switch it back on without ${PLAN_LABEL.requireSecondFactor}.`
+						? t("lapsedSwitch", { plan: PLAN_LABEL.requireSecondFactor })
 						: copy.description
 				}
 				control={
@@ -345,10 +383,10 @@ export function SignInRequirementsEditor({
 						<Button
 							size="sm"
 							variant="outline"
-							aria-label={`${on ? "Turn off" : "Turn on"} ${copy.title}…`}
+							aria-label={t(on ? "turnOffAria" : "turnOnAria", { title: copy.title })}
 							onClick={() => setIntent({ key, on: !on })}
 						>
-							{on ? "Turn off…" : "Turn on…"}
+							{on ? t("turnOff") : t("turnOn")}
 						</Button>
 					</DisabledReason>
 				}
@@ -357,14 +395,15 @@ export function SignInRequirementsEditor({
 	};
 
 	const lifetimesSet = policy.sessionMaxAgeMinutes !== null || policy.sessionIdleMinutes !== null;
-	const ownerAction = refusal?.code ? OWNER_REFUSALS[refusal.code] : undefined;
+	const ownerActionKey = refusal?.code ? OWNER_REFUSALS[refusal.code] : undefined;
+	const ownerAction = ownerActionKey ? t(ownerActionKey) : undefined;
 
 	const intentTitle = intent
 		? intent.on
-			? `Tighten ${orgName}'s sign-in policy?`
-			: `${offTitle(intent.key)} for ${orgName}?`
+			? t("tightenTitle", { org: orgName })
+			: t(`offTitle.${intent.key}`, { org: orgName })
 		: "";
-	const intentDescription = intent ? intentSentence(intent, orgName) : "";
+	const intentDescription = intent ? t(`intent.${intent.key}.${intent.on ? "on" : "off"}`, { org: orgName }) : "";
 	const intentGate =
 		intent?.on && intent.key !== "requireIdpMfaClaim" ? (
 			intent.key === "secondFactorPhishingResistantOnly" ? (
@@ -390,7 +429,7 @@ export function SignInRequirementsEditor({
 							</Button>
 						) : refusal.plan ? (
 							<Link href={`/${orgSlug}/~/settings/billing`} className="underline underline-offset-2">
-								Upgrade
+								{t("upgrade")}
 							</Link>
 						) : null}
 					</AlertDescription>
@@ -405,25 +444,41 @@ export function SignInRequirementsEditor({
 				{!entitlements.sessionPolicy && !lifetimesSet ? (
 					<div className="divide-y divide-border">
 						<PolicyRow
-							title="Session lifetime"
+							title={t("sessionLifetime")}
 							badge={<PlanBadge plan={PLAN_LABEL.sessionPolicy} />}
-							description={`${MAX_AGE_HINT} Now: ${maxAgeLabel(null, instance)}.`}
+							description={t("now", { hint: maxAgeHint(locale), value: maxAgeLabel(null, instance, locale) })}
 						/>
-						<PolicyRow title="Idle timeout" badge={<PlanBadge plan={PLAN_LABEL.sessionPolicy} />} description={`${IDLE_HINT} Now: none.`} />
+						<PolicyRow
+							title={t("idleTimeout")}
+							badge={<PlanBadge plan={PLAN_LABEL.sessionPolicy} />}
+							description={t("now", { hint: idleHint(locale), value: idleLabel(null, locale).toLowerCase() })}
+						/>
 						<p className="px-4 py-3 text-ui-sm text-text-secondary">
-							Session limits are part of Enterprise.{" "}
-							<button type="button" onClick={() => setSalesOpen(true)} className="underline underline-offset-2 hover:text-text-primary">
-								Talk to sales
-							</button>
+							{t.rich("limitsEnterprise", {
+								sales: (chunks) => (
+									<button
+										type="button"
+										onClick={() => setSalesOpen(true)}
+										className="underline underline-offset-2 hover:text-text-primary"
+									>
+										{chunks}
+									</button>
+								),
+							})}
 						</p>
 					</div>
 				) : !entitlements.sessionPolicy ? (
 					<div className="divide-y divide-border">
 						<PolicyRow
-							title="Session lifetime"
-							description={`Not in your plan. You can set it back to the instance default. Now: ${maxAgeLabel(policy.sessionMaxAgeMinutes, instance)}.`}
+							title={t("sessionLifetime")}
+							description={t("notInPlanLifetime", {
+								value: maxAgeLabel(policy.sessionMaxAgeMinutes, instance, locale),
+							})}
 						/>
-						<PolicyRow title="Idle timeout" description={`Not in your plan. You can remove it. Now: ${idleLabel(policy.sessionIdleMinutes)}.`} />
+						<PolicyRow
+							title={t("idleTimeout")}
+							description={t("notInPlanIdle", { value: idleLabel(policy.sessionIdleMinutes, locale) })}
+						/>
 						<div className="px-4 py-3">
 							<Button
 								size="sm"
@@ -431,7 +486,7 @@ export function SignInRequirementsEditor({
 								pending={save.isPending}
 								onClick={() => save.submit({ sessionMaxAgeMinutes: null, sessionIdleMinutes: null })}
 							>
-								Set back to the defaults
+								{t("setBack")}
 							</Button>
 						</div>
 					</div>
@@ -442,8 +497,9 @@ export function SignInRequirementsEditor({
 								form={form}
 								name="maxAge"
 								customName="maxAgeCustom"
-								label="Session lifetime"
-								hint={MAX_AGE_HINT}
+								label={t("sessionLifetime")}
+								hint={maxAgeHint(locale)}
+								kind="maxAge"
 								presets={MAX_AGE_PRESETS}
 								instance={instance}
 								custom={maxAgeChoice === CUSTOM}
@@ -452,8 +508,9 @@ export function SignInRequirementsEditor({
 								form={form}
 								name="idle"
 								customName="idleCustom"
-								label="Idle timeout"
-								hint={IDLE_HINT}
+								label={t("idleTimeout")}
+								hint={idleHint(locale)}
+								kind="idle"
 								presets={IDLE_PRESETS}
 								instance={null}
 								custom={idleChoice === CUSTOM}
@@ -466,10 +523,10 @@ export function SignInRequirementsEditor({
 									disabled={!form.formState.isDirty || save.isPending}
 									onClick={() => form.reset(lifetimesOf(policy))}
 								>
-									Discard
+									{t("discard")}
 								</Button>
 								<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
-									{save.isPending ? "Saving…" : "Save changes"}
+									{save.isPending ? t("saving") : t("saveChanges")}
 								</Button>
 							</div>
 						</form>
@@ -484,11 +541,11 @@ export function SignInRequirementsEditor({
 				}}
 				title={intentTitle}
 				description={intentDescription}
-				confirmLabel={intent?.on ? "Save and apply" : "Turn off"}
-				pendingLabel="Saving…"
+				confirmLabel={intent?.on ? t("saveAndApply") : t("turnOffConfirm")}
+				pendingLabel={t("saving")}
 				severity={{ level: "confirm" }}
 				gate={intentGate}
-				gateLabel="Who is stepped up"
+				gateLabel={t("whoSteppedUp")}
 				blocked={proposingPasskeyOnly && !proposed.data}
 				mutation={save}
 				variables={intent ? switchChange(intent) : null}
@@ -498,21 +555,21 @@ export function SignInRequirementsEditor({
 				onOpenChange={(open) => {
 					if (!open) setLifetimeIntent(null);
 				}}
-				title={`Tighten ${orgName}'s sign-in policy?`}
-				description="Nobody is signed out now. A session past the new limit is asked to sign in again at its next request."
-				confirmLabel="Save and apply"
-				pendingLabel="Saving…"
+				title={t("tightenTitle", { org: orgName })}
+				description={t("lifetimeDescription")}
+				confirmLabel={t("saveAndApply")}
+				pendingLabel={t("saving")}
 				severity={{ level: "confirm" }}
 				gate={
 					lifetimeIntent ? (
 						<ul className="list-disc space-y-1 pl-5 text-ui-md text-text-primary">
-							{lifetimeChangeLines(policy, lifetimeIntent, instance, orgName).map((line) => (
+							{lifetimeChangeLines(policy, lifetimeIntent, instance, orgName, locale).map((line) => (
 								<li key={line}>{line}</li>
 							))}
 						</ul>
 					) : undefined
 				}
-				gateLabel="Also changing"
+				gateLabel={t("alsoChanging")}
 				mutation={save}
 				variables={lifetimeIntent}
 			/>
@@ -529,30 +586,6 @@ export function switchChange({ key, on }: SwitchIntent): SignInPolicyUpdateInput
 	return { requireIdpMfaClaim: on };
 }
 
-/** The title of a turn-off confirmation, before " for <org>?". */
-function offTitle(key: PolicySwitch): string {
-	if (key === "requireSecondFactor") return "Stop requiring a second factor";
-	if (key === "secondFactorPhishingResistantOnly") return "Accept authenticator apps again";
-	return "Stop requiring MFA from your identity provider";
-}
-
-/** What a confirmation says the switch does. */
-function intentSentence({ key, on }: SwitchIntent, orgName: string): string {
-	if (key === "requireSecondFactor") {
-		return on
-			? `Members of ${orgName} must use a passkey, a security key or an authenticator app. Those without one are asked to set it up at their next request.`
-			: `Members of ${orgName} no longer need a second factor to enter it. Nobody loses access.`;
-	}
-	if (key === "secondFactorPhishingResistantOnly") {
-		return on
-			? `Only a passkey or security key counts in ${orgName}. Members who hold only an authenticator app are asked to add a passkey at their next request.`
-			: `An authenticator app and its recovery codes count again in ${orgName}. Nobody loses access.`;
-	}
-	return on
-		? `A single sign-on counts as a second factor in ${orgName} only when the identity provider says MFA was used. Members whose provider does not are asked to confirm a factor at their next request.`
-		: `A single sign-on through ${orgName}'s identity provider counts as a second factor again. Nobody loses access.`;
-}
-
 /** One lifetime: a preset select, and a minutes field for "Custom…". */
 function LifetimeField({
 	form,
@@ -563,6 +596,7 @@ function LifetimeField({
 	presets,
 	instance,
 	custom,
+	kind,
 }: {
 	form: UseFormReturn<LifetimesValues>;
 	name: "maxAge" | "idle";
@@ -573,7 +607,11 @@ function LifetimeField({
 	/** The instance's own lifetime, printed beside "Instance default"; null for the idle timeout. */
 	instance: number | null;
 	custom: boolean;
+	/** Which lifetime this is, so a preset with no minutes reads "Instance default" or "None". */
+	kind: "maxAge" | "idle";
 }) {
+	const t = useTranslations("access.signIn.section");
+	const locale = useLocale();
 	return (
 		<div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start">
 			<div className="min-w-0 flex-1 space-y-1">
@@ -596,10 +634,12 @@ function LifetimeField({
 								<SelectContent>
 									{presets.map((p) => (
 										<SelectItem key={p.value} value={p.value}>
-											{p.minutes === null && instance !== null ? maxAgeLabel(null, instance) : p.label}
+											{p.minutes === null && instance !== null
+												? maxAgeLabel(null, instance, locale)
+												: presetLabel(p, kind, locale)}
 										</SelectItem>
 									))}
-									<SelectItem value={CUSTOM}>Custom…</SelectItem>
+									<SelectItem value={CUSTOM}>{t("custom")}</SelectItem>
 								</SelectContent>
 							</Select>
 						</FormItem>
@@ -611,7 +651,7 @@ function LifetimeField({
 						name={customName}
 						render={({ field }) => (
 							<FormItem>
-								<FormLabel className="text-ui-sm">Minutes</FormLabel>
+								<FormLabel className="text-ui-sm">{t("minutes")}</FormLabel>
 								<FormControl>
 									<Input {...field} inputMode="numeric" className="h-9" />
 								</FormControl>

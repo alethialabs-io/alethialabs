@@ -9,34 +9,36 @@
 // the Save confirmation and the approval sheet of an agent's `set_source` request (Q12).
 
 import { SectionHeading } from "@repo/ui/section-heading";
+import { useLocale, useTranslations } from "next-intl";
 import type { GroupSourceSwitchPreview, SourceSwitchRole, SourceSwitchTeam } from "@/lib/rpc/procedures/sso-group-mapping";
 import {
-	roleLabel,
-	SWITCH_KEPT,
+	switchKept,
 	startingHeading,
 	stoppingHeading,
 	switchRoleEffect,
 	switchTeamEffect,
+	targetLabelOf,
 } from "./group-mapping-copy";
 
 /** The switch warning's body for one preview. */
 export function SourceSwitchWarning({ preview }: { preview: GroupSourceSwitchPreview }) {
 	const stops = preview.stopping.teams.length + preview.stopping.roles.length;
 	const starts = preview.starting.teams.length + preview.starting.roles.length;
+	const locale = useLocale();
 	return (
 		<div className="space-y-3 text-ui-sm" data-slot="source-switch-warning">
 			{stops > 0 ? (
-				<Group title={stoppingHeading(preview)} teams={preview.stopping.teams} roles={preview.stopping.roles} stopping />
+				<Group title={stoppingHeading(preview, locale)} teams={preview.stopping.teams} roles={preview.stopping.roles} stopping />
 			) : null}
 			{starts > 0 ? (
 				<Group
-					title={startingHeading(preview)}
+					title={startingHeading(preview, locale)}
 					teams={preview.starting.teams}
 					roles={preview.starting.roles}
 					stopping={false}
 				/>
 			) : null}
-			<p className="text-text-secondary">{SWITCH_KEPT}</p>
+			<p className="text-text-secondary">{switchKept(locale)}</p>
 		</div>
 	);
 }
@@ -53,19 +55,25 @@ function Group({
 	roles: readonly SourceSwitchRole[];
 	stopping: boolean;
 }) {
+	const locale = useLocale();
 	return (
 		<section aria-label={title} className="space-y-1.5">
 			<SectionHeading level={4} title={title} />
 			<ul className="divide-y divide-border rounded-md border border-border">
 				{teams.map((t) => (
-					<Line key={t.mappingId} what={`Team ${t.teamName}`} group={t.group} effect={switchTeamEffect(t)} />
+					<Line
+						key={t.mappingId}
+						what={targetLabelOf({ kind: "team", teamId: t.teamId, teamName: t.teamName }, locale)}
+						group={t.group}
+						effect={switchTeamEffect(t, locale)}
+					/>
 				))}
 				{roles.map((r) => (
 					<Line
 						key={r.mappingId}
-						what={`Role ${roleLabel(r.role)}`}
+						what={targetLabelOf({ kind: "role", role: r.role }, locale)}
 						group={r.group}
-						effect={switchRoleEffect(r, stopping)}
+						effect={switchRoleEffect(r, stopping, locale)}
 					/>
 				))}
 			</ul>
@@ -75,10 +83,11 @@ function Group({
 
 /** One mapping's line: what it gives, from which group, and what the switch does to it. */
 function Line({ what, group, effect }: { what: string; group: string | null; effect: string }) {
+	const t = useTranslations("access.groupMapping.warning");
 	return (
 		<li className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 			<span className="min-w-0 text-text-primary">
-				{what} <span className="text-text-secondary">← {group ?? "a deleted SCIM group"}</span>
+				{what} <span className="text-text-secondary">← {group ?? t("deletedGroup")}</span>
 			</span>
 			<span className="shrink-0 text-text-secondary">{effect}</span>
 		</li>

@@ -22,6 +22,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate } from "@repo/format";
 import { KeyRound } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { FormProvider, type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import {
@@ -41,6 +42,7 @@ import { ssoReadKeys } from "@/lib/query/use-sso-query";
 import type { SamlCertificateSummary } from "@/lib/sso/certificate";
 import type { SamlIdpDetails } from "@/lib/sso/provider-writes";
 import { samlSpEntityId } from "@/lib/sso/sp-urls";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
 	type SamlIdpSource,
 	type SsoProviderInput,
@@ -103,21 +105,8 @@ const SSO_FIELDS = [
 	"cert",
 ] as const satisfies readonly (keyof SsoProviderInput)[];
 
-/** What each IdP calls the IdP-side SAML fields, shown under each. */
-const IDP_HINTS = {
-	metadataUrl:
-		"Okta: Metadata URL · Entra: App Federation Metadata Url. Read once now; we store what it says, not the URL.",
-	metadataFile: "The XML your IdP's SAML app offers for download (Okta: IdP metadata · Entra: Federation Metadata XML).",
-	entityId: "Also called Issuer (GitHub, Okta) or Microsoft Entra Identifier. It is your IdP's id, not ours.",
-	ssoUrl: "Also called Sign on URL (GitHub), Login URL (Entra), SSO URL. Must start with https://",
-	cert: "Paste the PEM. Entra: Certificate (Base64) · GitHub: Public Certificate.",
-} as const;
-
-const SOURCE_OPTIONS: { value: SamlIdpSource; label: string }[] = [
-	{ value: "url", label: "Metadata URL" },
-	{ value: "file", label: "Metadata file" },
-	{ value: "manual", label: "Enter manually" },
-];
+/** Where the SAML IdP details come from, in the order the segmented control offers them. */
+const SOURCES: readonly SamlIdpSource[] = ["url", "file", "manual"];
 
 /** Drops empty strings so we never persist a blank mapping override. */
 function mappingOf(v: SsoProviderInput): { email?: string; name?: string } | undefined {
@@ -151,16 +140,17 @@ function registrationOf(values: SsoProviderInput): SsoRegisterInput {
 	};
 }
 
-/** A certificate's summary line: subject, then fingerprint and expiry. */
-function certificateLine(cert: SamlCertificateSummary): string {
-	const fp = cert.sha256.length > 17 ? `${cert.sha256.slice(0, 8)}…${cert.sha256.slice(-5)}` : cert.sha256;
-	return `SHA-256 ${fp} · ${cert.expired ? "expired" : "valid until"} ${formatDate(cert.notAfter)}`;
+/** A certificate's SHA-256 fingerprint, shortened to its ends for a summary line. */
+function shortFingerprint(cert: SamlCertificateSummary): string {
+	return cert.sha256.length > 17 ? `${cert.sha256.slice(0, 8)}…${cert.sha256.slice(-5)}` : cert.sha256;
 }
 
 /**
  * The editor sheet for one IdP: a new one, or the stored `provider`.
  */
 export function ProviderSheet({ open, onOpenChange, provider, canManage, origin }: ProviderSheetProps) {
+	const t = useTranslations("access.sso.sheet");
+	const dateLocale = dateLocaleFor(useLocale());
 	const [openSection, setOpenSection] = useState("protocol");
 	const isEdit = provider != null;
 	const mode = isEdit ? "edit" : "create";
@@ -233,7 +223,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 	const save = useActionMutation(saveProvider, {
 		invalidates: ssoReadKeys(),
 		successMessage: () =>
-			isEdit ? "Provider updated" : "Provider registered. Verify its domain to turn on sign-in.",
+			isEdit ? t("updated") : t("registered"),
 		// The plugin's refusal stays in the form that caused it, beside the values it is about —
 		// not a toast that is gone before an admin has read which value the IdP refused (#5445).
 		onRefusal: (error) => form.setError("root.server", { message: error.message }),
@@ -271,11 +261,11 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			setCertSummary(summary);
 			if (!summary) {
 				form.setError("cert", {
-					message: "This is not a certificate. Paste the whole block from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.",
+					message: t("notACert"),
 				});
 			} else if (summary.expired) {
 				form.setError("cert", {
-					message: `This certificate expired on ${formatDate(summary.notAfter)}, so sign-in would fail. Download the current one from your IdP.`,
+					message: t("certExpired", { date: formatDate(summary.notAfter, "date", undefined, dateLocale) }),
 				});
 			}
 		},
@@ -333,33 +323,32 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		provider?.type === "saml" && provider.idpEntityId !== null && provider.issuer === provider.idpEntityId;
 	const standardSpEntityId = providerId ? samlSpEntityId(origin, providerId) : null;
 	const shownSpEntityId = isEdit && provider.type === "saml" ? (useStandard ? standardSpEntityId : provider.issuer) : null;
-	const mappingNoun = type === "saml" ? "attribute" : "claim";
 	const busyReading = reading.isPending;
 
 	const sections: FormSectionDef<SsoProviderInput>[] = [
 		{
 			id: "protocol",
-			title: "Protocol",
-			hint: "Which standard your identity provider speaks.",
+			title: t("protocolTitle"),
+			hint: t("protocolHint"),
 			fields: ["type"],
-			summary: (v) => (v.type === "saml" ? "SAML 2.0" : "OIDC") + (isEdit ? " · fixed once registered" : ""),
+			summary: (v) => (v.type === "saml" ? "SAML 2.0" : "OIDC") + (isEdit ? t("fixedOnceRegistered") : ""),
 			body: (v) => (
 				<div className="flex gap-2">
-					{(["oidc", "saml"] as const).map((t) => (
+					{(["oidc", "saml"] as const).map((kind) => (
 						<button
-							key={t}
+							key={kind}
 							type="button"
 							disabled={!canManage || isEdit}
-							onClick={() => form.setValue("type", t, { shouldValidate: true, shouldDirty: true })}
+							onClick={() => form.setValue("type", kind, { shouldValidate: true, shouldDirty: true })}
 							className={cn(
 								"flex-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
-								v.type === t ? "border-border-strong bg-surface-muted" : "border-border hover:border-border-strong",
+								v.type === kind ? "border-border-strong bg-surface-muted" : "border-border hover:border-border-strong",
 								(isEdit || !canManage) && "opacity-60",
 							)}
 						>
-							<div className="text-ui-md font-medium text-text-primary">{t === "oidc" ? "OIDC" : "SAML 2.0"}</div>
+							<div className="text-ui-md font-medium text-text-primary">{kind === "oidc" ? "OIDC" : "SAML 2.0"}</div>
 							<div className="text-ui-xs text-text-tertiary">
-								{t === "oidc" ? "OpenID Connect (Okta, Entra ID, Auth0…)" : "SAML assertions (Okta, Entra ID, ADFS, OneLogin…)"}
+								{kind === "oidc" ? t("oidcBlurb") : t("samlBlurb")}
 							</div>
 						</button>
 					))}
@@ -368,26 +357,26 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		},
 		{
 			id: "provider",
-			title: "Provider",
-			hint: "A name for this connection and the email domain it signs people in for.",
+			title: t("providerTitle"),
+			hint: t("providerHint"),
 			fields: isEdit ? ["domain"] : ["providerId", "domain"],
 			summary: (v) => [v.providerId || provider?.providerId, v.domain].filter(Boolean).join(" · "),
 			body: () => (
 				<div className="space-y-3">
 					{!isEdit && (
 						<Field
-							label="Provider id"
+							label={t("providerId")}
 							placeholder="okta"
-							hint="Lowercase letters, numbers and dashes. It goes into the URLs below and into the DNS record, so it cannot change later."
+							hint={t("providerIdHint")}
 							error={errors.providerId?.message}
 							disabled={!canManage}
 							{...form.register("providerId")}
 						/>
 					)}
 					<Field
-						label="Email domain"
+						label={t("emailDomain")}
 						placeholder="acme.com"
-						hint="You prove you own it with a DNS record after saving."
+						hint={t("emailDomainHint")}
 						error={errors.domain?.message}
 						disabled={!canManage}
 						{...form.register("domain")}
@@ -397,32 +386,23 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		},
 		{
 			id: "sp",
-			title: "Alethia's details for your IdP",
-			hint:
-				type === "saml"
-					? "Create a SAML app in your IdP and paste these. They are filled in once you enter a provider id."
-					: "Create an OIDC web application in your IdP and add this redirect URI.",
+			title: t("spTitle"),
+			hint: type === "saml" ? t("spHintSaml") : t("spHintOidc"),
 			fields: [],
 			complete: () => providerId !== "",
-			summary: () => (type === "saml" ? "3 values to copy" : "1 value to copy"),
+			summary: () => t("valuesToCopy", { count: type === "saml" ? 3 : 1 }),
 			body: () => (
 				<div className="space-y-3">
 					{legacySpEntityId && !useStandard && (
 						<div className="space-y-2 rounded-md border border-border-strong px-3 py-2.5 text-ui-sm text-text-secondary">
-							<p className="font-medium text-text-primary">
-								This provider&apos;s SP entity ID is the same as your IdP&apos;s entity ID.
-							</p>
-							<p>
-								It was registered before the form told the two apart. Your IdP has to send assertions for this
-								exact value, so it is kept as it is. To move to the standard value, change it here and the
-								Audience URI in your IdP at the same time.
-							</p>
+							<p className="font-medium text-text-primary">{t("legacyTitle")}</p>
+							<p>{t("legacyBody")}</p>
 							<DisabledReason
 								reason={
 									!canManage
-										? "Only an active organization owner or admin can manage identity providers."
+										? t("onlyOwnerAdmin")
 										: provider.linkedAccounts > 0
-											? `${provider.linkedAccounts} ${provider.linkedAccounts === 1 ? "person signs" : "people sign"} in through ${provider.providerId}. Changing the SP entity ID would lock them out.`
+											? t("linkedLockout", { count: provider.linkedAccounts, provider: provider.providerId })
 											: null
 								}
 							>
@@ -433,7 +413,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 									disabled={!canManage || provider.linkedAccounts > 0}
 									onClick={() => form.setValue("useStandardSpEntityId", true, { shouldDirty: true })}
 								>
-									Use the standard SP entity ID
+									{t("useStandard")}
 								</Button>
 							</DisabledReason>
 						</div>
@@ -444,7 +424,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 								origin={origin}
 								providerId={providerId}
 								spEntityId={shownSpEntityId}
-								spEntityIdBadge={legacySpEntityId ? (useStandard ? "new" : "stored") : undefined}
+								spEntityIdBadge={legacySpEntityId ? (useStandard ? t("badgeNew") : t("badgeStored")) : undefined}
 							/>
 						) : (
 							<OidcSpRows origin={origin} providerId={providerId} />
@@ -455,11 +435,8 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		},
 		{
 			id: "idp",
-			title: "Your IdP's details",
-			hint:
-				type === "oidc"
-					? "From your IdP's OIDC application."
-					: "Your IdP shows these after you create the SAML app. A metadata URL is easiest: we read the rest from it.",
+			title: t("idpTitle"),
+			hint: type === "oidc" ? t("idpHintOidc") : t("idpHintSaml"),
 			// Fields SWAP on protocol — AccordionForm reads `fields` fresh each render, so
 			// validation/advance only ever considers the active branch.
 			fields: type === "oidc" ? ["issuer", "clientId", "clientSecret"] : ["idpEntityId", "entryPoint", "cert"],
@@ -472,25 +449,25 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 				type === "oidc" ? (
 					<div className="space-y-3">
 						<Field
-							label="Issuer URL"
+							label={t("issuerUrl")}
 							placeholder="https://acme.okta.com"
-							hint="The OIDC issuer. We read its OIDC discovery document from it."
+							hint={t("issuerHint")}
 							error={errors.issuer?.message}
 							disabled={!canManage}
 							{...form.register("issuer")}
 						/>
 						<Field
-							label="Client ID"
+							label={t("clientId")}
 							placeholder="0oa1b2c3…"
 							error={errors.clientId?.message}
 							disabled={!canManage}
 							{...form.register("clientId")}
 						/>
 						<Field
-							label="Client secret"
+							label={t("clientSecret")}
 							type="password"
-							placeholder={isEdit ? "•••••• (unchanged)" : "…"}
-							hint={isEdit ? "Leave blank to keep the stored secret." : "Stored encrypted. Never shown again."}
+							placeholder={isEdit ? t("secretUnchanged") : "…"}
+							hint={isEdit ? t("secretKeepHint") : t("secretNewHint")}
 							error={errors.clientSecret?.message}
 							disabled={!canManage}
 							{...form.register("clientSecret")}
@@ -518,22 +495,22 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		},
 		{
 			id: "mapping",
-			title: type === "saml" ? "Attribute mapping" : "Claim mapping",
-			hint: `Optional. Which ${mappingNoun}s carry a person's email and name. Leave blank for the defaults.`,
+			title: type === "saml" ? t("attributeMapping") : t("claimMapping"),
+			hint: type === "saml" ? t("mappingHintSaml") : t("mappingHintOidc"),
 			fields: [],
 			complete: () => true,
-			summary: (v) => [v.mappingEmail, v.mappingName].filter(Boolean).join(" · ") || "defaults",
+			summary: (v) => [v.mappingEmail, v.mappingName].filter(Boolean).join(" · ") || t("defaults"),
 			body: () => (
 				<div className="grid gap-2 sm:grid-cols-2">
 					<Field
-						label={`Email ${mappingNoun}`}
-						placeholder="email (default)"
+						label={type === "saml" ? t("emailAttribute") : t("emailClaim")}
+						placeholder={t("emailDefault")}
 						disabled={!canManage}
 						{...form.register("mappingEmail")}
 					/>
 					<Field
-						label={`Name ${mappingNoun}`}
-						placeholder="name (default)"
+						label={type === "saml" ? t("nameAttribute") : t("nameClaim")}
+						placeholder={t("nameDefault")}
 						disabled={!canManage}
 						{...form.register("mappingName")}
 					/>
@@ -542,41 +519,44 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		},
 		{
 			id: "review",
-			title: "Review",
+			title: t("reviewTitle"),
 			fields: [],
 			terminal: true,
 			complete: () => true,
 			summary: () => "",
 			body: (v) => (
 				<div className="space-y-1.5 text-ui-sm text-text-secondary">
-					<Row k="Protocol" v={v.type === "saml" ? "SAML 2.0" : "OIDC"} />
-					<Row k="Provider id" v={providerId || "—"} />
-					<Row k="Email domain" v={v.domain || "—"} />
+					<Row k={t("protocolTitle")} v={v.type === "saml" ? "SAML 2.0" : "OIDC"} />
+					<Row k={t("providerId")} v={providerId || "—"} />
+					<Row k={t("emailDomain")} v={v.domain || "—"} />
 					{v.type === "saml" ? (
 						<>
 							<Row
-								k="SP entity ID (ours)"
+								k={t("spEntityIdOurs")}
 								v={(isEdit ? shownSpEntityId : standardSpEntityId) ?? "—"}
 							/>
-							<Row k="IdP entity ID (yours)" v={v.idpEntityId || "—"} />
+							<Row k={t("idpEntityIdYours")} v={v.idpEntityId || "—"} />
 							<Row
-								k="Certificate"
+								k={t("certificate")}
 								v={
 									certSummary
-										? `${certSummary.expired ? "expired" : "valid until"} ${formatDate(certSummary.notAfter)}`
+										? t(certSummary.expired ? "reviewExpired" : "reviewValidUntil", {
+												date: formatDate(certSummary.notAfter, "date", undefined, dateLocale),
+											})
 										: isEdit && provider.cert
-											? `stored, valid until ${formatDate(provider.cert.notAfter)}`
+											? t("reviewStored", {
+													date: formatDate(provider.cert.notAfter, "date", undefined, dateLocale),
+												})
 											: "—"
 								}
 							/>
 						</>
 					) : (
-						<Row k="Issuer URL" v={v.issuer || "—"} />
+						<Row k={t("issuerUrl")} v={v.issuer || "—"} />
 					)}
 					{!isEdit && (
 						<p className="pt-1 text-ui-xs text-text-tertiary">
-							After registering, publish the DNS TXT record shown on the provider to verify {v.domain || "the domain"}.
-							Sign-in stays off until it is verified.
+							{t("afterRegister", { domain: v.domain || t("theDomain") })}
 						</p>
 					)}
 				</div>
@@ -595,10 +575,10 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 							</span>
 							<div>
 								<SheetTitle className="font-display text-base">
-									{isEdit ? "Edit provider" : "Connect an identity provider"}
+									{isEdit ? t("editTitle") : t("connectTitle")}
 								</SheetTitle>
 								<SheetDescription className="text-xs">
-									{isEdit ? provider.providerId : "Register your IdP so your team can sign in with SSO."}
+									{isEdit ? provider.providerId : t("connectDescription")}
 								</SheetDescription>
 							</div>
 						</div>
@@ -612,7 +592,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 						</div>
 						<SheetFooter className="flex-row items-center justify-between border-t border-border/60 p-4">
 							<Button type="button" variant="ghost" size="sm" onClick={() => requestOpenChange(false)}>
-								{canManage ? "Cancel" : "Close"}
+								{canManage ? t("cancel") : t("close")}
 							</Button>
 							{/* A member who may not write reads and copies everything; there is nothing to save. */}
 							{canManage && (
@@ -625,7 +605,13 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 									disabled={busyReading || (isEdit && !dirty)}
 									onClick={() => void form.handleSubmit(onSubmit)()}
 								>
-									{saving ? (isEdit ? "Saving…" : "Registering…") : isEdit ? "Save changes" : "Register provider"}
+									{saving
+										? isEdit
+											? t("saving")
+											: t("registering")
+										: isEdit
+											? t("saveChanges")
+											: t("registerProvider")}
 								</Button>
 							)}
 						</SheetFooter>
@@ -634,13 +620,9 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			</Sheet>
 			<DiscardPrompt
 				{...unsaved.prompt}
-				title="Discard your changes?"
-				description={
-					isEdit
-						? "The changes to this provider are not saved. Closing the editor drops them."
-						: "This provider is not registered yet. Closing the editor drops what you entered."
-				}
-				confirmLabel="Discard changes"
+				title={t("discardTitle")}
+				description={isEdit ? t("discardEdit") : t("discardNew")}
+				confirmLabel={t("discardConfirm")}
 			/>
 		</>
 	);
@@ -684,11 +666,24 @@ function SamlIdpFields({
 	const certValue = useWatch({ control: form.control, name: "cert" });
 	const fileError = errors.root?.metadataFile?.message;
 	const certRegistration = form.register("cert");
+	const t = useTranslations("access.sso.sheet");
+	const dateLocale = dateLocaleFor(useLocale());
+	const sourceLabels: Record<SamlIdpSource, string> = {
+		url: t("sourceUrl"),
+		file: t("sourceFile"),
+		manual: t("sourceManual"),
+	};
+	/** A certificate's summary line: fingerprint and expiry, in the interface language. */
+	const certificateLine = (cert: SamlCertificateSummary) =>
+		t(cert.expired ? "certLineExpired" : "certLineValid", {
+			fp: shortFingerprint(cert),
+			date: formatDate(cert.notAfter, "date", undefined, dateLocale),
+		});
 	return (
 		<div className="space-y-3">
 			<SegmentedControl
-				label="Where your IdP's details come from"
-				options={SOURCE_OPTIONS}
+				label={t("sourceLabel")}
+				options={SOURCES.map((value) => ({ value, label: sourceLabels[value] }))}
 				value={source}
 				onChange={(next) => form.setValue("idpSource", next)}
 			/>
@@ -698,7 +693,7 @@ function SamlIdpFields({
 					<div className="flex items-end gap-2">
 						<div className="flex-1">
 							<Field
-								label="IdP metadata URL"
+								label={t("idpMetadataUrl")}
 								placeholder="https://acme.okta.com/app/…/sso/saml/metadata"
 								error={errors.idpMetadataUrl?.message}
 								disabled={!canManage || reading}
@@ -714,17 +709,17 @@ function SamlIdpFields({
 							onClick={onReadUrl}
 							className={errors.idpMetadataUrl ? "mb-5" : undefined}
 						>
-							{reading ? "Reading…" : "Read"}
+							{reading ? t("reading") : t("read")}
 						</Button>
 					</div>
-					{!errors.idpMetadataUrl && <p className="text-ui-xs text-text-tertiary">{IDP_HINTS.metadataUrl}</p>}
+					{!errors.idpMetadataUrl && <p className="text-ui-xs text-text-tertiary">{t("hintMetadataUrl")}</p>}
 				</div>
 			)}
 
 			{source === "file" && (
 				<div className="space-y-1.5">
 					<Label htmlFor={fileId} className="text-ui-xs text-text-tertiary">
-						IdP metadata file
+						{t("idpMetadataFile")}
 					</Label>
 					<Input
 						id={fileId}
@@ -736,15 +731,15 @@ function SamlIdpFields({
 					{fileError ? (
 						<p className="text-destructive text-xs">{fileError}</p>
 					) : (
-						<p className="text-ui-xs text-text-tertiary">{IDP_HINTS.metadataFile}</p>
+						<p className="text-ui-xs text-text-tertiary">{t("hintMetadataFile")}</p>
 					)}
 				</div>
 			)}
 
 			{metadata && source !== "manual" && (
 				<div className="rounded-md border border-border px-3 py-2 text-ui-xs text-text-secondary">
-					<p className="font-medium text-text-primary">Read just now. Check these three before you register.</p>
-					<p>They are what we store. The URL is not kept, so a later change in your IdP needs an edit here.</p>
+					<p className="font-medium text-text-primary">{t("readJustNow")}</p>
+					<p>{t("readJustNowBody")}</p>
 				</div>
 			)}
 
@@ -757,30 +752,29 @@ function SamlIdpFields({
 			) : (
 				<>
 					<Field
-						label="IdP entity ID"
+						label={t("idpEntityId")}
 						placeholder="http://www.okta.com/exk1a2b3c4d5e6f7g8h9"
-						hint={IDP_HINTS.entityId}
+						hint={t("hintEntityId")}
 						error={errors.idpEntityId?.message}
 						disabled={!canManage}
 						{...form.register("idpEntityId")}
 					/>
 					<Field
-						label="IdP single sign-on URL"
+						label={t("idpSsoUrl")}
 						placeholder="https://acme.okta.com/app/…/sso/saml"
-						hint={IDP_HINTS.ssoUrl}
+						hint={t("hintSsoUrl")}
 						error={errors.entryPoint?.message}
 						disabled={!canManage}
 						{...form.register("entryPoint")}
 					/>
 					<div className="space-y-1.5">
 						<Label htmlFor={certId} className="text-ui-xs text-text-tertiary">
-							IdP signing certificate (X.509)
+							{t("idpCert")}
 						</Label>
 						{metadata && metadata.certificates.length > 1 && (
 							<fieldset className="space-y-1">
 								<legend className="text-ui-xs text-text-tertiary">
-									Your IdP lists {metadata.certificates.length} signing certificates. The one valid longest is
-									selected.
+									{t("manyCerts", { count: metadata.certificates.length })}
 								</legend>
 								{metadata.certificates.map((c) => (
 									<label key={c.sha256} className="flex items-center gap-2 text-ui-xs text-text-secondary">
@@ -801,7 +795,7 @@ function SamlIdpFields({
 							rows={4}
 							className="font-mono text-ui-xs"
 							placeholder={
-								isEdit ? "•••••• (unchanged — paste a new certificate to rotate)" : "-----BEGIN CERTIFICATE-----"
+								isEdit ? t("certUnchanged") : "-----BEGIN CERTIFICATE-----"
 							}
 							disabled={!canManage}
 							{...certRegistration}
@@ -818,12 +812,10 @@ function SamlIdpFields({
 							</p>
 						) : isEdit && storedCert ? (
 							<p className="text-ui-xs text-text-tertiary">
-								Stored: {storedCert.subject} · {certificateLine(storedCert)}. The stored certificate is kept
-								unless you replace it. Rotating in your IdP? Read its metadata again, or paste the new
-								certificate here.
+								{t("storedCert", { subject: storedCert.subject, line: certificateLine(storedCert) })}
 							</p>
 						) : (
-							<p className="text-ui-xs text-text-tertiary">{IDP_HINTS.cert}</p>
+							<p className="text-ui-xs text-text-tertiary">{t("hintCert")}</p>
 						)}
 					</div>
 				</>

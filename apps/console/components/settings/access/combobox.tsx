@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Check, ChevronsUpDown } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@repo/ui/button";
 import {
@@ -30,8 +31,8 @@ export function Combobox({
   options,
   value,
   onChange,
-  placeholder = "Select…",
-  empty = "No results.",
+  placeholder: placeholderProp,
+  empty: emptyProp,
   labelledBy,
   describedBy,
   invalid = false,
@@ -51,6 +52,9 @@ export function Combobox({
   /** The field failed validation. */
   invalid?: boolean;
 }) {
+  const t = useTranslations("access.grants.combo");
+  const placeholder = placeholderProp ?? t("select");
+  const empty = emptyProp ?? t("empty");
   const valueId = useId();
   const [open, setOpen] = useState(false);
   // Ranked by the shared ranker; the query starts empty each time the popover opens.
