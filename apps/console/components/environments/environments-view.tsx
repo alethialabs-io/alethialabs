@@ -82,6 +82,7 @@ import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useEnvironmentsFilters } from "@/lib/stores/use-environments-filters";
 import { ActivePromotionPanel } from "./active-promotion-panel";
 import { ConsistencyMatrix } from "./consistency-matrix";
+import { DestroyEnvironmentFromList } from "./destroy-environment-from-list";
 import { type EnvironmentRow, buildEnvironmentColumns } from "./environment-columns";
 import { mayHoldResources } from "./environment-status";
 import { environmentToolbarFacets } from "./environments-facets";
@@ -236,6 +237,7 @@ function EnvironmentsBody({
 	const [protectFor, setProtectFor] = useState<EnvRow | null>(null);
 	const [admissionFor, setAdmissionFor] = useState<EnvRow | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<EnvRow | null>(null);
+	const [pendingDestroy, setPendingDestroy] = useState<EnvRow | null>(null);
 	// The server's sentence for a refused delete, shown in the confirmation that is still open.
 	const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
 	const [detailOpen, setDetailOpen] = useState(false);
@@ -329,6 +331,7 @@ function EnvironmentsBody({
 					setDuplicateFrom(env);
 					setCreateOpen(true);
 				},
+				onDestroy: (env) => setPendingDestroy(env),
 				onDelete: (env) => {
 					setDeleteRefusal(null);
 					setPendingDelete(env);
@@ -568,6 +571,13 @@ function EnvironmentsBody({
 				onClose={() => setDetailOpen(false)}
 			/>
 
+			<DestroyEnvironmentFromList
+				org={org}
+				project={project}
+				projectId={projectId}
+				target={pendingDestroy}
+				onClose={() => setPendingDestroy(null)}
+			/>
 			<ConfirmAction
 				open={!!pendingDelete}
 				onOpenChange={(o) => !o && setPendingDelete(null)}
