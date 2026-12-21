@@ -477,5 +477,9 @@
 		"whatChanges": "What it changes",
 		"whatAdds": "What it adds",
 		"position": "{position} of {total}"
+	},
+	"gitBanner": {
+		"synced": "Synced {sha}",
+		"syncedAt": "Synced {sha} · {when}"
 	}
 }
