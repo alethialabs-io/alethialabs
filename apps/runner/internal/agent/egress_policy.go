@@ -38,6 +38,11 @@ var egressBaseDomains = []string{
 	"pkg-containers.githubusercontent.com",
 	"charts.jetstack.io",
 	"charts.external-secrets.io",
+	// GitHub's API: release lookups by the tools a stage runs.
+	"api.github.com",
+	// Infracost: a plan's cost estimate runs inside the deploy and plan stages.
+	"pricing.api.infracost.io",
+	"dashboard.api.infracost.io",
 }
 
 // egressProviderDomains are a cloud's API domains, reached by a stage that provisions on it.
