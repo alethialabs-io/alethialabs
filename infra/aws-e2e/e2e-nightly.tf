@@ -322,6 +322,17 @@ data "aws_iam_policy_document" "e2e_nightly" {
     resources = ["*"]
   }
 
+  # The self-deployed runner template (infra/templates/runner/aws) is ECS Fargate: a cluster, a task
+  # definition and a service. The project templates never touch ECS, so before the runner template
+  # proof (.github/workflows/runner-template-proof.yml) this role could not apply it at all. The
+  # region lock and the boundary still apply.
+  statement {
+    sid       = "RunnerTemplateEcs"
+    effect    = "Allow"
+    actions   = ["ecs:*"]
+    resources = ["*"]
+  }
+
   # BYO-IaC drift probe (the customer's module writes one SSM parameter). Narrowest ARN in the file.
   statement {
     sid    = "ByoIacProbeParameters"
