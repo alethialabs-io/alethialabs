@@ -13,22 +13,28 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/infracost"
 )
 
-// CostEstimate statuses and reasons, as the console reads them from execution_metadata.cost_estimate
-// (apps/console/types/jsonb.types.ts PlanCostEstimate). Strings on the wire: change both sides together.
+// CostEstimate statuses, as the console reads them from execution_metadata.cost_estimate
+// (apps/console/types/jsonb.types.ts PlanCostEstimate).
 const (
 	// CostEstimatePriced: the plan carries a cost breakdown.
 	CostEstimatePriced = "priced"
 	// CostEstimateUnpriced: the plan carries none; Reason says why.
 	CostEstimateUnpriced = "unpriced"
+)
 
+// CostReason says why a plan carries no cost breakdown. The console's PlanCostUnpricedReason mirrors
+// this set; packages/core/jsonbmirror locks the two together.
+type CostReason string
+
+const (
 	// CostReasonNoPricingKey: the runner holds no INFRACOST_API_KEY, so Infracost was never run. On
 	// the hosted service this is an operator configuration gap, never something the user can fix.
-	CostReasonNoPricingKey = "no_pricing_key"
+	CostReasonNoPricingKey CostReason = "no_pricing_key"
 	// CostReasonEstimateFailed: Infracost ran and failed (a bad key, the pricing API unreachable, a
 	// plan it could not read). Detail carries the error, with the key redacted.
-	CostReasonEstimateFailed = "estimate_failed"
+	CostReasonEstimateFailed CostReason = "estimate_failed"
 	// CostReasonNoResult: Infracost ran without error but produced no breakdown.
-	CostReasonNoResult = "no_result"
+	CostReasonNoResult CostReason = "no_result"
 )
 
 // costDetailMax bounds the error text carried to the console: enough to name the failure, never a
@@ -41,9 +47,9 @@ const costDetailMax = 300
 // an AWS EKS plan asked a person to deploy with no cost and no reason (INFRACOST_API_KEY was never
 // delivered to the runner).
 type CostEstimate struct {
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	Status string     `json:"status"`
+	Reason CostReason `json:"reason,omitempty"`
+	Detail string     `json:"detail,omitempty"`
 }
 
 // infracostRunner prices one plan file with Infracost. The seam the tests drive instead of a binary.

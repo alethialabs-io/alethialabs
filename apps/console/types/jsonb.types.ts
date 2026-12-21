@@ -896,13 +896,13 @@ export interface ExecutionMetadata {
 	iac_engine?: IacEngineMetadata;
 }
 
-/** Why a plan carries no cost breakdown. Mirrors the Go `provisioner.CostReason*` constants. */
+/** Why a plan carries no cost breakdown. Mirrors the Go `provisioner.CostReason`. */
 export type PlanCostUnpricedReason = "no_pricing_key" | "estimate_failed" | "no_result";
 
 /**
- * `execution_metadata.cost_estimate` on a PLAN job, as the runner writes it (Go
- * `provisioner.CostEstimate`, packages/core/provisioner/plan_cost.go): whether the plan was priced
- * and, when not, why. `detail` is the Infracost error with the pricing key redacted.
+ * `execution_metadata.cost_estimate` on a PLAN job, as the runner writes it
+ * (packages/core/provisioner/plan_cost.go): whether the plan was priced and, when not, why. `detail`
+ * is the Infracost error with the pricing key redacted. Mirrors the Go `provisioner.CostEstimate`.
  */
 export interface PlanCostEstimate {
 	status: "priced" | "unpriced";
