@@ -9,6 +9,7 @@
 import VpcClient, { DescribeRegionsRequest } from "@alicloud/vpc20160428";
 import * as $OpenApi from "@alicloud/openapi-client";
 import type { CloudIdentity } from "@/lib/db/schema";
+import { alibabaConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
 import { assumeAlibabaRole } from "../session/alibaba";
 import { type HealthResult, errorMessage } from "./types";
 
@@ -65,6 +66,14 @@ export async function probeAlibabaHealth(
 		} catch (e) {
 			if (isAccessDenied(e)) missingPermissions.push("vpc:DescribeRegions");
 			// A non-permission error (network/transient) shouldn't flip a verified connection — ignore.
+		}
+
+		// Permission set → DEGRADED, naming the missing actions, when the role is shown to be stale
+		// (lib/cloud-providers/permissions).
+		const roleArn = identity.credentials.role_arn;
+		if (roleArn) {
+			const check = await alibabaConnectorPermissions(session.credentials, roleArn);
+			missingPermissions.push(...missingPermissionLabels(check));
 		}
 
 		return {

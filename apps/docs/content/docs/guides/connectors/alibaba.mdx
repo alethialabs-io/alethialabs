@@ -41,7 +41,8 @@ The setup attaches **4 enumerated custom RAM policies** — `ComputeCluster` (AC
 ECS + API-server/Service SLB), `Network` (VPC/vSwitch/NAT/SNAT + EIP), `Data` (RDS/KVStore/OSS/Tablestore/
 KMS), and `EdgeReg` (Container Registry/AliDNS/MNS) — each listing the **specific
 create/read/modify/delete/tag actions** the templates issue, never a `service:*` wildcard or an admin
-policy. Service-linked roles ACK/NAT need are covered by a narrow `ram:CreateServiceLinkedRole`-only policy.
+policy. Service-linked roles ACK/NAT need are covered by a narrow `ram:CreateServiceLinkedRole` policy.
+That policy also lets the role read its own description and policies, so Alethia can check them.
 
 ### Paste the role ARN into Alethia
 Run `tofu output` and paste `role_arn` — it looks like `acs:ram::<account>:role/<name>`. That's the
@@ -57,6 +58,22 @@ Alethia verifies the cloud identity **instantly, server-side** (no runner):
    `AssumeRoleWithOIDC` with your role + provider ARNs
 2. Alibaba validates the assertion against the RAM OIDC provider and returns temporary credentials
 3. A successful assume is the proof of access → `Connected` / `Disconnected`
+4. The console checks the permission set. The setup writes `alethia:connector-version=<N>` into the
+   role's description. If that version is missing or old, the console reads the role's policies and
+   lists the actions it does not have → `Limited permissions`
+
+## Upgrade the connection
+
+Alethia checks the permission set again before each plan and each deploy. If the role does not have an
+action that the templates need, Alethia stops the plan or deploy before it creates anything. The
+message names the missing actions.
+
+To upgrade, run the same setup again. The script adds a new default version to each policy and updates
+the version in the role's description. With OpenTofu, get the current module and run `tofu apply`
+again. Then select **Re-verify** on the account, or start the plan again.
+
+A role made before the permission set was versioned cannot read its own policies. Alethia cannot check
+it, so it does not stop its plans. Run the setup again once to make the role checkable.
 
 ## What's Stored
 
