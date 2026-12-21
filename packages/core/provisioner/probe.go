@@ -11,12 +11,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/k8s"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -115,9 +115,8 @@ type ReadStateOutputsParams struct {
 	// IacVersion is ignored since IAC-P2d: the project's stored `iac_version` is not an engine
 	// input (docs/design/iac-engine-selection.md §10 O1). It stays so existing callers compile.
 	IacVersion string
-	// IacEngine is the environment's engine selection (ProjectConfig.IacEngine). The state is read
-	// with the engine the resolver picks for it: the pin, the engine that last applied the
-	// environment, or the default. Nil means "no pin, never applied" — the default.
+	// IacEngine is ignored: the outputs are read from the state document directly, with no engine.
+	// It stays so existing callers compile.
 	IacEngine *types.EngineSelection
 	// StateBackend reads project tofu state from the console's per-job http proxy
 	// (the same backend RunDeployV2 writes / RunDriftDetection reads). Required.
@@ -126,74 +125,26 @@ type ReadStateOutputsParams struct {
 	Stderr       io.Writer
 }
 
-// ReadStateOutputs reads an environment's OpenTofu outputs from the console http state
-// proxy WITHOUT running a plan, cloning any module, or copying any template. It stands up
-// a throwaway workspace whose config is JUST a `backend "http" {}` block, inits it against
-// the state proxy, and runs `tofu output -json` — which reads output values straight from
-// the remote state (outputs are stored in state, so no providers/resources are needed).
+// ReadStateOutputs reads an environment's OpenTofu outputs from the console http state proxy
+// WITHOUT running OpenTofu at all: it GETs the state document the http backend would read and
+// decodes its root-module outputs (cloud.HTTPBackendConfig.ReadOutputs). No plan, no module, no
+// template, no provider, no process — outputs are plain JSON in the state. It used to stand up a
+// backend-only workspace and run `tofu output -json`, which meant downloading an engine and
+// starting a process with the runner's environment to parse a JSON document.
 //
-// This is the cheap read the PROBE_CLUSTER path needs: alibaba's kubeconfig and hetzner's
-// talosconfig (which mints one, #5330) are (sensitive) tofu outputs that cannot be synthesized
-// from a cluster name, so a liveness probe must read them — but only in-process.
-//
-// SECURITY INVARIANT: the returned outputs (which can include the sensitive `kubeconfig`
-// output) stay IN-PROCESS ONLY. They are never written to the workdir (the http backend
-// keeps state remote; the state token rides in TF_HTTP_PASSWORD, not on disk) and never
-// logged: tofu-exec STREAMS `output -json` (values un-redacted) to its stdout writer, so we
-// hand the tofu CLI io.Discard for stdout — the values reach the caller ONLY via the
-// returned map. The throwaway workspace is removed on return. Callers MUST NOT persist them.
+// SECURITY: the outputs can be sensitive (the kubeconfig and talosconfig outputs). They are
+// returned to the caller ONLY: nothing is written to disk and nothing is logged — the one line this
+// writes to stdout is a fixed progress note. Callers MUST NOT persist them.
 func ReadStateOutputs(ctx context.Context, params ReadStateOutputsParams) (map[string]interface{}, error) {
 	if params.StateBackend == nil {
 		return nil, fmt.Errorf("StateBackend config is required for state access")
-	}
-	stderr := params.Stderr
-	if stderr == nil {
-		stderr = os.Stderr
 	}
 	stdout := params.Stdout
 	if stdout == nil {
 		stdout = os.Stdout
 	}
-	// SECURITY: tofu-exec STREAMS `output -json` (which includes sensitive values like the
-	// kubeconfig — `-json` never redacts) to the CLI's stdout writer. So the tofu CLI is
-	// given io.Discard for stdout: the output values are returned via the map, never echoed
-	// to the caller's log writer. tofu errors still flow to `stderr`. We emit our own
-	// non-secret progress line to the real stdout instead.
 	fmt.Fprintln(stdout, "Reading environment outputs from the state proxy (in-process, not persisted)...")
-
-	tmpDir, err := os.MkdirTemp("", "alethia-readstate-*")
-	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
-	}
-	// The workspace only ever holds a backend-only main.tf + backend.hcl (NO secrets, NO
-	// state file — the http backend keeps state remote). Removed unconditionally on return.
-	defer os.RemoveAll(tmpDir)
-
-	// A config that declares ONLY the http backend. `tofu output` reads outputs from the
-	// remote state, so it needs no providers, resources, or output blocks of its own.
-	mainTF := "terraform {\n  backend \"http\" {}\n}\n"
-	if err := os.WriteFile(filepath.Join(tmpDir, "main.tf"), []byte(mainTF), 0o600); err != nil {
-		return nil, fmt.Errorf("failed to write state-read config: %w", err)
-	}
-
-	tf, err := newEnvironmentTofuCLI(ctx, &types.ProjectConfig{IacEngine: params.IacEngine}, tmpDir, "", io.Discard, stderr)
-	if err != nil {
-		return nil, fmt.Errorf("tofu init failed: %w", err)
-	}
-
-	backendFile, err := params.StateBackend.WriteBackendHCL(tmpDir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to write backend config: %w", err)
-	}
-
-	restoreStateAuth := params.StateBackend.SetAuthEnv()
-	defer restoreStateAuth()
-
-	if err := tf.InitWithBackendFile(ctx, backendFile, false); err != nil {
-		return nil, fmt.Errorf("tofu init failed: %w", err)
-	}
-
-	outputs, err := tf.Output(ctx)
+	outputs, err := params.StateBackend.ReadOutputs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read tofu outputs from state: %w", err)
 	}
@@ -445,6 +396,9 @@ func runKubectlBounded(ctx context.Context, timeout time.Duration, args ...strin
 	}
 	full := append([]string{fmt.Sprintf("--request-timeout=%s", reqTimeout.String())}, args...)
 	cmd := exec.CommandContext(cctx, "kubectl", full...)
+	// kubectl talks to the tenant's API server: it gets the job's credential settings, the
+	// kubeconfig and the toolchain, not the runner's own environment.
+	cmd.Env = sandbox.AllowlistedEnv(os.Environ(), "KUBECONFIG", "HOME", "USER", "XDG_CACHE_HOME", "XDG_CONFIG_HOME")
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf

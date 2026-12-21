@@ -34,15 +34,17 @@ var jobIsolation = map[types.JobType]jobIsolationEntry{
 		"verify engine and posts the report; it starts no process and runs nothing from the input"),
 	types.JobTypeDesignFile: inProcessJob("renders or plans an alethia.yaml from reads frozen into the " +
 		"job's snapshot, in Go; it reaches no cloud, starts no process and runs nothing from the file"),
-	types.JobTypeProbeCluster: inProcessJob("reads the environment's outputs from the state proxy " +
-		"(an OpenTofu `output` over a stub configuration with no providers) and dials the cluster's API " +
-		"endpoint through the SSRF guard; no tenant module, provider or chart runs"),
-	types.JobTypeMintKubeconfig: inProcessJob("mints a short-lived cluster credential with cloud and " +
-		"Kubernetes API clients and seals it to the requester's key; the plaintext must stay in this " +
-		"process to be sealed, and nothing from the tenant runs"),
+	types.JobTypeProbeCluster: inProcessJob("decodes the environment's outputs from the state document " +
+		"the state proxy serves (JSON, no OpenTofu, no process) and asks the cluster's API server whether " +
+		"it is ready with kubectl started on a scrubbed environment; no tenant module, provider or chart runs"),
+	types.JobTypeMintKubeconfig: inProcessJob("decodes the environment's outputs from the state " +
+		"document (no OpenTofu, no process) and mints a short-lived cluster credential with cloud and " +
+		"Kubernetes API clients, sealed to the requester's key; the plaintext must stay in this process " +
+		"to be sealed, and nothing from the tenant runs"),
 	types.JobTypeBuild: inProcessJob("the image build itself runs as a kaniko Job in the tenant's own " +
-		"cluster; the runner reads outputs from the state proxy, pins the commit with an in-process " +
-		"clone it does not execute, and drives the Job with kubectl started through kubectlCommand"),
+		"cluster; the runner decodes outputs from the state document (no OpenTofu, no process), pins the " +
+		"commit with an in-process clone it does not execute, and drives the Job with kubectl started " +
+		"through kubectlCommand"),
 }
 
 // jobIsolationEntry is one row of jobIsolation.
