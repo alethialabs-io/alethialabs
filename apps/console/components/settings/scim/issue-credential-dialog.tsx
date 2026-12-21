@@ -20,20 +20,22 @@ import {
 	DialogTitle,
 } from "@repo/ui/dialog";
 import { CircleAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { type IssuedScimCredential, issueScimCredential } from "@/app/server/actions/scim";
 import { FormRootError } from "@/components/forms/form-root-error";
+import type { Locale } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import { CREDENTIAL_DEFAULTS, credentialFormFields, DaysInput, FormField, ScopesField } from "./scim-form-parts";
 
 /** The issue form. */
-const issueFormSchema = z.object(credentialFormFields);
+const issueFormSchema = (locale: Locale) => z.object(credentialFormFields(locale));
 
 /** The issue form's values. */
-type IssueForm = z.infer<typeof issueFormSchema>;
+type IssueForm = z.infer<ReturnType<typeof issueFormSchema>>;
 
 /** The connection a credential is issued for. */
 export interface IssueTarget {
@@ -55,7 +57,10 @@ export interface IssueCredentialDialogProps {
 export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCredentialDialogProps) {
 	const ids = { days: useId(), daysHint: useId(), daysError: useId() };
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const form = useForm<IssueForm>({ resolver: zodResolver(issueFormSchema), defaultValues: CREDENTIAL_DEFAULTS });
+	const t = useTranslations("access.scim.issue");
+	const locale = useLocale();
+	const schema = useMemo(() => issueFormSchema(locale), [locale]);
+	const form = useForm<IssueForm>({ resolver: zodResolver(schema), defaultValues: CREDENTIAL_DEFAULTS });
 	const days = useWatch({ control: form.control, name: "expiresInDays" });
 
 	const issue = useActionMutation(issueScimCredential, {
@@ -89,25 +94,22 @@ export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCreden
 		<Dialog open={target !== null} onOpenChange={(next) => (next ? undefined : close())}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Issue a new credential for {target?.label ?? "this connection"}</DialogTitle>
-					<DialogDescription>
-						The current one keeps working. Give {target?.label ?? "your identity provider"} the new one, then revoke the old
-						one.
-					</DialogDescription>
+					<DialogTitle>{t("title", { name: target?.label ?? t("thisConnection") })}</DialogTitle>
+					<DialogDescription>{t("description", { name: target?.label ?? t("yourIdp") })}</DialogDescription>
 				</DialogHeader>
 				{refusal ? (
 					// A refusal replaces the form: nothing was issued, and the way on is to revoke one.
 					<Alert variant="destructive">
 						<CircleAlert aria-hidden />
-						<AlertTitle>Nothing was issued</AlertTitle>
+						<AlertTitle>{t("nothingIssued")}</AlertTitle>
 						<AlertDescription>{refusal}</AlertDescription>
 					</Alert>
 				) : (
 					<form id="issue-scim-credential" noValidate onSubmit={(e) => void submit(e)} className="grid gap-5">
 						<FormField
-							label="Expires after"
+							label={t("expiresAfter")}
 							htmlFor={ids.days}
-							hint="1 to 365 days. Owners get an email 30 and 7 days before it expires."
+							hint={t("hint")}
 							hintId={ids.daysHint}
 							error={daysError}
 							errorId={ids.daysError}
@@ -139,15 +141,15 @@ export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCreden
 				<DialogFooter>
 					{refusal ? (
 						<Button type="button" size="sm" variant="outline" onClick={close}>
-							Close
+							{t("close")}
 						</Button>
 					) : (
 						<>
 							<Button type="button" size="sm" variant="ghost" disabled={issue.isPending} onClick={close}>
-								Cancel
+								{t("cancel")}
 							</Button>
 							<Button type="submit" form="issue-scim-credential" size="sm" pending={issue.isPending}>
-								{issue.isPending ? "Issuing…" : "Issue credential"}
+								{issue.isPending ? t("issuing") : t("issue")}
 							</Button>
 						</>
 					)}

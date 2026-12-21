@@ -23,7 +23,7 @@
 import { Button } from "@repo/ui/button";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
-import { minutesInWords } from "@/components/settings/sign-in-policy/policy-copy";
+import { minutesInEnglishWords } from "@/components/settings/sign-in-policy/minutes-in-words";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { authClient } from "@/lib/auth/client";
 import { AddPasskey } from "../add-passkey";
@@ -263,8 +263,8 @@ export function StepUpReauthenticate({ org, message, back, personalHref, limit, 
 				{limit ? (
 					<p className="text-ui-md text-text-secondary">
 						{limit.kind === "absolute"
-							? `${org.name} ends sessions after ${minutesInWords(limit.minutes)}.`
-							: `${org.name} ends sessions after ${minutesInWords(limit.minutes)} without activity.`}{" "}
+							? `${org.name} ends sessions after ${minutesInEnglishWords(limit.minutes)}.`
+							: `${org.name} ends sessions after ${minutesInEnglishWords(limit.minutes)} without activity.`}{" "}
 						You will come back to the page you were on.
 					</p>
 				) : (

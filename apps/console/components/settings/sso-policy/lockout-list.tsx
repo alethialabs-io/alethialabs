@@ -10,10 +10,10 @@
 // reasons are the CLI's words (apps/cli/cmd/sso_policy.go). Owners are never in it: they keep their
 // email-code entry.
 
+import { useLocale, useTranslations } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import type { SsoLockout } from "@/lib/rpc/procedures/sso-enforcement";
-import { SSO_LOCKOUT_REASON_LABELS } from "@/lib/validations/sso-enforcement";
-import { joinPhrase, lockoutSplit, membersPhrase } from "./sso-policy-copy";
+import { joinPhrase, lockoutSplit } from "./sso-policy-copy";
 
 /** The props of {@link LockoutList}. */
 export interface LockoutListProps {
@@ -32,23 +32,31 @@ export interface LockoutListProps {
  * by reason when not everyone is named), the table of the named, and what to do about each reason.
  */
 export function LockoutList({ lockout, orgName, providerLabel, domains }: LockoutListProps) {
+	const t = useTranslations("access.ssoPolicy.lockout");
+	const locale = useLocale();
 	if (lockout.count === 0) {
 		return (
 			<div className="space-y-1 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-lockout-none">
-				<p className="text-ui-md font-medium text-text-primary">No current member would be locked out.</p>
+				<p className="text-ui-md font-medium text-text-primary">{t("noneTitle")}</p>
 				<p className="text-ui-sm text-text-secondary">
-					Everyone in {orgName} has an address at {domains.length === 0 ? "a verified domain" : joinPhrase(domains, "or")} and has signed in through {providerLabel}.
+					{t("noneBody", {
+						org: orgName,
+						domains: domains.length === 0 ? t("aVerifiedDomain") : joinPhrase(domains, "or", locale),
+						provider: providerLabel,
+					})}
 				</p>
 			</div>
 		);
 	}
 
 	const unnamed = lockout.count - lockout.members.length;
-	const split = unnamed > 0 ? lockoutSplit(lockout.byReason, providerLabel, domains) : [];
+	const split = unnamed > 0 ? lockoutSplit(lockout.byReason, providerLabel, domains, locale) : [];
 	return (
 		<div className="space-y-2" data-slot="sso-lockout-list">
 			<p className="text-ui-md text-text-primary">
-				<span className="font-medium">{membersPhrase(lockout.count)} would be locked out</span>
+				<span className="font-medium">
+					{t("wouldBeLockedOut", { count: lockout.count })}
+				</span>
 				{split.map((part) => (
 					<span key={part} className="text-text-secondary">
 						{" · "}
@@ -60,8 +68,8 @@ export function LockoutList({ lockout, orgName, providerLabel, domains }: Lockou
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>Member</TableHead>
-							<TableHead>Why</TableHead>
+							<TableHead>{t("member")}</TableHead>
+							<TableHead>{t("why")}</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -69,14 +77,14 @@ export function LockoutList({ lockout, orgName, providerLabel, domains }: Lockou
 							<TableRow key={m.userId} data-list-item="">
 								<TableCell className="align-top">
 									<span className={m.name ? "block text-text-primary" : "block text-text-tertiary"}>
-										{m.name ?? "No name"}
+										{m.name ?? t("noName")}
 									</span>
 									<span className="block font-mono text-ui-xs text-text-secondary" data-ph-mask>
 										{m.email}
 									</span>
 								</TableCell>
 								<TableCell className="whitespace-normal align-top text-text-secondary">
-									{SSO_LOCKOUT_REASON_LABELS[m.reason]}
+									{t(`reason.${m.reason}`)}
 								</TableCell>
 							</TableRow>
 						))}
@@ -85,12 +93,11 @@ export function LockoutList({ lockout, orgName, providerLabel, domains }: Lockou
 			</div>
 			{unnamed > 0 ? (
 				<p className="text-ui-sm text-text-secondary">
-					Showing the first {lockout.members.length} by name. And {unnamed} more not listed here.
+					{t("showingFirst", { shown: lockout.members.length, more: unnamed })}
 				</p>
 			) : (
 				<p className="text-ui-sm text-text-secondary">
-					Members who never signed in through {providerLabel} can do so now. Members outside the verified domains
-					never can: change their address in your identity provider, or remove them from {orgName}.
+					{t("advice", { provider: providerLabel, org: orgName })}
 				</p>
 			)}
 		</div>
