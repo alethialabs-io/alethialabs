@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { StepUpSso } from "@/components/auth/step-up-sso";
@@ -12,10 +14,11 @@ import { orgHref, PERSONAL_ORG_SLUG } from "@/lib/routing";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { readStepUpSso } from "./step-up-sso-read";
 
-export const metadata = pageMetadata({
-	title: "Sign in through your identity provider",
-	description: "This organization requires single sign-on.",
-});
+/** The tab title and link preview, in the visitor's language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("auth.meta.stepUpSso");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 interface StepUpSsoPageProps {
 	searchParams: Promise<{ org?: string; next?: string; error?: string; provider?: string }>;
