@@ -158,10 +158,15 @@ services:
       - caddy-data:/data
       - caddy-config:/config
 
-  # Keep Postgres + object storage on the internal network only.
+  # Keep Postgres + object storage on the internal network only. OpenFGA and pgweb too: nothing the
+  # console uses internally is published on the host, so nothing reaches it except over `default`.
   postgres:
     ports: !reset []
   seaweedfs:
+    ports: !reset []
+  openfga:
+    ports: !reset []
+  pgweb:
     ports: !reset []
 
 networks:
