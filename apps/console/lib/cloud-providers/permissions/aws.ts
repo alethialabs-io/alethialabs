@@ -19,9 +19,13 @@ import {
 	GetRolePolicyCommand,
 	IAMClient,
 	ListAttachedRolePoliciesCommand,
+	type ListAttachedRolePoliciesCommandOutput,
 	ListRolePoliciesCommand,
+	type ListRolePoliciesCommandOutput,
 	ListRoleTagsCommand,
+	type ListRoleTagsCommandOutput,
 	SimulatePrincipalPolicyCommand,
+	type SimulatePrincipalPolicyCommandOutput,
 } from "@aws-sdk/client-iam";
 import {
 	AWS_CONNECTOR_PERMISSIONS_VERSION,
@@ -80,7 +84,7 @@ export function sdkIamPort(session: AwsSession): AwsIamPort {
 			const tags = new Map<string, string>();
 			let marker: string | undefined;
 			do {
-				const res = await iam.send(new ListRoleTagsCommand({ RoleName: roleName, Marker: marker }));
+				const res: ListRoleTagsCommandOutput = await iam.send(new ListRoleTagsCommand({ RoleName: roleName, Marker: marker }));
 				for (const t of res.Tags ?? []) if (t.Key) tags.set(t.Key, t.Value ?? "");
 				marker = res.IsTruncated ? res.Marker : undefined;
 			} while (marker);
@@ -96,7 +100,7 @@ export function sdkIamPort(session: AwsSession): AwsIamPort {
 					const out: string[] = [];
 					let marker: string | undefined;
 					do {
-						const res = await iam.send(
+						const res: SimulatePrincipalPolicyCommandOutput = await iam.send(
 							new SimulatePrincipalPolicyCommand({
 								PolicySourceArn: roleArn,
 								ActionNames: chunk,
@@ -117,7 +121,7 @@ export function sdkIamPort(session: AwsSession): AwsIamPort {
 			const docs: unknown[] = [];
 			let marker: string | undefined;
 			do {
-				const res = await iam.send(
+				const res: ListAttachedRolePoliciesCommandOutput = await iam.send(
 					new ListAttachedRolePoliciesCommand({ RoleName: roleName, Marker: marker }),
 				);
 				for (const p of res.AttachedPolicies ?? []) {
@@ -132,15 +136,17 @@ export function sdkIamPort(session: AwsSession): AwsIamPort {
 				}
 				marker = res.IsTruncated ? res.Marker : undefined;
 			} while (marker);
-			marker = undefined;
+			let inlineMarker: string | undefined;
 			do {
-				const res = await iam.send(new ListRolePoliciesCommand({ RoleName: roleName, Marker: marker }));
+				const res: ListRolePoliciesCommandOutput = await iam.send(
+					new ListRolePoliciesCommand({ RoleName: roleName, Marker: inlineMarker }),
+				);
 				for (const name of res.PolicyNames ?? []) {
 					const p = await iam.send(new GetRolePolicyCommand({ RoleName: roleName, PolicyName: name }));
 					docs.push(decodePolicyDocument(p.PolicyDocument));
 				}
-				marker = res.IsTruncated ? res.Marker : undefined;
-			} while (marker);
+				inlineMarker = res.IsTruncated ? res.Marker : undefined;
+			} while (inlineMarker);
 			return docs;
 		},
 	};
