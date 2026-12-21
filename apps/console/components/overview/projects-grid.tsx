@@ -109,7 +109,6 @@ export function ProjectsGrid({
 	}
 
 	// Unknown until the summary answers: no cloud is called "not offered" and no logo greyed on a guess.
-	const connected = summary.data?.connectedProviders ?? [];
 	const offered = summary.data?.offeredClouds;
 	const unavailable = (project: ProjectListItem) => {
 		const cloud = offered === undefined ? null : cloudNotOffered(project.cloud_provider, offered);
@@ -164,7 +163,6 @@ export function ProjectsGrid({
 										orgSlug={orgSlug}
 										isFavorite={favoriteIds.includes(project.id)}
 										onToggleFavorite={onToggleFavorite(project)}
-										providerConnected={project.cloud_provider !== null && connected.includes(project.cloud_provider)}
 										cloudUnavailable={unavailable(project)}
 									/>
 								))}
@@ -180,7 +178,6 @@ export function ProjectsGrid({
 								orgSlug={orgSlug}
 								isFavorite={favoriteIds.includes(project.id)}
 								onToggleFavorite={onToggleFavorite(project)}
-								providerConnected={project.cloud_provider !== null && connected.includes(project.cloud_provider)}
 								cloudUnavailable={unavailable(project)}
 							/>
 						))}

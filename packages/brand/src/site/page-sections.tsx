@@ -510,7 +510,7 @@ export function LogoWall({ eyebrow: caption, providers }: { eyebrow?: string; pr
 				<div className="flex flex-wrap items-center gap-x-16 gap-y-8">
 					{providers.map((provider) => (
 						<span key={provider} className="flex items-center gap-2.5">
-							<ProviderIcon provider={provider} size={20} className="opacity-55" />
+							<ProviderIcon provider={provider} size={20} />
 							<span className="text-[12px] text-text-tertiary">
 								{PROVIDER_LABELS[provider]}
 							</span>

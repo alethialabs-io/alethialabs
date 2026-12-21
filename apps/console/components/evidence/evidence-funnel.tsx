@@ -66,7 +66,7 @@ export function EvidenceFunnel({
 				label: o.label,
 				count: o.count,
 				leading: KNOWN_CLOUDS.has(o.value) ? (
-					<ProviderIcon provider={o.value} size={14} className="grayscale" />
+					<ProviderIcon provider={o.value} size={14} />
 				) : (
 					<Layers className="size-3.5 shrink-0 text-muted-foreground" />
 				),
