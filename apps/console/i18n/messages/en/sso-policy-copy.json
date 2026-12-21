@@ -1,0 +1,13 @@
+{
+	"and": "and",
+	"or": "or",
+	"members": "{count, plural, one {# member} other {# members}}",
+	"yourIdp": "your identity provider",
+	"neverSignedIn": "{count} never signed in through {provider}",
+	"outsideDomain": "{count} outside {domain}",
+	"outsideDomains": "{count} outside the verified domains",
+	"turnOn": "Members who did not sign in through {provider} will be asked to on their next request, and their CLI logins stop working in {org} until they sign in through it and run alethia login again. Owners keep their email-code entry.",
+	"turnOff": "Members can again enter {org} however they signed in. Every owner is alerted, and the change is recorded in Activity.",
+	"turnedOnBy": "Turned on by {name} on {date}.",
+	"turnedOn": "Turned on on {date}."
+}

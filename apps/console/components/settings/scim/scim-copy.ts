@@ -14,12 +14,23 @@ import { createTranslator } from "next-intl";
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { ACCESS_MESSAGES } from "@/i18n/messages/access";
+import bgScimCopy from "@/i18n/messages/bg/scim-copy.json";
+import enScimCopy from "@/i18n/messages/en/scim-copy.json";
 import type { ScimConnectionRow, ScimCredentialRow } from "@/lib/rpc/procedures/scim";
+
+/**
+ * This helper's words, per language: only its own namespace file, not the catalogue index or the whole
+ * `access` namespace. Organization pages (members, teams, activity, approvals) import these helpers,
+ * so whatever they import rides in those routes' first-load JS (R10, `apps/console/perf-budgets.yaml`).
+ */
+const SCIM_COPY: Readonly<Record<Locale, { scimCopy: typeof enScimCopy }>> = {
+	en: { scimCopy: enScimCopy },
+	bg: { scimCopy: bgScimCopy },
+};
 
 /** The SCIM copy's translator for one interface language. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.copy" });
+	return createTranslator({ locale, messages: SCIM_COPY[locale], namespace: "scimCopy" });
 }
 
 /** A day in the interface language's date format. */
