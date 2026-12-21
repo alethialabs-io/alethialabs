@@ -300,21 +300,45 @@ entries:
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/group-mapping-copy.json
+    phrase: "identity"
+    count: 10
+    reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
+  - file: apps/console/i18n/messages/en/group-mapping-copy.json
+    phrase: "team"
+    count: 33
+    reason: "the Teams object inside an organization (a member or team a grant binds, a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/i18n/messages/en/scim-copy.json
+    phrase: "Provisioning"
+    count: 1
+    reason: "SCIM provisioning — an identity provider adding members — and the IdP's own Provisioning tab, not a job's in-flight state"
+  - file: apps/console/i18n/messages/en/scim-copy.json
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
+  - file: apps/console/i18n/messages/en/sign-in-copy.json
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
+  - file: apps/console/i18n/messages/en/sso-policy-copy.json
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "Apply"
     count: 1
     reason: "re-applies the identity-provider group mappings to every member (Apply now), not a queued plan/apply"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "Provisioning"
-    count: 3
+    count: 2
     reason: "SCIM provisioning — an identity provider adding members — and the IdP's own Provisioning tab, not a job's in-flight state"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "identity"
-    count: 58
+    count: 45
     reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "team"
-    count: 74
+    count: 41
     reason: "the Teams object inside an organization (a member or team a grant binds, a team an identity-provider group links), not the tenancy boundary"
   - file: apps/console/i18n/messages/en/gifts.json
     phrase: "Apply"

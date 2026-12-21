@@ -7,9 +7,10 @@ import bgAccount from "./bg/account.json";
 import bgAgent from "./bg/agent.json";
 import bgAlerts from "./bg/alerts.json";
 import bgApprovals from "./bg/approvals.json";
+import bgAuditStreamCopy from "./bg/audit-stream-copy.json";
 import bgAuth from "./bg/auth.json";
-import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
+import bgBilling from "./bg/billing.json";
 import bgCheckout from "./bg/checkout.json";
 import bgCli from "./bg/cli.json";
 import bgCommon from "./bg/common.json";
@@ -18,6 +19,7 @@ import bgDesign from "./bg/design.json";
 import bgEnvironments from "./bg/environments.json";
 import bgEvidence from "./bg/evidence.json";
 import bgGifts from "./bg/gifts.json";
+import bgGroupMappingCopy from "./bg/group-mapping-copy.json";
 import bgInvites from "./bg/invites.json";
 import bgJobs from "./bg/jobs.json";
 import bgOnboarding from "./bg/onboarding.json";
@@ -26,17 +28,21 @@ import bgPlans from "./bg/plans.json";
 import bgProjects from "./bg/projects.json";
 import bgRouteError from "./bg/route-error.json";
 import bgRunners from "./bg/runners.json";
+import bgScimCopy from "./bg/scim-copy.json";
 import bgSettings from "./bg/settings.json";
-import bgSupport from "./bg/support.json";
 import bgShell from "./bg/shell.json";
+import bgSignInCopy from "./bg/sign-in-copy.json";
+import bgSsoPolicyCopy from "./bg/sso-policy-copy.json";
+import bgSupport from "./bg/support.json";
 import enAccess from "./en/access.json";
 import enAccount from "./en/account.json";
 import enAgent from "./en/agent.json";
 import enAlerts from "./en/alerts.json";
 import enApprovals from "./en/approvals.json";
+import enAuditStreamCopy from "./en/audit-stream-copy.json";
 import enAuth from "./en/auth.json";
-import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
+import enBilling from "./en/billing.json";
 import enCheckout from "./en/checkout.json";
 import enCli from "./en/cli.json";
 import enCommon from "./en/common.json";
@@ -45,6 +51,7 @@ import enDesign from "./en/design.json";
 import enEnvironments from "./en/environments.json";
 import enEvidence from "./en/evidence.json";
 import enGifts from "./en/gifts.json";
+import enGroupMappingCopy from "./en/group-mapping-copy.json";
 import enInvites from "./en/invites.json";
 import enJobs from "./en/jobs.json";
 import enOnboarding from "./en/onboarding.json";
@@ -53,9 +60,12 @@ import enPlans from "./en/plans.json";
 import enProjects from "./en/projects.json";
 import enRouteError from "./en/route-error.json";
 import enRunners from "./en/runners.json";
+import enScimCopy from "./en/scim-copy.json";
 import enSettings from "./en/settings.json";
-import enSupport from "./en/support.json";
 import enShell from "./en/shell.json";
+import enSignInCopy from "./en/sign-in-copy.json";
+import enSsoPolicyCopy from "./en/sso-policy-copy.json";
+import enSupport from "./en/support.json";
 
 /**
  * The English catalogue, one namespace per file. It is the SOURCE: the message types
@@ -75,6 +85,11 @@ export const EN_MESSAGES = {
 	evidence: enEvidence,
 	overview: enOverview,
 	access: enAccess,
+	auditStreamCopy: enAuditStreamCopy,
+	groupMappingCopy: enGroupMappingCopy,
+	scimCopy: enScimCopy,
+	signInCopy: enSignInCopy,
+	ssoPolicyCopy: enSsoPolicyCopy,
 	account: enAccount,
 	auth: enAuth,
 	onboarding: enOnboarding,
@@ -110,6 +125,11 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		evidence: bgEvidence,
 		overview: bgOverview,
 		access: bgAccess,
+		auditStreamCopy: bgAuditStreamCopy,
+		groupMappingCopy: bgGroupMappingCopy,
+		scimCopy: bgScimCopy,
+		signInCopy: bgSignInCopy,
+		ssoPolicyCopy: bgSsoPolicyCopy,
 		account: bgAccount,
 		auth: bgAuth,
 		onboarding: bgOnboarding,

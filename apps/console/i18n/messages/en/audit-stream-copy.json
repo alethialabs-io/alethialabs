@@ -1,0 +1,64 @@
+{
+	"copy": {
+		"blurb": {
+			"webhook": "HTTPS POST to your endpoint, JSON array or NDJSON. Signed with HMAC-SHA256 so you can check it came from Alethia.",
+			"splunk_hec": "Your HEC URL and token. Optional index, source and sourcetype.",
+			"datadog": "Your Datadog site and an API key. Datadog accepts events from the last 18 hours only.",
+			"s3": "One object per batch in your bucket. Alethia assumes a role you create; no access key is stored."
+		},
+		"secret": {
+			"webhook": "signing secret",
+			"splunk_hec": "HEC token",
+			"datadog": "API key"
+		},
+		"sectionDescription": "Every activity event is sent to these destinations at least once. Each event has a stable id; deduplicate on it.",
+		"memberLine": "Streaming destinations are visible to people who can manage members, because a destination's address can carry a token. Ask an owner or admin.",
+		"datadogTitle": "Datadog accepts events from the last 18 hours only",
+		"datadogNotice": "If this destination is failing or paused for longer, the older events cannot be sent. They are skipped and recorded as a gap in the activity log, and you can export them from there as CSV.",
+		"limit": "An organization can stream to {max} destinations. Delete one to add another.",
+		"badge": {
+			"paused": "Paused",
+			"active": "Active",
+			"failing": "Failing",
+			"stopped": "Stopped"
+		},
+		"jsonArray": "JSON array",
+		"attempts": "{count, plural, one {# failed attempt} other {# failed attempts}}",
+		"pausedFact": "Paused. Turn it back on to continue from where it stopped.",
+		"pausedDatadog": "Datadog only accepts events from the last 18 hours: anything older at resume is skipped and recorded as a gap.",
+		"pausedNote": "Nothing written while it is paused is lost: it is sent on resume, within the activity log's retention.",
+		"waiting": "Waiting for the first delivery · streaming since {since}. Nothing written before that is sent.",
+		"lastDelivered": "Last delivered {when} · streaming since {since}",
+		"attemptsSince": "{attempts} since {since}",
+		"retryingNext": "retrying up to every 15 minutes, next attempt {when}",
+		"retrying": "retrying up to every 15 minutes",
+		"lastDeliveredLower": "last delivered {when}",
+		"nothingYet": "nothing delivered yet",
+		"failingDatadog": "Events are kept and sent once it recovers; Datadog only accepts those from the last 18 hours. The owners were emailed when it started failing.",
+		"failingNote": "Events are kept and sent once it recovers. The owners were emailed when it started failing.",
+		"stoppedAt": "Stopped {when}",
+		"stopped": "Stopped",
+		"invalidFact": "{stopped}: the destination refused the request or its settings are not valid. Nothing is sent until you edit or re-validate it.",
+		"invalidNote": "Events are kept for the activity log's retention.",
+		"where": {
+			"webhook": "your receiver",
+			"splunk_hec": "Splunk",
+			"datadog": "Datadog",
+			"s3": "your bucket"
+		},
+		"erased": {
+			"s3": "No secret is stored for it; the role in your AWS account stays until you remove it.",
+			"webhook": "Its stored signing secret is erased.",
+			"splunk_hec": "Its stored HEC token is erased.",
+			"datadog": "Its stored API key is erased."
+		},
+		"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This cannot be undone. The deletion is recorded in the activity log and streamed to your other destinations.",
+		"pauseDatadog": " Datadog only accepts events from the last 18 hours; anything older at resume is skipped and recorded as a gap.",
+		"pause": "Nothing is sent while it is paused, so your SIEM sees no Alethia events. Turn it back on to continue from where it stopped. Events are kept for the activity log's retention.{datadog} The pause is recorded in the activity log."
+	},
+	"form": {
+		"enterName": "Enter a name.",
+		"secretMin": "Use at least 16 characters.",
+		"secretMax": "Use at most 1,024 characters."
+	}
+}

@@ -17,11 +17,22 @@ import type {
 import { createTranslator } from "next-intl";
 import { joinPhrase } from "@/components/settings/sso-policy/sso-policy-copy";
 import type { Locale } from "@/i18n/locales";
-import { ACCESS_MESSAGES } from "@/i18n/messages/access";
+import bgGroupMappingCopy from "@/i18n/messages/bg/group-mapping-copy.json";
+import enGroupMappingCopy from "@/i18n/messages/en/group-mapping-copy.json";
+
+/**
+ * This helper's words, per language: only its own namespace file, not the catalogue index or the whole
+ * `access` namespace. Organization pages (members, teams, activity, approvals) import these helpers,
+ * so whatever they import rides in those routes' first-load JS (R10, `apps/console/perf-budgets.yaml`).
+ */
+const GROUP_MAPPING_COPY: Readonly<Record<Locale, { groupMappingCopy: typeof enGroupMappingCopy }>> = {
+	en: { groupMappingCopy: enGroupMappingCopy },
+	bg: { groupMappingCopy: bgGroupMappingCopy },
+};
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.groupMapping.copy" });
+	return createTranslator({ locale, messages: GROUP_MAPPING_COPY[locale], namespace: "groupMappingCopy" });
 }
 
 /** The element id of the Group mapping section ("Single sign-on › Group mapping" links scroll to it). */
