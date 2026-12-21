@@ -38,6 +38,7 @@ beforeEach(() => {
 	h.params = "";
 	h.social.mockReset();
 	localStorage.clear();
+	sessionStorage.clear();
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
 });
 
