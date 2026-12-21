@@ -368,7 +368,11 @@ function ConfigPane({ project }: { project: ProjectDetail | null }) {
 					<Row k={t("row.version")} v={c.cluster_version} />
 					<Row
 						k={t("row.nodes")}
-						v={t("row.nodesValue", { min: c.node_min_size, max: c.node_max_size, desired: c.node_desired_size })}
+						v={t("row.nodesValue", {
+							min: c.node_min_size ?? "—",
+							max: c.node_max_size ?? "—",
+							desired: c.node_desired_size ?? "—",
+						})}
 					/>
 					<Row k={t("row.instances")} v={(c.instance_types ?? []).join(", ")} />
 				</Section>

@@ -54,7 +54,7 @@ const statusLabelKeys = {
   "output-available": "outputAvailable",
   "output-denied": "outputDenied",
   "output-error": "outputError",
-} satisfies Record<ToolPart["state"], string>;
+} as const satisfies Record<ToolPart["state"], string>;
 
 /** The label for a tool state, in the interface language. */
 export function useToolStatusLabel(): (status: ToolPart["state"]) => string {

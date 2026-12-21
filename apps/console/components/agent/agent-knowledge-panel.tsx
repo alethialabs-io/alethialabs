@@ -50,9 +50,9 @@ function size(n: number): string {
 
 /** "2d ago" — "when did I last touch this" is the only useful reading of a doc's timestamp. */
 function relTime(iso: string, t: ReturnType<typeof useTranslations<"agent">>): string {
-	const t = Date.parse(iso);
-	if (Number.isNaN(t)) return "";
-	const m = Math.floor((Date.now() - t) / 60_000);
+	const at = Date.parse(iso);
+	if (Number.isNaN(at)) return "";
+	const m = Math.floor((Date.now() - at) / 60_000);
 	if (m < 1) return t("knowledge.justNow");
 	if (m < 60) return t("rail.minutesAgo", { count: m });
 	const h = Math.floor(m / 60);
