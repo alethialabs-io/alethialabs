@@ -23,19 +23,17 @@ import (
 // reauthFixture is a fake Actions token endpoint, a fake environment and a CLI recorder.
 type reauthFixture struct {
 	env       map[string]string
-	set       map[string]string
 	calls     [][]string
 	audiences []string
 	mintFails bool
 	runFails  bool
-	awsOut    string
 }
 
 // newReauthFixture starts the fake token endpoint and returns the fixture and a cloudCLIReauth
 // wired to it.
 func newReauthFixture(t *testing.T) (*reauthFixture, cloudCLIReauth) {
 	t.Helper()
-	f := &reauthFixture{env: map[string]string{}, set: map[string]string{}}
+	f := &reauthFixture{env: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Header.Get("Authorization") != "bearer req-token" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -54,15 +52,11 @@ func newReauthFixture(t *testing.T) (*reauthFixture, cloudCLIReauth) {
 	f.env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] = "req-token"
 	r := cloudCLIReauth{
 		getenv:     func(k string) string { return f.env[k] },
-		setenv:     func(k, v string) error { f.set[k] = v; return nil },
 		httpClient: srv.Client(),
 		run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			f.calls = append(f.calls, append([]string{name}, args...))
 			if f.runFails {
 				return nil, errors.New(name + " failed")
-			}
-			if name == "aws" {
-				return []byte(f.awsOut), nil
 			}
 			return nil, nil
 		},
@@ -146,48 +140,6 @@ func TestRefreshAzureFailureIsReportedWithoutTheToken(t *testing.T) {
 	}
 }
 
-// TestRefreshAWSExportsTheNewSession: the role is re-assumed with a token minted for
-// sts.amazonaws.com, and the three keys land in the environment later CLI calls inherit.
-func TestRefreshAWSExportsTheNewSession(t *testing.T) {
-	f, r := newReauthFixture(t)
-	f.env[envAWSReassumeRoleARN] = "arn:aws:iam::123456789012:role/e2e"
-	f.env["GITHUB_RUN_ID"] = "42"
-	f.awsOut = `{"Credentials":{"AccessKeyId":"AKNEW","SecretAccessKey":"SKNEW","SessionToken":"STNEW"}}`
-
-	did, err := r.refresh(context.Background(), "aws")
-	if err != nil || did == "" {
-		t.Fatalf("refresh = (%q, %v)", did, err)
-	}
-	if len(f.audiences) != 1 || f.audiences[0] != awsWebIdentityAudience {
-		t.Fatalf("minted for %v, want [%s]", f.audiences, awsWebIdentityAudience)
-	}
-	call := f.calls[0]
-	if argAfter(call, "--role-arn") != "arn:aws:iam::123456789012:role/e2e" ||
-		argAfter(call, "--web-identity-token") != "fresh-"+awsWebIdentityAudience ||
-		argAfter(call, "--role-session-name") != "e2e-42-reauth" {
-		t.Fatalf("aws argv = %v", call)
-	}
-	want := map[string]string{"AWS_ACCESS_KEY_ID": "AKNEW", "AWS_SECRET_ACCESS_KEY": "SKNEW", "AWS_SESSION_TOKEN": "STNEW"}
-	for k, v := range want {
-		if f.set[k] != v {
-			t.Fatalf("%s = %q, want %q (all set: %v)", k, f.set[k], v, f.set)
-		}
-	}
-}
-
-// TestRefreshAWSRefusesAnEmptySession: a response with no keys is an error, and nothing is set.
-func TestRefreshAWSRefusesAnEmptySession(t *testing.T) {
-	f, r := newReauthFixture(t)
-	f.env[envAWSReassumeRoleARN] = "arn:aws:iam::123456789012:role/e2e"
-	f.awsOut = `{"Credentials":{}}`
-	if _, err := r.refresh(context.Background(), "aws"); err == nil {
-		t.Fatal("an empty session was accepted")
-	}
-	if len(f.set) != 0 {
-		t.Fatalf("set %v on a failed re-assume", f.set)
-	}
-}
-
 // TestRefreshIsANoOpWhereItDoesNotApply: no opt-in, no Actions token endpoint, or a cloud whose CLI
 // refreshes itself — no CLI call, no error.
 func TestRefreshIsANoOpWhereItDoesNotApply(t *testing.T) {
@@ -197,11 +149,7 @@ func TestRefreshIsANoOpWhereItDoesNotApply(t *testing.T) {
 		prep     func(f *reauthFixture)
 	}{
 		{"azure without client/tenant", "azure", func(*reauthFixture) {}},
-		{"aws without the opt-in role var", "aws", func(*reauthFixture) {}},
-		{"aws outside Actions", "aws", func(f *reauthFixture) {
-			f.env[envAWSReassumeRoleARN] = "arn:aws:iam::123456789012:role/e2e"
-			delete(f.env, "ACTIONS_ID_TOKEN_REQUEST_URL")
-		}},
+		{"aws renews itself from its web-identity profile", "aws", func(*reauthFixture) {}},
 		{"azure outside Actions with no file", "azure", func(f *reauthFixture) {
 			f.env["AZURE_CLIENT_ID"], f.env["AZURE_TENANT_ID"] = "cid", "tid"
 			delete(f.env, "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
@@ -214,8 +162,8 @@ func TestRefreshIsANoOpWhereItDoesNotApply(t *testing.T) {
 			f, r := newReauthFixture(t)
 			tc.prep(f)
 			did, err := r.refresh(context.Background(), tc.provider)
-			if err != nil || did != "" || len(f.calls) != 0 || len(f.set) != 0 {
-				t.Fatalf("refresh = (%q, %v), calls %v, set %v — want a silent no-op", did, err, f.calls, f.set)
+			if err != nil || did != "" || len(f.calls) != 0 {
+				t.Fatalf("refresh = (%q, %v), calls %v — want a silent no-op", did, err, f.calls)
 			}
 		})
 	}

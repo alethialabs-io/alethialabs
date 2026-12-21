@@ -1192,18 +1192,69 @@ jobs:
       #    credsPresent() for aws requires ALETHIA_E2E_AWS_READY=1 AND a concrete handle
       #    (AWS_ROLE_ARN/AWS_ACCESS_KEY_ID, exported by configure-aws-credentials above) — so a
       #    missing/failed configure step surfaces as a HARD FAIL (under ALETHIA_E2E_T2_REQUIRE),
-      #    never a green skip. Without this, the aws run would ALWAYS fail the cred gate.
-      #
-      #    ALETHIA_E2E_AWS_REASSUME_ROLE_ARN opts THIS job into re-assuming the role from a fresh
-      #    GitHub OIDC token before a late CLI call — the BYO-IaC out-of-band mutation
-      #    (test/e2e/cloud_cli_reauth.go) and the two sweeper passes (scripts/e2e/lib/cloud-cli-reauth.sh).
-      #    The keys exported above live `role-duration-seconds: 7200`, the role's ceiling, and a long
-      #    leg can outlast them. Only this job sets it, so the orphan reaper keeps its own identity. ──
+      #    never a green skip. Without this, the aws run would ALWAYS fail the cred gate. ──
       - name: Mark AWS ready for the T2 harness
         if: steps.gate.outputs.run == 'true' && matrix.provider == 'aws'
+        run: echo "ALETHIA_E2E_AWS_READY=1" >> "$GITHUB_ENV"
+
+      # ── AWS: swap the minute-0 static keys for a web-identity profile that RENEWS ITSELF.
+      #
+      #    configure-aws-credentials exported AWS_ACCESS_KEY_ID/_SECRET_ACCESS_KEY/_SESSION_TOKEN for
+      #    ONE session of `role-duration-seconds: 7200`, the role's own max_session_duration. Everything
+      #    that runs later inherits those keys: the runner and its tofu, the test's in-process destroy,
+      #    the BYO-IaC mutation, and the sweepers. A leg that runs past two hours (the T2 step allows
+      #    335 minutes) would see every one of them fail at once, the destroy included. Today's full
+      #    bar (50780661737) finished in about an hour, which is the only reason it has not happened.
+      #
+      #    The standard fix is the one the runner already uses for a managed job
+      #    (apps/runner/internal/agent/aws_credentials.go): a shared-config profile whose
+      #    `web_identity_token_file` names a file a refresher keeps fresh. The SDK, the aws CLI and the
+      #    OpenTofu aws provider re-run AssumeRoleWithWebIdentity from that file whenever the session
+      #    runs out, for as long as the job lives. The static keys are BLANKED (an empty value reads as
+      #    unset to the SDKs), because a static key outranks a profile in every credential chain.
+      #
+      #    The token file and the config share one directory: with the container sandbox
+      #    (ALETHIA_E2E_SANDBOX_EGRESS) the stage RO-mounts AWS_CONFIG_FILE's directory, so the token
+      #    must be inside it. AWS_ROLE_ARN / AWS_WEB_IDENTITY_TOKEN_FILE name the same identity for
+      #    anything that reads the environment instead of the profile (and satisfy the harness's
+      #    credsPresent). The profile is PROVED with get-caller-identity before anything switches. ──
+      - name: Switch AWS to a self-renewing web-identity profile
+        if: steps.gate.outputs.run == 'true' && matrix.provider == 'aws'
         run: |
-          echo "ALETHIA_E2E_AWS_READY=1" >> "$GITHUB_ENV"
-          echo "ALETHIA_E2E_AWS_REASSUME_ROLE_ARN=${E2E_AWS_ROLE_ARN}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          DIR="${RUNNER_TEMP}/aws-web-identity"
+          mkdir -p "$DIR" && chmod 700 "$DIR"
+          TOKEN="${DIR}/token"
+          CONFIG="${DIR}/config"
+          PROFILE="alethia-e2e"
+          SESSION="e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ./scripts/e2e/oidc-token-file.sh start sts.amazonaws.com "$TOKEN" 180
+          {
+            echo "[profile ${PROFILE}]"
+            echo "web_identity_token_file = ${TOKEN}"
+            echo "role_arn = ${E2E_AWS_ROLE_ARN}"
+            echo "role_session_name = ${SESSION}"
+            echo "region = ${E2E_REGION}"
+          } > "$CONFIG"
+          chmod 600 "$CONFIG"
+          if ! ARN=$(env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+              AWS_CONFIG_FILE="$CONFIG" AWS_PROFILE="$PROFILE" \
+              aws sts get-caller-identity --query Arn --output text 2>&1); then
+            echo "::error::the web-identity profile cannot assume ${E2E_AWS_ROLE_ARN}: ${ARN}"
+            exit 1
+          fi
+          echo "::notice::aws now renews its own session from ${TOKEN} (assumed ${ARN})"
+          {
+            echo "AWS_CONFIG_FILE=${CONFIG}"
+            echo "AWS_PROFILE=${PROFILE}"
+            echo "AWS_SDK_LOAD_CONFIG=1"
+            echo "AWS_ROLE_ARN=${E2E_AWS_ROLE_ARN}"
+            echo "AWS_WEB_IDENTITY_TOKEN_FILE=${TOKEN}"
+            echo "AWS_ROLE_SESSION_NAME=${SESSION}"
+            echo "AWS_ACCESS_KEY_ID="
+            echo "AWS_SECRET_ACCESS_KEY="
+            echo "AWS_SESSION_TOKEN="
+          } >> "$GITHUB_ENV"
 
       # ── GCP: exchange the GitHub OIDC token for the Workload-Identity-Federated service account
       #    (no key file). Only runs for the gcp provider once a maintainer has applied infra/gcp-e2e
@@ -1380,9 +1431,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # ── Alibaba: keyless RAM OIDC. Install aliyun-cli (release tgz, like the hcloud step) for the
-      #    sweeper, then fetch a GitHub OIDC token (audience sts.aliyuncs.com) to a file and export the
-      #    RAM-OIDC trio that BOTH the aliyun CLI sweeper AND the alicloud OpenTofu provider read:
-      #    ALICLOUD_OIDC_TOKEN_FILE + ALICLOUD_ROLE_ARN + ALICLOUD_OIDC_PROVIDER_ARN. Only runs for the
+      #    sweeper, keep a GitHub OIDC token (audience sts.aliyuncs.com) fresh in a file, exchange it
+      #    once for the STS keys the alicloud OpenTofu provider and the aliyun CLI read, and export the
+      #    file's coordinates (ALETHIA_E2E_ALIBABA_*) so late callers can exchange again. Only runs for the
       #    alibaba provider once a maintainer has applied infra/alibaba-e2e + set the two E2E_ALIBABA_*
       #    vars; otherwise the gate green-skipped. The OIDC token comes from the job's `id-token: write`
       #    (ACTIONS_ID_TOKEN_REQUEST_* are injected into the step) — schedule/dispatch-only (invariant 1). ──
@@ -1404,12 +1455,12 @@ jobs:
           tar -xzf "$tmp/$asset" -C "$tmp" aliyun
           sudo mv "$tmp/aliyun" /usr/local/bin/aliyun
           aliyun version
-          # Fetch the GitHub OIDC token (RAM audience) to a file the CLI + tofu provider both read.
-          TOKEN_FILE="${RUNNER_TEMP}/alibaba-oidc-token"
-          curl -fsSL "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.aliyuncs.com" \
-            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            | jq -r '.value' > "$TOKEN_FILE"
-          if [ ! -s "$TOKEN_FILE" ]; then
+          # The GitHub OIDC token (RAM audience), KEPT FRESH in a file for the whole job. The exchange
+          # below uses it once; the late callers re-exchange from it (see the export further down).
+          TOKEN_DIR="${RUNNER_TEMP}/alibaba-oidc"
+          mkdir -p "$TOKEN_DIR" && chmod 700 "$TOKEN_DIR"
+          TOKEN_FILE="${TOKEN_DIR}/oidc-token"
+          if ! ./scripts/e2e/oidc-token-file.sh start sts.aliyuncs.com "$TOKEN_FILE" 180; then
             echo "::error::failed to mint the Alibaba RAM OIDC token — refusing to continue."
             exit 1
           fi
@@ -1456,7 +1507,8 @@ jobs:
             --data-urlencode "RoleArn=${ROLE_ARN}" \
             --data-urlencode "OIDCProviderArn=${OIDC_PROVIDER_ARN}" \
             --data-urlencode "OIDCToken=$(cat "$TOKEN_FILE")" \
-            --data-urlencode "RoleSessionName=e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+            --data-urlencode "RoleSessionName=e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --data-urlencode "DurationSeconds=7200")
           if [ "$HTTP_CODE" != "200" ]; then
             # Only Code/Message/RequestId — never the raw body, which can echo the request back.
             echo "::error::AssumeRoleWithOIDC failed (HTTP ${HTTP_CODE}): $(jq -r '"\(.Code // "?"): \(.Message // "?") [RequestId \(.RequestId // "?")]"' <"$RESP" 2>/dev/null || echo 'unparseable response')"
@@ -1493,6 +1545,22 @@ jobs:
             echo "ALIBABA_CLOUD_ACCESS_KEY_ID=${ALICLOUD_AK}"
             echo "ALIBABA_CLOUD_ACCESS_KEY_SECRET=${ALICLOUD_SK}"
             echo "ALIBABA_CLOUD_SECURITY_TOKEN=${ALICLOUD_ST}"
+          } >> "$GITHUB_ENV"
+
+          # ── What lets a LATE caller re-exchange, because the six keys above die with their session.
+          #    DurationSeconds=7200 above is the role's own max_session_duration
+          #    (infra/alibaba-e2e/roles.tf), but a T2 step may run 335 minutes, and its in-process
+          #    destroy, the BYO-IaC mutation and the always() sweeper all run at the end of it. So the
+          #    token file stays fresh (the refresher started above) and its coordinates are exported
+          #    under HARNESS names, not the ALIBABA_CLOUD_* ones: the alicloud provider reads
+          #    ALIBABA_CLOUD_ROLE_ARN as an assume_role fallback, and the aliyun CLI would prefer OIDC
+          #    mode only where we choose. The test re-exchanges before its destroy
+          #    (test/e2e/alibaba_sts_refresh.go); the sweeper switches its own aliyun CLI to OIDC mode
+          #    (scripts/e2e/alibaba-cleanup.sh). ──
+          {
+            echo "ALETHIA_E2E_ALIBABA_ROLE_ARN=${ROLE_ARN}"
+            echo "ALETHIA_E2E_ALIBABA_OIDC_PROVIDER_ARN=${OIDC_PROVIDER_ARN}"
+            echo "ALETHIA_E2E_ALIBABA_OIDC_TOKEN_FILE=${TOKEN_FILE}"
           } >> "$GITHUB_ENV"
 
           # ── Assert the exchange WORKS, not that a file is non-empty. ──
