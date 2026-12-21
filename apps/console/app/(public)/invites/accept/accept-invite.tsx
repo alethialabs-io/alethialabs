@@ -15,6 +15,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { writePrefillEmail } from "@/components/auth/prefill-email";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import { AUTH } from "@/lib/copy/vocabulary";
@@ -31,7 +32,13 @@ const HEADING =
 	"font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary";
 
 /**
- * `/invites/accept?token=…&email=…` — what an invitation email links to.
+ * `/invites/accept?token=…` — what an invitation email links to.
+ *
+ * The token is the only thing the link carries. The invited address is resolved from it on the
+ * server (`invited-address-read.ts`) and passed in as `serverInvitedEmail`; a link from elsewhere
+ * that still carries `?email=` (an invitation sent before this change, a third party) is read as
+ * before when the server has no answer. Whichever it is, it never goes back into a URL: sign-in gets
+ * it through this tab's hand-off record (`components/auth/prefill-email.ts`).
  *
  * The invitation is READ before anything is offered (A-20): the card names the organization and
  * who invited you, an invitation addressed to another account says so (with the way to switch)
@@ -40,11 +47,17 @@ const HEADING =
  * `/dashboard`, which would send a brand-new invitee through creating an organization of their
  * own first.
  */
-function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> }) {
+function AcceptInvite({
+	completeSetup,
+	serverInvitedEmail,
+}: {
+	completeSetup: () => Promise<void>;
+	serverInvitedEmail: string | null;
+}) {
 	const router = useRouter();
 	const params = useSearchParams();
 	const token = params.get("token");
-	const invitedEmail = invitedAddressFrom(params.get("email"));
+	const invitedEmail = serverInvitedEmail ?? invitedAddressFrom(params.get("email"));
 	const { viewer, isPending } = useViewer();
 
 	// Not signed in → the sign-in page, returning here afterwards (?next=), with the invited
@@ -53,10 +66,8 @@ function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> })
 	// straight back here rather than through onboarding (components/auth/auth-form.tsx).
 	useEffect(() => {
 		if (isPending || viewer || !token) return;
-		const next = `/invites/accept?${new URLSearchParams({ token, ...(invitedEmail ? { email: invitedEmail } : {}) }).toString()}`;
-		const qs = new URLSearchParams({ next });
-		if (invitedEmail) qs.set("email", invitedEmail);
-		router.replace(`/login?${qs.toString()}`);
+		if (invitedEmail) writePrefillEmail(invitedEmail);
+		router.replace(signInHrefForInvitation(token));
 	}, [isPending, viewer, token, invitedEmail, router]);
 
 	const invitation = useQuery({
@@ -124,7 +135,16 @@ function AcceptInvite({ completeSetup }: { completeSetup: () => Promise<void> })
 }
 
 /**
- * The `email` the invitation link carries, when it is an email address — otherwise null. It is
+ * Sign-in, returning to invitation `token` afterwards. The token is the whole of `next`: the address
+ * travels in this tab's hand-off record, never in the URL.
+ */
+export function signInHrefForInvitation(token: string): string {
+	const next = `/invites/accept?${new URLSearchParams({ token }).toString()}`;
+	return `/login?${new URLSearchParams({ next }).toString()}`;
+}
+
+/**
+ * The `email` a link from elsewhere carries, when it is an email address — otherwise null. It is
  * only ever used to prefill sign-in and to NAME the invited address on the wrong-account card, and
  * a link is anybody's to edit, so nothing that is not an address is put on screen as one.
  */
@@ -267,15 +287,15 @@ function WrongAccount({
 		if (signingOut) return;
 		setSigningOut(true);
 		setFailed(false);
-		const back = new URLSearchParams({ token, ...(invitedEmail ? { email: invitedEmail } : {}) });
-		const signIn = new URLSearchParams({ next: `/invites/accept?${back.toString()}` });
-		if (invitedEmail) signIn.set("email", invitedEmail);
 		const outcome = await signOutOfConsole({
 			endSession: () => authClient.signOut(),
 			forgetAccount: () => useAuthPrefsStore.getState().forget(),
 			clearWizardDrafts: clearAllWizardDrafts,
 			// Not the console root: the person is switching accounts to answer THIS invitation.
-			leave: () => hardNavigate(`/login?${signIn.toString()}`),
+			leave: () => {
+				if (invitedEmail) writePrefillEmail(invitedEmail);
+				hardNavigate(signInHrefForInvitation(token));
+			},
 		});
 		if (outcome === "failed") {
 			setSigningOut(false);
@@ -379,10 +399,17 @@ export function InviteSkeleton() {
  * server page passes the server action in, so this client module never imports server code.
  * The search params suspend, and the fallback is the same skeleton.
  */
-export function AcceptInviteScreen({ completeSetup }: { completeSetup: () => Promise<void> }) {
+export function AcceptInviteScreen({
+	completeSetup,
+	invitedEmail = null,
+}: {
+	completeSetup: () => Promise<void>;
+	/** The invited address the server resolved from the link's token, when it could. */
+	invitedEmail?: string | null;
+}) {
 	return (
 		<Suspense fallback={<InviteSkeleton />}>
-			<AcceptInvite completeSetup={completeSetup} />
+			<AcceptInvite completeSetup={completeSetup} serverInvitedEmail={invitedEmail} />
 		</Suspense>
 	);
 }
