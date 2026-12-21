@@ -233,3 +233,20 @@ func TestServeHTTP_RejectsAnOriginFormRequest(t *testing.T) {
 		t.Errorf("status %d, want 400", rec.Code)
 	}
 }
+
+// TestProxied: the proxied-stage setting counts only inside a re-executed stage, and only the
+// loopback proxy address is the proxy dial.
+func TestProxied(t *testing.T) {
+	t.Setenv(ProxiedEnv, "1")
+	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "")
+	if Proxied() || IsProxyDial(LoopbackProxyAddr) {
+		t.Error("outside a stage the setting must change nothing")
+	}
+	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "1")
+	if !Proxied() || !IsProxyDial(LoopbackProxyAddr) {
+		t.Error("inside a stage with the setting, the loopback proxy is the proxy dial")
+	}
+	if IsProxyDial("127.0.0.1:8080") || IsProxyDial("169.254.169.254:80") {
+		t.Error("no other address is the proxy dial")
+	}
+}

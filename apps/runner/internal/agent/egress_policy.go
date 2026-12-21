@@ -115,6 +115,11 @@ func buildEgressPolicy(ctx context.Context, consoleURL string, in egressInput, r
 			repos = append(repos, vc.IacSource.RepoURL)
 		}
 		repos = append(repos, vc.Repositories.AppsDestinationRepo)
+		// Each add-on's chart source: a Helm or OCI registry, a git repository, or a pinned
+		// manifest URL — all hosts the stage pulls from.
+		for _, a := range vc.AddOns {
+			repos = append(repos, a.ChartRepo)
+		}
 	}
 	for _, r := range repos {
 		add(urlHost(r))

@@ -514,6 +514,12 @@ func TestValidateRepoURL_BehindTheEgressProxy(t *testing.T) {
 			t.Errorf("%s must still be refused behind the proxy", raw)
 		}
 	}
+	for _, raw := range []string{"git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo.git"} {
+		err := validateRepoURL(context.Background(), raw, RepoURLOptions{AllowSSH: true}, failingResolver{}, allowlist{})
+		if err == nil || !strings.Contains(err.Error(), "ssh remote cannot be cloned") || !strings.Contains(err.Error(), "https://") {
+			t.Errorf("%s behind the proxy: want the ssh refusal pointing to https, got %v", raw, err)
+		}
+	}
 	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "")
 	if err := validateRepoURL(context.Background(), "https://github.com/owner/repo", RepoURLOptions{}, failingResolver{}, allowlist{}); err == nil {
 		t.Error("outside a stage the name must still be resolved, and an unresolvable one refused")

@@ -6,6 +6,7 @@ package egress
 import (
 	"context"
 	"net"
+	"os"
 	"time"
 )
 
@@ -43,4 +44,21 @@ func Forward(ctx context.Context, listenAddr, socketPath string) (net.Listener, 
 		}
 	}()
 	return ln, nil
+}
+
+// ProxiedEnv is set to "1" by a stage whose only network is the runner's per-job egress proxy.
+// Code that guards its own outbound connections reads it through Proxied to let the proxy, which
+// resolves names and admits only what the job's policy allows, make the decision.
+const ProxiedEnv = "ALETHIA_STAGE_EGRESS_PROXIED"
+
+// Proxied reports whether this process is such a stage: the setting, inside a re-executed stage
+// (ALETHIA_RUNNER_EXEC_STAGE=1). Set on a runner process it changes nothing.
+func Proxied() bool {
+	return os.Getenv(ProxiedEnv) == "1" && os.Getenv("ALETHIA_RUNNER_EXEC_STAGE") == "1"
+}
+
+// IsProxyDial reports whether address is the stage's own egress proxy: the one destination a
+// proxied stage connects to directly, and one every dial guard must let through.
+func IsProxyDial(address string) bool {
+	return Proxied() && address == LoopbackProxyAddr
 }

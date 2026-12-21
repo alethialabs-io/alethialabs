@@ -22,8 +22,9 @@ const hetznerState = `{"version":4,"outputs":{"talos_cluster_endpoint":{"value":
 func TestBuildEgressPolicy_Domains(t *testing.T) {
 	vc := &types.ProjectConfig{IacSource: &types.ProjectIacSourceConfig{RepoURL: "https://git.acme.dev/infra/mod.git"}}
 	vc.Repositories.AppsDestinationRepo = "git@gitlab.com:acme/apps.git"
+	vc.AddOns = []types.AddOnInstall{{ID: "redis", ChartRepo: "oci://registry-1.docker.io/bitnamicharts"}, {ID: "x", ChartRepo: "https://charts.acme.dev"}}
 	p := buildEgressPolicy(context.Background(), "https://alethialabs.io", egressInput{Provider: "hetzner", Config: vc}, nil)
-	for _, want := range []string{"registry.opentofu.org", "api.hetzner.cloud", "alethialabs.io", "git.acme.dev", "gitlab.com"} {
+	for _, want := range []string{"registry.opentofu.org", "api.hetzner.cloud", "alethialabs.io", "git.acme.dev", "gitlab.com", "registry-1.docker.io", "charts.acme.dev"} {
 		if !slices.Contains(p.Domains, want) {
 			t.Errorf("policy domains %v lack %s", p.Domains, want)
 		}

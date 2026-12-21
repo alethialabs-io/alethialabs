@@ -47,6 +47,7 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/netaddr"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 )
@@ -61,12 +62,11 @@ const AllowedHostsEnv = "ALETHIA_GIT_ALLOWED_HOSTS"
 
 // EgressProxiedEnv is set to "1" by a sandbox stage whose only network is the runner's per-job
 // egress proxy (packages/core/sandbox/egress), which resolves names and admits public addresses only.
-const EgressProxiedEnv = "ALETHIA_STAGE_EGRESS_PROXIED"
+const EgressProxiedEnv = egress.ProxiedEnv
 
-// egressProxied reports whether this process is such a stage: the setting, inside a re-executed
-// stage (ALETHIA_RUNNER_EXEC_STAGE=1). Set on a runner itself it changes nothing.
+// egressProxied reports whether this process is such a stage (egress.Proxied).
 func egressProxied() bool {
-	return os.Getenv(EgressProxiedEnv) == "1" && os.Getenv("ALETHIA_RUNNER_EXEC_STAGE") == "1"
+	return egress.Proxied()
 }
 
 // ErrRepoURLRefused is wrapped by every refusal of a repository URL.
@@ -160,8 +160,19 @@ func validateRepoURL(ctx context.Context, raw string, opts RepoURLOptions, r Res
 	if err != nil {
 		return err
 	}
+	if egressProxied() && isSSHRemote(raw) {
+		// The per-job egress proxy carries HTTP and TLS through CONNECT; go-git's ssh transport
+		// dials the host directly and has no proxy hook, and a job behind the proxy has no route.
+		return refused("an ssh remote cannot be cloned from a job behind the per-job egress proxy; %s and connect the git account", useHTTPS)
+	}
 	_, err = checkHost(ctx, host, r, allow)
 	return err
+}
+
+// isSSHRemote reports whether raw is an ssh:// or scp-style remote.
+func isSSHRemote(raw string) bool {
+	s := normalizeRepoURL(raw)
+	return strings.HasPrefix(strings.ToLower(s), "ssh://") || (s != "" && !strings.Contains(s, "://"))
 }
 
 // remoteHost applies the transport and credential rules to raw and returns its host name.
