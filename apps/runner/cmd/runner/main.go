@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/agent"
+	"github.com/alethialabs-io/alethialabs/apps/runner/internal/cgroupinit"
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/config"
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/obs"
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/version"
@@ -74,6 +75,10 @@ var subcommands = map[string]func(context.Context, []string) error{
 	// once, before it replaces the running runner (scripts/ci/deploy-console-remote.sh). It passes
 	// only if this runner could start AND a trivial job container runs end to end.
 	"sandbox-canary": runSandboxCanary,
+	// The hosted runner container's entrypoint: starts as root in a private cgroup namespace,
+	// delegates a cgroup v2 subtree to the runner user (so rootless podman can give each job
+	// container its memory, pids and cpu limits), drops root and execs the command after `--`.
+	"cgroup-init": func(_ context.Context, args []string) error { return cgroupinit.Main(args) },
 }
 
 // dispatchSubcommand runs the subcommand named by args[0], if there is one.
