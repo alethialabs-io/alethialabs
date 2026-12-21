@@ -187,6 +187,8 @@ RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     mv /usr/local/bin/infracost-linux-${ARCH} /usr/local/bin/infracost && \
     rm -f "${ASSET}" "${ASSET}.sha256" && \
     chmod +x /usr/local/bin/infracost
+# The runner uses exactly this binary and never downloads one (packages/core/infracost ensureBinary).
+ENV ALETHIA_INFRACOST_BIN=/usr/local/bin/infracost
 
 COPY --from=builder /runner /usr/local/bin/runner
 
