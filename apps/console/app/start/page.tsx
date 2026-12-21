@@ -11,6 +11,7 @@ import { isStripeConfigured } from "@/lib/billing/config";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { salesProvider } from "@/lib/billing/provider/select";
 import { getOwner } from "@/lib/auth/owner";
+import { localizeForRequest } from "@/lib/i18n/request-sentences";
 import { startTrialPath } from "@/lib/billing/shown-currency";
 import { asSupportedCurrency } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
@@ -93,13 +94,16 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	}
 
 	if (refusal) {
+		// On the purchase path, so in the buyer's language (i18n/locales.ts, ACCEPT_LANGUAGE_ROUTES): the
+		// heading and the button from the catalogue, the gate's sentence through the server sentences.
 		const t = await getTranslations("auth.start");
+		const sentence = await localizeForRequest(refusal);
 		return (
 			<AuthShell>
 				<EmptyState
 					level={1}
 					title={t("title")}
-					description={refusal}
+					description={sentence}
 					action={
 						<Button nativeButton={false} role="link" render={<Link href={billingHref} />}>
 							{t("goToBilling")}
