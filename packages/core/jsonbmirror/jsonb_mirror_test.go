@@ -212,6 +212,8 @@ func mirrorPairs() []mirrorPair {
 			New: func() any { return new(verify.RecordedException) }},
 		{TSFile: tsMirrorFile, TSName: "VerifyOverrideInput", GoName: "verify.Override", Fixture: "verify_override.json",
 			New: func() any { return new(verify.Override) }},
+		{TSFile: tsMirrorFile, TSName: "VerifyPostApplyEvidence", GoName: "verify.PostApplyEvidence", Fixture: "verify_post_apply.json",
+			New: func() any { return new(verify.PostApplyEvidence) }},
 		{TSFile: tsMirrorFile, TSName: "VerifyReceiptBody", GoName: "verify.Receipt", Fixture: "verify_receipt.json",
 			New: func() any { return new(verify.Receipt) }},
 		{TSFile: tsMirrorFile, TSName: "SignedReceipt", GoName: "verify.SignedReceipt", Fixture: "signed_receipt.json",

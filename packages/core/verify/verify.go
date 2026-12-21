@@ -568,8 +568,18 @@ func controlLeastPrivilege(planned []plannedResource) ControlResult {
 				c.Findings = append(c.Findings, Finding{Address: r.address, Message: "attaches over-broad AWS-managed policy " + shortARN(arn)})
 				continue
 			}
+			if doc, _, _, ok := lookupAWSManagedPolicy(arn); ok {
+				// AWS-managed and vendored (awsmanaged.go): judged against the catalog's document,
+				// exactly as an inline body would be. CatalogVersion pins which snapshot that was.
+				evaluable++
+				findings, f, w := inspectPolicyDoc(r.address, doc)
+				failed += f
+				warned += w
+				c.Findings = append(c.Findings, findings...)
+				continue
+			}
 			if strings.Contains(arn, ":aws:policy/") {
-				// AWS-managed (non-admin): body not in the plan, can't fully judge.
+				// AWS-managed (non-admin) and not in the catalog: body not in the plan, can't judge.
 				coverage = append(coverage, r.address+": AWS-managed policy body not in plan ("+shortARN(arn)+")")
 				notEval++
 				continue

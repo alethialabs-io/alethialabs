@@ -110,6 +110,11 @@ func parseIAMPolicy(after map[string]any, afterUnknown any, key string) (doc *ia
 		return nil, true, false
 	}
 
+	return parseIAMDocument(root), present, true
+}
+
+// parseIAMDocument reads a decoded IAM policy document's statements.
+func parseIAMDocument(root map[string]any) *iamDoc {
 	parsed := &iamDoc{}
 	for _, st := range extractStatements(root["Statement"]) {
 		stmt := iamStatement{
@@ -126,7 +131,7 @@ func parseIAMPolicy(after map[string]any, afterUnknown any, key string) (doc *ia
 		}
 		parsed.Statements = append(parsed.Statements, stmt)
 	}
-	return parsed, present, true
+	return parsed
 }
 
 // extractStatements normalises the IAM `Statement` field, which may be a single

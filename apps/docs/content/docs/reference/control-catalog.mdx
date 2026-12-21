@@ -5,7 +5,7 @@ description: The authored controls per cloud, what each detects, the engine's bl
 
 <Enterprise />
 
-The current catalog is **`elench-controls-0.5.2`**. `Evaluate` detects the plan's cloud and runs that
+The current catalog is **`elench-controls-0.6.0`**. `Evaluate` detects the plan's cloud and runs that
 provider's control set (a mixed or unknown plan runs all of them, so nothing is silently skipped). Every
 control records its `provider`, so a uniform posture UI can never imply coverage a control does not have.
 
@@ -15,7 +15,7 @@ control records its `provider`, so a uniform posture UI can never imply coverage
 |----|-------|--------------|
 | `KEYLESS-001` | No static IAM access keys | creating an `aws_iam_access_key` (use OIDC federation instead) |
 | `OIDC-001` | Federated trust bound to a specific subject | a federated role — trust `Action` covering `sts:AssumeRoleWithWebIdentity`, literally or via a wildcard grant (`sts:*`, `*`) — whose trust **lacks a `:sub` condition**, or binds `sub` only with a **`StringLike` wildcard** (the "any repo can assume" footgun) |
-| `LEASTPRIV-001` | No over-broad IAM grants (named patterns) | `Action:"*"` + `Resource:"*"`; `Allow` + `NotAction`; attaching `AdministratorAccess` / `PowerUserAccess` / `IAMFullAccess`. **Warns** on sensitive service wildcards (`iam:*`, `kms:*`, …) with `Resource:"*"`. **Not-evaluable** when the policy body is computed or referenced only by ARN. |
+| `LEASTPRIV-001` | No over-broad IAM grants (named patterns) | `Action:"*"` + `Resource:"*"`; `Allow` + `NotAction`; attaching `AdministratorAccess` / `PowerUserAccess` / `IAMFullAccess`. **Warns** on sensitive service wildcards (`iam:*`, `kms:*`, …) with `Resource:"*"`. **Not-evaluable** when the policy body is computed, or for an AWS-managed policy not in the vendored catalog. An AWS-managed policy the templates attach is judged against its vendored document (`aws_managed_policies.json`, snapshot pinned by the catalog version). |
 | `ACCESS-ANALYZER-001` | No sensitive actions grantable | (opt-in) a policy AWS IAM Access Analyzer proves *could* grant any action in a sensitive denylist. |
 
 ## GCP
@@ -82,9 +82,14 @@ pass, and workload kinds without a decodable pod spec are simply not counted.
   The gate inspects what the plan JSON can actually show. It is honest about the rest rather than
   guessing:
 
-  - **Computed bodies** (`after_unknown`) — interpolated IAM/trust/bucket policies → `not_evaluable`.
-  - **Managed-policy bodies** — AWS-managed (non-admin) policies attached by ARN, and Alibaba's
-    non-admin System policies, have no body in the plan → coverage gap, not a pass.
+  - **Computed bodies** (`after_unknown`) — interpolated IAM/trust/bucket policies → `not_evaluable`
+    on the plan. After a successful apply the gate evaluates again against the state the apply
+    wrote, where those values are known, and seals that verdict into the receipt as `post_apply`.
+    An IRSA role's trust policy on a new EKS cluster is the common case: the OIDC issuer does not
+    exist until the cluster does.
+  - **Managed-policy bodies** — an AWS-managed policy is judged against a vendored snapshot of its
+    document when the catalog has it; one it does not, and Alibaba's non-admin System policies, have
+    no body in the plan → coverage gap, not a pass.
   - **Cross-state / cross-module** — resources created in another state or module, permission
     boundaries, and SCPs are out of view.
   - **AWS is deepest; Alibaba mirrors it.** GCP/Azure cover the static-credential, federation-binding,
