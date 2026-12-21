@@ -1,5 +1,17 @@
 # console
 
+## 0.2.35
+
+### Patch Changes
+
+- Updated dependencies [6c03415]
+- Updated dependencies [6c03415]
+  - @repo/assets@0.3.0
+  - @repo/ui@0.8.0
+  - @repo/brand@0.6.0
+  - @repo/email@0.4.0
+  - @repo/support@0.3.5
+
 ## 0.2.34
 
 ### Patch Changes
