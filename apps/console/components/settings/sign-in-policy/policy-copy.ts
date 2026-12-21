@@ -10,7 +10,7 @@
 import { formatMinutes } from "@repo/format";
 import { createTranslator } from "next-intl";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import type { SignInPolicyView } from "@/lib/rpc/procedures/sign-in-policy";
 import { SESSION_IDLE_MINUTES, SESSION_MAX_AGE_MINUTES, type SignInStepUpReason } from "@/lib/validations/sign-in-policy";
 
@@ -19,7 +19,7 @@ export const SIGN_IN_REQUIREMENTS_ANCHOR = "sign-in-requirements";
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.signIn.copy" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.signIn.copy" });
 }
 
 /** The reasons a member would be stepped up, as the confirmation's table says them. */

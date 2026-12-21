@@ -17,11 +17,11 @@ import type {
 import { createTranslator } from "next-intl";
 import { joinPhrase } from "@/components/settings/sso-policy/sso-policy-copy";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.groupMapping.copy" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.groupMapping.copy" });
 }
 
 /** The element id of the Group mapping section ("Single sign-on › Group mapping" links scroll to it). */

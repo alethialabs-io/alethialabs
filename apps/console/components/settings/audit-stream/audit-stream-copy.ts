@@ -21,11 +21,11 @@ import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations
 import type { AuditStreamS3Trust } from "@/lib/rpc/procedures/audit-stream";
 import type { AuditStreamConfig } from "@/types/jsonb.types";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 
 /** The audit-streaming copy's translator for one interface language. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.audit.copy" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.audit.copy" });
 }
 
 /** A destination's kind. */

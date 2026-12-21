@@ -16,7 +16,7 @@
 import { createTranslator } from "next-intl";
 import { z } from "zod";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import { AUDIT_STREAM_DATADOG_SITES, auditStreamConfigSchema } from "@/lib/validations/audit-stream-config";
 import type { AuditStreamConfig, AuditStreamDatadogSite } from "@/types/jsonb.types";
@@ -151,7 +151,7 @@ function fieldOf(path: readonly PropertyKey[]): keyof DestinationFormValues {
 
 /** The form's schema: the server's config rules, placed on the form's fields. */
 export function destinationFormSchemaIn(locale: Locale) {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.audit.form" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.audit.form" });
 	return z
 		.object({
 			kind: z.enum(["webhook", "splunk_hec", "datadog", "s3"]),

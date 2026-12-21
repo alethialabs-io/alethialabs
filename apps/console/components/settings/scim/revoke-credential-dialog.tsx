@@ -15,7 +15,7 @@ import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { revokeScimCredential } from "@/app/server/actions/scim";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimCredentialRow } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
@@ -32,7 +32,7 @@ export interface RevokeTarget {
 
 /** What revoking does, as the question lists it. */
 export function revokeConsequences(target: RevokeTarget, locale: Locale = "en"): string[] {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.revoke" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.revoke" });
 	const name = target.label;
 	if (target.onlyLive) {
 		return [t("onlyLive", { name }), t("replaceFirst"), t("final")];

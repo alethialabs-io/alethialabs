@@ -14,12 +14,12 @@ import { createTranslator } from "next-intl";
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import type { ScimConnectionRow, ScimCredentialRow } from "@/lib/rpc/procedures/scim";
 
 /** The SCIM copy's translator for one interface language. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.copy" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.copy" });
 }
 
 /** A day in the interface language's date format. */

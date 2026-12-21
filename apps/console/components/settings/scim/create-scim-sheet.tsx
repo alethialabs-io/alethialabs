@@ -24,7 +24,7 @@ import { z } from "zod";
 import { createScimConnection, type IssuedScimCredential } from "@/app/server/actions/scim";
 import { FormRootError } from "@/components/forms/form-root-error";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { SCIM_AUTH_MODES, SCIM_CONNECTION_NAME_MAX } from "@/lib/db/schema/enterprise-identity";
@@ -33,7 +33,7 @@ import { CREDENTIAL_DEFAULTS, credentialFormFields, DaysInput, FormField, ModeCa
 
 /** The setup form: what a person can submit, with the sentence each refusal reads as. */
 function setupFormSchema(locale: Locale) {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.form" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.form" });
 	return z.object({
 		name: z
 			.string()
@@ -214,7 +214,7 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 
 /** Which addresses the identity provider can add (Q16): those on a verified SSO domain. */
 export function verifiedDomainLine(provider: string, verifiedDomains: readonly string[], locale: Locale = "en"): string {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.create" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.create" });
 	if (verifiedDomains.length === 0) return t("noDomain", { provider });
 	return t("domains", { provider, domains: verifiedDomains.join(", ") });
 }

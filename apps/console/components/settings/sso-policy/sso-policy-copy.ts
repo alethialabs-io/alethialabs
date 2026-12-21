@@ -7,7 +7,7 @@
 
 import { createTranslator } from "next-intl";
 import type { Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import type { SsoLockoutByReason } from "@/lib/rpc/procedures/sso-enforcement";
 import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
 
@@ -19,7 +19,7 @@ export const ENFORCEMENT_ANCHOR = "sso-enforcement";
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.ssoPolicy.copy" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.ssoPolicy.copy" });
 }
 
 /** "a", "a and b", "a, b and c" — with `word` ("and" / "or") before the last, in `locale`. */

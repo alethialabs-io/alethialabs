@@ -34,11 +34,11 @@ import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import type { IssuedScimCredential } from "@/app/server/actions/scim";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 
 /** The secret dialog's translator for one interface language. */
 function secretCopy(locale: Locale) {
-	return createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.secret" });
+	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.secret" });
 }
 
 /** One value the identity provider is given. */

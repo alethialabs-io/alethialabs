@@ -18,14 +18,14 @@ import { type ReactNode, useId } from "react";
 import { z } from "zod";
 import { settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { SCIM_AUTH_MODES, type ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
 import { SCIM_CREDENTIAL_DEFAULT_DAYS, SCIM_CREDENTIAL_MAX_DAYS, SCIM_SCOPES } from "@/lib/validations/scim";
 import { modeText } from "./scim-copy";
 
 /** A credential's lifetime and scopes as the forms hold them. */
 export function credentialFormFields(locale: Locale = "en") {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.form" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.form" });
 	return {
 		expiresInDays: z
 			.number({ message: t("enterDays") })

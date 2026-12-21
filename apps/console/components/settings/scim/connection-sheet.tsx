@@ -32,7 +32,7 @@ import { decommissionScimConnection } from "@/app/server/actions/scim";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
 import { dateLocaleFor, type Locale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimConnectionRow, ScimCredentialRow, ScimEndpoints } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
@@ -85,7 +85,7 @@ interface SettingRow {
 
 /** The settings the connection's identity provider is configured with, for its mode. */
 export function settingRows(connection: ScimConnectionRow, endpoints: ScimEndpoints, locale: Locale = "en"): SettingRow[] {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim" });
 	const secret = (label: string): SettingRow => ({ label, value: null });
 	switch (connection.authMode) {
 		case "bearer":
@@ -348,7 +348,7 @@ function credentialColumns({
 	removeReason: string | null;
 	onRevoke: (credential: ScimCredentialRow) => void;
 }): ColumnDef<CredentialRow>[] {
-	const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: "access.scim.sheet" });
+	const t = createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.scim.sheet" });
 	const day = (iso: string) => formatDate(iso, "date", undefined, dateLocaleFor(locale));
 	return [
 		{
