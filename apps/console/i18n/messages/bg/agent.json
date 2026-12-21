@@ -481,7 +481,26 @@
 		"byoAdmission": "BYO admission",
 		"byoAdmissionHint": "Admission режимът на всеки bring-your-own namespace, както го е оставил последният deploy: enforce отказва, warn само докладва. Настройката за BYO admission на средата превключва всички на enforce.",
 		"addons": "Add-on-и",
-		"dataServices": "Data услуги"
+		"dataServices": "Data услуги",
+		"credential": {
+			"label": "git идентификационни данни",
+			"state": {
+				"refreshing": "Подновен",
+				"pending": "Изчаква първо подновяване",
+				"needs_attention": "Изисква внимание",
+				"expires": "Изтича"
+			},
+			"reason": {
+				"repo_not_installed": "Alethia GitHub App вече не включва това хранилище. Добави го в инсталацията на App-а, после пусни deploy-я отново.",
+				"installation_refused": "GitHub отказа инсталацията на Alethia GitHub App (спряна или премахната). Инсталирай App-а отново, после пусни deploy-я отново.",
+				"repo_not_bound": "Механизмът за подновяване поиска хранилище, което тази среда не използва. Пусни deploy-я отново.",
+				"mint_unavailable": "GitHub не отговори. Механизмът за подновяване ще опита отново сам.",
+				"mint_failed": "GitHub не издаде токен. Пусни deploy-я отново; ако се повтори, свържи се с поддръжката."
+			},
+			"refused": "Последното подновяване беше отказано. Пусни deploy-я отново.",
+			"expiresDetail": "При частно хранилище в GitLab или Bitbucket токенът на ArgoCD изтича няколко часа след всеки deploy и засега не се подновява. Пусни deploy-я отново, за да се възстанови синхронизацията.",
+			"lastRenewed": "Последно подновен {when}."
+		}
 	},
 	"widgets": {
 		"rows": "{count, plural, one {# ред} other {# реда}}",

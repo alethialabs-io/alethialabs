@@ -481,7 +481,26 @@
 		"byoAdmission": "BYO admission",
 		"byoAdmissionHint": "Each bring-your-own namespace's admission mode as the last deploy left it: enforce refuses, warn only reports. The environment's BYO admission setting moves every one to enforce.",
 		"addons": "Add-ons",
-		"dataServices": "Data services"
+		"dataServices": "Data services",
+		"credential": {
+			"label": "git credential",
+			"state": {
+				"refreshing": "Renewed",
+				"pending": "Waiting for first renewal",
+				"needs_attention": "Needs attention",
+				"expires": "Expires"
+			},
+			"reason": {
+				"repo_not_installed": "The Alethia GitHub App no longer lists this repository. Add it to the App's installation, then re-run the deploy.",
+				"installation_refused": "GitHub refused the Alethia GitHub App's installation (suspended or removed). Reinstall the App, then re-run the deploy.",
+				"repo_not_bound": "The refresher asked for a repository this environment does not use. Re-run the deploy.",
+				"mint_unavailable": "GitHub did not answer. The refresher retries on its own.",
+				"mint_failed": "GitHub issued no token. Re-run the deploy; if it repeats, contact support."
+			},
+			"refused": "The last renewal was refused. Re-run the deploy.",
+			"expiresDetail": "For a private GitLab or Bitbucket repository, ArgoCD's token expires a few hours after each deploy and is not renewed yet. Re-run the deploy to restore syncing.",
+			"lastRenewed": "Last renewed {when}."
+		}
 	},
 	"widgets": {
 		"rows": "{count, plural, one {# row} other {# rows}}",
