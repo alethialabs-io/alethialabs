@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package agent
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/alethialabs-io/alethialabs/apps/runner/internal/version"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
+)
+
+// How a runner isolates the jobs it claims.
+//
+// A runner Alethia operates (operator "managed", or any operator that is not exactly "self") is
+// shared: it runs jobs for many organizations. Every job it runs — bundled templates included —
+// runs in its own container through the container backend, with an allowlisted environment that
+// carries only that job's own short-lived credentials. There is no setting that runs a job
+// in-process on such a runner: a passthrough request is refused, and a container engine that
+// cannot be used is refused, never replaced by in-process execution.
+//
+// A self-operated runner (operator exactly "self") runs one organization's jobs on that
+// organization's own infrastructure. It may run jobs in-process, but only when its configuration
+// says so in as many words (ALETHIA_SANDBOX_BACKEND=passthrough). Left unset, it uses the container
+// backend like a hosted runner does, and a missing engine is a refusal that names both remedies.
+//
+// The one exception is a development build of the runner (version "dev": built from source, not a
+// published image, which always bakes its commit). Such a build may run a managed runner in-process
+// when it opts in, so a developer can exercise keyless federation against their own environment
+// without a container engine. A published image never qualifies.
+const (
+	sandboxBackendEnv  = "ALETHIA_SANDBOX_BACKEND"
+	backendContainer   = "container"
+	backendPassthrough = "passthrough"
+
+	// metadataAddr is the link-local cloud metadata endpoint every major cloud serves (Hetzner,
+	// AWS, GCP, Azure, Alibaba). A hosted runner's job network must not reach it.
+	metadataAddr = "169.254.169.254:80"
+)
+
+// containerFactory builds the container backend for an operator. A seam for tests.
+type containerFactory func(operator string) (sandbox.Sandbox, error)
+
+// selectSandbox picks this runner's isolation backend from its operator and ALETHIA_SANDBOX_BACKEND.
+func selectSandbox(cfg Config) sandbox.Sandbox {
+	return chooseSandbox(cfg.Operator, os.Getenv(sandboxBackendEnv), version.Version == "dev", newContainerSandbox)
+}
+
+// newContainerSandbox builds the container backend from ALETHIA_SANDBOX_* and wires the runner's
+// verified engine cache into it.
+func newContainerSandbox(operator string) (sandbox.Sandbox, error) {
+	c, err := sandbox.NewContainerFromEnv(operator)
+	if err != nil {
+		return nil, err
+	}
+	c.Engines = sandboxEngineCache()
+	return c, nil
+}
+
+// chooseSandbox is the isolation policy as a pure function of its inputs. It never returns a
+// Passthrough for a runner that is not self-operated, unless devBuild is set and passthrough was
+// asked for by name.
+func chooseSandbox(operator, backend string, devBuild bool, newContainer containerFactory) sandbox.Sandbox {
+	backend = strings.ToLower(strings.TrimSpace(backend))
+	selfOperated := operator == "self"
+
+	switch backend {
+	case backendPassthrough:
+		if selfOperated || devBuild {
+			return sandbox.Passthrough{Operator: operator}
+		}
+		return sandbox.Refusing{Reason: fmt.Sprintf(
+			"%s=%s is not allowed on a runner that is not self-operated (operator=%q): a hosted runner "+
+				"runs every job in its own container. Remove the setting and give this runner a container "+
+				"engine (ALETHIA_SANDBOX_RUNTIME, default docker; podman on the hosted runtime)",
+			sandboxBackendEnv, backendPassthrough, operator)}
+	case "", backendContainer:
+		// The container backend, below.
+	default:
+		return sandbox.Refusing{Reason: fmt.Sprintf(
+			"%s=%q names no isolation backend: use %q (or, on a self-operated runner only, %q)",
+			sandboxBackendEnv, backend, backendContainer, backendPassthrough)}
+	}
+
+	sb, err := newContainer(operator)
+	if err == nil {
+		return sb
+	}
+	if selfOperated {
+		return sandbox.Refusing{Reason: fmt.Sprintf(
+			"the container backend is unavailable on this self-operated runner (%v). Give it a container "+
+				"engine, or set %s=%s to run jobs in-process on this single-organization runner",
+			err, sandboxBackendEnv, backendPassthrough)}
+	}
+	return sandbox.Refusing{Reason: fmt.Sprintf(
+		"the container backend is unavailable on this hosted runner (operator=%q): %v. A hosted runner "+
+			"runs every job in its own container and has no in-process fallback",
+		operator, err)}
+}
+
+// bundledTemplatesOnly reports whether a job's project runs only Alethia's own bundled templates,
+// with no bring-your-own IaC. It marks a sandbox stage Trusted; a nil config is not trusted.
+func bundledTemplatesOnly(vc *types.ProjectConfig) bool {
+	return vc != nil && vc.IacSource == nil
+}
+
+// SandboxPreflight checks, before the runner registers or claims a job, that it can isolate the
+// jobs it will claim. It returns a one-line description of the isolation in force, or an error
+// naming what to change. A hosted runner that fails it must not start: every job it claimed would
+// be refused, or — before this check — run with less isolation than its operator expected.
+func SandboxPreflight(cfg Config) (string, error) {
+	return sandboxPreflight(cfg.Operator, selectSandbox(cfg), metadataReachable)
+}
+
+// sandboxPreflight is SandboxPreflight with the backend and the metadata probe passed in.
+func sandboxPreflight(operator string, sb sandbox.Sandbox, metadataUp func() bool) (string, error) {
+	switch s := sb.(type) {
+	case sandbox.Refusing:
+		return "", errors.New(s.Reason)
+	case sandbox.Passthrough:
+		// chooseSandbox returns one only to a self-operated runner or a development build that
+		// asked for it by name.
+		return fmt.Sprintf("job isolation: none — jobs run in-process (%s=%s, operator=%q)",
+			sandboxBackendEnv, backendPassthrough, operator), nil
+	case sandbox.Container:
+		if operator == "self" {
+			return fmt.Sprintf("job isolation: per-job container (%s)", s.Runtime), nil
+		}
+		if !s.EgressEnforced && !s.NetworkSeparated {
+			return "", fmt.Errorf(
+				"this hosted runner (operator=%q) has the container backend but no network control for its "+
+					"jobs, so the backend would refuse every job. Run it on a network with no route to the "+
+					"host's private services or the metadata service and set ALETHIA_SANDBOX_NETWORK_SEPARATED=1, "+
+					"or behind the default-deny egress proxy with ALETHIA_SANDBOX_EGRESS_ENFORCED=1", operator)
+		}
+		if metadataUp() {
+			return "", fmt.Errorf(
+				"this hosted runner (operator=%q) declares network control for its jobs, but the cloud metadata "+
+					"service (%s) answers from its network. Block it for containers on the host "+
+					"(iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP) before starting the runner", operator, metadataAddr)
+		}
+		mode := "separated network"
+		if s.EgressEnforced {
+			mode = "egress allowlist"
+		}
+		return fmt.Sprintf("job isolation: per-job container (%s), %s", s.Runtime, mode), nil
+	}
+	return "", fmt.Errorf("unknown isolation backend %T", sb)
+}
+
+// metadataReachable reports whether a TCP connection to the cloud metadata endpoint succeeds from
+// this process's network namespace — the one a hosted runner's job containers share. A plain dial
+// ignores HTTP(S)_PROXY, so the egress proxy cannot answer for it.
+func metadataReachable() bool {
+	conn, err := net.DialTimeout("tcp", metadataAddr, 2*time.Second)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}

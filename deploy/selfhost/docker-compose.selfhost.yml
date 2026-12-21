@@ -78,6 +78,11 @@ services:
       # Stated explicitly rather than left to the runner's built-in default: this runner runs on
       # the operator's own VM and uses the credentials the operator gives it.
       ALETHIA_RUNNER_OPERATOR: self
+      # This runner serves only this install's organization, on the operator's own VM, and the
+      # bundled layout gives it no container engine: jobs run in-process. Stated explicitly because
+      # the runner refuses in-process execution unless asked for it by name, and refuses it on
+      # any runner that is not self-operated.
+      ALETHIA_SANDBOX_BACKEND: passthrough
       ALETHIA_RUNNER_BOOTSTRAP_TOKEN: "${ALETHIA_RUNNER_BOOTSTRAP_TOKEN:?ALETHIA_RUNNER_BOOTSTRAP_TOKEN is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}"
       ALETHIA_STORAGE_ACCESS_KEY_ID: "${ALETHIA_STORAGE_ACCESS_KEY_ID:?ALETHIA_STORAGE_ACCESS_KEY_ID is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}"
       ALETHIA_STORAGE_SECRET_ACCESS_KEY: "${ALETHIA_STORAGE_SECRET_ACCESS_KEY:?ALETHIA_STORAGE_SECRET_ACCESS_KEY is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}"
