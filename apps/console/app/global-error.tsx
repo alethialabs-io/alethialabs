@@ -12,7 +12,10 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { dateLocaleFor, type Locale, LOCALE_COOKIE, resolveLocale } from "@/i18n/locales";
-import { MESSAGES } from "@/i18n/messages";
+// Only the four words this page shows, not the catalogue index: this is a client component on every
+// route's first load, and `@/i18n/messages` would bundle every namespace in both languages.
+import bgRouteError from "@/i18n/messages/bg/route-error.json";
+import enRouteError from "@/i18n/messages/en/route-error.json";
 import { brandFontVariables } from "@repo/brand/fonts";
 import { AlethiaMark } from "@repo/brand/lockup";
 import { formatDate } from "@repo/format";
@@ -57,7 +60,7 @@ export default function GlobalError({
 	// The instant the boundary first rendered, reported in UTC on the `ref` line.
 	const [at] = useState(() => new Date());
 	const locale = useSyncExternalStore(subscribeNever, readBrowserLocale, serverLocale);
-	const t = MESSAGES[locale].shell.errors;
+	const t = locale === "bg" ? bgRouteError : enRouteError;
 
 	useEffect(() => {
 		console.error("[global] root error:", error.digest ?? error.message, error);

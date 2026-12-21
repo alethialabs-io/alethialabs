@@ -34,7 +34,7 @@ export default function AppError({
 	// The instant the boundary first rendered: what the `ref` line reports, pinned to UTC so the
 	// person and support read the same time.
 	const [at] = useState(() => new Date());
-	const t = useTranslations("shell.errors");
+	const t = useTranslations("routeError");
 	const formatLocale = useFormatLocale();
 
 	useEffect(() => {

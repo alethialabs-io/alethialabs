@@ -36,7 +36,7 @@ export default function OrgError({
 	const [retrying, startRetry] = useTransition();
 	// The instant the boundary first rendered, reported in UTC on the `ref` line.
 	const [at] = useState(() => new Date());
-	const t = useTranslations("shell.errors");
+	const t = useTranslations("routeError");
 	const formatLocale = useFormatLocale();
 
 	useEffect(() => {
