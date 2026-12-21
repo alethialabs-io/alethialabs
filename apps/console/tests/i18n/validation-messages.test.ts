@@ -65,7 +65,7 @@ describe("the Bulgarian wording of lib/validations messages", () => {
 
 	it("shows English as written, Bulgarian translated, and an unknown message untouched", () => {
 		expect(translateValidationMessage("en", "Enter a name.")).toBe("Enter a name.");
-		expect(translateValidationMessage("bg", "Enter a name.")).toBe("Въведи име.");
+		expect(translateValidationMessage("bg", "Enter a name.")).toBe("Въведете име.");
 		expect(translateValidationMessage("bg", "Something new")).toBe("Something new");
 	});
 });

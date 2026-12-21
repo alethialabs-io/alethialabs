@@ -36,10 +36,10 @@ describe("FormMessage translation", () => {
 
 	it("shows the provider's wording of the message", async () => {
 		render(
-			<FormMessageTranslatorProvider translate={(m) => (m === "Enter a name." ? "Въведи име." : m)}>
+			<FormMessageTranslatorProvider translate={(m) => (m === "Enter a name." ? "Въведете име." : m)}>
 				<FieldWithError message="Enter a name." />
 			</FormMessageTranslatorProvider>,
 		);
-		expect(await screen.findByText("Въведи име.")).toBeInTheDocument();
+		expect(await screen.findByText("Въведете име.")).toBeInTheDocument();
 	});
 });
