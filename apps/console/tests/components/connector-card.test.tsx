@@ -88,7 +88,10 @@ describe("ConnectorCard", () => {
 				onManage={() => {}}
 			/>,
 		);
-		expect(screen.getByAltText("AWS").className).toContain("grayscale");
+		// AWS's mark is a light/dark pair (AWS draws its wordmark in the page's ink); both are grayscale.
+		const marks = screen.getAllByAltText("AWS");
+		expect(marks).toHaveLength(2);
+		for (const m of marks) expect(m.className).toContain("grayscale");
 	});
 
 	it("shows Verification failed + a Re-verify action that calls onReverify", async () => {
