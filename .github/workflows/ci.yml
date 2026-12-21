@@ -1320,13 +1320,14 @@ jobs:
     # same superuser/db). db:migrate then creates the least-priv `alethia_app` role + RLS, so
     # the suite exercises the real SQL query builders and the multi-tenant isolation boundary.
     # NO `services:` IMAGE IN THIS FILE COMES FROM DOCKER HUB (#9508): each names
-    # public.ecr.aws/docker/library/ (one old MySQL tag, mirror.gcr.io/library/) — the same Docker
-    # official images, without anonymous Docker Hub, which rate-limits the shared hosted-runner
-    # addresses. A service is pulled in `Initialize containers`, before any step — so the daemon
+    # mirror.gcr.io/library/ — the same Docker official images, without anonymous Docker Hub, which
+    # rate-limits the shared hosted-runner addresses. They named public.ecr.aws/docker/library/
+    # until 2026-12-20, when ECR Public's anonymous data limit ("Data limit exceeded") failed
+    # every retry from the shared runner addresses and dequeued two PRs in one evening. A service is pulled in `Initialize containers`, before any step — so the daemon
     # mirror that .github/actions/dockerhub-mirror sets cannot reach it, and the name must.
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1477,7 +1478,7 @@ jobs:
     # db:migrate as the Integration job above.
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1615,7 +1616,7 @@ jobs:
     # cloud credentials — this costs CI minutes, not an environment slot.
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -1782,7 +1783,7 @@ jobs:
     # the separate (non-gating) e2e-ai-nightly workflow.
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -4178,14 +4179,20 @@ jobs:
             exit 1
           fi
           echo "podman rootless: $rootless"
+          # ECR Public first (no Docker Hub rate limit), then two mirrors of the same official
+          # image: ECR Public's anonymous data limit is shared by the runner's egress IP, and when
+          # it trips ("Data limit exceeded") every retry against it fails the same way.
           for attempt in 1 2 3; do
-            if podman pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
-              podman tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
-              exit 0
-            fi
-            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+            for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20 docker.io/library/alpine:3.20; do
+              if podman pull --quiet "$ref"; then
+                [ "$ref" = docker.io/library/alpine:3.20 ] || podman tag "$ref" docker.io/library/alpine:3.20
+                exit 0
+              fi
+              echo "pull of $ref failed (attempt $attempt)"
+            done
+            sleep $((attempt * 10))
           done
-          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull alpine:3.20 from ECR Public, mirror.gcr.io or Docker Hub after 3 attempts"; exit 1
       # ROOTFUL DOCKER, AS A SELF-HOSTED OPERATOR MAY RUN IT. The runner image's docker daemon runs
       # as root and the CI user reaches it through the docker group. Refuse unless the daemon
       # reports neither `name=rootless` nor `name=userns` — this leg exists to prove the rootful
@@ -4202,14 +4209,20 @@ jobs:
             echo "::error::docker reports a rootless or userns-remapped daemon — this leg must run against rootful docker"
             exit 1
           fi
+          # ECR Public first (no Docker Hub rate limit), then two mirrors of the same official
+          # image: ECR Public's anonymous data limit is shared by the runner's egress IP, and when
+          # it trips ("Data limit exceeded") every retry against it fails the same way.
           for attempt in 1 2 3; do
-            if docker pull --quiet public.ecr.aws/docker/library/alpine:3.20; then
-              docker tag public.ecr.aws/docker/library/alpine:3.20 docker.io/library/alpine:3.20
-              exit 0
-            fi
-            echo "pull attempt $attempt failed; retrying"; sleep $((attempt * 10))
+            for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20 docker.io/library/alpine:3.20; do
+              if docker pull --quiet "$ref"; then
+                [ "$ref" = docker.io/library/alpine:3.20 ] || docker tag "$ref" docker.io/library/alpine:3.20
+                exit 0
+              fi
+              echo "pull of $ref failed (attempt $attempt)"
+            done
+            sleep $((attempt * 10))
           done
-          echo "::error::could not pull public.ecr.aws/docker/library/alpine:3.20 after 3 attempts"; exit 1
+          echo "::error::could not pull alpine:3.20 from ECR Public, mirror.gcr.io or Docker Hub after 3 attempts"; exit 1
       - name: Run the TestSandboxEscape canaries with ALETHIA_SANDBOX_E2E=1
         working-directory: packages/core
         env:
@@ -4262,7 +4275,7 @@ jobs:
         postgres: ["17-alpine", "14-alpine"]
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:${{ matrix.postgres }}
+        image: mirror.gcr.io/library/postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres-ci
@@ -4407,7 +4420,7 @@ jobs:
             image: mirror.gcr.io/library/mysql:8.0.20
     services:
       mysql:
-        image: ${{ matrix.image || format('public.ecr.aws/docker/library/mysql:{0}', matrix.mysql) }}
+        image: ${{ matrix.image || format('mirror.gcr.io/library/mysql:{0}', matrix.mysql) }}
         env:
           MYSQL_ROOT_PASSWORD: root-ci
         ports:
@@ -4603,11 +4616,11 @@ jobs:
       - name: Start MySQL 8.4 and Postgres 16 with that certificate
         run: |
           set -euo pipefail
-          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root-ci -v "$CERTS:/certs:ro" public.ecr.aws/docker/library/mysql:8.4 \
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root-ci -v "$CERTS:/certs:ro" mirror.gcr.io/library/mysql:8.4 \
             --ssl-ca=/certs/ca.pem --ssl-cert=/certs/server.pem --ssl-key=/certs/server-key.pem --require-secure-transport=ON
           # Postgres refuses a key file it does not own, so the entrypoint copies the pair first.
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=pg-ci -v "$CERTS:/certs:ro" \
-            --entrypoint sh public.ecr.aws/docker/library/postgres:16 -c 'install -o postgres -m 0600 /certs/server-key.pem /tmp/server-key.pem && install -o postgres -m 0644 /certs/server.pem /tmp/server.pem && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server-key.pem'
+            --entrypoint sh mirror.gcr.io/library/postgres:16 -c 'install -o postgres -m 0600 /certs/server-key.pem /tmp/server-key.pem && install -o postgres -m 0644 /certs/server.pem /tmp/server.pem && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server-key.pem'
           for _ in $(seq 1 60); do
             if MYSQL_PWD=root-ci mysql --protocol=TCP -h 127.0.0.1 -uroot --ssl-mode=REQUIRED -N -B -e 'SELECT 1' >/dev/null 2>&1 &&
                PGPASSWORD=pg-ci psql "host=127.0.0.1 user=postgres sslmode=require" -tAc 'SELECT 1' >/dev/null 2>&1; then
@@ -5037,7 +5050,7 @@ jobs:
       # the real control-plane schema + programmables (claim_next_job / update_job_status
       # / insert_job_log) the runner's claim + callbacks + log-shipping exercise.
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
@@ -5646,7 +5659,7 @@ jobs:
     # whether or not the steps run, so a PR that touches no image path pays for one idle container.
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: alethia
           POSTGRES_PASSWORD: alethia-dev-secret
