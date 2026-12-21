@@ -456,7 +456,7 @@ func TestDeployRefreshesBeforeEveryLongWait(t *testing.T) {
 	if strings.Contains(body[:strings.Index(body, "func runnerIdentity(")], "provider.ConfigureKubeconfig(") {
 		t.Error("the dedicated post-apply path calls provider.ConfigureKubeconfig directly, bypassing the re-mint")
 	}
-	// In source order. Each is bounded by its own timeout (15m, 15m, 20m, 15m, 15m, 10m), and none of
+	// In source order. Each is bounded by its own timeout (15m, 15m, 20m, 15m, 15m, 10m, 10m), and none of
 	// them may share a certificate with the one before it.
 	waits := []string{
 		"k8s.WaitClusterReady(",
@@ -464,6 +464,8 @@ func TestDeployRefreshesBeforeEveryLongWait(t *testing.T) {
 		"installArgoCD(",
 		"argocd.EnsureExternalSecretsStore(",
 		"argocd.EnsureCertManagerIssuer(",
+		// Waits up to karpenterCRDMaxWait for Karpenter's CRDs before applying its node class (#9678).
+		"applyKarpenterNodeClass(",
 		"argocd.ApplyManifestAddOns(",
 		// The wave apply moved into runAddOnStage (#6439); RunDeployV2 hands it kube.refresh, and the
 		// check after this loop pins the refresh inside it.

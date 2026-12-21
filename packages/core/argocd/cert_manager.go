@@ -5,6 +5,7 @@ package argocd
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -19,6 +20,10 @@ import (
 // self-hosting docs already tell operators to use — so the issuer this platform add-on creates
 // is the one the rest of the product already points at, rather than a second convention.
 const CertManagerIssuerName = "letsencrypt-prod"
+
+// certManagerIssuerCRD is the CRD the ClusterIssuer is validated against; the cert-manager
+// Application installs it asynchronously.
+const certManagerIssuerCRD = "clusterissuers.cert-manager.io"
 
 // certManagerIssuerMaxWait bounds the wait for cert-manager's CRDs + webhook, which ArgoCD
 // installs ASYNCHRONOUSLY after ApplyApplications returns. Same shape and the same reasoning as
@@ -152,6 +157,15 @@ func EnsureCertManagerIssuer(facts *InfraFacts, stdout, stderr io.Writer) error 
 	}
 	fmt.Fprintf(stdout, "Ensuring cert-manager ClusterIssuer %q (waiting for the controller's CRD + webhook)...\n", CertManagerIssuerName)
 	deadline := time.Now().Add(certManagerIssuerMaxWait)
+	// Wait for the kind first (#9678), on the same deadline, so the apply below runs against an API
+	// server that serves it instead of absorbing `no matches for kind` in its retry. Unconfirmed is
+	// not fatal here, exactly as for the ClusterSecretStore: the apply still runs and its own outcome
+	// decides the step.
+	if err := AwaitCRDsEstablished(context.Background(), []string{certManagerIssuerCRD}, deadline,
+		clusterSecretStoreCRDPollInterval, stdout); err != nil {
+		fmt.Fprintf(stderr, "Warning: could not confirm the %s CRD is Established (%v) — applying the issuer anyway; "+
+			"its retry absorbs a CRD that is mid-registration.\n", certManagerIssuerCRD, err)
+	}
 	for attempt := 1; ; attempt++ {
 		var captured bytes.Buffer
 		applyErr := applyManifestServerSide(manifest, stdout, io.MultiWriter(stderr, &captured))

@@ -1,0 +1,321 @@
+{
+ "configuration": {
+  "root_module": {
+   "module_calls": {
+    "irsa_karpenter": {
+     "count_expression": {
+      "constant_value": 1
+     },
+     "expressions": {
+      "assume_role_condition_test": {
+       "constant_value": "StringEquals"
+      },
+      "create_role": {
+       "constant_value": true
+      },
+      "oidc_providers": {
+       "references": [
+        "terraform_data.oidc_provider.id",
+        "terraform_data.oidc_provider"
+       ]
+      },
+      "role_name": {
+       "constant_value": "KarpenterIRSA-demo"
+      }
+     },
+     "module": {
+      "resources": [
+       {
+        "address": "aws_iam_role.this",
+        "count_expression": {
+         "references": [
+          "var.create_role"
+         ]
+        },
+        "expressions": {
+         "assume_role_policy": {
+          "references": [
+           "data.aws_iam_policy_document.this[0].json",
+           "data.aws_iam_policy_document.this[0]",
+           "data.aws_iam_policy_document.this"
+          ]
+         },
+         "description": {
+          "references": [
+           "var.role_description"
+          ]
+         },
+         "force_detach_policies": {
+          "references": [
+           "var.force_detach_policies"
+          ]
+         },
+         "max_session_duration": {
+          "references": [
+           "var.max_session_duration"
+          ]
+         },
+         "name": {
+          "references": [
+           "var.role_name"
+          ]
+         },
+         "name_prefix": {
+          "references": [
+           "var.role_name_prefix"
+          ]
+         },
+         "path": {
+          "references": [
+           "var.role_path"
+          ]
+         },
+         "permissions_boundary": {
+          "references": [
+           "var.role_permissions_boundary_arn"
+          ]
+         },
+         "tags": {
+          "references": [
+           "var.tags"
+          ]
+         }
+        },
+        "mode": "managed",
+        "name": "this",
+        "provider_config_key": "aws",
+        "schema_version": 0,
+        "type": "aws_iam_role"
+       },
+       {
+        "address": "data.aws_iam_policy_document.this",
+        "count_expression": {
+         "references": [
+          "var.create_role"
+         ]
+        },
+        "mode": "data",
+        "name": "this",
+        "provider_config_key": "aws",
+        "schema_version": 0,
+        "type": "aws_iam_policy_document"
+       }
+      ]
+     },
+     "source": "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks",
+     "version_constraint": "5.34.0"
+    }
+   },
+   "resources": [
+    {
+     "address": "terraform_data.oidc_provider",
+     "expressions": {
+      "input": {
+       "constant_value": "oidc"
+      }
+     },
+     "mode": "managed",
+     "name": "oidc_provider",
+     "provider_config_key": "terraform",
+     "schema_version": 0,
+     "type": "terraform_data"
+    }
+   ]
+  }
+ },
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "terraform_data.oidc_provider",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "input": "oidc",
+     "triggers_replace": null
+    },
+    "after_sensitive": {},
+    "after_unknown": {
+     "id": true,
+     "output": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "oidc_provider",
+   "provider_name": "terraform.io/builtin/terraform",
+   "type": "terraform_data"
+  },
+  {
+   "action_reason": "read_because_config_unknown",
+   "address": "module.irsa_karpenter[0].data.aws_iam_policy_document.this[0]",
+   "change": {
+    "actions": [
+     "read"
+    ],
+    "after": {
+     "override_json": null,
+     "override_policy_documents": null,
+     "policy_id": null,
+     "source_json": null,
+     "source_policy_documents": null,
+     "statement": [
+      {
+       "actions": [
+        "sts:AssumeRoleWithWebIdentity"
+       ],
+       "condition": [
+        {
+         "test": "StringEquals",
+         "values": [
+          "sts.amazonaws.com"
+         ]
+        },
+        {
+         "test": "StringEquals",
+         "values": [
+          "system:serviceaccount:karpenter:karpenter"
+         ]
+        }
+       ],
+       "effect": "Allow",
+       "not_actions": null,
+       "not_principals": [],
+       "not_resources": null,
+       "principals": [
+        {
+         "identifiers": [
+          null
+         ],
+         "type": "Federated"
+        }
+       ],
+       "resources": null,
+       "sid": null
+      }
+     ],
+     "version": null
+    },
+    "after_sensitive": {
+     "statement": [
+      {
+       "actions": [
+        false
+       ],
+       "condition": [
+        {
+         "values": [
+          false
+         ]
+        },
+        {
+         "values": [
+          false
+         ]
+        }
+       ],
+       "not_principals": [],
+       "principals": [
+        {
+         "identifiers": [
+          false
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "after_unknown": {
+     "id": true,
+     "json": true,
+     "minified_json": true,
+     "statement": [
+      {
+       "actions": [
+        false
+       ],
+       "condition": [
+        {
+         "values": [
+          false
+         ],
+         "variable": true
+        },
+        {
+         "values": [
+          false
+         ],
+         "variable": true
+        }
+       ],
+       "not_principals": [],
+       "principals": [
+        {
+         "identifiers": [
+          true
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "index": 0,
+   "mode": "data",
+   "module_address": "module.irsa_karpenter[0]",
+   "name": "this",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_iam_policy_document"
+  },
+  {
+   "address": "module.irsa_karpenter[0].aws_iam_role.this[0]",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "description": null,
+     "force_detach_policies": true,
+     "max_session_duration": 3600,
+     "name": "KarpenterIRSA-demo",
+     "path": "/",
+     "permissions_boundary": null,
+     "tags": null
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags_all": {}
+    },
+    "after_unknown": {
+     "arn": true,
+     "assume_role_policy": true,
+     "create_date": true,
+     "id": true,
+     "inline_policy": true,
+     "managed_policy_arns": true,
+     "name_prefix": true,
+     "tags_all": true,
+     "unique_id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "index": 0,
+   "mode": "managed",
+   "module_address": "module.irsa_karpenter[0]",
+   "name": "this",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_iam_role"
+  }
+ ],
+ "terraform_version": "1.12.3"
+}
