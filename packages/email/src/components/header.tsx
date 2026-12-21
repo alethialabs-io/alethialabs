@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Link, Section } from "@react-email/components";
+import { emailAssetOrigin } from "../config";
 import { EmailLockup } from "./lockup";
 import { colors } from "./theme";
 
@@ -21,7 +22,7 @@ export function EmailHeader() {
 				className="a-text"
 				style={{ textDecoration: "none", color: colors.textPrimary }}
 			>
-				<EmailLockup />
+				<EmailLockup origin={emailAssetOrigin()} />
 			</Link>
 		</Section>
 	);

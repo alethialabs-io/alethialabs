@@ -4,6 +4,7 @@
 import { Link, Section, Text } from "@react-email/components";
 import { env } from "next-runtime-env";
 import type { ReactNode } from "react";
+import { emailAssetOrigin } from "../config";
 import { EmailLockup } from "./lockup";
 import { colors, fonts } from "./theme";
 
@@ -63,7 +64,7 @@ export function EmailFooter({
 			}}
 		>
 			<Section style={{ marginBottom: "16px" }}>
-				<EmailLockup scale={0.8} />
+				<EmailLockup scale={0.8} origin={emailAssetOrigin()} />
 			</Section>
 
 			<Section style={{ marginBottom: "18px" }}>

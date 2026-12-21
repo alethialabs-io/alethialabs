@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Img } from "@react-email/components";
-import { env } from "next-runtime-env";
 
 /**
  * The website's lockup, `[ Alethia · LABS ]`, as the PNG packages/brand renders from `AlethiaLockup`
@@ -13,17 +12,17 @@ import { env } from "next-runtime-env";
  * an email template.
  *
  * `width`/`height` are the lockup's CSS size; the file is rendered at 3× for high-density screens.
+ *
+ * This module imports nothing but @react-email, so a sender outside Next (the web repo's release
+ * workflow) can render it; the console passes its own origin (`emailAssetOrigin()` in ../config).
  */
 export const EMAIL_LOCKUP = { path: "/brand/email/alethia-lockup.png", width: 107, height: 23 } as const;
 
-/** The console origin that serves the lockup: the same URL the console's auth config resolves. */
-export function emailAssetOrigin(): string {
-	const base = env("BETTER_AUTH_URL") || env("NEXT_PUBLIC_APP_URL") || "https://console.alethialabs.io";
-	return base.replace(/\/+$/, "");
-}
+/** Alethia's own console, which serves the lockup when the sender names no origin of its own. */
+export const DEFAULT_EMAIL_ASSET_ORIGIN = "https://console.alethialabs.io";
 
 /** The lockup image, at `scale` of its natural size (the header uses 1, the footer less). */
-export function EmailLockup({ scale = 1, origin = emailAssetOrigin() }: { scale?: number; origin?: string }) {
+export function EmailLockup({ scale = 1, origin = DEFAULT_EMAIL_ASSET_ORIGIN }: { scale?: number; origin?: string }) {
 	return (
 		<Img
 			src={`${origin}${EMAIL_LOCKUP.path}`}
