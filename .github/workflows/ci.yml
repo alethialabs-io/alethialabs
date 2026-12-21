@@ -2927,6 +2927,12 @@ jobs:
       - name: Connector setup artifacts in sync (infra/connector ⇄ console public)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-connector-assets.mjs
+      # One AWS connector permission set (infra/connector/aws/permissions.json), written into the setup
+      # script, the OpenTofu module, the CloudFormation template and the console's preflight; a changed
+      # action set must bump its version, or a role tagged with the old number would pass the preflight.
+      - name: AWS connector permission set generated and versioned
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/gen-connector-permissions.mjs --check
       - name: SPDX headers are legal-form-agnostic (Alethia Labs, no OÜ/DPK)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-license-headers.mjs

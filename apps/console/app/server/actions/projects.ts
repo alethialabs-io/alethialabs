@@ -45,6 +45,7 @@ import {
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { iacEngineSnapshot } from "@/lib/runners/snapshot-capabilities";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
+import { connectorPermissionRefusalForIdentityId } from "@/lib/cloud-providers/permissions/preflight";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
 import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
@@ -2239,6 +2240,22 @@ async function buildConfigSnapshot(
 }
 
 /**
+ * Refuses a plan or a deploy whose connected cloud role is SHOWN to lack the current connector
+ * permission set (lib/cloud-providers/permissions), before anything is queued or spent. A role made by
+ * an older setup script once passed "Connection verified" and a clean plan, then failed every IAM
+ * policy create mid-apply and left a half-built cluster. Skipped for a bring-your-own IaC source,
+ * whose modules need their own permissions, not Alethia's template set.
+ */
+async function assertConnectorPermissionsCurrent(
+	identityId: string,
+	iacSource: typeof projectIacSources.$inferSelect | null,
+): Promise<void> {
+	if (iacSource) return;
+	const refusal = await connectorPermissionRefusalForIdentityId(identityId);
+	if (refusal) throw new JobRefusalError(refusal);
+}
+
+/**
  * Queue gate for BYO-IaC environments: when an enabled IaC source exists, the job may only
  * queue if the feature flag is on (defense in depth — a row can predate a flag flip). PLAN and
  * DEPLOY additionally require a fresh scan that pinned the commit to apply. DESTROY does NOT —
@@ -2654,6 +2671,8 @@ export async function planProject(
 			destroyPlan ? "destroy" : "plan",
 		);
 	assertIacSourceQueueable(iacSource, "plan");
+	// A destroy plan tears down what exists; refusing it over a missing create permission would strand it.
+	if (!destroyPlan) await assertConnectorPermissionsCurrent(identity.id, iacSource);
 	// A promotion deploys this plan's own snapshot (promotions/lifecycle.ts), so a plan whose deploy
 	// would push a GitOps add-on to a read-only apps repo is refused here, before anyone approves it.
 	// A destroy plan is never deployed, so the delivery gate does not apply to it.
@@ -2743,6 +2762,7 @@ export async function planPullRequestCandidate(prPlanId: string): Promise<PullRe
 	);
 	assertIacSourceQueueable(iacSource, "plan");
 	assertGitopsDeliveryQueueable(configSnapshot);
+	await assertConnectorPermissionsCurrent(identity.id, iacSource);
 
 	const result = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
 		const job = await insertJobOnce(
@@ -2952,6 +2972,7 @@ export async function provisionProject(
 		);
 	assertIacSourceQueueable(iacSource, "deploy");
 	assertGitopsDeliveryQueueable(configSnapshot);
+	await assertConnectorPermissionsCurrent(identity.id, iacSource);
 
 	// The configuration this deploy would apply now; a named plan is current only when it was
 	// planned from exactly this (lib/approvals/plan-binding.ts).
