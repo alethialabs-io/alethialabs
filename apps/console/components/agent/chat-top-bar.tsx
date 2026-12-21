@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Check, ChevronDown } from "lucide-react";
 import {
 	DropdownMenu,
@@ -29,6 +30,7 @@ export function ChatTopBar({
 	model,
 	onModelChange,
 }: ChatTopBarProps) {
+	const t = useTranslations("agent.topBar");
 	const selected = AI_MODELS.find((m) => m.id === model) ?? AI_MODELS[0];
 
 	return (
@@ -52,7 +54,7 @@ export function ChatTopBar({
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{m}
+							{t(`mode.${m}`)}
 						</button>
 					))}
 				</div>

@@ -9,7 +9,8 @@
 // with the same zod schema it was pinned with (cast-free) and renders nothing on a
 // mismatch — the caller falls back to its generic treatment.
 
-import type { ComponentType } from "react";
+import { useTranslations } from "next-intl";
+import { type ComponentType, useCallback } from "react";
 import { z } from "zod";
 import { formatMinutes, formatMoney, money, moneyFromMajor } from "@repo/format";
 import type { Topic } from "@/lib/realtime/topics";
@@ -121,8 +122,8 @@ export interface WidgetDef {
 	title: string;
 	/** Pin-time validation: does this output parse into something renderable? */
 	parses: (output: unknown) => boolean;
-	/** Marker-line/caption detail for a parsed output (e.g. "7 rows"). */
-	detail: (output: unknown) => string | undefined;
+	/** How many rows a parsed tabular output holds, for the marker line ("7 rows"); undefined for none. */
+	rowCount: (output: unknown) => number | undefined;
 	Body: ComponentType<WidgetBodyProps>;
 	liveByDefault: boolean;
 	/**
@@ -140,11 +141,6 @@ export interface WidgetDef {
 	 * refresh button ignores it.
 	 */
 	minRefreshMs: number;
-}
-
-/** "4 rows" / "1 row". */
-function rowsDetail(n: number): string {
-	return `${n} ${n === 1 ? "row" : "rows"}`;
 }
 
 /**
@@ -229,12 +225,18 @@ function OrgUsageBody({ output }: WidgetBodyProps) {
 	const p = orgUsageOut.safeParse(output);
 	if (!p.success) return null;
 	const u = p.data;
+	return <OrgUsageRows u={u} />;
+}
+
+/** The runner-usage rows, in the interface language. */
+function OrgUsageRows({ u }: { u: z.infer<typeof orgUsageOut> }) {
+	const t = useTranslations("agent.widgets.kv");
 	return (
 		<KeyValueList
 			rows={[
-				{ label: "Plan", value: u.plan ?? "—" },
+				{ label: t("plan"), value: u.plan ?? "—" },
 				{
-					label: "Runner minutes",
+					label: t("runnerMinutes"),
 					// `read.ts` hands this back as a raw float, so the widget used to print
 					// `0.4166666666 / 200` where the org overview printed `0.943 / 200 min` —
 					// the same quantity, three renderings. BOTH sides go through the one
@@ -242,10 +244,10 @@ function OrgUsageBody({ output }: WidgetBodyProps) {
 					// has to stay distinguishable from `<1 min` (something did).
 					value: `${formatMinutes(u.used_minutes ?? 0)} / ${formatMinutes(u.included_minutes ?? 0)}`,
 				},
-				{ label: "Overage", value: usd(u.overage_cost_usd) },
+				{ label: t("overage"), value: usd(u.overage_cost_usd) },
 				{
-					label: "Jobs",
-					value: `${u.running_jobs ?? 0} running · max ${u.max_concurrent_jobs ?? "—"}`,
+					label: t("jobs"),
+					value: t("jobsValue", { running: u.running_jobs ?? 0, max: u.max_concurrent_jobs ?? "—" }),
 				},
 			]}
 		/>
@@ -257,13 +259,19 @@ function AiUsageBody({ output }: WidgetBodyProps) {
 	const p = aiUsageOut.safeParse(output);
 	if (!p.success) return null;
 	const a = p.data;
+	return <AiUsageRows a={a} />;
+}
+
+/** The AI-usage rows, in the interface language. */
+function AiUsageRows({ a }: { a: z.infer<typeof aiUsageOut> }) {
+	const t = useTranslations("agent.widgets.kv");
 	return (
 		<KeyValueList
 			rows={[
-				{ label: "Tier", value: a.tier ?? "—" },
-				{ label: "Session", value: `${a.session_used ?? 0} / ${a.session_budget ?? 0}` },
-				{ label: "Week", value: `${a.weekly_used ?? 0} / ${a.weekly_budget ?? 0}` },
-				{ label: "Credits", value: `${a.purchased_balance ?? 0}` },
+				{ label: t("tier"), value: a.tier ?? "—" },
+				{ label: t("session"), value: `${a.session_used ?? 0} / ${a.session_budget ?? 0}` },
+				{ label: t("week"), value: `${a.weekly_used ?? 0} / ${a.weekly_budget ?? 0}` },
+				{ label: t("credits"), value: `${a.purchased_balance ?? 0}` },
 			]}
 		/>
 	);
@@ -274,13 +282,19 @@ function BillingBody({ output }: WidgetBodyProps) {
 	const p = billingOut.safeParse(output);
 	if (!p.success) return null;
 	const b = p.data;
+	return <BillingRows b={b} />;
+}
+
+/** The billing rows, in the interface language. */
+function BillingRows({ b }: { b: z.infer<typeof billingOut> }) {
+	const t = useTranslations("agent.widgets.kv");
 	return (
 		<KeyValueList
 			rows={[
-				{ label: "Plan", value: b.plan ?? "—" },
-				{ label: "Status", value: b.status ?? "—" },
-				{ label: "Seats", value: `${b.member_count ?? 0} / ${b.seats ?? 0}` },
-				{ label: "Per seat", value: seatAmount(b) },
+				{ label: t("plan"), value: b.plan ?? "—" },
+				{ label: t("status"), value: b.status ?? "—" },
+				{ label: t("seats"), value: `${b.member_count ?? 0} / ${b.seats ?? 0}` },
+				{ label: t("perSeat"), value: seatAmount(b) },
 			]}
 		/>
 	);
@@ -291,15 +305,21 @@ function DriftBody({ output }: WidgetBodyProps) {
 	const p = driftOut.safeParse(output);
 	if (!p.success) return null;
 	const d = p.data;
+	return <DriftRows d={d} />;
+}
+
+/** The drift-posture rows, in the interface language. */
+function DriftRows({ d }: { d: z.infer<typeof driftOut> }) {
+	const t = useTranslations("agent.widgets.kv");
 	return (
 		<KeyValueList
 			rows={[
 				{
-					label: "Posture",
-					value: d.in_sync === true ? "in sync" : d.in_sync === false ? "drifted" : (d.status ?? "—"),
+					label: t("posture"),
+					value: d.in_sync === true ? t("inSync") : d.in_sync === false ? t("drifted") : (d.status ?? "—"),
 				},
-				{ label: "Drifted resources", value: `${d.drifted ?? 0}` },
-				{ label: "Scanned", value: d.scanned_at ?? "—" },
+				{ label: t("driftedResources"), value: `${d.drifted ?? 0}` },
+				{ label: t("scanned"), value: d.scanned_at ?? "—" },
 			]}
 		/>
 	);
@@ -316,9 +336,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 3, rowspan: 2 },
 		title: "Projects",
 		parses: (o) => projectsOut.safeParse(o).success,
-		detail: (o) => {
+		rowCount: (o) => {
 			const p = projectsOut.safeParse(o);
-			return p.success ? rowsDetail(p.data.projects.length) : undefined;
+			return p.success ? p.data.projects.length : undefined;
 		},
 		Body: ProjectsBody,
 		liveByDefault: false,
@@ -330,9 +350,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 3, rowspan: 2 },
 		title: "Jobs",
 		parses: (o) => jobsOut.safeParse(o).success,
-		detail: (o) => {
+		rowCount: (o) => {
 			const p = jobsOut.safeParse(o);
-			return p.success ? rowsDetail(p.data.jobs.length) : undefined;
+			return p.success ? p.data.jobs.length : undefined;
 		},
 		Body: JobsBody,
 		liveByDefault: true,
@@ -344,9 +364,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 3, rowspan: 2 },
 		title: "Clusters",
 		parses: (o) => clustersOut.safeParse(o).success,
-		detail: (o) => {
+		rowCount: (o) => {
 			const p = clustersOut.safeParse(o);
-			return p.success ? rowsDetail(p.data.clusters.length) : undefined;
+			return p.success ? p.data.clusters.length : undefined;
 		},
 		Body: ClustersBody,
 		liveByDefault: true,
@@ -358,9 +378,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 3, rowspan: 2 },
 		title: "Connectors",
 		parses: (o) => connectorsOut.safeParse(o).success,
-		detail: (o) => {
+		rowCount: (o) => {
 			const p = connectorsOut.safeParse(o);
-			return p.success ? rowsDetail(p.data.connectors.length) : undefined;
+			return p.success ? p.data.connectors.length : undefined;
 		},
 		Body: ConnectorsBody,
 		liveByDefault: true,
@@ -372,9 +392,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 3, rowspan: 2 },
 		title: "Runners",
 		parses: (o) => runnersOut.safeParse(o).success,
-		detail: (o) => {
+		rowCount: (o) => {
 			const p = runnersOut.safeParse(o);
-			return p.success ? rowsDetail(p.data.runners.length) : undefined;
+			return p.success ? p.data.runners.length : undefined;
 		},
 		Body: RunnersBody,
 		liveByDefault: true,
@@ -386,7 +406,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 2, rowspan: 2 },
 		title: "Runner usage",
 		parses: (o) => orgUsageOut.safeParse(o).success,
-		detail: () => undefined,
+		rowCount: () => undefined,
 		Body: OrgUsageBody,
 		liveByDefault: true,
 		topic: "jobs",
@@ -397,7 +417,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 2, rowspan: 2 },
 		title: "AI usage",
 		parses: (o) => aiUsageOut.safeParse(o).success,
-		detail: () => undefined,
+		rowCount: () => undefined,
 		Body: AiUsageBody,
 		liveByDefault: true,
 		topic: "usage",
@@ -408,7 +428,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 2, rowspan: 2 },
 		title: "Billing",
 		parses: (o) => billingOut.safeParse(o).success,
-		detail: () => undefined,
+		rowCount: () => undefined,
 		Body: BillingBody,
 		liveByDefault: false,
 		topic: "billing",
@@ -419,13 +439,41 @@ export const WIDGET_REGISTRY: Record<string, WidgetDef> = {
 		defaultSize: { colspan: 2, rowspan: 2 },
 		title: "Drift posture",
 		parses: (o) => driftOut.safeParse(o).success,
-		detail: () => undefined,
+		rowCount: () => undefined,
 		Body: DriftBody,
 		liveByDefault: true,
 		topic: "jobs",
 		minRefreshMs: 300_000,
 	},
 };
+
+/** The tools whose default widget title has a translation, under `agent.widgets.title.<tool>`. */
+const TITLED_TOOLS = [
+	"list_projects",
+	"list_jobs",
+	"list_clusters",
+	"list_connectors",
+	"list_runners",
+	"get_org_usage",
+	"get_ai_usage",
+	"get_billing_summary",
+	"get_drift_posture",
+] as const;
+
+/**
+ * A function giving a tool's default widget title in the interface language (the pinned widget
+ * keeps it as its name), or `fallback` for a tool with none.
+ */
+export function useWidgetTitle(): (toolName: string, fallback: string) => string {
+	const t = useTranslations("agent.widgets.title");
+	return useCallback(
+		(toolName: string, fallback: string) => {
+			const tool = TITLED_TOOLS.find((name) => name === toolName);
+			return tool === undefined ? fallback : t(tool);
+		},
+		[t],
+	);
+}
 
 /** The registry entry for a UIMessage tool part type (`tool-list_jobs` → entry). */
 export function widgetDefForPartType(partType: string): WidgetDef | undefined {

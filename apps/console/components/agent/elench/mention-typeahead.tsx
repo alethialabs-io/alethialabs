@@ -7,6 +7,7 @@
 // drops an atomic mention pill. Options come from the existing `searchMentions` action via the
 // debounced `useMentionSearch` hook; the menu is its own scroll container so it never overflows.
 
+import { useTranslations } from "next-intl";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
 	LexicalTypeaheadMenuPlugin,
@@ -69,6 +70,7 @@ export function MentionTypeaheadPlugin({
 	/** The composer's `relative` wrapper — the menu is portaled into it and opens above it. */
 	boxRef: React.RefObject<HTMLDivElement | null>;
 }) {
+	const t = useTranslations("agent.mention");
 	const [editor] = useLexicalComposerContext();
 	// `null` query = menu closed. Empty string = `@` with no text yet (show everything).
 	const [query, setQuery] = useState<string | null>(null);
@@ -142,8 +144,8 @@ export function MentionTypeaheadPlugin({
 						className="absolute bottom-full left-0 z-[var(--z-overlay)] mb-2 flex w-full flex-col border border-border bg-popover shadow-md"
 					>
 						<div className="vx-eyebrow flex flex-none items-center gap-1.5 border-b border-border px-2.5 py-1.5 text-ui-3xs">
-							Tag a resource
-							{loading && <MarkLoader size="inline" label="Searching resources" />}
+							{t("tag")}
+							{loading && <MarkLoader size="inline" label={t("searching")} />}
 						</div>
 						<ul
 							data-testid="mention-menu-list"
@@ -151,7 +153,7 @@ export function MentionTypeaheadPlugin({
 						>
 							{options.length === 0 && !loading && (
 								<li className="px-3 py-2 text-xs text-muted-foreground">
-									No matching resources.
+									{t("none")}
 								</li>
 							)}
 							{options.map((option, i) => {

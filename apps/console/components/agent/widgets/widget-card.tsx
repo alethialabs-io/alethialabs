@@ -4,6 +4,7 @@
 
 import { useDraggable } from "@dnd-kit/core";
 import { GripVertical, RefreshCw, Snowflake, Trash2, Zap } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatRelative } from "@repo/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
@@ -39,6 +40,7 @@ function blockOf(w: WidgetPayload): DashboardBlock | undefined {
  * purpose, so it renders a live grid row, the drag overlay's clone, AND a widget inside a
  * SAVED artifact — all three carry the same `{source, data}` payload. */
 export function WidgetBody({ widget }: { widget: WidgetPayload }) {
+  const t = useTranslations("agent.widgetCard");
   const block = blockOf(widget);
   if (block) return <DashboardBlockBody block={block} />;
   const def = widget.source ? WIDGET_REGISTRY[widget.source.tool] : undefined;
@@ -47,7 +49,7 @@ export function WidgetBody({ widget }: { widget: WidgetPayload }) {
   }
   return (
     <div className="flex h-full items-center justify-center text-ui-xs text-muted-foreground">
-      No renderer for this widget.
+      {t("noRenderer")}
     </div>
   );
 }
@@ -79,6 +81,7 @@ export function WidgetCard({
   /** Re-run this widget's source now (the grid's refresher; hints do the same on their own). */
   onRefresh?: (id: string) => void;
 }) {
+  const t = useTranslations("agent.widgetCard");
   const place = useWidgetGridStore((s) => s.place);
   const remove = useWidgetGridStore((s) => s.remove);
   const setMode = useWidgetGridStore((s) => s.setMode);
@@ -117,7 +120,13 @@ export function WidgetCard({
     );
     setKb({ ...kb, rect: next });
     announce(
-      `${widget.title}: row ${next.y + 1}, column ${next.x + 1}, ${next.colspan} by ${next.rowspan}`,
+      t("position", {
+        title: widget.title,
+        row: next.y + 1,
+        column: next.x + 1,
+        colspan: next.colspan,
+        rowspan: next.rowspan,
+      }),
     );
   };
 
@@ -134,10 +143,10 @@ export function WidgetCard({
       widget.id,
     );
     if (collides(occ, kb.rect)) {
-      announce(`${widget.title}: target occupied — reverted`);
+      announce(t("occupied", { title: widget.title }));
     } else {
       place(widget.id, kb.rect);
-      announce(`${widget.title}: placed`);
+      announce(t("placed", { title: widget.title }));
     }
     setKb(null);
   };
@@ -177,7 +186,7 @@ export function WidgetCard({
         } else if (e.key === "Escape") {
           e.preventDefault();
           setKb(null);
-          announce(`${widget.title}: move cancelled`);
+          announce(t("cancelled", { title: widget.title }));
         }
       }}
     >
@@ -188,7 +197,7 @@ export function WidgetCard({
           type="button"
           {...attributes}
           {...listeners}
-          aria-label={`Move ${widget.title} — drag, or press Enter for keyboard mode`}
+          aria-label={t("move", { title: widget.title })}
           aria-pressed={!!kb}
           className={cn(
             "flex h-full cursor-grab touch-none items-center text-muted-foreground hover:text-foreground",
@@ -217,8 +226,8 @@ export function WidgetCard({
                   type="button"
                   aria-label={
                     widget.mode === "live"
-                      ? `Freeze ${widget.title}`
-                      : `Make ${widget.title} live`
+                      ? t("freeze", { title: widget.title })
+                      : t("makeLive", { title: widget.title })
                   }
                   onClick={() =>
                     setMode(
@@ -238,16 +247,16 @@ export function WidgetCard({
                   ) : (
                     <Snowflake className="h-2.5 w-2.5" />
                   )}
-                  {widget.mode === "live" ? "Live" : "Frozen"}
+                  {widget.mode === "live" ? t("live") : t("frozen")}
                 </button>
               }
             />
             <TooltipContent side="top" className="max-w-[220px] text-xs">
               {widget.mode === "live"
-                ? "Live: refreshes on its own. Click to freeze as a fixed snapshot."
-                : "Frozen: a fixed snapshot that won't update. Click to make it live."}
+                ? t("liveHint")
+                : t("frozenHint")}
               {live.refreshed_at
-                ? ` · updated ${formatRelative(live.refreshed_at)}`
+                ? t("updated", { when: formatRelative(live.refreshed_at) })
                 : ""}
             </TooltipContent>
           </Tooltip>
@@ -255,7 +264,7 @@ export function WidgetCard({
           widget.mode === "frozen" && (
             <span className="flex flex-none items-center gap-1 font-mono text-ui-3xs uppercase text-text-tertiary">
               <Snowflake className="h-2.5 w-2.5" />
-              Frozen
+              {t("frozen")}
             </span>
           )
         )}
@@ -263,7 +272,7 @@ export function WidgetCard({
           {widget.source && onRefresh && (
             <button
               type="button"
-              aria-label={`Refresh ${widget.title}`}
+              aria-label={t("refresh", { title: widget.title })}
               className="flex h-5 w-5 items-center justify-center text-muted-foreground hover:text-foreground"
               onClick={() => onRefresh(widget.id)}
             >
@@ -278,7 +287,7 @@ export function WidgetCard({
           />
           <button
             type="button"
-            aria-label={`Remove ${widget.title}`}
+            aria-label={t("remove", { title: widget.title })}
             className="flex h-5 w-5 items-center justify-center text-muted-foreground hover:text-foreground"
             onClick={() => setConfirmRemove(true)}
           >
@@ -292,7 +301,7 @@ export function WidgetCard({
       {/* SE resize handle (pointer). */}
       <button
         type="button"
-        aria-label={`Resize ${widget.title}`}
+        aria-label={t("resize", { title: widget.title })}
         className="absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize border-l border-t border-border bg-background opacity-0 transition-opacity group-hover/widget:opacity-100"
         onPointerDown={(e) => onDragStart(e, widget.id, "resize")}
       />
@@ -300,9 +309,9 @@ export function WidgetCard({
       <ConfirmAction
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title={`Remove ${widget.title}?`}
-        description="This takes the widget off this conversation's grid and deletes it. Artifacts you already saved keep their own copy. This cannot be undone."
-        confirmLabel="Remove widget"
+        title={t("removeTitle", { title: widget.title })}
+        description={t("removeDescription")}
+        confirmLabel={t("removeConfirm")}
         severity={{ level: "confirm" }}
         run={() => remove(widget.id)}
       />
