@@ -29,6 +29,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setByoAdmissionEnforce } from "@/app/server/actions/projects";
 import { RegionError } from "@repo/ui/region-error";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { byoAdmissionReportComplete } from "@/lib/gitops/byo-admission-report";
 import { orpc } from "@/lib/rpc/client";
@@ -137,6 +138,7 @@ export function ByoAdmissionSheet({
 	const ackId = useId();
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.admission");
+	const formatLocale = useFormatLocale();
 	// Read fresh on every open: the report is the reason a person turns this on.
 	const report = useQuery({
 		...orpc.environments.byoAdmissionReport.queryOptions({
@@ -211,7 +213,7 @@ export function ByoAdmissionSheet({
 						<div>
 							<div className="vx-eyebrow pb-1 text-ui-3xs">
 								{t("reportHeading")}
-								{reportAt ? ` · ${formatRelative(reportAt)}` : ""}
+								{reportAt ? ` · ${formatRelative(reportAt, undefined, formatLocale)}` : ""}
 							</div>
 							{report.isError ? (
 								<RegionError

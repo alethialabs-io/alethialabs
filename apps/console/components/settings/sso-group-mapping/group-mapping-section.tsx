@@ -49,6 +49,7 @@ import {
 } from "@/app/server/actions/sso-group-mapping";
 import { ConfirmAction, type ConfirmableMutation } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -319,6 +320,7 @@ function ClaimGroupsBlock({
 	const [deleting, setDeleting] = useState<ClaimGroupRow | null>(null);
 	const t = useTranslations("access.groupMapping.section");
 	const locale = useLocale();
+	const formatLocale = useFormatLocale();
 	const remove = useActionMutation(deleteClaimGroup, {
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onSuccess: (result) =>
@@ -359,7 +361,7 @@ function ClaimGroupsBlock({
 				<Alert data-slot="sso-claim-missing">
 					<AlertDescription>
 						{claimMissingNotice(missing.data.count, missing.data.days, locale)}
-						{missing.data.lastAt ? t("latestWas", { when: formatRelative(missing.data.lastAt) }) : null}{" "}
+						{missing.data.lastAt ? t("latestWas", { when: formatRelative(missing.data.lastAt, undefined, formatLocale) }) : null}{" "}
 						<Link href={claimMissingActivityHref(orgSlug)} className="underline underline-offset-2 hover:text-text-primary">
 							{t("showSignIns")}
 						</Link>

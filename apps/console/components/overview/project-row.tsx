@@ -15,6 +15,7 @@ import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { TableCell, TableRow } from "@repo/ui/table";
 import type { ProjectListItem } from "@/app/server/actions/projects";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ProjectActionsMenu } from "@/components/overview/project-actions-menu";
 import { providerLabel } from "@/components/overview/project-cloud";
@@ -40,6 +41,7 @@ export function ProjectRow({
 	cloudUnavailable: string | null;
 }) {
 	const t = useTranslations("overview.card");
+	const formatLocale = useFormatLocale();
 	const href = project.slug
 		? projectHref(orgSlug, project.slug)
 		: orgHref(orgSlug);
@@ -98,7 +100,7 @@ export function ProjectRow({
 					<ClockSlot
 						sizer="less than a minute ago"
 						className="justify-items-end"
-						render={() => formatRelative(deployedAt)}
+						render={() => formatRelative(deployedAt, undefined, formatLocale)}
 					/>
 				) : (
 					t("never")

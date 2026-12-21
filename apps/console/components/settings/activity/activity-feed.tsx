@@ -176,7 +176,7 @@ export function ActivityFeed({
 											{RELATIVE_SIZER}
 										</span>
 										<span className="col-start-1 row-start-1 text-right">
-											{hydrated ? formatRelative(row.ts) : null}
+											{hydrated ? formatRelative(row.ts, undefined, dateLocale) : null}
 										</span>
 									</time>
 								</li>

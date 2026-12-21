@@ -13,6 +13,7 @@ import { formatRelative } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import type { ReactNode } from "react";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 /** The widest relative string `formatRelative` prints for a proof timestamp. */
 const RELATIVE_SIZER = "less than a minute ago";
@@ -34,6 +35,7 @@ export function RelativeClock({
 	children?: ReactNode;
 }) {
 	const hydrated = useHydrated();
+	const formatLocale = useFormatLocale();
 	return (
 		<span className={cn("inline-grid whitespace-nowrap", className)}>
 			<span aria-hidden className="invisible col-start-1 row-start-1">
@@ -44,7 +46,7 @@ export function RelativeClock({
 				{hydrated ? (
 					<>
 						{children}
-						{at ? `${prefix}${formatRelative(at)}` : formatRelative(null)}
+						{at ? `${prefix}${formatRelative(at, undefined, formatLocale)}` : formatRelative(null)}
 					</>
 				) : null}
 			</span>

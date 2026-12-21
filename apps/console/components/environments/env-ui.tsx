@@ -17,6 +17,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { typedKeys } from "@/lib/typed-object";
 import type { GateResult } from "@/types/jsonb.types";
 import type { EnvironmentsT } from "./environments-facets";
@@ -35,12 +36,13 @@ const RELATIVE_SIZER = "less than a minute ago";
  */
 export function RelativeStamp({ at }: { at: string }) {
 	const hydrated = useHydrated();
+	const formatLocale = useFormatLocale();
 	return (
 		<time dateTime={at} className="inline-grid whitespace-nowrap">
 			<span aria-hidden className="invisible col-start-1 row-start-1">
 				{RELATIVE_SIZER}
 			</span>
-			<span className="col-start-1 row-start-1">{hydrated ? formatRelative(at) : null}</span>
+			<span className="col-start-1 row-start-1">{hydrated ? formatRelative(at, undefined, formatLocale) : null}</span>
 		</time>
 	);
 }

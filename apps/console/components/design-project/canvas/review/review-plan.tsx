@@ -11,6 +11,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useState, type ReactNode } from "react";
 import { RegionError } from "@repo/ui/region-error";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { PlanResource } from "@/lib/plan/parse-plan";
 import { planCountsSentence } from "./changeset-status";
@@ -194,8 +195,9 @@ function PlanResult({ review }: { review: ReviewController }) {
 	const t = useTranslations("design.reviewPlan");
 	const { phase, server, resources } = review;
 	const [showAll, setShowAll] = useState(false);
+	const formatLocale = useFormatLocale();
 	if (!server) return null;
-	const ran = server.createdAt ? formatRelative(server.createdAt) : null;
+	const ran = server.createdAt ? formatRelative(server.createdAt, undefined, formatLocale) : null;
 	const standing =
 		phase === "current"
 			? { badge: <StatusBadge status="active" label={t("badge.current")} />, text: t("standing.current") }
