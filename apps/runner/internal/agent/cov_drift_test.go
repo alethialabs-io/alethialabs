@@ -574,7 +574,7 @@ func TestDrift_TrustedTemplateFailurePropagates(t *testing.T) {
 	t.Chdir(t.TempDir()) // no project-templates tree
 
 	api := covDriftNewAPI()
-	w := covDriftRunner(t, api, "self", &covDriftSandbox{})
+	w := covDriftRunner(t, api, "self", nil) // the selected in-process sandbox runs the stage
 	out, errl := covDriftLoggers(t, api)
 
 	job := covDriftJob(covDriftSnapshot(t, types.ProjectConfig{ProjectName: "p"}))
@@ -601,7 +601,7 @@ func TestDrift_TrustedTemplatePostsPosture(t *testing.T) {
 	covDriftTemplates(t, "aws")
 
 	api := covDriftNewAPI()
-	w := covDriftRunner(t, api, "self", &covDriftSandbox{})
+	w := covDriftRunner(t, api, "self", nil) // the selected in-process sandbox runs the stage
 	out, errl := covDriftLoggers(t, api)
 
 	job := covDriftJob(covDriftSnapshot(t, types.ProjectConfig{ProjectName: "p", Region: "eu-central-1"}))
@@ -657,7 +657,7 @@ func TestDrift_TrustedTemplateRefreshesDay2Surfaces(t *testing.T) {
 	t.Setenv("KUBECONFIG", "")
 
 	api := covDriftNewAPI()
-	w := covDriftRunner(t, api, "self", &covDriftSandbox{})
+	w := covDriftRunner(t, api, "self", nil) // the selected in-process sandbox runs the stage
 	out, errl := covDriftLoggers(t, api)
 
 	vc := types.ProjectConfig{ProjectName: "p", Region: "eu-central-1"}
