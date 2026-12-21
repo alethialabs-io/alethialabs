@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Link, Section } from "@react-email/components";
-import { emailAssetOrigin } from "../config";
+import { emailAssetOrigin } from "./asset-origin";
 import { EmailLockup } from "./lockup";
 import { colors } from "./theme";
 

@@ -4,7 +4,7 @@
 import { Link, Section, Text } from "@react-email/components";
 import { env } from "next-runtime-env";
 import type { ReactNode } from "react";
-import { emailAssetOrigin } from "../config";
+import { emailAssetOrigin } from "./asset-origin";
 import { EmailLockup } from "./lockup";
 import { colors, fonts } from "./theme";
 

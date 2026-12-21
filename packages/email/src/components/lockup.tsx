@@ -14,7 +14,7 @@ import { Img } from "@react-email/components";
  * `width`/`height` are the lockup's CSS size; the file is rendered at 3× for high-density screens.
  *
  * This module imports nothing but @react-email, so a sender outside Next (the web repo's release
- * workflow) can render it; the console passes its own origin (`emailAssetOrigin()` in ../config).
+ * workflow) can render it; the console passes its own origin (`emailAssetOrigin()` in ./asset-origin).
  */
 export const EMAIL_LOCKUP = { path: "/brand/email/alethia-lockup.png", width: 107, height: 23 } as const;
 
