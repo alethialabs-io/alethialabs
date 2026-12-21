@@ -7,6 +7,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle, XCircle } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import {
 	deviceApprovalScopes,
@@ -15,14 +16,13 @@ import {
 	serverErrorMessage,
 } from "@/lib/auth/cli-device-code";
 import { signInHref } from "@/lib/auth/sign-in-href";
-import { AUTH } from "@/lib/copy/vocabulary";
 import { useCliAccount } from "./cli-session";
 import {
 	CliRequestClosed,
+	CliRequestClosedLifecycle,
 	CliRequestDetails,
 	CliRequestDetailsSkeleton,
 	CliRequestUnverified,
-	closedRequestCopy,
 	useCliDeviceRequest,
 	useRemainingMs,
 } from "./cli-request";
@@ -59,6 +59,7 @@ type Stage = "confirm" | "approving" | "declining" | "approved" | "declined" | "
  */
 function CliLoginContent() {
 	const account = useCliAccount();
+	const t = useTranslations("cli");
 	const searchParams = useSearchParams();
 	const deviceCode = searchParams.get("device_code");
 	const userCode = searchParams.get("user_code");
@@ -73,8 +74,7 @@ function CliLoginContent() {
 			? { action: "approve", message: "", signedOut: false }
 			: {
 					action: "link",
-					message:
-						"This link is not a valid CLI login request. Run `alethia login` and open the link it prints.",
+					message: t("badLink"),
 					signedOut: false,
 				},
 	);
@@ -119,7 +119,7 @@ function CliLoginContent() {
 		request.phase === "unverified" ||
 		(request.phase === "verified" && lifecycle === "pending");
 
-	// The lifecycle with `pending` taken out, so `closedRequestCopy` is reached with a value
+	// The lifecycle with `pending` taken out, so `CliRequestClosedLifecycle` is reached with a value
 	// its map is total over. Deriving it here rather than asserting at the call site is what
 	// makes a fifth lifecycle a compile error instead of an undefined heading.
 	const closedLifecycle =
@@ -141,7 +141,7 @@ function CliLoginContent() {
 				const body: unknown = await response.json().catch(() => null);
 				setFailure({
 					action: "approve",
-					message: serverErrorMessage(body, "Failed to approve device."),
+					message: serverErrorMessage(body, t("approveFailed")),
 					signedOut: response.status === 401,
 				});
 				setStage("error");
@@ -151,7 +151,7 @@ function CliLoginContent() {
 		} catch {
 			setFailure({
 				action: "approve",
-				message: "Could not reach the control plane. Please try again.",
+				message: t("unreachable"),
 				signedOut: false,
 			});
 			setStage("error");
@@ -191,7 +191,7 @@ function CliLoginContent() {
 						// me" that APPROVAL failed, and drop the one instruction that matters when
 						// a refusal did not record. The sibling `catch` arm below says the same
 						// thing for the same reason.
-						"Could not record the refusal. Close your terminal to be sure nothing is shared.",
+						t("refusalNotRecorded"),
 					),
 				});
 				setStage("error");
@@ -201,8 +201,7 @@ function CliLoginContent() {
 		} catch {
 			setFailure({
 				action: "decline",
-				message:
-					"Could not reach the control plane to record the refusal. Close your terminal to be sure nothing is shared.",
+				message: t("refusalUnreachable"),
 				signedOut: false,
 			});
 			setStage("error");
@@ -212,15 +211,14 @@ function CliLoginContent() {
 	if (stage === "confirm" || stage === "approving" || stage === "declining") {
 		const busy = stage === "approving" || stage === "declining";
 		return (
-			<CliStageFrame announcement={stageAnnouncement(stage)}>
+			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
 				<div className="flex flex-col gap-6">
 					<div className="space-y-2 text-center">
 						<p className="text-sm font-medium text-text-primary">
-							Confirm the code from your terminal
+							{t("confirmTitle")}
 						</p>
 						<p className="text-xs text-text-secondary">
-							A device is asking to sign in to your account. Approve it only if this
-							code matches the one <code>alethia login</code> printed.
+							{t.rich("confirmBody", { code: (chunks) => <code>{chunks}</code> })}
 						</p>
 					</div>
 
@@ -238,7 +236,7 @@ function CliLoginContent() {
 					    only reading under which comparing it by eye is worth anything. */}
 					<div
 						className="border border-border bg-surface-sunken py-4 text-center font-mono text-2xl tracking-[0.3em] text-text-primary"
-						aria-label="Device confirmation code"
+						aria-label={t("codeLabel")}
 					>
 						{request.phase === "verified" ? request.view.user_code : userCode}
 					</div>
@@ -262,7 +260,7 @@ function CliLoginContent() {
 							remainingMs={remainingMs}
 						/>
 					) : closedLifecycle !== null ? (
-						<CliRequestClosed {...closedRequestCopy(closedLifecycle)} />
+						<CliRequestClosedLifecycle lifecycle={closedLifecycle} />
 					) : request.phase === "unverified" ? (
 						<CliRequestUnverified
 							reason={request.reason}
@@ -274,10 +272,7 @@ function CliLoginContent() {
 							account={account}
 						/>
 					) : request.phase === "refused" ? (
-						<CliRequestClosed
-							heading="Alethia will not approve this request"
-							body={request.reason}
-						/>
+						<CliRequestClosed heading={t("refusedHeading")} body={request.reason} />
 					) : (
 						<CliRequestDetailsSkeleton />
 					)}
@@ -292,16 +287,16 @@ function CliLoginContent() {
 						    surfaced honestly by `declineDevice`. */}
 						{approvable ? (
 							<Button onClick={approveDevice} disabled={busy} pending={stage === "approving"}>
-								{stage === "approving" ? "Approving…" : "Approve"}
+								{stage === "approving" ? t("approving") : t("approve")}
 							</Button>
 						) : null}
 						<Button variant="ghost" onClick={declineDevice} disabled={busy} pending={stage === "declining"}>
-							{stage === "declining" ? "Recording…" : "This isn't me"}
+							{stage === "declining" ? t("recording") : t("notMe")}
 						</Button>
 					</div>
 
 					<p className="text-center text-xs text-text-secondary">
-						If you did not start this sign-in, do not approve it.
+						{t("notStarted")}
 					</p>
 				</div>
 			</CliStageFrame>
@@ -310,17 +305,17 @@ function CliLoginContent() {
 
 	if (stage === "approved") {
 		return (
-			<CliStageFrame announcement={stageAnnouncement(stage)}>
+			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
 				<div className="flex flex-col items-center justify-center gap-4">
 					<div className="h-12 w-12 rounded-full bg-surface-muted flex items-center justify-center">
 						<CheckCircle className="h-6 w-6 text-text-primary" />
 					</div>
 					<div className="text-center space-y-1">
 						<p className="text-sm font-medium text-text-primary">
-							Authentication successful
+							{t("approvedTitle")}
 						</p>
 						<p className="text-xs text-text-secondary">
-							You can close this window and return to your terminal.
+							{t("approvedBody")}
 						</p>
 					</div>
 				</div>
@@ -330,14 +325,14 @@ function CliLoginContent() {
 
 	if (stage === "declined") {
 		return (
-			<CliStageFrame announcement={stageAnnouncement(stage)}>
+			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
 				<div className="flex flex-col items-center justify-center gap-4">
 					<div className="h-12 w-12 rounded-full bg-surface-muted flex items-center justify-center">
 						<XCircle className="h-6 w-6 text-text-primary" />
 					</div>
 					<div className="text-center space-y-1">
 						<p className="text-sm font-medium text-text-primary">
-							Sign-in not approved
+							{t("declinedTitle")}
 						</p>
 						{/* This wording tracks the behaviour exactly, and it moved when the behaviour
 						    did. It used to promise only that nothing was approved, because the refusal
@@ -345,8 +340,7 @@ function CliLoginContent() {
 						    refusal is now recorded, the polling CLI is told, and the link cannot be
 						    approved afterwards — all three are claims the server now backs. */}
 						<p className="text-xs text-text-secondary">
-							Nothing was shared, and the refusal has been recorded — the device has been
-							told, and this link cannot be approved later. You can close this window.
+							{t("declinedBody")}
 						</p>
 					</div>
 				</div>
@@ -357,10 +351,10 @@ function CliLoginContent() {
 	// The failure names what failed — the link, the approval or the refusal — and offers the way on
 	// that fits it: another try where the request is still answerable, sign-in again where the
 	// session ended, and nothing to press for a link that never parsed (the instruction is the way on).
-	const copy = failureCopy(failure);
+	const copy = failureCopy(failure, t);
 	const retryable = failure.action !== "link" && !failure.signedOut;
 	return (
-		<CliStageFrame announcement={stageAnnouncement(stage)}>
+		<CliStageFrame announcement={stageAnnouncement(stage, t)}>
 			<div className="flex flex-col items-center justify-center gap-4">
 				<div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
 					<XCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
@@ -376,11 +370,11 @@ function CliLoginContent() {
 						nativeButton={false}
 						render={<Link href={signInHref(currentPathWithQuery(searchParams))} />}
 					>
-						{AUTH.signIn}
+						{t("signIn")}
 					</Button>
 				) : retryable ? (
 					<Button variant="outline" onClick={() => setStage("confirm")}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 				) : null}
 			</div>
@@ -398,31 +392,34 @@ interface CliFailure {
 	signedOut: boolean;
 }
 
+/** The CLI screen's translator (`cli`). */
+type CliTranslator = ReturnType<typeof useTranslations<"cli">>;
+
 /** The title for a failure — by what was attempted, never one sentence for all three. */
-function failureCopy(failure: CliFailure): { title: string } {
+function failureCopy(failure: CliFailure, t: CliTranslator): { title: string } {
 	switch (failure.action) {
 		case "link":
-			return { title: "This sign-in link can’t be used" };
+			return { title: t("failure.link") };
 		case "approve":
-			return { title: failure.signedOut ? "Sign in to approve" : "Approval failed" };
+			return { title: failure.signedOut ? t("failure.signInToApprove") : t("failure.approve") };
 		case "decline":
-			return { title: failure.signedOut ? "Sign in to refuse" : "Refusal not recorded" };
+			return { title: failure.signedOut ? t("failure.signInToRefuse") : t("failure.decline") };
 	}
 }
 
 /** The sentence a screen reader hears when the stage changes; empty while nothing has happened. */
-function stageAnnouncement(stage: Stage): string {
+function stageAnnouncement(stage: Stage, t: CliTranslator): string {
 	switch (stage) {
 		case "confirm":
 			return "";
 		case "approving":
-			return "Approving…";
+			return t("announce.approving");
 		case "declining":
-			return "Recording the refusal…";
+			return t("announce.declining");
 		case "approved":
-			return "Approved. You can return to your terminal.";
+			return t("announce.approved");
 		case "declined":
-			return "Sign-in refused and recorded.";
+			return t("announce.declined");
 		case "error":
 			// Empty on purpose: the failure's sentence is a `role="alert"` of its own, which is
 			// announced as it appears, and a second region repeating it would be read twice.
@@ -472,13 +469,14 @@ function CliStageFrame({
  * says what the page is.
  */
 export default function CliLoginPage() {
+	const t = useTranslations("cli");
 	return (
 		<>
 			<div className="mb-6 text-center">
 				{/* "Sign in" everywhere (R6 A-21): the heading is the route's own title, `layout.tsx`'s
 				    "Approve CLI sign-in", where it used to read "CLI Authentication" under a "Device
 				    authorization" eyebrow — three names for one screen. */}
-				<p className="vx-eyebrow">Alethia CLI</p>
+				<p className="vx-eyebrow">{t("eyebrow")}</p>
 				{/* `text-display-xs` — the display rung for type rendered inside a shell,
 				    24/22/20px. It replaces this file's own `text-[22px]`, which was one of the five
 				    console sites sitting in the gap between the UI ladder's 17px top and the display
@@ -486,7 +484,7 @@ export default function CliLoginPage() {
 				    it to packages/brand/src/tokens.css's `@theme`, where it resolves today — four
 				    other console files already read it. */}
 				<h1 className="mt-2 font-grotesk text-display-xs font-semibold tracking-[-0.03em] text-text-primary">
-					Approve CLI sign-in
+					{t("heading")}
 				</h1>
 			</div>
 			{/* The same body `loading.tsx` draws. `useSearchParams` forces a client bailout, and
