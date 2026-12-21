@@ -223,6 +223,9 @@ func TestT1RealRunnerKindProvisioning(t *testing.T) {
 		"ALETHIA_RUNNER_ID="+runnerID,
 		"ALETHIA_RUNNER_TOKEN="+runnerToken,
 		"ALETHIA_RUNNER_OPERATOR=self",
+		// A single-tenant test runner on a CI host with no nested container engine: jobs run
+		// in-process, which a self-operated runner must ask for by name (agent/sandbox_select.go).
+		"ALETHIA_SANDBOX_BACKEND=passthrough",
 		"ALETHIA_RECEIPT_SIGNING_KEY="+base64.StdEncoding.EncodeToString(priv),
 		"ALETHIA_CLUSTER_READY_TIMEOUT="+clusterReadyTimeout(),
 		t1ArgoInstallTimeoutEnv+"="+argoInstall.String(),
