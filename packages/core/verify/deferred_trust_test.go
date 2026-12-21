@@ -290,6 +290,20 @@ func TestDeferredTrustBranches(t *testing.T) {
 			return docRole([]string{"data.aws_iam_policy_document.this.json", "data.aws_iam_policy_document.this"}, d)
 		}(), want{federated: true, judged: true}},
 		{"a source document", docRole(docRefs, pinnedDoc(map[string]any{"source_policy_documents": []any{"{}"}, "statement": []any{}})), want{}},
+		{"an override document of an unexpected shape", docRole(docRefs, pinnedDoc(map[string]any{"override_json": map[string]any{}, "statement": []any{}})), want{}},
+		{"an override document unknown until apply", docRole(docRefs, func() *plannedResource {
+			d := pinnedDoc(map[string]any{"statement": []any{}})
+			d.afterUnknown = map[string]any{"override_policy_documents": true}
+			return d
+		}()), want{}},
+		{"the referenced read is not a policy document", docRole(docRefs, func() *plannedResource {
+			d := pinnedDoc(map[string]any{"statement": []any{}})
+			d.rtype = "aws_iam_role"
+			return d
+		}()), want{}},
+		{"principals that are not a list", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{map[string]any{
+			"actions": []any{"sts:AssumeRoleWithWebIdentity"}, "principals": "Federated",
+		}}})), want{judged: true}},
 		{"statement is not a list", docRole(docRefs, pinnedDoc(map[string]any{"statement": "x"})), want{}},
 		{"a statement that is not an object", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{"x"}})), want{}},
 		{"not_actions", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{func() map[string]any {
