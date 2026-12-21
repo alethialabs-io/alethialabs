@@ -74,6 +74,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { userInitials } from "@/lib/user-display";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import {
   DEFAULT_ACCESS_FILTERS,
   EFFECT_OPTIONS,
@@ -130,6 +131,7 @@ export function AccessManager({
   /** Why the viewer cannot add or revoke a grant, or null when they can (or the route did not say). */
   const writeReason = canManage === undefined ? null : manageReason({ canManage });
   const storeEntitled = useEntitlement("customRoles");
+  const formatLocale = useFormatLocale();
   const entitled = customRoles || storeEntitled === true;
 
   // Filter state: the store is the source of truth, the URL mirrors it (shareable views),
@@ -317,7 +319,7 @@ export function AccessManager({
           <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
             {/* WHEN the row was read comes from the payload, never from this renderer, so the
                 server render and the hydrating client print the same "… ago" (React #418). */}
-            {formatRelative(row.original.createdAt, new Date(row.original.asOf))}
+            {formatRelative(row.original.createdAt, new Date(row.original.asOf), formatLocale)}
           </span>
         ),
       },
@@ -357,7 +359,7 @@ export function AccessManager({
         ),
       },
     ],
-    [resourceLabel, revokingId, writeReason, askRevoke, t],
+    [resourceLabel, revokingId, writeReason, askRevoke, t, formatLocale],
   );
 
   return (

@@ -82,7 +82,7 @@ export function RequestSection({ approval }: { approval: ApprovalDetail }) {
 				</Fact>
 				<Fact term={t("requested")}>
 					{formatDate(approval.created_at, "datetime", undefined, dateLocale)}{" "}
-					<span className="text-text-secondary">· {formatRelative(approval.created_at)}</span>
+					<span className="text-text-secondary">· {formatRelative(approval.created_at, undefined, dateLocale)}</span>
 				</Fact>
 				<Fact term={t("expires")}>
 					{formatDate(approval.expires_at, "datetime", undefined, dateLocale)}

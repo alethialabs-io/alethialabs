@@ -386,7 +386,7 @@ function credentialColumns({
 			id: "lastUsed",
 			header: t("col.lastUsed"),
 			accessorFn: (row) => row.lastUsedAt ?? "",
-			cell: ({ row }) => (row.original.lastUsedAt ? formatRelative(row.original.lastUsedAt) : t("never")),
+			cell: ({ row }) => (row.original.lastUsedAt ? formatRelative(row.original.lastUsedAt, undefined, dateLocaleFor(locale)) : t("never")),
 		},
 		{
 			id: "actions",

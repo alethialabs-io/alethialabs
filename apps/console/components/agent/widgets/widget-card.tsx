@@ -9,6 +9,7 @@ import { useState } from "react";
 import { formatRelative } from "@repo/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { cn } from "@repo/ui/utils";
 import type { ThreadWidget } from "@/lib/db/schema";
 import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
@@ -82,6 +83,7 @@ export function WidgetCard({
   onRefresh?: (id: string) => void;
 }) {
   const t = useTranslations("agent.widgetCard");
+  const formatLocale = useFormatLocale();
   const place = useWidgetGridStore((s) => s.place);
   const remove = useWidgetGridStore((s) => s.remove);
   const setMode = useWidgetGridStore((s) => s.setMode);
@@ -256,7 +258,7 @@ export function WidgetCard({
                 ? t("liveHint")
                 : t("frozenHint")}
               {live.refreshed_at
-                ? t("updated", { when: formatRelative(live.refreshed_at) })
+                ? t("updated", { when: formatRelative(live.refreshed_at, undefined, formatLocale) })
                 : ""}
             </TooltipContent>
           </Tooltip>

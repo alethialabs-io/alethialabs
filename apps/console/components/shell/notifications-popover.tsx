@@ -23,6 +23,7 @@ import {
   type SupportNotification,
 } from "@/hooks/use-support-notifications";
 import { formatCaseNumber } from "@/components/support/cases/case-list-item";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { globalHref } from "@/lib/routing";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import { SUPPORT_STATUS_LABELS } from "@repo/support/status";
@@ -254,6 +255,7 @@ function JobRow({
   onRead: (jobId: string) => void;
 }) {
   const t = useTranslations("shell.notifications");
+  const formatLocale = useFormatLocale();
   const label = JOB_TYPES[n.jobType]?.label ?? n.jobType;
   const status = isEnumMember(n.status, JOB_STATUS_WORDS) ? t(`jobStatus.${n.status}`) : n.status.toLowerCase();
   const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
@@ -288,7 +290,7 @@ function JobRow({
           </p>
           <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {scope ? `${scope} · ` : ""}
-            {formatRelative(n.createdAt)}
+            {formatRelative(n.createdAt, undefined, formatLocale)}
           </p>
         </div>
         {!n.read && TERMINAL_BADGE.has(n.status) && (
@@ -314,6 +316,7 @@ function SupportRow({
   org: string;
   onRead: (caseId: string) => void;
 }) {
+  const formatLocale = useFormatLocale();
   return (
     <Link
       href={globalHref(org, `support/cases/${n.caseId}`)}
@@ -337,7 +340,7 @@ function SupportRow({
           </p>
           <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {SUPPORT_STATUS_LABELS[n.status]} ·{" "}
-            {formatRelative(n.lastMessageAt)}
+            {formatRelative(n.lastMessageAt, undefined, formatLocale)}
           </p>
         </div>
         {!n.read && (

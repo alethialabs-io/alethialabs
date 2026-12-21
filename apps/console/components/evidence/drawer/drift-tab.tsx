@@ -7,6 +7,7 @@
 
 import { formatRelative } from "@repo/format";
 import { cn } from "@repo/ui/utils";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { EvidenceEnvRow } from "../evidence-derive";
 import { EVIDENCE_HELP } from "../evidence-help";
 import { kindTone, TONE_TEXT } from "../evidence-status";
@@ -16,6 +17,7 @@ import { useTranslations } from "next-intl";
 /** The Drift tab body. */
 export function DriftTab({ row }: { row: EvidenceEnvRow }) {
 	const t = useTranslations("evidence.driftTab");
+	const formatLocale = useFormatLocale();
 	const drift = row.drift;
 	if (!drift) {
 		return (
@@ -32,8 +34,8 @@ export function DriftTab({ row }: { row: EvidenceEnvRow }) {
 		<div className="flex flex-col gap-3">
 			<div className="font-mono text-ui-xs text-text-secondary">
 				{drift.inSync
-					? t("inSync", { when: formatRelative(drift.scannedAt) })
-					: t("diverged", { count: drift.drifted, when: formatRelative(drift.scannedAt) })}
+					? t("inSync", { when: formatRelative(drift.scannedAt, undefined, formatLocale) })
+					: t("diverged", { count: drift.drifted, when: formatRelative(drift.scannedAt, undefined, formatLocale) })}
 			</div>
 			{drift.details.length > 0 && (
 				<div className="flex flex-col overflow-hidden rounded-md border">
