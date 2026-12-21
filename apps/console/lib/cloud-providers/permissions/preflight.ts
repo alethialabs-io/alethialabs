@@ -136,7 +136,7 @@ async function checkIdentity(
 			const { subscription_id: subscriptionId, tenant_id: tenantId, client_id: clientId } =
 				identity.credentials;
 			if (!subscriptionId || !tenantId || !clientId) return null;
-			const token = (await assumeAzureIdentity(tenantId, clientId).getToken("https://management.azure.com/.default"))
+			const token = (await assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity.org_id)).getToken("https://management.azure.com/.default"))
 				?.token;
 			if (!token) return null;
 			return {
