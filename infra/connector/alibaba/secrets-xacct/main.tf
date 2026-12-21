@@ -14,6 +14,24 @@
 # Prereqs: OpenTofu/Terraform authenticated to the SECRETS account (B); the cluster's ACK OIDC issuer URL
 # (the project's `rrsa_oidc_issuer_url` output).
 
+# Bounded provider ranges: an open or missing constraint resolves whatever major is newest on your
+# first `tofu init`, which is how the Azure connector module broke (#9686). Every point of each range
+# is validated credential-free in CI (.github/workflows/infra-connector-assets.yml, job
+# `connector-modules`).
+terraform {
+  required_providers {
+    alicloud = {
+      # 1.252 added `role_name` / `assume_role_policy_document` on alicloud_ram_role, used below.
+      source  = "aliyun/alicloud"
+      version = ">= 1.252, < 3.0"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = ">= 4.0, < 5.0"
+    }
+  }
+}
+
 variable "cluster_oidc_issuer_url" {
   description = "The Alethia cluster's ACK RRSA OIDC issuer URL (account A) — the project's rrsa_oidc_issuer_url output. This account (B) will register it as a RAM OIDC provider and trust it."
   type        = string
