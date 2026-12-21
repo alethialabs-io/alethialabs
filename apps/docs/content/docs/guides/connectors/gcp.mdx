@@ -129,9 +129,16 @@ one database identity per environment instead.
 ### Verification
 
 When you select **Connect**, the console exchanges a token through your pool and runs a Compute
-read call. No runner is involved. The account then shows **Connected**, **Limited permissions**
-(missing permissions are listed), or **Verification failed**. To fix a failed check, see
-[Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
+read call. Then it checks the permission set version that the setup writes into the
+`alethia-provisioner` description. If it is old, `projects.testIamPermissions` finds what is missing.
+The account shows **Connected**, **Limited permissions** (missing permissions are listed), or
+**Verification failed**. See [Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
+
+## Upgrade the connection
+
+Before each plan and deploy, Alethia checks the permission set again. A service account without a
+permission the templates need stops the plan before anything is created, and the message names what
+is missing. To upgrade, run the setup command or `tofu apply` again, then select **Re-verify**.
 
 ## Stop Alethia's access
 
