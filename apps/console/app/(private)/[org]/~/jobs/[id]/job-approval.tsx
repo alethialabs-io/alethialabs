@@ -8,6 +8,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { jobHref, useSecondsClock } from "@/components/jobs/columns";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 
 /** Where a request stands, as the notice words it. `expired` covers a pending request past its time. */
@@ -65,11 +66,12 @@ export function JobApprovalNotice({ approval, org }: { approval: JobApproval; or
 	// Ticks once a second while mounted; only this notice re-renders with it.
 	const now = useSecondsClock();
 	const t = useTranslations("jobs.approval");
+	const formatLocale = useFormatLocale();
 	const standing = approvalStanding(approval, now);
 	const operation = approval.operation;
 	const icon = "size-4 shrink-0 text-text-tertiary";
 	/** " 3 minutes ago" for an instant, read against the browser's clock; empty until it has been read. */
-	const ago = (at: string): string => (now === null ? "" : ` ${formatRelative(at, new Date(now))}`);
+	const ago = (at: string): string => (now === null ? "" : ` ${formatRelative(at, new Date(now), formatLocale)}`);
 
 	switch (standing) {
 		case "waiting": {

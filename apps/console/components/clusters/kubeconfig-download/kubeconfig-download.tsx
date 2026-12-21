@@ -197,7 +197,7 @@ export function KubeconfigDownload({
 				<p role="status" className="text-ui-xs text-text-tertiary">
 					{t.rich("saved", {
 						file: () => <span className="font-mono">{outcome.fileName}</span>,
-						relative: formatRelative(outcome.expiresAt),
+						relative: formatRelative(outcome.expiresAt, undefined, dateLocale),
 						at: formatDate(outcome.expiresAt, "datetime", undefined, dateLocale),
 					})}
 				</p>

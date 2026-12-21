@@ -9,6 +9,7 @@ import { Badge } from "@repo/ui/badge";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RegionError } from "@repo/ui/region-error";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useUpdateRunner } from "@/lib/query/use-runners-query";
 import { globalHref } from "@/lib/routing";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
@@ -79,6 +80,7 @@ export function ReleaseNotesPopover({
   const orgSlug = useActiveOrgSlug();
   const updateRunner = useUpdateRunner();
   const t = useTranslations("runners.releaseNotes");
+  const formatLocale = useFormatLocale();
   const [open, setOpen] = useState(false);
   // Read when the popover opens (the reader's own action), through the read router; cached per
   // version, so reopening it is instant. Release notes never change after publication.
@@ -126,7 +128,7 @@ export function ReleaseNotesPopover({
           </div>
           {release?.released_at && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>{t("released", { when: formatRelative(release.released_at) })}</span>
+              <span>{t("released", { when: formatRelative(release.released_at, undefined, formatLocale) })}</span>
               {release.commit_sha && (
                 <span className="font-mono text-ui-2xs text-text-tertiary">
                   {release.commit_sha.slice(0, 7)}

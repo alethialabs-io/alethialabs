@@ -21,6 +21,7 @@ import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RegionError } from "@repo/ui/region-error";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { CARD_EMPTY } from "@/components/overview/card-empty";
 import { globalHref } from "@/lib/routing";
@@ -119,6 +120,7 @@ export function AlertsCardSkeleton({ gated = false }: { gated?: boolean }) {
 /** Recent alert deliveries for the org. */
 export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 	const t = useTranslations("overview.alerts");
+	const formatLocale = useFormatLocale();
 	const alerts = useQuery(orpc.overview.alerts.queryOptions({ retry: retryUnlessRefused }));
 
 	if (alerts.data === undefined) {
@@ -177,7 +179,7 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 							<span className="truncate text-ui-md text-foreground">{d.title}</span>
 							<span className="truncate font-mono text-ui-2xs text-muted-foreground">
 								{d.event_key} ·{" "}
-								<ClockSlot sizer="less than a minute ago" render={() => formatRelative(d.created_at)} />
+								<ClockSlot sizer="less than a minute ago" render={() => formatRelative(d.created_at, undefined, formatLocale)} />
 							</span>
 						</div>
 						{/* One status, said once, through the shared badge. A delivery's status is not in the
