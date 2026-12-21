@@ -19,8 +19,12 @@
 terraform {
   required_providers {
     azurerm = {
-      source  = "hashicorp/azurerm"
-      version = ">= 3.80"
+      source = "hashicorp/azurerm"
+      # 4.65 is the first release with `user_assigned_identity_id` on the federated credential (it
+      # renamed `parent_id`); 5.0 then removed `parent_id` and `resource_group_name`. The upper bound
+      # stops a future major from breaking this module the way 5.0 broke `>= 3.80` (#9686). CI
+      # validates both ends: .github/workflows/infra-connector-assets.yml, job `connector-modules`.
+      version = ">= 4.65, < 6.0"
     }
   }
 }
@@ -90,12 +94,11 @@ resource "azurerm_user_assigned_identity" "alethia" {
 # the audience. This is
 # what lets Alethia's minted assertion be exchanged for an Azure token as this identity — keyless.
 resource "azurerm_federated_identity_credential" "alethia" {
-  name                = "alethia-connector"
-  resource_group_name = azurerm_resource_group.alethia.name
-  parent_id           = azurerm_user_assigned_identity.alethia.id
-  audience            = [local.token_audience]
-  issuer              = var.issuer_url
-  subject             = var.alethia_connector_subject
+  name                      = "alethia-connector"
+  user_assigned_identity_id = azurerm_user_assigned_identity.alethia.id
+  audience                  = [local.token_audience]
+  issuer                    = var.issuer_url
+  subject                   = var.alethia_connector_subject
 }
 
 # Least-privilege custom role — replaces subscription Contributor. Enumerates only the actions the
