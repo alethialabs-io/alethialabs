@@ -1,5 +1,12 @@
 # @repo/support
 
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [292e34a]
+  - @repo/email@0.4.1
+
 ## 0.3.5
 
 ### Patch Changes
