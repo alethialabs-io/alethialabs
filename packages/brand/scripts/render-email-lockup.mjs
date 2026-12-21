@@ -22,11 +22,12 @@
 // /brand/email/alethia-lockup.png (scripts/sync-public-assets.mjs). Rendered at 3× for sharp
 // display on high-density screens; packages/email shows it at EMAIL_LOCKUP.width × .height.
 //
-// Usage: node packages/brand/scripts/render-email-lockup.mjs   (needs Google Chrome; CHROME=… to point at it)
+// Usage: node packages/brand/scripts/render-email-lockup.mjs   (needs Google Chrome; --chrome=<path> to point at it)
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { argv } from "node:process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -79,11 +80,12 @@ ${css}
 
 /** Runs headless Chrome; returns its stdout. */
 function chrome(args) {
-	const bin = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+	const flag = argv.find((a) => a.startsWith("--chrome="));
+	const bin = flag ? flag.slice("--chrome=".length) : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 	return execFileSync(bin, ["--headless=new", "--disable-gpu", "--hide-scrollbars", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (argv[1] && resolve(argv[1]) === fileURLToPath(import.meta.url)) {
 	const dir = mkdtempSync(join(tmpdir(), "email-lockup-"));
 	try {
 		const html = join(dir, "lockup.html");
