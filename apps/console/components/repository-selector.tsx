@@ -525,7 +525,7 @@ export function RepositorySelector({
           className={className}
           onClick={() => (provider === "github" ? startGitHubAppInstall() : handleLinkAccount(provider))}
         >
-          <GitProviderIcon provider={provider} className={iconClassName} mono={false} />{" "}
+          <GitProviderIcon provider={provider} className={iconClassName} />{" "}
           {provider === "github" ? "Install the GitHub app" : text}
         </Button>
       </DisabledReason>
@@ -672,7 +672,7 @@ export function RepositorySelector({
               )}
             >
               {selectedProvider ? (
-                <GitProviderIcon provider={selectedProvider} size={18} mono={false} />
+                <GitProviderIcon provider={selectedProvider} size={18} />
               ) : (
                 <SelectValue />
               )}
@@ -681,7 +681,7 @@ export function RepositorySelector({
               {linkedProviders.map((p) => (
                 <SelectItem key={p} value={p}>
                   <div className="flex items-center gap-2">
-                    <GitProviderIcon provider={p} mono={false} />
+                    <GitProviderIcon provider={p} />
                     <span>{PROVIDER_LABEL[p]}</span>
                   </div>
                 </SelectItem>
@@ -912,7 +912,7 @@ export function RepositorySelector({
             title="Reconnect account"
             aria-label={`Reconnect ${PROVIDER_LABEL[authRecoveryProvider]} account`}
           >
-            <GitProviderIcon provider={authRecoveryProvider} size={14} mono={false} />
+            <GitProviderIcon provider={authRecoveryProvider} size={14} />
           </Button>
         ) : (
           <Button

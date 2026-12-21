@@ -25,7 +25,6 @@ export function ProjectCard({
 	orgSlug,
 	isFavorite,
 	onToggleFavorite,
-	providerConnected,
 	cloudUnavailable,
 }: {
 	project: ProjectListItem;
@@ -33,8 +32,6 @@ export function ProjectCard({
 	isFavorite: boolean;
 	/** Stars or unstars the project. Absent while nobody is signed in to star it for. */
 	onToggleFavorite?: () => void;
-	/** The project's cloud has a connected account: its mark is drawn in colour. */
-	providerConnected: boolean;
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
@@ -57,7 +54,7 @@ export function ProjectCard({
 			<div className="pointer-events-none relative z-10">
 				<div className="flex items-center gap-2.5 pr-7">
 					{provider ? (
-						<ProviderIcon provider={provider} size={28} mono={!providerConnected} className="shrink-0" />
+						<ProviderIcon provider={provider} size={28} className="shrink-0" />
 					) : (
 						<Box aria-hidden className="size-6 shrink-0 text-muted-foreground" />
 					)}

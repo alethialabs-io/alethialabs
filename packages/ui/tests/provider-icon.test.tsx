@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Unit test for the ProviderIcon mapping: provider slug → the right <img> src/alt
-// (cloud vs git path conventions, size buckets), the inline currentColor SVGs for
-// github/google, the null fallback for unknown slugs, and size/class/mono props.
+// (cloud vs git path conventions, size buckets), GitHub's inline currentColor path, Google's
+// gradient file, the null fallback for unknown slugs, size/class props, and that no mark is filtered.
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -144,21 +144,10 @@ describe("ProviderIcon", () => {
 		expect(svg).toHaveAttribute("height", "20");
 	});
 
-	it("renders google as an inline svg with multiple arc paths", () => {
-		const { container } = render(<ProviderIcon provider="google" />);
-		expect(screen.queryByRole("img")).not.toBeInTheDocument();
-		const svg = container.querySelector("svg");
-		expect(svg).not.toBeNull();
-		// The grayscale Google glyph is composed of four arc <path>s, all in currentColor.
-		const paths = svg?.querySelectorAll("path") ?? [];
-		expect(paths.length).toBe(4);
-		for (const path of paths) expect(path).toHaveAttribute("fill", "currentColor");
-	});
-
-	// Google's sign-in guidelines require the current gradient "G" on a sign-in control and forbid an
-	// outdated or monochrome one, so colour mode is Google's own file, not a redrawing.
-	it("renders google as Google's gradient G file when mono=false (sign-in surfaces)", () => {
-		const { container } = render(<ProviderIcon provider="google" mono={false} size={18} />);
+	// Google's sign-in guidelines require the current gradient "G" and forbid an outdated or
+	// monochrome one, so the G is always Google's own file, never a redrawing.
+	it("renders google as Google's gradient G file", () => {
+		const { container } = render(<ProviderIcon provider="google" size={18} />);
 		expect(container.querySelector("svg")).toBeNull();
 		const img = screen.getByRole("img", { name: "Google" });
 		expect(img).toHaveAttribute("src", "/icons/google/g-logo.png");
@@ -166,12 +155,12 @@ describe("ProviderIcon", () => {
 	});
 
 	it("names the gradient G nothing when decorative", () => {
-		const { container } = render(<ProviderIcon provider="google" mono={false} decorative />);
+		const { container } = render(<ProviderIcon provider="google" decorative />);
 		expect(container.querySelector("img")).toHaveAttribute("alt", "");
 	});
 
 	it("renders bitbucket as Atlassian's light and dark tiles", () => {
-		render(<ProviderIcon provider="bitbucket" mono={false} />);
+		render(<ProviderIcon provider="bitbucket" />);
 		const srcs = screen.getAllByRole("img", { name: "Bitbucket" }).map((i) => i.getAttribute("src"));
 		expect(srcs).toEqual(["/icons/bitbucket/bitbucket-tile-light.svg", "/icons/bitbucket/bitbucket-tile-dark.svg"]);
 	});
@@ -188,18 +177,17 @@ describe("ProviderIcon", () => {
 		expect(screen.queryByRole("img")).not.toBeInTheDocument();
 	});
 
-	it("applies the grayscale mono treatment by default and drops it when mono=false", () => {
-		const { rerender } = render(<ProviderIcon provider="gcp" />);
-		expect(screen.getByRole("img", { name: "GCP" })).toHaveClass("grayscale");
-
-		rerender(<ProviderIcon provider="gcp" mono={false} />);
-		expect(screen.getByRole("img", { name: "GCP" })).not.toHaveClass("grayscale");
-
-		rerender(<ProviderIcon provider="aws" />);
-		for (const img of screen.getAllByRole("img", { name: "AWS" })) expect(img).toHaveClass("grayscale");
-		rerender(<ProviderIcon provider="aws" mono={false} />);
-		for (const img of screen.getAllByRole("img", { name: "AWS" })) expect(img).not.toHaveClass("grayscale");
-	});
+	// Trademark terms outrank the grayscale preference (2026-12-21): AWS §9 forbids changing a
+	// logo's colour, and the other owners say the same, so no mark is ever filtered.
+	it.each(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo", "github", "gitlab", "bitbucket", "google"])(
+		"draws %s with no filter, desaturation or opacity",
+		(slug) => {
+			const { container } = render(<ProviderIcon provider={slug} />);
+			for (const el of container.querySelectorAll("img, svg")) {
+				expect(el.getAttribute("class") ?? "").not.toMatch(/grayscale|opacity-|brightness|invert|saturate|sepia|hue-rotate/);
+			}
+		},
+	);
 
 	it("merges a custom className onto the rendered element", () => {
 		const { rerender, container } = render(

@@ -237,8 +237,7 @@ function JobStatus({
 }
 
 /**
- * The Project cell — the provider logo (full color when the job's cloud identity is connected,
- * grayscale otherwise) + a truncating project name, wrapped in a HoverCard that surfaces the
+ * The Project cell — the provider logo (always in its owner's colours) + a truncating project name, wrapped in a HoverCard that surfaces the
  * provider and a link to open the project. Rows are clickable, so the trigger stops propagation.
  */
 function ProjectCell({
@@ -246,20 +245,17 @@ function ProjectCell({
   projectName,
   projectSlug,
   provider,
-  connected,
 }: {
   orgSlug: string;
   projectName: string | null;
   projectSlug: string | null;
   provider: string | null;
-  connected: boolean;
 }) {
   const t = useTranslations("jobs.columns");
   const icon = provider ? (
     <ProviderIcon
       provider={provider}
       size={18}
-      mono={!connected}
       className="shrink-0"
     />
   ) : null;
@@ -302,7 +298,6 @@ function ProjectCell({
             <ProviderIcon
               provider={provider}
               size={22}
-              mono={!connected}
               className="shrink-0"
             />
           )}
@@ -463,20 +458,13 @@ export function buildJobColumns({
           project_name,
           project_slug,
           cloud_provider,
-          cloud_identity_status,
         } = row.original;
-        // A degraded identity authenticated fine (it just lacks some provisioning
-        // permissions) — it still counts as connected for the color treatment.
-        const connected =
-          cloud_identity_status === "connected" ||
-          cloud_identity_status === "degraded";
         return (
           <ProjectCell
             orgSlug={orgSlug}
             projectName={project_name}
             projectSlug={project_slug}
             provider={cloud_provider}
-            connected={connected}
           />
         );
       },
