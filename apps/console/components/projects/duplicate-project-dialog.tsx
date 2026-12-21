@@ -478,7 +478,7 @@ function OpenDuplicateProjectDialog({
 															<ProviderIcon
 																provider={identity.provider}
 																size={16}
-																className="shrink-0 grayscale"
+																className="shrink-0"
 															/>
 															<span>{identity.name}</span>
 															{identity.displayId && (

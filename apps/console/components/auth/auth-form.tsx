@@ -410,7 +410,7 @@ function ProviderButton({
 					: "h-[46px] w-full min-w-0 gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
 			}
 		>
-			<ProviderIcon provider={provider} size={17} decorative mono={false} />
+			<ProviderIcon provider={provider} size={17} decorative />
 			<span className={compact ? "min-w-0 truncate max-[399px]:sr-only" : "min-w-0 truncate"}>
 				{lookup(PROVIDER_LABELS, provider)}
 			</span>
@@ -462,7 +462,7 @@ function LeadMethodButton({
 			) : method === "passkey" ? (
 				<Fingerprint className="size-4 opacity-80" />
 			) : (
-				<ProviderIcon provider={method} size={17} decorative mono={false} />
+				<ProviderIcon provider={method} size={17} decorative />
 			)}
 			<span className="min-w-0 truncate">
 				{/* "Continue with Bitbucket" does not fit a 320px viewport's card; the

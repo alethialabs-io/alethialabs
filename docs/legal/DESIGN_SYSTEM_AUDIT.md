@@ -556,6 +556,31 @@ production: `icons/github/github-16x16.png`, `icons/github/github-32x32.png` and
 `packages/brand/src/site/primitives.tsx`, which requested two of those deleted paths and was rendered
 by nothing, is deleted.
 
+## Trademark terms outrank the grayscale preference, 21 December 2026
+
+Ruled on 21 December 2026, and it closes the "hyperscaler question" left open above (relayed by the
+coordinating session on the founder's instruction). **Where a vendor's terms forbid recolouring, its mark is shown in its
+official colours. Where the vendor publishes a monochrome or light/dark rendering, that file is
+drawn instead of a CSS-desaturated colour logo.** Every owner on record forbids alteration or was
+not found to permit it, so from this date no vendor mark is filtered, desaturated or faded anywhere:
+
+- `ProviderIcon` (`@repo/ui`), `GitProviderIcon` and `ConnectorIcon` no longer take a `mono` prop
+  and apply no filter. GitLab is no longer flattened to a `brightness-0` silhouette; Google's "G" is
+  always Google's gradient file (Google forbids a monochrome G).
+- A cloud with no connected account, a disconnected connector and an unverified alert channel say
+  so in their status text and dot, not by greying the mark.
+- The public site's `Prov` and logo row, the evidence funnel and the duplicate-project picker lost
+  their `grayscale` / `opacity-*` classes.
+
+Each entry of `packages/assets/brand-marks.json` now records `colour`: its `rule`
+(`official-colours`, or `official-monochrome` where the files are the owner's monochrome or
+light/dark renderings — GitHub, DigitalOcean, Docker, OpenAI), `filter: "forbidden"`, and the
+`basis` in the owner's words. Where no term was found (Google Cloud, Azure, Alibaba Cloud, Hetzner,
+Google Chat), the basis says so and the default for a trademark — no alteration — applies.
+`scripts/check-brand-marks.mjs` rule `mark-filter` fails on a filter class, `opacity-*`, `filter:`
+or `mono` prop in a mark component or in the opening tag of one, and on an entry without a colour
+rule. It does not read a filter on an ancestor element; that boundary is stated in the script.
+
 ## Release and change controls
 
 1. Every new asset records creator, date, source, tools, licence, and assignment.

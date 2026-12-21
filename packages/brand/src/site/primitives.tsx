@@ -160,9 +160,9 @@ export function Icon({
  */
 export type ProviderId = Provider;
 
-/** Grayscale cloud-provider logo. */
+/** A cloud provider's logo, in its owner's colours (trademark terms forbid recolouring it). */
 export function Prov({ id, size = 14 }: { id: ProviderId; size?: number }) {
-	return <ProviderIcon provider={id} size={size} className="grayscale opacity-90" />;
+	return <ProviderIcon provider={id} size={size} />;
 }
 
 /* ---------- section marker ("01 — Label") ---------- */

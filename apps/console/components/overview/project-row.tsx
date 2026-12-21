@@ -26,7 +26,6 @@ export function ProjectRow({
 	orgSlug,
 	isFavorite,
 	onToggleFavorite,
-	providerConnected,
 	cloudUnavailable,
 }: {
 	project: ProjectListItem;
@@ -34,8 +33,6 @@ export function ProjectRow({
 	isFavorite: boolean;
 	/** Stars or unstars the project. Absent while nobody is signed in to star it for. */
 	onToggleFavorite?: () => void;
-	/** The project's cloud has a connected account: its mark is drawn in colour. */
-	providerConnected: boolean;
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
@@ -57,7 +54,6 @@ export function ProjectRow({
 						<ProviderIcon
 							provider={provider}
 							size={18}
-							mono={!providerConnected}
 							className="shrink-0"
 						/>
 					) : (

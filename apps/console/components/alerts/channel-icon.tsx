@@ -3,8 +3,10 @@
 
 // Brand glyphs for the alert-channel transports. Slack uses its 4-colour mark; Google Chat is
 // Google's own 2026 file; the other brand marks are single-path (brand colour). Webhook/Email/Teams fall back to lucide
-// glyphs (Teams has no open brand icon). Following the connectors convention, an inactive
-// channel renders grayscale/muted and an active (verified) one renders in full colour.
+// glyphs (Teams has no open brand icon). A brand mark is ALWAYS in its owner's colours, verified or
+// not (trademark terms forbid recolouring; packages/assets/brand-marks.json, rule `mark-filter` in
+// scripts/check-brand-marks.mjs): an unverified channel says so in its status, not by greying the
+// mark. Only the lucide glyphs, which are not brands, are muted while inactive.
 
 import { Mail, MessagesSquare, Webhook } from "lucide-react";
 import type { AlertChannelType } from "@/lib/db/schema/enums";
@@ -51,12 +53,12 @@ const GLYPH: Partial<
 interface ChannelIconProps {
 	type: AlertChannelType;
 	size?: number;
-	/** Full-colour when true; grayscale/muted otherwise. Defaults to true. */
+	/** Verified. Mutes the lucide fallback glyphs when false; never alters a brand mark. Defaults to true. */
 	active?: boolean;
 	className?: string;
 }
 
-/** Transport brand icon, grayscale when inactive. */
+/** Transport icon: the brand's mark as supplied, or a lucide glyph muted while inactive. */
 export function ChannelIcon({
 	type,
 	size = 20,
@@ -69,7 +71,7 @@ export function ChannelIcon({
 				viewBox="0 0 122.8 122.8"
 				width={size}
 				height={size}
-				className={cn("shrink-0", !active && "grayscale opacity-90", className)}
+				className={cn("shrink-0", className)}
 				aria-hidden="true"
 			>
 				<path
@@ -103,7 +105,7 @@ export function ChannelIcon({
 				aria-hidden="true"
 				width={size}
 				height={size}
-				className={cn("shrink-0 object-contain", !active && "grayscale opacity-90", className)}
+				className={cn("shrink-0 object-contain", className)}
 			/>
 		);
 	}
@@ -116,8 +118,8 @@ export function ChannelIcon({
 				width={size}
 				height={size}
 				fill="currentColor"
-				className={cn("shrink-0", !active && "text-muted-foreground", className)}
-				style={active ? { color: brand.color } : undefined}
+				className={cn("shrink-0", className)}
+				style={{ color: brand.color }}
 				aria-hidden="true"
 			>
 				<path d={brand.d} />
