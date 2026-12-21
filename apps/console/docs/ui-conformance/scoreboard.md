@@ -228,13 +228,13 @@ has a column of its own for the same reason — it is a fact about the instrumen
 | **H7** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
 | **H8** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
 | **H9** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **F1** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F2** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F3** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F4** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F5** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F6** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F7** | F | `check-filter-standard` | 21 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F1** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F2** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F3** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F4** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F5** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F6** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F7** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
 | **F8** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
 | **F9** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
 | **F10** | F | live — `interaction` | 15 | 0 | 25 | 7 | 1.00 | `no-search-field` 1, `not-a-list-page` 24 |
@@ -319,7 +319,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 
 | route | S | T | H | F | R | B | overall |
 |---|---|---|---|---|---|---|---|
-| `/[org]/~/jobs/[id]` | 3/4 · 0.75 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **0.97** · 5 withheld of 47 |
+| `/[org]/~/jobs/[id]` | 3/4 · 0.75 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **0.97** · 5 withheld of 47 |
 | `/[org]` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/[project]` · | all N/A | 3/3 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 3 withheld of 47 |
 | `/[org]/[project]/architecture` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 6 withheld of 47 |
