@@ -9,12 +9,14 @@ import { prefetchServiceTokens } from "@/components/settings/tokens/tokens-prefe
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readServiceTokenPermissions } from "@/lib/rpc/procedures/agents";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Service tokens · Settings",
-	description: "Tokens that let pipelines and scripts use Alethia without a person signed in.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("tokensTitle"), description: t("tokensDescription") });
+}
 
 /**
  * `/{org}/~/settings/tokens` — the org's service tokens (AGT-L2-U3): list, create with the

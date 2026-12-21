@@ -11,6 +11,7 @@
 // outside the plan (`FactList`). Anything scoped to the range picker belongs to `OverTimeCard`;
 // anything a picker cannot move belongs to the fact list.
 
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { formatMinutes } from "@repo/format";
 import { RegionError } from "@repo/ui/region-error";
@@ -222,6 +223,7 @@ export function FactRead<T>({
 	/** Whether a failure is an expected refusal rather than a fault. */
 	isRefusal: (error: unknown) => boolean;
 }) {
+	const t = useTranslations("settings.usage");
 	if (read.data !== undefined) return <>{render(read.data)}</>;
 	if (!read.isError) {
 		// A span with the Skeleton primitive's look, not the primitive: it renders a `<div>`, and
@@ -237,20 +239,20 @@ export function FactRead<T>({
 	if (isRefusal(read.error)) {
 		return (
 			<span data-state="refused" className="font-sans text-text-tertiary">
-				Not available to you
+				{t("notAvailable")}
 			</span>
 		);
 	}
 	return (
 		<span data-state="error" className="inline-flex items-baseline gap-2 font-sans">
-			<span className="text-destructive">Couldn&apos;t load</span>
+			<span className="text-destructive">{t("couldntLoad")}</span>
 			<button
 				type="button"
-				aria-label={`Retry loading ${what}`}
+				aria-label={t("retryLoading", { what })}
 				onClick={() => void read.refetch()}
 				className="rounded-sm text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				Retry
+				{t("retry")}
 			</button>
 		</span>
 	);
@@ -303,18 +305,11 @@ type Metric = UsageMetric;
  * its unit, so pairing `21h 24m` with "runner minutes" says minutes twice. */
 const METRICS: {
 	id: Metric;
-	label: string;
 	format: (n: number) => string;
-	noun: string;
 }[] = [
-	{
-		id: "runnerMinutes",
-		label: "Runner minutes",
-		format: formatMinutes,
-		noun: "runner time",
-	},
-	{ id: "jobs", label: "Jobs", format: count, noun: "jobs" },
-	{ id: "aiCredits", label: "AI credits", format: count, noun: "AI credits" },
+	{ id: "runnerMinutes", format: formatMinutes },
+	{ id: "jobs", format: count },
+	{ id: "aiCredits", format: count },
 ];
 
 /**
@@ -368,8 +363,9 @@ export function OverTimeCard<T extends { date: string } & Record<Metric, number>
 	// window and is never 0 for a real range — so the old `series.length > 0` test drew a flat row
 	// of 2px stubs (the bars' minimum height) for a window in which nothing happened.
 	const empty = series !== undefined && !series.some((p) => p[metric] > 0);
+	const t = useTranslations("settings.usage");
 	const format = active?.format ?? count;
-	const noun = active?.noun ?? "";
+	const noun = t(`metricNouns.${metric}`);
 	return (
 		<div className="overflow-hidden rounded-lg border border-border bg-surface p-5 shadow-sm">
 			<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -379,7 +375,7 @@ export function OverTimeCard<T extends { date: string } & Record<Metric, number>
 				    tablist that announces "tab 1 of 3" and then does nothing on an arrow key is
 				    worse for a screen-reader user than the plain buttons this was. These are
 				    toggles that swap one chart's series, and that is what a pressed button is. */}
-				<div className="flex gap-1" role="group" aria-label="Metric">
+				<div className="flex gap-1" role="group" aria-label={t("metric")}>
 					{METRICS.map((m) => (
 						<button
 							key={m.id}
@@ -393,7 +389,7 @@ export function OverTimeCard<T extends { date: string } & Record<Metric, number>
 									: "text-text-tertiary hover:text-text-secondary",
 							)}
 						>
-							{m.label}
+							{t(`metrics.${m.id}`)}
 						</button>
 					))}
 				</div>
@@ -420,15 +416,15 @@ export function OverTimeCard<T extends { date: string } & Record<Metric, number>
 				onRetry ? (
 					<RegionError
 						className="min-h-28 border-0 p-0 md:p-0"
-						title="Usage over time is unavailable"
-						description="We couldn't load this window."
+						title={t("overTimeUnavailable")}
+						description={t("windowFailed")}
 						onRetry={onRetry}
 					/>
 				) : (
 					<EmptyState
 						className="h-28 border-0 p-0 md:p-0"
-						title="Usage over time is unavailable"
-						description="We couldn't load this window. Pick the range again to retry."
+						title={t("overTimeUnavailable")}
+						description={t("windowFailedPick")}
 					/>
 				)
 			) : series === undefined ? (
@@ -437,8 +433,8 @@ export function OverTimeCard<T extends { date: string } & Record<Metric, number>
 				<EmptyState
 					data-state="empty"
 					className="h-28 border-0 p-0 md:p-0"
-					title="No usage in this range"
-					description={`No ${noun} in the window you picked.`}
+					title={t("noUsageTitle")}
+					description={t("noUsageDescription", { noun })}
 				/>
 			) : (
 				<Bars points={series} pick={(p) => p[metric]} />

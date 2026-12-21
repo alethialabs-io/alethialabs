@@ -6,6 +6,7 @@
 // from Settings → Billing → "Redeem a code" or `/redeem`. It only checks the code's SHAPE and opens
 // the link the code belongs to; that page reads the code and says whether it works.
 
+import { useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -14,7 +15,9 @@ import { Button } from "@repo/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { ConsentHeading } from "@/components/auth/consent/consent-heading";
-import { EYEBROW, TYPED } from "./redeem-copy";
+import {
+	useRedeemCopy,
+} from "./redeem-copy";
 import { linkPath } from "./redeem-model";
 
 /** A typed code as the server reads it: upper case, spaces and hyphens dropped. */
@@ -35,21 +38,26 @@ export function readTypedCode(raw: string): { kind: "gift" | "pass"; code: strin
 	return { kind: prefix === "GIFT" ? "gift" : "pass", code: [prefix, ...groups].join("-") };
 }
 
-const typedCodeSchema = z.object({
-	code: z
-		.string()
-		.trim()
-		.min(1, TYPED.wrongShape)
-		.max(64, TYPED.wrongShape)
-		.refine((v) => readTypedCode(v) !== null, TYPED.wrongShape),
-});
+/** The typed-code form's schema, refusing with `wrongShape` in the interface language. */
+function typedCodeSchema(wrongShape: string) {
+	return z.object({
+		code: z
+			.string()
+			.trim()
+			.min(1, wrongShape)
+			.max(64, wrongShape)
+			.refine((v) => readTypedCode(v) !== null, wrongShape),
+	});
+}
 
-type TypedCodeValues = z.infer<typeof typedCodeSchema>;
+type TypedCodeValues = z.infer<ReturnType<typeof typedCodeSchema>>;
 
 /** The typed-code form. */
 export function TypedCodeForm() {
+	const copy = useRedeemCopy();
 	const router = useRouter();
-	const form = useForm<TypedCodeValues>({ resolver: zodResolver(typedCodeSchema), defaultValues: { code: "" } });
+	const schema = useMemo(() => typedCodeSchema(copy.TYPED.wrongShape), [copy]);
+	const form = useForm<TypedCodeValues>({ resolver: zodResolver(schema), defaultValues: { code: "" } });
 
 	/** Opens the link the code belongs to. */
 	const submit = form.handleSubmit((values) => {
@@ -60,20 +68,20 @@ export function TypedCodeForm() {
 	return (
 		<Form {...form}>
 			<form noValidate onSubmit={(e) => void submit(e)} className="space-y-6" aria-labelledby="redeem-typed-title">
-				<ConsentHeading eyebrow={EYEBROW.redeem} title={TYPED.title} id="redeem-typed-title">
-					{TYPED.lede}
+				<ConsentHeading eyebrow={copy.EYEBROW.redeem} title={copy.TYPED.title} id="redeem-typed-title">
+					{copy.TYPED.lede}
 				</ConsentHeading>
 				<FormField
 					control={form.control}
 					name="code"
 					render={({ field }) => (
 						<FormItem>
-							<FormLabel>{TYPED.label}</FormLabel>
+							<FormLabel>{copy.TYPED.label}</FormLabel>
 							<FormControl>
 								<Input
 									{...field}
 									className="font-mono"
-									placeholder={TYPED.placeholder}
+									placeholder={copy.TYPED.placeholder}
 									autoComplete="off"
 									autoCapitalize="characters"
 									spellCheck={false}
@@ -84,7 +92,7 @@ export function TypedCodeForm() {
 					)}
 				/>
 				<Button type="submit" size="lg" className="h-12 w-full" pending={form.formState.isSubmitting}>
-					{TYPED.submit}
+					{copy.TYPED.submit}
 				</Button>
 			</form>
 		</Form>

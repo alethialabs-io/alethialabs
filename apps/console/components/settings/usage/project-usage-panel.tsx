@@ -25,6 +25,7 @@
 // that is the one honest difference between the two pages, and `formatMinutes` (not `formatQuota`)
 // is where it shows.
 
+import { useTranslations } from "next-intl";
 import { formatMinutes, formatMonthlyRate } from "@repo/format";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Info } from "lucide-react";
@@ -62,6 +63,7 @@ function isRefusal(error: unknown): boolean {
  * the server page; every read is tenant-guarded server-side against the actor's active org.
  */
 export function ProjectUsagePanel({ projectId }: { projectId: string }) {
+	const t = useTranslations("settings.usage");
 	const orgSlug = useActiveOrgSlug();
 
 	const picker = useUsageRange();
@@ -94,8 +96,8 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 		// that refetches every read the panel needs.
 		return (
 			<RegionError
-				title="Couldn't load usage"
-				description="Something went wrong fetching this project's usage. Check your connection and try again."
+				title={t("loadFailedTitle")}
+				description={t("projectLoadFailed")}
 				onRetry={() => {
 					void usage.refetch();
 					void counts.refetch();
@@ -120,7 +122,7 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 						href={globalHref(orgSlug, "usage")}
 						className="inline-flex items-center gap-1 text-ui-sm text-text-secondary transition-colors hover:text-text-primary"
 					>
-						View organization usage
+						{t("viewOrgUsage")}
 						<ArrowUpRight size={13} />
 					</Link>
 				}
@@ -129,11 +131,11 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 			{/* 1 · Metered this period — runner job-minutes + AI credits, the units Alethia bills
 			    for and can attribute to one project. The org page's section 1 in its project form:
 			    a project has no quota, so these are readouts and not gauges. */}
-			<SettingsSection title="Metered usage this period">
+			<SettingsSection title={t("meteredThisPeriod")}>
 				<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 					<FactList>
 						<Fact
-							label="Runner job-minutes"
+							label={t("runnerJobMinutes")}
 							value={
 								// `jobMinutes` is a float; a local Math.round here was one of the four
 								// disagreeing minutes readouts. formatMinutes owns the rounding now.
@@ -142,29 +144,27 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 								// `usage.data` is defined here: the panel returned above without it.
 								formatMinutes(usage.data.jobMinutes)
 							}
-							sub={`${count(usage.data.jobCount)} managed jobs this period`}
+							sub={t("managedJobs", { count: count(usage.data.jobCount) })}
 						/>
 						<Fact
-							label="AI credits used"
+							label={t("aiCreditsUsed")}
 							// Its own read, with its own failure: a failed AI read says so and offers a
 							// retry instead of a dash that reads as "none" (#6825, D-31).
 							value={
 								<FactRead
 									read={ai}
-									what="AI credits"
+									what={t("aiCreditsWhat")}
 									isRefusal={isRefusal}
 									render={(d) => count(d.creditsThisPeriod)}
 								/>
 							}
-							sub="attributed to this project *"
+							sub={t("attributed")}
 						/>
 					</FactList>
 					<div className="flex items-center gap-2 border-t border-border bg-surface-sunken px-6 py-[14px] text-ui-sm text-text-tertiary">
 						<Info size={13} />
 						<span>
-							* AI credits are attributed to a project via the scan job or agent thread
-							that spent them; usage that isn&apos;t tied to a project (e.g. support
-							Ask&nbsp;AI) is counted only at the organization level.
+							{t("attributionNote")}
 						</span>
 					</div>
 				</div>
@@ -174,7 +174,7 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 			    can move. The project's job total lived in the Resources card above the picker;
 			    it lives beside the picker now. */}
 			<SettingsSection
-				title="Usage over time"
+				title={t("overTime")}
 				action={
 					<div className="flex flex-wrap items-center gap-2">
 						<QuickRangeFilter
@@ -204,37 +204,37 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 			    the plan. Same position, same closing row and same provider footnote as the org
 			    page's third section, because it is the same distinction one scope down. The org
 			    page stated that separately-billed caveat and this page did not. */}
-			<SettingsSection title="Resources">
+			<SettingsSection title={t("resources")}>
 				<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 					<FactList>
 						<Fact
-							label="Clusters"
+							label={t("clusters")}
 							value={
 								<FactRead
 									read={counts}
-									what="clusters"
+									what={t("clustersWhat")}
 									isRefusal={isRefusal}
 									render={(d) => count(d.clusters)}
 								/>
 							}
-							sub="under management"
+							sub={t("underManagement")}
 						/>
 						<Fact
-							label="Running jobs"
+							label={t("runningJobs")}
 							value={count(usage.data.runningJobs)}
-							sub="in flight right now"
+							sub={t("inFlight")}
 						/>
 						{/* In the list, not under it — see the sibling comment in usage-panel.tsx. */}
 						<Fact
 							className="border-t bg-surface-sunken"
 							icon={<Info size={13} />}
-							label="Estimated cloud spend for this project"
+							label={t("projectSpend")}
 							// A failed cost read is an error with a retry, never "—": a dash under a
 							// money label reads as "costs nothing" (#6825, D-31).
 							value={
 								<FactRead
 									read={counts}
-									what="estimated cloud spend"
+									what={t("projectSpendWhat")}
 									isRefusal={isRefusal}
 									render={(d) => formatMonthlyRate(d.estimatedMonthlyCost)}
 								/>
@@ -243,7 +243,7 @@ export function ProjectUsagePanel({ projectId }: { projectId: string }) {
 					</FactList>
 					<div className="flex items-center gap-2 border-t border-border bg-surface-sunken px-6 py-[14px] text-ui-sm text-text-tertiary">
 						<Info size={13} />
-						Your cloud-resource spend is billed separately by your provider.
+						{t("billedSeparately")}
 					</div>
 				</div>
 			</SettingsSection>

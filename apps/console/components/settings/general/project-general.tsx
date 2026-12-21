@@ -21,6 +21,7 @@ import Link from "next/link";
 import { projectGlobalHref } from "@/lib/routing";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -62,24 +63,13 @@ const nameForm = z.object({ name: projectNameSchema });
 type NameForm = z.input<typeof nameForm>;
 
 /**
- * What the delete confirmation says before anything is sent: what goes, and the rule the server
- * applies (`removeProject` refuses while an environment is live or in flight).
- */
-const DELETE_RULE = "This permanently deletes the project. This cannot be undone.";
-
-/** What the typed delete confirmation lists above the name field. */
-const DELETE_CONSEQUENCES = [
-  "Its environments, design, and promotion history are removed.",
-  "Provisioned cloud resources are not touched — destroy the environments first, from each one's menu on the Environments page.",
-] as const;
-
-/**
  * The project General settings page body. Four renders, never confused (RUBRIC B4): the form, a
  * refusal (forbidden), an error with a retry, and "gone" — a project deleted or renamed away while
  * the page was open, which the `projects` topic brings here. The skeleton shows only if the
  * server's prefetch did not land.
  */
 export function ProjectGeneral({ project, orgSlug }: { project: string; orgSlug: string }) {
+  const t = useTranslations("settings.project");
   const query = useQuery(
     orpc.settings.project.queryOptions({ input: { project }, retry: retryUnlessRefused }),
   );
@@ -89,7 +79,7 @@ export function ProjectGeneral({ project, orgSlug }: { project: string; orgSlug:
       const refusal = readRefusalOf(query.error);
       if (refusal) return <GeneralRefusal refusal={refusal} />;
       return (
-        <RegionError title="Couldn't load project settings" onRetry={() => void query.refetch()} />
+        <RegionError title={t("loadFailed")} onRetry={() => void query.refetch()} />
       );
     }
     return <ProjectGeneralSkeleton />;
@@ -99,8 +89,8 @@ export function ProjectGeneral({ project, orgSlug }: { project: string; orgSlug:
     return (
       <GeneralRefusal
         refusal="not-found"
-        title="This project is gone"
-        description="It was deleted, or its address changed, while this page was open."
+        title={t("goneTitle")}
+        description={t("goneDescription")}
       />
     );
   }
@@ -116,6 +106,7 @@ function ProjectGeneralForm({
   project: ProjectGeneralRow;
   orgSlug: string;
 }) {
+  const t = useTranslations("settings.project");
   const router = useRouter();
   const nameErrorId = useId();
   const form = useForm<NameForm>({
@@ -134,7 +125,7 @@ function ProjectGeneralForm({
     // Every key that shows this project's name: this page, and the shell's list (the switcher,
     // breadcrumbs, palette and project list read `workspace.projects`).
     invalidates: [orpc.settings.project.key(), orpc.workspace.projects.key()],
-    successMessage: "Project updated.",
+    successMessage: t("updatedToast"),
     // The SERVER's refusal (a name another project holds) lands under the name field; a message
     // about anything else lands in the form's root error rather than nowhere.
     form: { instance: form, fields: ["name"] },
@@ -149,7 +140,7 @@ function ProjectGeneralForm({
     // The project is gone, so its own reads would only refetch into a 404; the shell's list is
     // what still shows it.
     invalidates: [orpc.workspace.projects.key()],
-    successMessage: "Project deleted.",
+    successMessage: t("deletedToast"),
     onSuccess: () => router.push(`/${orgSlug}`),
   });
 
@@ -170,14 +161,14 @@ function ProjectGeneralForm({
 
   return (
     <div>
-      <SettingsSection title="Project profile">
+      <SettingsSection title={t("profile")}>
         <SettingsPanel>
-          <form noValidate onSubmit={onSave} aria-label="Project settings">
+          <form noValidate onSubmit={onSave} aria-label={t("formLabel")}>
             {/* A viewer who may not rename cannot edit either: the field is read-only, and Save
                 says why. */}
             <fieldset disabled={!project.canManage} className="m-0 min-w-0 border-0 p-0">
               <div className="py-1">
-                <SettingsField label="Project name" hint="Shown across the console and the CLI.">
+                <SettingsField label={t("nameLabel")} hint={t("nameHint")}>
                   <SettingsInput
                     className={cn(settingsControl, settingsControlSize)}
                     autoComplete="off"
@@ -194,8 +185,8 @@ function ProjectGeneralForm({
                   )}
                 </SettingsField>
                 <SettingsField
-                  label="Project URL"
-                  hint="The slug in this project's URLs — kept stable across renames."
+                  label={t("urlLabel")}
+                  hint={t("urlHint")}
                 >
                   {/* Read-only, so NOT on the input surface (#6117, F039): a sunken bordered box
                       beside the editable name field read as a second field that ignored clicks. */}
@@ -206,18 +197,18 @@ function ProjectGeneralForm({
                 {/* Classification (Workstream B) — chips, and a picker for a viewer who may edit
                     this project (the control also requires the org's classification edit). */}
                 <SettingsField
-                  label="Classification"
-                  hint="Pin this project's classification values (e.g. Environment, Team)."
+                  label={t("classificationLabel")}
+                  hint={t("classificationHint")}
                 >
                   <ClassificationControl kind="project" id={project.id} canEdit={project.canManage} />
                 </SettingsField>
               </div>
             </fieldset>
             <FormRootError form={form} className="mx-[22px] mb-3" />
-            <SettingsCardFoot note="Applies across the console">
+            <SettingsCardFoot note={t("saveNote")}>
               <DisabledReason reason={editReason}>
                 <Button type="submit" size="sm" disabled={!isDirty || busy}>
-                  {busy ? "Saving…" : "Save changes"}
+                  {busy ? t("saving") : t("save")}
                 </Button>
               </DisabledReason>
             </SettingsCardFoot>
@@ -228,26 +219,23 @@ function ProjectGeneralForm({
       {/* Where the design lives: the console or a design file in git (#6937). */}
       <DesignSourceSection projectId={project.id} orgSlug={orgSlug} />
 
-      <SettingsSection title="Danger zone" className="mb-0">
+      <SettingsSection title={t("danger")} className="mb-0">
         <SettingsPanel danger>
           <SettingsDangerRow
-            title="Delete project"
-            description={
-              <>
-                Permanently delete{" "}
-                {/* A name with no spaces in it must still wrap inside the card (F014). */}
-                <span className="[overflow-wrap:anywhere]">{project.project_name}</span>, its
-                environments, design, and history. This destroys no cloud resources —{" "}
-                {/* Where Destroy is: each environment's row menu (beta run 2026-12-21). */}
+            title={t("deleteTitle")}
+            description={t.rich("deleteDescription", {
+              // A name with no spaces in it must still wrap inside the card (F014).
+              name: () => <span className="[overflow-wrap:anywhere]">{project.project_name}</span>,
+              // Where Destroy is: each environment's row menu (beta run 2026-12-21).
+              environments: (chunks) => (
                 <Link
                   href={projectGlobalHref(orgSlug, project.slug ?? project.id, "environments")}
                   className="underline underline-offset-2"
                 >
-                  destroy the environments first
+                  {chunks}
                 </Link>
-                . Cannot be undone.
-              </>
-            }
+              ),
+            })}
           >
             {/* The name says WHAT it deletes: the dialog is titled "Delete this project?", and a
                 trigger announced only as "Delete" disagreed with it (#4462). */}
@@ -255,11 +243,11 @@ function ProjectGeneralForm({
               <Button
                 variant="outline"
                 size="sm"
-                aria-label="Delete project"
+                aria-label={t("deleteLabel")}
                 disabled={remove.isPending}
                 onClick={() => setConfirmingDelete(true)}
               >
-                {remove.isPending ? "Deleting…" : "Delete"}
+                {remove.isPending ? t("deleting") : t("delete")}
               </Button>
             </DisabledReason>
           </SettingsDangerRow>
@@ -279,14 +267,14 @@ function ProjectGeneralForm({
       <ConfirmAction
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
-        title="Delete this project?"
-        description={DELETE_RULE}
-        confirmLabel="Delete project"
-        pendingLabel="Deleting…"
+        title={t("deleteConfirmTitle")}
+        description={t("deleteRule")}
+        confirmLabel={t("deleteLabel")}
+        pendingLabel={t("deleting")}
         severity={{
           level: "destroy",
           subject: project.project_name,
-          consequences: DELETE_CONSEQUENCES,
+          consequences: [t("deleteConsequenceRemoved"), t("deleteConsequenceCloud")],
         }}
         gate={deleteBlockers.gate}
         blocked={deleteBlockers.blocked}
