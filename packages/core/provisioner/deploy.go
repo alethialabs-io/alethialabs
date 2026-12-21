@@ -1784,13 +1784,9 @@ func verifyApplied(ctx context.Context, tf appliedStateReader, planJSON *tfjson.
 	}
 	result.VerifyReport = rep
 	if result.VerifyReceipt != nil {
-		if post, pErr := verify.NewPostApplyEvidence(rep, state, time.Now().UTC().Format(time.RFC3339)); pErr != nil {
-			fmt.Fprintf(stderr, "Warning: post-apply verdict not sealed into the receipt: %v\n", pErr)
-		} else {
-			receipt := result.VerifyReceipt.Receipt
-			receipt.PostApply = post
-			result.VerifyReceipt = signReceipt(receipt, stdout)
-		}
+		receipt := result.VerifyReceipt.Receipt
+		receipt.PostApply = verify.NewPostApplyEvidence(rep, state, time.Now().UTC().Format(time.RFC3339))
+		result.VerifyReceipt = signReceipt(receipt, stdout)
 	}
 	if unresolved := rep.Unwaived(override); len(unresolved) > 0 {
 		return fmt.Errorf("verification after apply FAILED: controls %v fail on the applied state (catalog %s). The apply completed and the infrastructure exists — fix the configuration and re-apply, or destroy it",

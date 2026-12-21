@@ -135,3 +135,11 @@ func TestTemplatesAttachOnlyCataloguedManagedPolicies(t *testing.T) {
 		t.Fatal("found no AWS-managed policy ARN in the AWS template: the scan is broken, not the template clean")
 	}
 }
+
+// TestAWSManagedCatalogThatDoesNotDecodeIsEmpty: a broken catalog degrades to "every managed ARN is
+// a coverage gap", never to a panic in the runner.
+func TestAWSManagedCatalogThatDoesNotDecodeIsEmpty(t *testing.T) {
+	if c := decodeAWSManaged([]byte("{")); len(c.Policies) != 0 || c.Snapshot != "" {
+		t.Fatalf("a broken catalog decoded to %+v", c)
+	}
+}

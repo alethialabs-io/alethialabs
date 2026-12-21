@@ -116,17 +116,13 @@ type PostApplyEvidence struct {
 	EvaluatedAt string `json:"evaluated_at,omitempty"`
 }
 
-// NewPostApplyEvidence seals a post-apply report and the state it read.
-func NewPostApplyEvidence(rep *Report, state *tfjson.State, evaluatedAt string) (*PostApplyEvidence, error) {
-	b, err := json.Marshal(rep)
-	if err != nil {
-		return nil, err
-	}
+// NewPostApplyEvidence seals a post-apply report and the state it read. A Report holds only
+// strings, integers and slices of its own types, so its JSON round trip into a map cannot fail.
+func NewPostApplyEvidence(rep *Report, state *tfjson.State, evaluatedAt string) *PostApplyEvidence {
+	b, _ := json.Marshal(rep)
 	var obj map[string]any
-	if err := json.Unmarshal(b, &obj); err != nil {
-		return nil, err
-	}
-	return &PostApplyEvidence{StateSHA256: StateSHA256(state), Verdict: rep.Verdict, Report: obj, EvaluatedAt: evaluatedAt}, nil
+	_ = json.Unmarshal(b, &obj)
+	return &PostApplyEvidence{StateSHA256: StateSHA256(state), Verdict: rep.Verdict, Report: obj, EvaluatedAt: evaluatedAt}
 }
 
 // Decoded returns the sealed post-apply report as a Report.

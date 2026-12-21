@@ -48,13 +48,16 @@ type awsManagedPolicy struct {
 // awsManaged is decoded once at init. A catalog that does not decode is a build defect, and the
 // test suite reads it; at runtime it degrades to an empty catalog (every managed ARN a coverage
 // gap, as before) rather than panicking the runner.
-var awsManaged = func() awsManagedCatalog {
+var awsManaged = decodeAWSManaged(awsManagedPoliciesJSON)
+
+// decodeAWSManaged decodes a catalog document; one that does not decode is the empty catalog.
+func decodeAWSManaged(b []byte) awsManagedCatalog {
 	var c awsManagedCatalog
-	if err := json.Unmarshal(awsManagedPoliciesJSON, &c); err != nil {
+	if err := json.Unmarshal(b, &c); err != nil {
 		return awsManagedCatalog{}
 	}
 	return c
-}()
+}
 
 // awsManagedPolicyPrefix is the ARN prefix of an AWS-managed policy in the partition the catalog
 // was read from.

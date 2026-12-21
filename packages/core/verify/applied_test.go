@@ -207,11 +207,7 @@ func postApplyReceipt(t *testing.T) Receipt {
 		t.Fatal(err)
 	}
 	r := BuildReceipt(BuildReceiptParams{Report: pre, PlanBytes: []byte("plan"), EvaluatedAt: "2026-12-21T10:00:00Z"})
-	post, err := NewPostApplyEvidence(rep, appliedState("x"), "2026-12-21T10:05:00Z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.PostApply = post
+	r.PostApply = NewPostApplyEvidence(rep, appliedState("x"), "2026-12-21T10:05:00Z")
 	return r
 }
 
@@ -286,8 +282,47 @@ func TestStateSHA256(t *testing.T) {
 	if StateSHA256(nil) != "" {
 		t.Error("nil state should hash to empty")
 	}
+	broken := appliedState("a")
+	broken.Values.RootModule.ChildModules[0].Resources[0].SensitiveValues = json.RawMessage("{")
+	if StateSHA256(broken) != "" {
+		t.Error("a state that does not encode should hash to empty, not to the hash of nothing")
+	}
 	a, b := StateSHA256(appliedState("a")), StateSHA256(appliedState("b"))
 	if len(a) != 64 || a == b {
 		t.Errorf("state hashes: %q %q", a, b)
+	}
+}
+
+// TestPostApplyDecodedRefusesAMalformedReport: a sealed report that is not a Report shape, or not
+// JSON at all, is an error rather than a zero report that reads as "nothing evaluated".
+func TestPostApplyDecodedRefusesAMalformedReport(t *testing.T) {
+	for name, rep := range map[string]map[string]any{
+		"summary is not an object": {"summary": "x"},
+		"not encodable":            {"x": make(chan int)},
+	} {
+		if _, err := (&PostApplyEvidence{Report: rep}).Decoded(); err == nil {
+			t.Errorf("%s: decoded without error", name)
+		}
+	}
+}
+
+// TestStateValuesSkipsWhatIsNotAManagedInstance: data sources, nil entries, valueless resources and
+// a missing root module contribute nothing.
+func TestStateValuesSkipsWhatIsNotAManagedInstance(t *testing.T) {
+	st := &tfjson.State{Values: &tfjson.StateValues{RootModule: &tfjson.StateModule{
+		Resources: []*tfjson.StateResource{
+			nil,
+			{Address: "data.aws_iam_policy_document.x", Mode: tfjson.DataResourceMode, AttributeValues: map[string]any{"json": "{}"}},
+			{Address: "aws_iam_role.novalues", Mode: tfjson.ManagedResourceMode},
+			{Address: "aws_iam_role.kept", Mode: tfjson.ManagedResourceMode, AttributeValues: map[string]any{"name": "k"}},
+		},
+		ChildModules: []*tfjson.StateModule{nil},
+	}}}
+	got := stateValues(st)
+	if len(got) != 1 || got["aws_iam_role.kept"] == nil {
+		t.Fatalf("stateValues = %v, want only the managed instance with values", got)
+	}
+	if got := stateValues(&tfjson.State{Values: &tfjson.StateValues{}}); len(got) != 0 {
+		t.Fatalf("no root module: %v", got)
 	}
 }
