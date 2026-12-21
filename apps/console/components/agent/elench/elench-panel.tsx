@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Maximize2, Plus, X } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { SHELL_HEADER } from "@/components/shell/shell-metrics";
@@ -44,6 +45,7 @@ export function ElenchPanel({
 	onNewChat: () => void;
 	children: ReactNode;
 }) {
+	const t = useTranslations("agent.panelShell");
 	const maximize = useElenchStore((s) => s.maximize);
 	const close = useElenchStore((s) => s.close);
 
@@ -55,7 +57,7 @@ export function ElenchPanel({
 		>
 			<div
 				role="dialog"
-				aria-label="Elench assistant"
+				aria-label={t("label")}
 				style={{ width: ELENCH_PANEL_W }}
 				className="flex h-full max-w-full flex-col border-l border-border bg-background"
 			>
@@ -70,7 +72,7 @@ export function ElenchPanel({
 					<div className="ml-auto flex items-center gap-0.5 text-muted-foreground">
 						<button
 							type="button"
-							aria-label="New conversation"
+							aria-label={t("newConversation")}
 							onClick={onNewChat}
 							className="flex size-8 items-center justify-center rounded-none transition-colors hover:bg-muted hover:text-foreground"
 						>
@@ -78,7 +80,7 @@ export function ElenchPanel({
 						</button>
 						<button
 							type="button"
-							aria-label="Expand to full screen"
+							aria-label={t("expand")}
 							onClick={maximize}
 							className="flex size-8 items-center justify-center rounded-none transition-colors hover:bg-muted hover:text-foreground"
 						>
@@ -86,7 +88,7 @@ export function ElenchPanel({
 						</button>
 						<button
 							type="button"
-							aria-label="Close assistant"
+							aria-label={t("close")}
 							onClick={close}
 							className="flex size-8 items-center justify-center rounded-none transition-colors hover:bg-muted hover:text-foreground"
 						>

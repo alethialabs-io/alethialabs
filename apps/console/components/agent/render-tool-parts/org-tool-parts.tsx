@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ToolPartLabel } from "@/components/agent/render-tool-parts/tool-part-label";
 import type { ToolUIPart } from "ai";
 import { PanelRight, Telescope } from "lucide-react";
 import Link from "next/link";
@@ -55,11 +56,11 @@ export function orgRenderToolPart({
 		// then the approval card — which feeds the outcome back via addToolResult.
 		if (part.type === "tool-propose_operation") {
 			if (part.state === "input-streaming")
-				return <ToolResultFrame part={part} title="Proposal" />;
+				return <ToolResultFrame part={part} title={<ToolPartLabel name="proposal" />} />;
 			const parsed = proposeOperationInputSchema.safeParse(part.input);
 			if (!parsed.success) return null;
 			return (
-				<ToolResultFrame part={part} title="Proposal">
+				<ToolResultFrame part={part} title={<ToolPartLabel name="proposal" />}>
 					<ApprovalCard
 						proposal={{ id: part.toolCallId, ...parsed.data }}
 						onResolve={(output) =>
@@ -102,7 +103,7 @@ export function orgRenderToolPart({
 								render={<Link href={parsed.data.openInCanvasUrl} />}
 							>
 								<Telescope className="h-3 w-3" />
-								Open in Architecture
+								<ToolPartLabel name="openInArchitecture" />
 							</Button>
 						}
 					/>
@@ -140,7 +141,7 @@ export function orgRenderToolPart({
 							onClick={onOpen}
 						>
 							<PanelRight className="h-3 w-3" />
-							Open in panel
+							<ToolPartLabel name="openInPanel" />
 						</Button>
 					}
 				/>

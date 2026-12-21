@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { LayoutDashboard } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
 
@@ -14,8 +15,6 @@ export type ArtifactNameResolver = (artifactId: string) => Promise<string | null
  */
 export const ArtifactNameContext = createContext<ArtifactNameResolver | null>(null);
 
-/** What a chip says while its name is being read, or when it cannot be read. */
-const UNNAMED = "Artifact";
 
 /**
  * The artifacts a draft will place on its conversation's grid when its first message is sent
@@ -23,9 +22,10 @@ const UNNAMED = "Artifact";
  * back with the draft after a reload; each name is read through `ArtifactNameContext`.
  */
 export function DraftArtifactChips({ artifactIds }: { artifactIds: readonly string[] }) {
+	const t = useTranslations("agent.chips");
 	if (artifactIds.length === 0) return null;
 	return (
-		<ul aria-label="Attached artifacts" className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+		<ul aria-label={t("label")} className="flex flex-wrap gap-1.5 px-3 pt-2.5">
 			{artifactIds.map((id) => (
 				<ArtifactChip key={id} artifactId={id} />
 			))}
@@ -35,6 +35,7 @@ export function DraftArtifactChips({ artifactIds }: { artifactIds: readonly stri
 
 /** One attached artifact: its icon and its name. */
 function ArtifactChip({ artifactId }: { artifactId: string }) {
+	const t = useTranslations("agent.chips");
 	const resolveName = useContext(ArtifactNameContext);
 	const [named, setNamed] = useState<{ id: string; name: string | null } | null>(null);
 	useEffect(() => {
@@ -53,7 +54,8 @@ function ArtifactChip({ artifactId }: { artifactId: string }) {
 	return (
 		<li className="flex max-w-full items-center gap-1.5 border border-border bg-muted px-2 py-1 text-ui-xs text-foreground">
 			<LayoutDashboard aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-			<span className="truncate">{name ?? UNNAMED}</span>
+			{/* While its name is being read, or when it cannot be read, a chip says "Artifact". */}
+			<span className="truncate">{name ?? t("unnamed")}</span>
 		</li>
 	);
 }

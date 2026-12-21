@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@repo/ui/utils";
@@ -26,6 +27,7 @@ export function SuggestionCarousel({
 	suggestions: ElenchSuggestion[];
 	onSelect: (prompt: string) => void;
 }) {
+	const t = useTranslations("agent.carousel");
 	// The visible carousel page; the right-hand button cycles 0→1→2→0 (pure slice swap).
 	const [page, setPage] = useState(0);
 	const pageCards = suggestions.slice(
@@ -60,7 +62,7 @@ export function SuggestionCarousel({
 				))}
 				<button
 					type="button"
-					aria-label="Next suggestions"
+					aria-label={t("next")}
 					onClick={() => setPage((p) => (p + 1) % PAGE_COUNT)}
 					className="flex w-11 flex-none items-center justify-center border border-border bg-muted/40 text-muted-foreground transition-colors hover:bg-muted"
 				>
@@ -74,7 +76,7 @@ export function SuggestionCarousel({
 					<button
 						key={i}
 						type="button"
-						aria-label={`Suggestions page ${i + 1}`}
+						aria-label={t("page", { page: i + 1 })}
 						aria-current={i === page}
 						onClick={() => setPage(i)}
 						className={cn(

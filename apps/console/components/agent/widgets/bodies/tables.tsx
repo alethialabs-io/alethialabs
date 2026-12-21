@@ -7,6 +7,7 @@
 // Each takes parsed rows (zod parsing lives in the widget registry) plus optional
 // row-click handlers for the artifact-panel click-throughs.
 
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
 	Table,
@@ -60,15 +61,16 @@ export function ProjectsTable({
 	rows: ProjectRow[];
 	onRowClick?: (id: string) => void;
 }) {
+	const t = useTranslations("agent.tables");
 	return (
 		<Shell>
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead className={TH}>Project</TableHead>
-						<TableHead className={TH}>Env</TableHead>
-						<TableHead className={TH}>Region</TableHead>
-						<TableHead className={TH}>Status</TableHead>
+						<TableHead className={TH}>{t("project")}</TableHead>
+						<TableHead className={TH}>{t("env")}</TableHead>
+						<TableHead className={TH}>{t("region")}</TableHead>
+						<TableHead className={TH}>{t("status")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -110,14 +112,15 @@ export function JobsTable({
 	rows: JobRow[];
 	onRowClick?: (id: string) => void;
 }) {
+	const t = useTranslations("agent.tables");
 	return (
 		<Shell>
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead className={TH}>Type</TableHead>
-						<TableHead className={TH}>Project</TableHead>
-						<TableHead className={TH}>Status</TableHead>
+						<TableHead className={TH}>{t("type")}</TableHead>
+						<TableHead className={TH}>{t("project")}</TableHead>
+						<TableHead className={TH}>{t("status")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -153,15 +156,16 @@ export interface ClusterRow {
 
 /** Clusters table (name/region/cloud/status). */
 export function ClustersTable({ rows }: { rows: ClusterRow[] }) {
+	const t = useTranslations("agent.tables");
 	return (
 		<Shell>
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead className={TH}>Cluster</TableHead>
-						<TableHead className={TH}>Region</TableHead>
-						<TableHead className={TH}>Cloud</TableHead>
-						<TableHead className={TH}>Status</TableHead>
+						<TableHead className={TH}>{t("cluster")}</TableHead>
+						<TableHead className={TH}>{t("region")}</TableHead>
+						<TableHead className={TH}>{t("cloud")}</TableHead>
+						<TableHead className={TH}>{t("status")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -190,14 +194,15 @@ export interface ConnectorRow {
 
 /** Connectors table (name/category/connected). */
 export function ConnectorsTable({ rows }: { rows: ConnectorRow[] }) {
+	const t = useTranslations("agent.tables");
 	return (
 		<Shell>
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead className={TH}>Connector</TableHead>
-						<TableHead className={TH}>Category</TableHead>
-						<TableHead className={TH}>Connected</TableHead>
+						<TableHead className={TH}>{t("connector")}</TableHead>
+						<TableHead className={TH}>{t("category")}</TableHead>
+						<TableHead className={TH}>{t("connected")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -226,14 +231,15 @@ export interface RunnerRow {
 
 /** Runners table (name/operator/status) — grid-only (no transcript table today). */
 export function RunnersTable({ rows }: { rows: RunnerRow[] }) {
+	const t = useTranslations("agent.tables");
 	return (
 		<Shell>
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead className={TH}>Runner</TableHead>
-						<TableHead className={TH}>Operator</TableHead>
-						<TableHead className={TH}>Status</TableHead>
+						<TableHead className={TH}>{t("runner")}</TableHead>
+						<TableHead className={TH}>{t("operator")}</TableHead>
+						<TableHead className={TH}>{t("status")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>

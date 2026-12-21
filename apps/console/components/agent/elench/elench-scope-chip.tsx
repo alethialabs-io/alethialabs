@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { projectScope } from "@/components/shell/nav-config";
@@ -63,6 +64,7 @@ function useScopeEnvironmentName(
  * half — rather than guessing — when the name has not resolved.
  */
 export function ElenchScopeChip({ className }: { className?: string }) {
+	const t = useTranslations("agent.scopeChip");
 	const ctx = useElenchStore((s) => s.ctx);
 	const pathname = usePathname();
 	const isProject = ctx.kind === "project";
@@ -82,7 +84,7 @@ export function ElenchScopeChip({ className }: { className?: string }) {
 	// Falling back to the path only when the two agree keeps the old behaviour for every case that
 	// was already correct: a conversation opened here, on this project.
 	const here = projectScope(pathname)?.projectSlug;
-	const project = ctx.projectSlug ?? here ?? "Project";
+	const project = ctx.projectSlug ?? here ?? t("project");
 
 	return (
 		<span

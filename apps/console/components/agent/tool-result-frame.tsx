@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import type { ToolUIPart } from "ai";
 import { ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -13,7 +14,7 @@ import {
 import { cn } from "@repo/ui/utils";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import {
-	statusLabels,
+	useToolStatusLabel,
 	ToolInput,
 	ToolOutput,
 } from "@/components/ai-elements/tool";
@@ -66,8 +67,8 @@ function toolName(part: ToolUIPart): string {
 
 export interface ToolResultFrameProps {
 	part: ToolUIPart;
-	/** Overrides the derived tool-name label (e.g. "Proposal"). */
-	title?: string;
+	/** Overrides the derived tool-name label (e.g. "Proposal"); a node, so it can be a translated label. */
+	title?: ReactNode;
 	/** Inline detail appended to the marker line (e.g. "4 rows", "10.0.0.0/23 · 512 IPs"). */
 	detail?: string;
 	/** Right-aligned action(s) on the marker row (Open in panel / canvas…). */
@@ -96,7 +97,9 @@ export function ToolResultFrame({
 	const running = RUNNING_STATES.has(part.state);
 	const duration = useToolDuration(part.state);
 	const [open, setOpen] = useState(defaultOpen);
-	const label = statusLabels[part.state];
+	const t = useTranslations("agent.toolFrame");
+	const statusLabel = useToolStatusLabel();
+	const label = statusLabel(part.state);
 	const name = title ?? toolName(part);
 	// The generic body only has content once params/results exist.
 	const hasGenericBody =
@@ -124,7 +127,7 @@ export function ToolResultFrame({
 				{duration !== null && (
 					<>
 						<span aria-hidden>·</span>
-						<span>{duration}s</span>
+						<span>{t("seconds", { duration })}</span>
 					</>
 				)}
 				{detail && (
@@ -138,7 +141,7 @@ export function ToolResultFrame({
 				{actions}
 				{hasGenericBody && (
 					<CollapsibleTrigger
-						aria-label={open ? "Hide details" : "Show details"}
+						aria-label={open ? t("hideDetails") : t("showDetails")}
 						className="flex h-5 w-5 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
 					>
 						<ChevronDownIcon

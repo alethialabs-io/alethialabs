@@ -17,6 +17,7 @@
 // Both are `role="status"` regions that stay mounted while empty, so a line that appears is
 // announced. The words themselves are `copy.ts`'s.
 
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
@@ -31,15 +32,17 @@ import { useElenchDraft } from "../use-elench-send";
 import {
 	barOf,
 	barText,
-	COPY,
 	type DraftBar,
 	footerOf,
-	heldOtherOrgText,
 	isAcknowledged,
 	noticeLines,
 } from "./copy";
 import { loadErrorText, useDraftConversation } from "./conversation";
 import { forgetKeptInTab, keepInTab, useJustSaved, useKeptInTab } from "./registry";
+import { useDraftText } from "./use-draft-text";
+
+/** The draft status's translator. */
+type DraftsT = ReturnType<typeof useTranslations<"agent.drafts">>;
 
 /** Where one draft's status is rendered: the key it reports on. */
 export interface DraftSlotProps {
@@ -80,39 +83,40 @@ function barActions(
 	entry: DraftEntry,
 	send: (event: DraftEntryEvent | DraftSendEvent) => void,
 	select: () => void,
+	t: DraftsT,
 ): BarAction[] {
 	switch (bar.kind) {
 		case "edited":
 			// D15
 			return [
-				{ label: "Keep mine", run: () => send({ type: "CONFLICT_KEEP_MINE" }) },
-				{ label: "Use theirs", run: () => send({ type: "CONFLICT_USE_THEIRS" }) },
+				{ label: t("actions.keepMine"), run: () => send({ type: "CONFLICT_KEEP_MINE" }) },
+				{ label: t("actions.useTheirs"), run: () => send({ type: "CONFLICT_USE_THEIRS" }) },
 			];
 		case "discarded":
 			// D16
 			return [
-				{ label: "Restore", run: () => send({ type: "CONFLICT_RESTORE" }) },
-				{ label: "Let it go", run: () => send({ type: "CONFLICT_LET_GO" }) },
+				{ label: t("actions.restore"), run: () => send({ type: "CONFLICT_RESTORE" }) },
+				{ label: t("actions.letGo"), run: () => send({ type: "CONFLICT_LET_GO" }) },
 			];
 		case "uncertain":
 			// D31: Show conversation is `loadInto`, which D4 runs for a stored thread.
 			return [
 				...(entry.thread === "listed" || entry.thread === "unlisted"
-					? [{ label: "Show conversation", run: select }]
+					? [{ label: t("actions.showConversation"), run: select }]
 					: []),
-				{ label: "Dismiss", run: () => send({ type: "UNCERTAIN_DISMISS" }) },
+				{ label: t("actions.dismiss"), run: () => send({ type: "UNCERTAIN_DISMISS" }) },
 			];
 		case "copy-came-back":
 			// D9c
 			return [
-				{ label: "Discard the copy", run: () => send({ type: "COPY_DISCARD" }) },
-				{ label: "Keep it", run: () => send({ type: "COPY_KEEP" }) },
+				{ label: t("actions.discardCopy"), run: () => send({ type: "COPY_DISCARD" }) },
+				{ label: t("actions.keepIt"), run: () => send({ type: "COPY_KEEP" }) },
 			];
 		case "credential":
 			// D36: the second answer only records the user's choice; the hold stays.
 			return [
-				{ label: "Save to my account", run: () => send({ type: "CREDENTIAL_ACK" }) },
-				{ label: "Keep in this tab only", run: () => keepInTab(keyId(entry.key)) },
+				{ label: t("actions.saveToAccount"), run: () => send({ type: "CREDENTIAL_ACK" }) },
+				{ label: t("actions.keepInTab"), run: () => keepInTab(keyId(entry.key)) },
 			];
 		case "sending":
 		case "claimed":
@@ -166,15 +170,16 @@ function DecisionBar({
 
 /** D15's two texts, quoted, so the choice is made seeing both. */
 function ConflictTexts({ mine, theirs }: { mine: string; theirs: string }) {
+	const t = useTranslations("agent.drafts");
 	return (
 		<dl className="mt-1.5 grid gap-0.5 text-ui-xs text-muted-foreground">
 			<div className="flex min-w-0 gap-1.5">
-				<dt className="shrink-0">Yours:</dt>
-				<dd className="min-w-0 truncate text-foreground">{mine === "" ? "(empty)" : `“${mine}”`}</dd>
+				<dt className="shrink-0">{t("yours")}</dt>
+				<dd className="min-w-0 truncate text-foreground">{mine === "" ? t("empty") : `“${mine}”`}</dd>
 			</div>
 			<div className="flex min-w-0 gap-1.5">
-				<dt className="shrink-0">Theirs:</dt>
-				<dd className="min-w-0 truncate text-foreground">{theirs === "" ? "(empty)" : `“${theirs}”`}</dd>
+				<dt className="shrink-0">{t("theirs")}</dt>
+				<dd className="min-w-0 truncate text-foreground">{theirs === "" ? t("empty") : `“${theirs}”`}</dd>
 			</div>
 		</dl>
 	);
@@ -207,6 +212,8 @@ export function DraftBarSlot({ draftKey }: DraftSlotProps) {
 		if (entry !== null) store?.dispatch({ type: "SELECT", key: draftKey, thread: entry.thread });
 	}, [store, draftKey, entry]);
 
+	const t = useTranslations("agent.drafts");
+	const say = useDraftText();
 	const conversation = useDraftConversation();
 	const bar = entry === null ? null : barOf(entry, kept, conversation.sentText);
 	// While the box is frozen for a send, its state is the whole story: the lines of earlier sends
@@ -217,12 +224,17 @@ export function DraftBarSlot({ draftKey }: DraftSlotProps) {
 
 	let shownBar: ReactNode = null;
 	if (bar !== null && entry !== null) {
-		const actions = barActions(bar, entry, send, select);
+		const actions = barActions(bar, entry, send, select, t);
+		// The sentence is decided in English; an excerpt of the sent turn is quoted into its own message.
+		const sentence =
+			bar.kind === "edited" && bar.sent !== null && bar.sentExcerpt !== null
+				? t("sentElsewhereQuoted", { excerpt: bar.sentExcerpt })
+				: say(barText(bar));
 		shownBar =
 			actions.length === 0 ? (
-				<p className="text-ui-sm text-muted-foreground">{barText(bar)}</p>
+				<p className="text-ui-sm text-muted-foreground">{sentence}</p>
 			) : (
-				<DecisionBar text={barText(bar)} actions={actions} onDone={() => focusBox(ref.current)}>
+				<DecisionBar text={sentence} actions={actions} onDone={() => focusBox(ref.current)}>
 					{bar.kind === "edited" && <ConflictTexts mine={bar.mine} theirs={bar.theirs} />}
 				</DecisionBar>
 			);
@@ -235,15 +247,15 @@ export function DraftBarSlot({ draftKey }: DraftSlotProps) {
 					{loadError !== null && (
 						// G10: the draft still renders; what failed to load says so, with its Retry.
 						<DecisionBar
-							text={loadErrorText(loadError.step)}
-							actions={[{ label: "Retry", run: loadError.retry }]}
+							text={loadErrorText(loadError.step, t)}
+							actions={[{ label: t("actions.retry"), run: loadError.retry }]}
 							onDone={() => focusBox(ref.current)}
 						/>
 					)}
 					{shownBar}
 					{lines.map((line) => (
 						<p key={line} className="text-ui-sm text-muted-foreground">
-							{line}
+							{say(line)}
 						</p>
 					))}
 				</div>
@@ -256,8 +268,9 @@ export function DraftBarSlot({ draftKey }: DraftSlotProps) {
 
 /** D24's other-org hold, naming the org this tab's words wait for. */
 function HeldOtherOrg({ orgId }: { orgId: string }) {
+	const t = useTranslations("agent.drafts");
 	const name = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name ?? null);
-	return <>{heldOtherOrgText(name)}</>;
+	return <>{name === null ? t("heldOtherOrgUnnamed") : t("heldOtherOrg", { org: name })}</>;
 }
 
 /** The composer footer's status line (§7.4): one status per key, true to what the server holds. */
@@ -267,6 +280,8 @@ export function DraftFooterSlot({ draftKey }: DraftSlotProps) {
 	const id = keyId(draftKey);
 	const kept = useKeptInTab(id);
 	const pathname = usePathname() ?? "/";
+	const t = useTranslations("agent.drafts");
+	const say = useDraftText();
 	const entry = view?.drafts.entries[id] ?? null;
 	// "Saved" only while the box still shows exactly what the server holds.
 	const justSaved = useJustSaved(id) && entry !== null && isAcknowledged(entry);
@@ -282,12 +297,12 @@ export function DraftFooterSlot({ draftKey }: DraftSlotProps) {
 			<>
 				<StatusBadge status={footer.tier} tier={footer.tier} showLabel={false} aria-hidden />
 				<span>
-					{otherOrg ? <HeldOtherOrg orgId={entry.key.orgId} /> : footer.text}
+					{otherOrg ? <HeldOtherOrg orgId={entry.key.orgId} /> : say(footer.text)}
 					{footer.address !== undefined && (
 						<>
 							{" "}
 							<Link href={footer.address} className="text-foreground underline underline-offset-2">
-								Open the new address
+								{t("openNewAddress")}
 							</Link>
 						</>
 					)}
@@ -298,7 +313,7 @@ export function DraftFooterSlot({ draftKey }: DraftSlotProps) {
 		body = (
 			<>
 				<StatusBadge status="active" tier="active" showLabel={false} aria-hidden />
-				<span>{COPY.saved}</span>
+				<span>{t("copy.saved")}</span>
 			</>
 		);
 	}
