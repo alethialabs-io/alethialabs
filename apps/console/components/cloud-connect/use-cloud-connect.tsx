@@ -45,7 +45,7 @@ import { KeylessNotReachable } from "@/components/cloud-connect/keyless-not-reac
 import { AwsConnection } from "@/components/connectors/aws-connection";
 import { AzureConnection } from "@/components/connectors/azure-connection";
 import { CONNECTOR_DOCS_BASE } from "@/components/connectors/connector-assets";
-import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
+import { ConnectorIcon } from "@/components/connectors/connector-icon";
 import { AlibabaConnection, TokenCloudConnection } from "@/components/connectors/extra-cloud-connection";
 import { GcpConnection } from "@/components/connectors/gcp-connection";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
@@ -96,13 +96,12 @@ export function ConnectSheetHeader({
 				{integration && (
 					<div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/50 bg-background p-2">
 						{integration.category === "git" ? (
-							<GitProviderIcon provider={integration.slug} size={26} mono={false} />
+							<GitProviderIcon provider={integration.slug} size={26} />
 						) : (
 							<ConnectorIcon
 								src={integration.icon_url}
 								name={integration.name}
 								size={28}
-								mono={!isThirdPartyMark(integration.icon_url)}
 								canLink
 							/>
 						)}
