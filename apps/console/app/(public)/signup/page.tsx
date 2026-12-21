@@ -10,21 +10,22 @@ import { safeNext } from "@/lib/auth/safe-next";
 import { releaseEmailsConfig } from "@/lib/release-emails/config";
 
 interface SignUpPageProps {
-	searchParams: Promise<{ next?: string; email?: string }>;
+	searchParams: Promise<{ next?: string }>;
 }
 
 /** `/signup`: the sign-up form, or `next` for someone already signed in. */
 export default async function SignUpPage({ searchParams }: SignUpPageProps) {
-	const { next, email } = await searchParams;
+	const { next } = await searchParams;
 
 	// Already signed in → there's nothing to create; honor `next`, else the console.
 	// New accounts created here are routed onward to the /onboarding flow.
 	if (await getOwner()) redirect(safeNext(next) ?? "/dashboard");
 
 	// Carry intent onto the "sign in" switch link.
+	// The address is NOT carried: it would reach logs, analytics and `Referer` headers. The form hands
+	// it over in this tab's sessionStorage (components/auth/prefill-email.ts).
 	const qs = new URLSearchParams();
 	if (next) qs.set("next", next);
-	if (email) qs.set("email", email);
 	const switchHref = qs.toString() ? `/login?${qs.toString()}` : "/login";
 	const t = await getTranslations("auth.pages");
 
