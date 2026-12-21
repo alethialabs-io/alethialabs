@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -36,6 +37,13 @@ const (
 	DefaultInfracostVersion = "v0.10.54"
 	// InfracostVersionEnv overrides DefaultInfracostVersion (mirrors ALETHIA_IAC_VERSION for tofu).
 	InfracostVersionEnv = "ALETHIA_INFRACOST_VERSION"
+	// InfracostBinEnv names the Infracost binary an image bakes in (the runner image sets it to
+	// /usr/local/bin/infracost in apps/runner/Dockerfile.base). When it is set, that binary is the
+	// only one used: a missing or non-executable file is an error, never a download, so a runner
+	// image cannot quietly fetch an executable at provision time.
+	InfracostBinEnv = "ALETHIA_INFRACOST_BIN"
+	// infracostOnPath is the command name looked up on PATH when no baked binary is named.
+	infracostOnPath = "infracost"
 )
 
 // ResolvedInfracostVersion returns ALETHIA_INFRACOST_VERSION when set, else DefaultInfracostVersion
@@ -52,6 +60,8 @@ var (
 	// forever (the default http.Get has no timeout). Overridden in tests.
 	httpGet        = (&http.Client{Timeout: 5 * time.Minute}).Get
 	executeCommand = utils.ExecuteCommand
+	// lookPath finds an installed infracost on PATH. Overridden in tests.
+	lookPath = exec.LookPath
 	// binaryCacheDir is where the native/dev fallback caches the downloaded infracost binary. Rooted
 	// in the OS temp dir (an absolute path), NOT the process cwd, so concurrent jobs that share a
 	// working directory don't race the same "bin/" path (#952). Overridden in tests.
@@ -83,8 +93,30 @@ func (i *InfracostCLI) CheckToken() bool {
 	return true
 }
 
-// ensureBinary checks if the Infracost binary exists and downloads it if not.
+// ensureBinary resolves the Infracost binary to run, in order:
+//
+//  1. ALETHIA_INFRACOST_BIN — the binary an image bakes in (the runner image). Used as-is; if it is
+//     missing or not executable that is an error, and nothing is downloaded.
+//  2. `infracost` on PATH — an operator- or developer-installed CLI.
+//  3. The versioned cache under binaryCacheDir, downloaded (checksum-verified) when absent — the
+//     fallback for a dev machine or a self-host runner with no Infracost installed.
 func (i *InfracostCLI) ensureBinary() error {
+	if baked := strings.TrimSpace(os.Getenv(InfracostBinEnv)); baked != "" {
+		info, err := os.Stat(baked)
+		if err != nil {
+			return fmt.Errorf("the baked infracost binary %s (%s) is not usable: %w — this image does not download one", baked, InfracostBinEnv, err)
+		}
+		if info.IsDir() || info.Mode().Perm()&0o111 == 0 {
+			return fmt.Errorf("the baked infracost binary %s (%s) is not an executable file — this image does not download one", baked, InfracostBinEnv)
+		}
+		i.binaryPath = baked
+		return nil
+	}
+	if onPath, err := lookPath(infracostOnPath); err == nil {
+		i.binaryPath = onPath
+		return nil
+	}
+
 	i.binaryPath = filepath.Join(binaryCacheDir, fmt.Sprintf("infracost_%s", i.Version))
 	if _, err := os.Stat(i.binaryPath); err == nil {
 		fmt.Printf("Infracost %s is already available.\n", i.Version)
