@@ -98,6 +98,18 @@ variables:
     variable: alibaba_account
     component: platform
     reason: "Platform context — the Alibaba Cloud account the whole environment is built in."
+  - cloud: alibaba
+    variable: alibaba_oidc_token_file
+    component: platform
+    reason: "Provider authentication — the keyless OIDC identity the runner activated, read by the alicloud provider block (main.tf), not by any component."
+  - cloud: alibaba
+    variable: alibaba_oidc_role_arn
+    component: platform
+    reason: "Provider authentication — the keyless OIDC identity the runner activated, read by the alicloud provider block (main.tf), not by any component."
+  - cloud: alibaba
+    variable: alibaba_oidc_provider_arn
+    component: platform
+    reason: "Provider authentication — the keyless OIDC identity the runner activated, read by the alicloud provider block (main.tf), not by any component."
   - cloud: azure
     variable: subscription_id
     component: platform
