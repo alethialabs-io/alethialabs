@@ -4,14 +4,15 @@
 # client secret anywhere. This module creates, in YOUR subscription, a User-Assigned Managed
 # Identity (a plain ARM resource — no App Registration, no directory-admin rights) with a
 # federated-identity credential that trusts the Alethia OIDC issuer. Alethia authenticates AS
-# that identity by presenting a short-lived assertion its issuer mints (subject
-# `alethia-connector`, audience `api://AzureADTokenExchange`). You grant the identity a
+# that identity by presenting a short-lived assertion its issuer mints (subject: your
+# organization's connector subject, audience `api://AzureADTokenExchange`). You grant the identity a
 # least-privilege role on the subscription and paste three public ids back — parity with the
 # GCP Workload Identity Federation model (no platform Entra app, no `ALETHIA_AZURE_CLIENT_ID`).
 #
 # Usage:
 #   terraform init && terraform apply \
 #     -var "subscription_id=YOUR_SUBSCRIPTION_ID" \
+#     -var "alethia_connector_subject=alethia:connector:org:<organization id>" \
 #     -var "issuer_url=https://alethialabs.io/api/oidc"   # your Alethia console's issuer
 #   terraform output            # tenant_id / subscription_id / client_id
 
@@ -52,11 +53,20 @@ variable "resource_group_name" {
   default     = "alethia-connector"
 }
 
-# The fixed workload subject + audience the Alethia issuer mints. MUST equal WORKLOAD_SUBJECT
-# (lib/oidc/issuer.ts) and AZURE_TOKEN_AUDIENCE (lib/cloud-providers/session/azure.ts).
+variable "alethia_connector_subject" {
+  type        = string
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
+}
+
+# The audience the Alethia issuer mints for Azure. MUST equal AZURE_TOKEN_AUDIENCE
+# (lib/cloud-providers/session/azure.ts).
 locals {
-  workload_subject = "alethia-connector"
-  token_audience   = "api://AzureADTokenExchange"
+  token_audience = "api://AzureADTokenExchange"
 }
 
 data "azurerm_subscription" "current" {}
@@ -76,7 +86,8 @@ resource "azurerm_user_assigned_identity" "alethia" {
   location            = azurerm_resource_group.alethia.location
 }
 
-# Federated-identity credential: trusts the Alethia issuer for the fixed subject + audience. This is
+# Federated-identity credential: trusts the Alethia issuer for this organization's connector subject +
+# the audience. This is
 # what lets Alethia's minted assertion be exchanged for an Azure token as this identity — keyless.
 resource "azurerm_federated_identity_credential" "alethia" {
   name                = "alethia-connector"
@@ -84,7 +95,7 @@ resource "azurerm_federated_identity_credential" "alethia" {
   parent_id           = azurerm_user_assigned_identity.alethia.id
   audience            = [local.token_audience]
   issuer              = var.issuer_url
-  subject             = local.workload_subject
+  subject             = var.alethia_connector_subject
 }
 
 # Least-privilege custom role — replaces subscription Contributor. Enumerates only the actions the

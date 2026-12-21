@@ -1,6 +1,7 @@
 # Alethia GCP connector — keyless, DIRECT OIDC federation from the Alethia issuer (no AWS hop).
 # Registers a Workload Identity Pool with an OIDC provider that trusts Alethia's control-plane issuer,
-# pinned to the fixed workload subject + audience the console mints, and a provisioner service account.
+# pinned to YOUR organization's connector subject + the audience the console mints, and a provisioner
+# service account.
 # Alethia authenticates with a short-lived minted JWT written to a token file that google-auth re-reads —
 # no service-account key, no static credential. Paste the `credential_config` output into the connect sheet.
 # Kept in parity with the served customer module apps/console/public/connector-terraform/gcp.tf.
@@ -14,6 +15,16 @@ variable "alethia_issuer_url" {
   description = "The Alethia control-plane OIDC issuer URL (the trust root)."
   type        = string
   default     = "https://alethialabs.io/api/oidc"
+}
+
+variable "alethia_connector_subject" {
+  type        = string
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
 }
 
 variable "gcp_audience" {
@@ -403,10 +414,12 @@ resource "google_iam_workload_identity_pool_provider" "alethia_oidc" {
   workload_identity_pool_provider_id = var.provider_id
   display_name                       = "Alethia OIDC Provider"
 
-  # Map the minted JWT's `sub` to the GCP subject — the SA binding below pins it to "alethia-connector".
+  # Map the minted JWT's `sub` to the GCP subject — the SA binding below pins it to this organization's
+  # connector subject. The condition admits only Alethia connector subjects into the pool at all.
   attribute_mapping = {
     "google.subject" = "assertion.sub"
   }
+  attribute_condition = "assertion.sub.startsWith('alethia:connector:org:')"
 
   oidc {
     issuer_uri        = var.alethia_issuer_url
@@ -414,11 +427,11 @@ resource "google_iam_workload_identity_pool_provider" "alethia_oidc" {
   }
 }
 
-# Bind ONLY the fixed workload subject (not the whole pool) to the provisioner SA.
+# Bind ONLY this organization's connector subject (never the whole pool) to the provisioner SA.
 resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.alethia.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.alethia.name}/subject/alethia-connector"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.alethia.name}/subject/${var.alethia_connector_subject}"
 }
 
 output "credential_config" {

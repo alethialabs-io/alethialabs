@@ -44,6 +44,7 @@ async function dueCapabilities() {
 			id: cloudIdentities.id,
 			provider: cloudIdentities.provider,
 			credentials: cloudIdentities.credentials,
+			org_id: cloudIdentities.org_id,
 		})
 		.from(cloudIdentities)
 		.where(

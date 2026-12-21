@@ -117,7 +117,7 @@ func azureConnectFlow() connectFlow {
 			}
 			return nil
 		},
-		Capture: func(p *Printer, _ string) (map[string]interface{}, error) {
+		Capture: func(p *Printer, trust trustTarget) (map[string]interface{}, error) {
 			var err error
 			switch mode {
 			case "identity-ids":
@@ -125,10 +125,10 @@ func azureConnectFlow() connectFlow {
 				// is nothing to create and nothing to paste.
 				ids, err = azureFlagIDs(connectorAzureTenantID, connectorAzureClientID, connectorAzureSubscription)
 			case "manual":
-				ids, err = azureManualFlow(p, connectorAzureSubscription)
+				ids, err = azureManualFlow(p, connectorAzureSubscription, trust)
 			default:
 				p.Progress("Running setup via the local az CLI...")
-				ids, err = cloudshell.RunAzureSetup(connector.AzureSetupScript, connectorAzureSubscription)
+				ids, err = cloudshell.RunAzureSetup(connector.AzureSetupScript, connectorAzureSubscription, trust.Subject)
 			}
 			if err != nil {
 				return nil, err
@@ -146,12 +146,12 @@ func azureConnectFlow() connectFlow {
 // azureManualFlow guides the user through Azure Cloud Shell and prompts for the
 // resulting tenant/client/subscription IDs. The client id is the managed identity the
 // script creates in the subscription (printed in its output), not a platform app.
-func azureManualFlow(p *Printer, subscriptionID string) (*cloudshell.AzureIDs, error) {
+func azureManualFlow(p *Printer, subscriptionID string, trust trustTarget) (*cloudshell.AzureIDs, error) {
 	p.Progress("Manual setup:")
 	fmt.Fprintf(p.Err, "  Open Azure Cloud Shell (%s) and run:\n\n", azureCloudShellURL)
 	fmt.Fprintf(p.Err,
-		"     curl -sO %s/alethia-azure-setup.sh && bash alethia-azure-setup.sh %s\n\n",
-		connectorBaseURL, subscriptionID,
+		"     curl -sO %s/alethia-azure-setup.sh && %s bash alethia-azure-setup.sh %s\n\n",
+		connectorBaseURL, trust.subjectEnv(), subscriptionID,
 	)
 	fmt.Fprintln(p.Err, "  Then paste the values it prints below.")
 

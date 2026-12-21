@@ -71,7 +71,7 @@ export function hasServerSideInventory(provider: CloudProvider): boolean {
 
 /** Syncs one connection's inventory (by provider) and stamps `inventory_synced_at`. Never throws. */
 export async function syncCloudInventory(
-	identity: Pick<CloudIdentity, "id" | "provider" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "provider" | "credentials" | "org_id">,
 ): Promise<void> {
 	try {
 		if (identity.provider === "aws") {

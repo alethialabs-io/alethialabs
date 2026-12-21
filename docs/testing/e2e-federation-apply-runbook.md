@@ -191,8 +191,10 @@ session-scoped directory.
 
 The four e2e identities trust **one** issuer today: GitHub Actions. #4226 adds a second, the
 dedicated E2E assertion broker (`apps/e2e-issuer`), so the nightly's `cli-demo` proof (#4227) can
-authenticate to each cloud the way a customer's console does, with a short-lived `alethia-connector`
-assertion, not a GitHub token.
+authenticate to each cloud the way a customer's console does, with a short-lived assertion rather than
+a GitHub token. The broker mints one fixed subject, `alethia-connector`, under its own issuer, which
+only these e2e identities trust; a customer's trust pins its organization's subject
+(`alethia:connector:org:<organization id>`) under the console's issuer instead.
 
 **Nothing in CI applies these stacks.** An agent applies them only on the maintainer's
 instruction, from a plan it has shown. No workflow applies any of these four stacks:

@@ -101,7 +101,7 @@ func alibabaConnectFlow() connectFlow {
 			}
 			return nil
 		},
-		Capture: func(p *Printer, issuer string) (map[string]interface{}, error) {
+		Capture: func(p *Printer, trust trustTarget) (map[string]interface{}, error) {
 			var err error
 			switch mode {
 			case "role-arn":
@@ -109,12 +109,12 @@ func alibabaConnectFlow() connectFlow {
 				// there is nothing to create and nothing to prompt for.
 				roleArn = given
 			case "terraform":
-				roleArn, err = alibabaTerraformFlow(p, issuer)
+				roleArn, err = alibabaTerraformFlow(p, trust)
 			case "manual":
-				roleArn, err = alibabaManualFlow(p, issuer)
+				roleArn, err = alibabaManualFlow(p, trust)
 			default:
 				p.Progress("Running setup via the local aliyun CLI...")
-				roleArn, err = cloudshell.RunAlibabaSetup(connector.AlibabaSetupScript, issuer)
+				roleArn, err = cloudshell.RunAlibabaSetup(connector.AlibabaSetupScript, trust.Issuer, trust.Subject)
 			}
 			if err != nil {
 				return nil, err
@@ -127,12 +127,12 @@ func alibabaConnectFlow() connectFlow {
 
 // alibabaManualFlow guides the user through the Alibaba Cloud Shell and prompts for the
 // resulting RAM role ARN.
-func alibabaManualFlow(p *Printer, issuer string) (string, error) {
+func alibabaManualFlow(p *Printer, trust trustTarget) (string, error) {
 	p.Progress("Manual setup:")
 	fmt.Fprintf(p.Err, "  Open the Alibaba Cloud Shell (%s) and run:\n\n", alibabaCloudShellURL)
 	fmt.Fprintf(p.Err,
-		"     curl -sO %s/alethia-alibaba-setup.sh && bash alethia-alibaba-setup.sh %s\n\n",
-		connectorBaseURL, issuer,
+		"     curl -sO %s/alethia-alibaba-setup.sh && %s bash alethia-alibaba-setup.sh %s\n\n",
+		connectorBaseURL, trust.subjectEnv(), trust.Issuer,
 	)
 	fmt.Fprintln(p.Err, "  Then paste the role_arn it prints below.")
 
@@ -142,7 +142,7 @@ func alibabaManualFlow(p *Printer, issuer string) (string, error) {
 // alibabaTerraformFlow writes the connector module to a local directory, guides the user to apply
 // it in their Alibaba account (with the issuer URL of THIS control plane), and prompts for the
 // resulting RAM role ARN.
-func alibabaTerraformFlow(p *Printer, issuer string) (string, error) {
+func alibabaTerraformFlow(p *Printer, trust trustTarget) (string, error) {
 	dir := connectorAlibabaDir
 	if dir == "" {
 		dir = "alethia-alibaba-connector"
@@ -162,8 +162,8 @@ func alibabaTerraformFlow(p *Printer, issuer string) (string, error) {
 
 	p.Progress("Apply the connector module in your Alibaba account:")
 	fmt.Fprintln(p.Err, "  1. Authenticate to Alibaba (aliyun CLI, or ALICLOUD_ACCESS_KEY / ALICLOUD_SECRET_KEY).")
-	fmt.Fprintf(p.Err, "  2. Run:\n\n     cd %s\n     tofu init\n     tofu apply -var \"region=%s\" -var \"alethia_issuer_url=%s\"\n\n",
-		dir, region, issuer)
+	fmt.Fprintf(p.Err, "  2. Run:\n\n     cd %s\n     tofu init\n     tofu apply -var \"region=%s\" -var \"alethia_issuer_url=%s\" -var \"alethia_connector_subject=%s\"\n\n",
+		dir, region, trust.Issuer, trust.Subject)
 	fmt.Fprintln(p.Err, "  3. Copy the role_arn output below.")
 
 	return promptAlibabaRoleArn()

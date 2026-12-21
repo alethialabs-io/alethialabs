@@ -65,7 +65,7 @@ submits a configuration you already have. See
 
 | Resource | Value |
 | --- | --- |
-| Workload Identity Pool and OIDC provider | `alethia-pool`, `alethia-oidc-provider`. Issuer `https://alethialabs.io/api/oidc`, audience `alethia-gcp-wif`, subject `alethia-connector`. |
+| Workload Identity Pool and OIDC provider | `alethia-pool`, `alethia-oidc-provider`. Issuer `https://alethialabs.io/api/oidc`, audience `alethia-gcp-wif`. The provider admits only Alethia connector subjects; the service account is bound to your organization's subject `alethia:connector:org:<organization id>` alone. |
 | Provisioner service account | `alethia-provisioner`, which the pool may impersonate. |
 | Application database account | `alethia-appdb`, for [password-free Cloud SQL](#password-free-cloud-sql). |
 | external-dns account | `alethia-external-dns`. It can list zone names only; record writes are granted per zone at deploy time. |

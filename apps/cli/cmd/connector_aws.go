@@ -89,7 +89,7 @@ func awsConnectFlow() connectFlow {
 			}
 			return nil
 		},
-		Capture: func(p *Printer, issuer string) (map[string]interface{}, error) {
+		Capture: func(p *Printer, trust trustTarget) (map[string]interface{}, error) {
 			var err error
 			switch mode {
 			case "role-arn":
@@ -97,12 +97,12 @@ func awsConnectFlow() connectFlow {
 				// create and nothing to prompt for.
 				roleArn = given
 			case "manual":
-				roleArn, err = awsManualFlow(p, issuer)
+				roleArn, err = awsManualFlow(p, trust)
 			case "script":
 				p.Progress("Running the setup script via the local aws CLI...")
-				roleArn, err = cloudshell.RunAwsSetupScript(connector.AwsSetupScript, issuer)
+				roleArn, err = cloudshell.RunAwsSetupScript(connector.AwsSetupScript, trust.Issuer, trust.Subject)
 			default:
-				roleArn, err = awsLocalFlow(p, issuer)
+				roleArn, err = awsLocalFlow(p, trust)
 			}
 			if err != nil {
 				return nil, err
@@ -125,7 +125,7 @@ func requireAwsCLI(otherwise string) error {
 
 // awsLocalFlow deploys the CloudFormation stack with the local aws CLI and
 // returns the created role ARN.
-func awsLocalFlow(p *Printer, issuerURL string) (string, error) {
+func awsLocalFlow(p *Printer, trust trustTarget) (string, error) {
 	roleName := connectorAwsRoleName
 	if roleName == "" {
 		roleName = defaultAwsRoleName
@@ -134,7 +134,8 @@ func awsLocalFlow(p *Printer, issuerURL string) (string, error) {
 	p.Progress("Deploying the CloudFormation stack via the local aws CLI...")
 	return cloudshell.RunAwsBootstrap(
 		connector.AwsBootstrapTemplate,
-		issuerURL,
+		trust.Issuer,
+		trust.Subject,
 		connectorAwsRegion,
 		roleName,
 		"AlethiaConnect",
@@ -143,11 +144,11 @@ func awsLocalFlow(p *Printer, issuerURL string) (string, error) {
 
 // awsManualFlow prints a CloudFormation quick-create link and prompts for the
 // resulting role ARN.
-func awsManualFlow(p *Printer, issuerURL string) (string, error) {
+func awsManualFlow(p *Printer, trust trustTarget) (string, error) {
 	templateURL := connectorBaseURL + "/alethia-bootstrap.yaml"
 	quickCreate := fmt.Sprintf(
-		"https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=%s&stackName=AlethiaConnect&param_IssuerUrl=%s",
-		url.QueryEscape(templateURL), url.QueryEscape(issuerURL),
+		"https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=%s&stackName=AlethiaConnect&param_IssuerUrl=%s&param_WorkloadSubject=%s",
+		url.QueryEscape(templateURL), url.QueryEscape(trust.Issuer), url.QueryEscape(trust.Subject),
 	)
 
 	p.Progress("Manual setup:")
