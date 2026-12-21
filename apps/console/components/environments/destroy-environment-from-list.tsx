@@ -64,11 +64,11 @@ export function DestroyEnvironmentFromList({
 	const targetId = target?.id ?? null;
 
 	// Read what destroying it would take with it, every time it opens: a tenant placed since the last
-	// read must be seen before the confirmation is given.
+	// read must be seen before the confirmation is given. The page mounts this keyed by the target, so
+	// each opening starts from `loading` without resetting state inside the effect.
 	useEffect(() => {
 		if (targetId === null) return;
 		let live = true;
-		setTree({ phase: "loading" });
 		queryClient
 			.fetchQuery({
 				...orpc.canvas.destroyTree.queryOptions({ input: environmentStatusInput(projectId, targetId) }),

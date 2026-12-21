@@ -572,6 +572,7 @@ function EnvironmentsBody({
 			/>
 
 			<DestroyEnvironmentFromList
+				key={pendingDestroy?.id ?? "closed"}
 				org={org}
 				project={project}
 				projectId={projectId}
