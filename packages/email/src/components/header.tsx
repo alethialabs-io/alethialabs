@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Link, Section } from "@react-email/components";
-import { Mark } from "./mark";
-import { colors, fonts } from "./theme";
+import { emailAssetOrigin } from "./asset-origin";
+import { EmailLockup } from "./lockup";
+import { colors } from "./theme";
 
-/** Shared email header — centered [·] mark + "Alethia Labs" lockup. */
+/** Shared email header — the website's `[ Alethia · LABS ]` lockup, centred, linking to the site. */
 export function EmailHeader() {
 	return (
 		<Section
@@ -21,34 +22,7 @@ export function EmailHeader() {
 				className="a-text"
 				style={{ textDecoration: "none", color: colors.textPrimary }}
 			>
-				<Mark size={22} />
-				<span
-					className="a-text"
-					style={{
-						fontFamily: fonts.sans,
-						fontSize: "19px",
-						fontWeight: 600,
-						letterSpacing: "-0.01em",
-						verticalAlign: "middle",
-						marginLeft: "9px",
-					}}
-				>
-					Alethia
-				</span>
-				<span
-					className="a-text-3"
-					style={{
-						fontFamily: fonts.mono,
-						fontSize: "9px",
-						letterSpacing: "0.26em",
-						textTransform: "uppercase",
-						color: colors.textTertiary,
-						verticalAlign: "middle",
-						marginLeft: "6px",
-					}}
-				>
-					Labs
-				</span>
+				<EmailLockup origin={emailAssetOrigin()} />
 			</Link>
 		</Section>
 	);

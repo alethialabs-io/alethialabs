@@ -25,11 +25,13 @@ import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { PERSONAL_ORG_SLUG } from "@/lib/routing";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = pageMetadata({
-	title: "SSO · Settings",
-	description: "Single sign-on (SAML / OIDC) for your organization.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("access.metadata");
+	return pageMetadata({ title: t("ssoTitle"), description: t("ssoDescription") });
+}
 
 /**
  * `/{org}/~/settings/sso` — the org's identity providers (#6129, the jobs slice's shape).
@@ -71,6 +73,7 @@ export default async function SsoPage({
 	params: Promise<{ org: string }>;
 	searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+	const t = await getTranslations("access.ssoPage");
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
 	const boot = rpc.sso.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused });
@@ -94,10 +97,10 @@ export default async function SsoPage({
 		await queryClient.prefetchQuery(rpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	}
 	const requirements = signInPolicy ? (
-		<section id={SIGN_IN_REQUIREMENTS_ANCHOR} aria-label="Sign-in requirements" className="scroll-mt-4 space-y-3">
+		<section id={SIGN_IN_REQUIREMENTS_ANCHOR} aria-label={t("requirementsTitle")} className="scroll-mt-4 space-y-3">
 			<SectionHeading
-				title="Sign-in requirements"
-				description="What every member must do to sign in. Applies at each member's next request."
+				title={t("requirementsTitle")}
+				description={t("requirementsDescription")}
 			/>
 			<SignInRequirementsSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 		</section>
@@ -115,15 +118,15 @@ export default async function SsoPage({
 				<div className="space-y-8">
 					{requirements}
 					{requirements ? (
-						<section aria-label="Single sign-on" className="space-y-3">
-							<SectionHeading title="Single sign-on" />
+						<section aria-label={t("singleSignOn")} className="space-y-3">
+							<SectionHeading title={t("singleSignOn")} />
 							<FeatureUpsell feature="sso" />
 						</section>
 					) : (
 						<FeatureUpsell feature="sso" />
 					)}
 					{hasScim ? (
-						<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
+						<section id={SCIM_ANCHOR} aria-label={t("scim")} className="scroll-mt-4">
 							<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 						</section>
 					) : null}
@@ -155,25 +158,25 @@ export default async function SsoPage({
 			})}
 		>
 			<div className="space-y-8">
-				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
+				<PageToolbar description={t("toolbar")} />
 				{requirements}
-				<section aria-label="Identity providers" className="space-y-3">
-					<SectionHeading title="Identity providers" />
+				<section aria-label={t("identityProviders")} className="space-y-3">
+					<SectionHeading title={t("identityProviders")} />
 					<SsoManager bootstrap={bootstrap} />
 				</section>
 				{personal ? null : (
-					<section id={ENFORCEMENT_ANCHOR} aria-label="Enforcement" className="scroll-mt-4 space-y-3">
-						<SectionHeading title="Enforcement" />
+					<section id={ENFORCEMENT_ANCHOR} aria-label={t("enforcement")} className="scroll-mt-4 space-y-3">
+						<SectionHeading title={t("enforcement")} />
 						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 				{personal ? null : (
-					<section id={GROUP_MAPPING_ANCHOR} aria-label="Group mapping" className="scroll-mt-4">
+					<section id={GROUP_MAPPING_ANCHOR} aria-label={t("groupMapping")} className="scroll-mt-4">
 						<GroupMappingSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 				{personal ? null : (
-					<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
+					<section id={SCIM_ANCHOR} aria-label={t("scim")} className="scroll-mt-4">
 						<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}

@@ -43,11 +43,11 @@ vi.mock("@/lib/query/use-runners-query", () => ({
 	useDeleteRunner: () => ({ mutate: removeRunner.mutate, isPending: false }),
 }));
 
-import {
-	PERSONAL_RUNNER_DEFAULT_REASON,
-	RunnerActions,
-	type RunnerRow,
-} from "@/components/runners/runner-actions";
+import { RunnerActions, type RunnerRow } from "@/components/runners/runner-actions";
+import { EN_MESSAGES } from "@/i18n/messages";
+
+/** Why the star is gated on a personal-workspace runner, in English (the language tests run in). */
+const PERSONAL_RUNNER_DEFAULT_REASON = EN_MESSAGES.runners.actions.personalDefaultReason;
 
 /** A registered self runner row, as the runners list hands it to the card. */
 function row(overrides: Partial<RunnerRow>): RunnerRow {

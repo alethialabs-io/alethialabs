@@ -7,6 +7,7 @@
 // person must then be able to select it by hand. Closing the dialog drops it from memory; the caller
 // holds it in state only while this is open.
 
+import { useTranslations } from "next-intl";
 import type { CreatedServiceToken } from "@/app/server/actions/agents/service-tokens";
 import type { ServiceTokenEnvironmentRef } from "@/lib/queries/service-tokens";
 import { Button } from "@repo/ui/button";
@@ -44,18 +45,19 @@ export function pipelineLine(autoApprove: readonly ServiceTokenEnvironmentRef[])
 
 /** The "Copy your new token" dialog. */
 export function TokenCreatedDialog({ token, autoApprove, onClose }: TokenCreatedDialogProps) {
+	const t = useTranslations("settings.tokens.created");
 	return (
 		<Dialog open={token !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle>Copy your new token</DialogTitle>
-					<DialogDescription>This is the only time it&apos;s shown. Alethia stores a fingerprint, never the token.</DialogDescription>
+					<DialogTitle>{t("title")}</DialogTitle>
+					<DialogDescription>{t("description")}</DialogDescription>
 				</DialogHeader>
 				{token ? (
 					<div className="grid gap-4">
 						<div className="flex items-center gap-2 rounded-sm border border-ink bg-surface-sunken px-2.5 py-2">
 							<code
-								aria-label={`Service token ${token.name}`}
+								aria-label={t("tokenLabel", { name: token.name })}
 								className="min-w-0 flex-1 select-all font-mono text-ui-sm text-text-primary [overflow-wrap:anywhere]"
 							>
 								{token.token}
@@ -63,7 +65,7 @@ export function TokenCreatedDialog({ token, autoApprove, onClose }: TokenCreated
 							<CopyButton text={token.token} className="shrink-0" />
 						</div>
 						<div className="grid gap-1.5">
-							<span className="text-ui-sm font-medium text-text-primary">Use it in your pipeline</span>
+							<span className="text-ui-sm font-medium text-text-primary">{t("usePipeline")}</span>
 							<code className="block rounded-sm border border-border bg-surface-sunken p-2 font-mono text-ui-sm text-text-primary [overflow-wrap:anywhere]">
 								{pipelineLine(autoApprove)}
 							</code>
@@ -71,29 +73,30 @@ export function TokenCreatedDialog({ token, autoApprove, onClose }: TokenCreated
 						<RuleList>
 							{autoApprove.length > 0 ? (
 								<li>
-									Deploys to{" "}
-									{autoApprove.map((env, i) => (
-										<span key={env.id}>
-											{i > 0 ? ", " : null}
-											<span className="font-mono text-text-primary">
-												{env.projectName} / {env.name}
-											</span>
-										</span>
-									))}{" "}
-									go ahead without approval.
+									{t.rich("deploysTo", {
+										envs: () =>
+											autoApprove.map((env, i) => (
+												<span key={env.id}>
+													{i > 0 ? ", " : null}
+													<span className="font-mono text-text-primary">
+														{env.projectName} / {env.name}
+													</span>
+												</span>
+											)),
+									})}
 								</li>
 							) : null}
 							<li>
 								{autoApprove.length > 0
-									? "Everything else this token asks to deploy waits for a person in Approvals."
-									: "Every deploy this token asks for waits for a person in Approvals."}
+									? t("elseWaits")
+									: t("allWait")}
 							</li>
 						</RuleList>
 					</div>
 				) : null}
 				<DialogFooter>
 					<Button size="sm" onClick={onClose}>
-						I&apos;ve copied it
+						{t("copied")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

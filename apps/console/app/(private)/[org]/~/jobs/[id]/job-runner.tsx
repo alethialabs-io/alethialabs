@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { JobRunner } from "@/lib/rpc/procedures/jobs";
+"use client";
 
-/** What the header calls the party that operates a runner — the org itself, or Alethia. */
-const RUNNER_OPERATOR_LABEL: Record<JobRunner["operator"], string> = {
-	self: "Your runner",
-	managed: "Alethia-hosted",
-};
+import { useTranslations } from "next-intl";
+import type { JobRunner } from "@/lib/rpc/procedures/jobs";
 
 /**
  * Who ran this job, as the job page's header names it (#9322): whether the org's own runner or an
@@ -21,7 +18,9 @@ const RUNNER_OPERATOR_LABEL: Record<JobRunner["operator"], string> = {
  * name here by design (`readJobDetail` withholds it), so it reads "Alethia-hosted" and the id.
  */
 export function JobRunnerLabel({ runnerId, runner }: { runnerId: string; runner: JobRunner | null }) {
-	const operator = runner ? RUNNER_OPERATOR_LABEL[runner.operator] : "Runner";
+	// What the header calls the party that operates a runner — the org itself, or Alethia.
+	const t = useTranslations("jobs.detail.runnerOperator");
+	const operator = runner ? t(runner.operator) : t("unknown");
 	return (
 		<span>
 			· {operator}

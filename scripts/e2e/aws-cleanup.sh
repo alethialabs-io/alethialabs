@@ -200,6 +200,19 @@ CLUSTER="" # discovered below (eks-<regionShort>-<env>-<project>); may be found 
 
 export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" AWS_PAGER=""
 
+# ── Re-assume the e2e role from a FRESH GitHub OIDC token before asking the cloud anything.
+#    configure-aws-credentials exported keys for one role session of `role-duration-seconds: 7200`,
+#    the role's own ceiling; the guaranteed teardown and the post-teardown verification run after the
+#    T2 step, which may itself run longer than that. e2e_aws_reassume (scripts/e2e/lib/
+#    cloud-cli-reauth.sh) applies only when the nightly set ALETHIA_E2E_AWS_REASSUME_ROLE_ARN, so the
+#    orphan reaper and a hand run keep their own identity. Best-effort: a failure keeps the original
+#    keys, and every list still records UNVERIFIABLE when the API does not answer. ──
+# shellcheck source-path=SCRIPTDIR source=lib/cloud-cli-reauth.sh
+. "${E2E_LIB_DIR}/cloud-cli-reauth.sh"
+if [ "$SELF_TEST" != "1" ]; then
+	e2e_aws_reassume || true
+fi
+
 # The per-run banner is for the normal (belt-and-suspenders) path; PREFLIGHT prints its own below.
 if [ "$PREFLIGHT" != "1" ] && [ "$SELF_TEST" != "1" ]; then
 	if [ "$VERIFY_ONLY" = "1" ]; then
@@ -1405,7 +1418,16 @@ sweep_env() {
 }
 
 # ── classify_arn — is this leftover resource actually COSTING anything? Echoes exactly one of
-#    TERMINATING | FREE | BILLING.
+#    GONE | TERMINATING | FREE | BILLING.
+#
+#    GONE — the tagging API still lists it, but a direct describe says it no longer exists: an EC2
+#    instance in `terminated`, a VPC endpoint in `deleted`, a network interface the API answers
+#    NotFound for. get-resources keeps returning these for HOURS after a clean teardown. Measured on
+#    nightly 50780661737-1 (2026-12-21): the run's own teardown verified clean at 11:25, and the
+#    16:51 reaper still classified the run as a BILLING orphan from a terminated instance, a deleted
+#    ENI and a deleted endpoint, "deleted" the endpoint a second time, and warned that the nightly's
+#    teardown "did NOT complete". GONE is decided ONLY from a describe that ANSWERED with a gone
+#    state or a NotFound; a describe that failed any other way stays BILLING (fail-closed).
 #
 #    #2485 aftermath: the preflight used to call every project-id-tagged resource a billing orphan.
 #    It is not. Two whole classes are not leaks at all —
@@ -1422,11 +1444,36 @@ sweep_env() {
 #    being silently absolved. Getting this backwards is how a sweep reported "load balancers: none"
 #    while one billed (#2460). ──
 classify_arn() {
-	local arn="$1" svc restype keyid state bytes
+	local arn="$1" svc restype keyid state bytes rid err
 	svc="$(printf '%s' "$arn" | cut -d: -f3)"
 	restype="$(printf '%s' "$arn" | cut -d: -f6 | cut -d/ -f1)"
 
 	case "${svc}:${restype}" in
+	ec2:instance | ec2:vpc-endpoint | ec2:network-interface)
+		rid="${arn##*/}"
+		case "$restype" in
+		instance) state="$(aws ec2 describe-instances --instance-ids "$rid" --region "$REGION" \
+			--query 'Reservations[0].Instances[0].State.Name' --output text 2>"${TMPDIR:-/tmp}/classify.$$.err")" ;;
+		vpc-endpoint) state="$(aws ec2 describe-vpc-endpoints --vpc-endpoint-ids "$rid" --region "$REGION" \
+			--query 'VpcEndpoints[0].State' --output text 2>"${TMPDIR:-/tmp}/classify.$$.err")" ;;
+		*) state="$(aws ec2 describe-network-interfaces --network-interface-ids "$rid" --region "$REGION" \
+			--query 'NetworkInterfaces[0].Status' --output text 2>"${TMPDIR:-/tmp}/classify.$$.err")" ;;
+		esac
+		err="$(cat "${TMPDIR:-/tmp}/classify.$$.err" 2>/dev/null || true)"
+		rm -f "${TMPDIR:-/tmp}/classify.$$.err"
+		# The id-specific NotFound codes only (InvalidInstanceID.NotFound, InvalidVpcEndpointId.NotFound,
+		# InvalidNetworkInterfaceID.NotFound) — NOT looks_gone, whose wider net would read an
+		# unrelated error text as an absence.
+		if printf '%s' "$err" | grep -Eq 'Invalid(InstanceID|VpcEndpointId|NetworkInterfaceID)\.NotFound'; then
+			printf 'GONE\n'
+		else
+			case "$(printf '%s' "$state" | tr '[:upper:]' '[:lower:]')" in
+			terminated | deleted) printf 'GONE\n' ;;
+			shutting-down | deleting) printf 'TERMINATING\n' ;;
+			*) printf 'BILLING\n' ;;
+			esac
+		fi
+		;;
 	kms:key)
 		keyid="${arn##*/}"
 		state="$(aws kms describe-key --key-id "$keyid" --region "$REGION" \
@@ -1517,9 +1564,11 @@ classify_orphan_envs() {
 		cls="$(classify_arn "$arn")"
 		printf '%s\t%s\t%s\n' "$oenv" "$okey" "$cls"
 	done | sort -u | awk -F'\t' '
-		# Worst class wins per (env, key): BILLING > TERMINATING > FREE.
+		# Worst class wins per (env, key): BILLING > TERMINATING > FREE > GONE. A GONE resource is
+		# rank 0 and never sets a class, so an env whose every row is a tagging-API ghost is not
+		# listed at all — it has nothing left, which is the truth.
 		{ id = $1 "\t" $2
-		  rank = ($3 == "BILLING") ? 3 : ($3 == "TERMINATING") ? 2 : 1
+		  rank = ($3 == "BILLING") ? 3 : ($3 == "TERMINATING") ? 2 : ($3 == "FREE") ? 1 : 0
 		  if (rank > best[id]) { best[id] = rank; cls[id] = $3 } }
 		END { for (e in cls) printf "%s\t%s\n", e, cls[e] }
 	' | sort
@@ -1544,7 +1593,7 @@ if [ "$PREFLIGHT" = "1" ]; then
 	benign="$(printf '%s\n' "$classified" | awk -F'\t' 'NF && $3 != "BILLING" { printf "%s[%s] (%s) ", $1, $2, $3 }')"
 	if [ -n "$benign" ]; then
 		echo "::notice::preflight: prior-run leftovers that cost nothing — ${benign}"
-		echo "  TERMINATING = a KMS key already scheduled for deletion. AWS enforces a 7-30 day"
+		echo "  TERMINATING = a KMS key already scheduled for deletion (or an instance/endpoint mid-delete). AWS enforces a 7-30 day"
 		echo "  waiting period, does not bill during it, and refuses to delete sooner — there is no"
 		echo "  action to take. FREE = IAM policy/role/OIDC provider, launch template, RDS subnet"
 		echo "  group, EventBridge rule, empty log group. The sweep clears the FREE litter below."
@@ -2107,6 +2156,13 @@ if [ "$SELF_TEST" = "1" ]; then
 		case "$1 ${2:-}" in
 		"kms describe-key") printf '%s\n' "$ST_KEY_STATE" ;;
 		"logs describe-log-groups") printf '%s\n' "$ST_LOG_BYTES" ;;
+		"ec2 describe-instances" | "ec2 describe-vpc-endpoints" | "ec2 describe-network-interfaces")
+			if [ -n "${ST_EC2_ERR:-}" ]; then
+				printf '%s\n' "$ST_EC2_ERR" >&2
+				return 254
+			fi
+			printf '%s\n' "${ST_EC2_STATE:-}"
+			;;
 		*) : ;;
 		esac
 	}
@@ -2151,6 +2207,26 @@ if [ "$SELF_TEST" = "1" ]; then
 	st_cls_case "a load balancer bills" "arn:aws:elasticloadbalancing:us-east-1:0:loadbalancer/net/k8s/abc" "BILLING"
 	st_cls_case "a NAT gateway bills" "arn:aws:ec2:us-east-1:0:natgateway/nat-0abc" "BILLING"
 	st_cls_case "an UNKNOWN resource type bills (fail-closed)" "arn:aws:quantumledger:us-east-1:0:ledger/whatever" "BILLING"
+
+	# Tagging-API GHOSTS (nightly 50780661737-1). Gone only on a describe that ANSWERED gone; a
+	# describe that failed for any other reason is still billing — in both directions.
+	ST_EC2_ERR="" ST_EC2_STATE="terminated"
+	st_cls_case "a terminated instance the tagging API still lists is GONE" "arn:aws:ec2:us-east-1:0:instance/i-0da1dd1f706b199ca" "GONE"
+	ST_EC2_STATE="running"
+	st_cls_case "a running instance bills" "arn:aws:ec2:us-east-1:0:instance/i-0da1dd1f706b199ca" "BILLING"
+	ST_EC2_STATE="shutting-down"
+	st_cls_case "a shutting-down instance is terminating" "arn:aws:ec2:us-east-1:0:instance/i-0da1dd1f706b199ca" "TERMINATING"
+	ST_EC2_STATE="Deleted"
+	st_cls_case "a deleted VPC endpoint is GONE" "arn:aws:ec2:us-east-1:0:vpc-endpoint/vpce-011c0b602773045c9" "GONE"
+	ST_EC2_STATE="available"
+	st_cls_case "an available VPC endpoint bills" "arn:aws:ec2:us-east-1:0:vpc-endpoint/vpce-011c0b602773045c9" "BILLING"
+	ST_EC2_STATE="" ST_EC2_ERR="An error occurred (InvalidNetworkInterfaceID.NotFound) when calling the DescribeNetworkInterfaces operation"
+	st_cls_case "an ENI the API answers NotFound for is GONE" "arn:aws:ec2:us-east-1:0:network-interface/eni-0b9c2a2b32d4360ef" "GONE"
+	ST_EC2_ERR="An error occurred (RequestLimitExceeded) when calling the DescribeInstances operation"
+	st_cls_case "an instance whose describe was THROTTLED bills (never absolve what we could not read)" "arn:aws:ec2:us-east-1:0:instance/i-0da1dd1f706b199ca" "BILLING"
+	ST_EC2_ERR="An error occurred (UnauthorizedOperation) when calling the DescribeVpcEndpoints operation"
+	st_cls_case "a VPC endpoint we may not describe bills" "arn:aws:ec2:us-east-1:0:vpc-endpoint/vpce-011c0b602773045c9" "BILLING"
+	ST_EC2_ERR="" ST_EC2_STATE=""
 	st_aws_restore
 
 	# ── THE THREE STATES, end to end through verify_swept and the exit code (#3xxx).

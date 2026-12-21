@@ -31,17 +31,9 @@ import { ArrowUpCircle, Star } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
-/** Why the default star is not available on a personal-workspace runner listed from a team org. */
-export const PERSONAL_RUNNER_DEFAULT_REASON =
-  "Switch to your personal organization to change its default";
-
-/** What a runner destroy removes, listed in its typed confirmation (R6 C-20). */
-const RUNNER_DESTROY_CONSEQUENCES = [
-  "Every cloud resource this runner was deployed with is torn down.",
-  "The runner is deleted and is no longer given jobs.",
-] as const;
 
 /** A runner with its in-flight job (if any), joined on the server — the unit the card renders. */
 export type RunnerRow = RunnerView;
@@ -65,6 +57,7 @@ export function runnerBusyKind(
  *  "update available" badge (also a popover, with the Update action) when outdated. */
 export function RunnerVersion({ runner }: { runner: RunnerRow }) {
   const { data: runnersData } = useRunnersQuery();
+  const t = useTranslations("runners.actions");
   const latestRelease = runnersData?.latestRelease ?? null;
 
   const release = runner.runner_releases;
@@ -94,7 +87,7 @@ export function RunnerVersion({ runner }: { runner: RunnerRow }) {
           </span>
         )
       ) : (
-        <span className="font-mono text-xs text-muted-foreground">Unknown</span>
+        <span className="font-mono text-xs text-muted-foreground">{t("unknownVersion")}</span>
       )}
       {isOutdated && (
         <ReleaseNotesPopover
@@ -118,7 +111,7 @@ export function RunnerVersion({ runner }: { runner: RunnerRow }) {
                 }
               />
               <TooltipContent side="top" className="text-xs">
-                Click to view release notes
+                {t("viewNotes")}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -136,6 +129,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
   const setDefault = useSetDefaultRunner();
   const destroy = useDestroyRunner();
   const remove = useDeleteRunner();
+  const t = useTranslations("runners.actions");
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   // The destroy is two steps (R6 C-20): the popover picks which runner carries out the destroy job,
   // then the typed confirmation names what is torn down. `undefined` = no confirmation open.
@@ -152,7 +146,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
     const newValue = !runner.is_default;
     setDefault.mutate(newValue ? runner.id : null, {
       onSuccess: () => {
-        toast.success(newValue ? `${runner.name} set as default` : "Default runner cleared");
+        toast.success(newValue ? t("defaultSet", { name: runner.name }) : t("defaultCleared"));
       },
     });
   };
@@ -163,9 +157,9 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
       { runnerId: runner.id, assignedRunnerId },
       {
         onSuccess: ({ jobId }) => {
-          toast.success("Destroy job queued", {
+          toast.success(t("destroyQueued"), {
             action: {
-              label: "View job",
+              label: t("viewJob"),
               onClick: () => router.push(globalHref(orgSlug, `jobs/${jobId}`)),
             },
           });
@@ -181,7 +175,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
     mutate: (runnerId: string, options?: { onSuccess?: () => void; onSettled?: () => void }) => {
       remove.mutate(runnerId, {
         onSuccess: () => {
-          toast.success(`${runner.name} removed`);
+          toast.success(t("removed", { name: runner.name }));
           options?.onSuccess?.();
         },
         onSettled: options?.onSettled,
@@ -192,10 +186,10 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
   if (busy && runner.active_job) {
     const label =
       busy === "DEPLOY_RUNNER"
-        ? "Deploying…"
+        ? t("deploying")
         : busy === "UPDATE_RUNNER"
-          ? "Updating…"
-          : "Destroying…";
+          ? t("updating")
+          : t("destroying");
     return (
       <Link
         href={globalHref(orgSlug, `jobs/${runner.active_job.id}`)}
@@ -218,10 +212,10 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
       {runner.personal_elsewhere ? (
         // A default is chosen per org, and this runner's org is the personal workspace: the star is
         // gated here, with the reason, rather than offered and then refused.
-        <DisabledReason reason={PERSONAL_RUNNER_DEFAULT_REASON}>
+        <DisabledReason reason={t("personalDefaultReason")}>
           <button
             type="button"
-            aria-label="Set as default runner"
+            aria-label={t("setDefaultRunner")}
             className="rounded p-1"
           >
             <Star className="h-3.5 w-3.5 text-muted-foreground" />
@@ -240,7 +234,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
                 <button
                   type="button"
                   aria-label={
-                    runner.is_default ? "Clear default runner" : "Set as default runner"
+                    runner.is_default ? t("clearDefaultRunner") : t("setDefaultRunner")
                   }
                   onClick={handleToggleDefault}
                   disabled={setDefault.isPending}
@@ -253,7 +247,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
               }
             />
             <TooltipContent side="top" className="text-xs">
-              {runner.is_default ? "Clear default" : "Set as default"}
+              {runner.is_default ? t("clearDefault") : t("setDefault")}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -271,13 +265,13 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
                   className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
                   disabled={destroying}
                 >
-                  {destroying ? "Destroying…" : "Destroy"}
+                  {destroying ? t("destroying") : t("destroy")}
                 </Button>
               }
               variant="destructive"
-              title={`Destroy runner \u201C${runner.name}\u201D`}
-              subtitle="Choose which runner carries out the destroy job."
-              confirmLabel="Continue to destroy"
+              title={t("destroyPickTitle", { name: runner.name })}
+              subtitle={t("destroyPickSubtitle")}
+              confirmLabel={t("continueDestroy")}
               excludeId={runner.id}
               onConfirm={(assignedRunnerId) => setDestroyWith(assignedRunnerId)}
               disabled={destroying}
@@ -287,14 +281,14 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
               onOpenChange={(open) => {
                 if (!open) setDestroyWith(undefined);
               }}
-              title={`Destroy runner \u201C${runner.name}\u201D?`}
-              description="The runner's cloud resources are torn down and the runner is deleted. This cannot be undone."
-              confirmLabel="Destroy runner"
-              pendingLabel="Queuing…"
+              title={t("destroyTitle", { name: runner.name })}
+              description={t("destroyDescription")}
+              confirmLabel={t("destroyConfirm")}
+              pendingLabel={t("queuing")}
               severity={{
                 level: "destroy",
                 subject: runner.name,
-                consequences: RUNNER_DESTROY_CONSEQUENCES,
+                consequences: [t("destroyConsequenceCloud"), t("destroyConsequenceRunner")],
               }}
               run={() => {
                 if (destroyWith === undefined) return false;
@@ -314,16 +308,16 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
               className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
               onClick={() => setShowRemoveDialog(true)}
             >
-              Remove
+              {t("remove")}
             </Button>
 
             <ConfirmAction
               open={showRemoveDialog}
               onOpenChange={setShowRemoveDialog}
-              title={`Remove runner \u201C${runner.name}\u201D?`}
-              description="The runner is removed from this list and is no longer given jobs. The machine it runs on is not touched. This cannot be undone."
-              confirmLabel="Remove"
-              pendingLabel="Removing…"
+              title={t("removeTitle", { name: runner.name })}
+              description={t("removeDescription")}
+              confirmLabel={t("remove")}
+              pendingLabel={t("removing")}
               severity={{ level: "confirm" }}
               mutation={confirmableRemove}
               variables={showRemoveDialog ? runner.id : null}

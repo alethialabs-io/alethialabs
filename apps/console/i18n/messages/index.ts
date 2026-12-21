@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locale } from "../locales";
+import bgAccess from "./bg/access.json";
+import bgAccount from "./bg/account.json";
 import bgAgent from "./bg/agent.json";
 import bgAlerts from "./bg/alerts.json";
 import bgApprovals from "./bg/approvals.json";
@@ -11,16 +13,24 @@ import bgBillingSettings from "./bg/billing-settings.json";
 import bgCheckout from "./bg/checkout.json";
 import bgCli from "./bg/cli.json";
 import bgCommon from "./bg/common.json";
+import bgConnectors from "./bg/connectors.json";
 import bgDesign from "./bg/design.json";
+import bgEnvironments from "./bg/environments.json";
 import bgEvidence from "./bg/evidence.json";
+import bgGifts from "./bg/gifts.json";
 import bgInvites from "./bg/invites.json";
+import bgJobs from "./bg/jobs.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgOverview from "./bg/overview.json";
 import bgPlans from "./bg/plans.json";
 import bgProjects from "./bg/projects.json";
 import bgRouteError from "./bg/route-error.json";
+import bgRunners from "./bg/runners.json";
+import bgSettings from "./bg/settings.json";
 import bgSupport from "./bg/support.json";
 import bgShell from "./bg/shell.json";
+import enAccess from "./en/access.json";
+import enAccount from "./en/account.json";
 import enAgent from "./en/agent.json";
 import enAlerts from "./en/alerts.json";
 import enApprovals from "./en/approvals.json";
@@ -30,14 +40,20 @@ import enBillingSettings from "./en/billing-settings.json";
 import enCheckout from "./en/checkout.json";
 import enCli from "./en/cli.json";
 import enCommon from "./en/common.json";
+import enConnectors from "./en/connectors.json";
 import enDesign from "./en/design.json";
+import enEnvironments from "./en/environments.json";
 import enEvidence from "./en/evidence.json";
+import enGifts from "./en/gifts.json";
 import enInvites from "./en/invites.json";
+import enJobs from "./en/jobs.json";
 import enOnboarding from "./en/onboarding.json";
 import enOverview from "./en/overview.json";
 import enPlans from "./en/plans.json";
 import enProjects from "./en/projects.json";
 import enRouteError from "./en/route-error.json";
+import enRunners from "./en/runners.json";
+import enSettings from "./en/settings.json";
 import enSupport from "./en/support.json";
 import enShell from "./en/shell.json";
 
@@ -58,6 +74,8 @@ export const EN_MESSAGES = {
 	approvals: enApprovals,
 	evidence: enEvidence,
 	overview: enOverview,
+	access: enAccess,
+	account: enAccount,
 	auth: enAuth,
 	onboarding: enOnboarding,
 	checkout: enCheckout,
@@ -70,6 +88,12 @@ export const EN_MESSAGES = {
 	invites: enInvites,
 	routeError: enRouteError,
 	shell: enShell,
+	settings: enSettings,
+	gifts: enGifts,
+	connectors: enConnectors,
+	environments: enEnvironments,
+	jobs: enJobs,
+	runners: enRunners,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -85,6 +109,8 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		approvals: bgApprovals,
 		evidence: bgEvidence,
 		overview: bgOverview,
+		access: bgAccess,
+		account: bgAccount,
 		auth: bgAuth,
 		onboarding: bgOnboarding,
 		checkout: bgCheckout,
@@ -97,5 +123,11 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		invites: bgInvites,
 		routeError: bgRouteError,
 		shell: bgShell,
+		settings: bgSettings,
+		gifts: bgGifts,
+		connectors: bgConnectors,
+		environments: bgEnvironments,
+		jobs: bgJobs,
+		runners: bgRunners,
 	},
 };

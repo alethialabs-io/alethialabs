@@ -2,16 +2,64 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The words of the shell's gift notice (#8004), verbatim from the signed-off design (gift-design
-// SPEC §4), in one place so a copy change is one diff.
+// SPEC §4). They live in the `gifts.notice` message catalogue (en and bg); `useNoticeCopy` reads
+// them in the viewer's language.
 
-import { formatDate } from "@repo/format";
+import { type DateLocale, formatDate } from "@repo/format";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo } from "react";
+import { dateLocaleFor } from "@/i18n/locales";
 
 /** A date on a banner: day, month and year, pinned to UTC so server and browser agree. */
-export function noticeDay(iso: string): string {
-	return formatDate(iso, "date", "UTC");
+export function noticeDay(iso: string, locale?: DateLocale): string {
+	return formatDate(iso, "date", "UTC", locale);
 }
 
-/** Every sentence the notice says. */
+/** The `gifts.notice` translator the copy is built from. */
+export type NoticeT = ReturnType<typeof useTranslations<"gifts.notice">>;
+
+/** Every sentence the notice says, in the interface language, with its dates in that language too. */
+export function noticeCopy(t: NoticeT, locale: DateLocale) {
+	return {
+		day: (iso: string) => noticeDay(iso, locale),
+		endsOn: (date: string) => t("endsOn", { date }),
+		endsOnBody: (org: string) => t("endsOnBody", { org }),
+		endsTomorrow: t("endsTomorrow"),
+		endsTomorrowBody: (org: string) => t("endsTomorrowBody", { org }),
+		keepPro: t("keepPro"),
+		askOwner: t("askOwner"),
+		endedTitle: (org: string) => t("endedTitle", { org }),
+		endedBody: t("endedBody"),
+		restorePro: t("restorePro"),
+		whatsReadOnly: t("whatsReadOnly"),
+		readOnlyItems: [t("readOnlyItems.members"), t("readOnlyItems.alerts"), t("readOnlyItems.runners")],
+		dismiss: t("dismiss"),
+		readOnlyTitle: t("readOnlyTitle"),
+		readOnlyMember: (org: string) => t("readOnlyMember", { org }),
+		readOnlyRunners: t("readOnlyRunners"),
+		readOnlyRunnersWindDown: (date: string) => t("readOnlyRunnersWindDown", { date }),
+		readOnlyAlerts: t("readOnlyAlerts"),
+		readOnlyMembers: (org: string) => t("readOnlyMembers", { org }),
+		accessFull: t("accessFull"),
+		accessViewOnly: t("accessViewOnly"),
+	};
+}
+
+/** The notice's copy object. */
+export type NoticeCopy = ReturnType<typeof noticeCopy>;
+
+/** The notice's copy in the viewer's language. */
+export function useNoticeCopy(): NoticeCopy {
+	const t = useTranslations("gifts.notice");
+	const locale = dateLocaleFor(useLocale());
+	return useMemo(() => noticeCopy(t, locale), [t, locale]);
+}
+
+/**
+ * The same sentences as fixed English constants, for the surfaces outside the organization-settings
+ * area that still read them directly (runners, alerts, the manage gate). Each is byte-identical to
+ * the `gifts.notice` English message; drop this once those surfaces read `useNoticeCopy`.
+ */
 export const NOTICE = {
 	endsOn: (date: string) => `Pro ends on ${date}`,
 	endsOnBody: (org: string) => `then ${org} moves to Hobby.`,

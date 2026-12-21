@@ -12,9 +12,10 @@ import type { useServiceTokenFilters } from "@/lib/stores/use-service-token-filt
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { CircleDot } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { DEFAULT_SERVICE_TOKEN_FILTERS } from "./tokens-filters";
-import { TOKEN_STATUS } from "./token-vocab";
+
 
 /** The store's state, read from the store rather than restated. */
 type TokenFilterStore = ReturnType<typeof useServiceTokenFilters.getState>;
@@ -35,24 +36,25 @@ export interface TokensFilterBarProps {
  */
 export function TokensFilterBar({ filters, onFilter, onReset, facets, actions }: TokensFilterBarProps) {
 	const { inputRef, shortcut } = useListSearchShortcut();
+	const t = useTranslations("settings.tokens");
 	return (
 		<ListToolbar
 			search={{
 				value: filters.search,
 				onChange: (v) => onFilter("search", v),
-				placeholder: "Filter by name or prefix…",
-				ariaLabel: "Search service tokens",
+				placeholder: t("searchPlaceholder"),
+				ariaLabel: t("searchLabel"),
 				inputRef,
 				shortcut,
 			}}
 			facets={[
 				{
-					label: "Status",
+					label: t("statusFacet"),
 					icon: CircleDot,
 					options: (facets?.status ?? []).map((o) => ({
 						value: o.value,
 						label:
-							o.value === "active" || o.value === "expired" || o.value === "revoked" ? TOKEN_STATUS[o.value].label : o.value,
+							o.value === "active" || o.value === "expired" || o.value === "revoked" ? t(`status.${o.value}`) : o.value,
 						count: o.count,
 					})),
 					value: filters.status,

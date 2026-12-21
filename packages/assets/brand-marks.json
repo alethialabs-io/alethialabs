@@ -1,0 +1,456 @@
+{
+	"$comment": "Every third-party brand mark file Alethia ships, with where it came from. Files live in packages/assets/static/ (synced into each app's public/ at build) unless a vendor's own button is used in docs. scripts/check-brand-marks.mjs fails on a vendor mark file with no entry here. `inline` lists marks drawn as SVG path data in components, which the script cannot see. History and rulings: docs/legal/DESIGN_SYSTEM_AUDIT.md. `sha256`, where present, lists each file's checksum in the order of `files` (null where the file was not taken byte for byte). `colour` is the owner's colour rule: `official-colours` (drawn only in the owner's colours) or `official-monochrome` (the files ARE the owner's monochrome or light/dark renderings); `filter` is `forbidden` for every owner on record — scripts/check-brand-marks.mjs (rule `mark-filter`) fails on a CSS filter, desaturation or opacity applied to a mark.",
+	"marks": [
+		{
+			"brand": "AWS",
+			"owner": "Amazon Web Services, Inc.",
+			"files": [
+				"packages/assets/static/aws/aws-logo.svg",
+				"packages/assets/static/aws/aws-logo-dark.svg"
+			],
+			"source": "https://aws.amazon.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://aws.amazon.com/trademark-guidelines/",
+			"notes": "re:Invent 2026 identity. The inline <svg data-testid=\"aws-brand-logo\"> in the aws.amazon.com header; paths unchanged (number formatting only). Wordmark #161D26 (light) / #FFFFFF (dark), smile #FF6200: the fills aws.amazon.com's own stylesheet gives it. AWS publishes no download of this mark.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "AWS Trademark Guidelines §9: \"You will not alter the logo images in any manner\", including \"changing the proportion, color, or font of the AWS Marks\"."
+			}
+		},
+		{
+			"brand": "Google Cloud",
+			"owner": "Google LLC",
+			"files": [
+				"packages/assets/static/gcp/favicon_16x16.png",
+				"packages/assets/static/gcp/favicon_32x32.png",
+				"packages/assets/static/gcp/favicon_48x48.png",
+				"packages/assets/static/gcp/favicon_64x64.png",
+				"packages/assets/static/gcp/favicon_128x128.png"
+			],
+			"source": "https://www.gstatic.com/cgc/super_cloud_gradient.png",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://about.google/brand-resource-center/",
+			"notes": "The gradient cloud cloud.google.com serves (192px PNG; Google publishes no SVG of it). Downscaled with macOS sips to each size; no other change. The 256px file was dropped rather than upscaled.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-21; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
+			"brand": "Microsoft Azure",
+			"owner": "Microsoft Corporation",
+			"files": [
+				"packages/assets/static/azure/favicon_16x16.png",
+				"packages/assets/static/azure/favicon_32x32.png",
+				"packages/assets/static/azure/favicon_48x48.png",
+				"packages/assets/static/azure/favicon_64x64.png",
+				"packages/assets/static/azure/favicon_128x128.png",
+				"packages/assets/static/azure/favicon_256x256.png"
+			],
+			"source": "https://azure.microsoft.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks",
+			"notes": "File predates this manifest (2026-06-26). Compared on 2026-12-21 with the mark azure.microsoft.com serves: current.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-21; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
+			"brand": "Alibaba Cloud",
+			"owner": "Alibaba Group",
+			"files": [
+				"packages/assets/static/alibaba/favicon_16x16.png",
+				"packages/assets/static/alibaba/favicon_32x32.png",
+				"packages/assets/static/alibaba/favicon_48x48.png",
+				"packages/assets/static/alibaba/favicon_64x64.png",
+				"packages/assets/static/alibaba/favicon_128x128.png",
+				"packages/assets/static/alibaba/favicon_256x256.png"
+			],
+			"source": "https://www.alibabacloud.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "not located on 2026-12-21",
+			"notes": "File predates this manifest (2026-06-26). Matches the favicon alibabacloud.com serves on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-21; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
+			"brand": "Hetzner",
+			"owner": "Hetzner Online GmbH",
+			"files": [
+				"packages/assets/static/hetzner/favicon_16x16.png",
+				"packages/assets/static/hetzner/favicon_32x32.png",
+				"packages/assets/static/hetzner/favicon_48x48.png",
+				"packages/assets/static/hetzner/favicon_64x64.png",
+				"packages/assets/static/hetzner/favicon_128x128.png",
+				"packages/assets/static/hetzner/favicon_256x256.png"
+			],
+			"source": "https://www.hetzner.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "not located on 2026-12-21",
+			"notes": "File predates this manifest (2026-07-19). Matches the favicon hetzner.com serves on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-21; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
+			"brand": "Civo",
+			"owner": "Civo Ltd",
+			"files": [
+				"packages/assets/static/civo/favicon_16x16.png",
+				"packages/assets/static/civo/favicon_32x32.png",
+				"packages/assets/static/civo/favicon_48x48.png",
+				"packages/assets/static/civo/favicon_64x64.png",
+				"packages/assets/static/civo/favicon_128x128.png",
+				"packages/assets/static/civo/favicon_256x256.png"
+			],
+			"source": "https://www.civo.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "not located on 2026-12-21",
+			"notes": "File predates this manifest (2026-07-19). Civo rebranded on 2025-09-29; the green #00FF6F tile matches civo.com's favicon on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Civo's brand allows recolouring only within its approved brand colours; grey is not one."
+			}
+		},
+		{
+			"brand": "DigitalOcean",
+			"owner": "DigitalOcean, LLC",
+			"files": [
+				"packages/assets/static/digitalocean/digitalocean-mark.svg",
+				"packages/assets/static/digitalocean/digitalocean-mark-dark.svg"
+			],
+			"source": "https://www.digitalocean.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.digitalocean.com/press/brand",
+			"notes": "The favicon SVG digitalocean.com serves, split into its two fills (#000 light, #F4F5F5 under prefers-color-scheme: dark); its embedded <style> removed and a <title> added. The current brand allows the logo in black or white only; the cobalt #0069FF mark it replaced must not appear in new assets.",
+			"colour": {
+				"rule": "official-monochrome",
+				"filter": "forbidden",
+				"basis": "DigitalOcean's brand page: the logo in black or white only, with no other recolouring, re-tracing or effects. The two files are those renderings."
+			}
+		},
+		{
+			"brand": "Bitbucket",
+			"owner": "Atlassian",
+			"files": [
+				"packages/assets/static/icons/bitbucket/bitbucket-tile-light.svg",
+				"packages/assets/static/icons/bitbucket/bitbucket-tile-dark.svg"
+			],
+			"source": "https://atlassian.design/assets/5d5be4aae43e/logos/bitbucket_app.zip",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://atlassian.design/foundations/logos",
+			"notes": "apps-light_ / apps-dark_Bitbucket_tile_brand_RGB.svg from the zip, byte for byte. Replaces the blue tile (2026-06-26). Atlassian: never deconstruct the official assets.",
+			"sha256": [
+				"bdb4d7803de312cfee72ed124bd062b3bfe0f4a7675040ff32b40bd58f978717",
+				"8dc9c4821a7290a9958d5c32419115bcd29a69de800045239b220633347d2213"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Atlassian: use \"without any modification (aside from re-sizing)\" and \"never deconstruct the official assets\"; no monochrome tile is supplied."
+			}
+		},
+		{
+			"brand": "Docker",
+			"owner": "Docker, Inc.",
+			"files": [
+				"packages/assets/static/icons/dockerhub/docker-mark-ether.svg",
+				"packages/assets/static/icons/dockerhub/docker-mark-zero.svg"
+			],
+			"source": "https://www.docker.com/company/newsroom/media-resources/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.docker.com/legal/trademark-guidelines/",
+			"notes": "Docker's 2026-11-19 rebrand. https://www.docker.com/app/uploads/brand/logo/docker-mark-ether.svg (#101010) and docker-mark-zero.svg (#FFFDFA), byte for byte; used exactly as provided.",
+			"sha256": [
+				"1dc3f65bc4255375fc6c2c6fc7ab6159eb7083b372ff5925d63e0ce28676c7d5",
+				"69699e5200f734df772f1f3661f4be5a8c09a55260ffb5d106c84b1f8dd2fd15"
+			],
+			"colour": {
+				"rule": "official-monochrome",
+				"filter": "forbidden",
+				"basis": "Docker's media resources: the Ether (#101010) and Zero (#FFFDFA) colourways, used \"exactly as provided\"; no other colours."
+			}
+		},
+		{
+			"brand": "HashiCorp Vault",
+			"owner": "HashiCorp, an IBM company",
+			"files": [
+				"packages/assets/static/icons/vault/Vault-LogoMark_onLight.svg",
+				"packages/assets/static/icons/vault/Vault-LogoMark_onDark.svg"
+			],
+			"source": "https://www.datocms-assets.com/2885/1776347329-hashicorp-product-logos.zip",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.hashicorp.com/en/trademark-policy",
+			"notes": "Product Logos/06-Vault/Vault/Vault-LogoMark_onLight.svg and _onDark.svg, byte for byte. Replaces the HashiCorp company 'H' that was shipped as Vault's mark. Always rendered as a link to https://developer.hashicorp.com/vault (connector-icon.tsx LINKED_MARKS).",
+			"sha256": [
+				"b2d8978de12c462de291e5e978ce18819b7545936240fbdcce4e5324ebdd89c7",
+				"b2d8978de12c462de291e5e978ce18819b7545936240fbdcce4e5324ebdd89c7"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "HashiCorp trademark policy: \"Do not modify the color … of any logo\"; onLight and onDark files are supplied."
+			}
+		},
+		{
+			"brand": "GitHub",
+			"owner": "GitHub, Inc.",
+			"files": [
+				"packages/assets/static/icons/github/GitHub_Invertocat_Black.png",
+				"packages/assets/static/icons/github/GitHub_Invertocat_White.png",
+				"packages/assets/static/icons/github/GitHub_Invertocat_Black.svg",
+				"packages/assets/static/icons/github/GitHub_Invertocat_White.svg"
+			],
+			"source": "https://brand.github.com/GitHub_Logos.zip",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://brand.github.com/foundations/logo",
+			"notes": "PNG/ and SVG/ files from the zip, byte for byte (PNGs since 2026-09-30, see docs/legal/DESIGN_SYSTEM_AUDIT.md). The SVG path is also GITHUB_MARK in packages/ui/src/provider-icon.tsx, drawn in currentColor (black or white only).",
+			"sha256": [
+				null,
+				null,
+				"693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1",
+				"ccd84c89b1056345608fc3489357f8acc7397e49a3cdc2d418b6c8016911d47b"
+			],
+			"colour": {
+				"rule": "official-monochrome",
+				"filter": "forbidden",
+				"basis": "GitHub: the Invertocat \"only … in white, black, or in few cases grey or green\", and \"changing the color\" is prohibited. The black and white files are those renderings."
+			}
+		},
+		{
+			"brand": "Google",
+			"owner": "Google LLC",
+			"files": [
+				"packages/assets/static/icons/google/g-logo.png"
+			],
+			"source": "https://developers.google.com/static/identity/images/g-logo.png",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://developers.google.com/identity/branding-guidelines",
+			"notes": "The gradient 'G' Google introduced on 2025-09-29, byte for byte. Its sign-in guidelines require 'the standard color gradient super G' on a Sign in with Google control and forbid an outdated or monochrome G there.",
+			"sha256": [
+				"d1ce9c2af0b10a7333abc99bc706f9a6a199e5b65bf3e3009624f076b8638e6a"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Google sign-in branding guidelines: \"the standard color gradient super G\"; \"Don't use monochrome versions of the G\"; size and colour may not change."
+			}
+		},
+		{
+			"brand": "Google Chat",
+			"owner": "Google LLC",
+			"files": [
+				"packages/assets/static/icons/googlechat/chat_2026_192px.svg"
+			],
+			"source": "https://www.gstatic.com/images/branding/productlogos/chat_2026/v2/web/192px.svg",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://about.google/brand-resource-center/",
+			"notes": "The Workspace 2026 Chat icon workspace.google.com/products/chat serves, byte for byte.",
+			"sha256": [
+				"6bae711bb69ac5e615007572c733e68c9d0f61a8098d5fa3f5075920df963c5b"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-21; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
+			"brand": "GitLab",
+			"owner": "GitLab Inc.",
+			"files": [
+				"packages/assets/static/icons/gitlab/gitlab-16x16.png",
+				"packages/assets/static/icons/gitlab/gitlab-32x32.png"
+			],
+			"source": "https://about.gitlab.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://handbook.gitlab.com/handbook/marketing/brand-experience/trademark-guidelines/",
+			"notes": "File predates this manifest (2026-06-26). Matches the tanuki gitlab.com serves on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "GitLab trademark guidelines prohibit altering the Trademarks (recorded 2026-09-08, docs/legal/DESIGN_SYSTEM_AUDIT.md)."
+			}
+		},
+		{
+			"brand": "Cloudflare",
+			"owner": "Cloudflare, Inc.",
+			"files": [
+				"packages/assets/static/icons/cloudflare/cloudflare-32x32.png"
+			],
+			"source": "https://www.cloudflare.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.cloudflare.com/trademark/",
+			"notes": "File predates this manifest (2026-06-26). Matches cloudflare.com's favicon on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Cloudflare's trademark page limits colour changes to its web badges; the mark is rendered as supplied (ruling 2026-09-30)."
+			}
+		},
+		{
+			"brand": "Datadog",
+			"owner": "Datadog, Inc.",
+			"files": [
+				"packages/assets/static/icons/datadog/datadog-32x32.png"
+			],
+			"source": "https://www.datadoghq.com/about/resources/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.datadoghq.com/legal/trademark-policy/",
+			"notes": "File predates this manifest (2026-06-26). Current on 2026-12-21 (purple or white only; no recolouring).",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Datadog: \"Don't modify color of logo\" (purple or white only)."
+			}
+		},
+		{
+			"brand": "Grafana",
+			"owner": "Grafana Labs",
+			"files": [
+				"packages/assets/static/icons/grafana/grafana-32x32.png"
+			],
+			"source": "https://grafana.com/",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://grafana.com/legal/trademark-policy/",
+			"notes": "File predates this manifest (2026-06-26). Matches grafana.com's favicon on 2026-12-21.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Grafana Labs: \"Do not alter the Grafana Labs Marks, including … changing any color or proportions.\""
+			}
+		},
+		{
+			"brand": "OpenAI",
+			"owner": "OpenAI",
+			"files": [
+				"packages/assets/static/icons/openai/OAI_OpenAI-Blossom_Black.svg",
+				"packages/assets/static/icons/openai/OAI_OpenAI-Blossom_White.svg"
+			],
+			"source": "https://cdn.openai.com/brand/openai-logos.zip",
+			"retrieved": "2026-11-25",
+			"guidelines": "https://openai.com/brand/",
+			"notes": "Blossom files from OpenAI's logo zip, unmodified (apps/console/components/agents/agent-icon.tsx).",
+			"colour": {
+				"rule": "official-monochrome",
+				"filter": "forbidden",
+				"basis": "OpenAI supplies the Blossom in black and in white; the files are drawn unmodified, one per theme."
+			}
+		},
+		{
+			"brand": "AWS (Launch Stack button)",
+			"owner": "Amazon Web Services, Inc.",
+			"files": [
+				"apps/docs/public/img/aws-launch-stack.png"
+			],
+			"source": "https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://aws.amazon.com/trademark-guidelines/",
+			"notes": "Byte-identical to AWS's current button on 2026-12-21. It still carries the pre-2026 wordmark because AWS has not reissued it; a button is used as its owner supplies it.",
+			"sha256": [
+				"260ed4b0b09f886d3ffbd4e62ecb896d6d9f281523e21dc7e8da8a210770b2a1"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "AWS's own button, used as supplied (AWS Trademark Guidelines §9)."
+			}
+		},
+		{
+			"brand": "Microsoft Azure (Deploy to Azure button)",
+			"owner": "Microsoft Corporation",
+			"files": [
+				"apps/docs/public/img/deploy-to-azure.svg"
+			],
+			"source": "https://aka.ms/deploytoazurebutton",
+			"retrieved": "2026-12-21",
+			"guidelines": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks",
+			"notes": "Byte-identical to Microsoft's current button on 2026-12-21.",
+			"sha256": [
+				"61df8823568be5ec8dd45b79e82cfa33515f86a5d79e56626152e1a13e4f2201"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "Microsoft's own button, used as supplied."
+			}
+		}
+	],
+	"inline": [
+		{
+			"brand": "GitHub",
+			"where": [
+				"packages/ui/src/provider-icon.tsx (GITHUB_MARK)",
+				"packages/brand/src/site/site-footer.tsx",
+				"apps/docs/components/ai/page-actions.tsx"
+			],
+			"source": "https://brand.github.com/GitHub_Logos.zip",
+			"retrieved": "2026-12-21",
+			"notes": "One constant, GITHUB_MARK, read by all three."
+		},
+		{
+			"brand": "Google 'G' (grayscale glyph)",
+			"where": [
+				"packages/ui/src/provider-icon.tsx"
+			],
+			"source": "https://developers.google.com/identity/branding-guidelines",
+			"retrieved": "2026-12-21",
+			"notes": "currentColor glyph for grayscale contexts only; never on a sign-in control, where the gradient file renders."
+		},
+		{
+			"brand": "Claude / Claude Code",
+			"where": [
+				"apps/console/components/agents/agent-icon.tsx (CLAUDE_SPARK)"
+			],
+			"source": "https://www.anthropic.com/press-kit",
+			"retrieved": "2026-12-21",
+			"notes": "The spark in Clay #D97757, current. Claude Code's kit logo is the spark plus a wordmark, so its tile draws the spark."
+		},
+		{
+			"brand": "Cursor",
+			"where": [
+				"apps/console/components/agents/agent-icon.tsx"
+			],
+			"source": "https://cursor.com/brand",
+			"retrieved": "2026-12-21",
+			"notes": "Cube, light #26251E / dark #EDECEC; current."
+		},
+		{
+			"brand": "Slack, Discord, Mattermost, Rocket.Chat, PagerDuty",
+			"where": [
+				"apps/console/components/alerts/channel-icon.tsx"
+			],
+			"source": "https://simpleicons.org/",
+			"retrieved": "2026-12-21",
+			"notes": "simple-icons path data (CC0). Each compared with the owner's live site on 2026-12-21: current."
+		},
+		{
+			"brand": "LinkedIn, X, YouTube",
+			"where": [
+				"packages/brand/src/site/site-footer.tsx"
+			],
+			"source": "https://simpleicons.org/",
+			"retrieved": "2026-12-21",
+			"notes": "Footer social glyphs in the page's ink; no newer mark found on 2026-12-21."
+		},
+		{
+			"brand": "OpenAI, Anthropic, others (docs 'Open in …' menu)",
+			"where": [
+				"apps/docs/components/ai/page-actions.tsx"
+			],
+			"source": "https://simpleicons.org/",
+			"retrieved": "2026-12-21",
+			"notes": "Fumadocs template glyphs in currentColor."
+		}
+	]
+}

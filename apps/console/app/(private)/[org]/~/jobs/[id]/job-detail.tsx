@@ -19,7 +19,6 @@ import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { useJobLogStream } from "@/hooks/use-job-log-stream";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { IN_FLIGHT, JOB_ACTION } from "@/lib/copy/vocabulary";
 import { type RerunRoute, rerunRouteOf } from "@/lib/jobs/operation";
 import { qk } from "@/lib/query/keys";
 import { orpc } from "@/lib/rpc/client";
@@ -45,6 +44,8 @@ import Link from "next/link";
 import { notFound, useParams, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
 
 import JobDetailLoading from "./loading";
 import { JOB_DETAIL_SECTIONS, JOB_VIEWPORT_HEIGHT } from "./detail-column";
@@ -101,7 +102,7 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 	);
 }
 
-const [DETAILS_TITLE, CONFIG_TITLE, METADATA_TITLE] = JOB_DETAIL_SECTIONS;
+const [DETAILS_SECTION, CONFIG_SECTION, METADATA_SECTION] = JOB_DETAIL_SECTIONS;
 
 /** A pretty-printed JSONB payload — the config snapshot and the execution metadata. */
 function JsonBlock({ value }: { value: unknown }) {
@@ -155,15 +156,16 @@ function jobKeys(org: string, job: Pick<JobDetailRow, "project_id" | "environmen
  * job ran with, which is the difference a reader of an old job cannot see from the job itself.
  */
 function rerunDescription(
+	t: JobsT,
 	route: Exclude<RerunRoute, { kind: "refuse" }>,
 	job: Pick<JobDetailRow, "project_name" | "environment_name">,
 ): string {
-	if (route.kind === "copy") return "A new job is queued with the same input as this one.";
+	if (route.kind === "copy") return t("detail.rerunCopy");
 	const environment = job.environment_name
-		? `the environment ${job.environment_name}`
-		: "the project's default environment";
-	const project = job.project_name ? ` of ${job.project_name}` : "";
-	return `A new ${route.operation} is queued for ${environment}${project}. It runs with the project's current configuration, not the configuration this job ran with.`;
+		? t("detail.rerunEnvironmentNamed", { name: job.environment_name })
+		: t("detail.rerunEnvironmentDefault");
+	const project = job.project_name ? t("detail.rerunOfProject", { name: job.project_name }) : "";
+	return t("detail.rerunOperation", { operation: route.operation, environment, project });
 }
 
 /**
@@ -195,6 +197,8 @@ export function JobDetail({
 }) {
 	const { org } = useParams<{ org: string }>();
 	const router = useRouter();
+	const tJobs = useTranslations("jobs");
+	const t = useTranslations("jobs.detail");
 
 	const detail = useQuery(orpc.jobs.detail.queryOptions({ input: { id: jobId } }));
 	const head = useQuery(orpc.jobs.logsHead.queryOptions({ input: { id: jobId } }));
@@ -217,7 +221,7 @@ export function JobDetail({
 	const invalidates = () => jobKeys(org, job);
 	const rerun = useActionMutation(rerunJob, {
 		invalidates,
-		successMessage: "Job re-queued",
+		successMessage: t("toastRerun"),
 		onSuccess: (created) => {
 			setConfirmRerun(false);
 			router.push(`/${org}/~/jobs/${created.id}`);
@@ -225,11 +229,11 @@ export function JobDetail({
 	});
 	const cancel = useActionMutation(cancelJob, {
 		invalidates,
-		successMessage: "Job cancelled",
+		successMessage: t("toastCancelled"),
 	});
 	const apply = useActionMutation(applyPlan, {
 		invalidates,
-		successMessage: "Deploy job created",
+		successMessage: t("toastDeploy"),
 		onSuccess: (created) => router.push(`/${org}/~/jobs/${created.jobId}`),
 	});
 	// One guard for the three: while any of them is in flight, none can be pressed again.
@@ -264,12 +268,12 @@ export function JobDetail({
 		// A refusal is not a failure, and neither is "nothing here" (RUBRIC B4): the same question
 		// gets the same answer, so there is no retry on it.
 		const refusal = readRefusalOf(detail.error);
-		if (refusal) return <RegionRefusal className="min-h-[50dvh]" refusal={refusal} subject="this job" />;
+		if (refusal) return <RegionRefusal className="min-h-[50dvh]" refusal={refusal} subject={t("refusalSubject")} />;
 		return (
 			<RegionError
 				className="min-h-[50dvh]"
-				title="Couldn't load this job"
-				description="Something went wrong fetching the job. Check your connection and try again."
+				title={t("failedTitle")}
+				description={t("failedDescription")}
 				onRetry={() => void detail.refetch()}
 			/>
 		);
@@ -355,7 +359,7 @@ export function JobDetail({
 												pending={cancel.isPending}
 											>
 												<Ban className="mr-1.5 size-3.5" />
-												{cancel.isPending ? "Cancelling…" : "Cancel"}
+												{cancel.isPending ? t("cancelling") : t("cancel")}
 											</Button>
 										</DisabledReason>
 									)}
@@ -366,7 +370,7 @@ export function JobDetail({
 												trigger={
 													<Button size="sm" className="h-8" disabled={actionLoading} pending={apply.isPending}>
 														<Rocket className="mr-1.5 size-3.5" />
-														{apply.isPending ? `${IN_FLIGHT.deploy}…` : JOB_ACTION.deploy}
+														{apply.isPending ? t("deploying") : t("deploy")}
 													</Button>
 												}
 												onConfirm={(runnerId) => apply.submit({ planJobId: job.id, runnerId })}
@@ -376,7 +380,7 @@ export function JobDetail({
 											<DisabledReason reason={MANAGE_DENIED_REASON}>
 												<Button size="sm" className="h-8">
 													<Rocket className="mr-1.5 size-3.5" />
-													{JOB_ACTION.deploy}
+													{t("deploy")}
 												</Button>
 											</DisabledReason>
 										))}
@@ -391,7 +395,7 @@ export function JobDetail({
 												pending={rerun.isPending}
 											>
 												<RefreshCw className="mr-1.5 size-3.5" />
-												{rerun.isPending ? "Re-running…" : "Re-run"}
+												{rerun.isPending ? t("rerunning") : t("rerun")}
 											</Button>
 										</DisabledReason>
 									)}
@@ -429,7 +433,7 @@ export function JobDetail({
 								) : (
 									<Ban className="size-4 shrink-0 text-text-tertiary" />
 								)}
-								{jobState === "FAILED" ? "Job failed" : "Job cancelled"}
+								{jobState === "FAILED" ? t("jobFailed") : t("jobCancelled")}
 							</p>
 							{/* The errors grouped by cause, with the first one a person can act on said
 							    as a sentence; the raw error stays one click away (job-failure-summary.tsx). */}
@@ -461,7 +465,7 @@ export function JobDetail({
 			{/* The job's facts and its frozen payloads — back inside the detail column. */}
 			<div className="max-h-[40dvh] shrink-0 overflow-y-auto border-t border-border/40 px-6">
 				<div className={column}>
-					<DetailSection title={DETAILS_TITLE}>
+					<DetailSection title={t(`sections.${DETAILS_SECTION}`)}>
 						{/* A `<dl>`, not the `grid grid-cols-2 md:grid-cols-3` of unlabelled `<p>` pairs
 						    this replaces: assistive tech had no way to tell which value belonged to
 						    which term, and on a narrow window the two-column wrap put them in an order
@@ -476,18 +480,18 @@ export function JobDetail({
 						    #3628 is deciding the future of. */}
 						<div className="overflow-hidden rounded-md border border-border">
 							<FactList>
-								<Fact label="Job ID" value={job.id} />
-								<Fact label="Type" value={info?.label ?? job.job_type} />
+								<Fact label={t("facts.id")} value={job.id} />
+								<Fact label={t("facts.type")} value={jobTypeLabel(tJobs, job.job_type)} />
 								<Fact
-									label="Runner"
+									label={t("facts.runner")}
 									value={job.runner?.name && job.runner_id ? `${job.runner.name} (${job.runner_id})` : (job.runner_id ?? "—")}
 								/>
-								<Fact label="Created" value={<LocalDateTime at={job.created_at} />} />
-								<Fact label="Started" value={<LocalDateTime at={job.started_at} />} />
-								<Fact label="Completed" value={<LocalDateTime at={job.completed_at} />} />
+								<Fact label={t("facts.created")} value={<LocalDateTime at={job.created_at} />} />
+								<Fact label={t("facts.started")} value={<LocalDateTime at={job.started_at} />} />
+								<Fact label={t("facts.completed")} value={<LocalDateTime at={job.completed_at} />} />
 								{job.project_id && (
 									<Fact
-										label="Project"
+										label={t("facts.project")}
 										value={job.project_name ? `${job.project_name} (${job.project_id})` : job.project_id}
 									/>
 								)}
@@ -498,12 +502,12 @@ export function JobDetail({
 						<EngineVersion metadata={job.execution_metadata} />
 					</DetailSection>
 
-					<DetailSection title={CONFIG_TITLE}>
-						<PayloadBlock value={job.config_snapshot} absent="No configuration snapshot was recorded for this job." />
+					<DetailSection title={t(`sections.${CONFIG_SECTION}`)}>
+						<PayloadBlock value={job.config_snapshot} absent={t("noConfig")} />
 					</DetailSection>
 
-					<DetailSection title={METADATA_TITLE}>
-						<PayloadBlock value={job.execution_metadata} absent="No execution metadata was recorded for this job." />
+					<DetailSection title={t(`sections.${METADATA_SECTION}`)}>
+						<PayloadBlock value={job.execution_metadata} absent={t("noMetadata")} />
 					</DetailSection>
 				</div>
 			</div>
@@ -518,14 +522,14 @@ export function JobDetail({
 			<ConfirmAction
 				open={confirmCancel}
 				onOpenChange={setConfirmCancel}
-				title="Cancel this job?"
+				title={t("cancelTitle")}
 				description={
 					cancelStarted
-						? "The job is marked cancelled and its runner is signalled to abort the run in flight. Anything already applied is not rolled back, and a cancelled job cannot be resumed — re-running it starts a new one."
-						: "This job has not started — no runner has claimed it and nothing has been applied. It is marked cancelled and never runs. A cancelled job cannot be resumed — re-running it starts a new one."
+						? t("cancelStarted")
+						: t("cancelQueued")
 				}
-				confirmLabel="Cancel job"
-				pendingLabel="Cancelling…"
+				confirmLabel={t("cancelConfirm")}
+				pendingLabel={t("cancelling")}
 				severity={{ level: "confirm" }}
 				mutation={cancel}
 				variables={{ jobId }}
@@ -537,10 +541,10 @@ export function JobDetail({
 				<ConfirmAction
 					open={confirmRerun}
 					onOpenChange={setConfirmRerun}
-					title="Re-run this job?"
-					description={rerunDescription(rerunnable, job)}
-					confirmLabel="Re-run job"
-					pendingLabel="Re-running…"
+					title={t("rerunTitle")}
+					description={rerunDescription(tJobs, rerunnable, job)}
+					confirmLabel={t("rerunConfirm")}
+					pendingLabel={t("rerunning")}
 					severity={{ level: "confirm" }}
 					mutation={rerun}
 					variables={{ jobId }}

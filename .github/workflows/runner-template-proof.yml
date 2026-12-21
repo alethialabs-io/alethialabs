@@ -1,0 +1,201 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# RUNNER TEMPLATE PROOF. Applies the self-deployed runner template (infra/templates/runner/aws) for
+# real in the dedicated e2e AWS account, proves the runner it starts reaches its console, and ALWAYS
+# destroys it:
+#
+#   1. A stub console on this GitHub runner, published by a Cloudflare quick tunnel (no account,
+#      no credential). It answers the three calls a fresh runner makes — POST /api/runners/heartbeat,
+#      POST /api/jobs/claim (no job), GET /api/runners/wake — and records each heartbeat's
+#      X-Runner-ID and whether its X-Runner-Token matched.
+#   2. GitHub OIDC into the e2e role (vars.E2E_AWS_ROLE_ARN, environment e2e-dev, region-locked).
+#      No stored cloud key.
+#   3. `tofu apply` of the template from THIS tree, with a local backend (the template's `http`
+#      backend is the console's state proxy, which this proof does not use) and, when the dispatch
+#      gives one, an override pinning the aws provider to `aws_constraint`.
+#   4. PASS when a heartbeat arrives carrying this run's runner id AND its token, within 15 minutes.
+#      That is the runner's side of registration: the task booted from the template's image, with
+#      the template's environment, and authenticated to the console the template named.
+#   5. `tofu destroy`, then assert the ECS cluster is gone.
+#
+# WHAT IT DOES NOT PROVE: a real console accepting the heartbeat. The stub is not the console, so
+# the console half of registration (the runner row going online) is covered by the e2e nightly's
+# native runner, not here. This proves the TEMPLATE: its IAM, networking, task definition and image.
+#
+# DISPATCH ONLY. The e2e role's trust admits `environment:e2e-dev`, which deploys only from `dev`,
+# so dispatch it with `--ref dev`. It needs the role's `RunnerTemplateEcs` statement
+# (infra/aws-e2e/e2e-nightly.tf); without it the apply stops at ecs:CreateCluster.
+#
+# SPEND. One 0.5 vCPU / 1 GB ARM64 Fargate task for about 15 minutes, on the e2e account's AWS
+# credits (founder ruling 2026-12-20: AWS runs at EUR 0).
+
+name: Runner template proof (AWS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_constraint:
+        description: 'Pin the aws provider for this run (e.g. "~> 6.0", "= 5.0.0"). Empty: the template''s own constraint.'
+        required: false
+        default: ""
+        type: string
+      image_tag:
+        description: "Runner image tag to start (ghcr.io/alethialabs-io/runner)."
+        required: false
+        default: "latest"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC into the e2e role — no stored AWS keys
+
+concurrency:
+  group: runner-template-proof
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: "1.10.10"
+  TEMPLATE_DIR: infra/templates/runner/aws
+
+jobs:
+  prove:
+    name: Apply, register, destroy (aws ${{ inputs.aws_constraint || 'declared' }})
+    runs-on: ubuntu-latest
+    environment: e2e-dev
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Mint this run's runner identity
+        id: ident
+        run: |
+          id="$(cat /proc/sys/kernel/random/uuid)"
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::${token}"
+          echo "id=${id}" >> "$GITHUB_OUTPUT"
+          echo "token=${token}" >> "$GITHUB_OUTPUT"
+
+      - name: Start the stub console
+        env:
+          EXPECT_ID: ${{ steps.ident.outputs.id }}
+          EXPECT_TOKEN: ${{ steps.ident.outputs.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/stub"
+          nohup python3 .github/scripts/runner-stub-console.py 8787 "$RUNNER_TEMP/stub/heartbeats.jsonl" \
+            > "$RUNNER_TEMP/stub/server.log" 2>&1 &
+          for _ in $(seq 1 20); do curl -fs -o /dev/null -X POST http://127.0.0.1:8787/healthz && break; sleep 1; done
+
+      - name: Publish it (Cloudflare quick tunnel)
+        id: tunnel
+        run: |
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 "$@"; }
+          dl -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          nohup "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate --url http://127.0.0.1:8787 \
+            > "$RUNNER_TEMP/stub/tunnel.log" 2>&1 &
+          url=""
+          for _ in $(seq 1 60); do
+            url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/stub/tunnel.log" | head -1 || true)"
+            [ -n "$url" ] && break
+            sleep 2
+          done
+          [ -n "$url" ] || { echo "::error::the quick tunnel published no URL"; cat "$RUNNER_TEMP/stub/tunnel.log"; exit 1; }
+          # The tunnel answers before DNS for the new name has propagated; wait until it serves.
+          for _ in $(seq 1 30); do curl -fs -o /dev/null -X POST "$url/healthz" && break; sleep 4; done
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC, e2e account)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.E2E_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.E2E_REGION || 'us-east-1' }}
+
+      - name: Stage the template (local backend, optional provider pin)
+        env:
+          PIN: ${{ inputs.aws_constraint }}
+        run: |
+          work="$RUNNER_TEMP/runner-aws"
+          cp -r "$TEMPLATE_DIR" "$work"
+          # `*_override.tf` merges over the template: the backend is replaced, not added.
+          printf 'terraform {\n  backend "local" {}\n}\n' > "$work/ci_backend_override.tf"
+          if [ -n "$PIN" ]; then
+            printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "%s"\n    }\n  }\n}\n' "$PIN" > "$work/ci_pin_override.tf"
+          fi
+          echo "WORK=${work}" >> "$GITHUB_ENV"
+
+      - name: tofu init + apply
+        working-directory: ${{ env.WORK }}
+        env:
+          TF_VAR_runner_id: ${{ steps.ident.outputs.id }}
+          TF_VAR_runner_token: ${{ steps.ident.outputs.token }}
+          TF_VAR_runner_name: proof-${{ github.run_id }}
+          TF_VAR_alethia_url: ${{ steps.tunnel.outputs.url }}
+          TF_VAR_region: ${{ vars.E2E_REGION || 'us-east-1' }}
+          TF_VAR_image_tag: ${{ inputs.image_tag }}
+        run: |
+          tofu init -input=false
+          tofu version | tee -a "$GITHUB_STEP_SUMMARY"
+          tofu apply -input=false -auto-approve
+
+      - name: Wait for the runner's heartbeat
+        id: heartbeat
+        env:
+          EXPECT_ID: ${{ steps.ident.outputs.id }}
+        run: |
+          log="$RUNNER_TEMP/stub/heartbeats.jsonl"
+          deadline=$(( $(date +%s) + 900 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if [ -f "$log" ] && python3 - "$log" "$EXPECT_ID" <<'PY'
+          import json, sys
+          rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+          ok = [r for r in rows if r["runner_id"] == sys.argv[2] and r["token_ok"]]
+          sys.exit(0 if ok else 1)
+          PY
+            then
+              echo "## Runner template proof: PASS" >> "$GITHUB_STEP_SUMMARY"
+              echo "The runner the template started sent a heartbeat with this run's id and token." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::no heartbeat with this run's runner id and token within 15 minutes"
+          echo "## Runner template proof: FAIL (no heartbeat)" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Task state and logs (on failure)
+        if: failure() && env.WORK != ''
+        working-directory: ${{ env.WORK }}
+        run: |
+          cluster="$(tofu output -raw cluster_arn 2>/dev/null || true)"
+          service="$(tofu output -raw service_name 2>/dev/null || true)"
+          [ -n "$cluster" ] && aws ecs describe-services --cluster "$cluster" --services "$service" \
+            --query 'services[0].events[0:10].message' --output text || true
+          group="$(tofu output -raw log_group 2>/dev/null || true)"
+          [ -n "$group" ] && aws logs tail "$group" --since 30m --format short | tail -100 || true
+          tail -50 "$RUNNER_TEMP/stub/server.log" || true
+
+      - name: tofu destroy (always)
+        if: always() && env.WORK != ''
+        working-directory: ${{ env.WORK }}
+        env:
+          TF_VAR_runner_id: ${{ steps.ident.outputs.id }}
+          TF_VAR_runner_token: ${{ steps.ident.outputs.token }}
+          TF_VAR_runner_name: proof-${{ github.run_id }}
+          TF_VAR_alethia_url: ${{ steps.tunnel.outputs.url || 'https://example.invalid' }}
+          TF_VAR_region: ${{ vars.E2E_REGION || 'us-east-1' }}
+          TF_VAR_image_tag: ${{ inputs.image_tag }}
+        run: |
+          cluster="$(tofu output -raw cluster_arn 2>/dev/null || true)"
+          tofu destroy -input=false -auto-approve
+          if [ -n "$cluster" ]; then
+            status="$(aws ecs describe-clusters --clusters "$cluster" --query 'clusters[0].status' --output text 2>/dev/null || echo MISSING)"
+            case "$status" in
+              INACTIVE|MISSING|None) echo "ECS cluster gone ($status)." >> "$GITHUB_STEP_SUMMARY" ;;
+              *) echo "::error::ECS cluster ${cluster} is still ${status} after destroy"; exit 1 ;;
+            esac
+          fi

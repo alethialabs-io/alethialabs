@@ -20,7 +20,8 @@ import type { JobsFacets } from "@/lib/queries/jobs";
 import { parseRangeFilter, rangeFilterLabel, rangeFromPick, rangeWindowValue } from "@/lib/query/range-filter";
 import { JOBS_DEFAULT_PRESET } from "@/lib/rpc/inputs/jobs";
 import type { useJobsFilters } from "@/lib/stores/use-jobs-filters";
-import { lookup } from "@/lib/typed-object";
+import type { useTranslations } from "next-intl";
+import { typedKeys } from "@/lib/typed-object";
 
 /** The store's setter: each control writes its own key through it. */
 type SetJobsFilter = ReturnType<typeof useJobsFilters.getState>["set"];
@@ -28,18 +29,21 @@ type SetJobsFilter = ReturnType<typeof useJobsFilters.getState>["set"];
 /** The quick-range label the list opens on, and returns to on a reset: the default preset's. */
 const JOBS_DEFAULT_RANGE_LABEL = RANGE_PRESETS.find((p) => p.id === JOBS_DEFAULT_PRESET)?.label ?? "Last 12 months";
 
-const STATUS_LABELS = new Map(
-	["QUEUED", "CLAIMED", "PROCESSING", "SUCCESS", "FAILED", "CANCELLED"].map((s) => [s, s.charAt(0) + s.slice(1).toLowerCase()]),
-);
+/** The jobs catalogue's translator, which names a status and a type in the interface language. */
+export type JobsT = ReturnType<typeof useTranslations<"jobs">>;
+
+const JOB_STATUSES = ["QUEUED", "CLAIMED", "PROCESSING", "SUCCESS", "FAILED", "CANCELLED"] as const;
 
 /** A job status's label: `Success` for `SUCCESS`, or the raw value for one this list does not name. */
-function statusLabel(value: string): string {
-	return STATUS_LABELS.get(value) ?? value;
+export function jobStatusLabel(t: JobsT, value: string): string {
+	const status = JOB_STATUSES.find((s) => s === value);
+	return status ? t(`statuses.${status}`) : value;
 }
 
-/** A job type's label from `JOB_TYPES`, or the raw value for one this list does not name. */
-function typeLabel(value: string): string {
-	return lookup(JOB_TYPES, value)?.label ?? value;
+/** A job type's label, or the raw value for one this list does not name. */
+export function jobTypeLabel(t: JobsT, value: string): string {
+	const type = typedKeys(JOB_TYPES).find((k) => k === value);
+	return type ? t(`types.${type}.label`) : value;
 }
 
 /** A facet's server options as `FacetFilter` options: the label (or a fallback) and the count. */
@@ -63,15 +67,19 @@ export function jobsToolbarFacets({
 	facets,
 	authorLabel,
 	showProject,
+	t,
 }: {
 	filters: JobsFilters;
 	set: SetJobsFilter;
 	facets: JobsFacets | undefined;
 	authorLabel: (userId: string) => string;
 	showProject: boolean;
+	t: JobsT;
 }): ListToolbarFacet[] {
+	const statusLabel = (value: string) => jobStatusLabel(t, value);
+	const typeLabel = (value: string) => jobTypeLabel(t, value);
 	const author: ListToolbarFacet = {
-		label: "Author",
+		label: t("facets.author"),
 		icon: Users,
 		options: facetOptions(facets?.authors, (o) => authorLabel(o.value)),
 		value: filters.authors,
@@ -79,7 +87,7 @@ export function jobsToolbarFacets({
 		formatValue: authorLabel,
 	};
 	const environment: ListToolbarFacet = {
-		label: "Environment",
+		label: t("facets.environment"),
 		icon: Layers,
 		options: facetOptions(facets?.envs),
 		value: filters.envs,
@@ -87,7 +95,7 @@ export function jobsToolbarFacets({
 		formatValue: labelFrom(facets?.envs),
 	};
 	const project: ListToolbarFacet = {
-		label: "Project",
+		label: t("facets.project"),
 		icon: Boxes,
 		options: facetOptions(facets?.projects),
 		value: filters.projects,
@@ -95,7 +103,7 @@ export function jobsToolbarFacets({
 		formatValue: labelFrom(facets?.projects),
 	};
 	const status: ListToolbarFacet = {
-		label: "Status",
+		label: t("facets.status"),
 		icon: Activity,
 		options: facetOptions(facets?.statuses, (o) => statusLabel(o.value)),
 		value: filters.statuses,
@@ -103,7 +111,7 @@ export function jobsToolbarFacets({
 		formatValue: statusLabel,
 	};
 	const type: ListToolbarFacet = {
-		label: "Type",
+		label: t("facets.type"),
 		icon: Wrench,
 		options: facetOptions(facets?.types, (o) => typeLabel(o.value)),
 		value: filters.types,

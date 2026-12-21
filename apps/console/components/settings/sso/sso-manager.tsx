@@ -11,6 +11,7 @@
 import { formatDate } from "@repo/format";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, Pencil, Plus, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
@@ -36,6 +37,7 @@ import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useSsoFilters } from "@/lib/stores/use-settings-filters";
+import { dateLocaleFor } from "@/i18n/locales";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -53,7 +55,6 @@ import {
 	ssoFacetCounts,
 } from "./sso-filters";
 import { DOMAIN_VERIFICATION_ANCHOR, ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
-import { LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE } from "@/lib/validations/sso-enforcement";
 import { ProviderSheet } from "./provider-sheet";
 import { CopyRow, OidcSpRows, SamlSpRows } from "./sp-details";
 import { SsoNoAccess } from "./sso-no-access";
@@ -66,6 +67,7 @@ import { SsoNoAccess } from "./sso-no-access";
  * `access` hint (lib/query/topics.ts) — no poll.
  */
 export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) {
+	const t = useTranslations("access.sso");
 	const bootQuery = useQuery(
 		orpc.sso.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }),
 	);
@@ -140,7 +142,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 
 	const removal = useActionMutation(deleteSsoProvider, {
 		invalidates: ssoReadKeys(),
-		successMessage: "Provider removed",
+		successMessage: t("manager.removed"),
 		onSuccess: () => {
 			setSelectedId(null);
 		},
@@ -163,36 +165,36 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				search={{
 					value: filters.search,
 					onChange: (v) => set("search", v),
-					placeholder: "Search providers…",
+					placeholder: t("manager.searchPlaceholder"),
 					inputRef,
 					shortcut,
 				}}
 				facets={[
 					{
-						label: "Protocol",
+						label: t("manager.protocol"),
 						icon: KeyRound,
 						options: SSO_TYPE_OPTIONS.map((o) => ({
 							value: o.value,
-							label: o.label,
+							label: t(`filters.type.${o.value}`),
 							hint: String(counts.types[o.value] ?? 0),
 						})),
 						value: filters.types,
 						onChange: (next: string[]) => set("types", next),
-						searchPlaceholder: "Filter protocol…",
-						emptyText: "No protocols.",
+						searchPlaceholder: t("manager.filterProtocol"),
+						emptyText: t("manager.noProtocols"),
 					},
 					{
-						label: "Status",
+						label: t("manager.status"),
 						icon: ShieldCheck,
 						options: SSO_STATUS_OPTIONS.map((o) => ({
 							value: o.value,
-							label: o.label,
+							label: t(`filters.status.${o.value}`),
 							hint: String(counts.statuses[o.value] ?? 0),
 						})),
 						value: filters.statuses,
 						onChange: (next: string[]) => set("statuses", next),
-						searchPlaceholder: "Filter status…",
-						emptyText: "No statuses.",
+						searchPlaceholder: t("manager.filterStatus"),
+						emptyText: t("manager.noStatuses"),
 					},
 				]}
 				extra={providersQuery.isFetching ? <Spinner className="size-3.5 text-text-tertiary" /> : undefined}
@@ -201,7 +203,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 					<DisabledReason reason={writeReason}>
 						<Button size="sm" onClick={connect}>
 							<Plus size={13} />
-							Connect provider
+							{t("manager.connect")}
 						</Button>
 					</DisabledReason>
 				}
@@ -210,8 +212,8 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 			{providersQuery.isError && providers === undefined ? (
 				// A failed read is not an empty list (B4).
 				<RegionError
-					title="Couldn't load identity providers"
-					description="Something went wrong reading this organization's SSO providers."
+					title={t("manager.loadFailedTitle")}
+					description={t("manager.loadFailedDescription")}
 					onRetry={() => void providersQuery.refetch()}
 				/>
 			) : providers === undefined ? (
@@ -219,18 +221,23 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				<PanelSkeleton lines={5} />
 			) : providers.length === 0 && activeFilters > 0 ? (
 				// Filtered empty: the universe holds providers, the filters exclude them all.
-				<FilterEmpty noun="identity providers" onClear={reset} />
+				<FilterEmpty
+					noun="identity providers"
+					onClear={reset}
+					title={t("manager.filterEmpty")}
+					clearLabel={t("manager.clearFilters")}
+				/>
 			) : providers.length === 0 ? (
 				<EmptyState
 					className="border border-border bg-surface"
 					icon={<KeyRound />}
-					title="No identity provider connected"
-					description="Connect your IdP (Okta, Entra ID, OneLogin…) so your team signs in with SSO."
+					title={t("manager.emptyTitle")}
+					description={t("manager.emptyDescription")}
 					action={
 						<DisabledReason reason={writeReason}>
 							<Button size="sm" onClick={connect}>
 								<Plus size={13} />
-								Connect provider
+								{t("manager.connect")}
 							</Button>
 						</DisabledReason>
 					}
@@ -273,7 +280,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 									className="shrink-0"
 									status={p.domainVerified ? "verified" : "pending"}
 									tier={p.domainVerified ? "active" : "pending"}
-									label={p.domainVerified ? "Verified" : "Pending"}
+									label={p.domainVerified ? t("manager.verified") : t("manager.pending")}
 								/>
 							</button>
 						))}
@@ -315,16 +322,16 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				onOpenChange={(o) => {
 					if (!o) setDeleting(null);
 				}}
-				title={`Remove identity provider \u201C${deletingName}\u201D?`}
-				description="Members who sign in through it will no longer be able to. Their accounts and memberships are kept. This cannot be undone."
-				confirmLabel="Remove provider"
-				pendingLabel="Removing…"
+				title={t("manager.removeTitle", { name: deletingName })}
+				description={t("manager.removeDescription")}
+				confirmLabel={t("manager.removeConfirm")}
+				pendingLabel={t("manager.removing")}
 				severity={{ level: "confirm" }}
 				gate={
 					lastVerified ? (
 						<div className="space-y-2 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-last-verified">
-							<p className="text-ui-md font-medium text-text-primary">Can&apos;t remove it yet</p>
-							<p className="text-ui-sm text-text-secondary">{LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE}</p>
+							<p className="text-ui-md font-medium text-text-primary">{t("manager.cantRemoveYet")}</p>
+							<p className="text-ui-sm text-text-secondary">{t("manager.lastVerified")}</p>
 							<Button
 								variant="outline"
 								size="sm"
@@ -335,7 +342,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 										?.scrollIntoView({ behavior: "smooth", block: "start" });
 								}}
 							>
-								Go to Enforcement
+								{t("manager.goToEnforcement")}
 							</Button>
 						</div>
 					) : undefined
@@ -393,6 +400,8 @@ function ProviderDetail({
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
+	const t = useTranslations("access.sso.manager");
+	const dateLocale = dateLocaleFor(useLocale());
 	const [test, setTest] = useState<SsoTestResult | null>(null);
 	const [dns, setDns] = useState<{ record: string; token: string } | null>(null);
 
@@ -408,7 +417,7 @@ function ProviderDetail({
 	// sentence the admin needs; the mutation contract shows it verbatim (#5445).
 	const verifying = useActionMutation(verifySsoDomain, {
 		invalidates: ssoReadKeys(),
-		successMessage: "Domain verified — SSO sign-in is now enabled",
+		successMessage: t("domainVerifiedToast"),
 	});
 	const busy = testing.isPending || minting.isPending || verifying.isPending || removing;
 
@@ -425,7 +434,7 @@ function ProviderDetail({
 							<StatusBadge
 								status={p.domainVerified ? "connected" : "pending"}
 								tier={p.domainVerified ? "active" : "pending"}
-								label={p.domainVerified ? "Connected" : "Pending domain"}
+								label={p.domainVerified ? t("connected") : t("pendingDomain")}
 							/>
 						</div>
 						<p className="mt-1 font-mono text-ui-xs text-text-tertiary">
@@ -433,7 +442,7 @@ function ProviderDetail({
 								? "SAML 2.0"
 								: p.type === "oidc"
 									? "OIDC"
-									: "misconfigured"}{" "}
+									: t("misconfigured")}{" "}
 							· {p.domain}
 						</p>
 					</div>
@@ -445,14 +454,14 @@ function ProviderDetail({
 								disabled={busy}
 								onClick={() => testing.mutate({ id: p.id })}
 							>
-								{testing.isPending ? "Testing…" : "Test connection"}
+								{testing.isPending ? t("testing") : t("testConnection")}
 							</Button>
 						</DisabledReason>
 						<DisabledReason reason={writeReason}>
 							<Button
 								variant="outline"
 								size="sm"
-								aria-label="Edit provider"
+								aria-label={t("editProvider")}
 								disabled={busy}
 								onClick={onEdit}
 							>
@@ -463,7 +472,7 @@ function ProviderDetail({
 							<Button
 								variant="outline"
 								size="sm"
-								aria-label="Remove provider"
+								aria-label={t("removeProvider")}
 								disabled={busy}
 								onClick={onDelete}
 							>
@@ -499,18 +508,16 @@ function ProviderDetail({
 				<div id={DOMAIN_VERIFICATION_ANCHOR} className="scroll-mt-4 rounded-lg border border-border bg-surface shadow-sm">
 					<div className="px-5 py-4">
 						<p className="text-ui-md font-medium text-text-primary">
-							Verify {p.domain}
+							{t("verifyTitle", { domain: p.domain })}
 						</p>
 						<p className="mt-1 text-ui-sm text-text-secondary">
-							Sign-in through this provider stays disabled until you prove you control
-							the domain. Publish this DNS TXT record, then verify. Showing it again
-							returns the same record while it is valid.
+							{t("verifyDescription")}
 						</p>
 					</div>
 					{dns && (
 						<div className="border-t border-border">
-							<KvRow label="Record" value={dns.record} />
-							<KvRow label="Value" value={dns.token} />
+							<KvRow label={t("record")} value={dns.record} />
+							<KvRow label={t("value")} value={dns.token} />
 						</div>
 					)}
 					<div className="flex items-center gap-2 border-t border-border bg-surface-sunken px-5 py-3">
@@ -521,7 +528,7 @@ function ProviderDetail({
 								disabled={busy}
 								onClick={() => minting.mutate({ id: p.id })}
 							>
-								{minting.isPending ? "Loading…" : "Show DNS record"}
+								{minting.isPending ? t("loading") : t("showDns")}
 							</Button>
 						</DisabledReason>
 						<DisabledReason reason={writeReason}>
@@ -530,7 +537,7 @@ function ProviderDetail({
 								disabled={busy}
 								onClick={() => verifying.mutate({ id: p.id })}
 							>
-								{verifying.isPending ? "Verifying…" : "Verify domain"}
+								{verifying.isPending ? t("verifying") : t("verifyDomain")}
 							</Button>
 						</DisabledReason>
 					</div>
@@ -541,7 +548,7 @@ function ProviderDetail({
 			    IdP's admin is often not an Alethia admin. Each URL carries the provider id. */}
 			<div className="rounded-lg border border-border bg-surface shadow-sm">
 				<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
-					Alethia&apos;s details for your IdP
+					{t("ourDetails")}
 				</div>
 				<div className="border-t border-border">
 					{p.type === "saml" ? (
@@ -549,7 +556,7 @@ function ProviderDetail({
 					) : (
 						<OidcSpRows origin={origin} providerId={p.providerId} />
 					)}
-					<CopyRow label="Start URL" value={`${origin}/sso/${slug}`} />
+					<CopyRow label={t("startUrl")} value={`${origin}/sso/${slug}`} />
 				</div>
 			</div>
 
@@ -557,16 +564,19 @@ function ProviderDetail({
 			{p.type === "saml" && (
 				<div className="rounded-lg border border-border bg-surface shadow-sm">
 					<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
-						Your IdP&apos;s details, as stored
+						{t("yourDetails")}
 					</div>
 					<div className="border-t border-border">
-						<KvRow label="IdP entity ID" value={p.idpEntityId ?? "—"} copy={false} />
-						<KvRow label="IdP single sign-on URL" value={p.ssoUrl ?? "—"} copy={false} />
+						<KvRow label={t("idpEntityId")} value={p.idpEntityId ?? "—"} copy={false} />
+						<KvRow label={t("idpSsoUrl")} value={p.ssoUrl ?? "—"} copy={false} />
 						<KvRow
-							label="IdP signing certificate"
+							label={t("idpCert")}
 							value={
 								p.cert
-									? `${p.cert.subject} · ${p.cert.expired ? "expired" : "expires"} ${formatDate(p.cert.notAfter)}`
+									? t(p.cert.expired ? "certExpired" : "certExpires", {
+											subject: p.cert.subject,
+											date: formatDate(p.cert.notAfter, "date", undefined, dateLocale),
+										})
 									: "—"
 							}
 							copy={false}

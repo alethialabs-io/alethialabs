@@ -111,7 +111,24 @@ function signInLocation(base: WizardLocation): WizardLocation {
 /** Whether `location` names a step that comes after the email step: the code, or "no account". */
 function pastEmailStep(location: WizardLocation): boolean {
 	const step = location.read(STEP_PARAM);
-	return step === SIGN_IN_STEPS.code || step === SIGN_IN_STEPS.noAccount;
+	return step !== null && pastEmailStepId(step);
+}
+
+/** Whether step `id` comes after the email step: the code, or "no account". */
+function pastEmailStepId(id: string): boolean {
+	return id === SIGN_IN_STEPS.code || id === SIGN_IN_STEPS.noAccount;
+}
+
+/**
+ * The address the form shows: the watched value, else the form's own value, else this tab's record
+ * of the send. The first that is not blank, trimmed; "" when none is. See the note where it is used.
+ */
+export function shownAddress(watched: string | undefined, current: string | undefined, recorded: string | null): string {
+	for (const candidate of [watched, current, recorded]) {
+		const trimmed = candidate?.trim() ?? "";
+		if (trimmed !== "") return trimmed;
+	}
+	return "";
 }
 
 /** The email step's gate of the form on screen, set by it (see `settleEmailStep`). */
@@ -410,7 +427,7 @@ function ProviderButton({
 					: "h-[46px] w-full min-w-0 gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
 			}
 		>
-			<ProviderIcon provider={provider} size={17} decorative mono={false} />
+			<ProviderIcon provider={provider} size={17} decorative />
 			<span className={compact ? "min-w-0 truncate max-[399px]:sr-only" : "min-w-0 truncate"}>
 				{lookup(PROVIDER_LABELS, provider)}
 			</span>
@@ -462,7 +479,7 @@ function LeadMethodButton({
 			) : method === "passkey" ? (
 				<Fingerprint className="size-4 opacity-80" />
 			) : (
-				<ProviderIcon provider={method} size={17} decorative mono={false} />
+				<ProviderIcon provider={method} size={17} decorative />
 			)}
 			<span className="min-w-0 truncate">
 				{/* "Continue with Bitbucket" does not fit a 320px viewport's card; the
@@ -578,8 +595,22 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const { form } = wizard;
 	const step = wizard.current.id;
 	// `email` / `code` are the watched values, for the copy and the disabled states that read them.
-	const email = useWatch({ control: form.control, name: "email" });
+	//
+	// The address is NOT the watched value alone. `useWatch` keeps its own copy, and a write made
+	// before it subscribes never reaches that copy: the remembered address seeded after mount, and
+	// the gate's resume of a refreshed code step, both land there. The engine re-renders on every
+	// value change, so the form's own value is current on every render — and the code step is only
+	// ever shown once the form holds a valid address (the email step's schema gates it). On prod
+	// (2026-12-21) the stale copy made the code step read "We sent a 6-digit code to ." for a
+	// returning user whose address was the remembered one. The tab's record of the send is the last
+	// fallback, past the email step only.
+	const watchedEmail = useWatch({ control: form.control, name: "email" });
 	const code = useWatch({ control: form.control, name: "code" });
+	const email = shownAddress(
+		watchedEmail,
+		form.getValues("email"),
+		mounted && pastEmailStepId(step) ? (readLatestSentCode(mode)?.email ?? null) : null,
+	);
 
 	/**
 	 * The email step's gate: this tab's record of what the server last did for the address in the
@@ -999,8 +1030,9 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		let error: { code?: string; status?: number } | null;
 		let data: unknown = null;
 		try {
+			// The address the step names is the one verified: never a blank the page did not show.
 			({ data, error } = await authClient.signIn.emailOtp({
-				email: form.getValues("email").trim(),
+				email,
 				otp: value,
 			}));
 		} catch {
@@ -1084,7 +1116,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				return;
 			}
 			const sentAt = Date.now();
-			writeSentCode(mode, form.getValues("email"), "code", sentAt, resends);
+			writeSentCode(mode, email, "code", sentAt, resends);
 			setClock(sentAt);
 			setCode("");
 		} finally {

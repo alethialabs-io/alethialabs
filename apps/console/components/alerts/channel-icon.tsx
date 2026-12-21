@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Brand glyphs for the alert-channel transports. Slack uses its 4-colour mark; the other
-// brand marks are single-path (brand colour). Webhook/Email/Teams fall back to lucide
-// glyphs (Teams has no open brand icon). Following the connectors convention, an inactive
-// channel renders grayscale/muted and an active (verified) one renders in full colour.
+// Brand glyphs for the alert-channel transports. Slack uses its 4-colour mark; Google Chat is
+// Google's own 2026 file; the other brand marks are single-path (brand colour). Webhook/Email/Teams fall back to lucide
+// glyphs (Teams has no open brand icon). A brand mark is ALWAYS in its owner's colours, verified or
+// not (trademark terms forbid recolouring; packages/assets/brand-marks.json, rule `mark-filter` in
+// scripts/check-brand-marks.mjs): an unverified channel says so in its status, not by greying the
+// mark. Only the lucide glyphs, which are not brands, are muted while inactive.
 
 import { Mail, MessagesSquare, Webhook } from "lucide-react";
 import type { AlertChannelType } from "@/lib/db/schema/enums";
@@ -29,17 +31,15 @@ const BRAND: Partial<
 		color: "#0058CC",
 		d: "M12.081 0C7.048-.034 2.339 3.125.637 8.153c-2.125 6.276 1.24 13.086 7.516 15.21 6.276 2.125 13.086-1.24 15.21-7.516 1.727-5.1-.172-10.552-4.311-13.557l.126 2.547c2.065 2.282 2.88 5.512 1.852 8.549-1.534 4.532-6.594 6.915-11.3 5.321-4.708-1.593-7.28-6.559-5.745-11.092 1.031-3.046 3.655-5.121 6.694-5.67l1.642-1.94A4.87 4.87 0 0 0 12.08 0zm3.528 1.094a.284.284 0 0 0-.123.024l-.004.001a.33.33 0 0 0-.109.071c-.145.142-.657.828-.657.828L13.6 3.4l-1.3 1.585-2.232 2.776s-1.024 1.278-.798 2.851c.226 1.574 1.396 2.34 2.304 2.648.907.307 2.302.408 3.438-.704 1.135-1.112 1.098-2.75 1.098-2.75l-.087-3.56-.07-2.05-.047-1.775s.01-.856-.02-1.057a.33.33 0 0 0-.035-.107l-.006-.012-.007-.011a.277.277 0 0 0-.229-.14z",
 	},
-	googlechat: {
-		viewBox: "0 0 24 24",
-		color: "#00AC47",
-		d: "M1.637 0C.733 0 0 .733 0 1.637v16.5c0 .904.733 1.636 1.637 1.636h3.955v3.323c0 .804.97 1.207 1.539.638l3.963-3.96h11.27c.903 0 1.636-.733 1.636-1.637V5.592L18.408 0Zm3.955 5.592h12.816v8.59H8.455l-2.863 2.863Z",
-	},
 	pagerduty: {
 		viewBox: "0 0 24 24",
 		color: "#06AC38",
 		d: "M16.965 1.18C15.085.164 13.769 0 10.683 0H3.73v14.55h6.926c2.743 0 4.8-.164 6.61-1.37 1.975-1.303 3.004-3.484 3.004-6.007 0-2.716-1.262-4.896-3.305-5.994zm-5.5 10.326h-4.21V3.113l3.977-.027c3.62-.028 5.43 1.234 5.43 4.128 0 3.113-2.248 4.292-5.197 4.292zM3.73 17.61h3.525V24H3.73Z",
 	},
 };
+
+/** Google Chat's current icon (Workspace 2026 set), as Google serves it. */
+const GOOGLE_CHAT_FILE = "/icons/googlechat/chat_2026_192px.svg";
 
 // Lucide fallbacks (no open brand mark) + their tint when active.
 const GLYPH: Partial<
@@ -53,12 +53,12 @@ const GLYPH: Partial<
 interface ChannelIconProps {
 	type: AlertChannelType;
 	size?: number;
-	/** Full-colour when true; grayscale/muted otherwise. Defaults to true. */
+	/** Verified. Mutes the lucide fallback glyphs when false; never alters a brand mark. Defaults to true. */
 	active?: boolean;
 	className?: string;
 }
 
-/** Transport brand icon, grayscale when inactive. */
+/** Transport icon: the brand's mark as supplied, or a lucide glyph muted while inactive. */
 export function ChannelIcon({
 	type,
 	size = 20,
@@ -71,7 +71,7 @@ export function ChannelIcon({
 				viewBox="0 0 122.8 122.8"
 				width={size}
 				height={size}
-				className={cn("shrink-0", !active && "grayscale opacity-90", className)}
+				className={cn("shrink-0", className)}
 				aria-hidden="true"
 			>
 				<path
@@ -94,6 +94,22 @@ export function ChannelIcon({
 		);
 	}
 
+	// Google Chat is drawn from Google's own file: its 2026 icon is a gradient bubble that no single
+	// path can carry (packages/assets/brand-marks.json records the source).
+	if (type === "googlechat") {
+		return (
+			// eslint-disable-next-line @next/next/no-img-element -- a tiny static SVG; next/image adds nothing here
+			<img
+				src={GOOGLE_CHAT_FILE}
+				alt=""
+				aria-hidden="true"
+				width={size}
+				height={size}
+				className={cn("shrink-0 object-contain", className)}
+			/>
+		);
+	}
+
 	const brand = BRAND[type];
 	if (brand) {
 		return (
@@ -102,8 +118,8 @@ export function ChannelIcon({
 				width={size}
 				height={size}
 				fill="currentColor"
-				className={cn("shrink-0", !active && "text-muted-foreground", className)}
-				style={active ? { color: brand.color } : undefined}
+				className={cn("shrink-0", className)}
+				style={{ color: brand.color }}
 				aria-hidden="true"
 			>
 				<path d={brand.d} />

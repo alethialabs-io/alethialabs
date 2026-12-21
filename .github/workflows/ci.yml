@@ -2250,6 +2250,15 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-vocabulary.mjs --self-test
+      # The console's Bulgarian addresses the reader formally („Вие“, plural imperatives), as B2B
+      # software in Bulgarian does. apps/console/i18n/glossary.bg.md holds the rules and the product
+      # terms that stay English; this flags the informal forms it can recognise.
+      - name: Bulgarian copy addresses the reader formally
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:bg-tone
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-bg-tone.mjs --self-test
       # The product has one loader, the [·] mark (#7869): a lucide `Loader2` or an `animate-spin`
       # anywhere in apps/ or packages/ outside the two loader homes fails here, with no allowlist.
       - name: The product has one loader (no hand-rolled spinner)
@@ -2258,6 +2267,15 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-no-adhoc-spinner.mjs --self-test
+      # A vendor's mark (AWS, GitHub, Vault, …) lives once, in packages/assets/static/, with its source
+      # and retrieval date in packages/assets/brand-marks.json; apps get it from the build-time sync,
+      # never from a committed copy, and no brand-icon library draws one (2026-12-21: AWS's new logo).
+      - name: Vendor marks have one home and a recorded source
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:brand-marks
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-brand-marks.mjs --self-test
       # A multi-step form runs on the wizard engine (apps/console/lib/wizard/): the step in the URL,
       # the values in one react-hook-form. This fails on a component that calls `useForm` and keeps
       # a step in `useState`, which Back, a refresh and a link cannot see. No allowlist (#6953).
@@ -3353,6 +3371,12 @@ jobs:
       - name: Sweeper scope key (a CLI-created stack is found by e2e-run, an old one by project-id)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/lib/scope-key.sh --self-test
+      # The late re-sign-in the azure and aws sweepers do before touching the cloud: a GitHub OIDC
+      # token minted NOW for the right audience, the refresher file as the azure fallback, and a
+      # no-op outside the nightly. Hermetic — curl, az and aws are stubs on PATH.
+      - name: Cloud CLI re-sign-in from a fresh GitHub OIDC token (azure, aws)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/lib/cloud-cli-reauth.sh --self-test
       - name: Orphan reaper result contract is secret-free and fail-closed (#2465)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/e2e/reaper-result.mjs --self-test
@@ -5831,6 +5855,55 @@ jobs:
       ci_legs: qa
     secrets: inherit
 
+  # NESTED RUNNER CONTAINER, AS THE HOSTED RUNNER RUNS (deploy/prod/docker-compose.prod.yml). The
+  # hosted runner is a docker container that runs each job in a nested rootless podman container with
+  # memory and pids limits, which needs a delegated cgroup v2 subtree (apps/runner/internal/cgroupinit).
+  # This starts the published runner image with the production flags and THIS commit's runner binary
+  # mounted over its own, runs `runner cgroup-init` and asks a nested container what limits it got.
+  # A control run without cgroup-init must fail the way production did (read-only cgroup), so the job
+  # cannot pass because the limits silently stopped being set.
+  runner-nested-cgroups:
+    name: Nested runner container (cgroup delegation, job limits)
+    needs: [detect-changes]
+    if: ${{ !cancelled() && github.event.schedule != '0 3 * * *' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Build this commit's runner binary
+        run: |
+          set -euo pipefail
+          cd apps/runner && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/runner" ./cmd/runner
+      - name: Delegated cgroups give a nested job container its limits
+        env:
+          IMAGE: ghcr.io/alethialabs-io/runner:latest
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do docker pull --quiet "$IMAGE" && break; sleep $((attempt * 10)); done
+          # shellcheck disable=SC2016 # $(id -u) expands inside the runner container, not here
+          probe='for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20; do podman pull --quiet "$ref" >/dev/null 2>&1 && break; done; podman run --rm --network none --memory 2g --pids-limit 512 --userns keep-id --user "$(id -u):$(id -g)" alpine:3.20 sh -c "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max"'
+          flags=(--rm --cgroupns private --cap-add SYS_ADMIN --user 0:0 --device /dev/fuse
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined
+            -v "$RUNNER_TEMP/runner:/usr/local/bin/runner:ro" --entrypoint runner "$IMAGE")
+          out=$(docker run "${flags[@]}" cgroup-init --user runner -- sh -c "$probe")
+          echo "nested job container limits:"; echo "$out"
+          [ "$(echo "$out" | sed -n 1p)" = 2147483648 ] || { echo "::error::memory.max is not 2g inside the nested job container"; exit 1; }
+          [ "$(echo "$out" | sed -n 2p)" = 512 ] || { echo "::error::pids.max is not 512 inside the nested job container"; exit 1; }
+          # The job container runs `--network none`, as a per-job-egress or no-egress stage does: the
+          # question here is its cgroup, not its network.
+          # Control: the same container without cgroup-init must fail to set limits (production's error).
+          if docker run --rm --cgroupns private --device /dev/fuse --security-opt seccomp=unconfined \
+              --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+              --entrypoint sh "$IMAGE" -c "$probe" 2>&1 | tee "$RUNNER_TEMP/control.log"; then
+            echo "::error::the control run set limits without cgroup-init: this job no longer proves anything"; exit 1
+          fi
+          grep -q "cgroup" "$RUNNER_TEMP/control.log" || { echo "::error::the control run failed for another reason"; exit 1; }
+          echo "control failed as production did without delegation"
+
   ci-required:
     name: CI required
     if: always()
@@ -5847,6 +5920,7 @@ jobs:
       - byo-users-postgres-required
       - e2e-qa-leg
       - sandbox-escape
+      - runner-nested-cgroups
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -5941,10 +6015,10 @@ jobs:
               *) echo "::error::$job concluded '$result'. Open that job for the failure; this one only aggregates."; bad=1 ;;
             esac
           done < <(jq -r 'to_entries[] | [.key, .value.result] | @tsv' <<<"$NEEDS")
-          # A parse that read nothing must not pass: twelve needs are declared above.
+          # A parse that read nothing must not pass: thirteen needs are declared above.
           n=$(jq 'length' <<<"$NEEDS")
-          if [ "$n" -ne 12 ]; then
-            echo "::error::expected 12 needs, read $n — this job's list and its count disagree"
+          if [ "$n" -ne 13 ]; then
+            echo "::error::expected 13 needs, read $n — this job's list and its count disagree"
             bad=1
           fi
           exit "$bad"

@@ -7,24 +7,18 @@
 // the big IdPs call the field. The provider sheet shows them before saving; the settings page shows
 // them for a stored provider. One component, so the two cannot word the same value differently.
 
+import { useTranslations } from "next-intl";
 import { CopyButton } from "@repo/ui/copy-button";
 import { oidcRedirectUri, samlSpUrls } from "@/lib/sso/sp-urls";
 
-/** What each IdP calls the value, shown under its label. */
-const SP_HINTS = {
-	acsUrl: "Okta: Single sign-on URL · Entra: Reply URL · Google: ACS URL",
-	spEntityId: "Okta: Audience URI (SP Entity ID) · Entra: Identifier (Entity ID)",
-	metadataUrl: "For an IdP that can read our metadata instead of the two values above",
-	redirectUri: "Okta: Sign-in redirect URIs · Entra: Redirect URI (Web) · Auth0: Allowed Callback URLs",
-} as const;
-
-/** Where a provider id goes in a URL shown before one is typed. */
-const ID_SLOT = "‹provider id›";
-
 /** A URL built for `providerId`, or, with none typed yet, the same URL with a visible slot for it. */
-function withId(providerId: string, build: (id: string) => string): { value: string; complete: boolean } {
+function withId(
+	providerId: string,
+	slot: string,
+	build: (id: string) => string,
+): { value: string; complete: boolean } {
 	if (providerId) return { value: build(providerId), complete: true };
-	return { value: build("__provider_id__").replace("__provider_id__", ID_SLOT), complete: false };
+	return { value: build("__provider_id__").replace("__provider_id__", slot), complete: false };
 }
 
 /**
@@ -84,21 +78,28 @@ export function SamlSpRows({
 	spEntityIdBadge?: string;
 	showMetadataUrl?: boolean;
 }) {
-	const acs = withId(providerId, (id) => samlSpUrls(origin, id).acsUrl);
-	const metadata = withId(providerId, (id) => samlSpUrls(origin, id).metadataUrl);
+	const t = useTranslations("access.sso.sp");
+	const slot = t("idSlot");
+	const acs = withId(providerId, slot, (id) => samlSpUrls(origin, id).acsUrl);
+	const metadata = withId(providerId, slot, (id) => samlSpUrls(origin, id).metadataUrl);
 	const entity = spEntityId ? { value: spEntityId, complete: true } : metadata;
 	return (
 		<>
-			<CopyRow label="ACS URL" hint={SP_HINTS.acsUrl} {...acs} />
-			<CopyRow label="SP entity ID" hint={SP_HINTS.spEntityId} {...entity} badge={spEntityIdBadge} />
-			{showMetadataUrl && <CopyRow label="SP metadata URL" hint={SP_HINTS.metadataUrl} {...metadata} />}
+			<CopyRow label={t("acsUrl")} hint={t("acsHint")} {...acs} />
+			<CopyRow label={t("spEntityId")} hint={t("spEntityIdHint")} {...entity} badge={spEntityIdBadge} />
+			{showMetadataUrl && <CopyRow label={t("spMetadataUrl")} hint={t("metadataUrlHint")} {...metadata} />}
 		</>
 	);
 }
 
 /** An OIDC provider's one value: the redirect URI its IdP must allow. */
 export function OidcSpRows({ origin, providerId }: { origin: string; providerId: string }) {
+	const t = useTranslations("access.sso.sp");
 	return (
-		<CopyRow label="Redirect URI" hint={SP_HINTS.redirectUri} {...withId(providerId, (id) => oidcRedirectUri(origin, id))} />
+		<CopyRow
+			label={t("redirectUri")}
+			hint={t("redirectUriHint")}
+			{...withId(providerId, t("idSlot"), (id) => oidcRedirectUri(origin, id))}
+		/>
 	);
 }

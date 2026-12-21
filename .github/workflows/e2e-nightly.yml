@@ -1192,10 +1192,18 @@ jobs:
       #    credsPresent() for aws requires ALETHIA_E2E_AWS_READY=1 AND a concrete handle
       #    (AWS_ROLE_ARN/AWS_ACCESS_KEY_ID, exported by configure-aws-credentials above) — so a
       #    missing/failed configure step surfaces as a HARD FAIL (under ALETHIA_E2E_T2_REQUIRE),
-      #    never a green skip. Without this, the aws run would ALWAYS fail the cred gate. ──
+      #    never a green skip. Without this, the aws run would ALWAYS fail the cred gate.
+      #
+      #    ALETHIA_E2E_AWS_REASSUME_ROLE_ARN opts THIS job into re-assuming the role from a fresh
+      #    GitHub OIDC token before a late CLI call — the BYO-IaC out-of-band mutation
+      #    (test/e2e/cloud_cli_reauth.go) and the two sweeper passes (scripts/e2e/lib/cloud-cli-reauth.sh).
+      #    The keys exported above live `role-duration-seconds: 7200`, the role's ceiling, and a long
+      #    leg can outlast them. Only this job sets it, so the orphan reaper keeps its own identity. ──
       - name: Mark AWS ready for the T2 harness
         if: steps.gate.outputs.run == 'true' && matrix.provider == 'aws'
-        run: echo "ALETHIA_E2E_AWS_READY=1" >> "$GITHUB_ENV"
+        run: |
+          echo "ALETHIA_E2E_AWS_READY=1" >> "$GITHUB_ENV"
+          echo "ALETHIA_E2E_AWS_REASSUME_ROLE_ARN=${E2E_AWS_ROLE_ARN}" >> "$GITHUB_ENV"
 
       # ── GCP: exchange the GitHub OIDC token for the Workload-Identity-Federated service account
       #    (no key file). Only runs for the gcp provider once a maintainer has applied infra/gcp-e2e

@@ -65,7 +65,7 @@ export const JOB_VIEWPORT_HEIGHT = "h-[calc(100dvh-53px)]";
  * Shared with `loading.tsx` for the reason `JOB_DETAIL_COLUMN` is: the skeleton draws one row per
  * title, so a section added here is a row added there.
  */
-export const JOB_DETAIL_SECTIONS = ["Job details", "Config snapshot", "Execution metadata"] as const;
+export const JOB_DETAIL_SECTIONS = ["details", "config", "metadata"] as const;
 
 /**
  * The strip above the log: the line count on the left, the stream's state on the right.

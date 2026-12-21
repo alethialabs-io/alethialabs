@@ -4,6 +4,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { destroyEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import {
@@ -47,6 +48,7 @@ export function DestroyEnvironmentFromList({
 	target: DestroyTarget | null;
 	onClose: () => void;
 }) {
+	const t = useTranslations("environments.destroyFromList");
 	const queryClient = useQueryClient();
 	const router = useRouter();
 	const [tree, setTree] = useState<DestroyTreeState>({ phase: "loading" });
@@ -59,7 +61,7 @@ export function DestroyEnvironmentFromList({
 			orpc.workspace.environments.key(),
 		],
 		successMessage: (data) =>
-			data.queued > 1 ? `Destroy queued for ${data.queued} environments` : "Destroy queued",
+			data.queued > 1 ? t("queuedMany", { count: data.queued }) : t("queued"),
 	});
 	const targetId = target?.id ?? null;
 

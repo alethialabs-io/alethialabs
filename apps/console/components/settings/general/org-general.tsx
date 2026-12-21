@@ -22,6 +22,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Controller, type FieldPath, useForm } from "react-hook-form";
@@ -37,14 +38,6 @@ import { RegionError } from "@repo/ui/region-error";
 import { OrgLogoUpload } from "@/components/org/org-logo-upload";
 import { GeneralRefusal } from "@/components/settings/general/general-states";
 import { viaAuth } from "@/components/settings/members/auth-action";
-import {
-  ORG_CONTROL_NOTES,
-  ORG_DANGER_ROWS,
-  ORG_GENERAL_SECTIONS,
-  ORG_PROFILE_ROWS,
-  ORG_PROFILE_SAVE_NOTE,
-  ORG_PROFILE_UNSAVED_NOTE,
-} from "@/components/settings/general/org-general-copy";
 import { OrgGeneralSkeleton } from "@/components/settings/general/org-general-skeleton";
 import {
   SettingsCardFoot,
@@ -80,31 +73,6 @@ import { EmptyState } from "@repo/ui/empty";
 import { ReadOnlyValue } from "@repo/ui/read-only-value";
 import { cn } from "@repo/ui/utils";
 
-/** Why Save is disabled for anyone but the owner (the plugin updates the org for the owner only). */
-const EDIT_REFUSED = "Only the organization's owner can change these settings";
-/** Why Delete is disabled for anyone but the owner (better-auth deletes the org for the owner only). */
-const DELETE_REFUSED = "Only the organization's owner can delete it";
-
-/**
- * What the delete confirmation says before anything is sent: the rule the server applies
- * (`deleteOrganization` refuses while an environment is live or in flight), then what the delete
- * does and does not do.
- */
-const DELETE_RULE =
-  "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This cannot be undone.";
-
-/** Why Leave is disabled for the org's last active owner — the auth route refuses that leave. */
-const LEAVE_SOLE_OWNER =
-  "You are this organization's only active owner. Make another active member an owner before you leave.";
-/** Why Leave is disabled while the org's owners are being read. */
-const LEAVE_CHECKING = "Checking whether another active owner remains";
-/** Why Leave is disabled when the page does not know which organization it is on. */
-const LEAVE_UNKNOWN_ORG = "Reload the page to leave this organization";
-
-/** What the leave confirmation says before anything is sent. */
-const LEAVE_RULE =
-  "You lose access to its Projects and settings right away. To come back, someone in the organization has to invite you again.";
-
 /**
  * Where the person lands after leaving `leftOrgId`: their next organization that has an address,
  * else `/dashboard`, which resolves their primary organization or their personal workspace.
@@ -132,12 +100,6 @@ function isSoleActiveOwner(
   );
   return activeOwners.length <= 1;
 }
-
-/** What the delete removes and what it leaves, listed in the typed confirmation. */
-const DELETE_CONSEQUENCES = [
-  "The organization, its Projects, its members and its access grants are removed.",
-  "Nothing is destroyed in your cloud accounts.",
-] as const;
 
 /** The form's fields — the keys a server field error may name; the rest go to the root error. */
 const FORM_FIELDS: readonly FieldPath<OrgGeneralInput>[] = [
@@ -182,6 +144,7 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
  * with a retry. The skeleton shows only if the server's prefetch did not land.
  */
 export function OrgGeneral() {
+  const t = useTranslations("settings.general");
   const query = useQuery(
     orpc.settings.org.queryOptions({ retry: retryUnlessRefused }),
   );
@@ -192,7 +155,7 @@ export function OrgGeneral() {
       if (refusal) return <GeneralRefusal refusal={refusal} />;
       return (
         <RegionError
-          title="Couldn't load organization settings"
+          title={t("loadFailed")}
           onRetry={() => void query.refetch()}
         />
       );
@@ -206,8 +169,8 @@ export function OrgGeneral() {
         data-state="personal"
         className="border border-dashed border-border p-6 md:p-6"
         icon={<Building2 size={18} aria-hidden />}
-        title="No organization settings here"
-        description="This is your personal organization. A shared organization's name and URL are set in that organization."
+        title={t("personalTitle")}
+        description={t("personalDescription")}
       />
     );
   }
@@ -217,6 +180,7 @@ export function OrgGeneral() {
 
 /** The form, over a loaded org. */
 function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
+  const t = useTranslations("settings.general");
   const router = useRouter();
   const queryClient = useQueryClient();
   const ids = {
@@ -263,11 +227,11 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
   );
   const leaveRefusal =
     orgId === null
-      ? LEAVE_UNKNOWN_ORG
+      ? t("leaveUnknownOrg")
       : callerIsOwner && members.isPending
-        ? LEAVE_CHECKING
+        ? t("leaveChecking")
         : role !== null && members.data && isSoleActiveOwner(role, members.data)
-          ? LEAVE_SOLE_OWNER
+          ? t("leaveSoleOwner")
           : null;
   // Where to land is decided from the orgs the switcher lists, before the membership is gone.
   const leaveTarget =
@@ -278,7 +242,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
     // refusal before the navigation lands. The new address is a new tenant cache, filled by its own
     // server render, so nothing is invalidated here then; otherwise every key showing the org is.
     invalidates: (saved) => (saved && saved.slug !== settings.slug ? [] : orgKeys),
-    successMessage: "Organization updated.",
+    successMessage: t("updatedToast"),
     form: { instance: form, fields: FORM_FIELDS },
     onSuccess: (saved, variables) => {
       // The baseline is what was SAVED, so Save re-disables and the slug field shows the finished
@@ -297,7 +261,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
     // The org is gone, so nothing under this address can be read again; `/dashboard` resolves the
     // next org and its own cache. Invalidating here would only refetch into a refusal.
     invalidates: [],
-    successMessage: "Organization deleted.",
+    successMessage: t("deletedToast"),
     onSuccess: () => router.push("/dashboard"),
   });
 
@@ -310,7 +274,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
       // The membership is gone, so this org's reads would only answer with a refusal; the
       // destination's own server render fills its cache. Nothing here is invalidated.
       invalidates: [],
-      successMessage: `You left ${settings.name}.`,
+      successMessage: t("leftToast", { name: settings.name }),
       onSuccess: () => router.push(leaveTarget),
     },
   );
@@ -330,29 +294,29 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
   useLeavePageGuard(unsaved);
   const saveBtn = canEdit ? (
     <Button type="submit" size="sm" disabled={!isDirty || busy}>
-      {busy ? "Saving…" : "Save changes"}
+      {busy ? t("saving") : t("save")}
     </Button>
   ) : (
-    <DisabledReason reason={EDIT_REFUSED}>
+    <DisabledReason reason={t("editRefused")}>
       <Button type="submit" size="sm" disabled>
-        Save changes
+        {t("save")}
       </Button>
     </DisabledReason>
   );
 
   return (
     <div>
-      <form noValidate onSubmit={onSubmit} aria-label="Organization settings">
+      <form noValidate onSubmit={onSubmit} aria-label={t("formLabel")}>
         {/* A role that cannot save cannot edit either: every field is read-only, and the Save
             button says why. */}
         <fieldset disabled={!canEdit} className="m-0 min-w-0 border-0 p-0">
           <SettingsColumns>
-            <SettingsSection title={ORG_GENERAL_SECTIONS.profile}>
+            <SettingsSection title={t("sections.profile")}>
               <SettingsPanel>
                 <div className="py-1">
                   <SettingsField
-                    label={ORG_PROFILE_ROWS.logo.label}
-                    hint={ORG_PROFILE_ROWS.logo.hint}
+                    label={t("rows.logo.label")}
+                    hint={t("rows.logo.hint")}
                   >
                     <OrgLogoUpload
                       name={settings.name}
@@ -363,8 +327,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                     />
                   </SettingsField>
                   <SettingsField
-                    label={ORG_PROFILE_ROWS.name.label}
-                    hint={ORG_PROFILE_ROWS.name.hint}
+                    label={t("rows.name.label")}
+                    hint={t("rows.name.hint")}
                   >
                     <SettingsInput
                       className={cn(settingsControl, settingsControlSize)}
@@ -377,8 +341,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                     <FieldError id={ids.name} message={errors.name?.message} />
                   </SettingsField>
                   <SettingsField
-                    label={ORG_PROFILE_ROWS.slug.label}
-                    hint={ORG_PROFILE_ROWS.slug.hint}
+                    label={t("rows.slug.label")}
+                    hint={t("rows.slug.hint")}
                   >
                     <Controller
                       control={form.control}
@@ -412,17 +376,17 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                       <FieldError id={ids.slug} message={errors.slug.message} />
                     ) : (
                       <span className="font-mono text-ui-2xs text-text-tertiary">
-                        {ORG_CONTROL_NOTES.slug}
+                        {t("slugNote")}
                       </span>
                     )}
                   </SettingsField>
                   <SettingsField
-                    label={ORG_PROFILE_ROWS.description.label}
-                    hint={ORG_PROFILE_ROWS.description.hint}
+                    label={t("rows.description.label")}
+                    hint={t("rows.description.hint")}
                   >
                     <SettingsTextarea
                       className={cn(settingsControl, "min-h-16 resize-y py-2.5 leading-normal")}
-                      placeholder="What does this organization manage?"
+                      placeholder={t("descriptionPlaceholder")}
                       maxLength={ORG_DESCRIPTION_MAX_LENGTH}
                       aria-invalid={errors.description ? true : undefined}
                       aria-describedby={errors.description ? ids.description : undefined}
@@ -431,8 +395,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                     <FieldError id={ids.description} message={errors.description?.message} />
                   </SettingsField>
                   <SettingsField
-                    label={ORG_PROFILE_ROWS.address.label}
-                    hint={ORG_PROFILE_ROWS.address.hint}
+                    label={t("rows.address.label")}
+                    hint={t("rows.address.hint")}
                   >
                     {settings.primaryAddress ? (
                       // Set from checkout, not here — so plain text, not the input surface (#6117).
@@ -443,13 +407,13 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                       </ReadOnlyValue>
                     ) : (
                       <span className="font-mono text-ui-xs text-text-tertiary">
-                        Not set — check &ldquo;use as primary address&rdquo; during checkout.
+                        {t("addressNotSet")}
                       </span>
                     )}
                   </SettingsField>
                 </div>
                 <FormRootError form={form} className="mb-3" />
-                <SettingsCardFoot note={unsaved ? ORG_PROFILE_UNSAVED_NOTE : ORG_PROFILE_SAVE_NOTE}>
+                <SettingsCardFoot note={unsaved ? t("unsavedNote") : t("saveNote")}>
                   {saveBtn}
                 </SettingsCardFoot>
               </SettingsPanel>
@@ -458,29 +422,29 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
         </fieldset>
       </form>
 
-      <SettingsSection title={ORG_GENERAL_SECTIONS.danger} className="mb-0">
+      <SettingsSection title={t("sections.danger")} className="mb-0">
         <SettingsPanel danger>
           <SettingsDangerRow
-            title={ORG_DANGER_ROWS.transfer.title}
-            description={ORG_DANGER_ROWS.transfer.description}
+            title={t("danger.transferTitle")}
+            description={t("danger.transferDescription")}
           >
             {/* Not built yet. It used to be a live button whose click only toasted "coming soon",
                 which reads as a control that works (#4996); disabled, it says why through
                 DisabledReason — a disabled button's own `title` is never shown. */}
-            <DisabledReason reason="Ownership transfer is coming soon">
+            <DisabledReason reason={t("transferSoon")}>
               <Button variant="outline" size="sm">
-                Transfer
+                {t("transfer")}
               </Button>
             </DisabledReason>
           </SettingsDangerRow>
           <SettingsDangerRow
-            title={ORG_DANGER_ROWS.leave.title}
-            description={ORG_DANGER_ROWS.leave.description}
+            title={t("danger.leaveTitle")}
+            description={t("danger.leaveDescription")}
           >
             {leaveRefusal ? (
               <DisabledReason reason={leaveRefusal}>
-                <Button variant="outline" size="sm" aria-label="Leave organization" disabled>
-                  Leave
+                <Button variant="outline" size="sm" aria-label={t("leaveLabel")} disabled>
+                  {t("leave")}
                 </Button>
               </DisabledReason>
             ) : (
@@ -488,29 +452,25 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
               <Button
                 variant="outline"
                 size="sm"
-                aria-label="Leave organization"
+                aria-label={t("leaveLabel")}
                 disabled={leave.isPending}
                 onClick={() => setConfirmingLeave(true)}
               >
-                {leave.isPending ? "Leaving…" : "Leave"}
+                {leave.isPending ? t("leaving") : t("leave")}
               </Button>
             )}
           </SettingsDangerRow>
           <SettingsDangerRow
-            title={ORG_DANGER_ROWS.delete.title}
-            description={
-              <>
-                {ORG_DANGER_ROWS.delete.before}{" "}
-                {/* A name with no spaces in it must still wrap inside the card (F014). */}
-                <span className="[overflow-wrap:anywhere]">{settings.name}</span>{" "}
-                {ORG_DANGER_ROWS.delete.after}
-              </>
-            }
+            title={t("danger.deleteTitle")}
+            description={t.rich("danger.deleteDescription", {
+              // A name with no spaces in it must still wrap inside the card (F014).
+              name: () => <span className="[overflow-wrap:anywhere]">{settings.name}</span>,
+            })}
           >
             {!canDelete ? (
-              <DisabledReason reason={DELETE_REFUSED}>
-                <Button variant="outline" size="sm" aria-label="Delete organization" disabled>
-                  Delete
+              <DisabledReason reason={t("deleteRefused")}>
+                <Button variant="outline" size="sm" aria-label={t("deleteLabel")} disabled>
+                  {t("delete")}
                 </Button>
               </DisabledReason>
             ) : (
@@ -520,11 +480,11 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
               <Button
                 variant="outline"
                 size="sm"
-                aria-label="Delete organization"
+                aria-label={t("deleteLabel")}
                 disabled={remove.isPending}
                 onClick={() => setConfirmingDelete(true)}
               >
-                {remove.isPending ? "Deleting…" : "Delete"}
+                {remove.isPending ? t("deleting") : t("delete")}
               </Button>
             )}
           </SettingsDangerRow>
@@ -538,11 +498,15 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
       <ConfirmAction
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
-        title="Delete this organization?"
-        description={DELETE_RULE}
-        confirmLabel="Delete organization"
-        pendingLabel="Deleting…"
-        severity={{ level: "destroy", subject: settings.name, consequences: DELETE_CONSEQUENCES }}
+        title={t("deleteConfirmTitle")}
+        description={t("deleteRule")}
+        confirmLabel={t("deleteLabel")}
+        pendingLabel={t("deleting")}
+        severity={{
+          level: "destroy",
+          subject: settings.name,
+          consequences: [t("deleteConsequenceRemoved"), t("deleteConsequenceCloud")],
+        }}
         gate={deleteBlockers.gate}
         blocked={deleteBlockers.blocked}
         mutation={remove}
@@ -554,10 +518,10 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
       <ConfirmAction
         open={confirmingLeave}
         onOpenChange={setConfirmingLeave}
-        title={`Leave ${settings.name}?`}
-        description={LEAVE_RULE}
-        confirmLabel="Leave organization"
-        pendingLabel="Leaving…"
+        title={t("leaveConfirmTitle", { name: settings.name })}
+        description={t("leaveRule")}
+        confirmLabel={t("leaveLabel")}
+        pendingLabel={t("leaving")}
         severity={{ level: "confirm" }}
         mutation={leave}
         variables={confirmingLeave && orgId !== null ? { organizationId: orgId } : null}

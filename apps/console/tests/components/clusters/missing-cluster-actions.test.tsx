@@ -33,7 +33,10 @@ vi.mock("@/components/clusters/kubeconfig-download/kubeconfig-download", () => (
 
 import { ClusterDetailSheet } from "@/components/clusters/cluster-detail";
 import { clusterPosture } from "@/components/clusters/cluster-posture";
-import { MARK_DESTROYED_DESCRIPTION } from "@/components/clusters/missing-cluster-actions";
+import { EN_MESSAGES } from "@/i18n/messages";
+
+/** What the mark's confirmation says, in English (the language every test runs in). */
+const MARK_DESTROYED_DESCRIPTION = EN_MESSAGES.environments.missingCluster.description;
 
 /** Opens the record of `cluster` under a fresh query client (the mark's mutation needs one). */
 function openRecord(cluster: ClusterListItem) {

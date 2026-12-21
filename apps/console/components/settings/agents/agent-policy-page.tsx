@@ -42,6 +42,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { AgentPolicySkeleton } from "@/components/settings/agents/agent-policy-skeleton";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -235,6 +236,7 @@ function AccessOffBanner({ org, onTurnOn, busy }: { org: string; onTurnOn: (() =
 /** The agent policy page: the read's states, the banner, the three sections and the footer. */
 export function AgentPolicyPage() {
 	const t = useTranslations("agent.policy");
+	const formatLocale = useFormatLocale();
 	const options = orpc.agents.policy.queryOptions({ input: undefined, retry: retryUnlessRefused });
 	const read = useQuery(options);
 	const entitled = useEntitlement("agentPolicy");
@@ -280,7 +282,7 @@ export function AgentPolicyPage() {
 	const allowed = settings.allowedOauthClientIds;
 	const changed = lastChangedLine(
 		settings.updatedBy?.name ?? null,
-		settings.updatedAt ? formatRelative(settings.updatedAt) : null,
+		settings.updatedAt ? formatRelative(settings.updatedAt, undefined, formatLocale) : null,
 		t,
 	);
 

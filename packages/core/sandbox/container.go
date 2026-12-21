@@ -185,6 +185,15 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		return fmt.Errorf("container sandbox: %w", err)
 	}
 	childEnv := buildChildEnv(os.Environ(), spec.WorkDir, spec.Secrets)
+	awsEnv, err := selfAWSCredentials(c.Operator, os.Environ(), spec.WorkDir)
+	if err != nil {
+		return fmt.Errorf("container sandbox: %w", err)
+	}
+	if len(awsEnv) > 0 {
+		// The handed-over file replaces any shared-credentials file the runner's own env named.
+		childEnv = append(dropEnvKey(childEnv, "AWS_SHARED_CREDENTIALS_FILE"), awsEnv...)
+		sort.Strings(childEnv)
+	}
 	if c.Engines != nil {
 		if err := c.Engines.validate(spec.WorkDir); err != nil {
 			return fmt.Errorf("container sandbox: %w", err)
@@ -604,6 +613,10 @@ func runtimeEnv(parentEnv, childEnv []string) []string {
 var credAllowKeys = map[string]bool{
 	// AWS (file-based OIDC profile; NO static AWS_ACCESS_KEY_ID/SECRET)
 	"AWS_CONFIG_FILE": true, "AWS_PROFILE": true, "AWS_SDK_LOAD_CONFIG": true, "AWS_REGION": true,
+	// The shared-credentials file a self-operated runner hands its stage (self_credentials.go), and
+	// the switch that keeps the SDK off the instance metadata service. Both reach every tool the
+	// stage starts, including a kubectl exec plugin started through AllowlistedEnv.
+	"AWS_SHARED_CREDENTIALS_FILE": true, "AWS_EC2_METADATA_DISABLED": true,
 	// GCP
 	"GOOGLE_APPLICATION_CREDENTIALS": true, "GOOGLE_PROJECT": true, "GCLOUD_PROJECT": true, "CLOUDSDK_CORE_PROJECT": true,
 	// Azure
@@ -643,6 +656,7 @@ const (
 // refreshes) resolve inside the child.
 var credFilePathKeys = []string{
 	"AWS_CONFIG_FILE",
+	"AWS_SHARED_CREDENTIALS_FILE",
 	"GOOGLE_APPLICATION_CREDENTIALS",
 	"ARM_OIDC_TOKEN_FILE_PATH",
 	"AZURE_FEDERATED_TOKEN_FILE",
@@ -892,4 +906,15 @@ func prepareStageDirs(workDir string) error {
 		}
 	}
 	return nil
+}
+
+// dropEnvKey returns env without any entry for key.
+func dropEnvKey(env []string, key string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, key+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

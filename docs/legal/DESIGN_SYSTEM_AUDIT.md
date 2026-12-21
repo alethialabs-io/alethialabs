@@ -480,6 +480,107 @@ in CSS would be exactly the recolouring this ruling withdraws.
   applies `grayscale` to the `aws`, `gcp` and `azure` marks. That is outside the
   console, and those marks are the open hyperscaler question.
 
+## Vendor marks refreshed, 21 December 2026
+
+Added 21 December 2026 at the founder's request ("AWS has a new logo, so please update its icon
+everywhere, and do the same for every other brand"). From this date every vendor mark file has an
+entry in `packages/assets/brand-marks.json` naming its owner, the page it was taken from, the date it
+was read and the owner's usage terms, and `scripts/check-brand-marks.mjs` (CI, `pnpm
+check:brand-marks`) fails on a mark file with no entry, on a committed copy of the synced tree in an
+app's `public/`, on a brand-icon library, and on a mark path that resolves to no file.
+
+### AWS
+
+AWS introduced a new visual identity at re:Invent 2026 (30 November – 4 December 2026), by the studio
+Koto, which also did Amazon's 2025 rebrand; AWS's CMO told Adweek the brand now uses Amazon's
+typeface. The logo changed with it, as a side-by-side render of the old and new files shows: a
+heavier lowercase `aws` wordmark, a larger smile, and the smile's orange moved from `#FF9900` to
+`#FF6200`. (Some design press wrote that the logo itself was unchanged; the file AWS serves says
+otherwise, and the file is what this record relies on.)
+
+- **Source.** AWS publishes no download of the new logo: its co-marketing page offers only the
+  "Powered by AWS" badge, and its favicon and touch icons were still the 2024 files on 21 December
+  2026. The asset is therefore the logo `https://aws.amazon.com/` itself serves, read on 21 December
+  2026: the inline `<svg data-testid="aws-brand-logo">` in the site header (viewBox
+  `0 0 477.88 295.80`; group `wordmark` in `currentColor`, group `smile` in `#FF6200`; SHA-256 of
+  the element as served `76e8a0947f6c1de2b9507ae9a7f2bff1705b6759b6f54397afc72db705f16a74`). Its
+  two paths are committed unchanged apart from number formatting (leading zeros and separators
+  dropped; no coordinate altered), and a rendered comparison against the served element matched.
+- **Colours, as AWS renders them.** The site's own stylesheet fills the wordmark with
+  `--rg-color-link-alternate`: `#161D26` in light mode, `#FFFFFF` in dark mode; the smile is `#FF6200`
+  in both. `packages/assets/static/aws/aws-logo.svg` is the light file and `aws-logo-dark.svg` the
+  dark file, and `ProviderIcon` and `ConnectorIcon` show the one that matches the theme. Nothing is
+  recoloured to make a dark variant: both are AWS's own renderings.
+- **Removed.** The six `packages/assets/static/aws/favicon_*.png` tiles (the 2017 wordmark, white on
+  squid ink `#232F3E`).
+- **Terms.** AWS Trademark Guidelines (last updated 5 November 2026), §9: "You will not alter the logo
+  images in any manner", including "changing the proportion, color, or font of the AWS Marks"; §13:
+  fair use is not objected to so long as it does not state or imply affiliation. The console's
+  grayscale treatment of cloud marks (`mono`) is unchanged by this record and remains the open
+  hyperscaler question above.
+- **Not replaced on purpose.** `apps/docs/public/img/aws-launch-stack.png` is AWS's own "Launch
+  Stack" button, byte-identical on 21 December 2026 to
+  `https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png`. It still shows
+  the old wordmark because AWS has not reissued it, and a button is used as its owner supplies it.
+
+### Every other vendor mark
+
+Each shipped mark was compared on 21 December 2026 with its owner's brand page, press kit or live
+site. The per-file sources, dates and SHA-256 sums are in `packages/assets/brand-marks.json`; what
+changed is below. Every replacement is the owner's file unmodified, except where stated.
+
+| Mark | Was | Now | Why |
+|---|---|---|---|
+| Docker (`icons/dockerhub/`) | the blue container whale PNG | `docker-mark-ether.svg` (#101010, light) / `docker-mark-zero.svg` (#FFFDFA, dark) | Docker rebranded on 19 November 2026 (docker.com newsroom media resources); colourways are used "exactly as provided". |
+| Google "G" on sign-in controls | the flat four-colour G, redrawn | Google's `g-logo.png` (gradient G) | Google moved to the gradient G on 29 September 2025; its sign-in branding guidelines now require "the standard color gradient super G" and forbid an outdated or monochrome G on the control. The `currentColor` glyph stays for grayscale contexts, which are never sign-in controls. |
+| Google Cloud (`gcp/`) | the flat four-colour cloud | the gradient cloud cloud.google.com serves, downscaled to 16–128 px | Google publishes no SVG of it; the 256 px file was removed rather than upscaled from the 192 px source. |
+| DigitalOcean (`digitalocean/`) | the cobalt #0069FF mark | the favicon digitalocean.com serves, in its black and its dark-mode #F4F5F5 fill | The current brand allows the logo only in black or white and retires #0069FF for new assets (digitalocean.com/press/brand). The two fills were split from the one served file, whose `<style>` switched them. |
+| Bitbucket (`icons/bitbucket/`) | the blue tile | Atlassian's current lime tile, light and dark | atlassian.design/foundations/logos (zip dated 16 December 2026). |
+| Google Chat (alert channels) | the 2020 square bubble, a simple-icons path | Google's 2026 Workspace Chat icon file | Workspace moved to gradient icons from 18 May 2026. |
+| GitHub, drawn inline (`ProviderIcon`, site footer, docs "Open in GitHub") | three older Invertocat paths | one constant, `GITHUB_MARK`, the path of `SVG/GitHub_Invertocat_Black.svg` in `GitHub_Logos.zip` | The PNGs shipped since 30 September 2026 were already the redrawn Invertocat; the inline copies were not. Values below 10⁻⁶ in the path were written as 0. |
+| Vault (`icons/vault/`) | HashiCorp's company "H" | Vault's own LogoMark, onLight / onDark, from HashiCorp's product-logo zip | It was the wrong mark rather than an old one. The link condition recorded above still holds. |
+| Claude Code (agent apps) | the pixel figure simple-icons ships as `claudecode` | Anthropic's spark, the same mark as Claude | Anthropic's press kit gives Claude Code's logo as the spark beside a wordmark; the figure is not in it. |
+
+Compared and current, so unchanged: Azure, Alibaba Cloud, Hetzner, Civo, GitLab, Cloudflare,
+Datadog, Grafana, OpenAI's Blossom, Slack, Discord, Mattermost, Rocket.Chat, PagerDuty, Cursor,
+LinkedIn, X and YouTube. Microsoft Teams is drawn as a Lucide glyph and was not compared.
+
+### Duplicate copies removed
+
+`apps/console/public/{alibaba,aws,azure,brand,civo,digitalocean,gcp,hetzner,icons}/` are the output of
+`scripts/sync-public-assets.mjs` and are listed in `apps/console/.gitignore`, but 56 files under them
+were tracked anyway. Three of those had no counterpart in the package and were still served in
+production: `icons/github/github-16x16.png`, `icons/github/github-32x32.png` and
+`icons/prometheus/prometheus-32x32.png` — the marks the 30 September 2026 rulings above deleted. All
+56 are removed from the index; the build's sync is the only installer. `IntegrationLogo` in
+`packages/brand/src/site/primitives.tsx`, which requested two of those deleted paths and was rendered
+by nothing, is deleted.
+
+## Trademark terms outrank the grayscale preference, 21 December 2026
+
+Ruled on 21 December 2026, and it closes the "hyperscaler question" left open above (relayed by the
+coordinating session on the founder's instruction). **Where a vendor's terms forbid recolouring, its mark is shown in its
+official colours. Where the vendor publishes a monochrome or light/dark rendering, that file is
+drawn instead of a CSS-desaturated colour logo.** Every owner on record forbids alteration or was
+not found to permit it, so from this date no vendor mark is filtered, desaturated or faded anywhere:
+
+- `ProviderIcon` (`@repo/ui`), `GitProviderIcon` and `ConnectorIcon` no longer take a `mono` prop
+  and apply no filter. GitLab is no longer flattened to a `brightness-0` silhouette; Google's "G" is
+  always Google's gradient file (Google forbids a monochrome G).
+- A cloud with no connected account, a disconnected connector and an unverified alert channel say
+  so in their status text and dot, not by greying the mark.
+- The public site's `Prov` and logo row, the evidence funnel and the duplicate-project picker lost
+  their `grayscale` / `opacity-*` classes.
+
+Each entry of `packages/assets/brand-marks.json` now records `colour`: its `rule`
+(`official-colours`, or `official-monochrome` where the files are the owner's monochrome or
+light/dark renderings — GitHub, DigitalOcean, Docker, OpenAI), `filter: "forbidden"`, and the
+`basis` in the owner's words. Where no term was found (Google Cloud, Azure, Alibaba Cloud, Hetzner,
+Google Chat), the basis says so and the default for a trademark — no alteration — applies.
+`scripts/check-brand-marks.mjs` rule `mark-filter` fails on a filter class, `opacity-*`, `filter:`
+or `mono` prop in a mark component or in the opening tag of one, and on an entry without a colour
+rule. It does not read a filter on an ancestor element; that boundary is stated in the script.
+
 ## Release and change controls
 
 1. Every new asset records creator, date, source, tools, licence, and assignment.

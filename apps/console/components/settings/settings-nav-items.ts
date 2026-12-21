@@ -29,11 +29,29 @@ export type SettingsPlanSlot = "billing" | "license";
 /** Which scope(s) a settings section appears in: the org (`~`) and/or inside a project. */
 export type SettingsScopeKind = "org" | "project";
 
+/** Every settings section's path segment — also its key in the `settings.nav` message namespace. */
+export type SettingsSub =
+	| "general"
+	| "preview"
+	| "billing"
+	| "license"
+	| "members"
+	| "teams"
+	| "roles"
+	| "access"
+	| "agents"
+	| "tokens"
+	| "connected"
+	| "sso"
+	| "classification"
+	| "activity";
+
 /** One settings section. `sub` resolves under the active scope →
  * `/{org}/~/settings/{sub}` (org) or `/{org}/{project}/settings/{sub}` (project). */
 export interface SettingsNavItem {
+	/** The English name, for non-UI consumers; the nav renders `settings.nav.<sub>` instead. */
 	label: string;
-	sub: string;
+	sub: SettingsSub;
 	icon: LucideIcon;
 	/** Scopes this section is shown in. Org-only surfaces (billing, SSO, …) omit "project". */
 	scopes: SettingsScopeKind[];

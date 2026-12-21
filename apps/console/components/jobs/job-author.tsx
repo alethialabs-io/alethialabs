@@ -12,6 +12,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@repo/ui/hover-card";
+import { useTranslations } from "next-intl";
 import { displayName, userInitials } from "@/lib/user-display";
 
 /** The member fields the author card reads (a subset of MemberRow). */
@@ -47,7 +48,8 @@ function AuthorAvatar({
 
 /** Initiator avatar + a hover-card showing just the avatar + display name (name→username→email). */
 export function JobAuthor({ author }: { author?: JobAuthorInfo | null }) {
-  const name = author ? displayName(author) : "Unknown";
+  const t = useTranslations("jobs.author");
+  const name = author ? displayName(author) : t("unknown");
   const initials = userInitials(author);
 
   return (
@@ -59,7 +61,7 @@ export function JobAuthor({ author }: { author?: JobAuthorInfo | null }) {
           <button
             type="button"
             onClick={(e) => e.stopPropagation()}
-            aria-label={`Initiated by ${name}`}
+            aria-label={t("initiatedBy", { name })}
             className="rounded-full outline-none ring-offset-background transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <AuthorAvatar

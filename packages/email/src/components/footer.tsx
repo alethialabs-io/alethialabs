@@ -4,7 +4,8 @@
 import { Link, Section, Text } from "@react-email/components";
 import { env } from "next-runtime-env";
 import type { ReactNode } from "react";
-import { Mark } from "./mark";
+import { emailAssetOrigin } from "./asset-origin";
+import { EmailLockup } from "./lockup";
 import { colors, fonts } from "./theme";
 
 /** The languages an email can be written in: `en` everywhere, `bg` for a Bulgarian consumer. */
@@ -63,34 +64,7 @@ export function EmailFooter({
 			}}
 		>
 			<Section style={{ marginBottom: "16px" }}>
-				<Mark size={18} color={colors.textSecondary} />
-				<span
-					className="a-text-2"
-					style={{
-						fontFamily: fonts.sans,
-						fontSize: "14px",
-						fontWeight: 600,
-						color: colors.textSecondary,
-						verticalAlign: "middle",
-						marginLeft: "9px",
-					}}
-				>
-					Alethia
-				</span>
-				<span
-					className="a-text-3"
-					style={{
-						fontFamily: fonts.mono,
-						fontSize: "8px",
-						letterSpacing: "0.26em",
-						textTransform: "uppercase",
-						color: colors.textTertiary,
-						verticalAlign: "middle",
-						marginLeft: "6px",
-					}}
-				>
-					Labs
-				</span>
+				<EmailLockup scale={0.8} origin={emailAssetOrigin()} />
 			</Section>
 
 			<Section style={{ marginBottom: "18px" }}>

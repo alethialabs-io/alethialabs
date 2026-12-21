@@ -100,6 +100,18 @@ services:
       - seccomp=unconfined
       - apparmor=unconfined
       - systempaths=unconfined
+    # Each job container gets its own memory, pids and cpu limits, so the nested podman needs a cgroup
+    # v2 subtree it may write. The runner container gets its OWN cgroup namespace (so /sys/fs/cgroup is
+    # its own cgroup, not the host's) and starts as root with CAP_SYS_ADMIN only to delegate that
+    # subtree: `runner cgroup-init` remounts it read-write, moves every process into a leaf, enables
+    # cpu/memory/pids for the job cgroups, hands the subtree to the runner user, drops root for good
+    # and execs the runner (apps/runner/internal/cgroupinit). The deploy's sandbox canary fails unless
+    # a job container really carries its memory and pids limits.
+    cgroup: private
+    cap_add:
+      - SYS_ADMIN
+    user: "0:0"
+    entrypoint: ["runner", "cgroup-init", "--user", "runner", "--", "runner"]
     # Only `runner-jobs`: not `default`, where the console, Postgres, the object store, OpenFGA and
     # Redis live.
     networks:

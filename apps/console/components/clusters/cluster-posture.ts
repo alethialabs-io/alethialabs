@@ -23,6 +23,30 @@ export interface ComponentHealth {
 }
 
 /** A cluster's derived posture. */
+/**
+ * A posture word as the interface translates it: a catalogue key (`environments.clusters.posture.<key>`),
+ * or, for a raw status the catalogue does not name (`Updating`), the humanized status itself.
+ */
+export type PostureWord =
+	| {
+			key:
+				| "missing"
+				| "unreachable"
+				| "unverified"
+				| "deletedOutside"
+				| "lastRunFailed"
+				| "degraded"
+				| "reconciling"
+				| "active"
+				| "healthy"
+				| "notObserved"
+				| "queued"
+				| "deploying"
+				| "destroying";
+	  }
+	| { key: "failedCount"; count: number }
+	| { key: null; text: string };
+
 export interface Posture {
 	tier: StatusTier;
 	/** Posture shown next to the cluster's name (what an operator scans). */
@@ -34,6 +58,10 @@ export interface Posture {
 	/** Secondary detail under the rollup. */
 	detail: string;
 	health: ComponentHealth;
+	/** `name`, as a word the interface translates. */
+	nameWord: PostureWord;
+	/** `rollup`, as a word the interface translates. */
+	rollupWord: PostureWord;
 }
 
 /** What the console has observed of the control plane, and since when the environment's status holds. */
@@ -99,7 +127,16 @@ export function deriveHealth(
 	const runAfterScan =
 		observation.kind === "missing" && Date.parse(observed.statusSince) > Date.parse(observation.observedAt);
 	if (observation.kind === "missing" && !(envTier === "pending" && runAfterScan)) {
-		return { tier: "failed", name: "Missing", rollup: "Deleted outside Alethia", rollupTier: "failed", detail, health };
+		return {
+			tier: "failed",
+			name: "Missing",
+			rollup: "Deleted outside Alethia",
+			rollupTier: "failed",
+			detail,
+			health,
+			nameWord: { key: "missing" },
+			rollupWord: { key: "deletedOutside" },
+		};
 	}
 	if (envTier === "pending") {
 		return {
@@ -109,10 +146,14 @@ export function deriveHealth(
 			rollupTier: "pending",
 			detail,
 			health,
+			nameWord: inFlightWord(envStatus),
+			rollupWord: inFlightWord(envStatus),
 		};
 	}
 	const posture = rowPosture(clusterStatus, cp, health, detail);
-	return envTier === "failed" ? { ...posture, rollup: "Last run failed", rollupTier: "failed" } : posture;
+	return envTier === "failed"
+		? { ...posture, rollup: "Last run failed", rollupTier: "failed", rollupWord: { key: "lastRunFailed" } }
+		: posture;
 }
 
 /** An in-flight environment status in the console's vocabulary: Queued, Deploying, Destroying. */
@@ -124,6 +165,22 @@ export function inFlightLabel(envStatus: string): string {
 }
 
 /** The posture the cluster's own rows report, with no run in flight. */
+/** `inFlightLabel`, as a word the interface translates. */
+export function inFlightWord(envStatus: string): PostureWord {
+	if (envStatus === "PROVISIONING") return { key: "deploying" };
+	if (envStatus === "DESTROYING") return { key: "destroying" };
+	if (envStatus === "QUEUED") return { key: "queued" };
+	return { key: null, text: humanize(envStatus) };
+}
+
+/** A control-plane badge label, as a word the interface translates. */
+export function controlPlaneWord(label: string): PostureWord {
+	if (label === "Missing") return { key: "missing" };
+	if (label === "Unreachable") return { key: "unreachable" };
+	if (label === "Unverified") return { key: "unverified" };
+	return { key: null, text: label };
+}
+
 function rowPosture(
 	clusterStatus: string,
 	cp: { tier: StatusTier; label: string },
@@ -132,23 +189,61 @@ function rowPosture(
 ): Posture {
 	const { total, healthy, failed, pending } = health;
 	if (cp.tier === "failed" && cp.label === "Unreachable") {
-		return { tier: "failed", name: "Unreachable", rollup: "Unreachable", rollupTier: "failed", detail, health };
+		return {
+			tier: "failed",
+			name: "Unreachable",
+			rollup: "Unreachable",
+			rollupTier: "failed",
+			detail,
+			health,
+			nameWord: { key: "unreachable" },
+			rollupWord: { key: "unreachable" },
+		};
 	}
 	if (failed > 0) {
-		return { tier: "failed", name: "Degraded", rollup: `${failed} failed`, rollupTier: "failed", detail, health };
+		return {
+			tier: "failed",
+			name: "Degraded",
+			rollup: `${failed} failed`,
+			rollupTier: "failed",
+			detail,
+			health,
+			nameWord: { key: "degraded" },
+			rollupWord: { key: "failedCount", count: failed },
+		};
 	}
 	if (pending > 0) {
 		// Surface the control plane's own in-flight verb when it's the one moving.
 		const name = cp.tier === "pending" ? humanize(clusterStatus) : "Reconciling";
-		return { tier: "pending", name, rollup: "Reconciling", rollupTier: "pending", detail, health };
+		const nameWord: PostureWord = cp.tier === "pending" ? { key: null, text: name } : { key: "reconciling" };
+		return { tier: "pending", name, rollup: "Reconciling", rollupTier: "pending", detail, health, nameWord, rollupWord: { key: "reconciling" } };
 	}
 	if (healthy === total) {
-		return { tier: "active", name: "Active", rollup: "Healthy", rollupTier: "active", detail, health };
+		return {
+			tier: "active",
+			name: "Active",
+			rollup: "Healthy",
+			rollupTier: "active",
+			detail,
+			health,
+			nameWord: { key: "active" },
+			rollupWord: { key: "healthy" },
+		};
 	}
 	if (cp.label === "Unverified") {
-		return { tier: "idle", name: "Unverified", rollup: "Not observed recently", rollupTier: "idle", detail, health };
+		return {
+			tier: "idle",
+			name: "Unverified",
+			rollup: "Not observed recently",
+			rollupTier: "idle",
+			detail,
+			health,
+			nameWord: { key: "unverified" },
+			rollupWord: { key: "notObserved" },
+		};
 	}
-	return { tier: cp.tier, name: cp.label, rollup: cp.label, rollupTier: cp.tier, detail, health };
+	const word = controlPlaneWord(cp.label);
+	return { tier: cp.tier, name: cp.label, rollup: cp.label, rollupTier: cp.tier, detail, health, nameWord: word, rollupWord: word };
 }
 
 /** The fields of a cluster row its posture is derived from. */

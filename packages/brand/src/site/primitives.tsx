@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { CSSProperties, ReactNode } from "react";
-import Image from "next/image";
 import {
 	ArrowRight,
 	Bell,
@@ -161,42 +160,9 @@ export function Icon({
  */
 export type ProviderId = Provider;
 
-/** Grayscale cloud-provider logo. */
+/** A cloud provider's logo, in its owner's colours (trademark terms forbid recolouring it). */
 export function Prov({ id, size = 14 }: { id: ProviderId; size?: number }) {
-	return <ProviderIcon provider={id} size={size} className="grayscale opacity-90" />;
-}
-
-export type IntegrationId =
-	| "github"
-	| "gitlab"
-	| "bitbucket"
-	| "cloudflare"
-	| "datadog"
-	| "grafana"
-	| "prometheus"
-	| "dockerhub";
-
-/** Grayscale third-party integration logo from /public/icons. */
-export function IntegrationLogo({
-	id,
-	size = 19,
-	className,
-}: {
-	id: IntegrationId;
-	size?: number;
-	className?: string;
-}) {
-	return (
-		<Image
-			src={`/icons/${id}/${id}-32x32.png`}
-			alt={id}
-			title={id}
-			width={size}
-			height={size}
-			className={className}
-			style={{ objectFit: "contain" }}
-		/>
-	);
+	return <ProviderIcon provider={id} size={size} />;
 }
 
 /* ---------- section marker ("01 — Label") ---------- */

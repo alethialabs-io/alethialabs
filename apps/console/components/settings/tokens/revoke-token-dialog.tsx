@@ -6,6 +6,7 @@
 // taken back and a pipeline using the token stops at once. The row stays in the list, Revoked, for
 // its audit trail.
 
+import { useTranslations } from "next-intl";
 import { revokeConsoleServiceToken } from "@/app/server/actions/agents/service-tokens";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -14,9 +15,10 @@ import { SERVICE_TOKEN_READS } from "./token-reads";
 
 /** The revoke confirmation for `token`; closed while it is null. */
 export function RevokeTokenDialog({ token, onClose }: { token: ServiceTokenListItem | null; onClose: () => void }) {
+	const t = useTranslations("settings.tokens");
 	const revoke = useActionMutation(revokeConsoleServiceToken, {
 		invalidates: SERVICE_TOKEN_READS,
-		successMessage: "Token revoked. Recorded in Activity.",
+		successMessage: t("revokedToast"),
 	});
 	return (
 		<ConfirmAction
@@ -24,10 +26,10 @@ export function RevokeTokenDialog({ token, onClose }: { token: ServiceTokenListI
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title={token ? `Revoke ${token.name}?` : "Revoke this token?"}
-			description="Anything using this token stops working at once. This can't be undone; create a new token to replace it."
-			confirmLabel="Revoke token"
-			pendingLabel="Revoking…"
+			title={token ? t("revokeTitle", { name: token.name }) : t("revokeTitleFallback")}
+			description={t("revokeDescription")}
+			confirmLabel={t("revokeConfirm")}
+			pendingLabel={t("revoking")}
 			severity={{ level: "confirm" }}
 			mutation={revoke}
 			variables={token ? { tokenId: token.id } : null}
