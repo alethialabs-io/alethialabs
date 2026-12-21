@@ -47,7 +47,16 @@ export async function signUpWithOtp(page: Page): Promise<{ email: string; orgSlu
 	// steps surface exactly one "Continue with email" button, so the sequence is unambiguous.
 	await page.getByRole("button", { name: /continue with email/i }).click();
 	await page.locator("#email").fill(email);
-	await page.getByRole("button", { name: /continue with email/i }).click();
+	// ENTER, not the button: the way most people submit a one-field form, and the way the prod
+	// regression of 2026-12-21 was seen ("We sent a 6-digit code to ." with the address missing).
+	await page.locator("#email").press("Enter");
+
+	// The code step names the address the code went to — in the real router, not a test double.
+	await expect(page).toHaveURL(/[?&]step=code\b/);
+	await expect(page.getByText(/we sent a 6-digit code to/i)).toContainText(email);
+	// And the address never rides in the URL (#9656).
+	expect(page.url()).not.toContain(encodeURIComponent(email));
+	expect(page.url()).not.toContain(email);
 
 	// Step 3: the 6-box input-otp exposes one hidden numeric input (data-input-otp) that drives the
 	// slots and auto-submits via onComplete once all six digits are present.
