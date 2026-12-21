@@ -13,15 +13,16 @@ import {
 } from "@/lib/db/schema";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { sealSensitive, softRemoveUnseen } from "./upsert";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const TIMEOUT_MS = 15_000;
 
 /** Mints a GCP access token from the connection's stored WIF config, or throws. */
-async function gcpToken(identity: Pick<CloudIdentity, "credentials">): Promise<string> {
+async function gcpToken(identity: Pick<CloudIdentity, "credentials" | "org_id">): Promise<string> {
 	const wif = identity.credentials.wif_config;
 	if (!wif) throw new Error("No GCP WIF config");
 	// Direct-OIDC: the client mints its own subject token (no AWS). A retired AWS-hub config yields no client.
-	const client = externalAccountClientFromWif(wif);
+	const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
 	if (!client) throw new Error("This GCP connection uses the retired AWS-hub setup — reconnect it.");
 	const at = await client.getAccessToken();
 	if (!at.token) throw new Error("GCP token acquisition returned no token");
@@ -60,7 +61,7 @@ async function gcpGet<T>(url: string, token: string): Promise<T> {
 
 /** Syncs one GCP identity's networks + subnetworks into the typed tables. */
 export async function syncGcpInventory(
-	identity: Pick<CloudIdentity, "id" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "credentials" | "org_id">,
 ): Promise<void> {
 	const projectId = identity.credentials.project_id;
 	if (!projectId) throw new Error("No GCP project id");

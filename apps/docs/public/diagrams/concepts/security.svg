@@ -27,7 +27,7 @@
   <text class="d-emph-text" x="136" y="158" text-anchor="middle" font-size="13" font-weight="600">Alethia OIDC issuer</text>
   <text class="d-emph-text mono" x="136" y="180" text-anchor="middle" font-size="9" opacity="0.82">${APP_URL}/api/oidc</text>
   <text class="d-emph-text mono" x="136" y="200" text-anchor="middle" font-size="9" opacity="0.82">mint ≤10min RS256</text>
-  <text class="d-emph-text mono" x="136" y="216" text-anchor="middle" font-size="9" opacity="0.82">sub=alethia-connector</text>
+  <text class="d-emph-text mono" x="136" y="216" text-anchor="middle" font-size="9" opacity="0.82">sub=alethia:connector:org:…</text>
   <text class="d-emph-text mono" x="136" y="232" text-anchor="middle" font-size="9" opacity="0.82">audience-scoped</text>
   <text class="d-emph-text mono" x="136" y="256" text-anchor="middle" font-size="9" opacity="0.7">JWKS published · key rotates</text>
   <text class="d-emph-text mono" x="136" y="270" text-anchor="middle" font-size="9" opacity="0.7">zero-downtime</text>

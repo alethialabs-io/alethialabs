@@ -47,6 +47,11 @@ export interface ConnectSession {
 	readonly provider: ConnectableCloudSlug;
 	/** The draft's scope: the org and the cloud. The engine prepends the viewer. */
 	readonly scope: string;
+	/**
+	 * This organization's connector subject (`alethia:connector:org:<id>`), which every keyless setup
+	 * command and module pins in the trust it writes. `null` until the server has said it.
+	 */
+	readonly trustSubject: string | null;
 	/** The pending identity to save into: the host's seed, or a connect session started now. */
 	readonly identity: () => Promise<ActionResult<{ identityId: string }>>;
 	/** A verified connect, with the identity it was saved to. */

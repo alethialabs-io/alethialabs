@@ -52,6 +52,8 @@ async function dueConnections() {
 			id: cloudIdentities.id,
 			provider: cloudIdentities.provider,
 			credentials: cloudIdentities.credentials,
+			org_id: cloudIdentities.org_id,
+			created_at: cloudIdentities.created_at,
 		})
 		.from(cloudIdentities)
 		.where(

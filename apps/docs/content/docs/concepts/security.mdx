@@ -26,8 +26,8 @@ sequenceDiagram
 ### The issuer
 
 The issuer lives at `${APP_URL}/api/oidc` and publishes its public keys and an OIDC discovery
-document. Each assertion it signs lasts 10 minutes or less, has the fixed subject `alethia-connector`,
-and names one cloud as its audience: `sts.amazonaws.com`, `alethia-gcp-wif`,
+document. Each assertion it signs lasts 10 minutes or less, has the subject of the organization the
+work belongs to (`alethia:connector:org:<organization id>`), and names one cloud as its audience: `sts.amazonaws.com`, `alethia-gcp-wif`,
 `api://AzureADTokenExchange` or `sts.aliyuncs.com`. The audience stops an assertion for one cloud being replayed at another.
 
 The only long-lived secret is the issuer's signing key, `ALETHIA_OIDC_SIGNING_KEY`, held by the

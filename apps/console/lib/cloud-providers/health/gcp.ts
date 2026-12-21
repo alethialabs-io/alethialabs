@@ -11,6 +11,7 @@
 import type { CloudIdentity } from "@/lib/db/schema";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { type HealthResult, errorMessage } from "./types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const TIMEOUT_MS = 12_000;
 
@@ -64,7 +65,7 @@ function classifyDenial(
 /** Probes a GCP connection via its WIF config: mint a token, list the project's compute regions, then
  * probe the reads our templates need (DEGRADED when denied). Never throws. */
 export async function probeGcpHealth(
-	identity: Pick<CloudIdentity, "credentials">,
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
 ): Promise<HealthResult> {
 	const wif = identity.credentials.wif_config;
 	const projectId = identity.credentials.project_id;
@@ -75,7 +76,7 @@ export async function probeGcpHealth(
 	try {
 		// Direct-OIDC: the client mints its own subject token (no AWS). A retired AWS-hub config yields no
 		// client — it must be re-connected.
-		const client = externalAccountClientFromWif(wif);
+		const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
 		if (!client)
 			return disconnected(
 				"This GCP connection uses the retired AWS-hub setup. Reconnect it (Connectors → GCP) to migrate to direct-OIDC.",

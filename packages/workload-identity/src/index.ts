@@ -4,7 +4,11 @@
 /** The provider-neutral input required to mint one cloud-token-exchange assertion. */
 export interface WorkloadAssertionRequest {
   readonly audience: string;
-  readonly subject?: string;
+  /**
+   * The `sub` the assertion carries. Required: every caller names the organization the work belongs
+   * to (`connectorWorkloadSubject`), so no code path can fall back to a subject shared by tenants.
+   */
+  readonly subject: string;
   readonly ttlSeconds?: number;
 }
 
@@ -25,6 +29,14 @@ export {
   WORKLOAD_SUBJECT,
   workloadProviderSchema,
 } from "./broker";
+export {
+  CONNECTOR_SUBJECT_PATTERN,
+  CONNECTOR_SUBJECT_PREFIX,
+  connectorWorkloadSubject,
+  isConnectorWorkloadSubject,
+  isOrganizationScopedSubject,
+  ORGANIZATION_SCOPED_SUBJECT_PATTERN,
+} from "./subject";
 export type {
   BrokerAssertionRequest,
   BrokerAssertionResponse,

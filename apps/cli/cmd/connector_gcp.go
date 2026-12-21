@@ -103,7 +103,7 @@ func gcpConnectFlow(stdin io.Reader) connectFlow {
 			}
 			return nil
 		},
-		Capture: func(p *Printer, _ string) (map[string]interface{}, error) {
+		Capture: func(p *Printer, trust trustTarget) (map[string]interface{}, error) {
 			var wifJSON string
 			var err error
 			switch mode {
@@ -112,10 +112,10 @@ func gcpConnectFlow(stdin io.Reader) connectFlow {
 				// there is nothing to install and nothing to paste.
 				wifJSON, err = readWifConfig(connectorGcpWifConfig, stdin)
 			case "manual":
-				wifJSON, err = gcpManualFlow(p, connectorGcpProject)
+				wifJSON, err = gcpManualFlow(p, connectorGcpProject, trust)
 			default:
 				p.Progress("Running installer via gcloud Cloud Shell (the first run can take a minute)...")
-				wifJSON, err = cloudshell.RunGcpSetupInCloudShell(connector.GcpSetupScript, connectorGcpProject)
+				wifJSON, err = cloudshell.RunGcpSetupInCloudShell(connector.GcpSetupScript, connectorGcpProject, trust.Subject)
 			}
 			if err != nil {
 				return nil, err
@@ -147,12 +147,12 @@ func requireGcloud() error {
 
 // gcpManualFlow guides the user through running the installer in the browser
 // Cloud Shell and pasting the resulting WIF config.
-func gcpManualFlow(p *Printer, projectID string) (string, error) {
+func gcpManualFlow(p *Printer, projectID string, trust trustTarget) (string, error) {
 	p.Progress("Manual setup:")
 	fmt.Fprintf(p.Err, "  1. Open Cloud Shell: %s\n", gcpCloudShellURL)
 	fmt.Fprintf(p.Err,
-		"  2. Run:\n\n     curl -sO %s/alethia-gcp-setup.sh && bash alethia-gcp-setup.sh %s\n\n",
-		connectorBaseURL, projectID,
+		"  2. Run:\n\n     curl -sO %s/alethia-gcp-setup.sh && %s bash alethia-gcp-setup.sh %s\n\n",
+		connectorBaseURL, trust.subjectEnv(), projectID,
 	)
 	fmt.Fprintln(p.Err, "  3. Paste the config it prints (between START CONFIG and END CONFIG) below.")
 

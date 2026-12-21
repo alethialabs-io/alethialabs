@@ -17,6 +17,7 @@ import {
 import { testRsaKey } from "../../fixtures/rsa-keys";
 
 const CLIENT_ID = "11111111-2222-3333-4444-555555555555";
+const SUBJECT = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
 const ENV_KEYS = ["ALETHIA_OIDC_SIGNING_KEY", "NEXT_PUBLIC_APP_URL"];
 const saved: Record<string, string | undefined> = {};
 
@@ -43,18 +44,18 @@ afterEach(() => {
 describe("assumeAzureIdentity — keyless customer-identity credential", () => {
 	it("throws a clear reason when the client id is missing", () => {
 		process.env.ALETHIA_OIDC_SIGNING_KEY = "x"; // issuer marker present, client id absent
-		expect(() => assumeAzureIdentity("customer-tenant", "")).toThrow(/client id/i);
+		expect(() => assumeAzureIdentity("customer-tenant", "", SUBJECT)).toThrow(/client id/i);
 	});
 
 	it("throws a clear reason when the issuer isn't configured", () => {
-		expect(() => assumeAzureIdentity("customer-tenant", CLIENT_ID)).toThrow(
+		expect(() => assumeAzureIdentity("customer-tenant", CLIENT_ID, SUBJECT)).toThrow(
 			/issuer|ALETHIA_OIDC_SIGNING_KEY/,
 		);
 	});
 
 	it("builds a ClientAssertionCredential for the customer tenant + identity when configured", () => {
 		configureIssuer();
-		const cred = assumeAzureIdentity("customer-tenant-guid", CLIENT_ID);
+		const cred = assumeAzureIdentity("customer-tenant-guid", CLIENT_ID, SUBJECT);
 		expect(cred).toBeInstanceOf(ClientAssertionCredential);
 		expect(AZURE_TOKEN_AUDIENCE).toBe("api://AzureADTokenExchange");
 	});

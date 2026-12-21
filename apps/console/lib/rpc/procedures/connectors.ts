@@ -26,7 +26,7 @@ import type { Actor } from "@/lib/authz/types";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
 import { identityWasConfigured } from "@/lib/cloud-providers/identity-configured";
 import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup";
-import { keylessReadiness } from "@/lib/oidc/assertion-source";
+import { keylessReadiness, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { asGitProvider } from "@/lib/connectors/git-providers";
 import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
@@ -369,6 +369,12 @@ export interface ConnectorsBoard {
 	 */
 	keylessReadiness: KeylessReadiness;
 	/**
+	 * The organization's connector subject (`alethia:connector:org:<id>`). The connect sheet writes it
+	 * into every keyless setup command and module, whose trust then accepts this organization only.
+	 * An identifier, not a secret. `null` for an actor with no organization.
+	 */
+	connectorSubject: string | null;
+	/**
 	 * The org's GitHub App install REQUEST still waiting for an owner of the GitHub organization, or
 	 * null (#8484). The GitHub connector renders it as "Waiting for an owner" (#6936). Ids and logins
 	 * only; a request GitHub no longer lists, or past its expiry, is not returned.
@@ -401,6 +407,15 @@ async function githubAppConfigured(): Promise<boolean> {
 /** Puts the org's GitHub App state on the GitHub connector, and leaves every other connector as read. */
 function withGitHubApp(integrations: ConnectorWithConnection[], githubApp: GitHubAppState): ConnectorWithConnection[] {
 	return integrations.map((i) => (i.category === "git" && i.slug === "github" ? { ...i, github_app: githubApp } : i));
+}
+
+/** The organization's connector subject for the board, or null when the org id cannot name one. */
+function boardConnectorSubject(orgId: string): string | null {
+	try {
+		return workloadSubjectFor(orgId);
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -452,6 +467,7 @@ export async function readConnectorsBoard(
 		platformConfigured,
 		offeredClouds: [...offeredClouds()],
 		keylessReadiness: keylessReadiness(),
+		connectorSubject: boardConnectorSubject(actor.orgId),
 		githubAppInstallRequest,
 	};
 }

@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertionSourceForProvider,
   localAssertionSource,
+  subjectBindingCheckable,
   workloadAssertionSourceConfigured,
+  workloadSubjectFor,
 } from "@/lib/oidc/assertion-source";
 import { __resetIssuerCache, getPublicJwks } from "@/lib/oidc/issuer";
 import { testRsaKey } from "../../fixtures/rsa-keys";
@@ -32,6 +34,9 @@ afterEach(() => {
   __resetIssuerCache();
 });
 
+const ORG_ID = "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+const ORG_SUBJECT = `alethia:connector:org:${ORG_ID}`;
+
 describe("local workload assertion source", () => {
   it("adapts the existing issuer without changing its token contract", async () => {
     process.env.ALETHIA_OIDC_SIGNING_KEY = testRsaKey(0).b64;
@@ -40,6 +45,7 @@ describe("local workload assertion source", () => {
 
     const assertion = await localAssertionSource.getAssertion({
       audience: "api://AzureADTokenExchange",
+      subject: workloadSubjectFor(ORG_ID),
       ttlSeconds: 60,
     });
     const jwks = jose.createLocalJWKSet(await getPublicJwks());
@@ -47,8 +53,38 @@ describe("local workload assertion source", () => {
       issuer: "https://alethialabs.io/api/oidc",
       audience: "api://AzureADTokenExchange",
     });
-    expect(payload.sub).toBe("alethia-connector");
+    expect(payload.sub).toBe(ORG_SUBJECT);
     expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(60);
+  });
+});
+
+describe("workloadSubjectFor", () => {
+  it("names the connection's organization under the local issuer", () => {
+    expect(workloadSubjectFor(ORG_ID)).toBe(ORG_SUBJECT);
+    expect(subjectBindingCheckable()).toBe(true);
+  });
+
+  it.each([null, undefined, ""])("refuses work that belongs to no organization (%j)", (org) => {
+    expect(() => workloadSubjectFor(org)).toThrow(/no organization/);
+  });
+
+  it("uses the broker's one fixed subject under the E2E broker, which cannot check binding", () => {
+    configureBroker();
+    expect(workloadSubjectFor(ORG_ID)).toBe("alethia-connector");
+    expect(subjectBindingCheckable()).toBe(false);
+  });
+
+  it("refuses to send the broker any subject but its own", async () => {
+    configureBroker();
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    await expect(
+      assertionSourceForProvider("aws").getAssertion({
+        audience: "sts.amazonaws.com",
+        subject: ORG_SUBJECT,
+      }),
+    ).rejects.toThrow(/only its own fixed subject/);
+    expect(network).not.toHaveBeenCalled();
   });
 });
 
@@ -89,6 +125,7 @@ describe("brokered workload assertion source", () => {
     );
 
     const result = await assertionSourceForProvider("aws").getAssertion({
+      subject: "alethia-connector",
       audience: "sts.amazonaws.com",
       ttlSeconds: 60,
     });
@@ -126,6 +163,7 @@ describe("brokered workload assertion source", () => {
     );
     await expect(
       assertionSourceForProvider("gcp").getAssertion({
+        subject: "alethia-connector",
         audience: "alethia-gcp-wif",
       }),
     ).rejects.toThrow("E2E assertion broker refused the request (HTTP 403).");
@@ -144,7 +182,7 @@ describe("brokered workload assertion source", () => {
       ),
     );
     const err = await assertionSourceForProvider("aws")
-      .getAssertion({ audience: "sts.amazonaws.com" })
+      .getAssertion({ audience: "sts.amazonaws.com", subject: "alethia-connector" })
       .catch((e: unknown) => e);
     const message = err instanceof Error ? err.message : "";
     expect(message).toMatch(
@@ -166,7 +204,7 @@ describe("brokered workload assertion source", () => {
       ),
     );
     const err = await assertionSourceForProvider("aws")
-      .getAssertion({ audience: "sts.amazonaws.com" })
+      .getAssertion({ audience: "sts.amazonaws.com", subject: "alethia-connector" })
       .catch((e: unknown) => e);
     const message = err instanceof Error ? err.message : "";
     expect(message).toContain("GitHub OIDC returned a body that is not JSON");
@@ -201,6 +239,7 @@ describe("brokered workload assertion source", () => {
       );
       await expect(
         assertionSourceForProvider("aws").getAssertion({
+          subject: "alethia-connector",
           audience: "sts.amazonaws.com",
         }),
       ).rejects.toThrow(/malformed|outside the requested scope/);
@@ -215,6 +254,7 @@ describe("brokered workload assertion source", () => {
     vi.stubGlobal("fetch", network);
     await expect(
       assertionSourceForProvider("alibaba").getAssertion({
+        subject: "alethia-connector",
         audience: "sts.aliyuncs.com",
       }),
     ).rejects.toThrow("is not a GitHub Actions HTTPS URL");

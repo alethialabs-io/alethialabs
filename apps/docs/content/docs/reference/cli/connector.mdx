@@ -275,7 +275,7 @@ alethia connector gcp --project my-gcp-project --manual
 2. Run the printed command:
    ```bash
    curl -sO https://alethia-connector-assets.s3.eu-west-1.amazonaws.com/alethia-gcp-setup.sh \
-     && bash alethia-gcp-setup.sh my-gcp-project
+     && ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10 bash alethia-gcp-setup.sh my-gcp-project
    ```
 3. Paste everything between `--- START CONFIG ---` and `--- END CONFIG ---` at the prompt.
 
@@ -394,7 +394,8 @@ alethia connector azure --manual
 2. Run the printed command. It already carries your subscription ID:
    ```bash
    curl -sO https://alethia-connector-assets.s3.eu-west-1.amazonaws.com/alethia-azure-setup.sh \
-     && bash alethia-azure-setup.sh 00000000-0000-0000-0000-000000000000
+     && ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10 \
+     bash alethia-azure-setup.sh 00000000-0000-0000-0000-000000000000
    ```
 3. Paste the **Tenant ID**, **Client ID**, and **Subscription ID** it prints at the prompts.
 
@@ -450,7 +451,8 @@ the setup script. It provisions the same RAM OIDC provider and role. Authenticat
 ```bash
 cd alethia-alibaba-connector
 tofu init
-tofu apply -var "region=cn-hangzhou" -var "alethia_issuer_url=https://alethialabs.io/api/oidc"
+tofu apply -var "region=cn-hangzhou" -var "alethia_issuer_url=https://alethialabs.io/api/oidc" \
+  -var "alethia_connector_subject=alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10"
 ```
 
 ## `alethia connector hetzner`

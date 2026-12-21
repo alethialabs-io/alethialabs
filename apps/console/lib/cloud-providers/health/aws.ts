@@ -34,7 +34,7 @@ const CAPABILITY_PROBES: { permission: string; run: (ec2: EC2Client) => Promise<
 
 /** Probes one AWS cloud identity's health server-side. Never throws — failures map to a status. */
 export async function probeAwsHealth(
-	identity: Pick<CloudIdentity, "credentials">,
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
 ): Promise<HealthResult> {
 	// 1) Auth: assume the customer role. A failure here = we've lost access.
 	let session: Awaited<ReturnType<typeof assumeAwsRole>>;

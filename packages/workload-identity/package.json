@@ -4,7 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./broker": "./src/broker.ts"
+    "./broker": "./src/broker.ts",
+    "./subject": "./src/subject.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

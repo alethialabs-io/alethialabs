@@ -30,11 +30,13 @@ func EnsureGcloud() error {
 // Cloud Shell, runs it against the given project, and returns the WIF
 // credential config JSON it prints. The installer runs inside Cloud Shell,
 // which already has gcloud authenticated to the user's GCP org.
-func RunGcpSetupInCloudShell(script, projectID string) (string, error) {
+//
+// subject is the organization's connector subject, which the service-account binding pins.
+func RunGcpSetupInCloudShell(script, projectID, subject string) (string, error) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 	remoteCmd := fmt.Sprintf(
-		"echo %s | base64 -d > /tmp/alethia-gcp-setup.sh && bash /tmp/alethia-gcp-setup.sh %s",
-		encoded, shellQuote(projectID),
+		"echo %s | base64 -d > /tmp/alethia-gcp-setup.sh && ALETHIA_CONNECTOR_SUBJECT=%s bash /tmp/alethia-gcp-setup.sh %s",
+		encoded, shellQuote(subject), shellQuote(projectID),
 	)
 
 	output, err := runStreaming(

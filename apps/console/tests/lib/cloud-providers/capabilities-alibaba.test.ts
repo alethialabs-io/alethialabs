@@ -156,6 +156,7 @@ vi.mock("@/lib/cloud-providers/capabilities/sync-state", () => ({
 import { syncAlibabaCapabilities } from "@/lib/cloud-providers/capabilities/alibaba";
 
 const identity: CapabilityIdentity = {
+	org_id: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
 	id: "ci-1",
 	provider: "alibaba",
 	credentials: { role_arn: "acs:ram::1:role/x", oidc_provider_arn: "acs:ram::1:oidc-provider/y" },

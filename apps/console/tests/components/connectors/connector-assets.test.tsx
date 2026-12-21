@@ -17,6 +17,8 @@ import {
 	alethiaIssuerUrl,
 	connectorAssetOrigin,
 	connectorAssetUrl,
+	connectorSubjectAssignment,
+	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import type { ShellEdition } from "@/components/shell/shell-edition";
@@ -101,5 +103,27 @@ describe("useConnectorAssets", () => {
 		expect(result.current.assetUrl("alethia-azure-setup.sh")).toBe(
 			"https://alethia.example.com/alethia-azure-setup.sh",
 		);
+	});
+});
+
+describe("connector subject in setup commands", () => {
+	const SUBJECT = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+	const SHAPE = /^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+	it("runs a setup script with this organization's subject", () => {
+		expect(connectorSubjectAssignment(SUBJECT)).toBe(`ALETHIA_CONNECTOR_SUBJECT=${SUBJECT} `);
+	});
+
+	it("applies a module with this organization's subject", () => {
+		expect(connectorSubjectVar(SUBJECT)).toBe(`-var "alethia_connector_subject=${SUBJECT}"`);
+	});
+
+	it("never renders a usable subject before the organization's has loaded", () => {
+		// The scripts and modules refuse anything not shaped like a subject, so a command copied too
+		// early fails before it writes a trust.
+		const early = connectorSubjectAssignment(null).trim().split("=")[1] ?? "";
+		expect(early).not.toMatch(SHAPE);
+		const earlyVar = /alethia_connector_subject=([^"]*)/.exec(connectorSubjectVar(null))?.[1] ?? "";
+		expect(earlyVar).not.toMatch(SHAPE);
 	});
 });

@@ -106,7 +106,7 @@ func hetznerConnectFlow(stdin io.Reader) connectFlow {
 			s3Access, s3Secret, err = resolveHetznerS3(connectorHetznerS3AccessKey, connectorHetznerS3SecretKey)
 			return err
 		},
-		Capture: func(_ *Printer, _ string) (map[string]interface{}, error) {
+		Capture: func(_ *Printer, _ trustTarget) (map[string]interface{}, error) {
 			return hetznerCreds(apiToken, s3Access, s3Secret), nil
 		},
 		Connected: func() string { return "Hetzner Cloud account connected" },

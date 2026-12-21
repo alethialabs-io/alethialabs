@@ -14,6 +14,7 @@ import { assertCloudOffered } from "@/lib/cloud-providers/availability";
 import type { ConnectableCloudSlug } from "@/lib/cloud-providers/generated/catalog";
 import { probeHealth, type HealthStatus } from "@/lib/cloud-providers/health";
 import { deriveOidcProviderArn } from "@/lib/cloud-providers/session/alibaba";
+import { checkTrustBinding, TRUST_NOT_BOUND_ERROR } from "@/lib/cloud-providers/trust-binding";
 import {
 	purgeCloudInventory,
 	syncCloudInventory,
@@ -278,9 +279,24 @@ async function verifyConnectionInline(
 ): Promise<ConnectionResult> {
 	const db = getServiceDb();
 	const identity = await loadIdentity(scope, identityId);
-	const result = await probeHealth(identity);
-	if (!result) {
+	const probed = await probeHealth(identity);
+	if (!probed) {
 		throw new Error(`No server-side health probe for provider "${identity.provider}".`);
+	}
+	// The probe signed in with THIS organization's connector subject. Before the connection is
+	// accepted, require the trust to refuse a subject that is not this organization's
+	// (lib/cloud-providers/trust-binding.ts) — a trust that takes any subject is not accepted.
+	let result = probed;
+	if (probed.status !== "disconnected") {
+		const binding = await checkTrustBinding(identity);
+		if (binding.kind === "unbound") {
+			result = {
+				status: "disconnected",
+				accountId: probed.accountId,
+				error: TRUST_NOT_BOUND_ERROR,
+				missingPermissions: [],
+			};
+		}
 	}
 
 	const ok = result.status !== "disconnected";

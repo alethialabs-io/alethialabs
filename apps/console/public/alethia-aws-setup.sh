@@ -5,8 +5,8 @@
 # Keyless AWS connector setup — direct OIDC federation, no external id, no platform AWS account.
 #
 # Registers, in YOUR AWS account, an IAM OIDC identity provider that trusts the Alethia issuer +
-# an IAM role (AlethiaProvisionerRole) that role-trusts it, scoped to the fixed workload subject +
-# audience the console mints. Alethia assumes the role via AssumeRoleWithWebIdentity with a
+# an IAM role (AlethiaProvisionerRole) that role-trusts it, scoped to YOUR organization's connector
+# subject + the audience the console mints. Alethia assumes the role via AssumeRoleWithWebIdentity with a
 # short-lived minted assertion — nothing stored but the role ARN you paste back. Parity with
 # infra/connector/aws/alethia-bootstrap.tf (the aws-CLI equivalent of that module / the CFN template).
 #
@@ -19,10 +19,20 @@ set -euo pipefail
 # self-hosted console passes its own (ALETHIA_ISSUER_URL env or arg 1). MUST match issuerUrl()
 # (lib/oidc/issuer.ts).
 ISSUER_URL="${ALETHIA_ISSUER_URL:-${1:-https://alethialabs.io/api/oidc}}"
-# The fixed subject + audience the Alethia issuer mints — MUST match WORKLOAD_SUBJECT
-# (lib/oidc/issuer.ts) and the AWS session audience.
+# The audience the Alethia issuer mints for AWS — MUST match the AWS session audience.
 AUDIENCE="sts.amazonaws.com"
-SUBJECT="alethia-connector"
+# This organization's connector subject. The Alethia connect sheet puts it in the command it shows
+# (ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id>). The trust written below
+# accepts that subject and no other, so only that Alethia organization can use it. MUST match
+# connectorWorkloadSubject (packages/workload-identity/src/subject.ts).
+SUBJECT="${ALETHIA_CONNECTOR_SUBJECT:-}"
+SUBJECT_RE='^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
+  echo "ERROR: ALETHIA_CONNECTOR_SUBJECT must be your organization's connector subject" >&2
+  echo "       (alethia:connector:org:<organization id>). Copy the setup command from the" >&2
+  echo "       Alethia connect sheet, which sets it for you." >&2
+  exit 1
+fi
 ROLE_NAME="AlethiaProvisionerRole"
 OIDC_HOST="${ISSUER_URL#https://}"
 

@@ -20,6 +20,12 @@ vi.mock("@/lib/crypto/secrets", () => ({
 // Verification is server-side now: the save fns probe health inline (no runner, no job) and kick off
 // the inventory sync in the background. Both boundaries are stubbed; `probeHealth` defaults to CONNECTED.
 vi.mock("@/lib/cloud-providers/health", () => ({ probeHealth: vi.fn() }));
+// The connect-time trust check (a second sign-in with a subject that is not this organization's)
+// defaults to "bound"; the case that refuses an unbound trust sets it per test.
+vi.mock("@/lib/cloud-providers/trust-binding", () => ({
+	checkTrustBinding: vi.fn(),
+	TRUST_NOT_BOUND_ERROR: "trust not bound to this organization",
+}));
 vi.mock("@/lib/cloud-providers/inventory", () => ({
 	syncCloudInventory: vi.fn(),
 	purgeCloudInventory: vi.fn(),
@@ -64,6 +70,7 @@ import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getServiceDb } from "@/lib/db";
 import { probeHealth } from "@/lib/cloud-providers/health";
+import { checkTrustBinding } from "@/lib/cloud-providers/trust-binding";
 import { purgeCloudInventory } from "@/lib/cloud-providers/inventory";
 import { purgeCloudCapabilities } from "@/lib/cloud-providers/capabilities";
 import { purgeCloudServiceCapabilities } from "@/lib/cloud-providers/capabilities/services-index";
@@ -153,6 +160,7 @@ beforeEach(() => {
 	db = makeDb();
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
 	vi.mocked(probeHealth).mockResolvedValue(CONNECTED);
+	vi.mocked(checkTrustBinding).mockResolvedValue({ kind: "bound" });
 });
 
 /**
@@ -540,6 +548,40 @@ describe("saveAwsIdentity", () => {
 		// No job is created — verification is server-side.
 		expect(db._values).toHaveLength(0);
 		expect(probeHealth).toHaveBeenCalledTimes(1);
+	});
+
+	it("refuses a role whose trust also accepts a subject that is not this organization's", async () => {
+		vi.mocked(checkTrustBinding).mockResolvedValue({ kind: "unbound" });
+		queue(
+			[{ id: "ci-1", provider: "aws", status: "testing", credentials: {} }], // loadIdentity (save)
+			[], // credential update
+		);
+		queueVerify("aws");
+		const r = await saveAwsIdentity(SCOPE, "ci-1", "arn:aws:iam::123456789012:role/AlethiaRole");
+		expect(r).toMatchObject({
+			verified: false,
+			status: "disconnected",
+			error: "trust not bound to this organization",
+		});
+		expect(db._sets[1]).toMatchObject({ is_verified: false, status: "disconnected" });
+		expect(checkTrustBinding).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not run the trust check when the organization's own sign-in already failed", async () => {
+		vi.mocked(probeHealth).mockResolvedValue({
+			status: "disconnected",
+			accountId: null,
+			error: "AssumeRole denied",
+			missingPermissions: [],
+		});
+		queue(
+			[{ id: "ci-1", provider: "aws", status: "testing", credentials: {} }],
+			[],
+			[{ id: "ci-1", provider: "aws", status: "testing", credentials: {} }],
+			[],
+		);
+		await saveAwsIdentity(SCOPE, "ci-1", "arn:aws:iam::123456789012:role/R");
+		expect(checkTrustBinding).not.toHaveBeenCalled();
 	});
 
 	it("returns disconnected (unverified) when the probe fails to authenticate", async () => {

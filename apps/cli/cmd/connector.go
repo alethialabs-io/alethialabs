@@ -305,10 +305,24 @@ type connectFlow struct {
 	// Prepare collects what must be known before the pending identity is opened, asking when it
 	// can. It may be nil.
 	Prepare func(p *Printer) error
-	// Capture runs the provider's setup and returns the credentials to submit.
-	Capture func(p *Printer, issuer string) (map[string]interface{}, error)
+	// Capture runs the provider's setup and returns the credentials to submit. The setup pins the
+	// trust it writes to `trust`: this control plane's issuer and the organization's subject.
+	Capture func(p *Printer, trust trustTarget) (map[string]interface{}, error)
 	// Connected is the sentence a person reads once the connection is verified.
 	Connected func() string
+}
+
+// trustTarget is what a connector setup pins in the trust it writes: the issuer of THIS control
+// plane, and the organization's connector subject (alethia:connector:org:<id>) that the control plane
+// returned when the connection was opened. A trust pinned to both accepts only this organization.
+type trustTarget struct {
+	Issuer  string
+	Subject string
+}
+
+// subjectEnv is the environment assignment a setup script reads the connector subject from.
+func (t trustTarget) subjectEnv() string {
+	return "ALETHIA_CONNECTOR_SUBJECT=" + t.Subject
 }
 
 // connectionRecord is the object of a connect result: the connection as the control plane left
@@ -388,7 +402,7 @@ func runConnect(cmd *cobra.Command, flow connectFlow) error {
 	issuer := strings.TrimRight(origin, "/") + "/api/oidc"
 
 	printStep(p, flow.Steps, 1)
-	creds, err := flow.Capture(p, issuer)
+	creds, err := flow.Capture(p, trustTarget{Issuer: issuer, Subject: initResp.ConnectorSubject})
 	if err != nil {
 		return err
 	}
