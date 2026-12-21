@@ -72,7 +72,7 @@ export function missingPermissionLabels(check: ConnectorPermissionCheck): string
  * status `degraded` with the missing actions — so the Connectors page says the same thing.
  */
 export async function connectorPermissionRefusalFor(
-	identity: Pick<CloudIdentity, "id" | "provider" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "provider" | "credentials" | "org_id">,
 ): Promise<string | null> {
 	if (identity.provider !== "aws") return null;
 	const roleArn = identity.credentials.role_arn;
@@ -124,6 +124,7 @@ export async function connectorPermissionRefusalForIdentityId(
 			id: cloudIdentities.id,
 			provider: cloudIdentities.provider,
 			credentials: cloudIdentities.credentials,
+			org_id: cloudIdentities.org_id,
 		})
 		.from(cloudIdentities)
 		.where(eq(cloudIdentities.id, identityId))
