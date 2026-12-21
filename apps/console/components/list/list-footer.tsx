@@ -4,6 +4,7 @@
 
 import { Button } from "@repo/ui/button";
 import { useSyncExternalStore } from "react";
+import { useTranslations } from "next-intl";
 import type { KeysetList } from "@/lib/query/use-keyset-list";
 import { useInfiniteScrollSentinel } from "@/lib/query/use-infinite-scroll";
 
@@ -69,6 +70,7 @@ function usePrefersReducedData(): boolean {
  */
 export function ListFooter({ list }: { list: ListFooterState }) {
 	const { rows, hasMore, loadingMore, loadMoreFailed, loadMore } = list;
+	const t = useTranslations("shell.list");
 	const reducedData = usePrefersReducedData();
 	const sentinelRef = useInfiniteScrollSentinel({
 		// After a failure the sentinel stands down: re-firing on its own would retry in a loop. The
@@ -88,10 +90,10 @@ export function ListFooter({ list }: { list: ListFooterState }) {
 				role="status"
 				className="flex items-center justify-center gap-2 pt-1 text-ui-sm text-text-secondary"
 			>
-				<span>Couldn&apos;t load more</span>
+				<span>{t("loadMoreFailed")}</span>
 				<span aria-hidden>·</span>
 				<Button variant="outline" size="sm" pending={loadingMore} onClick={loadMore}>
-					{loadingMore ? "Retrying…" : "Try again"}
+					{loadingMore ? t("retrying") : t("tryAgain")}
 				</Button>
 			</p>
 		);
@@ -104,7 +106,7 @@ export function ListFooter({ list }: { list: ListFooterState }) {
 				data-slot="list-end"
 				className="pt-2 pb-1 text-center font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary"
 			>
-				End of list
+				{t("end")}
 			</p>
 		);
 	}
@@ -116,7 +118,7 @@ export function ListFooter({ list }: { list: ListFooterState }) {
 			{/* The label stays "Load more" while the page loads: the inline mark says it is under way,
 			    and every list's tests and the reader's eye find the same control where it was. */}
 			<Button variant="outline" size="sm" pending={loadingMore} onClick={loadMore}>
-				Load more
+				{t("loadMore")}
 			</Button>
 		</div>
 	);

@@ -13,8 +13,17 @@ const THEMES = [
 	{ value: "dark", icon: Moon, label: "Dark" },
 ] as const;
 
+/** The three choices' accessible names, for a screen in another language. */
+export interface ThemeToggleLabels {
+	system: string;
+	light: string;
+	dark: string;
+}
+
 interface ThemeToggleProps {
 	className?: string;
+	/** The buttons' accessible names; English ("System", "Light", "Dark") by default. */
+	labels?: ThemeToggleLabels;
 	/** Render without the surrounding hairline box (for dense chrome like a navbar). */
 	bare?: boolean;
 }
@@ -30,7 +39,7 @@ interface ThemeToggleProps {
  * console offered "System" for months while its provider had `enableSystem`
  * turned off, so picking it silently did nothing.
  */
-export function ThemeToggle({ className, bare }: ThemeToggleProps) {
+export function ThemeToggle({ className, bare, labels }: ThemeToggleProps) {
 	const { theme, setTheme } = useTheme();
 	// The server cannot know the stored theme; highlight only after hydration. `useHydrated` is
 	// false for the server render and the hydrating one, so both agree, and true after — no mount
@@ -51,7 +60,7 @@ export function ThemeToggle({ className, bare }: ThemeToggleProps) {
 					<button
 						key={value}
 						type="button"
-						aria-label={label}
+						aria-label={labels?.[value] ?? label}
 						aria-pressed={active}
 						onClick={() => setTheme(value)}
 						className={cn(
