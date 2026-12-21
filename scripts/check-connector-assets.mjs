@@ -46,6 +46,17 @@ const PAIRS = [
 		"infra/connector/aws/alethia-aws-setup.sh",
 		"apps/console/public/alethia-aws-setup.sh",
 	],
+	// The CLI's embedded AWS copies (`alethia connector aws` runs the script, or deploys the template
+	// with the local aws CLI). Both had drifted: the template still attached AdministratorAccess and
+	// the script granted service wildcards, so neither carried the versioned permission set.
+	[
+		"infra/connector/aws/alethia-aws-setup.sh",
+		"apps/cli/internal/connector/aws-setup.sh",
+	],
+	[
+		"infra/connector/aws/alethia-bootstrap.yaml",
+		"apps/cli/internal/connector/aws-bootstrap.yaml",
+	],
 	[
 		"infra/connector/aws/alethia-bootstrap.tf",
 		"apps/console/public/connector-terraform/aws.tf",

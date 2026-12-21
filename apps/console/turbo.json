@@ -56,6 +56,7 @@
 				"$TURBO_ROOT$/infra/connector/aws/alethia-aws-setup.sh",
 				"$TURBO_ROOT$/infra/connector/aws/alethia-bootstrap.tf",
 				"$TURBO_ROOT$/infra/connector/aws/alethia-bootstrap.yaml",
+				"$TURBO_ROOT$/infra/connector/aws/permissions.json",
 				"$TURBO_ROOT$/infra/connector/azure/alethia-azure-setup.sh",
 				"$TURBO_ROOT$/infra/connector/azure/main.tf",
 				"$TURBO_ROOT$/infra/connector/gcp/alethia-gcp-setup.sh",

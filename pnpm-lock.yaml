@@ -128,6 +128,9 @@ importers:
       '@aws-sdk/client-elasticache':
         specifier: ^3.1189.0
         version: 3.1189.0
+      '@aws-sdk/client-iam':
+        specifier: ^3.1189.0
+        version: 3.1189.0
       '@aws-sdk/client-rds':
         specifier: ^3.1189.0
         version: 3.1189.0
@@ -1340,6 +1343,10 @@ packages:
 
   '@aws-sdk/client-elasticache@3.1189.0':
     resolution: {integrity: sha512-jZHhJVkpjc5feVKrZ12B1/LUL0vk+rhMHLYOeVelN3I0p+WVX9qCMbzgf2ik3GTlzXC7gguwzlm0b3XzTNXggA==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-iam@3.1189.0':
+    resolution: {integrity: sha512-1wXVEaW25CTAzlLRYN1CzimsvQSLHFuaLPvrEDXSLFs5n4c2uO50ez7tLHJivjTVPl0Do8j6ksMcHkdLyf35Og==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-rds@3.1189.0':
@@ -11083,6 +11090,17 @@ snapshots:
       tslib: 2.9.1
 
   '@aws-sdk/client-elasticache@3.1189.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.4
+      '@aws-sdk/credential-provider-node': 3.972.102
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.42.0
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-iam@3.1189.0':
     dependencies:
       '@aws-sdk/core': 3.981.4
       '@aws-sdk/credential-provider-node': 3.972.102
