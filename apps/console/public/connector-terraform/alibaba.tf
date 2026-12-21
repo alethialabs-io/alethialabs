@@ -41,6 +41,16 @@ variable "alethia_issuer_url" {
   description = "The Alethia control-plane OIDC issuer URL (the trust root)."
 }
 
+variable "alethia_connector_subject" {
+  type        = string
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
+}
+
 variable "role_name" {
   type        = string
   default     = "AlethiaProvisioner"
@@ -186,8 +196,9 @@ resource "alicloud_ram_role" "alethia" {
   role_name   = var.role_name
   description = "Role Alethia assumes via AssumeRoleWithOIDC to provision infrastructure. Keyless — no stored credentials."
 
-  # Trust only Alethia's OIDC provider, and only the fixed workload subject + audience the console
-  # mints (sub "alethia-connector", aud "sts.aliyuncs.com") — a wrong sub/aud is rejected.
+  # Trust only Alethia's OIDC provider, and only YOUR organization's connector subject + the audience
+  # the console mints (aud "sts.aliyuncs.com") — a wrong sub/aud is rejected, including an assertion
+  # Alethia mints for any other organization.
   assume_role_policy_document = jsonencode({
     Version = "1"
     Statement = [{
@@ -198,7 +209,7 @@ resource "alicloud_ram_role" "alethia" {
         StringEquals = {
           "oidc:iss" = var.alethia_issuer_url
           "oidc:aud" = "sts.aliyuncs.com"
-          "oidc:sub" = "alethia-connector"
+          "oidc:sub" = var.alethia_connector_subject
         }
       }
     }]

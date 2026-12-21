@@ -9,7 +9,11 @@ import { FieldHelp } from "@repo/ui/field-help";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
-import { useConnectorAssets } from "@/components/connectors/connector-assets";
+import {
+	connectorSubjectAssignment,
+	connectorSubjectVar,
+	useConnectorAssets,
+} from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import {
 	type AzureConnectValues,
@@ -73,13 +77,13 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	// No platform app id — the script creates a managed identity in the customer's subscription and
 	// prints its client id, which the form collects.
 	const cloudShellCmd = commandWith(
-		`curl -sO ${scriptUrl} && bash alethia-azure-setup.sh YOUR_SUBSCRIPTION_ID`,
+		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-azure-setup.sh YOUR_SUBSCRIPTION_ID`,
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,
 	);
 	const terraformCmd = commandWith(
-		'terraform init && terraform apply -var "subscription_id=YOUR_SUBSCRIPTION_ID"',
+		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "subscription_id=YOUR_SUBSCRIPTION_ID"`,
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,

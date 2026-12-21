@@ -91,6 +91,7 @@ vi.mock("@/lib/cloud-providers/capabilities/sync-state", () => ({
 import { syncGcpCapabilities } from "@/lib/cloud-providers/capabilities/gcp";
 
 const identity: CapabilityIdentity = {
+	org_id: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
 	id: "ci-1",
 	provider: "gcp",
 	credentials: { project_id: "proj-1", wif_config: {} },

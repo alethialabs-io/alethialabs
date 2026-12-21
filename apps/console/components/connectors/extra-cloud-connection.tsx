@@ -13,7 +13,11 @@ import { Input } from "@repo/ui/input";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
-import { useConnectorAssets } from "@/components/connectors/connector-assets";
+import {
+	connectorSubjectAssignment,
+	connectorSubjectVar,
+	useConnectorAssets,
+} from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import {
 	alibabaConnectWizard,
@@ -138,8 +142,10 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 
 	const { assetUrl, issuerUrl } = useConnectorAssets();
 	const scriptUrl = assetUrl("alethia-alibaba-setup.sh");
-	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN issuer.
-	const cloudShellCmd = `curl -sO ${scriptUrl} && bash alethia-alibaba-setup.sh ${issuerUrl}`;
+	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN issuer,
+	// and this organization's connector subject, which the role's trust pins.
+	const cloudShellCmd = `curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-alibaba-setup.sh ${issuerUrl}`;
+	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
 	const cloudShellUrl = "https://shell.aliyun.com";
 
 	/** A paste of the script's whole output keeps only the RAM role ARN in it. */
@@ -267,6 +273,10 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 				) : (
 					<div className="space-y-6">
 						<Step n={1} title="Apply the OpenTofu module">
+							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
+								<span className="min-w-0 break-all">{tofuCmd}</span>
+								<CopyButton text={tofuCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
+							</div>
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
 									type="button"

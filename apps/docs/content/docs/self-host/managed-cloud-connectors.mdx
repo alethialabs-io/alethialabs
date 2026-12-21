@@ -47,7 +47,7 @@ The user runs a setup script or OpenTofu module in their own account, which trus
 pastes the result into the console. See [Connect AWS](/guides/connectors/aws),
 [Connect GCP](/guides/connectors/gcp), [Connect Azure](/guides/connectors/azure) and
 [Connect Alibaba Cloud](/guides/connectors/alibaba). On Azure the federated credential names issuer
-`<NEXT_PUBLIC_APP_URL>/api/oidc`, subject `alethia-connector` and audience
+`<NEXT_PUBLIC_APP_URL>/api/oidc`, the organization's subject `alethia:connector:org:<organization id>` and audience
 `api://AzureADTokenExchange`. On Alibaba Cloud the RAM OIDC provider also pins the CA fingerprints of
 your issuer's certificate chain, so a change of certificate authority means the user runs the setup
 again.

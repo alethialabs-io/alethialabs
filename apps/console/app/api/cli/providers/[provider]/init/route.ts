@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as conn from "@/lib/cloud-providers/connections";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import {
 	enforceProviderPermission,
 	errorResponse,
@@ -32,9 +33,19 @@ async function handlePost(
 		return NextResponse.json({
 			identity_id: result.identityId,
 			external_id: result.externalId ?? null,
+			connector_subject: connectorSubjectOrNull(scope.orgId),
 		});
 	} catch (err) {
 		return errorResponse(err, 500);
+	}
+}
+
+/** The organization's connector subject, or null when the org id cannot name one. */
+function connectorSubjectOrNull(orgId: string): string | null {
+	try {
+		return workloadSubjectFor(orgId);
+	} catch {
+		return null;
 	}
 }
 

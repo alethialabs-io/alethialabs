@@ -17,11 +17,14 @@ import {
 	issuerUrl,
 	mintWorkloadToken,
 	oidcIssuerConfigured,
-	WORKLOAD_SUBJECT,
 } from "@/lib/oidc/issuer";
 import { testRsaKey } from "../../fixtures/rsa-keys";
 
 const APP_URL = "https://alethialabs.io";
+const ORG_A = "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+const ORG_B = "5d0c2f7a-1e4b-4c8d-a2f6-9b3e7c1d0e22";
+/** Organization A's connector subject — what its cloud trust pins. */
+const SUBJECT = `alethia:connector:org:${ORG_A}`;
 const saved: Record<string, string | undefined> = {};
 
 /**
@@ -50,7 +53,7 @@ async function signWith(pem: string, audience: string): Promise<string> {
 	return new jose.SignJWT({})
 		.setProtectedHeader({ alg: "RS256", kid, typ: "JWT" })
 		.setIssuer(`${APP_URL}/api/oidc`)
-		.setSubject(WORKLOAD_SUBJECT)
+		.setSubject(SUBJECT)
 		.setAudience(audience)
 		.setIssuedAt()
 		.setExpirationTime("5m")
@@ -90,7 +93,7 @@ describe("OIDC workload-identity issuer", () => {
 		installKey();
 		expect(oidcIssuerConfigured()).toBe(true);
 
-		const token = await mintWorkloadToken({ audience: "api://AzureADTokenExchange" });
+		const token = await mintWorkloadToken({ audience: "api://AzureADTokenExchange", subject: SUBJECT });
 		const jwks = jose.createLocalJWKSet(
 			(await getPublicJwks()) as unknown as jose.JSONWebKeySet,
 		);
@@ -98,7 +101,7 @@ describe("OIDC workload-identity issuer", () => {
 			issuer: `${APP_URL}/api/oidc`,
 			audience: "api://AzureADTokenExchange",
 		});
-		expect(payload.sub).toBe(WORKLOAD_SUBJECT);
+		expect(payload.sub).toBe(SUBJECT);
 		expect(payload.iss).toBe(`${APP_URL}/api/oidc`);
 		expect(protectedHeader.alg).toBe("RS256");
 		expect(protectedHeader.kid).toBeTruthy();
@@ -106,7 +109,7 @@ describe("OIDC workload-identity issuer", () => {
 
 	it("scopes the audience so a token for one cloud can't be replayed at another", async () => {
 		installKey();
-		const token = await mintWorkloadToken({ audience: "sts.aliyuncs.com" });
+		const token = await mintWorkloadToken({ audience: "sts.aliyuncs.com", subject: SUBJECT });
 		const jwks = jose.createLocalJWKSet(
 			(await getPublicJwks()) as unknown as jose.JSONWebKeySet,
 		);
@@ -132,7 +135,7 @@ describe("OIDC workload-identity issuer", () => {
 
 	it("enforces expiry", async () => {
 		installKey();
-		const token = await mintWorkloadToken({ audience: "aud", ttlSeconds: 60 });
+		const token = await mintWorkloadToken({ audience: "aud", subject: SUBJECT, ttlSeconds: 60 });
 		const jwks = jose.createLocalJWKSet(
 			(await getPublicJwks()) as unknown as jose.JSONWebKeySet,
 		);
@@ -144,6 +147,40 @@ describe("OIDC workload-identity issuer", () => {
 			}),
 		).rejects.toThrow(/exp/i);
 	});
+
+	it("mints each organization's own subject, so one organization's assertion cannot satisfy another's trust", async () => {
+		installKey();
+		const jwks = jose.createLocalJWKSet((await getPublicJwks()) as unknown as jose.JSONWebKeySet);
+		const subjectOf = async (org: string) => {
+			const token = await mintWorkloadToken({
+				audience: "sts.amazonaws.com",
+				subject: `alethia:connector:org:${org}`,
+			});
+			return (await jose.jwtVerify(token, jwks, { audience: "sts.amazonaws.com" })).payload.sub;
+		};
+		expect(await subjectOf(ORG_A)).toBe(`alethia:connector:org:${ORG_A}`);
+		expect(await subjectOf(ORG_B)).toBe(`alethia:connector:org:${ORG_B}`);
+		expect(await subjectOf(ORG_A)).not.toBe(await subjectOf(ORG_B));
+	});
+
+	it("also mints the audit stream's organization-scoped subject", async () => {
+		installKey();
+		const token = await mintWorkloadToken({
+			audience: "sts.amazonaws.com",
+			subject: `alethia:audit-stream:org:${ORG_A}`,
+		});
+		expect(jose.decodeJwt(token).sub).toBe(`alethia:audit-stream:org:${ORG_A}`);
+	});
+
+	it.each(["alethia-connector", "", "*", "alethia:connector:org:*", `org:${ORG_A}`])(
+		"refuses to mint a subject that names no single organization (%j)",
+		async (subject) => {
+			installKey();
+			await expect(mintWorkloadToken({ audience: "sts.amazonaws.com", subject })).rejects.toThrow(
+				/organization-scoped subject/,
+			);
+		},
+	);
 
 	it("discovery advertises the issuer + jwks_uri", async () => {
 		installKey();
@@ -172,7 +209,7 @@ describe("OIDC issuer key rotation (overlap JWKS)", () => {
 		const { keys } = await getPublicJwks();
 		expect(keys).toHaveLength(2);
 
-		const token = await mintWorkloadToken({ audience: "api://AzureADTokenExchange" });
+		const token = await mintWorkloadToken({ audience: "api://AzureADTokenExchange", subject: SUBJECT });
 		const primaryKid = await jose.calculateJwkThumbprint(
 			await jose.exportJWK(createPublicKey(primary.pem)),
 		);
@@ -198,7 +235,7 @@ describe("OIDC issuer key rotation (overlap JWKS)", () => {
 			issuer: `${APP_URL}/api/oidc`,
 			audience: "sts.aliyuncs.com",
 		});
-		expect(payload.sub).toBe(WORKLOAD_SUBJECT);
+		expect(payload.sub).toBe(SUBJECT);
 	});
 
 	it("dedupes when the previous slot is blank or equals the primary (half-applied roll)", async () => {

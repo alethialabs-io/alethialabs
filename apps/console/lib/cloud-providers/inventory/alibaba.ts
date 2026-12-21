@@ -41,7 +41,7 @@ function vpcClient(creds: AlibabaCredentials, region: string): VpcClient {
 
 /** Syncs one Alibaba identity's regions + networks + subnets. Returns the regions covered. */
 export async function syncAlibabaInventory(
-	identity: Pick<CloudIdentity, "id" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "credentials" | "org_id">,
 ): Promise<{ regions: string[] }> {
 	const db = getServiceDb();
 	const identityId = identity.id;

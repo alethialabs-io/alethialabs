@@ -20,7 +20,7 @@ Metadata:
       IssuerAudience:
         default: "Token Audience"
       WorkloadSubject:
-        default: "Workload Subject"
+        default: "Alethia Organization Subject"
       RoleName:
         default: "IAM Role Name"
 
@@ -37,8 +37,9 @@ Parameters:
 
   WorkloadSubject:
     Type: String
-    Default: 'alethia-connector'
-    Description: 'The fixed workload subject Alethia mints (pinned in the trust policy). Do not change.'
+    AllowedPattern: '^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    ConstraintDescription: 'Must be alethia:connector:org:<organization id>, as shown in the Alethia connect sheet.'
+    Description: "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The role trusts this subject and no other."
 
   RoleName:
     Type: String
@@ -60,8 +61,8 @@ Resources:
         - 932bed339aa69212c89375b79304b475490b89a0
 
   # A role Alethia assumes KEYLESSLY via AssumeRoleWithWebIdentity — no external id, no trust in an Alethia
-  # AWS account. Only the issuer's fixed workload subject + audience may assume it; a wrong sub/aud is
-  # rejected, so no other identity (not even a different Alethia token) can.
+  # AWS account. Only YOUR organization's connector subject + the audience may assume it; a wrong
+  # sub/aud is rejected, so no other identity (not even an Alethia token for another organization) can.
   AlethiaProvisionerRole:
     Type: AWS::IAM::Role
     DeletionPolicy: Retain

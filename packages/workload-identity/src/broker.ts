@@ -3,7 +3,12 @@
 
 import { z } from "zod";
 
-/** The stable workload subject trusted by managed-cloud federation policies. */
+/**
+ * The subject the E2E assertion broker (apps/e2e-issuer) mints, and the only one it mints. It is
+ * trusted solely by Alethia's own E2E cloud accounts, under the broker's OWN issuer
+ * (infra/<cloud>-e2e/e2e-broker.tf reads this line). Customer connectors never see it: the
+ * console's issuer mints an organization-scoped subject (`connectorWorkloadSubject`).
+ */
 export const WORKLOAD_SUBJECT = "alethia-connector";
 
 /** The shortest assertion lifetime supported by every assertion source. */

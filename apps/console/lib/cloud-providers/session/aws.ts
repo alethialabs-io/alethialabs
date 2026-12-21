@@ -13,6 +13,7 @@ import { STSClient, AssumeRoleWithWebIdentityCommand } from "@aws-sdk/client-sts
 import {
 	assertionSourceForProvider,
 	workloadAssertionSourceConfigured,
+	workloadSubjectFor,
 } from "@/lib/oidc/assertion-source";
 import type { CloudIdentity } from "@/lib/db/schema";
 
@@ -56,12 +57,14 @@ function accountIdFromArn(roleArn: string | null | undefined): string | null {
 /**
  * Assumes the customer's role for one cloud identity via `AssumeRoleWithWebIdentity` and returns a
  * short-lived session. `AssumeRoleWithWebIdentity` is an unauthenticated STS action — the minted assertion
- * authenticates it, so the client needs no credentials. Throws on a missing role ARN, an unconfigured
+ * authenticates it, so the client needs no credentials. The assertion's `sub` is the identity's
+ * organization subject (`workloadSubjectFor`), which the role's trust pins; `opts.subject` replaces it
+ * only for the connect-time trust check. Throws on a missing role ARN or organization, an unconfigured
  * issuer, or an assume failure (revoked trust / wrong sub/aud) — the caller maps that to DISCONNECTED.
  */
 export async function assumeAwsRole(
-	identity: Pick<CloudIdentity, "credentials">,
-	opts?: { region?: string; purpose?: string },
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
+	opts?: { region?: string; purpose?: string; subject?: string },
 ): Promise<AwsSession> {
 	const region = opts?.region ?? DEFAULT_AWS_REGION;
 	const roleArn = identity.credentials.role_arn ?? null;
@@ -72,6 +75,7 @@ export async function assumeAwsRole(
 
 	const token = await assertionSourceForProvider("aws").getAssertion({
 		audience: AWS_TOKEN_AUDIENCE,
+		subject: opts?.subject ?? workloadSubjectFor(identity.org_id),
 	});
 	const sts = new STSClient({
 		region,

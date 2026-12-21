@@ -24,6 +24,7 @@ import {
 import { softRemoveUnseen } from "../../inventory/upsert";
 import { externalAccountClientFromWif } from "../../session/gcp";
 import type { CapabilityIdentity } from "../types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const COMPUTE = "https://compute.googleapis.com/compute/v1";
 const TIMEOUT_MS = 15_000;
@@ -89,7 +90,7 @@ export function normalizeGcpQuotas(
 async function gcpToken(identity: CapabilityIdentity): Promise<string> {
 	const wif = identity.credentials.wif_config;
 	if (!wif) throw new Error("no WIF config on identity");
-	const client = externalAccountClientFromWif(wif);
+	const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
 	if (!client) throw new Error("WIF config is not usable (retired hub)");
 	const t = await client.getAccessToken();
 	if (!t?.token) throw new Error("GCP token acquisition returned no token");

@@ -3,7 +3,7 @@
 
 import { asRecord } from "@/lib/records";
 import { getServiceDb } from "@/lib/db";
-import { jobs } from "@/lib/db/schema";
+import { jobs, runners } from "@/lib/db/schema";
 import type { CloudProvider } from "@/lib/db/schema/enums";
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import { eq } from "drizzle-orm";
@@ -27,16 +27,18 @@ export type MintProvider = Extract<
  * (own creds, own blast radius) may omit it for one release — a warned back-compat window —
  * so an older self-hosted binary keeps working until it upgrades.
  *
- * The binding is on AUTHORIZATION, not the token claims: the minted assertion keeps its
- * pinned subject (alethia-connector) that every customer's cloud trust policy references,
- * so this cannot be expressed as a per-job subject/audience.
+ * The mint is also bound to an ORGANIZATION: the route mints the assertion with that organization's
+ * connector subject (`workloadSubjectFor`), which is the only subject that organization's cloud trust
+ * accepts. The organization is the job's; a self-hosted runner minting without a job gets its own
+ * organization's. A mint with no organization to bind is refused.
  *
- * Returns `{ error }` — a NextResponse to return as-is, or null when the mint is authorized.
+ * Returns `{ error }` — a NextResponse to return as-is — or `{ error: null, orgId }` when the mint is
+ * authorized.
  */
 export async function authorizeTokenMint(
 	req: Request,
 	provider: MintProvider,
-): Promise<{ error: NextResponse | null }> {
+): Promise<{ error: NextResponse; orgId?: undefined } | { error: null; orgId: string }> {
 	const { runnerId, operator, error } = await verifyRunnerToken(req);
 	if (error) return { error };
 
@@ -56,7 +58,13 @@ export async function authorizeTokenMint(
 		console.warn(
 			`[token-mint] ${provider} token minted without job_id by self-runner ${runnerId} (deprecated — will be required)`,
 		);
-		return { error: null };
+		const [runner] = await getServiceDb()
+			.select({ org_id: runners.org_id })
+			.from(runners)
+			.where(eq(runners.id, runnerId))
+			.limit(1);
+		if (!runner?.org_id) return { error: noOrganization() };
+		return { error: null, orgId: runner.org_id };
 	}
 
 	const db = getServiceDb();
@@ -65,6 +73,7 @@ export async function authorizeTokenMint(
 			runner_id: jobs.runner_id,
 			status: jobs.status,
 			provider: jobs.provider,
+			org_id: jobs.org_id,
 		})
 		.from(jobs)
 		.where(eq(jobs.id, jobId))
@@ -99,5 +108,14 @@ export async function authorizeTokenMint(
 			),
 		};
 	}
-	return { error: null };
+	if (!job.org_id) return { error: noOrganization() };
+	return { error: null, orgId: job.org_id };
+}
+
+/** The refusal for a mint that cannot be bound to an organization. */
+function noOrganization(): NextResponse {
+	return NextResponse.json(
+		{ error: "This job belongs to no organization, so no cloud token can be minted for it." },
+		{ status: 403 },
+	);
 }

@@ -8,7 +8,8 @@
 # client secret. It creates, in YOUR subscription, a User-Assigned Managed Identity (a plain
 # ARM resource — no directory-admin rights) with a federated-identity credential that trusts
 # the Alethia OIDC issuer. Alethia authenticates AS that identity by presenting a short-lived
-# assertion its issuer mints (subject `alethia-connector`, audience `api://AzureADTokenExchange`).
+# assertion its issuer mints (subject: your organization's connector subject, audience
+# `api://AzureADTokenExchange`).
 # You grant it a least-privilege role on the subscription and paste three public ids back —
 # parity with the GCP Workload Identity Federation model. You store no secret.
 
@@ -27,10 +28,21 @@ SUBSCRIPTION_ID="$1"
 # a self-hosted console passes its own (ALETHIA_ISSUER_URL env or arg 2). MUST match issuerUrl()
 # (lib/oidc/issuer.ts).
 ISSUER_URL="${ALETHIA_ISSUER_URL:-${2:-https://alethialabs.io/api/oidc}}"
-# The fixed subject + audience the Alethia issuer mints — MUST match WORKLOAD_SUBJECT
-# (lib/oidc/issuer.ts) and AZURE_TOKEN_AUDIENCE (lib/cloud-providers/session/azure.ts).
-SUBJECT="alethia-connector"
+# The audience the Alethia issuer mints for Azure — MUST match AZURE_TOKEN_AUDIENCE
+# (lib/cloud-providers/session/azure.ts).
 AUDIENCE="api://AzureADTokenExchange"
+# This organization's connector subject. The Alethia connect sheet puts it in the command it shows
+# (ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id>). The trust written below
+# accepts that subject and no other, so only that Alethia organization can use it. MUST match
+# connectorWorkloadSubject (packages/workload-identity/src/subject.ts).
+SUBJECT="${ALETHIA_CONNECTOR_SUBJECT:-}"
+SUBJECT_RE='^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
+  echo "ERROR: ALETHIA_CONNECTOR_SUBJECT must be your organization's connector subject" >&2
+  echo "       (alethia:connector:org:<organization id>). Copy the setup command from the" >&2
+  echo "       Alethia connect sheet, which sets it for you." >&2
+  exit 1
+fi
 # Region + names for the connector resource group + identity (metadata only; clusters land elsewhere).
 # The region is functionally irrelevant — a UAMI is just an identity, federation doesn't care where it
 # lives — but the subscription's Allowed-Locations Azure Policy still gates WHERE it can be created, and
