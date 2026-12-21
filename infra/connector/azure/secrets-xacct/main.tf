@@ -35,10 +35,12 @@ terraform {
   }
 }
 
-# azurerm requires a `features` block. The subscription comes from your CLI login or
-# ARM_SUBSCRIPTION_ID (azurerm 4+ requires one at plan time).
+# azurerm requires a `features` block, and from 4.0 an explicit subscription. The grant lives in the
+# vault's own subscription (B), which the vault id already names, so it is read from there rather than
+# asked for twice: /subscriptions/<sub-b>/resourceGroups/... -> <sub-b>.
 provider "azurerm" {
   features {}
+  subscription_id = split("/", var.target_key_vault_id)[2]
 }
 
 variable "cluster_workload_identity_client_id" {

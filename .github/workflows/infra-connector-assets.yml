@@ -101,9 +101,9 @@ jobs:
           - { dir: infra/connector/gcp, leg: gcp-6.x-latest, pins: "google=hashicorp/google@~> 6.0" }
           - { dir: infra/connector/gcp, leg: gcp-7.x-latest, pins: "google=hashicorp/google@~> 7.0" }
           - { dir: infra/connector/gcp, leg: gcp-declared, pins: "" }
-          # Alibaba connector: alicloud `>= 1.230, < 3.0`, tls `>= 4.0, < 5.0`, archive `>= 2.0, < 3.0`.
-          - { dir: infra/connector/alibaba, leg: alibaba-floor, pins: "alicloud=aliyun/alicloud@= 1.230.0;tls=hashicorp/tls@= 4.0.0;archive=hashicorp/archive@= 2.0.0" }
-          - { dir: infra/connector/alibaba, leg: alibaba-1.x-latest, pins: "alicloud=aliyun/alicloud@~> 1.230" }
+          # Alibaba connector: alicloud `>= 1.252, < 3.0` (1.252 added `role_name` on alicloud_ram_role), tls `>= 4.0, < 5.0`, archive `>= 2.0, < 3.0`.
+          - { dir: infra/connector/alibaba, leg: alibaba-floor, pins: "alicloud=aliyun/alicloud@= 1.252.0;tls=hashicorp/tls@= 4.0.0;archive=hashicorp/archive@= 2.0.0" }
+          - { dir: infra/connector/alibaba, leg: alibaba-1.x-latest, pins: "alicloud=aliyun/alicloud@~> 1.252" }
           - { dir: infra/connector/alibaba, leg: alibaba-declared, pins: "" }
     name: Connector module validate (${{ matrix.leg }})
     steps:
