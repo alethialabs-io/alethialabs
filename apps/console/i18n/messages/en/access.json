@@ -198,19 +198,6 @@
 		}
 	},
 	"ssoPolicy": {
-		"copy": {
-			"and": "and",
-			"or": "or",
-			"members": "{count, plural, one {# member} other {# members}}",
-			"yourIdp": "your identity provider",
-			"neverSignedIn": "{count} never signed in through {provider}",
-			"outsideDomain": "{count} outside {domain}",
-			"outsideDomains": "{count} outside the verified domains",
-			"turnOn": "Members who did not sign in through {provider} will be asked to on their next request, and their CLI logins stop working in {org} until they sign in through it and run alethia login again. Owners keep their email-code entry.",
-			"turnOff": "Members can again enter {org} however they signed in. Every owner is alerted, and the change is recorded in Activity.",
-			"turnedOnBy": "Turned on by {name} on {date}.",
-			"turnedOn": "Turned on on {date}."
-		},
 		"section": {
 			"loadFailedTitle": "Couldn't load the sign-in policy",
 			"loadFailedDescription": "Something went wrong reading whether {org} enforces single sign-on.",
@@ -279,42 +266,6 @@
 		}
 	},
 	"signIn": {
-		"copy": {
-			"days": "{count, plural, one {# day} other {# days}}",
-			"hours": "{count, plural, one {# hour} other {# hours}}",
-			"minutes": "{count, plural, one {# minute} other {# minutes}}",
-			"hoursMinutes": "{hours}h {minutes}m",
-			"instanceDefaultWith": "Instance default ({value})",
-			"instanceDefault": "Instance default",
-			"instanceDefaultLower": "instance default",
-			"none": "None",
-			"noneLower": "none",
-			"maxAgeHint": "Members sign in again after this long, however active. {min} to {max}.",
-			"idleHint": "Members sign in again after this long without activity. {min} to {max}.",
-			"lifetimeShorter": "Session lifetime: {from} → {to}. Sessions older than that end at their next request in {org}, including yours.",
-			"lifetime": "Session lifetime: {from} → {to}.",
-			"idleShorter": "Idle timeout: {from} → {to}. Sessions idle longer than that end at their next request in {org}, including yours.",
-			"idle": "Idle timeout: {from} → {to}.",
-			"members": "{count, plural, one {# member} other {# members}}",
-			"reason": {
-				"no_second_factor": "No second factor",
-				"not_phishing_resistant": "App only, needs a passkey"
-			},
-			"switch": {
-				"requireSecondFactor": {
-					"title": "Require a second factor",
-					"description": "Members must use a passkey, a security key or an authenticator app. Signing in with your SSO counts unless you turn on the IdP MFA option below."
-				},
-				"secondFactorPhishingResistantOnly": {
-					"title": "Accept only passkeys and security keys",
-					"description": "Codes from an authenticator app and recovery codes stop counting. They can be typed into a fake site; a passkey cannot."
-				},
-				"requireIdpMfaClaim": {
-					"title": "Require MFA from your identity provider",
-					"description": "An SSO sign-in counts only when the provider says MFA was used (OIDC amr). SAML providers do not say, so their members confirm a factor in Alethia."
-				}
-			}
-		},
 		"stepUp": {
 			"unknown": "Members without a second factor will be asked at their next request.",
 			"none": "Every member of {org} already holds a factor this accepts. Nobody is asked anything new.",
@@ -384,108 +335,6 @@
 		}
 	},
 	"groupMapping": {
-		"copy": {
-			"sectionLead": "Your identity provider's groups decide who is on a team and who is an admin. Owners are never changed.",
-			"ownersStay": "Owners stay.",
-			"source": {
-				"none": {
-					"label": "None",
-					"help": "Groups are not read. Teams and roles are set by hand."
-				},
-				"scim": {
-					"label": "SCIM",
-					"help": "The groups your IdP pushes through SCIM provisioning. Changes apply when it pushes."
-				},
-				"sso_claim": {
-					"label": "SSO sign-in claim",
-					"help": "The groups in each sign-in. Changes apply at the person's next sign-in, or at the daily sync."
-				}
-			},
-			"roleAdmin": "Admin",
-			"roleMember": "Member",
-			"people": "{count, plural, one {# person} other {# people}}",
-			"teams": "{count, plural, one {# team} other {# teams}}",
-			"mappings": "{count, plural, one {# mapping} other {# mappings}}",
-			"deletedScimGroup": "A deleted SCIM group",
-			"deletedScimGroupLower": "a deleted SCIM group",
-			"groupLabelClaim": "{name} · claim",
-			"groupLabelScim": "{name} · SCIM",
-			"targetTeam": "Team {name}",
-			"targetRole": "Role {role}",
-			"noSource": "No group source is chosen",
-			"sourceIs": "The source is the {source}",
-			"switchOffTitle": "Turn group mapping off?",
-			"switchTitle": "Switch the group source to {source}?",
-			"offTeamsLose": "the {teams} linked to a group lose their members (owners stay)",
-			"offRolesBack": "{people} go back to their earlier role",
-			"offDescription": "With the source set to None, no mapping applies.{effect} Teams become editable by hand.",
-			"stopsClaim": "the mappings on SSO claim groups stop applying",
-			"stopsScim": "the mappings on SCIM groups stop applying",
-			"startsClaim": "the SSO claim ones start",
-			"startsScim": "the SCIM ones start",
-			"switchDescription": "Mappings read one source at a time. When you save, {what}. This happens at once, for every member.",
-			"turnOffLabel": "Turn group mapping off",
-			"switchSource": "Switch source",
-			"offAndEmpty": "Turn off and empty {teams}",
-			"switchAndEmpty": "Switch and empty {teams}",
-			"offAndTake": "Turn off and take {people} off {teams}",
-			"switchAndTake": "Switch and take {people} off {teams}",
-			"switchTick": "I understand {people} will be taken off {teams}.",
-			"teamEmptied": "Emptied: {people} taken off",
-			"putOn": "{count} put on",
-			"takenOff": "{count} taken off",
-			"nobodyMoves": "Nobody moves",
-			"rolesBack": "{people} go back to their earlier role",
-			"nobodysRoleChanges": "Nobody's role changes",
-			"peopleBecome": "{people} become {role}",
-			"appliesToNobody": "Applies to nobody yet",
-			"stoppingScim": "Stops applying · {mappings} on SCIM groups",
-			"stoppingClaim": "Stops applying · {mappings} on claim groups",
-			"startingScim": "Starts applying · {mappings} on SCIM groups",
-			"startingClaim": "Starts applying · {mappings} on claim groups",
-			"switchKept": "Owners stay on every team and keep their role. The mappings themselves are kept: switch back and they apply again.",
-			"linkLead": "A linked team's members are exactly the group's members, kept in step by your identity provider. Nobody can add or remove people by hand while it is linked. Owners stay.",
-			"linkNobody": "Nobody moves: everyone on {team} is in the group.",
-			"linkPutOn": "{people} put on {team}",
-			"linkSummary": "{parts}. Everyone else stays.",
-			"linkTickNamed": "Take {names} off {team}.",
-			"linkTickAll": "Take all {count} off {team}.",
-			"linkAndTake": "Link and take {count} off",
-			"linkTeam": "Link team",
-			"emptyScim": "Your identity provider has pushed nobody into “{group}”. Linking now takes everyone but owners off {team} until it does.",
-			"emptyClaim": "Nobody is in “{group}” yet, as far as Alethia knows. Claim groups fill as people sign in. Linking now takes everyone but owners off {team} until they sign in again with the group. Link after your team has signed in once, or switch to SCIM, which knows the group's members straight away.",
-			"removalAdvice": "They lose what the team gives them. To keep them, add them to {group} in your identity provider first, then preview again.",
-			"linkRemovalTitle": "Remove the link between {team} and “{group}”?",
-			"linkRemovalDescription": "Everyone on {team} except owners is taken off the team: {people}. They lose what the team gave them. After that the team is edited by hand, and you can link it again. Removing the link does not change the group in your identity provider.",
-			"linkRemovalTake": "Remove link and take {count} off",
-			"linkRemoval": "Remove link",
-			"roleRemovalTitle": "Remove “{group} → {role}”?",
-			"roleRemovalDescription": "The {people} this mapping made {role} go back to the role they had before, unless another mapping still applies to them. Owners are not affected.",
-			"claimDeleteTitle": "Delete claim group “{label}”?",
-			"claimDeleteNone": "No mapping reads it. Nobody's access changes.",
-			"claimDeleteSome": "{mappings} {count, plural, one {reads this group.} other {read this group.}} They are removed first, and what they gave is undone. The group in your identity provider is not touched. To map it again, add the value again.",
-			"claimDeleteWith": "Delete group and {mappings}",
-			"claimDelete": "Delete group",
-			"reconcilePutOn": "{count} put on teams",
-			"reconcileTakenOff": "{count} taken off",
-			"reconcileRoles": "{count, plural, one {# role} other {# roles}} set",
-			"reconcileLead": "Applied to {count, plural, one {# member} other {# members}}",
-			"reconcileChanged": "{lead}: {parts}.",
-			"reconcileNothing": "{lead}. Nothing changed.",
-			"claimMissing": "{count, plural, one {1 sign-in} other {# sign-ins}} carried no groups claim in the last {days} days. Those people got no groups, so mappings took away the teams and roles they gave. Microsoft Entra ID leaves the claim out past 150 groups (SAML) or 200 (OIDC): assign only the groups you map to the app, or filter the claim.",
-			"managedByIdp": "Managed by IdP",
-			"managedTeamWhereGroup": "Add or remove people in {group} there.",
-			"managedTeamWhere": "Change the group there.",
-			"managedTeamReason": "Its members are managed by your identity provider. {where} Unlink the team to edit it here.",
-			"chipGroup": "On {team} because of the group {group} in your identity provider.",
-			"chipNoGroup": "On {team} because of a group in your identity provider.",
-			"throughMapping": "a group mapping",
-			"throughGroups": "the group {groups}",
-			"managedRoleReason": "Set by your identity provider through {through}. Change the group there, or remove the mapping in Single sign-on › Group mapping. A change made here would be set back at the next sign-in or daily sync.",
-			"fromIdpGroup": "From an IdP group",
-			"fromIdpGroups": "From IdP group {groups}",
-			"ownerOnLinkedTeam": "Owner: stays while linked, whatever the group says"
-		},
 		"warning": {
 			"deletedGroup": "a deleted SCIM group"
 		},
@@ -659,69 +508,6 @@
 		}
 	},
 	"scim": {
-		"copy": {
-			"sectionDescription": "Your identity provider adds, updates and removes {org}'s members for you.",
-			"days": "{count, plural, one {# day} other {# days}}",
-			"mode": {
-				"bearer": {
-					"label": "Bearer token",
-					"short": "Bearer token",
-					"description": "Okta, OneLogin, JumpCloud, Google and most SCIM 2.0 providers. You paste one URL and one token."
-				},
-				"oauth": {
-					"label": "OAuth client credentials",
-					"short": "OAuth client",
-					"description": "The Alethia app in the Microsoft Entra ID gallery. You paste a tenant URL, a token endpoint, a client ID and a client secret."
-				}
-			},
-			"formerMember": "A former member",
-			"cred": {
-				"revoked": "Revoked",
-				"disconnected": "Disconnected",
-				"expired": "Expired",
-				"expiresIn": "Expires in {days}",
-				"live": "Live"
-			},
-			"badge": {
-				"notProvisioning": "Not provisioning",
-				"offboardingOnly": "Offboarding only",
-				"provisioning": "Provisioning"
-			},
-			"neverUsed": "Never used",
-			"credentialExpires": "Credential expires {date}",
-			"banner": {
-				"soonTitle": "{name}'s credential expires on {date}.",
-				"soonBody": "Issue a new credential, give it to {name}, then revoke the old one.",
-				"imminentTitle": "{name} stops provisioning in {days}, on {date}.",
-				"imminentOne": "Its only live credential expires then. Issue a new one now.",
-				"imminentMany": "Its live credentials expire by then. Issue a new one now.",
-				"stoppedOn": "{name} can't provision members: its credential expired on {date}.",
-				"stoppedNone": "{name} can't provision members: it has no live credential.",
-				"stoppedBody": "Signing in with SSO still won't add members while this connection exists. Issue a new credential to resume, or disconnect {name} to bring back just-in-time provisioning."
-			},
-			"rotation": {
-				"unusedTitle": "{name} hasn't used the new credential yet.",
-				"unusedBody": "Paste it into {name}, then come back.",
-				"usingTitle": "{name} is using the new credential.",
-				"oldUsed": "The old one was last used {when}. Revoke it once its Last used stops moving.",
-				"oldNever": "The old one was never used. You can revoke it now."
-			},
-			"event": {
-				"created": "Connected, with its first credential",
-				"issued": "Credential issued",
-				"revoked": "Credential revoked",
-				"decommissioning": "Disconnecting",
-				"decommissioned": "Disconnected"
-			},
-			"members": "{count, plural, one {# member} other {# members}}",
-			"disconnect": {
-				"stops": "The connection and all its credentials stop working. {name} can no longer add, change or remove members.",
-				"stayCount": "The {members} {name} added stay in {org}. You manage them by hand from now on.",
-				"stay": "Members {name} added stay in {org}. You manage them by hand from now on.",
-				"jit": "Signing in with SSO adds members again, if just-in-time provisioning is on for {org}.",
-				"final": "This can't be undone. To reconnect, set up SCIM again."
-			}
-		},
 		"events": {
 			"when": "When",
 			"what": "What happened",
@@ -897,63 +683,6 @@
 		}
 	},
 	"audit": {
-		"copy": {
-			"blurb": {
-				"webhook": "HTTPS POST to your endpoint, JSON array or NDJSON. Signed with HMAC-SHA256 so you can check it came from Alethia.",
-				"splunk_hec": "Your HEC URL and token. Optional index, source and sourcetype.",
-				"datadog": "Your Datadog site and an API key. Datadog accepts events from the last 18 hours only.",
-				"s3": "One object per batch in your bucket. Alethia assumes a role you create; no access key is stored."
-			},
-			"secret": {
-				"webhook": "signing secret",
-				"splunk_hec": "HEC token",
-				"datadog": "API key"
-			},
-			"sectionDescription": "Every activity event is sent to these destinations at least once. Each event has a stable id; deduplicate on it.",
-			"memberLine": "Streaming destinations are visible to people who can manage members, because a destination's address can carry a token. Ask an owner or admin.",
-			"datadogTitle": "Datadog accepts events from the last 18 hours only",
-			"datadogNotice": "If this destination is failing or paused for longer, the older events cannot be sent. They are skipped and recorded as a gap in the activity log, and you can export them from there as CSV.",
-			"limit": "An organization can stream to {max} destinations. Delete one to add another.",
-			"badge": {
-				"paused": "Paused",
-				"active": "Active",
-				"failing": "Failing",
-				"stopped": "Stopped"
-			},
-			"jsonArray": "JSON array",
-			"attempts": "{count, plural, one {# failed attempt} other {# failed attempts}}",
-			"pausedFact": "Paused. Turn it back on to continue from where it stopped.",
-			"pausedDatadog": "Datadog only accepts events from the last 18 hours: anything older at resume is skipped and recorded as a gap.",
-			"pausedNote": "Nothing written while it is paused is lost: it is sent on resume, within the activity log's retention.",
-			"waiting": "Waiting for the first delivery · streaming since {since}. Nothing written before that is sent.",
-			"lastDelivered": "Last delivered {when} · streaming since {since}",
-			"attemptsSince": "{attempts} since {since}",
-			"retryingNext": "retrying up to every 15 minutes, next attempt {when}",
-			"retrying": "retrying up to every 15 minutes",
-			"lastDeliveredLower": "last delivered {when}",
-			"nothingYet": "nothing delivered yet",
-			"failingDatadog": "Events are kept and sent once it recovers; Datadog only accepts those from the last 18 hours. The owners were emailed when it started failing.",
-			"failingNote": "Events are kept and sent once it recovers. The owners were emailed when it started failing.",
-			"stoppedAt": "Stopped {when}",
-			"stopped": "Stopped",
-			"invalidFact": "{stopped}: the destination refused the request or its settings are not valid. Nothing is sent until you edit or re-validate it.",
-			"invalidNote": "Events are kept for the activity log's retention.",
-			"where": {
-				"webhook": "your receiver",
-				"splunk_hec": "Splunk",
-				"datadog": "Datadog",
-				"s3": "your bucket"
-			},
-			"erased": {
-				"s3": "No secret is stored for it; the role in your AWS account stays until you remove it.",
-				"webhook": "Its stored signing secret is erased.",
-				"splunk_hec": "Its stored HEC token is erased.",
-				"datadog": "Its stored API key is erased."
-			},
-			"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This cannot be undone. The deletion is recorded in the activity log and streamed to your other destinations.",
-			"pauseDatadog": " Datadog only accepts events from the last 18 hours; anything older at resume is skipped and recorded as a gap.",
-			"pause": "Nothing is sent while it is paused, so your SIEM sees no Alethia events. Turn it back on to continue from where it stopped. Events are kept for the activity log's retention.{datadog} The pause is recorded in the activity log."
-		},
 		"section": {
 			"streaming": "Streaming",
 			"loadFailedTitle": "Couldn't load audit-log streaming",
@@ -1027,11 +756,6 @@
 			"deleteTitle": "Delete destination “{name}”?",
 			"deleteConfirm": "Delete destination",
 			"deleting": "Deleting…"
-		},
-		"form": {
-			"enterName": "Enter a name.",
-			"secretMin": "Use at least 16 characters.",
-			"secretMax": "Use at most 1,024 characters."
 		},
 		"sheet": {
 			"saved": "{name} saved",
