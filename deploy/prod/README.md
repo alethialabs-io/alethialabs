@@ -81,6 +81,11 @@ assumed role authenticates it). See `.env.production.example` for the vault-key 
 > `secrets.local.env.example` (if operator-supplied) — or the feature silently stays off in prod
 > with no signal. (This is how AI/GCP/metered-billing/support-Slack were dark; AI is now dark **on
 > purpose** until it's monetized — see the note in the emit step.)
+>
+> **The hosted runner has a second gate.** It does not read the box `.env`: the deploy writes
+> `runner.env` from it with only the settings the runner reads (`runner_env_keys` in
+> `scripts/ci/deploy-console-remote.sh`). A setting the runner needs must match that pattern too;
+> `apps/runner/cmd/runner/main_test.go` fails when the runner's code reads one that does not.
 
 **Root of trust — done once, LOCALLY (the only manual bits):**
 | What | Why / how |

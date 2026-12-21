@@ -10,6 +10,8 @@ node_modules
 
 # Local env files
 .env
+# The hosted runner's environment, derived from .env by the production deploy (scripts/ci/deploy-console-remote.sh).
+runner.env
 .env.local
 .env.development.local
 .env.test.local
