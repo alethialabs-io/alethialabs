@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 )
 
 // RunExecStage is the container-child entry point, dispatched from main.go when
@@ -54,6 +56,14 @@ func RunExecStage(parent context.Context) error {
 		}
 		if err := os.Setenv("TF_PLUGIN_CACHE_DIR", dir); err != nil {
 			return fmt.Errorf("set TF_PLUGIN_CACHE_DIR: %w", err)
+		}
+	}
+
+	// Per-job egress: the container has no network of its own; the stage's tools reach the
+	// runner's proxy for this job through 127.0.0.1:3128, forwarded to the socket in the workdir.
+	if socket := os.Getenv(sandbox.EnvEgressSocket); socket != "" {
+		if err := startStageEgress(ctx, socket); err != nil {
+			return err
 		}
 	}
 
@@ -202,4 +212,26 @@ func layerPluginCache(baked, dst string) (string, error) {
 		}
 	}
 	return dst, nil
+}
+
+// startStageEgress forwards the loopback proxy address to the job's egress socket and points every
+// tool the stage starts at it. NO_PROXY keeps only loopback direct: there is nothing else to reach
+// directly from a container with no network.
+func startStageEgress(ctx context.Context, socket string) error {
+	if _, err := egress.Forward(ctx, egress.LoopbackProxyAddr, socket); err != nil {
+		return fmt.Errorf("start the egress forwarder: %w", err)
+	}
+	proxy := "http://" + egress.LoopbackProxyAddr
+	for k, v := range map[string]string{
+		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
+		"NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
+		// The repository URL rule then leaves name resolution to the proxy, which checks every
+		// address it connects to (packages/core/git).
+		git.EgressProxiedEnv: "1",
+	} {
+		if err := os.Setenv(k, v); err != nil {
+			return fmt.Errorf("set %s: %w", k, err)
+		}
+	}
+	return nil
 }

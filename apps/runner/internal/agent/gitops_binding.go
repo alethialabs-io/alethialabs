@@ -177,6 +177,7 @@ func (w *Runner) readClusterKeysInOwnStage(ctx context.Context, jobID, provider 
 		Kind: string(sandbox.StageClusterKeys), JobID: jobID, Provider: provider, WorkDir: workDir, Stage: stage,
 		// Reads the cluster's issuer and public keys; it runs no customer code.
 		Trusted: true,
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc)}),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
 	}, func(ctx context.Context) error {

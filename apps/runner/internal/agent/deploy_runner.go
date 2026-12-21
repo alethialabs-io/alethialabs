@@ -105,7 +105,7 @@ func (w *Runner) executeDeployRunner(ctx context.Context, job *Job, provider str
 
 	// OpenTofu runs over the runner template with variables the tenant chose, against the tenant's
 	// cloud, so it runs through the sandbox seam with the state token on the stage's env only.
-	outputs, err := w.runRunnerLifecycle(ctx, job.ID, tmpRoot, stageRunnerLifecyclePayload{
+	outputs, err := w.runRunnerLifecycle(ctx, job.ID, cfg.CloudProvider, tmpRoot, stageRunnerLifecyclePayload{
 		Mode: runnerLifecycleApply, TofuDir: workDir, VarFile: varFile, BackendFile: backendFile,
 		IacVersion: tofu.ResolvedIaCVersion(),
 	}, stateToken, stdout, stderr)
@@ -208,7 +208,7 @@ func copyDir(src, dst string) error {
 // runRunnerLifecycle runs one runner-lifecycle stage through the sandbox seam and returns the
 // apply's OpenTofu outputs (none for a destroy). stageRoot is the per-job workdir the stage mounts;
 // the template copy, its variables and its backend file are under it.
-func (w *Runner) runRunnerLifecycle(ctx context.Context, jobID, stageRoot string, p stageRunnerLifecyclePayload, stateToken string, stdout, stderr *JobLogger) (map[string]any, error) {
+func (w *Runner) runRunnerLifecycle(ctx context.Context, jobID, provider, stageRoot string, p stageRunnerLifecyclePayload, stateToken string, stdout, stderr *JobLogger) (map[string]any, error) {
 	stage, err := newStage(sandbox.StageRunnerLifecycle, p)
 	if err != nil {
 		return nil, err
@@ -218,6 +218,8 @@ func (w *Runner) runRunnerLifecycle(ctx context.Context, jobID, stageRoot string
 		Kind: string(sandbox.StageRunnerLifecycle), JobID: jobID, WorkDir: stageRoot, Stage: stage,
 		// Alethia's own runner template; the tenant supplies variables, not code.
 		Trusted: true,
+		// The runner template's cloud and the registries; no environment state to read endpoints from.
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },

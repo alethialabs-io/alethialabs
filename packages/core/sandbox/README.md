@@ -186,6 +186,7 @@ cloud-init is byte-identical); turn-on is config-only after the real-VM canary.
 | `ALETHIA_SANDBOX_IMAGE` | runner | child image (defaults to the runner's own image ref) |
 | `ALETHIA_SANDBOX_NETWORK` | runner | child `--network` (`host` on the fleet → inherit the IMDS-less netns) |
 | `ALETHIA_SANDBOX_EGRESS_ENFORCED` | runner | confirms egress control — the managed gate requires it (set only after the canary) |
+| `ALETHIA_SANDBOX_EGRESS` | runner | `per-job`: each egress-permitted stage runs `--network none` and reaches the network only through a per-job proxy the runner serves on a socket in its workdir (`egress/`); counts as egress enforcement |
 | `ALETHIA_SANDBOX_NETWORK_SEPARATED` | runner | confirms a separated job network — admits trusted stages on a managed runner; the metadata half is re-checked at start-up |
 | `ALETHIA_SANDBOX_ENFORCE_MANAGED` | runner | with the egress allowlist, admits bring-your-own IaC on a managed runner (`requireManagedContainerSandbox`) |
 | `FLEET_SANDBOX_CONTAINER` | console | render the 3b cloud-init (egress net + proxy + container backend) |
