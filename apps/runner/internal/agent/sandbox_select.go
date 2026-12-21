@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -192,6 +194,11 @@ func RunSandboxCanary(ctx context.Context, operator string, mustNotReach []strin
 // stageCanaryPayload is what the canary stage checks from inside the job container.
 type stageCanaryPayload struct {
 	MustNotReach []string `json:"must_not_reach,omitempty"`
+	// ExpectMemoryMax and ExpectPidsMax are the limits the backend gives a job container
+	// (Container.MemLimit, Container.PidsLimit). The stage reads its own cgroup and fails unless
+	// both are in force — a job container without its limits is not a sandbox.
+	ExpectMemoryMax int64 `json:"expect_memory_max,omitempty"`
+	ExpectPidsMax   int64 `json:"expect_pids_max,omitempty"`
 }
 
 // runSandboxCanary is RunSandboxCanary with the backend and the metadata probe passed in.
@@ -210,6 +217,14 @@ func runSandboxCanary(ctx context.Context, operator string, sb sandbox.Sandbox, 
 	}
 	defer os.RemoveAll(workDir)
 	payload := stageCanaryPayload{MustNotReach: mustNotReach}
+	if c, ok := sb.(sandbox.Container); ok {
+		if payload.ExpectMemoryMax, err = parseMemLimit(c.MemLimit); err != nil {
+			return fmt.Errorf("the sandbox memory limit: %w", err)
+		}
+		if c.PidsLimit > 0 {
+			payload.ExpectPidsMax = int64(c.PidsLimit)
+		}
+	}
 	stage, err := newStage(sandbox.StageCanary, payload)
 	if err != nil {
 		return err
@@ -246,6 +261,9 @@ func runCanaryStage(workDir string, p stageCanaryPayload) error {
 	if len(reached) > 0 {
 		stageErr = fmt.Errorf("a job container can open a connection to %s", strings.Join(reached, ", "))
 	}
+	if stageErr == nil {
+		stageErr = checkJobLimits(cgroupRoot, p)
+	}
 	// Behind the per-job egress proxy the container must have no route of its own: a direct
 	// connection to a public address fails, whatever the proxy would have said.
 	if stageErr == nil && os.Getenv(sandbox.EnvEgressSocket) != "" && directPublicReachable() {
@@ -272,4 +290,57 @@ const canaryPublicAddr = "1.1.1.1:443"
 // proxy. A plain dial ignores HTTP(S)_PROXY.
 func directPublicReachable() bool {
 	return tcpReachable(canaryPublicAddr)
+}
+
+// cgroupRoot is where a job container sees its own cgroup. A var so a test can point it elsewhere.
+var cgroupRoot = "/sys/fs/cgroup"
+
+// checkJobLimits reads the job container's own cgroup v2 limits and fails unless memory.max and
+// pids.max are the ones the backend set.
+func checkJobLimits(root string, p stageCanaryPayload) error {
+	for _, l := range []struct {
+		file string
+		want int64
+	}{{"memory.max", p.ExpectMemoryMax}, {"pids.max", p.ExpectPidsMax}} {
+		if l.want <= 0 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(root, l.file))
+		if err != nil {
+			return fmt.Errorf("a job container cannot read its %s (no cgroup of its own?): %w", l.file, err)
+		}
+		got := strings.TrimSpace(string(b))
+		if got != strconv.FormatInt(l.want, 10) {
+			return fmt.Errorf("a job container's %s is %q, want %d: its limit is not in force", l.file, got, l.want)
+		}
+	}
+	return nil
+}
+
+// parseMemLimit converts a container memory limit ("2g", "512m", "1073741824") to bytes, the way the
+// engine reads it (binary units). Empty is no limit (0).
+func parseMemLimit(s string) (int64, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return 0, nil
+	}
+	mult := int64(1)
+	switch s[len(s)-1] {
+	case 'k':
+		mult = 1 << 10
+	case 'm':
+		mult = 1 << 20
+	case 'g':
+		mult = 1 << 30
+	case 'b':
+		mult = 1
+	}
+	if mult != 1 || s[len(s)-1] == 'b' {
+		s = s[:len(s)-1]
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is not a memory size", s)
+	}
+	return n * mult, nil
 }
