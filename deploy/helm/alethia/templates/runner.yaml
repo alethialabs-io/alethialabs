@@ -52,6 +52,10 @@ spec:
             # Runs on the operator's own cluster with the credentials the operator gives it.
             - name: ALETHIA_RUNNER_OPERATOR
               value: self
+            # One organization's runner on its own cluster: jobs run in-process. The runner refuses
+            # this setting on any runner that is not self-operated (agent/sandbox_select.go).
+            - name: ALETHIA_SANDBOX_BACKEND
+              value: passthrough
             # Declares a self-hosted instance: the runner then checks its instance secrets at boot.
             - name: ALETHIA_DEPLOYMENT_MODE
               value: self-managed
