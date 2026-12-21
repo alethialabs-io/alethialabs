@@ -13,6 +13,19 @@
 # IRSA role ARN (the `aws-sm-xacct` connector shows it, or read it from the project's
 # `eks_irsa_external_secrets_arn` output).
 
+# Bounded provider ranges: an open or missing constraint resolves whatever major is newest on your
+# first `tofu init`, which is how the Azure connector module broke (#9686). Every point of each range
+# is validated credential-free in CI (.github/workflows/infra-connector-assets.yml, job
+# `connector-modules`).
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 5.0, < 7.0"
+    }
+  }
+}
+
 variable "cluster_external_secrets_role_arn" {
   description = "The Alethia cluster's external-secrets IRSA role ARN (account A) that this target role will trust. Shown by the aws-sm-xacct connector / the project's eks_irsa_external_secrets_arn output."
   type        = string
