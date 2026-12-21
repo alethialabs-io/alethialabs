@@ -18,7 +18,7 @@ import { KeyRound } from "lucide-react";
 import type { LicensePageRead } from "@/lib/license/types";
 import type { LicenseContact } from "@/lib/license/manage";
 import { CheckLicenseSheet } from "./check-license-sheet";
-import { daysUntil, LICENSE, LICENSE_DOCS, licenseDay, SALES_EMAIL, SUPPORT_EMAIL } from "./license-copy";
+import { daysUntil, LICENSE_DOCS, type LicenseCopy, SALES_EMAIL, SUPPORT_EMAIL, useLicenseCopy } from "./license-copy";
 import { LicenseStatusCard } from "./license-status-card";
 import { DEFAULT_GRACE_DAYS_SHOWN, InstallSteps } from "./license-install";
 
@@ -33,16 +33,17 @@ function TextLink({ href, children }: { href: string; children: React.ReactNode 
 
 /** The callout above the card for states that need words: the renewal ask, the grace day, the fault. */
 function StateCallout({ read, now }: { read: LicensePageRead; now: Date }) {
+	const LICENSE = useLicenseCopy();
 	const { state, expiresAt, graceEndsAt } = read.status;
 	let body: React.ReactNode = null;
 	if (state === "expiring" && expiresAt !== null && read.canManage) {
 		body = (
 			<>
-				{LICENSE.expiringCallout(licenseDay(expiresAt))} <TextLink href={`mailto:${SALES_EMAIL}`}>{LICENSE.emailSales}</TextLink>
+				{LICENSE.expiringCallout(LICENSE.day(expiresAt))} <TextLink href={`mailto:${SALES_EMAIL}`}>{LICENSE.emailSales}</TextLink>
 			</>
 		);
 	} else if (state === "grace" && expiresAt !== null && graceEndsAt !== null) {
-		body = LICENSE.graceCallout(licenseDay(expiresAt), licenseDay(graceEndsAt));
+		body = LICENSE.graceCallout(LICENSE.day(expiresAt), LICENSE.day(graceEndsAt));
 	} else if (state === "expired") {
 		body = LICENSE.expiredCallout;
 	} else if (state === "invalid") {
@@ -77,7 +78,7 @@ function StateCallout({ read, now }: { read: LicensePageRead; now: Date }) {
 }
 
 /** Who someone without `license:manage` should ask (A11). */
-function askLine(contact: LicenseContact, orgSlug: string): string {
+function askLine(contact: LicenseContact, orgSlug: string, LICENSE: LicenseCopy): string {
 	switch (contact.kind) {
 		case "instance-admins":
 			return LICENSE.askInstanceAdmin(contact.emails.join(", "));
@@ -97,6 +98,7 @@ function graceDaysOf(read: LicensePageRead): number {
 
 /** The License page. `now` is the server's instant, so the server and browser renders agree. */
 export function LicensePage({ read, orgSlug, now: nowIso }: { read: LicensePageRead; orgSlug: string; now: string }) {
+	const LICENSE = useLicenseCopy();
 	const [checking, setChecking] = useState(false);
 	const now = new Date(nowIso);
 
@@ -137,7 +139,7 @@ export function LicensePage({ read, orgSlug, now: nowIso }: { read: LicensePageR
 			{read.canManage ? (
 				<InstallSteps onCheck={openCheck} />
 			) : (
-				<p className="text-ui-md text-text-secondary">{askLine(read.contact, orgSlug)}</p>
+				<p className="text-ui-md text-text-secondary">{askLine(read.contact, orgSlug, LICENSE)}</p>
 			)}
 		</section>
 	);
