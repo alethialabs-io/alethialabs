@@ -175,7 +175,9 @@ func (w *Runner) readClusterKeysInOwnStage(ctx context.Context, jobID, provider 
 	defer os.RemoveAll(workDir)
 	runErr := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: string(sandbox.StageClusterKeys), JobID: jobID, Provider: provider, WorkDir: workDir, Stage: stage,
-		Stdout: stdout, Stderr: stderr,
+		// Reads the cluster's issuer and public keys; it runs no customer code.
+		Trusted: true,
+		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
 	}, func(ctx context.Context) error {
 		return runClusterKeysStage(ctx, payload, workDir, stdout, stderr)

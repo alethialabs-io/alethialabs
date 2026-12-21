@@ -22,7 +22,10 @@ flowchart TD
 
 ### Trusted and untrusted code
 
-- **Alethia's own templates** are reviewed platform code. They run in the runner process.
+- **Alethia's own templates** are reviewed platform code. On a runner that Alethia operates, they
+  also run in a container per job, because that runner serves many organizations. The job's network
+  reaches the console and the internet, and not the platform's data services or the cloud metadata
+  service.
 - **Your OpenTofu or Helm** runs, on a managed runner, in a container per job. The runner serializes
   the work, starts itself again inside the container, and reads the result from the job's work
   directory. The container is removed after the job, and a fleet VM runs one job.
@@ -77,8 +80,8 @@ Bring-your-own Helm is also gated by `ALETHIA_BYO_HELM_ENABLED`, and bring-your-
 ## What it does not do
 
 - It is not a general sandbox service. There is no API to run arbitrary code in it.
-- It does not apply to self-operated runners, which run inside your own trust boundary.
-- It does not sandbox Alethia's own templates.
+- On a self-operated runner, which runs inside your own trust boundary, it is your choice: set
+  `ALETHIA_SANDBOX_BACKEND=passthrough` to run jobs in the runner process.
 - It does not fall back to running untrusted code without the sandbox.
 
 ## Related
