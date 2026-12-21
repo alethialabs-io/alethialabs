@@ -86,6 +86,7 @@
     "check:hetzner-image-cache": "node scripts/check-hetzner-image-cache.mjs",
     "check:tfvars-safety": "node scripts/check-tfvars-safety.mjs",
     "check:templates-refresh-safe": "node scripts/check-templates-refresh-safe.mjs",
+    "check:templates-single-owner": "node scripts/check-templates-single-owner.mjs",
     "check:open-core": "node scripts/check-open-core-boundary.mjs",
     "check:public-surface": "node scripts/check-public-surface.mjs && node scripts/check-public-surface.mjs --self-test",
     "legal:check-ip-activation": "node scripts/legal/activate-company-ip.mjs --check-markers",
