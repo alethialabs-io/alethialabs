@@ -11,6 +11,7 @@
 // to be said in place. A UI-managed board draws nothing here.
 
 import { GitBranch } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
@@ -63,6 +64,7 @@ function bannerLink(state: BannerState, target: DesignTarget, lastMerge: GitLast
 /** The banner for a git-managed project's state; nothing for a UI-managed one. */
 export function GitBannerView({ projectId, state }: { projectId: string; state: GitBoardState }) {
 	const formatLocale = useFormatLocale();
+	const t = useTranslations("design.gitBanner");
 	// The action is loaded when pressed: its module graph is the git loop's (see changeset-sink.ts).
 	const retry = useActionMutation(async (input: { projectId: string }) => {
 		const { retrySync } = await import("@/app/server/actions/git/management-mode");
@@ -74,7 +76,9 @@ export function GitBannerView({ projectId, state }: { projectId: string; state: 
 	const target = designTarget(state.management);
 	if (!target) return null;
 	const banner = bannerState(state.management);
-	const view = bannerView(banner, target, state.lastMerge, undefined, formatLocale);
+	const view = bannerView(banner, target, state.lastMerge, undefined, formatLocale, (sha, when) =>
+		when ? t("syncedAt", { sha, when }) : t("synced", { sha }),
+	);
 	const link = bannerLink(banner, target, state.lastMerge);
 
 	return (

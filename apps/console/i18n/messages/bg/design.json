@@ -477,5 +477,9 @@
 		"whatChanges": "Какво променя",
 		"whatAdds": "Какво добавя",
 		"position": "{position} от {total}"
+	},
+	"gitBanner": {
+		"synced": "Синхронизирано: {sha}",
+		"syncedAt": "Синхронизирано: {sha} · {when}"
 	}
 }
