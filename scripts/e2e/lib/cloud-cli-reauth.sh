@@ -4,9 +4,9 @@
 #
 # cloud-cli-reauth.sh — sign a cloud CLI in AGAIN, from a GitHub OIDC token minted NOW.
 #
-# Sourced by scripts/e2e/azure-cleanup.sh and scripts/e2e/aws-cleanup.sh. The Go twin, for the CLI
+# Sourced by scripts/e2e/azure-cleanup.sh. The Go twin, for the CLI
 # calls the T2 test makes itself, is test/e2e/cloud_cli_reauth.go — keep the two in step. Run
-# directly with `--self-test` to exercise this file on its own (stubbed curl/az/aws, no cloud).
+# directly with `--self-test` to exercise this file on its own (stubbed curl/az, no cloud).
 #
 # ── THE DEFECT ──────────────────────────────────────────────────────────────────────────────────
 #
@@ -18,12 +18,12 @@
 #          later. Full bar run 50857767023 passed every product assertion and still went red,
 #          because the BYO-IaC out-of-band mutation ran at 18:39 on an assertion that had expired
 #          at 17:40: `AADSTS700024: Client assertion is not within its valid time range`.
-#   aws    `aws-actions/configure-aws-credentials` exports static STS keys for a role session of
-#          `role-duration-seconds: 7200`, the role's own `max_session_duration`. A leg that runs past
-#          two hours would call the CLI with expired keys. The full bars so far finished inside an
-#          hour, so this has never fired; nothing bounds a full bar to two hours.
 #
-# GCP does not have this defect: google-github-actions/auth writes an `external_account` config
+# AWS no longer needs a re-sign-in here: the nightly switches it to a web-identity profile whose
+# token file stays fresh (e2e-nightly.yml, "Switch AWS to a self-renewing web-identity profile"), so
+# the SDK and the CLI re-assume by themselves. Alibaba renews its keys in-process before the destroy
+# (test/e2e/alibaba_sts_refresh.go) and its sweeper uses the CLI's OIDC mode. GCP does not have this
+# defect: google-github-actions/auth writes an `external_account` config
 # whose `credential_source` is the ACTIONS_ID_TOKEN_REQUEST_URL itself, so gcloud fetches a new
 # GitHub token on every exchange. Hetzner uses a static API token.
 #
@@ -75,37 +75,7 @@ e2e_az_relogin() {
 	echo "  (az CLI re-signed-in from ${src})"
 }
 
-# e2e_aws_reassume — re-assume the e2e role from a freshly minted GitHub OIDC token and EXPORT the
-# new session's keys into this shell. Applies only when ALETHIA_E2E_AWS_REASSUME_ROLE_ARN is set,
-# which only the nightly sets: the orphan reaper and a hand run keep whatever identity they have.
-e2e_aws_reassume() {
-	local role="${ALETHIA_E2E_AWS_REASSUME_ROLE_ARN:-}"
-	[ -n "$role" ] || return 0
-	local tok out ak sk st
-	if ! tok="$(e2e_github_oidc_token "sts.amazonaws.com")"; then
-		[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || return 0
-		echo "::warning::could not mint a GitHub OIDC token to re-assume the aws role; continuing on the job's original session (role-duration-seconds 7200)" >&2
-		return 1
-	fi
-	# AssumeRoleWithWebIdentity is an UNSIGNED call, so it succeeds even when the exported keys have
-	# already expired — which is exactly the moment this exists for.
-	if ! out="$(aws sts assume-role-with-web-identity --role-arn "$role" \
-		--role-session-name "e2e-${GITHUB_RUN_ID:-local}-reauth" --web-identity-token "$tok" \
-		--duration-seconds 3600 \
-		--query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text 2>/dev/null)"; then
-		echo "::warning::could not re-assume the aws role from a fresh GitHub OIDC token; continuing on the job's original session (role-duration-seconds 7200)" >&2
-		return 1
-	fi
-	read -r ak sk st <<<"$out"
-	if [ -z "$ak" ] || [ -z "$sk" ] || [ -z "$st" ] || [ "$ak" = "None" ]; then
-		echo "::warning::aws sts assume-role-with-web-identity returned no credentials; continuing on the job's original session" >&2
-		return 1
-	fi
-	export AWS_ACCESS_KEY_ID="$ak" AWS_SECRET_ACCESS_KEY="$sk" AWS_SESSION_TOKEN="$st"
-	echo "  (aws CLI re-assumed the e2e role from a freshly minted GitHub OIDC token)"
-}
-
-# ── Self-test: stubbed curl/az/aws on PATH, every branch, no cloud and no credentials. ──
+# ── Self-test: stubbed curl/az on PATH, every branch, no cloud and no credentials. ──
 if [ "${BASH_SOURCE[0]}" = "${0}" ] && [ "${1:-}" = "--self-test" ]; then
 	set -uo pipefail
 	echo "→ cloud-cli-reauth.sh self-test"
@@ -127,22 +97,17 @@ printf '%s\n' "$*" >>"$STUB_LOG"
 for a in "$@"; do case "$a" in *audience=*) aud="${a##*audience=}" ;; esac; done
 printf '{"count":1,"value":"tok-%s"}' "$aud"
 EOF
-	# az / aws: record argv; aws answers three credential fields.
+	# az: records argv; AZ_FAIL=1 makes it fail.
 	cat >"$tmp/bin/az" <<'EOF'
 #!/usr/bin/env bash
 printf 'az %s\n' "$*" >>"$STUB_LOG"
 [ "${AZ_FAIL:-0}" = "1" ] && exit 1
 exit 0
 EOF
-	cat >"$tmp/bin/aws" <<'EOF'
-#!/usr/bin/env bash
-printf 'aws %s\n' "$*" >>"$STUB_LOG"
-printf 'AKIDNEW\tSECRETNEW\tSESSIONNEW\n'
-EOF
 	chmod +x "$tmp/bin/"*
 	export PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log"
 	unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN AZURE_CLIENT_ID AZURE_TENANT_ID \
-		AZURE_FEDERATED_TOKEN_FILE ARM_SUBSCRIPTION_ID ALETHIA_E2E_AWS_REASSUME_ROLE_ARN CURL_FAIL AZ_FAIL
+		AZURE_FEDERATED_TOKEN_FILE ARM_SUBSCRIPTION_ID CURL_FAIL AZ_FAIL
 
 	# 1. azure, not applicable: no client/tenant ⇒ no az call, exit 0.
 	: >"$STUB_LOG"
@@ -180,38 +145,6 @@ EOF
 	check "azure: a failed az login returns 1 and warns" "$?"
 	! grep -q 'tok-' "$tmp/err"
 	check "azure: the warning never carries the token" "$?"
-
-	# 5. aws, not applicable without the opt-in role var ⇒ keys untouched.
-	export AWS_ACCESS_KEY_ID=AKIDOLD
-	: >"$STUB_LOG"
-	e2e_aws_reassume >/dev/null 2>&1
-	rc=$?
-	[ "$rc" = "0" ] && [ "$AWS_ACCESS_KEY_ID" = "AKIDOLD" ] && ! grep -q '^aws ' "$STUB_LOG"
-	check "aws without ALETHIA_E2E_AWS_REASSUME_ROLE_ARN is a no-op" "$?"
-
-	# 6. aws in Actions: fresh sts.amazonaws.com token, new keys exported.
-	export ALETHIA_E2E_AWS_REASSUME_ROLE_ARN="arn:aws:iam::123456789012:role/e2e"
-	: >"$STUB_LOG"
-	e2e_aws_reassume >/dev/null 2>&1
-	check "aws re-assume exits 0" "$?"
-	grep -q 'audience=sts.amazonaws.com' "$STUB_LOG"
-	check "aws mints for audience sts.amazonaws.com" "$?"
-	grep -q -- '--web-identity-token tok-sts.amazonaws.com' "$STUB_LOG" && grep -q -- '--role-arn arn:aws:iam::123456789012:role/e2e' "$STUB_LOG"
-	check "aws assumes the named role with the fresh token" "$?"
-	[ "$AWS_ACCESS_KEY_ID" = "AKIDNEW" ] && [ "$AWS_SECRET_ACCESS_KEY" = "SECRETNEW" ] && [ "$AWS_SESSION_TOKEN" = "SESSIONNEW" ]
-	check "aws exports the new session's three keys" "$?"
-
-	# 7. aws, mint fails ⇒ exit 1, keys untouched.
-	export AWS_ACCESS_KEY_ID=AKIDOLD
-	CURL_FAIL=1 e2e_aws_reassume >/dev/null 2>&1
-	rc=$?
-	[ "$rc" = "1" ] && [ "$AWS_ACCESS_KEY_ID" = "AKIDOLD" ]
-	check "aws: a failed mint returns 1 and leaves the keys alone" "$?"
-
-	# 8. outside Actions with the role var set ⇒ no-op, not a failure (a hand run of the sweeper).
-	unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-	e2e_aws_reassume >/dev/null 2>&1
-	check "aws outside Actions is a no-op (exit 0)" "$?"
 
 	if [ "$fails" -ne 0 ]; then
 		echo "✗ cloud-cli-reauth.sh self-test: ${fails} failure(s)" >&2

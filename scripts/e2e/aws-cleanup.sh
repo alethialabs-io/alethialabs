@@ -200,19 +200,6 @@ CLUSTER="" # discovered below (eks-<regionShort>-<env>-<project>); may be found 
 
 export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" AWS_PAGER=""
 
-# ── Re-assume the e2e role from a FRESH GitHub OIDC token before asking the cloud anything.
-#    configure-aws-credentials exported keys for one role session of `role-duration-seconds: 7200`,
-#    the role's own ceiling; the guaranteed teardown and the post-teardown verification run after the
-#    T2 step, which may itself run longer than that. e2e_aws_reassume (scripts/e2e/lib/
-#    cloud-cli-reauth.sh) applies only when the nightly set ALETHIA_E2E_AWS_REASSUME_ROLE_ARN, so the
-#    orphan reaper and a hand run keep their own identity. Best-effort: a failure keeps the original
-#    keys, and every list still records UNVERIFIABLE when the API does not answer. ──
-# shellcheck source-path=SCRIPTDIR source=lib/cloud-cli-reauth.sh
-. "${E2E_LIB_DIR}/cloud-cli-reauth.sh"
-if [ "$SELF_TEST" != "1" ]; then
-	e2e_aws_reassume || true
-fi
-
 # The per-run banner is for the normal (belt-and-suspenders) path; PREFLIGHT prints its own below.
 if [ "$PREFLIGHT" != "1" ] && [ "$SELF_TEST" != "1" ]; then
 	if [ "$VERIFY_ONLY" = "1" ]; then
