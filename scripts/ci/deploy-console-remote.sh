@@ -166,7 +166,10 @@ runner_held=""
 if printf '%s\n' "$services" | grep -qx runner; then
   echo "::group::runner canary (new image, production sandbox options)"
   canary_rc=0
-  timeout 1800 docker compose $cf run --rm --no-deps -T runner "$canary_subcommand" || canary_rc=$?
+  # What a job container must NOT reach on this box: every other service, by the name and port
+  # the runner would use if it could. (The metadata service is always checked.)
+  canary_unreachable="app:3000,postgres:5432,seaweedfs:8333,openfga:8080,openfga-db:5432,redis:6379,caddy:80,docs:3000"
+  timeout 1800 docker compose $cf run --rm --no-deps -T runner "$canary_subcommand" --must-not-reach "$canary_unreachable" || canary_rc=$?
   echo "::endgroup::"
   if [ "$canary_rc" = 0 ]; then
     echo "✓ runner canary passed: the new runner can isolate jobs on this box"
