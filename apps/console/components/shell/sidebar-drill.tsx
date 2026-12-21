@@ -17,7 +17,7 @@ import {
 	type NavItem,
 	settingsScope,
 } from "./nav-config";
-import { NavRow } from "./nav-row";
+import { NavRow, useNavLabel } from "./nav-row";
 
 /**
  * A drill-in sub-view: a back header (left chevron + section title) above the section's
@@ -35,6 +35,7 @@ export function SidebarDrill({
 	onBack: () => void;
 }) {
 	const pathname = usePathname();
+	const navLabel = useNavLabel();
 	const activeSection = useAlertsSection((s) => s.active);
 	const setActiveSection = useAlertsSection((s) => s.setActive);
 	const onAlertsRoute = globalSub(pathname) === "alerts";
@@ -76,12 +77,12 @@ export function SidebarDrill({
 				{drill.routeOwned ? (
 					<Link href={backHref} className={headClassName}>
 						<ChevronLeft className="h-4 w-4 text-muted-foreground" />
-						{drill.title}
+						{navLabel(drill.title)}
 					</Link>
 				) : (
 					<button type="button" onClick={onBack} className={headClassName}>
 						<ChevronLeft className="h-4 w-4 text-muted-foreground" />
-						{drill.title}
+						{navLabel(drill.title)}
 					</button>
 				)}
 			</div>

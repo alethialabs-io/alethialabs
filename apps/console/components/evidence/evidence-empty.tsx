@@ -13,6 +13,7 @@
 // still supplied here, via `className`.
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { RegionRefusal } from "@/components/errors/region-refusal";
@@ -27,19 +28,20 @@ const CARD = EVIDENCE_EMPTY_CARD;
 
 /** Zero environments the reader can see — onboarding, not "no match". */
 export function EvidenceOnboarding({ org }: { org: string }) {
+	const t = useTranslations("evidence.empty");
 	return (
 		<EmptyState
 			className={CARD}
 			icon={<EvIcon name="shield-question" size={22} />}
-			title="No environments yet"
-			description="Evidence appears once a project provisions its first environment. Create a project to start proving your infrastructure."
+			title={t("title")}
+			description={t("description")}
 			action={
 				<Button
 					size="sm"
 					nativeButton={false}
 					render={<Link href={`/${org}/~/new`} />}
 				>
-					Create a project
+					{t("create")}
 				</Button>
 			}
 		/>
@@ -52,7 +54,8 @@ export function EvidenceOnboarding({ org }: { org: string }) {
  * The console's one refused render, in the card the posture table would have occupied.
  */
 export function EvidenceForbidden() {
+	const t = useTranslations("evidence.empty");
 	return (
-		<RegionRefusal refusal="forbidden" subject="evidence" className={CARD} />
+		<RegionRefusal refusal="forbidden" subject={t("subject")} className={CARD} />
 	);
 }

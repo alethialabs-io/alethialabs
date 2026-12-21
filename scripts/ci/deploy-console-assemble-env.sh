@@ -203,6 +203,8 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "ALETHIA_DB_NAME=alethia"
   emit ALETHIA_DB_PASSWORD
   emit ALETHIA_APP_DB_PASSWORD
+  # The operator read role's password (alethia_readonly); migrate grants it LOGIN only when set.
+  emit ALETHIA_READONLY_DB_PASSWORD
   emit OPENFGA_DB_PASSWORD
   emit ALETHIA_STORAGE_ACCESS_KEY_ID
   emit ALETHIA_STORAGE_SECRET_ACCESS_KEY
@@ -253,6 +255,13 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "FLEET_RUNNER_IMAGE_TAG=latest"
   echo "FLEET_RUNNER_SLOTS=1"
   emit ALETHIA_RUNNER_BOOTSTRAP_TOKEN
+  # Plan cost estimates (packages/core/provisioner/plan_cost.go). The colocated `runner` service
+  # reads the box's .env through the base compose file's env_file, and prices every AWS/Azure/GCP
+  # plan with Infracost only when this is set. It was never emitted, so every non-Hetzner plan in
+  # production reached the review panel unpriced and a person was asked to deploy an EKS cluster
+  # with no cost shown (2026-12-21). Optional: empty ⇒ plans still run and record
+  # cost_estimate.reason = "no_pricing_key", which the panel and get_plan_result say out loud.
+  emit INFRACOST_API_KEY
   emit ALETHIA_CRON_SECRET
   # The public status page (#7148; source and IaC in alethialabs-io/web). The probe token is the bearer
   # status.alethialabs.io's Worker presents to /api/health for one boolean per component — the SAME

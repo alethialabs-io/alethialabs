@@ -10,6 +10,7 @@ import {
 	environmentDrift,
 	environmentSecurity,
 	jobs,
+	projectAddons,
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
@@ -108,7 +109,16 @@ export interface EvidenceEnvRow {
 	drift: EvidenceDrift | null;
 	/** Null when the env has never had a security scan recorded. */
 	security: EvidenceSecurity | null;
+	/**
+	 * Whether the environment has the scanner its Security posture comes from — the Trivy Operator
+	 * add-on (`lib/addons/catalog.ts`). Scanning is opt-in on every plan, so "Not scanned" over an
+	 * environment without it says WHY (beta run 2026-12-21). Absent when it was not read.
+	 */
+	securityScanner?: "installed" | "absent";
 }
+
+/** The catalog id of the add-on whose VulnerabilityReports the Security posture rolls up. */
+const SECURITY_SCANNER_ADDON = "trivy-operator";
 
 /** A recorded verification waiver (an authorized, time-boxed control override). */
 export interface EvidenceWaiver {
@@ -296,7 +306,7 @@ export async function queryOrgEvidence(
 		.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
 		.where(visibleProject);
 
-	const [envs, verifyRows, driftRows, securityRows, waiverRows] =
+	const [envs, verifyRows, driftRows, securityRows, waiverRows, scannerRows] =
 		await Promise.all([
 		// Every environment across the org's projects (+ the connected identity's
 		// provider for the row logo, and the effective region).
@@ -376,7 +386,14 @@ export async function queryOrgEvidence(
 			)
 			.where(and(waiverScope(orgId, projectIds), waiverInForce))
 			.orderBy(desc(jobs.created_at), desc(jobs.id)),
+		// The environments that have the security scanner installed.
+		db
+			.select({ environmentId: projectAddons.environment_id })
+			.from(projectAddons)
+			.innerJoin(projects, eq(projectAddons.project_id, projects.id))
+			.where(and(visibleProject, eq(projectAddons.addon_id, SECURITY_SCANNER_ADDON))),
 	]);
+	const scannerEnvs = new Set(scannerRows.map((r) => r.environmentId));
 
 	// Index the latest verify + drift by environment for the row assembly.
 	const verifyByEnv = new Map<string, (typeof verifyRows)[number]>();
@@ -442,6 +459,7 @@ export async function queryOrgEvidence(
 			verify,
 			drift,
 			security,
+			securityScanner: scannerEnvs.has(env.environmentId) ? "installed" : "absent",
 		};
 	});
 

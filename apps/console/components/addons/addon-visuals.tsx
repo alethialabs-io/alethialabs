@@ -5,6 +5,7 @@
 // JSX-free, like the alerts catalog) and the ArgoCD health / install-status badges. Grayscale
 // first — meaning is carried by icon + label; `destructive` is reserved for a failing state.
 
+import { useTranslations } from "next-intl";
 import {
 	Archive,
 	Boxes,
@@ -64,13 +65,14 @@ export function AddonStatusBadge({
 	status: ComponentStatus;
 	health: string | null;
 }) {
+	const t = useTranslations("projects.addons.status");
 	// Live ArgoCD health (after a deploy read it back).
 	if (health && health !== "Unknown") {
 		if (health === "Healthy") {
 			return (
 				<Badge variant="secondary" className="gap-1.5">
 					<CircleCheck className="h-3.5 w-3.5" />
-					Healthy
+					{t("healthy")}
 				</Badge>
 			);
 		}
@@ -95,7 +97,7 @@ export function AddonStatusBadge({
 		return (
 			<Badge variant="outline" className="gap-1.5 text-muted-foreground">
 				<CircleDashed className="h-3.5 w-3.5" />
-				Pending deploy
+				{t("pendingDeploy")}
 			</Badge>
 		);
 	}
@@ -103,7 +105,7 @@ export function AddonStatusBadge({
 		return (
 			<Badge variant="destructive" className="gap-1.5">
 				<CircleX className="h-3.5 w-3.5" />
-				Failed
+				{t("failed")}
 			</Badge>
 		);
 	}
@@ -139,6 +141,7 @@ export function AddonCompatBadge({
 	/** Why `k8sVersion` is unknown when the engine cannot say (BYO-IaC, #5365); shown as the note. */
 	versionUnknownReason?: string;
 }) {
+	const t = useTranslations("projects.addons.status");
 	const compat = addonCompat(addonId, k8sVersion, versionUnknownReason);
 	if (compat.status === "pass") return null;
 
@@ -155,7 +158,7 @@ export function AddonCompatBadge({
 			className="shrink-0 border border-dashed border-border px-1.5 py-0.5 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground"
 			title={compat.note}
 		>
-			Unverified
+			{t("unverified")}
 		</span>
 	);
 }

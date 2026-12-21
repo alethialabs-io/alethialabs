@@ -18,14 +18,20 @@ const h = vi.hoisted<{
 	designHash: string | Error;
 	accountCloud: string | null;
 	envStatus: string;
-	tables: { projects: unknown; cloudIdentities: unknown };
+	lastDeployedAt: Date | null;
+	partial: boolean;
+	lastFailedDeploy: { id: string; status: string } | null;
+	tables: { projects: unknown; cloudIdentities: unknown; jobs: unknown };
 }>(() => ({
 	selects: 0,
 	deployedHash: null,
 	designHash: "design-1",
 	accountCloud: "aws",
 	envStatus: "ACTIVE",
-	tables: { projects: null, cloudIdentities: null },
+	lastDeployedAt: null,
+	partial: false,
+	lastFailedDeploy: null,
+	tables: { projects: null, cloudIdentities: null, jobs: null },
 }));
 
 vi.mock("@/lib/authz/guard", () => ({
@@ -70,10 +76,17 @@ vi.mock("@/lib/db", () => {
 	return {
 		// The first select is the environment's row; nothing else exists in this environment.
 		getServiceDb: () => ({
-			select: () => {
+			select: (fields?: Record<string, unknown>) => {
 				const first = h.selects++ === 0;
-				return chainOf(() =>
-					first
+				// The partial deploy's job read is the one select of exactly `{ id, status }` from jobs.
+				const lastDeployRead =
+					fields !== undefined && Object.keys(fields).sort().join(",") === "id,status";
+				return chainOf((table) =>
+					lastDeployRead && table === h.tables.jobs
+						? h.lastFailedDeploy
+							? [h.lastFailedDeploy]
+							: []
+						: first
 						? [
 								{
 									id: "env-1",
@@ -81,6 +94,8 @@ vi.mock("@/lib/db", () => {
 									stage: "production",
 									status: h.envStatus,
 									deployed_config_hash: h.deployedHash,
+									last_deployed_at: h.lastDeployedAt,
+									partial_deploy: h.partial,
 								},
 							]
 						: [],
@@ -104,7 +119,7 @@ vi.mock("@/lib/db", () => {
 
 import { RELEASED_REFUSAL } from "@/lib/canvas/component-status";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
-import { cloudIdentities, projects } from "@/lib/db/schema";
+import { cloudIdentities, jobs, projects } from "@/lib/db/schema";
 import { readEnvironmentStatus } from "@/lib/rpc/procedures/canvas";
 
 beforeEach(() => {
@@ -113,7 +128,10 @@ beforeEach(() => {
 	h.designHash = "design-1";
 	h.accountCloud = "aws";
 	h.envStatus = "ACTIVE";
-	h.tables = { projects, cloudIdentities };
+	h.lastDeployedAt = null;
+	h.partial = false;
+	h.lastFailedDeploy = null;
+	h.tables = { projects, cloudIdentities, jobs };
 });
 
 describe("readEnvironmentStatus — deployState", () => {
@@ -181,5 +199,37 @@ describe("readEnvironmentStatus — deployRefusal", () => {
 		const status = await readEnvironmentStatus("p1", null);
 		expect(status.deployRefusal).toEqual(RELEASED_REFUSAL);
 		expect(status.deployRefusal?.reason).toBe("released");
+	});
+});
+
+// Beta run 2026-12-21: a first deploy created 96 resources and was cancelled, and the board still said
+// "Not deployed yet". The footprint (`partialDeploySql`) is what says resources may exist.
+describe("readEnvironmentStatus — partialDeploy", () => {
+	it("a never-deployed environment with no apply that began is not partial", async () => {
+		const status = await readEnvironmentStatus("p1", null);
+		expect(status.partialDeploy).toBeNull();
+	});
+
+	it("a deploy that began applying and was cancelled is a partial deploy, linked to that job", async () => {
+		h.partial = true;
+		h.lastFailedDeploy = { id: "job-9", status: "CANCELLED" };
+		const status = await readEnvironmentStatus("p1", null);
+		// Nothing deployed to completion, so the deploy state is still `never`; the partial deploy is beside it.
+		expect(status.deployState).toBe("never");
+		expect(status.partialDeploy).toEqual({ jobId: "job-9", outcome: "cancelled" });
+	});
+
+	it("a failed one reads failed", async () => {
+		h.partial = true;
+		h.lastFailedDeploy = { id: "job-8", status: "FAILED" };
+		expect((await readEnvironmentStatus("p1", null)).partialDeploy).toEqual({ jobId: "job-8", outcome: "failed" });
+	});
+
+	it("a deploy stamp wins: a deployed environment is never partial", async () => {
+		h.partial = true;
+		h.lastDeployedAt = new Date("2026-12-20T00:00:00Z");
+		h.deployedHash = "design-1";
+		h.lastFailedDeploy = { id: "job-8", status: "FAILED" };
+		expect((await readEnvironmentStatus("p1", null)).partialDeploy).toBeNull();
 	});
 });

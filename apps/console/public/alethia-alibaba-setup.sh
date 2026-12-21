@@ -19,10 +19,21 @@ set -euo pipefail
 # self-hosted console passes its own (ALETHIA_ISSUER_URL env or arg 1). MUST match issuerUrl()
 # (lib/oidc/issuer.ts).
 ISSUER_URL="${ALETHIA_ISSUER_URL:-${1:-https://alethialabs.io/api/oidc}}"
-# The fixed subject + audience the Alethia issuer mints — MUST match WORKLOAD_SUBJECT
-# (lib/oidc/issuer.ts) and the Alibaba session audience (session/alibaba.ts).
-SUBJECT="alethia-connector"
+# The audience the Alethia issuer mints for Alibaba — MUST match the Alibaba session audience
+# (session/alibaba.ts).
 AUDIENCE="sts.aliyuncs.com"
+# This organization's connector subject. The Alethia connect sheet puts it in the command it shows
+# (ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id>). The trust written below
+# accepts that subject and no other, so only that Alethia organization can use it. MUST match
+# connectorWorkloadSubject (packages/workload-identity/src/subject.ts).
+SUBJECT="${ALETHIA_CONNECTOR_SUBJECT:-}"
+SUBJECT_RE='^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
+  echo "ERROR: ALETHIA_CONNECTOR_SUBJECT must be your organization's connector subject" >&2
+  echo "       (alethia:connector:org:<organization id>). Copy the setup command from the" >&2
+  echo "       Alethia connect sheet, which sets it for you." >&2
+  exit 1
+fi
 OIDC_PROVIDER_NAME="alethia"
 ROLE_NAME="AlethiaProvisioner"
 SLR_POLICY_NAME="${ROLE_NAME}-ServiceLinkedRoles"
@@ -110,8 +121,8 @@ OIDC_PROVIDER_ARN="acs:ram::${ACCOUNT_ID}:oidc-provider/${OIDC_PROVIDER_NAME}"
 
 echo ""
 echo "==> Creating the RAM role '${ROLE_NAME}' (trusts the OIDC provider)..."
-# Trust only Alethia's OIDC provider, and only the fixed workload subject + audience the console
-# mints — a wrong sub/aud is rejected. Parity with main.tf's assume_role_policy_document.
+# Trust only Alethia's OIDC provider, and only YOUR organization's connector subject + the audience
+# the console mints — a wrong sub/aud is rejected. Parity with main.tf's assume_role_policy_document.
 TRUST_DOC=$(cat <<JSON
 {
   "Version": "1",

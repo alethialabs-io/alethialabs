@@ -28,7 +28,10 @@ runs Infracost on the plan JSON. The breakdown is stored with the plan job:
 - The [promotion cost gate](/concepts/promotions#protection-gates) compares this total with the
   target's previous one.
 
-Without an Infracost key, plans have no cost figure. See [Cost](/guides/design-project/cost).
+Without an Infracost key, plans have no cost figure. The plan records why it has none, and the
+review panel says so: the runner has no pricing key, the estimate failed (the plan log has the
+error), or Infracost returned nothing. The MCP tool `get_plan_result` returns the same reason as
+`cost_unpriced_reason`. See [Cost](/guides/design-project/cost).
 
 ### Hetzner plans: list prices
 

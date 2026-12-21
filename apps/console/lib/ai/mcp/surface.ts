@@ -668,6 +668,12 @@ export const EXTERNAL_TOOLS = {
 			changes: z.number().int().nonnegative().nullable(),
 			destroys: z.number().int().nonnegative().nullable(),
 			monthly_cost_delta: money.nullable(),
+			cost_unpriced_reason: z
+				.enum(["no_pricing_key", "estimate_failed", "no_result"])
+				.nullable()
+				.describe(
+					"Why the plan has no cost: the runner has no pricing key, the estimate failed (the plan log says why), or it returned nothing. Null when it was priced or the plan predates the record.",
+				),
 			verify_verdict: nullableString,
 			verify_result: jsonObject.nullable().describe("The per-control verify report."),
 			plan_sha256: nullableString.describe("Null until the plan has a verify receipt."),

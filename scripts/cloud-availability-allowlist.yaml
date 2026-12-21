@@ -94,6 +94,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: token clouds have no federated inventory read"
+  - file: apps/console/lib/cloud-providers/permissions/preflight.ts
+    rule: cloud-list
+    lists: 1
+    reason: "capability: clouds whose connector setup stamps a versioned permission set (infra/connector/<cloud>/permissions.json); a hidden cloud's connections are still checked, an unlisted cloud is never refused"
   - file: apps/console/lib/clusters/mint-eligibility.ts
     rule: cloud-list
     lists: 1

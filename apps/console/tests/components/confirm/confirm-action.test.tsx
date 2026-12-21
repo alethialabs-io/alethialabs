@@ -10,7 +10,7 @@
 // name has been typed.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -311,6 +311,47 @@ describe("ConfirmAction at the destroy severity", () => {
 
 		await waitFor(() => expect(action).toHaveBeenCalledWith({ id: "env-1" }));
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+	});
+
+	// Beta run 2026-12-21: "Deploy a plan that destroys resources?" listed a node group address with
+	// no space in it, the dialog scrolled sideways, and Cancel and Deploy left the screen. jsdom does no
+	// layout, so what is pinned is the CSS contract that prevents it: the address may break anywhere,
+	// the dialog cannot scroll sideways, and a long list scrolls in its own region above the actions.
+	it("a long resource address wraps inside the dialog, and the actions stay outside the list's scroll", () => {
+		const address =
+			'module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_eks_node_group.this[0]';
+		const consequences = [
+			`Replaces node group (${address})`,
+			...Array.from({ length: 6 }, (_, i) => `Replaces policy ${i} (module.eks[0].aws_iam_policy.p${i})`),
+		];
+		render(
+			<MutationHarness
+				action={async (input) => ({ ok: true, data: input })}
+				variables={{ id: "env-1" }}
+				onOpenChange={vi.fn()}
+				severity={{ level: "destroy", subject: "production", consequences }}
+			/>,
+			{ wrapper: Wrapper },
+		);
+
+		const dialog = screen.getByRole("alertdialog");
+		expect(dialog.className).toContain("overflow-x-hidden");
+		expect(dialog.className).toContain("wrap-anywhere");
+
+		const item = screen.getByText(`Replaces node group (${address})`);
+		expect(item.tagName).toBe("LI");
+		expect(item.className).toContain("wrap-anywhere");
+		expect(item.className).toContain("min-w-0");
+
+		const list = screen.getByRole("region", { name: "What this does" });
+		expect(list.className).toContain("overflow-y-auto");
+		expect(list.className).toContain("max-h-[40dvh]");
+		expect(list).toHaveAttribute("tabindex", "0");
+		// Cancel and the confirm button are siblings of the list's region, never inside its scroll.
+		for (const name of ["Cancel", "Delete channel"]) {
+			const button = within(dialog).getByRole("button", { name });
+			expect(list.contains(button)).toBe(false);
+		}
 	});
 
 	it("stays disabled for a resource with no name", () => {

@@ -13,7 +13,7 @@ import type {
 	ProvisionJobStatus,
 	ProvisionJobType,
 } from "@/lib/db/schema/enums";
-import type { DriftDetail } from "@/types/jsonb.types";
+import type { DriftDetail, PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { GitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import type { PlanSummary } from "@/lib/plan/parse-plan";
 import type { IacGroup } from "./iac-inventory";
@@ -155,6 +155,19 @@ export function resolveDeployState(deployedHash: string | null, designHash: stri
 }
 
 /**
+ * A deploy that began applying and never succeeded, on an environment no deploy has succeeded on
+ * since (`partialDeploySql`, lib/db/env-status.ts, #9449): part of the design may exist in the cloud
+ * account and bill. The environment's {@link DeployState} still reads `never` — nothing was deployed
+ * to completion — and that alone read "Not deployed yet" over 96 live resources (beta run 2026-12-21).
+ */
+export interface PartialDeploy {
+	/** The latest DEPLOY that failed or was cancelled, for "View log"; null when it could not be read. */
+	jobId: string | null;
+	/** How that deploy ended. */
+	outcome: "failed" | "cancelled";
+}
+
+/**
  * Why the environment may not be planned or deployed, whatever its {@link DeployState}. `message`
  * is the sentence to show.
  * - `cloud-not-offered`: the project's cloud account is on a cloud this deployment does not offer.
@@ -240,6 +253,11 @@ export interface ReviewPlan {
 	summary: PlanSummary["counts"] | null;
 	/** The monthly cost priced from THIS plan job; null when it was never priced. */
 	cost: { totalMonthly: number | null; currency: string } | null;
+	/**
+	 * Why the plan has no cost, as the runner recorded it (lib/plan/cost-estimate.ts); null when it
+	 * is priced, still running, or predates the record.
+	 */
+	costUnpricedReason: PlanCostUnpricedReason | null;
 	/** The design revision the plan was queued at; null when there is no plan job. */
 	designRevision: string | null;
 	/** The saved design's revision now. */
@@ -268,6 +286,11 @@ export interface EnvironmentStatus {
 	updatePending: boolean;
 	/** The saved design against the deployed one. `updatePending` is true exactly when this is `ahead`. */
 	deployState: DeployState;
+	/**
+	 * Set when no deploy has succeeded on the environment but one began applying and stopped part-way,
+	 * so resources may exist; null otherwise, including whenever a deploy has succeeded.
+	 */
+	partialDeploy: PartialDeploy | null;
 	/** Why this environment may not be planned or deployed; null when nothing refuses it. */
 	deployRefusal: DeployRefusal | null;
 	/** Cluster liveness (PROBE_CLUSTER). `reachable: null` = never probed. */
@@ -306,6 +329,7 @@ export const EMPTY_ENVIRONMENT_STATUS: EnvironmentStatus = {
 	activeJob: null,
 	updatePending: false,
 	deployState: "never",
+	partialDeploy: null,
 	deployRefusal: null,
 	probe: null,
 	unattributedDrift: [],

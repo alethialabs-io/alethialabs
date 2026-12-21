@@ -13,6 +13,7 @@
 import { asRecord } from "@/lib/records";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import {
   type FieldPath,
   type FieldValues,
@@ -97,6 +98,7 @@ export function AccordionForm<T extends FieldValues>({
   const { errors } = useFormState<T>();
   const v = form.watch();
 
+  const t = useTranslations("shell.form");
   const visible = sections.filter((s) => !s.hidden?.(v));
 
   /** empty (nothing entered) · invalid (a field has an error) · complete. */
@@ -152,7 +154,7 @@ export function AccordionForm<T extends FieldValues>({
                   {s.title}
                 </span>
                 <span className="ml-auto min-w-0 truncate font-mono text-ui-2xs text-text-tertiary group-data-[panel-open]:hidden">
-                  {line || "Not set"}
+                  {line || t("notSet")}
                 </span>
                 <ChevronRight
                   size={14}
@@ -174,7 +176,7 @@ export function AccordionForm<T extends FieldValues>({
                       variant="outline"
                       onClick={() => void advance(i)}
                     >
-                      Continue
+                      {t("continue")}
                     </Button>
                   </div>
                 )}

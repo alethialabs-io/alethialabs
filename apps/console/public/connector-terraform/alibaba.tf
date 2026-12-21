@@ -13,12 +13,22 @@
 terraform {
   required_providers {
     alicloud = {
-      source  = "aliyun/alicloud"
-      version = ">= 1.230"
+      source = "aliyun/alicloud"
+      # 1.252 is the floor: it added `role_name` / `assume_role_policy_document` on alicloud_ram_role,
+      # which this module and events.tf use. Bounded above: an open `>=` resolves 2.x today, and an
+      # open `>=` is how the Azure module broke on a provider major (#9686). Both majors are validated
+      # credential-free in CI (.github/workflows/infra-connector-assets.yml, job `connector-modules`).
+      version = ">= 1.252, < 3.0"
     }
     tls = {
       source  = "hashicorp/tls"
-      version = ">= 4.0"
+      version = ">= 4.0, < 5.0"
+    }
+    archive = {
+      # Used only by events.tf (the forwarder zip). Declared here because a module may have one
+      # `required_providers` block.
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
     }
   }
 }
@@ -39,6 +49,16 @@ variable "alethia_issuer_url" {
   type        = string
   default     = "https://alethialabs.io/api/oidc"
   description = "The Alethia control-plane OIDC issuer URL (the trust root)."
+}
+
+variable "alethia_connector_subject" {
+  type        = string
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
 }
 
 variable "role_name" {
@@ -186,8 +206,9 @@ resource "alicloud_ram_role" "alethia" {
   role_name   = var.role_name
   description = "Role Alethia assumes via AssumeRoleWithOIDC to provision infrastructure. Keyless — no stored credentials."
 
-  # Trust only Alethia's OIDC provider, and only the fixed workload subject + audience the console
-  # mints (sub "alethia-connector", aud "sts.aliyuncs.com") — a wrong sub/aud is rejected.
+  # Trust only Alethia's OIDC provider, and only YOUR organization's connector subject + the audience
+  # the console mints (aud "sts.aliyuncs.com") — a wrong sub/aud is rejected, including an assertion
+  # Alethia mints for any other organization.
   assume_role_policy_document = jsonencode({
     Version = "1"
     Statement = [{
@@ -198,7 +219,7 @@ resource "alicloud_ram_role" "alethia" {
         StringEquals = {
           "oidc:iss" = var.alethia_issuer_url
           "oidc:aud" = "sts.aliyuncs.com"
-          "oidc:sub" = "alethia-connector"
+          "oidc:sub" = var.alethia_connector_subject
         }
       }
     }]

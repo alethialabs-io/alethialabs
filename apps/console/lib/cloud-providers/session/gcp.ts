@@ -28,9 +28,11 @@ export function isOidcWif(wif: WifCredentialConfig | null | undefined): boolean 
  * Builds a google-auth client from a connection's stored WIF config. GCP is KEYLESS via direct OIDC: we
  * supply the subject token programmatically — a freshly minted Alethia assertion — so no AWS source
  * credential is needed; google-auth exchanges it for a GCP token and refreshes by calling the supplier
- * again. Returns `null` for a retired AWS-hub config (the caller reports "reconnect").
+ * again. Returns `null` for a retired AWS-hub config (the caller reports "reconnect"). `subject` is the
+ * workload subject the pool's attribute condition and the service-account binding pin — the
+ * connection's organization subject (`workloadSubjectFor(identity.org_id)`).
  */
-export function externalAccountClientFromWif(wif: WifCredentialConfig) {
+export function externalAccountClientFromWif(wif: WifCredentialConfig, subject: string) {
 	if (!isOidcWif(wif)) return null;
 	return new IdentityPoolClient({
 		audience: wif.audience ?? "",
@@ -41,6 +43,7 @@ export function externalAccountClientFromWif(wif: WifCredentialConfig) {
 			getSubjectToken: () =>
 				assertionSourceForProvider("gcp").getAssertion({
 					audience: GCP_TOKEN_AUDIENCE,
+					subject,
 				}),
 		},
 	});

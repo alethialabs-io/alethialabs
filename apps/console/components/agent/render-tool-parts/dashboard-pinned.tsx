@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import type { ToolUIPart } from "ai";
 import { LayoutDashboard } from "lucide-react";
 import { ToolResultFrame } from "@/components/agent/tool-result-frame";
@@ -21,6 +22,7 @@ export function DashboardPinnedCard({
 	part: ToolUIPart;
 	openGrid: () => void;
 }) {
+	const t = useTranslations("agent.toolParts");
 	const parsed = dashboardSpecSchema.safeParse(part.output);
 	if (!parsed.success) return <ToolResultFrame part={part} />;
 	const n = parsed.data.blocks.length;
@@ -28,7 +30,7 @@ export function DashboardPinnedCard({
 		<ToolResultFrame
 			part={part}
 			title={parsed.data.title}
-			detail={`${n} ${n === 1 ? "widget" : "widgets"} pinned to grid`}
+			detail={t("pinned", { count: n })}
 			actions={
 				<Button
 					variant="outline"
@@ -37,7 +39,7 @@ export function DashboardPinnedCard({
 					onClick={openGrid}
 				>
 					<LayoutDashboard className="h-3 w-3" />
-					Open grid
+					{t("openGrid")}
 				</Button>
 			}
 		/>

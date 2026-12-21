@@ -12,7 +12,16 @@ vi.mock("@/lib/rpc/client", () => ({ orpc: {} }));
 vi.mock("@/lib/stores/use-workspace-store", () => ({ useActiveOrgSlug: () => "acme" }));
 
 import type { GettingStartedState } from "@/app/server/actions/onboarding";
-import { getSetupSteps } from "@/components/onboarding/setup-guide";
+import { useTranslations as translatorFor } from "next-intl";
+import { getSetupSteps as stepsWith } from "@/components/onboarding/setup-guide";
+
+/** The steps in English: tests/setup.ts makes the translator the real English catalogue's. */
+const t = translatorFor("onboarding.setupGuide");
+
+/** `getSetupSteps` with the English translator. */
+function getSetupSteps(orgSlug: string, state: GettingStartedState | null, firstProjectSlug: string | null) {
+	return stepsWith(orgSlug, state, firstProjectSlug, t);
+}
 
 /** An organization that has done nothing yet, on a plan that can invite. */
 const FRESH: GettingStartedState = {

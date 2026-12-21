@@ -13,25 +13,34 @@ import type { PolicyDTO } from "@/app/server/actions/alerts";
 import { isSeverity } from "@/components/alerts/policy-shared";
 import type { PolicyInput } from "@/lib/validations/alerts";
 
+/** The policy form's validation messages, in the interface language (`usePolicyFormMessages`). */
+export interface PolicyFormMessages {
+	nameRequired: string;
+	eventRequired: string;
+	channelRequired: string;
+}
+
 /** Validation for an alert policy form, create or edit. */
-export const policyFormSchema = z.object({
-	name: z.string().trim().min(1, "Name your policy").max(120),
-	description: z.string().max(500),
-	enabled: z.boolean(),
-	event_patterns: z.array(z.string()).min(1, "Pick at least one event."),
-	channels: z
-		.array(z.object({ id: z.string(), min_severity: z.string().optional() }))
-		.min(1, "Bind at least one channel."),
-	min_severity: z.string(),
-	project_ids: z.array(z.string()),
-	job_types: z.array(z.string()),
-	resource_types: z.array(z.string()),
-	actions: z.array(z.string()),
-	throttle_seconds: z.number(),
-});
+export function policyFormSchema(m: PolicyFormMessages) {
+	return z.object({
+		name: z.string().trim().min(1, m.nameRequired).max(120),
+		description: z.string().max(500),
+		enabled: z.boolean(),
+		event_patterns: z.array(z.string()).min(1, m.eventRequired),
+		channels: z
+			.array(z.object({ id: z.string(), min_severity: z.string().optional() }))
+			.min(1, m.channelRequired),
+		min_severity: z.string(),
+		project_ids: z.array(z.string()),
+		job_types: z.array(z.string()),
+		resource_types: z.array(z.string()),
+		actions: z.array(z.string()),
+		throttle_seconds: z.number(),
+	});
+}
 
 /** The values of an alert policy form. */
-export type PolicyFormValues = z.infer<typeof policyFormSchema>;
+export type PolicyFormValues = z.infer<ReturnType<typeof policyFormSchema>>;
 
 /** A new policy's starting values. */
 export const NEW_POLICY_FORM: PolicyFormValues = {

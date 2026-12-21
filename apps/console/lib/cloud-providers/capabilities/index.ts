@@ -51,7 +51,7 @@ export function hasServerSideCapabilities(provider: CloudProvider): boolean {
 /** Enumerates one connection's launchable offerings (by provider) and stamps `capabilities_synced_at`.
  * Never throws — best-effort; the refresh sweep retries. */
 export async function syncCloudCapabilities(
-	identity: Pick<CloudIdentity, "id" | "provider" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "provider" | "credentials" | "org_id">,
 ): Promise<void> {
 	try {
 		if (identity.provider === "aws") {

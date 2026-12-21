@@ -1,0 +1,1222 @@
+{
+  "_comment": "AWS-managed IAM policies the project templates (and the terraform-aws-modules they call) attach, vendored for LEASTPRIV-001. Each document is iam:GetPolicyVersion of the policy's DEFAULT version as of the snapshot date. Refresh with packages/core/verify/scripts/refresh-aws-managed-policies.sh and bump CatalogVersion in types.go: a different document can change a verdict.",
+  "snapshot": "2026-12-21",
+  "partition": "aws",
+  "policies": {
+    "AmazonEC2ContainerRegistryPullOnly": {
+      "version_id": "v2",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ecr:GetAuthorizationToken",
+              "ecr:BatchGetImage",
+              "ecr:GetDownloadUrlForLayer",
+              "ecr:BatchImportUpstreamImage"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "signin:CreateBearerToken"
+            ],
+            "Resource": "arn:aws:signin:*:*:service-principal/ecr.amazonaws.com"
+          }
+        ]
+      }
+    },
+    "AmazonEC2ContainerRegistryReadOnly": {
+      "version_id": "v3",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ecr:GetAuthorizationToken",
+              "ecr:BatchCheckLayerAvailability",
+              "ecr:GetDownloadUrlForLayer",
+              "ecr:GetRepositoryPolicy",
+              "ecr:DescribeRepositories",
+              "ecr:ListImages",
+              "ecr:DescribeImages",
+              "ecr:BatchGetImage",
+              "ecr:GetLifecyclePolicy",
+              "ecr:GetLifecyclePolicyPreview",
+              "ecr:ListTagsForResource",
+              "ecr:DescribeImageScanFindings"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "AmazonEKSBlockStoragePolicy": {
+      "version_id": "v1",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AttachVolume",
+              "ec2:DetachVolume",
+              "ec2:ModifyVolume",
+              "ec2:EnableFastSnapshotRestores"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateTags",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": [
+                  "CreateVolume",
+                  "CreateSnapshot"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringLike": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "CSIVolumeName",
+                  "ebs.csi.eks.amazonaws.com/cluster",
+                  "kubernetes.io/cluster/*",
+                  "kubernetes.io/created-for/*",
+                  "Name",
+                  "KubernetesCluster"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringLike": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "CSIVolumeSnapshotName",
+                  "ebs.csi.eks.amazonaws.com/cluster",
+                  "kubernetes.io/cluster/*",
+                  "Name"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "AmazonEKSBlockStoragePolicyV2": {
+      "version_id": "v2",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AttachVolume",
+              "ec2:DetachVolume",
+              "ec2:ModifyVolume",
+              "ec2:CopyVolumes",
+              "ec2:EnableFastSnapshotRestores"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateTags",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": [
+                  "CreateVolume",
+                  "CopyVolumes",
+                  "CreateSnapshot"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume",
+              "ec2:CopyVolumes"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringLike": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "CSIVolumeName",
+                  "ebs.csi.eks.amazonaws.com/cluster",
+                  "kubernetes.io/cluster/*",
+                  "kubernetes.io/created-for/*",
+                  "Name",
+                  "KubernetesCluster"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringLike": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "CSIVolumeSnapshotName",
+                  "ebs.csi.eks.amazonaws.com/cluster",
+                  "kubernetes.io/cluster/*",
+                  "Name"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "AmazonEKSClusterPolicy": {
+      "version_id": "v10",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AmazonEKSClusterPolicy",
+            "Effect": "Allow",
+            "Action": [
+              "autoscaling:DescribeAutoScalingGroups",
+              "autoscaling:UpdateAutoScalingGroup",
+              "ec2:AttachVolume",
+              "ec2:AuthorizeSecurityGroupIngress",
+              "ec2:CreateRoute",
+              "ec2:CreateSecurityGroup",
+              "ec2:CreateTags",
+              "ec2:CreateVolume",
+              "ec2:DeleteRoute",
+              "ec2:DeleteSecurityGroup",
+              "ec2:DeleteVolume",
+              "ec2:DescribeInstances",
+              "ec2:DescribeRouteTables",
+              "ec2:DescribeSecurityGroups",
+              "ec2:DescribeSubnets",
+              "ec2:DescribeVolumes",
+              "ec2:DescribeVolumesModifications",
+              "ec2:DescribeVpcs",
+              "ec2:DescribeDhcpOptions",
+              "ec2:DescribeNetworkInterfaces",
+              "ec2:DescribeAvailabilityZones",
+              "ec2:DetachVolume",
+              "ec2:ModifyInstanceAttribute",
+              "ec2:ModifyVolume",
+              "ec2:RevokeSecurityGroupIngress",
+              "ec2:DescribeAccountAttributes",
+              "ec2:DescribeAddresses",
+              "ec2:DescribeInternetGateways",
+              "ec2:DescribeInstanceTopology",
+              "elasticloadbalancing:AddTags",
+              "elasticloadbalancing:ApplySecurityGroupsToLoadBalancer",
+              "elasticloadbalancing:AttachLoadBalancerToSubnets",
+              "elasticloadbalancing:ConfigureHealthCheck",
+              "elasticloadbalancing:CreateListener",
+              "elasticloadbalancing:CreateLoadBalancer",
+              "elasticloadbalancing:CreateLoadBalancerListeners",
+              "elasticloadbalancing:CreateLoadBalancerPolicy",
+              "elasticloadbalancing:CreateTargetGroup",
+              "elasticloadbalancing:DeleteListener",
+              "elasticloadbalancing:DeleteLoadBalancer",
+              "elasticloadbalancing:DeleteLoadBalancerListeners",
+              "elasticloadbalancing:DeleteTargetGroup",
+              "elasticloadbalancing:DeregisterInstancesFromLoadBalancer",
+              "elasticloadbalancing:DeregisterTargets",
+              "elasticloadbalancing:DescribeListeners",
+              "elasticloadbalancing:DescribeLoadBalancerAttributes",
+              "elasticloadbalancing:DescribeLoadBalancerPolicies",
+              "elasticloadbalancing:DescribeLoadBalancers",
+              "elasticloadbalancing:DescribeTargetGroupAttributes",
+              "elasticloadbalancing:DescribeTargetGroups",
+              "elasticloadbalancing:DescribeTargetHealth",
+              "elasticloadbalancing:DetachLoadBalancerFromSubnets",
+              "elasticloadbalancing:ModifyListener",
+              "elasticloadbalancing:ModifyLoadBalancerAttributes",
+              "elasticloadbalancing:ModifyTargetGroup",
+              "elasticloadbalancing:ModifyTargetGroupAttributes",
+              "elasticloadbalancing:RegisterInstancesWithLoadBalancer",
+              "elasticloadbalancing:RegisterTargets",
+              "elasticloadbalancing:SetLoadBalancerPoliciesForBackendServer",
+              "elasticloadbalancing:SetLoadBalancerPoliciesOfListener",
+              "kms:DescribeKey"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Sid": "AmazonEKSClusterPolicySLRCreate",
+            "Effect": "Allow",
+            "Action": "iam:CreateServiceLinkedRole",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "iam:AWSServiceName": "elasticloadbalancing.amazonaws.com"
+              }
+            }
+          },
+          {
+            "Sid": "AmazonEKSClusterPolicyENIDelete",
+            "Effect": "Allow",
+            "Action": "ec2:DeleteNetworkInterface",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:ResourceTag/eks:eni:owner": "amazon-vpc-cni"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "AmazonEKSComputePolicy": {
+      "version_id": "v7",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateFleet",
+              "ec2:RunInstances"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:placement-group/*",
+              "arn:aws:ec2:*:*:capacity-reservation/*",
+              "arn:aws:ec2:*::image/*",
+              "arn:aws:ec2:*:*:security-group/*",
+              "arn:aws:ec2:*:*:subnet/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateFleet",
+              "ec2:RunInstances"
+            ],
+            "Resource": "arn:aws:ec2:*:*:launch-template/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateFleet",
+              "ec2:RunInstances",
+              "ec2:CreateLaunchTemplate"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "StringLike": {
+                "aws:RequestTag/eks:kubernetes-node-class-name": "*",
+                "aws:RequestTag/eks:kubernetes-node-pool-name": "*"
+              },
+              "ForAllValues:StringLike": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "eks:kubernetes-node-class-name",
+                  "eks:kubernetes-node-pool-name",
+                  "kubernetes.io/cluster/*"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateTags",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": [
+                  "CreateFleet",
+                  "RunInstances",
+                  "CreateLaunchTemplate"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "iam:AddRoleToInstanceProfile",
+            "Resource": "arn:aws:iam::*:instance-profile/eks*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": "iam:PassRole",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "iam:PassedToService": [
+                  "ec2.amazonaws.com",
+                  "ec2.amazonaws.com.cn"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "iam:CreateServiceLinkedRole"
+            ],
+            "Resource": [
+              "arn:aws:iam::*:role/aws-service-role/spot.amazonaws.com/AWSServiceRoleForEC2Spot"
+            ],
+            "Condition": {
+              "StringEquals": {
+                "iam:AWSServiceName": "spot.amazonaws.com"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:DescribeCapacityReservations",
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "AmazonEKSLoadBalancingPolicy": {
+      "version_id": "v10",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "elasticloadbalancing:CreateLoadBalancer",
+              "elasticloadbalancing:CreateTargetGroup",
+              "elasticloadbalancing:CreateListener",
+              "elasticloadbalancing:CreateRule",
+              "ec2:CreateSecurityGroup"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringEquals": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "ingress.eks.amazonaws.com/stack",
+                  "ingress.eks.amazonaws.com/resource",
+                  "service.eks.amazonaws.com/stack",
+                  "service.eks.amazonaws.com/resource",
+                  "gateway.eks.amazonaws.com.alb/stack",
+                  "gateway.eks.amazonaws.com.alb/resource",
+                  "gateway.eks.amazonaws.com.nlb/stack",
+                  "gateway.eks.amazonaws.com.nlb/resource"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSecurityGroup"
+            ],
+            "Resource": "arn:aws:ec2:*:*:vpc/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "elasticloadbalancing:RegisterTargets"
+            ],
+            "Resource": "arn:aws:elasticloadbalancing:*:*:targetgroup/*/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AuthorizeSecurityGroupIngress"
+            ],
+            "Resource": "arn:aws:ec2:*:*:security-group-rule/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AuthorizeSecurityGroupIngress",
+              "ec2:RevokeSecurityGroupIngress"
+            ],
+            "Resource": "arn:aws:ec2:*:*:security-group/*",
+            "Condition": {
+              "StringLike": {
+                "aws:ResourceTag/Name": "eks-cluster-sg*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AuthorizeSecurityGroupIngress",
+              "ec2:RevokeSecurityGroupIngress"
+            ],
+            "Resource": "arn:aws:ec2:*:*:security-group/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "elasticloadbalancing:AddTags"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "elasticloadbalancing:CreateAction": [
+                  "CreateLoadBalancer",
+                  "CreateTargetGroup",
+                  "CreateListener",
+                  "CreateRule"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateTags"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": [
+                  "CreateSecurityGroup",
+                  "AuthorizeSecurityGroupIngress"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "elasticloadbalancing:ModifyLoadBalancerAttributes",
+              "elasticloadbalancing:SetIpAddressType",
+              "elasticloadbalancing:SetSecurityGroups",
+              "elasticloadbalancing:SetSubnets",
+              "elasticloadbalancing:ModifyTargetGroup",
+              "elasticloadbalancing:ModifyTargetGroupAttributes",
+              "elasticloadbalancing:ModifyListener",
+              "elasticloadbalancing:AddListenerCertificates",
+              "elasticloadbalancing:ModifyListenerAttributes",
+              "elasticloadbalancing:RemoveListenerCertificates",
+              "elasticloadbalancing:ModifyRule",
+              "elasticloadbalancing:ModifyIpPools",
+              "elasticloadbalancing:ModifyCapacityReservation",
+              "elasticloadbalancing:DescribeLoadBalancers"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "wafv2:AssociateWebACL",
+              "wafv2:DisassociateWebACL"
+            ],
+            "Resource": [
+              "arn:aws:wafv2:*:*:*/webacl/*/*",
+              "arn:aws:elasticloadbalancing:*:*:loadbalancer/app/*/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "shield:CreateProtection",
+              "shield:DeleteProtection"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "shield:TagResource"
+            ],
+            "Resource": "arn:aws:shield::*:protection/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "ForAllValues:StringEquals": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "ingress.eks.amazonaws.com/stack",
+                  "ingress.eks.amazonaws.com/resource",
+                  "service.eks.amazonaws.com/stack",
+                  "service.eks.amazonaws.com/resource",
+                  "gateway.eks.amazonaws.com.alb/stack",
+                  "gateway.eks.amazonaws.com.alb/resource",
+                  "gateway.eks.amazonaws.com.nlb/stack",
+                  "gateway.eks.amazonaws.com.nlb/resource"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "cognito-idp:DescribeUserPoolClient",
+              "acm:ListCertificates",
+              "acm:DescribeCertificate",
+              "wafv2:GetWebACL",
+              "wafv2:GetWebACLForResource",
+              "wafv2:ListWebACLs",
+              "elasticloadbalancing:SetWebAcl",
+              "elasticloadbalancing:DescribeTargetGroups",
+              "elasticloadbalancing:SetRulePriorities"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DescribeAccountAttributes",
+              "ec2:DescribeAddresses",
+              "ec2:DescribeInternetGateways",
+              "ec2:DescribeSecurityGroups",
+              "ec2:DescribeSubnets",
+              "ec2:DescribeVpcs",
+              "ec2:DescribeVpcClassicLink",
+              "ec2:DescribeInstances",
+              "ec2:DescribeNetworkInterfaces",
+              "ec2:DescribeClassicLinkInstances",
+              "ec2:DescribeRouteTables",
+              "ec2:DescribeCoipPools",
+              "ec2:GetCoipPoolUsage",
+              "ec2:GetSecurityGroupsForVpc",
+              "ec2:DescribeVpcPeeringConnections",
+              "ec2:DescribeIpamPools"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "iam:CreateServiceLinkedRole"
+            ],
+            "Resource": "arn:aws:iam::*:role/aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing",
+            "Condition": {
+              "StringEquals": {
+                "iam:AWSServiceName": "elasticloadbalancing.amazonaws.com"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "AmazonEKSLocalOutpostClusterPolicy": {
+      "version_id": "v4",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DescribeInstances",
+              "ec2:DescribeRouteTables",
+              "ec2:DescribeTags",
+              "ec2:DescribeNetworkInterfaces",
+              "ec2:DescribeInstanceTypes",
+              "ec2:DescribeAvailabilityZones",
+              "ec2messages:AcknowledgeMessage",
+              "ec2messages:DeleteMessage",
+              "ec2messages:FailMessage",
+              "ec2messages:GetEndpoint",
+              "ec2messages:GetMessages",
+              "ec2messages:SendReply",
+              "ssmmessages:CreateControlChannel",
+              "ssmmessages:CreateDataChannel",
+              "ssmmessages:OpenControlChannel",
+              "ssmmessages:OpenDataChannel",
+              "ssm:DescribeInstanceProperties",
+              "ssm:DescribeDocumentParameters",
+              "ssm:ListInstanceAssociations",
+              "ssm:RegisterManagedInstance",
+              "ssm:UpdateInstanceInformation",
+              "ssm:UpdateInstanceAssociationStatus",
+              "ssm:PutComplianceItems",
+              "ssm:PutInventory",
+              "ecr-public:GetAuthorizationToken",
+              "ecr:GetAuthorizationToken"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ecr:GetDownloadUrlForLayer",
+              "ecr:BatchGetImage"
+            ],
+            "Resource": [
+              "arn:aws:ecr:*:*:repository/eks/*",
+              "arn:aws:ecr:*:*:repository/bottlerocket-admin",
+              "arn:aws:ecr:*:*:repository/bottlerocket-control-eks",
+              "arn:aws:ecr:*:*:repository/diagnostics-collector-eks",
+              "arn:aws:ecr:*:*:repository/kubelet-config-updater"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "secretsmanager:GetSecretValue",
+              "secretsmanager:DeleteSecret"
+            ],
+            "Resource": "arn:*:secretsmanager:*:*:secret:eks-local.cluster.x-k8s.io/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "logs:CreateLogGroup"
+            ],
+            "Resource": "arn:aws:logs:*:*:log-group:/aws/eks/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "logs:PutLogEvents",
+              "logs:CreateLogStream",
+              "logs:DescribeLogStreams"
+            ],
+            "Resource": "arn:aws:logs:*:*:log-group:/aws/eks/*:*"
+          }
+        ]
+      }
+    },
+    "AmazonEKSNetworkingPolicy": {
+      "version_id": "v3",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateNetworkInterface",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:RequestTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              },
+              "StringLike": {
+                "aws:RequestTag/eks:kubernetes-cni-node-name": "*"
+              },
+              "ForAllValues:StringEquals": {
+                "aws:TagKeys": [
+                  "eks:eks-cluster-name",
+                  "eks:kubernetes-cni-node-name",
+                  "sgp.eks.amazonaws.com/instance-id",
+                  "sgp.eks.amazonaws.com/trunk-eni-id",
+                  "sgp.eks.amazonaws.com/vlan-id",
+                  "sgp.eks.amazonaws.com/managed",
+                  "sgp.eks.amazonaws.com/policy-ref"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateNetworkInterface",
+            "Resource": [
+              "arn:aws:ec2:*:*:security-group/*",
+              "arn:aws:ec2:*:*:subnet/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:CreateTags",
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": "CreateNetworkInterface"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AttachNetworkInterface",
+              "ec2:DetachNetworkInterface",
+              "ec2:UnassignPrivateIpAddresses",
+              "ec2:UnassignIpv6Addresses",
+              "ec2:AssignPrivateIpAddresses",
+              "ec2:AssignIpv6Addresses"
+            ],
+            "Resource": "*",
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ec2:ModifyNetworkInterfaceAttribute",
+            "Resource": [
+              "arn:aws:ec2:*:*:network-interface/*",
+              "arn:aws:ec2:*:*:instance/*"
+            ],
+            "Condition": {
+              "StringEquals": {
+                "aws:ResourceTag/eks:eks-cluster-name": "${aws:PrincipalTag/eks:eks-cluster-name}"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AssociateTrunkInterface",
+              "ec2:DisassociateTrunkInterface"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "AmazonEKSWorkerNodeMinimalPolicy": {
+      "version_id": "v1",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "WorkerNodePermissions",
+            "Effect": "Allow",
+            "Action": [
+              "eks-auth:AssumeRoleForPodIdentity"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "AmazonEKSWorkerNodePolicy": {
+      "version_id": "v3",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "WorkerNodePermissions",
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DescribeInstances",
+              "ec2:DescribeInstanceTypes",
+              "ec2:DescribeRouteTables",
+              "ec2:DescribeSecurityGroups",
+              "ec2:DescribeSubnets",
+              "ec2:DescribeVolumes",
+              "ec2:DescribeVolumesModifications",
+              "ec2:DescribeVpcs",
+              "eks:DescribeCluster",
+              "eks-auth:AssumeRoleForPodIdentity"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "AmazonEKS_CNI_Policy": {
+      "version_id": "v6",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AmazonEKSCNIPolicy",
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AssignPrivateIpAddresses",
+              "ec2:AttachNetworkInterface",
+              "ec2:CreateNetworkInterface",
+              "ec2:DeleteNetworkInterface",
+              "ec2:DescribeInstances",
+              "ec2:DescribeTags",
+              "ec2:DescribeNetworkInterfaces",
+              "ec2:DescribeInstanceTypes",
+              "ec2:DescribeSubnets",
+              "ec2:DescribeSecurityGroups",
+              "ec2:DetachNetworkInterface",
+              "ec2:ModifyNetworkInterfaceAttribute",
+              "ec2:UnassignPrivateIpAddresses"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Sid": "AmazonEKSCNIPolicyENITag",
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateTags"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:network-interface/*"
+            ]
+          }
+        ]
+      }
+    },
+    "AmazonSSMManagedInstanceCore": {
+      "version_id": "v2",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ssm:DescribeAssociation",
+              "ssm:GetDeployablePatchSnapshotForInstance",
+              "ssm:GetDocument",
+              "ssm:DescribeDocument",
+              "ssm:GetManifest",
+              "ssm:GetParameter",
+              "ssm:GetParameters",
+              "ssm:ListAssociations",
+              "ssm:ListInstanceAssociations",
+              "ssm:PutInventory",
+              "ssm:PutComplianceItems",
+              "ssm:PutConfigurePackageResult",
+              "ssm:UpdateAssociationStatus",
+              "ssm:UpdateInstanceAssociationStatus",
+              "ssm:UpdateInstanceInformation"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ssmmessages:CreateControlChannel",
+              "ssmmessages:CreateDataChannel",
+              "ssmmessages:OpenControlChannel",
+              "ssmmessages:OpenDataChannel"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2messages:AcknowledgeMessage",
+              "ec2messages:DeleteMessage",
+              "ec2messages:FailMessage",
+              "ec2messages:GetEndpoint",
+              "ec2messages:GetMessages",
+              "ec2messages:SendReply"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "service-role/AWSAppSyncPushToCloudWatchLogs": {
+      "version_id": "v1",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "logs:CreateLogGroup",
+              "logs:CreateLogStream",
+              "logs:PutLogEvents"
+            ],
+            "Resource": "*"
+          }
+        ]
+      }
+    },
+    "service-role/AmazonEBSCSIDriverPolicy": {
+      "version_id": "v16",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DescribeAvailabilityZones",
+              "ec2:DescribeInstances",
+              "ec2:DescribeInstanceTypes",
+              "ec2:DescribeSnapshots",
+              "ec2:DescribeTags",
+              "ec2:DescribeVolumes",
+              "ec2:DescribeVolumesModifications",
+              "ec2:DescribeVolumeStatus",
+              "ec2:GetAwsNetworkPerformanceData"
+            ],
+            "Resource": "*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot",
+              "ec2:ModifyVolume",
+              "ec2:FailoverVolumes"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CopyVolumes"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:volume/vol-*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:AttachVolume",
+              "ec2:DetachVolume"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:volume/*",
+              "arn:aws:ec2:*:*:instance/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume",
+              "ec2:EnableFastSnapshotRestores"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*"
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateTags"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:volume/*",
+              "arn:aws:ec2:*:*:snapshot/*"
+            ],
+            "Condition": {
+              "StringEquals": {
+                "ec2:CreateAction": [
+                  "CreateVolume",
+                  "CreateSnapshot",
+                  "CopyVolumes"
+                ]
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteTags"
+            ],
+            "Resource": [
+              "arn:aws:ec2:*:*:volume/*",
+              "arn:aws:ec2:*:*:snapshot/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume",
+              "ec2:CopyVolumes"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringLike": {
+                "aws:RequestTag/ebs.csi.aws.com/cluster": "true"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateVolume",
+              "ec2:CopyVolumes"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringLike": {
+                "aws:RequestTag/CSIVolumeName": "*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringLike": {
+                "ec2:ResourceTag/ebs.csi.aws.com/cluster": "true"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringLike": {
+                "ec2:ResourceTag/CSIVolumeName": "*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteVolume"
+            ],
+            "Resource": "arn:aws:ec2:*:*:volume/*",
+            "Condition": {
+              "StringLike": {
+                "ec2:ResourceTag/kubernetes.io/created-for/pvc/name": "*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringLike": {
+                "aws:RequestTag/CSIVolumeSnapshotName": "*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:CreateSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringLike": {
+                "aws:RequestTag/ebs.csi.aws.com/cluster": "true"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteSnapshot",
+              "ec2:LockSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringLike": {
+                "ec2:ResourceTag/CSIVolumeSnapshotName": "*"
+              }
+            }
+          },
+          {
+            "Effect": "Allow",
+            "Action": [
+              "ec2:DeleteSnapshot",
+              "ec2:LockSnapshot"
+            ],
+            "Resource": "arn:aws:ec2:*:*:snapshot/*",
+            "Condition": {
+              "StringLike": {
+                "ec2:ResourceTag/ebs.csi.aws.com/cluster": "true"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

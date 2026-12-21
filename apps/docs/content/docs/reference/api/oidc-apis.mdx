@@ -96,7 +96,7 @@ The issuer mints tokens server-side for a cloud's token exchange; there is no pu
 | `kid` (header) | Thumbprint of the signing key |
 | `typ` (header) | `JWT` |
 | `iss` | The issuer URL (`${APP_URL}/api/oidc`) |
-| `sub` | `alethia-connector` — a single stable, non-secret workload subject, never per-customer |
+| `sub` | `alethia:connector:org:<organization id>` — the organization the work belongs to. A connection's trust pins its own organization's subject, so it accepts no assertion minted for another organization |
 | `aud` | The cloud's expected audience (for example `api://AzureADTokenExchange`, or the Alibaba OIDC client id) |
 | `iat` | Issued-at timestamp |
 | `exp` | Expiry — a maximum lifetime of 600 seconds |

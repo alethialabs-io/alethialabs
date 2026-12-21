@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createCheckoutSession } from "@/app/server/actions/billing";
@@ -10,6 +11,7 @@ import { isStripeConfigured } from "@/lib/billing/config";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { salesProvider } from "@/lib/billing/provider/select";
 import { getOwner } from "@/lib/auth/owner";
+import { localizeForRequest } from "@/lib/i18n/request-sentences";
 import { startTrialPath } from "@/lib/billing/shown-currency";
 import { asSupportedCurrency } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
@@ -92,15 +94,19 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	}
 
 	if (refusal) {
+		// On the purchase path, so in the buyer's language (i18n/locales.ts, ACCEPT_LANGUAGE_ROUTES): the
+		// heading and the button from the catalogue, the gate's sentence through the server sentences.
+		const t = await getTranslations("auth.start");
+		const sentence = await localizeForRequest(refusal);
 		return (
 			<AuthShell>
 				<EmptyState
 					level={1}
-					title="We can't start your trial checkout"
-					description={refusal}
+					title={t("title")}
+					description={sentence}
 					action={
 						<Button nativeButton={false} role="link" render={<Link href={billingHref} />}>
-							Go to billing
+							{t("goToBilling")}
 						</Button>
 					}
 				/>

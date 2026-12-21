@@ -60,6 +60,7 @@ import {
 	type DeployRefusal,
 	type EnvironmentStatus,
 	type IacEnvironment,
+	type PartialDeploy,
 	type ReviewPlan,
 } from "@/lib/canvas/component-status";
 import { attributeDrift, kindForResourceType, type DriftTarget } from "@/lib/canvas/drift-map";
@@ -68,12 +69,14 @@ import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { CloudNotOfferedError, isCloudOffered } from "@/lib/cloud-providers/availability";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { getServiceDb, withActorScope } from "@/lib/db";
+import { type EnvFootprint, envFootprint, partialDeploySql } from "@/lib/db/env-status";
 import {
 	buildDestroyTree,
 	type DestroyTreeNode,
 	readLiveFabricTenants,
 } from "@/lib/queries/destroy-tree";
 import { serviceBindingsByOwner } from "@/lib/db/normalized-reads";
+import { readUnpricedReason } from "@/lib/plan/cost-estimate";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { queryEnvironmentJobsPage } from "@/lib/queries/environment-jobs";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
@@ -193,6 +196,36 @@ const ARRAY_TABLES = [
 const IN_FLIGHT = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
 
 /**
+ * The partial deploy an environment's footprint says it holds, with the deploy to show for it: the
+ * latest DEPLOY on the environment that failed or was cancelled. Null for any footprint but
+ * `partial`. The footprint is the one rule (`partialDeploySql`) that also settles where a plan leaves
+ * the environment, so the board and the environment's status cannot disagree about it.
+ */
+async function readPartialDeploy(
+	db: ReturnType<typeof getServiceDb>,
+	envId: string,
+	footprint: EnvFootprint,
+): Promise<PartialDeploy | null> {
+	if (footprint !== "partial") return null;
+	const [last] = await db
+		.select({ id: jobs.id, status: jobs.status })
+		.from(jobs)
+		.where(
+			and(
+				eq(jobs.environment_id, envId),
+				eq(jobs.job_type, "DEPLOY"),
+				inArray(jobs.status, ["FAILED", "CANCELLED"]),
+			),
+		)
+		.orderBy(desc(jobs.created_at))
+		.limit(1);
+	return {
+		jobId: last?.id ?? null,
+		outcome: last?.status === "CANCELLED" ? "cancelled" : "failed",
+	};
+}
+
+/**
  * Live server status for every component in one environment, plus the env-wide facts the canvas
  * needs to resolve a node's state (the in-flight job, whether the design has moved ahead of what's
  * deployed, cluster liveness, and any drift we couldn't attribute).
@@ -227,6 +260,11 @@ export async function readEnvironmentStatus(
 			stage: projectEnvironments.stage,
 			status: projectEnvironments.status,
 			deployed_config_hash: projectEnvironments.deployed_config_hash,
+			last_deployed_at: projectEnvironments.last_deployed_at,
+			// Whether a deploy began applying and never succeeded (#9449). The id is bound as a
+			// parameter, not passed as the column: drizzle renders a column in a select-list `sql`
+			// unqualified, and inside this subquery a bare "id" would resolve to jobs.id.
+			partial_deploy: partialDeploySql(sql`${resolvedEnvId}::uuid`),
 		})
 		.from(projectEnvironments)
 		.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
@@ -410,6 +448,11 @@ export async function readEnvironmentStatus(
 			.then((r) => r[0]),
 	]);
 
+	const partialDeploy = await readPartialDeploy(
+		db,
+		envId,
+		envFootprint(env.last_deployed_at != null, env.partial_deploy === true),
+	);
 	const cost = await getLatestEnvironmentCost(projectId, envId).catch(() => null);
 	const deployState = resolveDeployState(
 		env.deployed_config_hash,
@@ -498,6 +541,7 @@ export async function readEnvironmentStatus(
 			: null,
 		updatePending: deployState === "ahead",
 		deployState,
+		partialDeploy,
 		deployRefusal,
 		probe: probeRow
 			? { reachable: probeRow.reachable, message: probeRow.message }
@@ -1070,6 +1114,7 @@ export async function readReviewPlan(
 			createdAt: null,
 			summary: null,
 			cost: null,
+			costUnpricedReason: null,
 			designRevision: null,
 			savedRevision,
 			digest: null,
@@ -1122,6 +1167,7 @@ export async function readReviewPlan(
 		createdAt: plan.created_at.toISOString(),
 		summary: planCounts(plan.metadata?.plan_result),
 		cost: cost ? { totalMonthly: cost.total_monthly, currency: cost.currency } : null,
+		costUnpricedReason: cost ? null : readUnpricedReason(plan.metadata?.cost_estimate),
 		designRevision,
 		savedRevision,
 		digest: receiptDigest && SHA256_HEX.test(receiptDigest) ? receiptDigest : null,

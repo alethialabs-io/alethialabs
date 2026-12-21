@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The evidence detail drawer — the full drill-down in-place (no bounce to the job page).
-// Three tabs over one environment, ALWAYS all rendered: Report (per-control verdicts +
+// Four tabs over one environment, ALWAYS all rendered: Report (per-control verdicts +
 // findings + coverage blind-spots + env waivers), Receipt (signed/unsigned + field grid +
-// sealed exception + download), and Drift (per-resource divergence). A tab without data
+// sealed exception + download), Drift (per-resource divergence), and Security (the scan's
+// status and its reason). A tab without data
 // shows a purposeful empty state — the sheet can never open blank.
 //
 // The project name is the sheet's `SheetTitle` and the environment line its `SheetDescription`, so
@@ -24,10 +25,12 @@ import { cn } from "@repo/ui/utils";
 import type { EvidenceWaiver } from "@/lib/queries/evidence";
 import type { EvidenceEnvRow } from "../evidence-derive";
 import { stageShort } from "../evidence-derive";
+import { useTranslations } from "next-intl";
 import { EvIcon, isKnownCloud, stageTextClass } from "../evidence-status";
 import { DriftTab } from "./drift-tab";
 import { ReceiptTab } from "./receipt-tab";
 import { ReportTab } from "./report-tab";
+import { SecurityTab } from "./security-tab";
 
 /** The evidence detail drawer for one environment. */
 export function EvidenceDrawer({
@@ -47,6 +50,7 @@ export function EvidenceDrawer({
 	onClose: () => void;
 	onDownload: (row: EvidenceEnvRow) => void;
 }) {
+	const t = useTranslations("evidence.drawer");
 	return (
 		<Sheet open={Boolean(row)} onOpenChange={(o) => !o && onClose()}>
 			<SheetContent
@@ -57,7 +61,7 @@ export function EvidenceDrawer({
 					<>
 						<div className="shrink-0 border-b px-5 pb-3.5 pt-5">
 							<div className="mb-1.5 font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
-								Evidence detail
+								{t("eyebrow")}
 							</div>
 							<div className="flex items-center gap-2.5">
 								{isKnownCloud(row.provider) ? (
@@ -90,7 +94,7 @@ export function EvidenceDrawer({
 											href={`/${org}/~/jobs/${row.verify.jobId}`}
 											className="underline-offset-2 hover:underline"
 										>
-											View job
+											{t("viewJob")}
 										</Link>
 									</>
 								)}
@@ -103,9 +107,10 @@ export function EvidenceDrawer({
 							className="flex min-h-0 flex-1 flex-col"
 						>
 							<TabsList className="mx-5 mt-3.5 w-fit shrink-0">
-								<TabsTrigger value="report">Report</TabsTrigger>
-								<TabsTrigger value="receipt">Receipt</TabsTrigger>
-								<TabsTrigger value="drift">Drift</TabsTrigger>
+								<TabsTrigger value="report">{t("report")}</TabsTrigger>
+								<TabsTrigger value="receipt">{t("receipt")}</TabsTrigger>
+								<TabsTrigger value="drift">{t("drift")}</TabsTrigger>
+								<TabsTrigger value="security">{t("security")}</TabsTrigger>
 							</TabsList>
 
 							<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-4">
@@ -117,6 +122,9 @@ export function EvidenceDrawer({
 								</TabsContent>
 								<TabsContent value="drift">
 									<DriftTab row={row} />
+								</TabsContent>
+								<TabsContent value="security">
+									<SecurityTab org={org} row={row} />
 								</TabsContent>
 							</div>
 						</Tabs>

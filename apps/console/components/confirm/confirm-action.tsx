@@ -33,6 +33,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form
 import { Input } from "@repo/ui/input";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { z } from "zod";
 
 /**
@@ -114,15 +115,17 @@ export function ConfirmAction<V = never>({
 	title,
 	description,
 	confirmLabel,
-	pendingLabel = "Working…",
+	pendingLabel,
 	severity,
 	gate,
-	gateLabel = "What must be resolved first",
+	gateLabel,
 	blocked = false,
 	mutation,
 	variables,
 	run,
 }: ConfirmActionProps<V>) {
+	const t = useTranslations("shell.confirm");
+	const working = pendingLabel ?? t("working");
 	const [running, setRunning] = useState(false);
 	const pending = mutation ? mutation.isPending : running;
 	// Set on the click itself, because `pending` only changes on the next render. Cleared when the
@@ -178,7 +181,14 @@ export function ConfirmAction<V = never>({
 				onOpenChange(next);
 			}}
 		>
-			<AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+			{/* Never wider than itself (beta run 2026-12-21): a consequence or a subject can be one
+			    unbroken token — a resource address such as
+			    `module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_eks_node_group.this[0]`
+			    — whose min-content width stretched the dialog's grid column past the dialog, so it
+			    scrolled sideways and Cancel and the confirm button left the screen. `wrap-anywhere`
+			    lets such a token break, which also lowers its min-content width, so the column holds;
+			    `overflow-x-hidden` makes sideways scrolling impossible rather than merely unlikely. */}
+			<AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere">
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
@@ -190,7 +200,7 @@ export function ConfirmAction<V = never>({
 					<div
 						aria-live="polite"
 						role="region"
-						aria-label={gateLabel}
+						aria-label={gateLabel ?? t("gate")}
 						tabIndex={0}
 						className="max-h-[40dvh] overflow-y-auto"
 					>
@@ -202,21 +212,21 @@ export function ConfirmAction<V = never>({
 						subject={severity.subject}
 						consequences={severity.consequences}
 						confirmLabel={confirmLabel}
-						pendingLabel={pendingLabel}
+						pendingLabel={working}
 						pending={pending}
 						blocked={blocked}
 						onConfirm={confirm}
 					/>
 				) : (
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
 						<Button
 							variant="destructive"
 							disabled={pending || blocked}
 							aria-busy={pending}
 							onClick={confirm}
 						>
-							{pending ? pendingLabel : confirmLabel}
+							{pending ? working : confirmLabel}
 						</Button>
 					</AlertDialogFooter>
 				)}
@@ -249,6 +259,7 @@ function TypedConfirmation({
 	blocked,
 	onConfirm,
 }: TypedConfirmationProps) {
+	const t = useTranslations("shell.confirm");
 	const schema = useMemo(
 		() =>
 			z.object({
@@ -256,10 +267,10 @@ function TypedConfirmation({
 					.string()
 					.refine(
 						(value) => subject !== "" && value.trim() === subject,
-						`Type ${subject} exactly to confirm`,
+						t("typeExactly", { subject }),
 					),
 			}),
-		[subject],
+		[subject, t],
 	);
 	const form = useForm<z.infer<typeof schema>>({
 		resolver: zodResolver(schema),
@@ -270,12 +281,25 @@ function TypedConfirmation({
 
 	return (
 		<>
+			{/* The list scrolls on its own, like the gate, so a long one never pushes the typed field
+			    and the actions below the dialog's own scroll. Each item breaks anywhere: a resource
+			    address has no spaces to wrap at. Focusable and named so a keyboard can scroll it. */}
 			{consequences.length > 0 && (
-				<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-					{consequences.map((consequence) => (
-						<li key={consequence}>{consequence}</li>
-					))}
-				</ul>
+				<div
+					role="region"
+					aria-label={t("consequences")}
+					tabIndex={0}
+					data-slot="confirm-consequences"
+					className="max-h-[40dvh] min-w-0 overflow-y-auto"
+				>
+					<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+						{consequences.map((consequence) => (
+							<li key={consequence} className="min-w-0 wrap-anywhere">
+								{consequence}
+							</li>
+						))}
+					</ul>
+				</div>
 			)}
 			<Form {...form}>
 				<form onSubmit={form.handleSubmit(onConfirm)} className="grid gap-4">
@@ -285,8 +309,10 @@ function TypedConfirmation({
 						render={({ field }) => (
 							<FormItem>
 								<FormLabel className="text-ui-md font-normal">
-									<span>
-										Type <span className="font-mono font-medium">{subject}</span> to confirm
+									<span className="min-w-0 wrap-anywhere">
+										{t.rich("typeToConfirm", {
+											subject: () => <span className="font-mono font-medium">{subject}</span>,
+										})}
 									</span>
 								</FormLabel>
 								<FormControl>
@@ -301,7 +327,7 @@ function TypedConfirmation({
 						)}
 					/>
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
 						<Button
 							type="submit"
 							variant="destructive"

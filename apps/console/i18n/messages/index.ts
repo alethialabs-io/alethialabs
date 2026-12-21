@@ -2,24 +2,44 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Locale } from "../locales";
+import bgAgent from "./bg/agent.json";
+import bgAlerts from "./bg/alerts.json";
+import bgApprovals from "./bg/approvals.json";
 import bgAuth from "./bg/auth.json";
 import bgBilling from "./bg/billing.json";
 import bgBillingSettings from "./bg/billing-settings.json";
 import bgCheckout from "./bg/checkout.json";
+import bgCli from "./bg/cli.json";
 import bgCommon from "./bg/common.json";
 import bgDesign from "./bg/design.json";
+import bgEvidence from "./bg/evidence.json";
+import bgInvites from "./bg/invites.json";
 import bgOnboarding from "./bg/onboarding.json";
+import bgOverview from "./bg/overview.json";
 import bgPlans from "./bg/plans.json";
+import bgProjects from "./bg/projects.json";
+import bgRouteError from "./bg/route-error.json";
 import bgSupport from "./bg/support.json";
+import bgShell from "./bg/shell.json";
+import enAgent from "./en/agent.json";
+import enAlerts from "./en/alerts.json";
+import enApprovals from "./en/approvals.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
 import enBillingSettings from "./en/billing-settings.json";
 import enCheckout from "./en/checkout.json";
+import enCli from "./en/cli.json";
 import enCommon from "./en/common.json";
 import enDesign from "./en/design.json";
+import enEvidence from "./en/evidence.json";
+import enInvites from "./en/invites.json";
 import enOnboarding from "./en/onboarding.json";
+import enOverview from "./en/overview.json";
 import enPlans from "./en/plans.json";
+import enProjects from "./en/projects.json";
+import enRouteError from "./en/route-error.json";
 import enSupport from "./en/support.json";
+import enShell from "./en/shell.json";
 
 /**
  * The English catalogue, one namespace per file. It is the SOURCE: the message types
@@ -31,15 +51,25 @@ import enSupport from "./en/support.json";
  * never edit the same JSON object.
  */
 export const EN_MESSAGES = {
+	agent: enAgent,
 	common: enCommon,
 	design: enDesign,
+	alerts: enAlerts,
+	approvals: enApprovals,
+	evidence: enEvidence,
+	overview: enOverview,
 	auth: enAuth,
 	onboarding: enOnboarding,
 	checkout: enCheckout,
 	plans: enPlans,
+	projects: enProjects,
 	billing: enBilling,
 	billingSettings: enBillingSettings,
 	support: enSupport,
+	cli: enCli,
+	invites: enInvites,
+	routeError: enRouteError,
+	shell: enShell,
 };
 
 export type Messages = typeof EN_MESSAGES;
@@ -48,14 +78,24 @@ export type Messages = typeof EN_MESSAGES;
 export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 	en: EN_MESSAGES,
 	bg: {
+		agent: bgAgent,
 		common: bgCommon,
 		design: bgDesign,
+		alerts: bgAlerts,
+		approvals: bgApprovals,
+		evidence: bgEvidence,
+		overview: bgOverview,
 		auth: bgAuth,
 		onboarding: bgOnboarding,
 		checkout: bgCheckout,
 		plans: bgPlans,
+		projects: bgProjects,
 		billing: bgBilling,
 		billingSettings: bgBillingSettings,
 		support: bgSupport,
+		cli: bgCli,
+		invites: bgInvites,
+		routeError: bgRouteError,
+		shell: bgShell,
 	},
 };

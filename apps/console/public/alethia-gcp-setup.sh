@@ -4,21 +4,28 @@
 #
 # Keyless GCP connector setup — DIRECT OIDC federation from the Alethia issuer.
 # Creates a Workload Identity Pool with an OIDC provider that trusts Alethia's control-plane
-# issuer directly (no AWS hop), pinned to the fixed workload subject + audience the console
-# mints, binds a provisioner service account, and prints an external_account credential config.
+# issuer directly (no AWS hop), pinned to YOUR organization's connector subject + the audience the
+# console mints, binds a provisioner service account, and prints an external_account credential config.
 # Alethia authenticates by presenting a short-lived minted JWT it writes to a token file that
 # google-auth re-reads — no service-account key, no static credential.
 set -euo pipefail
 
 ISSUER_URL="${ALETHIA_ISSUER_URL:-${2:-https://alethialabs.io/api/oidc}}"
 AUDIENCE="${ALETHIA_GCP_AUDIENCE:-alethia-gcp-wif}" # must equal GCP_TOKEN_AUDIENCE (session/gcp.ts)
-SUBJECT="alethia-connector"                         # must equal WORKLOAD_SUBJECT (lib/oidc/issuer.ts)
 POOL_ID="alethia-pool"
 PROVIDER_ID="alethia-oidc-provider"
 SA_NAME="alethia-provisioner"
 # Placeholder token path — Alethia's runner overrides credential_source.file with its own temp
 # file at provision time; the console supplies the token programmatically (ignores this path).
 TOKEN_FILE="/var/run/alethia/gcp-oidc-token"
+# The permission set this script grants is VERSIONED: infra/connector/gcp/permissions.json is the one
+# source, written into this script and main.tf alike. The version is stamped in the provisioner
+# service account's description, so Alethia can tell a connection made by an older script and refuse
+# a plan up front. Re-running this script upgrades an existing connection in place.
+# >>> generated:gcp-version — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+CONNECTOR_PERMISSIONS_VERSION="1"
+CONNECTOR_VERSION_MARKER="alethia:connector-version"
+# <<< generated:gcp-version
 
 if [ -z "${1:-}" ]; then
   echo "Usage: $0 <GCP_PROJECT_ID> [ISSUER_URL]"
@@ -29,6 +36,19 @@ if [ -z "${1:-}" ]; then
 fi
 
 PROJECT_ID="$1"
+
+# This organization's connector subject. The Alethia connect sheet puts it in the command it shows
+# (ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id>). The trust written below
+# accepts that subject and no other, so only that Alethia organization can use it. MUST match
+# connectorWorkloadSubject (packages/workload-identity/src/subject.ts).
+SUBJECT="${ALETHIA_CONNECTOR_SUBJECT:-}"
+SUBJECT_RE='^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
+  echo "ERROR: ALETHIA_CONNECTOR_SUBJECT must be your organization's connector subject" >&2
+  echo "       (alethia:connector:org:<organization id>). Copy the setup command from the" >&2
+  echo "       Alethia connect sheet, which sets it for you." >&2
+  exit 1
+fi
 
 echo "==> Setting project to ${PROJECT_ID}"
 gcloud config set project "${PROJECT_ID}"
@@ -45,6 +65,7 @@ echo "==> Enabling required APIs..."
 # apply time on database / cache / queue / topic / nosql / secrets / registry / bucket:
 #   "Error 403: <X> API has not been used in project ... before or it is disabled"
 # Verified against a real max-config apply on GCP.
+# >>> generated:gcp-apis — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 gcloud services enable \
   iam.googleapis.com \
   sts.googleapis.com \
@@ -62,17 +83,20 @@ gcloud services enable \
   firestore.googleapis.com \
   storage.googleapis.com \
   cloudkms.googleapis.com
+# <<< generated:gcp-apis
 
 SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 echo ""
 echo "==> Creating service account ${SA_NAME}..."
+# The description carries the permission set version; the console reads it before every plan.
+SA_DESCRIPTION="Used by Alethia to provision GKE clusters and Google Cloud resources (${CONNECTOR_VERSION_MARKER}=${CONNECTOR_PERMISSIONS_VERSION})"
 if gcloud iam service-accounts describe "${SA_EMAIL}" &>/dev/null; then
-  echo "    Service account already exists, skipping."
+  echo "    Service account already exists."
 else
   gcloud iam service-accounts create "${SA_NAME}" \
     --display-name="Alethia Provisioner" \
-    --description="Used by Alethia to provision GKE clusters and Google Cloud resources"
+    --description="${SA_DESCRIPTION}"
 fi
 
 echo ""
@@ -92,6 +116,16 @@ upsert_role() {
   fi
   echo "    custom role ${id} ready."
 }
+# alethiaDnsZoneIam: roles/dns.admin does NOT include the zone-scoped IAM verbs, despite its name.
+# Without them google_dns_managed_zone_iam_member 403s on the first DNS-enabled environment.
+# alethiaDnsZoneList: the one permission external-dns needs that CANNOT be granted at zone scope
+# (managedZones.List(PROJECT) runs before any write). Granted to the standing external-dns account
+# below, never to the provisioner. Deliberately not roles/dns.reader, which also exposes every record.
+# >>> generated:gcp-custom-roles — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+upsert_role alethiaDnsZoneIam "Alethia DNS Zone IAM Binder" \
+  "dns.managedZones.getIamPolicy,dns.managedZones.setIamPolicy"
+upsert_role alethiaDnsZoneList "Alethia DNS Zone Lister" \
+  "dns.managedZones.list"
 upsert_role alethiaStorageProvisioner "Alethia Storage Bucket Provisioner" \
   "storage.buckets.create,storage.buckets.delete,storage.buckets.get,storage.buckets.list,storage.buckets.update,storage.buckets.getIamPolicy,storage.buckets.setIamPolicy"
 upsert_role alethiaFirestoreProvisioner "Alethia Firestore Provisioner" \
@@ -101,41 +135,35 @@ upsert_role alethiaPubSubProvisioner "Alethia Pub/Sub Provisioner" \
 upsert_role alethiaServiceAccountProvisioner "Alethia Add-on SA Provisioner" \
   "iam.serviceAccounts.create,iam.serviceAccounts.delete,iam.serviceAccounts.get,iam.serviceAccounts.list,iam.serviceAccounts.update,iam.serviceAccounts.getIamPolicy,iam.serviceAccounts.setIamPolicy"
 upsert_role alethiaProjectReader "Alethia Project Reader" \
-  "resourcemanager.projects.get"
-# roles/dns.admin does NOT include the zone-scoped IAM verbs, despite its name and despite a comment
-# in main.tf that claimed it did. Without these, google_dns_managed_zone_iam_member 403s on the first
-# DNS-enabled environment — 48 minutes into a full bar, and invisible to every floor run.
-upsert_role alethiaDnsZoneIam "Alethia DNS Zone IAM" \
-  "dns.managedZones.getIamPolicy,dns.managedZones.setIamPolicy"
-# The one permission external-dns needs that CANNOT be granted at zone scope: its Google provider
-# calls managedZones.List(PROJECT) unconditionally before it writes anything, and
-# `gcloud iam list-testable-permissions` on a managed zone does not offer dns.managedZones.list at
-# all. Granted to the standing external-dns account below, never to the provisioner. Deliberately
-# not roles/dns.reader, which would also expose every RECORD in every zone (#2811).
-upsert_role alethiaDnsZoneList "Alethia DNS Zone Lister" \
-  "dns.managedZones.list"
+  "resourcemanager.projects.get,serviceusage.services.get"
+# <<< generated:gcp-custom-roles
 
 echo ""
 echo "==> Granting least-privilege provisioning roles to the service account..."
 # Predefined roles for services whose Google-maintained admin set is tightly scoped + churns (GKE, etc.),
 # plus the six custom roles above. In place of account-wide roles/editor. Matches infra/connector/gcp/main.tf.
-for ROLE in \
-  roles/container.admin \
-  roles/compute.networkAdmin \
-  roles/compute.securityAdmin \
-  roles/servicenetworking.networksAdmin \
-  roles/cloudsql.admin \
-  roles/redis.admin \
-  roles/dns.admin \
-  roles/artifactregistry.admin \
-  roles/secretmanager.admin \
-  roles/iam.serviceAccountUser \
-  "projects/${PROJECT_ID}/roles/alethiaStorageProvisioner" \
-  "projects/${PROJECT_ID}/roles/alethiaFirestoreProvisioner" \
-  "projects/${PROJECT_ID}/roles/alethiaPubSubProvisioner" \
-  "projects/${PROJECT_ID}/roles/alethiaServiceAccountProvisioner" \
-  "projects/${PROJECT_ID}/roles/alethiaProjectReader" \
-  "projects/${PROJECT_ID}/roles/alethiaDnsZoneIam"; do
+# >>> generated:gcp-provisioner-roles — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+PROVISIONER_ROLES=(
+  roles/container.admin
+  roles/compute.networkAdmin
+  roles/compute.securityAdmin
+  roles/servicenetworking.networksAdmin
+  roles/cloudsql.admin
+  roles/redis.admin
+  roles/dns.admin
+  roles/artifactregistry.admin
+  roles/secretmanager.admin
+  roles/cloudkms.admin
+  roles/iam.serviceAccountUser
+  "projects/${PROJECT_ID}/roles/alethiaDnsZoneIam"
+  "projects/${PROJECT_ID}/roles/alethiaStorageProvisioner"
+  "projects/${PROJECT_ID}/roles/alethiaFirestoreProvisioner"
+  "projects/${PROJECT_ID}/roles/alethiaPubSubProvisioner"
+  "projects/${PROJECT_ID}/roles/alethiaServiceAccountProvisioner"
+  "projects/${PROJECT_ID}/roles/alethiaProjectReader"
+)
+# <<< generated:gcp-provisioner-roles
+for ROLE in "${PROVISIONER_ROLES[@]}"; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
     --member="serviceAccount:${SA_EMAIL}" \
     --role="${ROLE}" \
@@ -143,6 +171,10 @@ for ROLE in \
     --quiet >/dev/null
 done
 echo "    Granted ${PROJECT_ID} provisioning roles."
+# Stamp the permission set this run granted. Updating an existing account is what makes a re-run an
+# upgrade the console can see; the roles above are already updated in place.
+gcloud iam service-accounts update "${SA_EMAIL}" --description="${SA_DESCRIPTION}" --quiet >/dev/null
+echo "    Stamped ${CONNECTOR_VERSION_MARKER}=${CONNECTOR_PERMISSIONS_VERSION}."
 
 echo ""
 echo "==> Creating the keyless Cloud SQL app identity..."
@@ -219,12 +251,19 @@ else
     --description="Trusts the Alethia OIDC issuer for keyless federation"
 fi
 
+# Only Alethia connector subjects may federate through this pool's provider at all.
+ATTRIBUTE_CONDITION="assertion.sub.startsWith('alethia:connector:org:')"
+
 echo ""
 echo "==> Creating OIDC provider (trusting the Alethia issuer)..."
 if gcloud iam workload-identity-pools providers describe "${PROVIDER_ID}" \
   --location="global" \
   --workload-identity-pool="${POOL_ID}" &>/dev/null; then
-  echo "    Provider already exists, skipping."
+  echo "    Provider already exists, updating its attribute condition."
+  gcloud iam workload-identity-pools providers update-oidc "${PROVIDER_ID}" \
+    --location="global" \
+    --workload-identity-pool="${POOL_ID}" \
+    --attribute-condition="${ATTRIBUTE_CONDITION}" >/dev/null
 else
   gcloud iam workload-identity-pools providers create-oidc "${PROVIDER_ID}" \
     --location="global" \
@@ -232,11 +271,15 @@ else
     --issuer-uri="${ISSUER_URL}" \
     --allowed-audiences="${AUDIENCE}" \
     --attribute-mapping="google.subject=assertion.sub" \
+    --attribute-condition="${ATTRIBUTE_CONDITION}" \
     --display-name="Alethia OIDC Provider"
 fi
 
-# Bind ONLY the fixed workload subject (not the whole pool) to the provisioner SA.
-PRINCIPAL="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/subject/${SUBJECT}"
+# Bind ONLY this organization's connector subject (never the whole pool) to the provisioner SA. The
+# binding is the per-organization control; the provider's attribute condition above admits only
+# Alethia connector subjects into the pool at all.
+PRINCIPAL_BASE="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/subject"
+PRINCIPAL="${PRINCIPAL_BASE}/${SUBJECT}"
 
 echo ""
 echo "==> Waiting for IAM propagation..."
@@ -248,6 +291,13 @@ gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
   --role="roles/iam.workloadIdentityUser" \
   --member="${PRINCIPAL}" \
   --quiet
+
+# A binding written by an earlier version of this script named a subject that was not scoped to an
+# organization. Remove it if present; nothing is minted for it any more.
+gcloud iam service-accounts remove-iam-policy-binding "${SA_EMAIL}" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="${PRINCIPAL_BASE}/alethia-connector" \
+  --quiet >/dev/null 2>&1 || true
 
 OUTPUT_FILE="alethia-wif-config.json"
 

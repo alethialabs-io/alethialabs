@@ -96,5 +96,6 @@
 	"noPermission": "You don't have permission to do that.",
 	"supportCaseNotFound": "This case doesn't exist, or you don't have access to it.",
 	"supportCaseChanged": "This case changed while you were looking at it. Refresh and try again.",
-	"createOrgBeforeSubscribing": "Create an organization before subscribing to a plan."
+	"createOrgBeforeSubscribing": "Create an organization before subscribing to a plan.",
+	"releaseEmailsNotOffered": "Release emails are not offered on this instance."
 }

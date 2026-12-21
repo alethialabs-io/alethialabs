@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Connector permission preflight — what the connect flow, the health sweep and the plan/deploy gate
+// call. One entry per question:
+//   - aws/gcp/azureConnectorPermissions: the verdict, for a caller that already holds
+//     the cloud credential (the health probes);
+//   - connectorPermissionRefusalFor(identity): authenticate, check, and say why a plan or a deploy
+//     must not start — or null. Called before anything is queued, so a stale connection costs nothing.
+// Clouds without a versioned permission set answer null (no refusal).
+
+import { eq } from "drizzle-orm";
+import { getServiceDb } from "@/lib/db";
+import { cloudIdentities, type CloudIdentity } from "@/lib/db/schema";
+import { workloadAssertionSourceConfigured, workloadSubjectFor } from "@/lib/oidc/assertion-source";
+import { log } from "@/lib/observability/log";
+import { AWS_CONNECTOR_PERMISSIONS_VERSION } from "../generated/aws-connector-permissions";
+import { AZURE_CONNECTOR_PERMISSIONS_VERSION } from "../generated/azure-connector-permissions";
+import { GCP_CONNECTOR_PERMISSIONS_VERSION } from "../generated/gcp-connector-permissions";
+import { assumeAwsRole, type AwsSession } from "../session/aws";
+import { assumeAzureIdentity } from "../session/azure";
+import { externalAccountClientFromWif } from "../session/gcp";
+import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
+import { checkAzureConnectorPermissions, principalIdFromToken, restAzurePort } from "./azure";
+import {
+	type ConnectorPermissionCheck,
+	type RefusalSubject,
+	connectorPermissionRefusal,
+	decideConnectorPermissions,
+} from "./evaluate";
+import { checkGcpConnectorPermissions, restGcpPort, serviceAccountFromImpersonationUrl } from "./gcp";
+
+/** The whole check's ceiling: past it the verdict is "unknown" and nothing is refused. */
+const PREFLIGHT_BUDGET_MS = 20_000;
+
+/** The clouds that carry a versioned connector permission set. */
+const VERSIONED = new Set<CloudIdentity["provider"]>(["aws", "gcp", "azure"]);
+
+/** The "could not tell" verdict at a required version. */
+function unknownAt(requiredVersion: number): ConnectorPermissionCheck {
+	return decideConnectorPermissions({
+		requiredVersion,
+		roleVersion: null,
+		simulatedMissing: null,
+		policyMissing: null,
+	});
+}
+
+/** Runs a check bounded by {@link PREFLIGHT_BUDGET_MS}; past it the verdict is "unknown". */
+async function bounded(
+	requiredVersion: number,
+	run: () => Promise<ConnectorPermissionCheck>,
+): Promise<ConnectorPermissionCheck> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<ConnectorPermissionCheck>((resolve) => {
+		timer = setTimeout(() => resolve(unknownAt(requiredVersion)), PREFLIGHT_BUDGET_MS);
+	});
+	try {
+		return await Promise.race([run(), timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Checks an AWS role with a session already assumed into it. */
+export function awsConnectorPermissions(
+	session: AwsSession,
+	roleArn: string,
+): Promise<ConnectorPermissionCheck> {
+	return bounded(AWS_CONNECTOR_PERMISSIONS_VERSION, () =>
+		checkAwsConnectorPermissions(roleArn, sdkIamPort(session)),
+	);
+}
+
+/** Checks a GCP provisioner service account with an access token already minted for it. */
+export function gcpConnectorPermissions(
+	accessToken: string,
+	projectId: string,
+	serviceAccountEmail: string,
+): Promise<ConnectorPermissionCheck> {
+	return bounded(GCP_CONNECTOR_PERMISSIONS_VERSION, () =>
+		checkGcpConnectorPermissions(projectId, serviceAccountEmail, restGcpPort(accessToken)),
+	);
+}
+
+/** Checks an Azure managed identity with an ARM token already acquired as it. */
+export function azureConnectorPermissions(
+	accessToken: string,
+	subscriptionId: string,
+): Promise<ConnectorPermissionCheck> {
+	return bounded(AZURE_CONNECTOR_PERMISSIONS_VERSION, () =>
+		checkAzureConnectorPermissions(subscriptionId, principalIdFromToken(accessToken), restAzurePort(accessToken)),
+	);
+}
+
+/**
+ * The names a probe stores in `missing_permissions` for a stale check: the permissions when they are
+ * known, else the version gap (a connection stamped with an older set that could not be inspected).
+ */
+export function missingPermissionLabels(check: ConnectorPermissionCheck): string[] {
+	if (check.status !== "stale") return [];
+	if (check.missing.length > 0) return check.missing;
+	const current = check.roleVersion === null ? "unversioned" : `v${check.roleVersion}`;
+	return [`connector permission set v${check.requiredVersion} (this connection: ${current})`];
+}
+
+/** Authenticates as the connection and checks it, or null when it cannot be checked at all. */
+async function checkIdentity(
+	identity: Pick<CloudIdentity, "provider" | "credentials" | "org_id">,
+): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject } | null> {
+	try {
+		if (identity.provider === "aws") {
+			const roleArn = identity.credentials.role_arn;
+			if (!roleArn) return null;
+			const session = await assumeAwsRole(identity, { purpose: "preflight" });
+			return {
+				check: await awsConnectorPermissions(session, roleArn),
+				subject: { cloud: "AWS", principal: roleArn },
+			};
+		}
+		if (identity.provider === "gcp") {
+			const wif = identity.credentials.wif_config;
+			const projectId = identity.credentials.project_id;
+			const email = serviceAccountFromImpersonationUrl(wif?.service_account_impersonation_url);
+			if (!wif || !projectId || !email) return null;
+			const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
+			if (!client) return null;
+			const token = (await client.getAccessToken()).token;
+			if (!token) return null;
+			return {
+				check: await gcpConnectorPermissions(token, projectId, email),
+				subject: { cloud: "GCP", principal: email, noun: "service account" },
+			};
+		}
+		if (identity.provider === "azure") {
+			const { subscription_id: subscriptionId, tenant_id: tenantId, client_id: clientId } =
+				identity.credentials;
+			if (!subscriptionId || !tenantId || !clientId) return null;
+			const token = (await assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity.org_id)).getToken("https://management.azure.com/.default"))
+				?.token;
+			if (!token) return null;
+			return {
+				check: await azureConnectorPermissions(token, subscriptionId),
+				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
+			};
+		}
+	} catch {
+		// Cannot authenticate: the health probe owns "disconnected"; the preflight does not refuse.
+		return null;
+	}
+	return null;
+}
+
+/**
+ * Why a plan or a deploy on this connection must not start, or null to go ahead. Refuses only a
+ * connection SHOWN to be stale; one that cannot be authenticated or inspected is not refused here (the
+ * health probe owns "disconnected", and the apply names what it lacks). A refusal is also written to the
+ * identity — status `degraded` with the missing permissions — so the Connectors page says the same.
+ */
+export async function connectorPermissionRefusalFor(
+	identity: Pick<CloudIdentity, "id" | "provider" | "credentials" | "org_id">,
+): Promise<string | null> {
+	if (!VERSIONED.has(identity.provider) || !workloadAssertionSourceConfigured()) return null;
+	const result = await checkIdentity(identity);
+	if (!result) return null;
+	const { check, subject } = result;
+	const refusal = connectorPermissionRefusal(check, subject);
+	if (!refusal) return null;
+	log.warn("connector permission preflight refused", {
+		identity_id: identity.id,
+		provider: identity.provider,
+		role_version: check.roleVersion ?? undefined,
+		required_version: check.requiredVersion,
+		evidence: check.evidence,
+		missing_permissions: check.missing.join(",") || undefined,
+	});
+	await getServiceDb()
+		.update(cloudIdentities)
+		.set({
+			status: "degraded",
+			missing_permissions: missingPermissionLabels(check),
+			last_tested_at: new Date(),
+			updated_at: new Date(),
+		})
+		.where(eq(cloudIdentities.id, identity.id))
+		.catch(() => undefined);
+	return refusal;
+}
+
+/**
+ * The plan/deploy gate's entry: loads the identity a job is about to carry and asks
+ * {@link connectorPermissionRefusalFor}. The caller has already authorised the identity for this actor
+ * and passes its provider.
+ */
+export async function connectorPermissionRefusalForIdentityId(
+	identityId: string,
+	provider: CloudIdentity["provider"],
+): Promise<string | null> {
+	// Nothing to check for a cloud without a versioned set, or on an instance that cannot federate —
+	// decided before the identity is read, so neither case costs a query.
+	if (!VERSIONED.has(provider) || !workloadAssertionSourceConfigured()) return null;
+	const [identity] = await getServiceDb()
+		.select({
+			id: cloudIdentities.id,
+			provider: cloudIdentities.provider,
+			credentials: cloudIdentities.credentials,
+			org_id: cloudIdentities.org_id,
+		})
+		.from(cloudIdentities)
+		.where(eq(cloudIdentities.id, identityId))
+		.limit(1);
+	if (!identity) return null;
+	return connectorPermissionRefusalFor(identity);
+}

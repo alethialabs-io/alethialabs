@@ -13,6 +13,7 @@
 // For a removal the safe choice is the primary one: "Keep it" rejects the proposal; "Accept removal"
 // stages the removal in the draft, where nothing is destroyed until Review plan → Deploy.
 
+import { useTranslations } from "next-intl";
 import { FileText } from "lucide-react";
 import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import { Button } from "@repo/ui/button";
@@ -47,6 +48,7 @@ function repoName(url: string): string {
 function Reason({ evidence }: { evidence: ProposalEvidence }) {
 	const where = `${repoName(evidence.repo_url)} · ${evidence.path}${evidence.line ? `:${evidence.line}` : ""}`;
 	const href = evidenceHref(evidence);
+	const t = useTranslations("design.proposalChange");
 	return (
 		<li className="flex flex-col gap-1.5 border border-border bg-background px-2.5 py-2">
 			<span className="flex flex-wrap items-center gap-2">
@@ -59,7 +61,8 @@ function Reason({ evidence }: { evidence: ProposalEvidence }) {
 					<span className="font-mono text-ui-sm">{where}</span>
 				)}
 				<StatusBadge
-					status={evidence.verified ? "Found in the scan" : "Not found in the scanned files"}
+					status={evidence.verified ? "found" : "not-found"}
+					label={evidence.verified ? t("found") : t("notFound")}
 					tier={evidence.verified ? "active" : "idle"}
 					className="ml-auto"
 				/>
@@ -77,21 +80,23 @@ function settingsOf(payload: Record<string, unknown>): { field: string; value: s
 		.map(([field, value]) => ({ field: field.replaceAll("_", " "), value: String(value) }));
 }
 
+type ProposalChangeT = ReturnType<typeof useTranslations<"design.proposalChange">>;
+
 /** How sure a change is, in a sentence: the word, and what it rests on. */
-function surenessSentence(change: ProposalChange): string {
+function surenessSentence(t: ProposalChangeT, change: ProposalChange): string {
 	const count = reasonCount(change);
-	if (count.total === 0) return "No file was cited for it.";
-	if (count.unverifiedOnly) return "None of its reasons were found in the files the scan read.";
+	if (count.total === 0) return t("sure.none");
+	if (count.unverifiedOnly) return t("sure.unverified");
 	if (count.verified === count.total) {
-		return count.total === 1 ? "Its reason was found in the files the scan read." : "Every reason was found in the files the scan read.";
+		return count.total === 1 ? t("sure.one") : t("sure.every");
 	}
-	return `${count.verified} of ${count.total} reasons were found in the files the scan read.`;
+	return t("sure.some", { verified: count.verified, total: count.total });
 }
 
 /** The cost section's line. */
-function costLine(change: ProposalChange, basis: "live" | "fallback"): string {
-	if (!change.cost) return "Not priced: choose a cloud account to price this proposal.";
-	const prices = basis === "live" ? "live prices" : "built-in prices";
+function costLine(t: ProposalChangeT, change: ProposalChange, basis: "live" | "fallback"): string {
+	if (!change.cost) return t("notPriced");
+	const prices = basis === "live" ? t("livePrices") : t("builtInPrices");
 	if (change.op === "CREATE") return `${formatMonthlyRate(change.cost.monthly)} · ${prices}`;
 	const delta = formatMonthlyDelta(change.op === "DELETE" ? -change.cost.monthly : change.cost.monthly);
 	return `${delta} · ${prices}`;
@@ -107,6 +112,7 @@ export function ProposalChangePanel({
 	projectId: string;
 	changeset: ProposalChangeset;
 }) {
+	const t = useTranslations("design.proposalChange");
 	const node = nodeOfKind(useAnyNode(nodeId), "proposal");
 	const close = useCloseInspector();
 	const board = useBoard();
@@ -154,40 +160,40 @@ export function ProposalChangePanel({
 	const actions = decided ? (
 		<>
 			<Button type="button" size="sm" disabled={pending} onClick={takeIn}>
-				Add to draft
+				{t("addToDraft")}
 			</Button>
 			<Button
 				type="button"
 				size="sm"
 				variant="ghost"
 				pending={pending}
-				aria-label={`Undo accepting ${title}`}
+				aria-label={t("undoAria", { name: title })}
 				onClick={() => void take("pending")}
 			>
-				Undo
+				{t("undo")}
 			</Button>
 		</>
 	) : removal ? (
 		<>
 			<Button type="button" size="sm" pending={pending} onClick={() => void take("rejected")}>
-				Keep it
+				{t("keep")}
 			</Button>
 			<Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void take("accepted")}>
-				Accept removal
+				{t("acceptRemoval")}
 			</Button>
 		</>
 	) : (
 		<>
 			<Button type="button" size="sm" pending={pending} onClick={() => void take("accepted")}>
-				Accept
+				{t("accept")}
 			</Button>
 			{kind !== null && (
 				<Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void edit()}>
-					Edit
+					{t("edit")}
 				</Button>
 			)}
 			<Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void take("rejected")}>
-				Reject
+				{t("reject")}
 			</Button>
 		</>
 	);
@@ -205,15 +211,14 @@ export function ProposalChangePanel({
 			<div className="space-y-5" data-testid="proposal-change-panel">
 				{decided && (
 					<section className="space-y-2" data-testid="proposal-decided">
-						<SectionHeading level={3} title="Decided" />
+						<SectionHeading level={3} title={t("decided")} />
 						<p className="text-ui-sm">
-							{stagedDecisionSentence(change.decision, decided.decider)}. It is staged, and not in this draft yet:
-							add it to the draft to see it in the design. Saving without it keeps it staged.
+							{t("stagedNote", { decision: stagedDecisionSentence(change.decision, decided.decider) })}
 						</p>
 					</section>
 				)}
 				<section className="space-y-2">
-					<SectionHeading level={3} title="Why" />
+					<SectionHeading level={3} title={t("why")} />
 					{change.why.length > 0 ? (
 						<ul className="space-y-2">
 							{change.why.map((e, i) => (
@@ -221,26 +226,26 @@ export function ProposalChangePanel({
 							))}
 						</ul>
 					) : (
-						<p className="text-ui-sm text-muted-foreground">No file was cited for this change.</p>
+						<p className="text-ui-sm text-muted-foreground">{t("noFile")}</p>
 					)}
 				</section>
 				<section className="space-y-2">
-					<SectionHeading level={3} title="Cost" />
-					<p className="font-mono text-ui-sm">{costLine(change, change.cost?.basis ?? "fallback")}</p>
+					<SectionHeading level={3} title={t("cost")} />
+					<p className="font-mono text-ui-sm">{costLine(t, change, change.cost?.basis ?? "fallback")}</p>
 				</section>
 				{/* An agent's change: its own confidence is not evidence, so "How sure" is not shown. */}
 				{node.data.config.origin !== "agent" && (
 					<section className="space-y-2">
-						<SectionHeading level={3} title="How sure" />
+						<SectionHeading level={3} title={t("howSure")} />
 						<p className="text-ui-sm">
 							<span className="font-medium capitalize">{confidenceWord(change.confidence)}</span>
-							<span className="text-muted-foreground"> · {surenessSentence(change)}</span>
+							<span className="text-muted-foreground"> · {surenessSentence(t, change)}</span>
 						</p>
 					</section>
 				)}
 				{!removal && (
 					<section className="space-y-2">
-						<SectionHeading level={3} title={change.op === "UPDATE" ? "What it changes" : "What it adds"} />
+						<SectionHeading level={3} title={change.op === "UPDATE" ? t("whatChanges") : t("whatAdds")} />
 						<dl className="flex flex-col gap-1 text-ui-sm">
 							{settingsOf(change.payload).map((s) => (
 								<div key={s.field} className="flex gap-3">
@@ -255,7 +260,7 @@ export function ProposalChangePanel({
 					{actions}
 					{position >= 0 && (
 						<span className="ml-auto text-ui-xs text-muted-foreground">
-							{position + 1} of {left.length}
+							{t("position", { position: position + 1, total: left.length })}
 						</span>
 					)}
 				</div>

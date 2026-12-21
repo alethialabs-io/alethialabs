@@ -65,7 +65,7 @@ submits a configuration you already have. See
 
 | Resource | Value |
 | --- | --- |
-| Workload Identity Pool and OIDC provider | `alethia-pool`, `alethia-oidc-provider`. Issuer `https://alethialabs.io/api/oidc`, audience `alethia-gcp-wif`, subject `alethia-connector`. |
+| Workload Identity Pool and OIDC provider | `alethia-pool`, `alethia-oidc-provider`. Issuer `https://alethialabs.io/api/oidc`, audience `alethia-gcp-wif`. The provider admits only Alethia connector subjects; the service account is bound to your organization's subject `alethia:connector:org:<organization id>` alone. |
 | Provisioner service account | `alethia-provisioner`, which the pool may impersonate. |
 | Application database account | `alethia-appdb`, for [password-free Cloud SQL](#password-free-cloud-sql). |
 | external-dns account | `alethia-external-dns`. It can list zone names only; record writes are granted per zone at deploy time. |
@@ -129,9 +129,16 @@ one database identity per environment instead.
 ### Verification
 
 When you select **Connect**, the console exchanges a token through your pool and runs a Compute
-read call. No runner is involved. The account then shows **Connected**, **Limited permissions**
-(missing permissions are listed), or **Verification failed**. To fix a failed check, see
-[Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
+read call. Then it checks the permission set version that the setup writes into the
+`alethia-provisioner` description. If it is old, `projects.testIamPermissions` finds what is missing.
+The account shows **Connected**, **Limited permissions** (missing permissions are listed), or
+**Verification failed**. See [Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
+
+## Upgrade the connection
+
+Before each plan and deploy, Alethia checks the permission set again. A service account without a
+permission the templates need stops the plan before anything is created, and the message names what
+is missing. To upgrade, run the setup command or `tofu apply` again, then select **Re-verify**.
 
 ## Stop Alethia's access
 

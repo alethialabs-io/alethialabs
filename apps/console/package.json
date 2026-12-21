@@ -1,6 +1,6 @@
 {
   "name": "console",
-  "version": "0.2.33",
+  "version": "0.2.34",
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/sync-public-assets.mjs && node scripts/gen-docs-index.mjs && next dev --turbopack ",
@@ -118,6 +118,7 @@
     "@aws-sdk/client-eks": "^3.1189.0",
     "@aws-sdk/client-elastic-load-balancing-v2": "^3.1189.0",
     "@aws-sdk/client-elasticache": "^3.1189.0",
+    "@aws-sdk/client-iam": "^3.1189.0",
     "@aws-sdk/client-rds": "^3.1189.0",
     "@aws-sdk/client-resource-groups-tagging-api": "^3.1189.0",
     "@aws-sdk/client-s3": "^3.1189.0",

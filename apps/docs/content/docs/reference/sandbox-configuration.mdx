@@ -8,9 +8,8 @@ variables read by the **runner**. This page is the reference for those variables
 selects, its default, and the accepted values.
 
 <Callout type="info">
-  These variables are read on the runner, and the container backend applies only to **untrusted
-  bring-your-own** work on the managed fleet. The default backend (`Passthrough`) ignores most of
-  them. For the enabling sequence on the fleet, see the
+  These variables are read on the runner. On a runner that Alethia operates, every job runs in the
+  container backend. For the enabling sequence on the fleet, see the
   [managed provisioning runbook](/self-host/managed-provisioning).
 </Callout>
 
@@ -18,12 +17,22 @@ selects, its default, and the accepted values.
 
 `ALETHIA_SANDBOX_BACKEND` picks the isolation backend:
 
-- `container` selects the per-job `Container` backend.
-- Any other value (including unset) selects the in-process `Passthrough` backend — no isolation.
+| Value | Self-operated runner (`ALETHIA_RUNNER_OPERATOR=self`) | Any other runner |
+| --- | --- | --- |
+| Unset or `container` | The per-job `Container` backend | The per-job `Container` backend |
+| `passthrough` | Jobs run in the runner process, without isolation | Refused |
+| Anything else | Refused | Refused |
 
-When `ALETHIA_SANDBOX_BACKEND=container` is set but the container backend fails to initialize on a
-runner whose operator is not `self`, selection is **fail-closed**: the runner falls back to a
-`Passthrough` that refuses every job rather than silently running untrusted work unsandboxed.
+A runner that Alethia operates runs jobs for many organizations, so it runs every job in its own
+container, including jobs that use only Alethia's templates. Only an operator value of exactly `self`
+counts as self-operated. An empty or misspelled value is treated as a runner that Alethia operates.
+
+When the container backend cannot start, for example because the engine is not on `PATH`, the runner
+refuses every job. It never falls back to running jobs in its own process. On a self-operated runner,
+set `ALETHIA_SANDBOX_BACKEND=passthrough` to run jobs in the runner process instead.
+
+The runner checks its backend before it registers. If it cannot isolate the jobs it would claim, it
+writes the reason to standard error and exits.
 
 ## The container variables
 
@@ -35,6 +44,9 @@ These variables configure the `Container` backend. They are parsed by `NewContai
 | `ALETHIA_SANDBOX_IMAGE` | the runner's own image ref (`ALETHIA_RUNNER_IMAGE`) | The image the per-job container runs. If both this and `ALETHIA_RUNNER_IMAGE` are empty, the backend returns an error — an image is required. |
 | `ALETHIA_SANDBOX_NETWORK` | runtime default | The container `--network` value. Empty uses the runtime's default network. |
 | `ALETHIA_SANDBOX_EGRESS_ENFORCED` | unset (false) | Confirms that the runtime constrains egress. The managed fail-closed gate requires it (see below). |
+| `ALETHIA_SANDBOX_NETWORK_SEPARATED` | unset (false) | Confirms that the job network has no route to the host's private services or to the cloud metadata service. On a managed runner, it admits jobs that use only Alethia's templates. The runner checks the metadata service at start-up. |
+| `ALETHIA_SANDBOX_EGRESS` | unset | `per-job` runs each job container with no network of its own. The runner serves the job a proxy that admits only the hosts the job needs: registries, its cloud's API, the console, its repositories, and its own cluster's endpoints read from the job's state. On a managed runner, it admits all jobs, like `ALETHIA_SANDBOX_EGRESS_ENFORCED`. A repository given as an `ssh://` or `git@` remote can't be cloned in this mode: use its `https://` URL. |
+| `ALETHIA_SANDBOX_EGRESS_EXTRA_DOMAINS` | unset | Domains, separated by commas, that every job may reach through the per-job proxy. An entry that starts with a dot also admits every name under it. |
 | `ALETHIA_SANDBOX_MEMORY` | `2g` | The container `--memory` limit. |
 
 <Callout type="info">
@@ -59,9 +71,8 @@ engine maps that user to a different host user, which cannot read the job's file
 | Docker with `userns-remap` enabled | **Not supported.** The engine maps every container user away from the runner's user, so the job cannot read its files. |
 
 If the engine reports `userns-remap`, or does not answer the question, the container backend fails to
-initialize and names the cause. On a runner whose operator is not `self` that means the runner
-refuses every job (see [fail-closed behavior](#fail-closed-behavior)). On a `self` runner it falls back to
-the `Passthrough` backend, which runs jobs without isolation, and writes the reason to standard error.
+initialize and names the cause. The runner then refuses every job and does not start (see
+[fail-closed behavior](#fail-closed-behavior)).
 
 ## Read-only root filesystem
 
@@ -93,16 +104,16 @@ The grace window lets a foreground container runtime forward the interrupt to Op
 in-flight resource finishes, state is written, and the state lock is released before the process
 exits.
 
-## Enforcing isolation on the default backend
+## Bring-your-own IaC on a managed runner
 
-`ALETHIA_SANDBOX_ENFORCE_MANAGED` is the kill-switch for the default (`Passthrough`) path. When it
-is set, a `Passthrough` backend **refuses** to run on any runner whose operator is not `self`,
-instead of silently running unsandboxed. It never refuses a `self` operator, and when it is unset
-(the default) the `Passthrough` backend never refuses at all.
+`ALETHIA_SANDBOX_ENFORCE_MANAGED`, together with `ALETHIA_SANDBOX_EGRESS_ENFORCED`, lets a managed
+runner run bring-your-own IaC. Without both, a managed runner refuses that work before it clones the
+repository.
 
 ## Truthy values
 
-`ALETHIA_SANDBOX_EGRESS_ENFORCED` and `ALETHIA_SANDBOX_ENFORCE_MANAGED` are boolean flags. They are
+`ALETHIA_SANDBOX_EGRESS_ENFORCED`, `ALETHIA_SANDBOX_NETWORK_SEPARATED` and
+`ALETHIA_SANDBOX_ENFORCE_MANAGED` are boolean flags. They are
 read as true for any of these values (case-insensitive):
 
 ```text
@@ -119,10 +130,13 @@ Any other value — including unset — is read as false.
 Two gates depend on the variables above:
 
 - **Managed egress gate.** On an `operator=managed` runner, the container backend refuses to run an
-  egress-permitted stage unless `ALETHIA_SANDBOX_EGRESS_ENFORCED` is true. A no-egress stage (such
-  as `chart_scan`, which runs with `--network none`) is exempt.
-- **Backend fallback.** Requesting `ALETHIA_SANDBOX_BACKEND=container` on a non-`self` runner where
-  the backend cannot initialize yields a refusing `Passthrough`, never an unsandboxed run.
+  egress-permitted stage unless `ALETHIA_SANDBOX_EGRESS_ENFORCED` is true. A stage that uses only
+  Alethia's templates may also run when `ALETHIA_SANDBOX_NETWORK_SEPARATED` is true. A no-egress stage
+  (such as `chart_scan`, which runs with `--network none`) is exempt.
+- **No fallback.** A container backend that cannot start never yields an unsandboxed run. The runner
+  refuses every job, and does not start.
+- **Start-up check.** A managed runner with neither network flag, or whose network still reaches the
+  cloud metadata service, does not start.
 
 ## Where to go next
 

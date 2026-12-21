@@ -56,7 +56,14 @@ import {
 	PASSKEY_AUTOCOMPLETE,
 	shouldReportPasskeyFailure,
 } from "@/components/auth/passkey/passkey-sign-in";
-import { clearSentCode, readSentCode, resendCooldownLeft, writeSentCode } from "@/components/auth/sent-code";
+import { clearPrefillEmail, readPrefillEmail, writePrefillEmail } from "@/components/auth/prefill-email";
+import {
+	clearSentCode,
+	readLatestSentCode,
+	readSentCode,
+	resendCooldownLeft,
+	writeSentCode,
+} from "@/components/auth/sent-code";
 import {
 	codeSchema,
 	defineSignInWizard,
@@ -83,8 +90,10 @@ export type AuthMode = "login" | "signup";
  * than as "none", is what lets browser Back return to the address the page was opened on: the
  * engine resumes a URL that names no step at the step the user last moved to.
  *
- * The code step's address (`?email=…&step=code`, R6 A-25) is the form's to write: it puts the
- * address in the URL before it moves to that step, so a refresh there keeps both.
+ * The code step's URL names the step and nothing else (`?step=code`, R6 A-25). The address the code
+ * went to is NOT in the URL — it would reach server logs, analytics page views and `Referer` headers.
+ * This tab's record of the send (`sent-code.ts`) holds it, and the email step's gate reads it back
+ * on a refresh, so the code step still says where the code went.
  */
 function signInLocation(base: WizardLocation): WizardLocation {
 	return {
@@ -97,6 +106,12 @@ function signInLocation(base: WizardLocation): WizardLocation {
 		replace: base.replace,
 		leave: base.leave,
 	};
+}
+
+/** Whether `location` names a step that comes after the email step: the code, or "no account". */
+function pastEmailStep(location: WizardLocation): boolean {
+	const step = location.read(STEP_PARAM);
+	return step === SIGN_IN_STEPS.code || step === SIGN_IN_STEPS.noAccount;
 }
 
 /** The email step's gate of the form on screen, set by it (see `settleEmailStep`). */
@@ -572,8 +587,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	 * "no account" — so nothing re-sends it.
 	 */
 	const settleEmailStep = async (): Promise<Settlement> => {
-		const sent = readSentCode(mode, email);
+		const typed = form.getValues("email").trim();
+		// A URL past the email step with no address in the field is a refresh of the code (or "no
+		// account") step: the address is this tab's record of the send, not the URL's to carry.
+		const resuming = typed === "" && pastEmailStep(baseLocation);
+		const sent = resuming ? readLatestSentCode(mode) : readSentCode(mode, typed);
 		if (sent === null) return { kind: "not-started" };
+		if (resuming) form.setValue("email", sent.email);
 		return {
 			kind: "done",
 			continueAt: sent.route === "code" ? SIGN_IN_STEPS.code : SIGN_IN_STEPS.noAccount,
@@ -597,8 +617,14 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	/** Replaces the code field's value (a paste, a reset). */
 	const setCode = (value: string) => form.setValue("code", value);
 
-	// Pre-fill the remembered address once, after mount, and only when the field is
-	// still empty — a `?email=` param, or anything already typed, wins.
+	// Pre-fill the address once, after mount, and only when the field is still empty.
+	//
+	// Three sources, in order. An inbound `?email=` (an invitation, a marketing link) is already in
+	// the field: it is moved to this tab's hand-off record (`prefill-email.ts`) and taken out of the
+	// address bar, so it reaches no further page view, log line or `Referer`, yet survives the
+	// switch to the other auth page. Otherwise the address the other auth page handed over in this
+	// tab ("no account" → Create an account, the switch link) fills the field and opens the email
+	// step, as `?email=` did. Otherwise the remembered address fills the field, the value only:
 	//
 	// The VALUE only. The step is the URL's, and feeding remembered state into it would
 	// move a returning user off the provider tiles and onto the email form a beat after the
@@ -609,9 +635,22 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	useEffect(() => {
 		if (!mounted || emailSeeded.current) return;
 		emailSeeded.current = true;
-		if (!prefillEmail && rememberedEmail && !form.getValues("email")) {
-			form.setValue("email", rememberedEmail);
+		// A URL that names no step but carries `?email=` reads as the email step; keep it there.
+		const stepless = baseLocation.read(STEP_PARAM) === null;
+		if (prefillEmail) {
+			writePrefillEmail(prefillEmail);
+			baseLocation.replace(stepless ? { email: null, [STEP_PARAM]: SIGN_IN_STEPS.email } : { email: null });
+			return;
 		}
+		if (form.getValues("email")) return;
+		const handed = readPrefillEmail();
+		if (handed !== null) {
+			form.setValue("email", handed);
+			if (stepless) baseLocation.replace({ [STEP_PARAM]: SIGN_IN_STEPS.email });
+			return;
+		}
+		if (rememberedEmail) form.setValue("email", rememberedEmail);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount; baseLocation is rebuilt every render
 	}, [mounted, prefillEmail, rememberedEmail, form]);
 
 	// SSO entry (A-13): a slug field revealed under the provider tiles, which hands off to the
@@ -890,9 +929,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const handleSendCode = async () => {
 		if (challengePending || isLoading || !wizard.ready) return;
 		const address = form.getValues("email").trim();
-		/** The next step, with the address in the URL beside it, so a refresh there keeps both (A-25). */
+		/**
+		 * The next step. An address the page was opened with (`?email=`) leaves the URL first: the
+		 * entry stays the email step, so Back returns to it, and the code step's URL carries no
+		 * personal data. A refresh there reads the address from this tab's record of the send.
+		 */
 		const moveOn = async () => {
-			baseLocation.replace({ email: address });
+			baseLocation.replace({ email: null, [STEP_PARAM]: SIGN_IN_STEPS.email });
 			await wizard.next();
 		};
 		// An address that does not parse: the engine's `next()` puts the sentence under the field.
@@ -985,6 +1028,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		track("login_succeeded", { method: "otp" });
 		// The sign-in is done; the record of its code has nothing left to guard.
 		clearSentCode();
+		clearPrefillEmail();
 		// Verified, so this address is worth keeping — see the note on `lastEmail`.
 		remember("email", email);
 		// On an OAuth resume the verify's answer is the server's next step (the client's redirect_uri
@@ -1210,12 +1254,8 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 
 	// No account for this email (login only) — we emailed a sign-up prompt.
 	if (step === SIGN_IN_STEPS.noAccount) {
-		const signupParams = new URLSearchParams();
-		if (email) signupParams.set("email", email);
-		if (next) signupParams.set("next", next);
-		const signupHref = signupParams.toString()
-			? `/signup?${signupParams.toString()}`
-			: "/signup";
+		// The address goes to /signup through this tab's hand-off record, never the URL.
+		const signupHref = next ? `/signup?${new URLSearchParams({ next }).toString()}` : "/signup";
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
@@ -1234,7 +1274,10 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				<div className="space-y-4">
 					<PrimaryButton
 						type="button"
-						onClick={() => router.push(signupHref)}
+						onClick={() => {
+							writePrefillEmail(email);
+							router.push(signupHref);
+						}}
 						loadingLabel={t("noAccount.redirecting")}
 					>
 						{t("noAccount.create")}

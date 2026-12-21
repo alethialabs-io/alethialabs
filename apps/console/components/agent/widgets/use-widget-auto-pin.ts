@@ -13,7 +13,7 @@ import {
 	type PinInput,
 	useWidgetGridStore,
 } from "@/lib/stores/use-widget-grid-store";
-import { blockDefaultSize, WIDGET_REGISTRY, widgetDefForPartType } from "./registry";
+import { blockDefaultSize, useWidgetTitle, WIDGET_REGISTRY, widgetDefForPartType } from "./registry";
 
 const updateArtifactInputSchema = z.object({ artifactId: z.string().uuid() });
 
@@ -36,6 +36,7 @@ export function useWidgetAutoPin(messages: UIMessage[], threadId: string | null)
 	const pin = useWidgetGridStore((s) => s.pin);
 	const hydrate = useWidgetGridStore((s) => s.hydrate);
 	const gridThread = useWidgetGridStore((s) => s.threadId);
+	const widgetTitle = useWidgetTitle();
 	// update_artifact calls already synced this mount (the server action is itself a
 	// replay no-op via updated_at, so this only avoids redundant round-trips).
 	const syncedRef = useRef<Set<string>>(new Set());
@@ -129,7 +130,7 @@ export function useWidgetAutoPin(messages: UIMessage[], threadId: string | null)
 				pins.push({
 					threadId,
 					kind: def.kind,
-					title: def.title,
+					title: widgetTitle(toolName, def.title),
 					source: { tool: toolName, args: toArgs(part.input) },
 					data: { output: part.output },
 					colspan: def.defaultSize.colspan,
@@ -151,5 +152,5 @@ export function useWidgetAutoPin(messages: UIMessage[], threadId: string | null)
 			}
 			if (landed) useArtifactStore.getState().openGrid();
 		})();
-	}, [messages, threadId, gridThread, pin, hydrate]);
+	}, [messages, threadId, gridThread, pin, hydrate, widgetTitle]);
 }

@@ -408,10 +408,11 @@ func TestExtractStringTagMap_ShapesTheTagsOutputCanTake(t *testing.T) {
 	}
 }
 
-// TestKarpenterArm64_ApplyStopsRetryingWhenCancelled: a failing apply reports the attempt and stops
-// at once when the deploy is cancelled, rather than waiting out its retries.
+// TestKarpenterArm64_ApplyStopsRetryingWhenCancelled: a cancelled deploy stops at once — before the
+// CRD wait asks kubectl anything, and so before any apply (#9678 moved the wait in front of the apply).
 func TestKarpenterArm64_ApplyStopsRetryingWhenCancelled(t *testing.T) {
-	provStubTool(t, "kubectl", "#!/bin/sh\nexit 1\n")
+	log := filepath.Join(t.TempDir(), "calls.log")
+	provStubTool(t, "kubectl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+log+"\nexit 1\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var stderr strings.Builder
@@ -419,7 +420,7 @@ func TestKarpenterArm64_ApplyStopsRetryingWhenCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("want context.Canceled, got %v", err)
 	}
-	if !strings.Contains(stderr.String(), "attempt 1/4 failed") {
-		t.Errorf("the failed attempt must be reported, got %q", stderr.String())
+	if b, _ := os.ReadFile(log); len(b) != 0 {
+		t.Errorf("a cancelled deploy still called kubectl:\n%s", b)
 	}
 }

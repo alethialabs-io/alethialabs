@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +26,11 @@ func resetInfracostSeams(t *testing.T) {
 	origHTTPGet := httpGet
 	origExecuteCommand := executeCommand
 	origCacheDir := binaryCacheDir
+	origLookPath := lookPath
+	// No baked binary and nothing on PATH unless a test says so: the CI host's own tools must not
+	// decide which arm of ensureBinary a test exercises.
+	t.Setenv(InfracostBinEnv, "")
+	lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	// Point the binary cache at a fresh temp dir per test so it's isolated (and not the shared
 	// process cwd) — the #952 fix roots it in the OS temp dir.
 	binaryCacheDir = t.TempDir()
@@ -32,6 +38,7 @@ func resetInfracostSeams(t *testing.T) {
 		httpGet = origHTTPGet
 		executeCommand = origExecuteCommand
 		binaryCacheDir = origCacheDir
+		lookPath = origLookPath
 	})
 }
 

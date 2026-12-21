@@ -14,16 +14,17 @@ import { isByoDescribeEnabled } from "@/lib/addons/describe-flag";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
 /**
  * The tab reads "Architecture", as its sibling tabs read "Environments" and "Jobs". It used to be
  * the project's URL slug, which is an address and not a name.
  */
-export const metadata = pageMetadata({
-	title: "Architecture",
-	description: "Design this project's multi-cloud infrastructure.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("architectureTitle"), description: t("architectureDescription") });
+}
 
 /** The page's query string without `environment_id`, starting with `?`, or empty. */
 function withoutEnvironment(sp: Record<string, string | string[] | undefined>): string {

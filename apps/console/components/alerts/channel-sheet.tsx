@@ -16,7 +16,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useChannelFormMessages } from "@/components/alerts/alerts-labels";
 import { useForm, useWatch } from "react-hook-form";
 import { addChannel } from "@/app/server/actions/alerts";
 import {
@@ -52,89 +54,25 @@ import {
 import { cn } from "@repo/ui/utils";
 
 // Where to get the credential, per transport.
-const HELP: Record<AlertChannelType, ReactNode> = {
-	slack: (
-		<>
-			In Slack:{" "}
-			<span className="text-foreground">
-				Apps → Incoming Webhooks → Add to a channel
-			</span>
-			, then paste the webhook URL.{" "}
+/** Where to find a transport's destination, in the interface language (`alerts.sheetHelp`). */
+function TransportHelp({ type }: { type: AlertChannelType }) {
+	const t = useTranslations("alerts.sheetHelp");
+	return t.rich(type, {
+		ui: (chunks) => <span className="text-foreground">{chunks}</span>,
+		code: (chunks) => <code className="font-mono text-ui-xs">{chunks}</code>,
+		em: (chunks) => <em>{chunks}</em>,
+		link: (chunks) => (
 			<a
 				href="https://api.slack.com/messaging/webhooks"
 				target="_blank"
 				rel="noreferrer"
 				className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
 			>
-				Slack docs <ExternalLink className="size-3" />
+				{chunks} <ExternalLink className="size-3" />
 			</a>
-		</>
-	),
-	rocketchat: (
-		<>
-			In Rocket.Chat:{" "}
-			<span className="text-foreground">
-				Admin → Integrations → New → Incoming Webhook
-			</span>
-			, enable it, then paste the generated URL.
-		</>
-	),
-	webhook: (
-		<>
-			Any HTTPS endpoint. With a signing secret the body is signed{" "}
-			<code className="font-mono text-ui-xs">X-Alethia-Signature</code> so your
-			receiver can verify it came from Alethia.
-		</>
-	),
-	email: (
-		<>
-			Comma- or Enter-separated addresses. Delivery uses the server&apos;s SES if
-			configured; otherwise it&apos;s logged.
-		</>
-	),
-	discord: (
-		<>
-			In Discord:{" "}
-			<span className="text-foreground">
-				Channel → Edit → Integrations → Webhooks → New Webhook
-			</span>
-			, then copy the webhook URL.
-		</>
-	),
-	teams: (
-		<>
-			In Teams: the channel&apos;s{" "}
-			<span className="text-foreground">Workflows / Incoming Webhook</span>{" "}
-			connector — create one and paste its POST URL.
-		</>
-	),
-	mattermost: (
-		<>
-			In Mattermost:{" "}
-			<span className="text-foreground">
-				Integrations → Incoming Webhooks → Add
-			</span>
-			, then paste the URL.
-		</>
-	),
-	googlechat: (
-		<>
-			In a Google Chat space:{" "}
-			<span className="text-foreground">Apps & integrations → Webhooks</span>,
-			add one and copy its URL.
-		</>
-	),
-	pagerduty: (
-		<>
-			In PagerDuty: a service&apos;s{" "}
-			<span className="text-foreground">
-				Integrations → Events API v2
-			</span>{" "}
-			integration — copy its <em>Integration Key</em>. It&apos;s a send-only,
-			revocable key (not an account token), encrypted at rest.
-		</>
-	),
-};
+		),
+	});
+}
 
 interface ChannelSheetProps {
 	open: boolean;
@@ -155,12 +93,17 @@ export function ChannelSheet({
 	onOpenChange,
 	encryptionConfigured,
 }: ChannelSheetProps) {
+	const t = useTranslations("alerts.sheet");
+	const tc = useTranslations("alerts.channels");
+	const tt = useTranslations("alerts.types");
+	const formMessages = useChannelFormMessages();
+	const createSchema = useMemo(() => channelCreateSchema(formMessages), [formMessages]);
 	const [submitError, setSubmitError] = useState<string | null>(null);
 	const wasOpen = useRef(false);
 	const blockedReasonId = useId();
 
 	const form = useForm<ChannelFormValues>({
-		resolver: zodResolver(channelCreateSchema),
+		resolver: zodResolver(createSchema),
 		defaultValues: NEW_CHANNEL_FORM,
 		mode: "onChange",
 	});
@@ -184,7 +127,7 @@ export function ChannelSheet({
 
 	const mutation = useActionMutation(addChannel, {
 		invalidates: alertsKeys(),
-		successMessage: (outcome) => (outcome.added ? "Channel verified and added" : ""),
+		successMessage: (outcome) => (outcome.added ? t("added") : ""),
 		onSuccess: (outcome) => {
 			if (outcome.added) onOpenChange(false);
 			else setSubmitError(outcome.error);
@@ -227,10 +170,10 @@ export function ChannelSheet({
 						</span>
 						<div>
 							<SheetTitle className="font-display text-base">
-								Add a channel
+								{t("title")}
 							</SheetTitle>
 							<SheetDescription className="text-xs">
-								Where alerts get delivered. Secrets are encrypted at rest.
+								{t("description")}
 							</SheetDescription>
 						</div>
 					</div>
@@ -239,7 +182,7 @@ export function ChannelSheet({
 				<div className="flex-1 space-y-5 overflow-y-auto p-5">
 					{/* transport */}
 					<div className="space-y-2">
-						<Label>Transport</Label>
+						<Label>{tc("transport")}</Label>
 						<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 							{CHANNEL_TYPE_ORDER.map((type) => {
 								const m = CHANNEL_TYPE_META[type];
@@ -262,7 +205,7 @@ export function ChannelSheet({
 												{m.name}
 											</span>
 											<span className="block truncate font-mono text-ui-2xs text-muted-foreground">
-												{m.transport}
+												{tt(`${type}.transport`)}
 											</span>
 										</span>
 									</button>
@@ -276,7 +219,7 @@ export function ChannelSheet({
 					{/* configure */}
 					<div className="space-y-4">
 						<div className="space-y-2">
-							<Label htmlFor="ch-name">Name</Label>
+							<Label htmlFor="ch-name">{t("name")}</Label>
 							<Input id="ch-name" {...form.register("name")} />
 							{form.formState.errors.name && (
 								<p className="text-destructive text-xs">
@@ -288,8 +231,10 @@ export function ChannelSheet({
 						{meta.credential === "email" && (
 							<div className="space-y-2">
 								<div className="flex items-center gap-1.5">
-									<Label>Recipients</Label>
-									<FieldHelp title="Recipients">{HELP.email}</FieldHelp>
+									<Label>{tc("recipients")}</Label>
+									<FieldHelp title={tc("recipients")}>
+										<TransportHelp type="email" />
+									</FieldHelp>
 								</div>
 								<RecipientsEditor
 									recipients={recipients}
@@ -312,14 +257,16 @@ export function ChannelSheet({
 									<div className="flex items-center gap-1.5">
 										<Label htmlFor="ch-url">
 											{channelType === "webhook"
-												? "Payload URL"
-												: `${meta.name} webhook URL`}
+												? tc("payloadUrl")
+												: tc("webhookUrl", { name: meta.name })}
 										</Label>
-										<FieldHelp title="Where to find this">{HELP[channelType]}</FieldHelp>
+										<FieldHelp title={t("whereToFind")}>
+											<TransportHelp type={channelType} />
+										</FieldHelp>
 									</div>
 									<Input
 										id="ch-url"
-										placeholder={meta.placeholder}
+										placeholder={tt(`${channelType}.placeholder`)}
 										className="font-mono text-xs"
 										{...form.register("url")}
 									/>
@@ -333,20 +280,20 @@ export function ChannelSheet({
 									<div className="space-y-2">
 										<div className="flex items-center gap-1.5">
 											<Label htmlFor="ch-secret">
-												Signing secret{" "}
+												{tc("signingSecret")}{" "}
 												<span className="font-mono text-ui-3xs uppercase text-muted-foreground">
-													optional
+													{t("optional")}
 												</span>
 											</Label>
-											<FieldHelp title="Signing secret">
-												Optional. If set, Alethia signs each request body and sends{" "}
-												<code className="font-mono">X-Alethia-Signature: sha256=…</code>{" "}
-												so your receiver can verify the request is genuine.
+											<FieldHelp title={tc("signingSecret")}>
+												{tc.rich("signingSecretHelp", {
+													code: (chunks) => <code className="font-mono">{chunks}</code>,
+												})}
 											</FieldHelp>
 										</div>
 										<Input
 											id="ch-secret"
-											placeholder="Sent as X-Alethia-Signature"
+											placeholder={t("signingSecretPlaceholder")}
 											className="font-mono text-xs"
 											{...form.register("signingSecret")}
 										/>
@@ -358,12 +305,14 @@ export function ChannelSheet({
 						{meta.credential === "routingKey" && (
 							<div className="space-y-2">
 								<div className="flex items-center gap-1.5">
-									<Label htmlFor="ch-rk">Integration routing key</Label>
-									<FieldHelp title="Routing key">{HELP[channelType]}</FieldHelp>
+									<Label htmlFor="ch-rk">{tc("routingKey")}</Label>
+									<FieldHelp title={t("routingKeyHelp")}>
+										<TransportHelp type={channelType} />
+									</FieldHelp>
 								</div>
 								<Input
 									id="ch-rk"
-									placeholder={meta.placeholder}
+									placeholder={tt(`${channelType}.placeholder`)}
 									className="font-mono text-xs"
 									{...form.register("routingKey")}
 								/>
@@ -377,11 +326,9 @@ export function ChannelSheet({
 
 						{needsKey && (
 							<InfoNote>
-								This transport stores a secret, which needs an encryption key. Set{" "}
-								<code className="font-mono text-foreground">
-									ALETHIA_CRED_ENCRYPTION_KEY
-								</code>{" "}
-								and restart, or use an Email channel.
+								{tc.rich("needsKey", {
+									code: (chunks) => <code className="font-mono text-foreground">{chunks}</code>,
+								})}
 							</InfoNote>
 						)}
 
@@ -392,8 +339,7 @@ export function ChannelSheet({
 							</div>
 						) : (
 							<p className="text-muted-foreground text-ui-xs">
-								Adding sends a one-off verification to this destination — the
-								channel is only created if it succeeds.
+								{t("verifyNote")}
 							</p>
 						)}
 					</div>
@@ -406,12 +352,12 @@ export function ChannelSheet({
 						onClick={() => requestOpenChange(false)}
 						disabled={saving}
 					>
-						Cancel
+						{t("cancel")}
 					</Button>
 					<div className="flex min-w-0 items-center gap-3">
 						{needsKey && (
 							<p id={blockedReasonId} className="text-right text-muted-foreground text-ui-xs">
-								Needs an encryption key — or pick Email.
+								{t("needsKeyShort")}
 							</p>
 						)}
 						<Button
@@ -420,7 +366,7 @@ export function ChannelSheet({
 							disabled={saving || needsKey}
 							aria-describedby={needsKey ? blockedReasonId : undefined}
 						>
-							{saving ? "Verifying…" : "Add channel"}
+							{saving ? t("verifying") : tc("add")}
 						</Button>
 					</div>
 				</SheetFooter>
@@ -428,9 +374,9 @@ export function ChannelSheet({
 		</Sheet>
 		<DiscardPrompt
 			{...unsaved.prompt}
-			title="Discard this channel?"
-			description="What you entered has not been saved."
-			confirmLabel="Discard"
+			title={t("discardTitle")}
+			description={t("discardDescription")}
+			confirmLabel={tc("discard")}
 		/>
 		</>
 	);

@@ -43,15 +43,18 @@ import { ACCESS_CHANGE_STATUS, changeLines } from "./access-change-vocabulary";
 import { ApprovalCountdown } from "./approval-countdown";
 import { RequesterMark } from "./approval-marks";
 import { Fact } from "./approval-sections";
+import { useTranslations } from "next-intl";
 import { requestedThrough } from "./approval-vocabulary";
+import { useApprovalWords } from "./approval-words";
 
 /** The only id shape the read accepts; anything else is "not available" without a request. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** An access change request's status as a badge. */
 function AccessChangeStatusBadge({ status }: { status: AccessChangeItem["status"] }) {
-	const { label, tier } = ACCESS_CHANGE_STATUS[status];
-	return <StatusBadge status={status} tier={tier} label={label} />;
+	const t = useTranslations("approvals.words.access");
+	const { tier } = ACCESS_CHANGE_STATUS[status];
+	return <StatusBadge status={status} tier={tier} label={t(status)} />;
 }
 
 /** The props of {@link AccessChangeSheet}. */
@@ -66,6 +69,7 @@ export interface AccessChangeSheetProps {
 
 /** The access change decision sheet: a modal dialog on the right, labelled by its title. */
 export function AccessChangeSheet({ changeId, onClose, returnFocus }: AccessChangeSheetProps) {
+	const t = useTranslations("approvals.access");
 	const closeRef = useRef<HTMLButtonElement | null>(null);
 	const open = changeId !== null;
 	const valid = changeId !== null && UUID.test(changeId);
@@ -89,30 +93,30 @@ export function AccessChangeSheet({ changeId, onClose, returnFocus }: AccessChan
 				className="flex w-full flex-col gap-0 p-0 sm:max-w-[640px]"
 			>
 				{!valid || refusal === "not-found" || refusal === "forbidden" ? (
-					<Frame title="Access change" closeRef={closeRef}>
+					<Frame title={t("title")} closeRef={closeRef}>
 						<EmptyState
 							data-state="not-available"
 							icon={<Lock />}
 							level={3}
-							title="This access change isn't available to you"
-							description="Deciding access changes needs permission to manage members. Ask an owner of this organization."
+							title={t("unavailableTitle")}
+							description={t("unavailableDescription")}
 							action={
 								<Button variant="outline" size="sm" onClick={onClose}>
-									Close
+									{t("close")}
 								</Button>
 							}
 						/>
 					</Frame>
 				) : sheet.isError && !data ? (
-					<Frame title="Access change" closeRef={closeRef}>
+					<Frame title={t("title")} closeRef={closeRef}>
 						<RegionError
-							title="Couldn't load this access change"
-							description="Something went wrong on our side. Nothing was decided. Try again in a moment."
+							title={t("loadFailedTitle")}
+							description={t("loadFailedDescription")}
 							onRetry={() => void sheet.refetch()}
 						/>
 					</Frame>
 				) : !data ? (
-					<Frame title="Loading access change" closeRef={closeRef} busy>
+					<Frame title={t("loading")} closeRef={closeRef} busy>
 						<div className="space-y-4" data-state="loading">
 							<Skeleton className="h-6 w-3/4" />
 							{Array.from({ length: 5 }, (_, i) => (
@@ -133,8 +137,9 @@ export function AccessChangeSheet({ changeId, onClose, returnFocus }: AccessChan
 
 /** The close button every state carries. */
 function CloseButton({ closeRef }: { closeRef: RefObject<HTMLButtonElement | null> }) {
+	const t = useTranslations("approvals.access");
 	return (
-		<SheetClose ref={closeRef} render={<Button variant="ghost" size="icon" aria-label="Close" />}>
+		<SheetClose ref={closeRef} render={<Button variant="ghost" size="icon" aria-label={t("close")} />}>
 			<X aria-hidden />
 		</SheetClose>
 	);
@@ -152,11 +157,12 @@ function Frame({
 	busy?: boolean;
 	children: React.ReactNode;
 }) {
+	const t = useTranslations("approvals.access");
 	return (
 		<>
 			<header className="flex items-start gap-3 border-b p-5">
 				<SheetTitle className="min-w-0 flex-1 text-ui-xl">{title}</SheetTitle>
-				<SheetDescription className="sr-only">An access change an agent asked a person to approve.</SheetDescription>
+				<SheetDescription className="sr-only">{t("srDescription")}</SheetDescription>
 				<CloseButton closeRef={closeRef} />
 			</header>
 			<div className="min-h-0 flex-1 overflow-y-auto p-5" aria-busy={busy || undefined}>
@@ -169,7 +175,10 @@ function Frame({
 /** The loaded sheet: header, the change, the request, the note, and the decision footer. */
 function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefObject<HTMLButtonElement | null> }) {
 	const { request } = data;
-	const through = requestedThrough(request);
+	const t = useTranslations("approvals.access");
+	const ts = useTranslations("approvals.sheet");
+	const words = useApprovalWords();
+	const through = requestedThrough(request, words);
 	const groupMappingChange = previewedGroupMappingChange(request.feature, request.change);
 	return (
 		<>
@@ -181,21 +190,21 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 					</div>
 					<SheetTitle className="mt-1.5 text-ui-xl text-text-primary">{request.feature_label}</SheetTitle>
 					<SheetDescription className="mt-0.5 text-ui-sm text-text-secondary">
-						Requested {formatRelative(request.created_at)} through {through.name}.
+						{ts("requestedThrough", { when: formatRelative(request.created_at), name: through.name })}
 					</SheetDescription>
 				</div>
 				<CloseButton closeRef={closeRef} />
 			</header>
 			<div data-slot="access-change-sheet-body" className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">
-				<section aria-label="Change">
-					<SectionHeading level={3} title="Change" description={request.summary} />
+				<section aria-label={t("change")}>
+					<SectionHeading level={3} title={t("change")} description={request.summary} />
 					<dl className="mt-2 divide-y divide-border" data-slot="access-change-diff">
 						{changeLines(request.change).map((line) => (
 							<Fact key={line.path} term={line.path}>
 								<span className="break-words font-mono">{line.value}</span>
 							</Fact>
 						))}
-						<Fact term="Digest">
+						<Fact term={t("digest")}>
 							<span className="font-mono">{request.digest_prefix}</span>
 						</Fact>
 					</dl>
@@ -206,20 +215,20 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 				{/* Setting the group source or linking a team: the same preview the console's own Save or
 				    Link shows (#8651 Q12), because approving runs that same write as you. */}
 				{request.status === "pending" && groupMappingChange ? <GroupMappingApprovalPreview change={groupMappingChange} /> : null}
-				<section aria-label="Request">
-					<SectionHeading level={3} title="Request" />
+				<section aria-label={ts("request")}>
+					<SectionHeading level={3} title={ts("request")} />
 					<dl className="mt-2 divide-y divide-border">
-						<Fact term="For">{request.requester_name ?? "A member of this organization"}</Fact>
-						<Fact term="Through">
+						<Fact term={t("for")}>{request.requester_name ?? t("aMember")}</Fact>
+						<Fact term={t("through")}>
 							<span className="flex items-center gap-2">
 								<RequesterMark approval={request} />
 								<span>{through.name}</span>
 								{through.kind ? <span className="text-text-tertiary">{through.kind}</span> : null}
 							</span>
 						</Fact>
-						{request.approver_name ? <Fact term="Decided by">{request.approver_name}</Fact> : null}
-						{request.outcome ? <Fact term="Why it was not applied">{request.outcome}</Fact> : null}
-						{request.decision_reason ? <Fact term="Reason for denying">{request.decision_reason}</Fact> : null}
+						{request.approver_name ? <Fact term={t("decidedBy")}>{request.approver_name}</Fact> : null}
+						{request.outcome ? <Fact term={t("whyNotApplied")}>{request.outcome}</Fact> : null}
+						{request.decision_reason ? <Fact term={t("denyReason")}>{request.decision_reason}</Fact> : null}
 					</dl>
 				</section>
 				{request.note ? (
@@ -227,14 +236,14 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 						<figure className="rounded-md border border-dashed p-3">
 							<figcaption className="flex items-center justify-between gap-2">
 								<span id="access-change-note" className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-									Note from the requester
+									{ts("noteFrom")}
 								</span>
-								<span className="text-ui-sm text-text-tertiary">Not checked by Alethia</span>
+								<span className="text-ui-sm text-text-tertiary">{ts("notChecked")}</span>
 							</figcaption>
 							<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{request.note}</blockquote>
 						</figure>
 						<p className="text-ui-sm text-text-secondary">
-							Decide on the change above. The note is written by {through.name} and can say anything.
+							{t("noteWarning", { name: through.name })}
 						</p>
 					</section>
 				) : null}
@@ -250,6 +259,7 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 
 /** The footer of a waiting request: Approve and Deny, or why this person cannot decide. */
 function Decision({ request, canDecide }: { request: AccessChangeItem; canDecide: boolean }) {
+	const t = useTranslations("approvals.access");
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const decide = useActionMutation(decideAccessChangeRequest, {
 		invalidates: [orpc.approvals.key()],
@@ -258,7 +268,7 @@ function Decision({ request, canDecide }: { request: AccessChangeItem; canDecide
 	if (!canDecide) {
 		return (
 			<p className="text-ui-md text-text-primary">
-				Deciding needs a recent console sign-in and permission to manage members. Ask an owner of this organization.
+				{t("cannotDecide")}
 			</p>
 		);
 	}
@@ -271,7 +281,7 @@ function Decision({ request, canDecide }: { request: AccessChangeItem; canDecide
 				</p>
 			) : null}
 			<p className="text-ui-sm text-text-secondary">
-				Approving makes this change as you, with your own permissions. If you could not make it yourself, it is not made.
+				{t("approveNote")}
 			</p>
 			<div className="flex justify-end gap-2">
 				<Button
@@ -280,14 +290,14 @@ function Decision({ request, canDecide }: { request: AccessChangeItem; canDecide
 					pending={pendingDecision === "reject"}
 					onClick={() => decide.submit({ id: request.id, decision: "reject" })}
 				>
-					Deny
+					{t("deny")}
 				</Button>
 				<Button
 					disabled={decide.isPending}
 					pending={pendingDecision === "approve"}
 					onClick={() => decide.submit({ id: request.id, decision: "approve" })}
 				>
-					Approve and apply
+					{t("approve")}
 				</Button>
 			</div>
 		</div>

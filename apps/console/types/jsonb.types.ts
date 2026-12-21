@@ -824,6 +824,10 @@ export interface ExecutionMetadata {
 	// here (opaque payloads parsed by lib/plan/parse-plan.ts / parse-cost.ts).
 	plan_result?: Record<string, unknown>;
 	cost_breakdown?: Record<string, unknown>;
+	// PLAN jobs: whether the plan was priced and, when not, why (Go provisioner.CostEstimate). An
+	// runner-written payload — read only through lib/plan/cost-estimate.ts, which validates it. Absent
+	// on plans that ran before the runner recorded it.
+	cost_estimate?: PlanCostEstimate;
 	// Destroy-mode PLAN jobs (#7455): the runner marks the plan as a teardown plan and records the
 	// lowercase-hex SHA-256 of the saved plan file it stored as the job's artifact. A destroy plan has
 	// no verify receipt, so this is where its digest comes from (lib/approvals/plan-binding.ts).
@@ -879,6 +883,11 @@ export interface ExecutionMetadata {
 	// update_job_status flags orphan_risk on that runner's later outcome or apply-started report.
 	recovery_failed_at?: string;
 	recovery_failed_reason?: "max_attempts" | "apply_started";
+	// FAILED jobs: the runner's classification of why (apps/runner withCapacityFailure /
+	// withPermissionFailure) — `cloud_capacity` or `cloud_permission` — and the user's next step as a
+	// clause. Read by the job page's failure summary (jobs/[id]/job-failure-summary.tsx).
+	failure_class?: string;
+	failure_hint?: string;
 	// DEPLOY + DETECT_DRIFT jobs (#574): GitOps wiring outcome + apps-Application health
 	// snapshot. On a wiring hard-fail the runner posts a PARTIAL result carrying which step
 	// died; absent on pre-#574 jobs. Mirrors the Go `argocd.GitopsStatus`.
@@ -890,6 +899,20 @@ export interface ExecutionMetadata {
 	// PLAN/DEPLOY/DESTROY jobs (IAC-P0a, IAC-P2d): the OpenTofu engine the run asked for, resolved
 	// and ran, and why. Unsigned; parsed by lib/iac-engine/metadata.ts before anything reads it.
 	iac_engine?: IacEngineMetadata;
+}
+
+/** Why a plan carries no cost breakdown. Mirrors the Go `provisioner.CostReason`. */
+export type PlanCostUnpricedReason = "no_pricing_key" | "estimate_failed" | "no_result";
+
+/**
+ * `execution_metadata.cost_estimate` on a PLAN job, as the runner writes it
+ * (packages/core/provisioner/plan_cost.go): whether the plan was priced and, when not, why. `detail`
+ * is the Infracost error with the pricing key redacted. Mirrors the Go `provisioner.CostEstimate`.
+ */
+export interface PlanCostEstimate {
+	status: "priced" | "unpriced";
+	reason?: PlanCostUnpricedReason;
+	detail?: string;
 }
 
 /**
@@ -1189,6 +1212,22 @@ export interface VerifyReport {
 	provider: string;
 	controls: VerifyControlResult[];
 	summary: VerifySummary;
+	/**
+	 * "applied" on a report evaluated after the apply, against the state it wrote (an apply job's
+	 * `verify_result`, and a receipt's `post_apply.report`). Absent on a report evaluated on the plan.
+	 */
+	phase?: "applied";
+}
+
+// Mirrors the Go `verify.PostApplyEvidence` — the verdict on what an apply produced, sealed into
+// the receipt as `post_apply` and signed with it. The receipt's own `verdict`/`report` stay the
+// pre-apply decision. Not a receipt-1 key, so `canonicalReceiptJson` encodes it sorted at every depth.
+export interface VerifyPostApplyEvidence {
+	/** SHA-256 of the state JSON the report was evaluated against. */
+	state_sha256: string;
+	verdict: VerifyStatus;
+	report: VerifyReport;
+	evaluated_at?: string;
 }
 
 // A waiver recorded in the receipt when an apply proceeded despite a failing
@@ -1238,6 +1277,8 @@ export interface VerifyReceiptBody {
 	exception?: RecordedException;
 	runner?: string;
 	evaluated_at?: string;
+	/** The post-apply verdict (Go `PostApplyEvidence`); absent on plan receipts and older ones. */
+	post_apply?: VerifyPostApplyEvidence;
 }
 
 // Mirrors the Go `verify.SignedReceipt`. `algorithm` is "ed25519" when signed or

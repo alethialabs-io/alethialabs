@@ -82,6 +82,18 @@ resource "azurerm_subnet" "database" {
   # database failed its create with "VnetSubnetMissingDelegation … Microsoft.DBforMySQL/
   # flexibleServers" (run 47323816694). Postgres keeps the exact block it always had, so an
   # existing Postgres subnet plans no change.
+  # Azure adds the Microsoft.Storage service endpoint to the delegated subnet itself when the
+  # Flexible Server is placed in it (measured: T2 azure run 50736478590, the drift baseline minutes
+  # after a clean apply showed `+ service_endpoint { service = "Microsoft.Storage" }` on this subnet
+  # and nowhere else). Left undeclared, the configuration and the cloud disagree forever: every drift
+  # check reports the subnet modified, and the next apply would try to remove an endpoint the server
+  # depends on. Declared here, the template owns what the platform sets. Declared for MySQL too: the
+  # endpoint routes Storage traffic over the backbone and changes nothing else, so owning it on both
+  # engines is cheaper than a second shape, and on an existing MySQL subnet it is an in-place update.
+  service_endpoint {
+    service = "Microsoft.Storage"
+  }
+
   delegation {
     name = local.database_delegation.name
     service_delegation {

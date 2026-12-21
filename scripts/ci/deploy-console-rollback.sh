@@ -169,6 +169,20 @@ EOF
   mv -f .env.rollback .env
   echo "restored in .env:$restored (the failed release's .env is kept as .env.before-rollback)"
   docker compose $CF pull $services </dev/null
+  # The runner is put back only if the previous image passes the same sandbox canary the deploy ran
+  # (scripts/ci/deploy-console-remote.sh): the box's compose file stays at this deploy's commit, and
+  # an older runner image may not be able to run jobs under it. If it does not pass, the runner that
+  # is running now — which passed its own canary — keeps serving jobs, and the rest rolls back.
+  if printf '%s\n' $services | grep -qx runner; then
+    if docker compose $CF run --rm --no-deps -T runner sandbox-canary </dev/null; then
+      echo "runner: the previous image passed the sandbox canary"
+    else
+      echo "::warning::runner: the previous image failed the sandbox canary under this compose file; the running runner is kept" >&2
+      services="$(printf '%s\n' $services | grep -vx runner | tr '\n' ' ')"
+      grep -v '^runner ' .rollback-expected > .rollback-expected.tmp || true
+      mv -f .rollback-expected.tmp .rollback-expected
+    fi
+  fi
   docker compose $CF up -d --no-deps $services </dev/null
 
   local bad=0 want
@@ -300,6 +314,7 @@ if [ "$1" = compose ]; then
   case "$sub" in
     ps) shift 2; [ -f "$STUB/running/$1" ] && echo "$1"; exit 0 ;;
     pull) echo "compose pull $*" >> "$STUB/calls"; exit 0 ;;
+    run) echo "compose run $*" >> "$STUB/calls"; exit "${STUB_CANARY_RC:-0}" ;;
     up)
       echo "compose up $*" >> "$STUB/calls"
       [ -z "${STUB_UP_NOOP:-}" ] || exit 0
@@ -354,6 +369,17 @@ STUB
   [ "$(cat "$STUB/running/app")" = old-console ]; ok "...and app runs the previous image" $?
   grep -q "^ALETHIA_IMAGE_TAG=$NEW\$" "$BOX/.env.before-rollback"; ok "...the failed release's .env is kept beside it" $?
   grep -q "^rollback-restored=ALETHIA_IMAGE_TAG=$OLD\$" "$t/out"; ok "...and it reports what it restored" $? "$(cat "$t/out")"
+
+  # 1b. The previous runner image fails the sandbox canary: app and docs roll back, the running runner stays.
+  fixture "$NEW" 1111111
+  for s in console docs runner; do img "$s:$OLD" "old-$s"; img "$s:$NEW" "new-$s"; done
+  run_svc app new-console; run_svc docs new-docs; run_svc runner new-runner; run_svc marketing mkt; run_svc blog blg
+  STUB_CANARY_RC=1 PREV_IMAGE_TAG=$OLD PREV_MARKETING_IMAGE_TAG=1111111 PREV_BLOG_IMAGE_TAG=1111111 remote && rc=0 || rc=$?
+  [ "$rc" = 0 ] && grep -q '^rollback-outcome=rolled-back$' "$t/out"; ok "a runner that fails the canary does not stop the rollback" $? "$(cat "$t/out")"
+  grep -q "^compose run --rm --no-deps -T runner sandbox-canary\$" "$STUB/calls" && grep -q "^compose up -d --no-deps app docs *\$" "$STUB/calls"
+  ok "...the canary ran, and up -d names app and docs but not the runner" $? "$(cat "$STUB/calls")"
+  [ "$(cat "$STUB/running/runner")" = new-runner ] && [ "$(cat "$STUB/running/app")" = old-console ]
+  ok "...the runner keeps the image that passed its canary, app runs the previous one" $?
 
   # 2. A retag-only run: the new tag names the same bytes as the old one.
   fixture "$NEW" "$NEW"

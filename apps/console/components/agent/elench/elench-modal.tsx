@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ChevronLeft, LayoutGrid, Minimize2, PanelLeft } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -80,10 +81,11 @@ function NarrowRailToggle({
 	unsent: number;
 	className: string;
 }) {
+	const t = useTranslations("agent.modal");
 	return (
 		<button
 			type="button"
-			aria-label={unsent > 0 ? `Open sidebar, ${unsent} unsent` : "Open sidebar"}
+			aria-label={unsent > 0 ? t("openSidebarUnsent", { count: unsent }) : t("openSidebar")}
 			aria-haspopup="dialog"
 			aria-expanded={open}
 			data-testid="elench-narrow-rail-toggle"
@@ -143,6 +145,7 @@ export function ElenchModal({
 	knowledge?: ReactNode;
 	children: ReactNode;
 }) {
+	const t = useTranslations("agent.modal");
 	const minimize = useElenchStore((s) => s.minimize);
 	const close = useElenchStore((s) => s.close);
 	// Rail state lives in the store so it survives a minimize→maximize round-trip.
@@ -232,7 +235,7 @@ export function ElenchModal({
 							</span>
 							<button
 								type="button"
-								aria-label="Collapse sidebar"
+								aria-label={t("collapseSidebar")}
 								onClick={() => setSidebarOpen(false)}
 								className="ml-auto flex size-7 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 							>
@@ -283,10 +286,10 @@ export function ElenchModal({
 						<div className="flex items-center gap-2 px-3.5 py-3">
 							<AlethiaMark className="h-6 w-auto flex-none text-foreground" />
 							<SheetTitle className="min-w-0 flex-1 truncate text-sm font-semibold">
-								Chats
+								{t("chats")}
 							</SheetTitle>
 							<SheetClose
-								aria-label="Close sidebar"
+								aria-label={t("closeSidebar")}
 								className="ml-auto flex size-7 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 							>
 								<PanelLeft className="h-4 w-4" />
@@ -354,7 +357,7 @@ export function ElenchModal({
 									{!sidebarOpen && (
 								<button
 									type="button"
-									aria-label="Open sidebar"
+									aria-label={t("openSidebar")}
 									onClick={() => setSidebarOpen(true)}
 									className="absolute left-4 top-4 z-[var(--z-raised)] hidden size-8 items-center justify-center rounded-none border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground lg:flex"
 								>
@@ -373,7 +376,7 @@ export function ElenchModal({
 							{splitOpen && (
 								<button
 									type="button"
-									aria-label="Close split view"
+									aria-label={t("closeSplit")}
 									onClick={() => {
 										closeArtifact();
 										closeGrid();
@@ -385,7 +388,7 @@ export function ElenchModal({
 							)}
 							<button
 								type="button"
-								aria-label="Minimize to panel"
+								aria-label={t("minimize")}
 								onClick={minimize}
 								className="absolute right-4 top-4 z-[var(--z-raised)] flex size-8 items-center justify-center rounded-none border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
 							>
@@ -399,7 +402,7 @@ export function ElenchModal({
 								{!sidebarOpen && (
 									<button
 										type="button"
-										aria-label="Open sidebar"
+										aria-label={t("openSidebar")}
 										onClick={() => setSidebarOpen(true)}
 										className="hidden size-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:flex"
 									>
@@ -422,7 +425,7 @@ export function ElenchModal({
 							<div className="flex flex-1 items-center justify-end gap-1">
 								<button
 									type="button"
-									aria-label={splitOpen ? "Close split view" : "Open widget grid"}
+									aria-label={splitOpen ? t("closeSplit") : t("openGrid")}
 									onClick={() => {
 										if (splitOpen) {
 											closeArtifact();
@@ -440,7 +443,7 @@ export function ElenchModal({
 								</button>
 								<button
 									type="button"
-									aria-label="Minimize to panel"
+									aria-label={t("minimize")}
 									onClick={minimize}
 									className="flex size-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 								>
@@ -458,7 +461,7 @@ export function ElenchModal({
 								    grab-pill. Dragging resizes; below 25% of the split it snaps closed. */}
 								<button
 									type="button"
-									aria-label="Resize or collapse panel"
+									aria-label={t("resize")}
 									onPointerDown={onHandleDown}
 									onPointerMove={onHandleMove}
 									onPointerUp={onHandleUp}
@@ -484,7 +487,7 @@ export function ElenchModal({
 									// is a separate, visual change. Left as a literal, deliberately.
 									<button
 										type="button"
-										aria-label="Expand panel"
+										aria-label={t("expand")}
 										onClick={() => setCollapsed(false)}
 										className="absolute right-0 top-1/2 z-20 flex size-7 -translate-y-1/2 items-center justify-center rounded-l-none border border-r-0 border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
 									>

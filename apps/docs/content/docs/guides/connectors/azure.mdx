@@ -43,7 +43,9 @@ The **Azure CLI** and **Terraform / IaC** tabs create the same resources.
     the **Subscription ID** and choose **Terraform / IaC**.
 
     ### Apply the module
-    Download the module from the sheet and apply it with `tofu apply` or `terraform apply`.
+    Download the module from the sheet and apply it with the command the sheet shows. The command
+    sets `alethia_connector_subject` to your organization's subject, which the federated credential
+    pins.
 
     ### Enter the tenant_id and client_id outputs
     Enter them in **Tenant ID** and **Client ID**, then select **Connect**.
@@ -61,7 +63,7 @@ you already made, add `--tenant-id` and `--client-id`. See
 | Resource | Detail |
 | --- | --- |
 | User-assigned managed identity | A plain ARM resource in your subscription. |
-| Federated identity credential | Trusts the Alethia issuer for subject `alethia-connector` and audience `api://AzureADTokenExchange`. |
+| Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
 
 ### Assign the least-privilege role
@@ -78,9 +80,26 @@ only the **DNS Zone Contributor** role, so the identity cannot make itself Owner
 ## Check that it worked
 
 When you select **Connect**, the console signs in as the managed identity and runs an ARM read
-call. No runner is involved. The account then shows **Connected**, **Limited permissions** (missing
-permissions are listed), or **Verification failed**. To fix a failed check, see
-[Troubleshoot: connect a cloud](/troubleshooting/connect).
+call. No runner is involved. Then it checks the permission set. The setup writes
+`alethia:connector-version=<N>` into the description of the **Alethia Provisioner** role. If that
+version is missing or old, the console reads the identity's effective permissions and the condition
+on its role assignment, and lists what is missing. The account then shows **Connected**, **Limited
+permissions** (missing permissions are listed), or **Verification failed**. To fix a failed check,
+see [Troubleshoot: connect a cloud](/troubleshooting/connect).
+
+## Upgrade the connection
+
+Alethia checks the permission set again before each plan and each deploy. If the managed identity
+does not have a permission that the templates need, Alethia stops the plan or deploy before it
+creates anything. The message names the missing permissions.
+
+To upgrade, run the same setup again:
+
+- **Script**: run the setup command again. It updates the **Alethia Provisioner** role and creates
+  the role assignment again with the current condition.
+- **OpenTofu**: get the current module and run `tofu apply` again.
+
+Then select **Re-verify** on the account, or start the plan again.
 
 ## Stop Alethia's access
 

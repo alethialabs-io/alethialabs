@@ -42,9 +42,9 @@ type Config struct {
 type Runner struct {
 	config Config
 	api    JobAPI
-	// sandbox is the isolation boundary a job's untrusted work runs through. The
-	// default is a no-isolation Passthrough (today's behavior); an isolating backend
-	// is swapped in behind a flag once proven (see the E0 plan). Never nil.
+	// sandbox is the isolation boundary a job's work runs through, chosen by selectSandbox
+	// (sandbox_select.go): a per-job container on every hosted runner, in-process only on a
+	// self-operated runner that opts in. Never nil.
 	sandbox sandbox.Sandbox
 	// cancels tracks in-flight jobs so a cancel event pushed over the wake stream can
 	// tear down the right job mid-flight (and mark it CANCELLED, not FAILED).
@@ -59,40 +59,6 @@ func New(cfg Config) *Runner {
 
 func NewWithAPI(cfg Config, api JobAPI) *Runner {
 	return &Runner{config: cfg, api: api, sandbox: selectSandbox(cfg), cancels: newCancelRegistry()}
-}
-
-// selectSandbox picks the isolation backend from ALETHIA_SANDBOX_BACKEND. Default is the
-// no-isolation Passthrough (today's behavior). "container" selects the per-job container
-// backend; if it can't initialize on an operator=managed runner it is **fail-closed** — a
-// Passthrough with EnforceManaged=true that REFUSES every job — rather than silently
-// running untrusted work unsandboxed.
-//
-// ALETHIA_SANDBOX_ENFORCE_MANAGED is the config-driven kill-switch for the DEFAULT
-// (no-container) path: once the container backend is proven on the fleet (Step 3b), the
-// maintainer sets it fleet-wide so any managed pool that LACKS the container backend
-// refuses jobs rather than silently running unsandboxed — no code redeploy to flip. Left
-// false today so existing trusted managed provisioning is unaffected.
-func selectSandbox(cfg Config) sandbox.Sandbox {
-	if os.Getenv("ALETHIA_SANDBOX_BACKEND") != "container" {
-		return sandbox.Passthrough{
-			Operator:       cfg.Operator,
-			EnforceManaged: envTrue("ALETHIA_SANDBOX_ENFORCE_MANAGED"),
-		}
-	}
-	c, err := sandbox.NewContainerFromEnv(cfg.Operator)
-	if err == nil {
-		c.Engines = sandboxEngineCache()
-		return c
-	}
-	// Fail-closed for anything that is not an EXPLICIT self operator: an empty/unknown
-	// operator string must NOT downgrade to a lenient Passthrough when the container backend
-	// was requested but is unavailable — only "self" (customer's own cloud) is lenient.
-	if cfg.Operator != "self" {
-		fmt.Fprintf(os.Stderr, "sandbox: container backend required but unavailable on non-self runner (operator=%q): %v — refusing jobs (fail-closed)\n", cfg.Operator, err)
-		return sandbox.Passthrough{Operator: cfg.Operator, EnforceManaged: true}
-	}
-	fmt.Fprintf(os.Stderr, "sandbox: container backend unavailable (%v); using Passthrough (operator=%s)\n", err, cfg.Operator)
-	return sandbox.Passthrough{Operator: cfg.Operator}
 }
 
 // stateBackend mints a per-job tofu-state token and returns the console http
@@ -633,6 +599,7 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 			failMeta = map[string]any{planBindingMetadataKey: string(code)}
 		}
 		failMeta = withCapacityFailure(failMeta, execErr)
+		failMeta = withPermissionFailure(failMeta, execErr)
 		stderrLogger.Close()
 		_ = w.postTerminal(jlog, job.ID, "FAILED", execErr.Error(), failMeta) // logged inside; this path already returns its error
 		return execErr
@@ -863,6 +830,8 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// runDeployStage in-process; the container backend re-execs it in a per-job container.
 	runErr := w.sandbox.Run(stageCtx, sandbox.Spec{
 		Kind: "deploy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1219,6 +1188,8 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 	// Run the untrusted plan through the isolation seam (Passthrough in-process / container re-exec).
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1254,6 +1225,11 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 			if result.CostBreakdown.Summary != nil {
 				metadata["cost_summary"] = result.CostBreakdown.Summary
 			}
+		}
+		if result.CostEstimate != nil {
+			// Whether the plan was priced and, when not, why — so the console can say "no pricing
+			// key on the runner" instead of a bare "not priced" (provisioner/plan_cost.go).
+			metadata["cost_estimate"] = result.CostEstimate
 		}
 		if result.VerifyReport != nil {
 			metadata["verify_result"] = result.VerifyReport
@@ -1374,6 +1350,8 @@ func (w *Runner) executeDestroy(ctx context.Context, job *Job, provider string, 
 	// deploy/plan — Passthrough runs it in-process; the container backend re-execs it.
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "destroy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1457,6 +1435,8 @@ func (w *Runner) executeDestroyPlan(ctx context.Context, job *Job, provider stri
 
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1863,7 +1843,7 @@ func shouldMarkOrphanRisk(phase string, wasCancelled bool, ctxErr error) bool {
 }
 
 // failureClassKey and failureHintKey name a failed job's class and the user's next step in
-// execution_metadata. Only a cloud-capacity failure sets them today (#9543).
+// execution_metadata. A cloud-capacity failure (#9543) and a refused cloud permission set them.
 const (
 	failureClassKey = "failure_class"
 	failureHintKey  = "failure_hint"
@@ -1884,6 +1864,27 @@ func withCapacityFailure(meta map[string]any, execErr error) map[string]any {
 		meta = map[string]any{}
 	}
 	meta[failureClassKey] = provisioner.CapacityFailureClass
+	meta[failureHintKey] = f.Hint()
+	return meta
+}
+
+// withPermissionFailure adds the cloud-permission class to a failed job's metadata when execErr is a
+// failure on an action the connected cloud identity was refused (provisioner.ClassifyPermissionError),
+// so the job page can say "the connected role is missing iam:TagPolicy" instead of showing forty
+// copies of the provider's error. A class another branch already recorded wins: a capacity failure
+// is the more specific diagnosis, and it is decided from what the provisioner concluded.
+func withPermissionFailure(meta map[string]any, execErr error) map[string]any {
+	if _, classed := meta[failureClassKey]; classed {
+		return meta
+	}
+	f, ok := provisioner.PermissionFailureOf(execErr)
+	if !ok {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[failureClassKey] = provisioner.PermissionFailureClass
 	meta[failureHintKey] = f.Hint()
 	return meta
 }

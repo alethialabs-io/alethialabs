@@ -23,7 +23,7 @@ package: **never report a pass on something we could not inspect.** Such cases a
 `not_evaluable` with a plain-language `coverage` note. A silent pass on an un-inspectable
 resource is exactly the false-PASS the verification claim must never make.
 
-## Controls (catalog `elench-controls-0.5.2`)
+## Controls (catalog `elench-controls-0.6.0`)
 
 `Evaluate` detects **every** recognized cloud present in the plan and runs the **union** of those
 providers' control sets — a single OpenTofu plan can mix clouds (an AWS EKS cluster alongside an Azure
@@ -70,8 +70,8 @@ no-controls allowlist: an Alibaba plan is genuinely inspected.
 | ID | Title | Hard-fail on |
 |----|-------|--------------|
 | `KEYLESS-001` | No static IAM access keys | creating an `aws_iam_access_key` (use OIDC federation instead) |
-| `OIDC-001` | Federated trust bound to a specific subject | a federated role — trust `Action` covering `sts:AssumeRoleWithWebIdentity`, literally or via a wildcard grant (`sts:*`, `*`) — whose trust **lacks a `:sub` condition**, or binds `sub` only with a **`StringLike` wildcard** (the "any repo can assume" footgun) |
-| `LEASTPRIV-001` | No over-broad IAM grants (named patterns) | `Action:"*"` + `Resource:"*"`; `Allow` + `NotAction`; attaching `AdministratorAccess`/`PowerUserAccess`/`IAMFullAccess`. **Warns** on sensitive service wildcards (`iam:*`,`kms:*`,…) with `Resource:"*"`. **Not-evaluable** when the policy body is computed or only referenced by ARN. |
+| `OIDC-001` | Federated trust bound to a specific subject | a federated role — trust `Action` covering `sts:AssumeRoleWithWebIdentity`, literally or via a wildcard grant (`sts:*`, `*`) — whose trust **lacks a `:sub` condition**, or binds `sub` only with a **`StringLike` wildcard** (the "any repo can assume" footgun). A trust computed until apply — every IRSA role of a fresh cluster, whose OIDC provider the same apply creates — is judged from its deferred `aws_iam_policy_document` read when the policy is exactly that document's `json`; with the condition keys still unknown, only for the exact pinned module versions in `irsaTrustModules` (`deferred_trust.go`), else **not_evaluable** on the plan — and judged again after a successful apply against the state it wrote (`EvaluateApplied`, sealed as the receipt's `post_apply`) |
+| `LEASTPRIV-001` | No over-broad IAM grants (named patterns) | `Action:"*"` + `Resource:"*"`; `Allow` + `NotAction`; attaching `AdministratorAccess`/`PowerUserAccess`/`IAMFullAccess`. **Warns** on sensitive service wildcards (`iam:*`,`kms:*`,…) with `Resource:"*"`. **Not-evaluable** when the policy body is computed, or for an AWS-managed policy not in the vendored catalog. An AWS-managed policy the templates attach is judged against its vendored document (`aws_managed_policies.json`, snapshot pinned by the catalog version). |
 
 **GCP**
 
@@ -134,8 +134,15 @@ Overall verdict precedence: `fail` → `warn` → `not_evaluable` → `pass`.
 
 ### Known blind spots (stated, not hidden)
 
-- Computed (`after_unknown`) policy/trust bodies → `not_evaluable`.
-- AWS-managed (non-admin) policies attached by ARN → coverage gap (body not in plan).
+- Computed (`after_unknown`) policy/trust bodies → `not_evaluable` on the plan. After a successful
+  apply, `EvaluateApplied` re-runs the controls over the same resources with their values read from
+  the state the apply wrote; the runner seals that report into the receipt as `post_apply` and shows
+  it as the apply job's `verify_result`. The receipt's top-level `verdict`/`report` stay the
+  pre-apply decision that let the apply run.
+- AWS-managed (non-admin) policies attached by ARN → judged against the vendored catalog
+  (`aws_managed_policies.json`: each policy's default version on the snapshot date, refreshed with
+  `scripts/refresh-aws-managed-policies.sh`; a refresh bumps `CatalogVersion`). One the catalog does
+  not hold, or an ARN outside the `aws` partition, stays a coverage gap.
 - Resources created in another state/module, permission boundaries, and SCPs are out of view.
 - **AWS is deepest** (policy-body inspection, Access-Analyzer corroboration planned). GCP/Azure cover
   the static-credential, federation-binding, and primitive-role/owner cases; `provider` on each control

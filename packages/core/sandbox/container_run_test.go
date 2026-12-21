@@ -91,16 +91,17 @@ func TestNewContainerFromEnv(t *testing.T) {
 		{
 			name: "every override applied",
 			env: map[string]string{
-				"ALETHIA_SANDBOX_RUNTIME":         "sh",
-				"ALETHIA_SANDBOX_IMAGE":           "registry.local/runner:pin",
-				"ALETHIA_SANDBOX_EGRESS_ENFORCED": "yes",
-				"ALETHIA_SANDBOX_NETWORK":         "alethia-egress",
-				"ALETHIA_SANDBOX_MEMORY":          "8g",
+				"ALETHIA_SANDBOX_RUNTIME":           "sh",
+				"ALETHIA_SANDBOX_IMAGE":             "registry.local/runner:pin",
+				"ALETHIA_SANDBOX_EGRESS_ENFORCED":   "yes",
+				"ALETHIA_SANDBOX_NETWORK_SEPARATED": "1",
+				"ALETHIA_SANDBOX_NETWORK":           "alethia-egress",
+				"ALETHIA_SANDBOX_MEMORY":            "8g",
 			},
 			operator: "managed",
 			want: Container{
 				Runtime: "sh", Image: "registry.local/runner:pin", Operator: "managed",
-				EgressEnforced: true, Network: "alethia-egress", PidsLimit: 512, MemLimit: "8g",
+				EgressEnforced: true, NetworkSeparated: true, Network: "alethia-egress", PidsLimit: 512, MemLimit: "8g",
 			},
 		},
 		{
@@ -157,7 +158,7 @@ func TestNewContainerFromEnv(t *testing.T) {
 			// Neutralize every input this constructor reads, then apply the case's env.
 			for _, k := range []string{
 				"ALETHIA_SANDBOX_RUNTIME", "ALETHIA_SANDBOX_IMAGE", "ALETHIA_SANDBOX_EGRESS_ENFORCED",
-				"ALETHIA_SANDBOX_NETWORK", "ALETHIA_SANDBOX_MEMORY",
+				"ALETHIA_SANDBOX_NETWORK_SEPARATED", "ALETHIA_SANDBOX_NETWORK", "ALETHIA_SANDBOX_MEMORY", "ALETHIA_SANDBOX_EGRESS",
 				"ALETHIA_RUNNER_IMAGE", "ALETHIA_RUNNER_SELF_IMAGE",
 			} {
 				t.Setenv(k, "")

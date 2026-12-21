@@ -70,6 +70,10 @@ var subcommands = map[string]func(context.Context, []string) error{
 	// with its SSRF guard (#5339). The T2 e2e harness runs outside the runner and re-mints the hetzner
 	// cluster's 1h admin certificate through this before each phase and before its teardown.
 	"talos-kubeconfig": agent.RunTalosKubeconfig,
+	// One-shot: the production deploy runs the NEW runner image with the production sandbox options
+	// once, before it replaces the running runner (scripts/ci/deploy-console-remote.sh). It passes
+	// only if this runner could start AND a trivial job container runs end to end.
+	"sandbox-canary": runSandboxCanary,
 }
 
 // dispatchSubcommand runs the subcommand named by args[0], if there is one.
@@ -124,6 +128,14 @@ func main() {
 	if !engineSettingsUsable(os.Getenv, os.Stat, os.Stderr) {
 		os.Exit(1)
 	}
+	// Job isolation, before the runner registers or claims anything: a hosted runner that cannot
+	// run every job in its own container does not start (agent/sandbox_select.go).
+	isolation, err := agent.SandboxPreflight(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "refusing to start: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(isolation)
 
 	if cfg.AlethiaURL == "" {
 		fmt.Fprintln(os.Stderr, "Error: ALETHIA_WEB_ORIGIN is required (set it to your Alethia control-plane URL).")
@@ -263,4 +275,23 @@ func runnerProviders() []string {
 		}
 	}
 	return out
+}
+
+// runSandboxCanary is the `sandbox-canary` subcommand: `runner sandbox-canary [--must-not-reach
+// host:port,host:port]`. The list names the other services on the runner's host that a job
+// container must not be able to connect to.
+func runSandboxCanary(ctx context.Context, args []string) error {
+	var mustNotReach []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--must-not-reach" && i+1 < len(args):
+			mustNotReach = append(mustNotReach, strings.Split(args[i+1], ",")...)
+			i++
+		case strings.HasPrefix(args[i], "--must-not-reach="):
+			mustNotReach = append(mustNotReach, strings.Split(strings.TrimPrefix(args[i], "--must-not-reach="), ",")...)
+		default:
+			return fmt.Errorf("sandbox-canary: unknown argument %q (usage: sandbox-canary [--must-not-reach host:port,...])", args[i])
+		}
+	}
+	return agent.RunSandboxCanary(ctx, runnerOperator(), mustNotReach, os.Stdout, os.Stderr)
 }

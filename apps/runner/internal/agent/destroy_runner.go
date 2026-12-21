@@ -38,7 +38,7 @@ func (w *Runner) executeDestroyRunner(ctx context.Context, job *Job, provider st
 
 	fmt.Fprintf(stdout, "Destroying runner %q (%s) in %s/%s\n", cfg.RunnerName, shortID(cfg.RunnerID, 8), cfg.CloudProvider, cfg.Region)
 
-	tmpRoot, err := os.MkdirTemp("", "alethia-destroy-runner-*")
+	tmpRoot, err := newJobWorkDir(job.ID)
 	if err != nil {
 		return fmt.Errorf("failed to create temp dir: %w", err)
 	}
@@ -74,25 +74,16 @@ func (w *Runner) executeDestroyRunner(ctx context.Context, job *Job, provider st
 	if err != nil {
 		return fmt.Errorf("failed to write backend config: %w", err)
 	}
-	restoreStateAuth := stateBackend.SetAuthEnv()
-	defer restoreStateAuth()
 	fmt.Fprintln(stdout, "State backend: console HTTP proxy (per-job token)")
 
 	// Resolve the SAME version deploy_runner uses (ALETHIA_IAC_VERSION → DefaultIaCVersion) so the
 	// runner's infra is destroyed with the OpenTofu it was created with — never a hardcoded literal.
-	tf, err := tofu.NewTofuCLI(ctx, tofu.ResolvedIaCVersion(), workDir, stdout, stderr)
-	if err != nil {
-		return fmt.Errorf("tofu setup failed: %w", err)
-	}
-
-	fmt.Fprintln(stdout, "Running tofu init...")
-	if err := tf.InitWithBackendFile(ctx, backendFile, false); err != nil {
-		return fmt.Errorf("tofu init failed: %w", err)
-	}
-
-	fmt.Fprintln(stdout, "Running tofu destroy...")
-	if err := tf.Destroy(ctx, varFile); err != nil {
-		return fmt.Errorf("tofu destroy failed: %w", err)
+	// Like the deploy, it runs through the sandbox seam.
+	if _, err := w.runRunnerLifecycle(ctx, job.ID, cfg.CloudProvider, tmpRoot, stageRunnerLifecyclePayload{
+		Mode: runnerLifecycleDestroy, TofuDir: workDir, VarFile: varFile, BackendFile: backendFile,
+		IacVersion: tofu.ResolvedIaCVersion(),
+	}, stateToken, stdout, stderr); err != nil {
+		return err
 	}
 
 	// Best-effort: purge the now-empty state object (tofu's http backend leaves it behind).

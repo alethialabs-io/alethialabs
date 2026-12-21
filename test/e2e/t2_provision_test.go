@@ -637,6 +637,7 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		"ALETHIA_CLUSTER_READY_TIMEOUT="+resolveT2ClusterReadyTimeout(p),
 		"ALETHIA_ARGOCD_TEMPLATES_DIR="+filepath.Join(root, "infra", "templates", "argocd"),
 	)
+	cmd.Env = append(cmd.Env, t2SandboxEnv(t)...)
 	// Keyless DB auth needs no runner switch: since #1513 an iam_auth binding is keyless
 	// unconditionally, so a keyless leg cannot quietly prove the password path for want of a flag.
 	if registryOn {
@@ -1024,13 +1025,17 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	//     health re-read.
 	remintBefore("the soak")
 	runT2Soak(t, ctx, cp, kc, soakParams{
-		project:      project,
-		env:          env,
-		provider:     provider,
-		region:       region,
-		clusterName:  clusterName,
-		deployJobID:  jobID,
-		expectedApps: expectedApps,
+		project:     project,
+		env:         env,
+		provider:    provider,
+		region:      region,
+		clusterName: clusterName,
+		deployJobID: jobID,
+		// The ASSERTED set, not expectedApps: the soak's re-read asks "is what we proved still
+		// true", and a withheld add-on was never proved. Passing the whole set re-asserted
+		// addon-external-dns (#3524, withheld permanently) after the soak and failed the azure full
+		// bar on it (run 50712711658), with every asserted Application still Healthy+Synced.
+		expectedApps: assertedApps,
 		owner:        owner,
 	})
 
@@ -1462,4 +1467,26 @@ type t2LogWriter struct{ t *testing.T }
 func (w t2LogWriter) Write(p []byte) (int, error) {
 	w.t.Logf("%s", bytes.TrimRight(p, "\n"))
 	return len(p), nil
+}
+
+// t2SandboxEnv is how the T2 runner isolates its jobs. By default it runs them in-process, which a
+// self-operated runner must ask for by name (agent/sandbox_select.go). With ALETHIA_E2E_SANDBOX_EGRESS=1
+// (the e2e-nightly `sandbox_egress` dispatch input) it runs each job in a container of the runner
+// image this run built, behind the per-job egress proxy, so the leg proves the hosted runner's
+// isolation end to end on that cloud.
+func t2SandboxEnv(t *testing.T) []string {
+	t.Helper()
+	if os.Getenv("ALETHIA_E2E_SANDBOX_EGRESS") != "1" {
+		return []string{"ALETHIA_SANDBOX_BACKEND=passthrough"}
+	}
+	image := os.Getenv("ALETHIA_RUNNER_IMAGE")
+	if image == "" {
+		t.Fatal("ALETHIA_E2E_SANDBOX_EGRESS=1 needs ALETHIA_RUNNER_IMAGE: the runner-image job builds it when the sandbox_egress input is set")
+	}
+	return []string{
+		"ALETHIA_SANDBOX_BACKEND=container",
+		"ALETHIA_SANDBOX_RUNTIME=docker",
+		"ALETHIA_SANDBOX_IMAGE=" + image,
+		"ALETHIA_SANDBOX_EGRESS=per-job",
+	}
 }

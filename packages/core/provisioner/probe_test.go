@@ -80,7 +80,6 @@ func TestReadStateOutputs_RequiresBackend(t *testing.T) {
 // output + a cluster-name output, then proves ReadStateOutputs reads them back in-process
 // WITHOUT persisting or LOGGING the sensitive value.
 func TestReadStateOutputs_ReadsRemoteOutputsInProcess(t *testing.T) {
-	requireTofuOrSkip(t)
 	srv := startTestStateServer(t)
 	const secretKubeconfig = "apiVersion: v1\nkind: Config\n# SECRET-KUBECONFIG-MARKER-xyz\n"
 	seedTestState(t, srv, map[string]any{

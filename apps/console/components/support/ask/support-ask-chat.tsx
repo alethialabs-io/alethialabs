@@ -15,6 +15,7 @@ import {
 	readAskTranscript,
 	writeAskTranscript,
 } from "@/components/support/ask/ask-transcript";
+import { SupportAskSkeleton } from "@/components/support/ask/support-ask-skeleton";
 import { SupportCaseApprovalCard } from "@/components/support/ask/support-case-approval-card";
 import { createSupportCaseInputSchema } from "@/lib/ai/support/case";
 import type { DraftAddress } from "@/lib/wizard/draft";
@@ -64,6 +65,15 @@ export function SupportAskChat({ orgSlug, viewerId }: { orgSlug: string; viewerI
 		if (address) clearAskTranscript(address);
 		setGeneration((n) => n + 1);
 	}, [address]);
+
+	// A signed-in viewer may have a kept conversation, and only the browser can read it. Drawing the
+	// empty conversation until then put three live suggestion chips on screen that the hydrated page
+	// swapped for the kept transcript a moment later — controls vanishing under the pointer, and a
+	// click on one landing on nothing (R8 on ~/support/ask). Until it has hydrated the page is
+	// pending, so it says so. Without a viewer nothing is kept and the empty state is the answer.
+	if (!hydrated && address !== null) {
+		return <SupportAskSkeleton className="flex min-h-0 flex-1 flex-col" />;
+	}
 
 	return (
 		<SupportAskConversation

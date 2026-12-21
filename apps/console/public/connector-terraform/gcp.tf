@@ -1,6 +1,7 @@
 # Alethia GCP connector — keyless, DIRECT OIDC federation from the Alethia issuer (no AWS hop).
 # Registers a Workload Identity Pool with an OIDC provider that trusts Alethia's control-plane issuer,
-# pinned to the fixed workload subject + audience the console mints, and a provisioner service account.
+# pinned to YOUR organization's connector subject + the audience the console mints, and a provisioner
+# service account.
 # Alethia authenticates with a short-lived minted JWT written to a token file that google-auth re-reads —
 # no service-account key, no static credential. Paste the `credential_config` output into the connect sheet.
 # Kept in parity with the served customer module apps/console/public/connector-terraform/gcp.tf.
@@ -14,6 +15,16 @@ variable "alethia_issuer_url" {
   description = "The Alethia control-plane OIDC issuer URL (the trust root)."
   type        = string
   default     = "https://alethialabs.io/api/oidc"
+}
+
+variable "alethia_connector_subject" {
+  type        = string
+  description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
+
+  validation {
+    condition     = can(regex("^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.alethia_connector_subject))
+    error_message = "alethia_connector_subject must be alethia:connector:org:<organization id> — copy the command from the Alethia connect sheet."
+  }
 }
 
 variable "gcp_audience" {
@@ -43,8 +54,16 @@ variable "service_account_name" {
 terraform {
   required_providers {
     google = {
-      source  = "hashicorp/google"
-      version = "~> 5.0"
+      source = "hashicorp/google"
+      # Bounded, and every major in it validated credential-free in CI
+      # (.github/workflows/infra-connector-assets.yml, job `connector-modules`; #9686).
+      version = ">= 5.0, < 9.0"
+    }
+    archive = {
+      # Used only by events.tf (the forwarder zip). Declared here because a module may have one
+      # `required_providers` block.
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
     }
   }
 }
@@ -55,6 +74,21 @@ provider "google" {
 
 data "google_project" "current" {}
 
+# The permission set this module grants is VERSIONED: infra/connector/gcp/permissions.json is the one
+# source, written into this module and the Cloud Shell script alike. The version is stamped in the
+# provisioner service account's description, so Alethia can tell a connection made from an older set
+# and refuse a plan before anything is created. Applying this module again upgrades it in place.
+# >>> generated:gcp-version — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+locals {
+  connector_permissions_version = "1"
+  connector_version_marker      = "alethia:connector-version"
+}
+# <<< generated:gcp-version
+
+# Every API is enabled up front: the least-privileged provisioner has no serviceUsageAdmin and cannot
+# turn one on mid-apply. cloudkms.googleapis.com is here because GKE Secrets encryption (#2092, on by
+# default) creates a key ring on every cluster; without it the first apply 403'd (#2262).
+# >>> generated:gcp-apis — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 resource "google_project_service" "apis" {
   for_each = toset([
     "iam.googleapis.com",
@@ -64,8 +98,6 @@ resource "google_project_service" "apis" {
     "container.googleapis.com",
     "dns.googleapis.com",
     "cloudresourcemanager.googleapis.com",
-    # Enabled up-front so the least-privileged provisioner (no serviceUsageAdmin)
-    # never has to turn an API on mid-apply — the audit's most-likely silent breakage.
     "sqladmin.googleapis.com",
     "redis.googleapis.com",
     "secretmanager.googleapis.com",
@@ -74,23 +106,19 @@ resource "google_project_service" "apis" {
     "pubsub.googleapis.com",
     "firestore.googleapis.com",
     "storage.googleapis.com",
-    # GKE application-layer Secrets encryption (#2092) creates a KMS key ring + key. Without this
-    # the first real apply died with `Error 403: Cloud Key Management Service (KMS) API has not
-    # been used in project … before or it is disabled` (#2262) — the feature is on by default, so
-    # every GKE project needs the API on. It sits here, up-front, for the reason the comment above
-    # gives: the least-privileged provisioner has no serviceUsageAdmin and cannot turn an API on
-    # mid-apply.
     "cloudkms.googleapis.com",
   ])
 
   service            = each.value
   disable_on_destroy = false
 }
+# <<< generated:gcp-apis
 
 resource "google_service_account" "alethia" {
   account_id   = var.service_account_name
   display_name = "Alethia Provisioner"
-  description  = "Used by Alethia to provision GKE clusters and Google Cloud resources"
+  # Carries the permission set version; the console reads it before every plan and deploy.
+  description = "Used by Alethia to provision GKE clusters and Google Cloud resources (${local.connector_version_marker}=${local.connector_permissions_version})"
 
   depends_on = [google_project_service.apis]
 }
@@ -124,24 +152,26 @@ resource "google_service_account" "alethia" {
 # unreadable forever (see the lifecycle block on google_kms_crypto_key.gke_secrets). Tightening to a
 # management-only custom role is worth doing — and, exactly like secretmanager.admin above, needs a
 # real apply to prove the enumeration is complete before it ships.
+# >>> generated:gcp-provisioner-roles — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 resource "google_project_iam_member" "alethia_provisioner" {
   for_each = toset([
-    "roles/container.admin",                 # GKE clusters + node pools (churns per release — keep)
-    "roles/compute.networkAdmin",            # VPC, subnets, router, NAT, global addresses
-    "roles/compute.securityAdmin",           # firewall rules, Cloud Armor, SSL certs
-    "roles/servicenetworking.networksAdmin", # private-services peering (Cloud SQL / Memorystore)
-    "roles/cloudsql.admin",                  # Cloud SQL
-    "roles/redis.admin",                     # Memorystore
-    "roles/dns.admin",                       # Cloud DNS managed zones — NOT setIamPolicy, see dns_zone_iam below
-    "roles/artifactregistry.admin",          # Artifact Registry
-    "roles/secretmanager.admin",             # Secret Manager (kept — see note re: versions.access)
-    "roles/cloudkms.admin",                  # CMK for GKE Secrets encryption (#2092, on by default)
-    "roles/iam.serviceAccountUser",          # actAs the node/add-on SAs
+    "roles/container.admin",                 # GKE clusters and node pools (Google maintains this set as GKE changes).
+    "roles/compute.networkAdmin",            # VPC, subnets, router, NAT, global addresses.
+    "roles/compute.securityAdmin",           # Firewall rules, Cloud Armor, SSL certificates.
+    "roles/servicenetworking.networksAdmin", # Private-services peering (Cloud SQL, Memorystore).
+    "roles/cloudsql.admin",                  # Cloud SQL.
+    "roles/redis.admin",                     # Memorystore.
+    "roles/dns.admin",                       # Cloud DNS managed zones. Not setIamPolicy: see alethiaDnsZoneIam.
+    "roles/artifactregistry.admin",          # Artifact Registry.
+    "roles/secretmanager.admin",             # Secret Manager. Kept predefined: the provider's secret-version refresh needs secretmanager.versions.access.
+    "roles/cloudkms.admin",                  # The CMK for GKE Secrets encryption (#2092, on by default). The setup script lacked this grant until permission set v1.
+    "roles/iam.serviceAccountUser",          # actAs the node and add-on service accounts.
   ])
   project = var.project_id
   role    = each.value
   member  = "serviceAccount:${google_service_account.alethia.email}"
 }
+# <<< generated:gcp-provisioner-roles
 
 # ── Keyless Cloud SQL app identity ─────────────────────────────────────────────────────────────
 # The account your APPLICATION workloads impersonate to reach Cloud SQL without a password. It is
@@ -219,17 +249,7 @@ resource "google_project_iam_member" "alethia_app_db" {
 # reports no support-level restriction), so this stays scoped to one permission rather than
 # reaching for owner. getIamPolicy rides along so a plan can READ the binding it is about to write;
 # dns.admin already grants it, and restating it here keeps the role self-contained if the predefined
-# grant is ever narrowed.
-resource "google_project_iam_custom_role" "dns_zone_iam" {
-  role_id     = "alethiaDnsZoneIam"
-  project     = var.project_id
-  title       = "Alethia DNS Zone IAM Binder"
-  description = "Set/get IAM policy on Cloud DNS managed zones — the zone-scoped external-dns binding. roles/dns.admin does NOT include setIamPolicy; only roles/owner does."
-  permissions = [
-    "dns.managedZones.getIamPolicy",
-    "dns.managedZones.setIamPolicy",
-  ]
-}
+# grant is ever narrowed. The role itself (alethiaDnsZoneIam) is in the generated custom-roles block.
 
 # ── external-dns's standing identity, and the ONE project-level read it needs ──────────────
 #
@@ -261,8 +281,28 @@ resource "google_service_account" "external_dns" {
   depends_on = [google_project_service.apis]
 }
 
-# ONE permission. Not roles/dns.reader, which would also grant read of every record in every zone
-# in the project; this grants the zone NAMES and stops.
+# ONE permission (alethiaDnsZoneList, in the generated custom-roles block). Not roles/dns.reader, which
+# would also grant read of every record in every zone in the project; this grants the zone NAMES only.
+resource "google_project_iam_member" "external_dns_zone_list" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.dns_zone_list.id
+  member  = "serviceAccount:${google_service_account.external_dns.email}"
+}
+
+# The custom roles (management verbs only, no data-plane access), each with its exact permissions.
+# alethiaDnsZoneList is granted to the external-dns identity above, never to the provisioner.
+# >>> generated:gcp-custom-roles — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+resource "google_project_iam_custom_role" "dns_zone_iam" {
+  role_id     = "alethiaDnsZoneIam"
+  project     = var.project_id
+  title       = "Alethia DNS Zone IAM Binder"
+  description = "Set/get IAM policy on Cloud DNS managed zones — the zone-scoped external-dns binding. roles/dns.admin does NOT include setIamPolicy; only roles/owner does."
+  permissions = [
+    "dns.managedZones.getIamPolicy",
+    "dns.managedZones.setIamPolicy",
+  ]
+}
+
 resource "google_project_iam_custom_role" "dns_zone_list" {
   role_id     = "alethiaDnsZoneList"
   project     = var.project_id
@@ -273,21 +313,19 @@ resource "google_project_iam_custom_role" "dns_zone_list" {
   ]
 }
 
-resource "google_project_iam_member" "external_dns_zone_list" {
-  project = var.project_id
-  role    = google_project_iam_custom_role.dns_zone_list.id
-  member  = "serviceAccount:${google_service_account.external_dns.email}"
-}
-
 resource "google_project_iam_custom_role" "storage_provisioner" {
   role_id     = "alethiaStorageProvisioner"
   project     = var.project_id
   title       = "Alethia Storage Bucket Provisioner"
   description = "Create/manage GCS buckets + bucket IAM; NO object data access (replaces roles/storage.admin)."
   permissions = [
-    "storage.buckets.create", "storage.buckets.delete", "storage.buckets.get",
-    "storage.buckets.list", "storage.buckets.update",
-    "storage.buckets.getIamPolicy", "storage.buckets.setIamPolicy",
+    "storage.buckets.create",
+    "storage.buckets.delete",
+    "storage.buckets.get",
+    "storage.buckets.list",
+    "storage.buckets.update",
+    "storage.buckets.getIamPolicy",
+    "storage.buckets.setIamPolicy",
   ]
 }
 
@@ -297,11 +335,19 @@ resource "google_project_iam_custom_role" "firestore_provisioner" {
   title       = "Alethia Firestore Provisioner"
   description = "Create/manage Firestore databases + indexes; NO entity data access (replaces roles/datastore.owner)."
   permissions = [
-    "datastore.databases.create", "datastore.databases.delete", "datastore.databases.get",
-    "datastore.databases.getMetadata", "datastore.databases.list", "datastore.databases.update",
-    "datastore.indexes.create", "datastore.indexes.delete", "datastore.indexes.get",
-    "datastore.indexes.list", "datastore.indexes.update",
-    "datastore.operations.get", "datastore.operations.list",
+    "datastore.databases.create",
+    "datastore.databases.delete",
+    "datastore.databases.get",
+    "datastore.databases.getMetadata",
+    "datastore.databases.list",
+    "datastore.databases.update",
+    "datastore.indexes.create",
+    "datastore.indexes.delete",
+    "datastore.indexes.get",
+    "datastore.indexes.list",
+    "datastore.indexes.update",
+    "datastore.operations.get",
+    "datastore.operations.list",
   ]
 }
 
@@ -311,10 +357,17 @@ resource "google_project_iam_custom_role" "pubsub_provisioner" {
   title       = "Alethia Pub/Sub Provisioner"
   description = "Create/manage topics + subscriptions; NO publish/consume (replaces roles/pubsub.admin)."
   permissions = [
-    "pubsub.topics.create", "pubsub.topics.delete", "pubsub.topics.get",
-    "pubsub.topics.list", "pubsub.topics.update", "pubsub.topics.attachSubscription",
-    "pubsub.subscriptions.create", "pubsub.subscriptions.delete", "pubsub.subscriptions.get",
-    "pubsub.subscriptions.list", "pubsub.subscriptions.update",
+    "pubsub.topics.create",
+    "pubsub.topics.delete",
+    "pubsub.topics.get",
+    "pubsub.topics.list",
+    "pubsub.topics.update",
+    "pubsub.topics.attachSubscription",
+    "pubsub.subscriptions.create",
+    "pubsub.subscriptions.delete",
+    "pubsub.subscriptions.get",
+    "pubsub.subscriptions.list",
+    "pubsub.subscriptions.update",
   ]
 }
 
@@ -324,9 +377,13 @@ resource "google_project_iam_custom_role" "sa_provisioner" {
   title       = "Alethia Add-on SA Provisioner"
   description = "Create/manage the add-on GSAs (external-dns/external-secrets) + their IAM (replaces roles/iam.serviceAccountAdmin; drops undelete/enable/disable)."
   permissions = [
-    "iam.serviceAccounts.create", "iam.serviceAccounts.delete", "iam.serviceAccounts.get",
-    "iam.serviceAccounts.list", "iam.serviceAccounts.update",
-    "iam.serviceAccounts.getIamPolicy", "iam.serviceAccounts.setIamPolicy",
+    "iam.serviceAccounts.create",
+    "iam.serviceAccounts.delete",
+    "iam.serviceAccounts.get",
+    "iam.serviceAccounts.list",
+    "iam.serviceAccounts.update",
+    "iam.serviceAccounts.getIamPolicy",
+    "iam.serviceAccounts.setIamPolicy",
   ]
 }
 
@@ -335,22 +392,12 @@ resource "google_project_iam_custom_role" "project_reader" {
   project     = var.project_id
   title       = "Alethia Project Reader"
   description = "Read project metadata and service-enablement state (replaces roles/browser; no folder/org hierarchy reads)."
-  # `serviceusage.services.get` is a READ, and the distinction is the whole point (#1844). Artifact
-  # Registry's per-repository scanning enum is INHERITED | DISABLED with no ENABLED, so the ON
-  # position only means anything when `containerscanning.googleapis.com` is enabled on the project.
-  # The template refuses that switch when the API is absent — which it can only do if it can SEE the
-  # answer.
-  #
-  # `serviceusage.services.enable` was refused (maintainer, 2026-08-03) and stays refused: it would
-  # let the provisioner turn on ANY API in the customer's project, including billable ones nobody
-  # asked for, and there is no narrower form of that verb. `get` has one: it reads a boolean about a
-  # service the customer already chose. Enabling the API remains an onboarding step the CUSTOMER
-  # performs.
   permissions = [
     "resourcemanager.projects.get",
     "serviceusage.services.get",
   ]
 }
+# <<< generated:gcp-custom-roles
 
 # ⚠️ THE IDS ARE CONSTRUCTED, NOT READ OFF THE RESOURCES, AND THAT IS DELIBERATE.
 #
@@ -367,28 +414,30 @@ resource "google_project_iam_custom_role" "project_reader" {
 # touch the same (project, role, member) triple with no ordering between them.
 #
 # `depends_on` replaces the implicit edge that reading `.id` used to provide.
+# >>> generated:gcp-provisioner-custom — from infra/connector/gcp/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 resource "google_project_iam_member" "alethia_provisioner_custom" {
   for_each = toset([
+    "projects/${var.project_id}/roles/alethiaDnsZoneIam",
     "projects/${var.project_id}/roles/alethiaStorageProvisioner",
     "projects/${var.project_id}/roles/alethiaFirestoreProvisioner",
     "projects/${var.project_id}/roles/alethiaPubSubProvisioner",
     "projects/${var.project_id}/roles/alethiaServiceAccountProvisioner",
     "projects/${var.project_id}/roles/alethiaProjectReader",
-    "projects/${var.project_id}/roles/alethiaDnsZoneIam",
   ])
   project = var.project_id
   role    = each.value
   member  = "serviceAccount:${google_service_account.alethia.email}"
 
   depends_on = [
+    google_project_iam_custom_role.dns_zone_iam,
     google_project_iam_custom_role.storage_provisioner,
     google_project_iam_custom_role.firestore_provisioner,
     google_project_iam_custom_role.pubsub_provisioner,
     google_project_iam_custom_role.sa_provisioner,
     google_project_iam_custom_role.project_reader,
-    google_project_iam_custom_role.dns_zone_iam,
   ]
 }
+# <<< generated:gcp-provisioner-custom
 
 resource "google_iam_workload_identity_pool" "alethia" {
   workload_identity_pool_id = var.pool_id
@@ -403,10 +452,12 @@ resource "google_iam_workload_identity_pool_provider" "alethia_oidc" {
   workload_identity_pool_provider_id = var.provider_id
   display_name                       = "Alethia OIDC Provider"
 
-  # Map the minted JWT's `sub` to the GCP subject — the SA binding below pins it to "alethia-connector".
+  # Map the minted JWT's `sub` to the GCP subject — the SA binding below pins it to this organization's
+  # connector subject. The condition admits only Alethia connector subjects into the pool at all.
   attribute_mapping = {
     "google.subject" = "assertion.sub"
   }
+  attribute_condition = "assertion.sub.startsWith('alethia:connector:org:')"
 
   oidc {
     issuer_uri        = var.alethia_issuer_url
@@ -414,11 +465,11 @@ resource "google_iam_workload_identity_pool_provider" "alethia_oidc" {
   }
 }
 
-# Bind ONLY the fixed workload subject (not the whole pool) to the provisioner SA.
+# Bind ONLY this organization's connector subject (never the whole pool) to the provisioner SA.
 resource "google_service_account_iam_member" "wif_binding" {
   service_account_id = google_service_account.alethia.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.alethia.name}/subject/alethia-connector"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.alethia.name}/subject/${var.alethia_connector_subject}"
 }
 
 output "credential_config" {

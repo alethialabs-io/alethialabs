@@ -36,14 +36,15 @@ func EnsureAliyun() error {
 // RunAlibabaSetup writes the embedded installer to a temp file, runs it with the user's local
 // aliyun login (federating to the given Alethia issuer), and returns the created RAM role ARN
 // parsed from the CONFIG block. Keyless + account-free — Alethia never receives Alibaba creds.
-func RunAlibabaSetup(script, issuerURL string) (string, error) {
+// subject is the organization's connector subject, which the RAM role's trust pins.
+func RunAlibabaSetup(script, issuerURL, subject string) (string, error) {
 	path, cleanup, err := writeTemp("alethia-alibaba-setup-*.sh", script)
 	if err != nil {
 		return "", err
 	}
 	defer cleanup()
 
-	output, err := runStreaming("bash", path, issuerURL)
+	output, err := runStreamingEnv([]string{subjectEnv(subject)}, "bash", path, issuerURL)
 	if err != nil {
 		return "", fmt.Errorf("alibaba setup failed: %w", err)
 	}
@@ -61,8 +62,9 @@ func RunAlibabaSetup(script, issuerURL string) (string, error) {
 
 // RunAwsBootstrap writes the CloudFormation template to a temp file, deploys it so the customer's role
 // trusts the given Alethia issuer (keyless, no external id), and returns the created role ARN from the
-// stack outputs. Uses the user's locally configured aws credentials.
-func RunAwsBootstrap(template, issuerURL, region, roleName, stackName string) (string, error) {
+// stack outputs. Uses the user's locally configured aws credentials. subject is the organization's
+// connector subject, which the role's trust pins.
+func RunAwsBootstrap(template, issuerURL, subject, region, roleName, stackName string) (string, error) {
 	path, cleanup, err := writeTemp("alethia-bootstrap-*.yaml", template)
 	if err != nil {
 		return "", err
@@ -76,6 +78,7 @@ func RunAwsBootstrap(template, issuerURL, region, roleName, stackName string) (s
 		"--capabilities", "CAPABILITY_NAMED_IAM",
 		"--parameter-overrides",
 		fmt.Sprintf("IssuerUrl=%s", issuerURL),
+		fmt.Sprintf("WorkloadSubject=%s", subject),
 		fmt.Sprintf("RoleName=%s", roleName),
 	}
 	if region != "" {
@@ -107,14 +110,15 @@ func RunAwsBootstrap(template, issuerURL, region, roleName, stackName string) (s
 // RunAwsSetupScript writes the embedded installer to a temp file, runs it with the user's local
 // aws login (federating to the given Alethia issuer), and returns the created IAM role ARN parsed
 // from the CONFIG block. Keyless — direct OIDC, no external id.
-func RunAwsSetupScript(script, issuerURL string) (string, error) {
+// subject is the organization's connector subject, which the role's trust pins.
+func RunAwsSetupScript(script, issuerURL, subject string) (string, error) {
 	path, cleanup, err := writeTemp("alethia-aws-setup-*.sh", script)
 	if err != nil {
 		return "", err
 	}
 	defer cleanup()
 
-	output, err := runStreaming("bash", path, issuerURL)
+	output, err := runStreamingEnv([]string{subjectEnv(subject)}, "bash", path, issuerURL)
 	if err != nil {
 		return "", fmt.Errorf("aws setup failed: %w", err)
 	}
@@ -141,14 +145,15 @@ type AzureIDs struct {
 // the given subscription using the user's local az login, and returns the
 // captured tenant/client/subscription IDs. The script creates a managed identity
 // in the subscription and prints its client id — no platform app id is injected.
-func RunAzureSetup(script, subscriptionID string) (*AzureIDs, error) {
+// subject is the organization's connector subject, which the federated credential pins.
+func RunAzureSetup(script, subscriptionID, subject string) (*AzureIDs, error) {
 	path, cleanup, err := writeTemp("alethia-azure-setup-*.sh", script)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
 
-	output, err := runStreaming("bash", path, subscriptionID)
+	output, err := runStreamingEnv([]string{subjectEnv(subject)}, "bash", path, subscriptionID)
 	if err != nil {
 		return nil, fmt.Errorf("azure setup failed: %w", err)
 	}
@@ -168,6 +173,11 @@ func RunAzureSetup(script, subscriptionID string) (*AzureIDs, error) {
 		return nil, fmt.Errorf("azure setup did not return all required IDs")
 	}
 	return ids, nil
+}
+
+// subjectEnv is the environment assignment every setup script reads the connector subject from.
+func subjectEnv(subject string) string {
+	return "ALETHIA_CONNECTOR_SUBJECT=" + subject
 }
 
 // writeTemp writes content to a temp file and returns its path plus a cleanup func.

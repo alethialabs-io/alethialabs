@@ -55,6 +55,16 @@
 	"boardGuide": {
 		"title": "Nothing designed yet",
 		"sentence": "This environment is one Kubernetes cluster. Size it, add what runs on it, then review the plan.",
+		"clusterVersion": "Kubernetes {version}",
+		"clusterUnnamed": "Kubernetes cluster",
+		"deployed": {
+			"title": "Cluster deployed",
+			"sentence": "This environment is this cluster. Add what runs on it, then review the plan."
+		},
+		"partial": {
+			"title": "The cluster is partially deployed",
+			"sentence": "{outcome, select, cancelled {The last deploy was cancelled part-way} other {The last deploy failed part-way}}, so some of this environment already exists in your cloud account. Review the plan to finish it: it lists only what is still missing."
+		},
 		"waysToStart": "Ways to start",
 		"gate": {
 			"loading": "Loading the clouds available here.",
@@ -336,7 +346,12 @@
 		"showFewer": "Show fewer",
 		"showAll": "Show all {count} resources",
 		"costAfter": "Cost after this plan:",
-		"notPriced": "not priced. This plan has no cost estimate."
+		"notPriced": "not priced. This plan has no cost estimate.",
+		"notPricedBecause": {
+			"no_pricing_key": "not priced. The runner that ran this plan has no pricing key (INFRACOST_API_KEY), so the plan was never sent for a cost estimate. Check the cloud's prices before you deploy.",
+			"estimate_failed": "not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
+			"no_result": "not priced. The cost estimator returned no estimate for this plan. Check the cloud's prices before you deploy."
+		}
 	},
 	"reviewDeploy": {
 		"consequence": {
@@ -431,5 +446,36 @@
 			"unusable_identity": "That cloud account cannot be used for this project, so nothing was decided."
 		},
 		"nothingToApply": "The decision was recorded, but the design no longer has the component this change is about, so the draft is unchanged."
+	},
+	"proposalChange": {
+		"found": "Found in the scan",
+		"notFound": "Not found in the scanned files",
+		"sure": {
+			"none": "No file was cited for it.",
+			"unverified": "None of its reasons were found in the files the scan read.",
+			"one": "Its reason was found in the files the scan read.",
+			"every": "Every reason was found in the files the scan read.",
+			"some": "{verified} of {total} reasons were found in the files the scan read."
+		},
+		"notPriced": "Not priced: choose a cloud account to price this proposal.",
+		"livePrices": "live prices",
+		"builtInPrices": "built-in prices",
+		"addToDraft": "Add to draft",
+		"undoAria": "Undo accepting {name}",
+		"undo": "Undo",
+		"keep": "Keep it",
+		"acceptRemoval": "Accept removal",
+		"accept": "Accept",
+		"edit": "Edit",
+		"reject": "Reject",
+		"decided": "Decided",
+		"stagedNote": "{decision}. It is staged, and not in this draft yet: add it to the draft to see it in the design. Saving without it keeps it staged.",
+		"why": "Why",
+		"noFile": "No file was cited for this change.",
+		"cost": "Cost",
+		"howSure": "How sure",
+		"whatChanges": "What it changes",
+		"whatAdds": "What it adds",
+		"position": "{position} of {total}"
 	}
 }

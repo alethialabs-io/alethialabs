@@ -70,6 +70,10 @@ type Receipt struct {
 	// EvaluatedAt is an RFC3339 timestamp supplied by the caller (kept out of the
 	// pure evaluation path so signing stays deterministic in tests).
 	EvaluatedAt string `json:"evaluated_at,omitempty"`
+	// PostApply is the verdict on what the apply produced (EvaluateApplied), sealed when the apply
+	// succeeded. Nil on a plan receipt, on a failed apply, and on receipts signed before it existed.
+	// Added after receipt-1, so the canonical rule places it after the receipt-1 keys.
+	PostApply *PostApplyEvidence `json:"post_apply,omitempty"`
 
 	// wire is the document this receipt was decoded from, kept ONLY when it carries fields this
 	// build does not model (#9069). Those fields stay part of the canonical bytes, so a receipt

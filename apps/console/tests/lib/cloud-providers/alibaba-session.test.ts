@@ -7,6 +7,7 @@
 // These tests pin that contract: the outgoing request is a bare AssumeRoleWithOIDC carrying a minted
 // OIDCToken + the provider/role ARNs, and it fails closed when the issuer/ARNs aren't present.
 
+import { decodeJwt } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetIssuerCache } from "@/lib/oidc/issuer";
 import {
@@ -23,7 +24,10 @@ function installKey() {
 	__resetIssuerCache();
 }
 
+const ORG_ID = "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+
 const identity = {
+	org_id: ORG_ID,
 	credentials: {
 		role_arn: "acs:ram::1234567890123456:role/AlethiaProvisioner",
 		oidc_provider_arn: "acs:ram::1234567890123456:oidc-provider/alethia",
@@ -77,6 +81,8 @@ describe("assumeAlibabaRole (AssumeRoleWithOIDC)", () => {
 		expect(params.get("RoleArn")).toBe(identity.credentials.role_arn);
 		expect(params.get("OIDCProviderArn")).toBe(identity.credentials.oidc_provider_arn);
 		expect(params.get("OIDCToken")).toBeTruthy();
+		// The token names the connection's organization — the only subject its RAM trust accepts.
+		expect(decodeJwt(params.get("OIDCToken") ?? "").sub).toBe(`alethia:connector:org:${ORG_ID}`);
 		// Anonymous call — no AccessKey and no signature. STS still requires `Timestamp`: without it
 		// it answers MissingTimestamp, which failed every Alibaba connect on 2026-12-11.
 		expect(params.get("AccessKeyId")).toBeNull();
@@ -109,13 +115,13 @@ describe("assumeAlibabaRole (AssumeRoleWithOIDC)", () => {
 
 	it("throws without a role ARN", async () => {
 		await expect(
-			assumeAlibabaRole({ credentials: { oidc_provider_arn: identity.credentials.oidc_provider_arn } }),
+			assumeAlibabaRole({ org_id: ORG_ID, credentials: { oidc_provider_arn: identity.credentials.oidc_provider_arn } }),
 		).rejects.toThrow(/no role ARN/i);
 	});
 
 	it("throws without an OIDC provider ARN", async () => {
 		await expect(
-			assumeAlibabaRole({ credentials: { role_arn: identity.credentials.role_arn } }),
+			assumeAlibabaRole({ org_id: ORG_ID, credentials: { role_arn: identity.credentials.role_arn } }),
 		).rejects.toThrow(/no OIDC provider ARN/i);
 	});
 
@@ -127,6 +133,14 @@ describe("assumeAlibabaRole (AssumeRoleWithOIDC)", () => {
 			}),
 		);
 		await expect(assumeAlibabaRole(identity)).rejects.toThrow(/bad token/i);
+	});
+});
+
+describe("assumeAlibabaRole — organization binding", () => {
+	it("refuses a connection that belongs to no organization, before any STS call", async () => {
+		const fetchMock = vi.spyOn(globalThis, "fetch");
+		await expect(assumeAlibabaRole({ ...identity, org_id: null })).rejects.toThrow(/no organization/i);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

@@ -43,8 +43,10 @@ The **AWS CLI / CloudShell** and **Terraform / IaC** tabs create the same resour
     choose **Terraform / IaC**.
 
     ### Apply the module
-    Select **Download module** and apply it with `tofu apply` or `terraform apply`. It needs no
-    variables. A self-hosted console sets `issuer_url` to its own issuer.
+    Select **Download module** and apply it with the command the sheet shows. The command sets
+    `alethia_connector_subject` to your organization's subject, which the role's trust pins; the
+    module refuses to apply without it. A self-hosted console also sets `issuer_url` to its own
+    issuer.
 
     ### Paste the role_arn output
     Paste the `role_arn` output into **IAM Role ARN**, then select **Connect**.
@@ -63,8 +65,9 @@ CloudFormation stack with your local `aws` CLI. `--script` runs the setup script
 | Resource | Purpose |
 | --- | --- |
 | An IAM OIDC provider for the Alethia issuer | The trust root for Alethia in your account. |
-| `AlethiaProvisionerRole` | Trusts only `sts:AssumeRoleWithWebIdentity` from that provider, for audience `sts.amazonaws.com` and subject `alethia-connector`. No external ID. |
-| Five policies: `AlethiaProvisionerRole-ComputeNet`, `-ComputeScale`, `-Data`, `-Edge` and `-IAM` | Name the exact actions the templates use, instead of `AdministratorAccess`. |
+| `AlethiaProvisionerRole` | Trusts only `sts:AssumeRoleWithWebIdentity` from that provider, for audience `sts.amazonaws.com` and your organization's subject `alethia:connector:org:<organization id>`. No external ID. |
+| Five policies: `AlethiaProvisionerRole-ComputeNet`, `-ComputeScale`, `-Data`, `-Edge` and `-IAM` | Name the exact actions the templates use, instead of `AdministratorAccess`. The script and the OpenTofu module use these names. CloudFormation names them after the stack. |
+| The role tag `alethia:connector-version` | The version of the permission set the role has. Alethia reads it before each plan and deploy. |
 
 ### IAM role permissions
 
@@ -83,8 +86,10 @@ anything. It limits `iam:PassRole` to the provisioned services, and denies `orga
 ### Verification
 
 When you select **Connect**, the console checks the connection at once. No runner is involved. It
-assumes the role, calls `sts:GetCallerIdentity`, and runs a few read calls. The account then shows
-one of these states:
+assumes the role, calls `sts:GetCallerIdentity`, and runs a few read calls. Then it checks the role's
+permission set: it reads the `alethia:connector-version` tag, and if the tag is missing or old, it uses
+`iam:SimulatePrincipalPolicy` to find the actions the role does not have. The account then shows one
+of these states:
 
 | State | Meaning |
 | --- | --- |
@@ -93,6 +98,21 @@ one of these states:
 | **Verification failed** | AWS refused the assume. The reason is shown. |
 
 To fix a failed check, see [Troubleshoot: connect a cloud](/troubleshooting/connect#aws).
+
+## Upgrade the connection
+
+Alethia checks the permission set again before each plan and each deploy. If the role does not have
+an action that the templates need, Alethia stops the plan or deploy before it creates anything. The
+message names the missing actions.
+
+To upgrade the role, run the same setup again:
+
+- **Script**: run the setup command again. It adds a new default version to each policy and updates
+  the version tag.
+- **OpenTofu**: get the current module and run `tofu apply` again.
+- **CloudFormation**: update the `AlethiaConnect` stack with the current template.
+
+Then select **Re-verify** on the account, or start the plan again.
 
 ## Stop Alethia's access
 

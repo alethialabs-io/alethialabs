@@ -36,7 +36,7 @@ function nameFromTags(tags?: { Key?: string; Value?: string }[]): string | null 
 
 /** Syncs one AWS identity's regions + networks + subnets. Returns the regions covered. */
 export async function syncAwsInventory(
-	identity: Pick<CloudIdentity, "id" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "credentials" | "org_id">,
 ): Promise<{ regions: string[] }> {
 	const db = getServiceDb();
 	const identityId = identity.id;

@@ -278,7 +278,9 @@ function PlanResult({ review }: { review: ReviewController }) {
 				<span className="text-muted-foreground">{t("costAfter")} </span>
 				{server.cost && server.cost.totalMonthly !== null
 					? formatMonthlyRate(server.cost.totalMonthly, "exact", server.cost.currency)
-					: t("notPriced")}
+					: server.costUnpricedReason
+						? t(`notPricedBecause.${server.costUnpricedReason}`)
+						: t("notPriced")}
 			</p>
 		</div>
 	);

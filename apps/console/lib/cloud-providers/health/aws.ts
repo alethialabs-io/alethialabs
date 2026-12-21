@@ -3,9 +3,10 @@
 
 // AWS health probe — server-side, sub-second-ish: assume the customer role (auth), confirm the caller
 // identity, then a small capability probe (representative read calls) to surface DEGRADED when
-// provisioning permissions are missing. Replaces the runner's CONNECTION_TEST for AWS. A fuller
-// least-privilege check (IAM SimulatePrincipalPolicy over the exact provisioning action set) can refine
-// the capability step later; the read probes already catch a too-narrow role.
+// provisioning permissions are missing. Replaces the runner's CONNECTION_TEST for AWS. Then the
+// connector permission preflight (lib/cloud-providers/permissions): the role's version tag, and when it
+// is older than the current permission set, IAM SimulatePrincipalPolicy over every required action — so
+// a role made by an older setup script reads DEGRADED with the actions it lacks, not "verified".
 
 import {
 	DescribeRegionsCommand,
@@ -16,6 +17,7 @@ import { errorName } from "@/lib/errors";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import type { CloudIdentity } from "@/lib/db/schema";
 import { assumeAwsRole } from "../session/aws";
+import { awsConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
 import { type HealthResult, errorMessage } from "./types";
 
 const TIMEOUT_MS = 12_000;
@@ -34,7 +36,7 @@ const CAPABILITY_PROBES: { permission: string; run: (ec2: EC2Client) => Promise<
 
 /** Probes one AWS cloud identity's health server-side. Never throws — failures map to a status. */
 export async function probeAwsHealth(
-	identity: Pick<CloudIdentity, "credentials">,
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
 ): Promise<HealthResult> {
 	// 1) Auth: assume the customer role. A failure here = we've lost access.
 	let session: Awaited<ReturnType<typeof assumeAwsRole>>;
@@ -85,6 +87,13 @@ export async function probeAwsHealth(
 			// blip doesn't flap the connection to DEGRADED.
 			if (isAccessDenied(e)) missingPermissions.push(probe.permission);
 		}
+	}
+
+	// 4) Permission set → DEGRADED, naming the missing actions, when the role is shown to be stale.
+	const roleArn = identity.credentials.role_arn;
+	if (roleArn) {
+		const check = await awsConnectorPermissions(session, roleArn);
+		missingPermissions.push(...missingPermissionLabels(check));
 	}
 
 	return {

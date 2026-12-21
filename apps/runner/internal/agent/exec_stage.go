@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 )
 
 // RunExecStage is the container-child entry point, dispatched from main.go when
@@ -54,6 +56,14 @@ func RunExecStage(parent context.Context) error {
 		}
 		if err := os.Setenv("TF_PLUGIN_CACHE_DIR", dir); err != nil {
 			return fmt.Errorf("set TF_PLUGIN_CACHE_DIR: %w", err)
+		}
+	}
+
+	// Per-job egress: the container has no network of its own; the stage's tools reach the
+	// runner's proxy for this job through 127.0.0.1:3128, forwarded to the socket in the workdir.
+	if socket := os.Getenv(sandbox.EnvEgressSocket); socket != "" {
+		if err := startStageEgress(ctx, socket); err != nil {
+			return err
 		}
 	}
 
@@ -98,6 +108,30 @@ func RunExecStage(parent context.Context) error {
 			return fmt.Errorf("parse iac-scan payload: %w", err)
 		}
 		return runIacScanStage(ctx, p, workDir, os.Stdout, os.Stderr)
+	case sandbox.StageCanary:
+		var p stageCanaryPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse canary payload: %w", err)
+		}
+		return runCanaryStage(workDir, p)
+	case sandbox.StageAnalyzeRepo:
+		var p stageAnalyzeRepoPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse analyze-repo payload: %w", err)
+		}
+		return runAnalyzeRepoStage(ctx, p, sec, workDir, os.Stdout)
+	case sandbox.StageRunnerLifecycle:
+		var p stageRunnerLifecyclePayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse runner-lifecycle payload: %w", err)
+		}
+		return runRunnerLifecycleStage(ctx, p, sec, workDir, os.Stdout, os.Stderr)
+	case sandbox.StageStateImport:
+		var p stageStateImportPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse state-import payload: %w", err)
+		}
+		return runStateImportStage(ctx, p, sec, workDir, os.Stdout, os.Stderr)
 	case sandbox.StageClusterKeys:
 		var p stageClusterKeysPayload
 		if err := json.Unmarshal(st.Payload, &p); err != nil {
@@ -178,4 +212,33 @@ func layerPluginCache(baked, dst string) (string, error) {
 		}
 	}
 	return dst, nil
+}
+
+// startStageEgress forwards the loopback proxy address to the job's egress socket and points every
+// tool the stage starts at it. NO_PROXY keeps only loopback direct: there is nothing else to reach
+// directly from a container with no network.
+func startStageEgress(ctx context.Context, socket string) error {
+	if _, err := egress.Forward(ctx, egress.LoopbackProxyAddr, socket); err != nil {
+		return fmt.Errorf("start the egress forwarder: %w", err)
+	}
+	// A console on the runner's loopback (a development or test control plane) is reached on the
+	// same address inside the container, carried over its own socket.
+	if consoleSocket, addr := os.Getenv(sandbox.EnvConsoleSocket), os.Getenv(sandbox.EnvConsoleForward); consoleSocket != "" && addr != "" {
+		if _, err := egress.Forward(ctx, addr, consoleSocket); err != nil {
+			return fmt.Errorf("start the console forwarder: %w", err)
+		}
+	}
+	proxy := "http://" + egress.LoopbackProxyAddr
+	for k, v := range map[string]string{
+		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
+		"NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
+		// The repository URL rule then leaves name resolution to the proxy, which checks every
+		// address it connects to (packages/core/git).
+		git.EgressProxiedEnv: "1",
+	} {
+		if err := os.Setenv(k, v); err != nil {
+			return fmt.Errorf("set %s: %w", k, err)
+		}
+	}
+	return nil
 }

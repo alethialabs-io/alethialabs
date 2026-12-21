@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox/egress"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
@@ -92,6 +93,27 @@ func blockedRegistryAddress(ip net.IP, allowPrivate bool) string {
 	return ""
 }
 
+// checkRegistryDial is the dial guard: nil when address may be dialed for a chart pull.
+func checkRegistryDial(address string, allowPrivate bool) error {
+	if allowInsecureLocalRegistries {
+		return nil
+	}
+	// Inside a stage behind the per-job egress proxy the only dial is to the proxy itself
+	// (HTTPS_PROXY), which resolves the registry and admits only public addresses the job's
+	// policy allows; the address check below would refuse the loopback proxy address.
+	if egress.IsProxyDial(address) {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("refusing to dial chart registry address %q: %w", address, err)
+	}
+	if reason := blockedRegistryAddress(net.ParseIP(host), allowPrivate); reason != "" {
+		return fmt.Errorf("refusing to dial chart registry at %s: %s", host, reason)
+	}
+	return nil
+}
+
 // registryHTTPClient builds the HTTP client used for every chart-registry request: oras's retry
 // policy over a transport whose dialer refuses non-public addresses.
 func registryHTTPClient() *http.Client {
@@ -100,17 +122,7 @@ func registryHTTPClient() *http.Client {
 		Timeout:   15 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
-			if allowInsecureLocalRegistries {
-				return nil
-			}
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return fmt.Errorf("refusing to dial chart registry address %q: %w", address, err)
-			}
-			if reason := blockedRegistryAddress(net.ParseIP(host), allowPrivate); reason != "" {
-				return fmt.Errorf("refusing to dial chart registry at %s: %s", host, reason)
-			}
-			return nil
+			return checkRegistryDial(address, allowPrivate)
 		},
 	}
 

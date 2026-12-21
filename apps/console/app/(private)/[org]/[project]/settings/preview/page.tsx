@@ -9,12 +9,13 @@ import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup"
 import { gitProviderAvailability } from "@/lib/connectors/git-providers";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Preview environments · Settings",
-	description: "Configure pull request preview environments for this project.",
-});
+export async function generateMetadata() {
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("previewTitle"), description: t("previewDescription") });
+}
 
 /**
  * `/{org}/{project}/settings/preview` — PR-preview generator settings (#6128).

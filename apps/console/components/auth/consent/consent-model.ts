@@ -97,13 +97,13 @@ export function reconsentMark(existing: ConsentOrg["existing"], ticked: boolean,
 export interface ConsentChanges {
 	adds: AgentScope[];
 	removes: AgentScope[];
-	/** Whether the projects stay as they are, and what they will be. */
-	projects: { same: boolean; label: string };
+	/** Whether the projects stay as they are, and what they will be (null: all projects, which the screen words). */
+	projects: { same: boolean; label: string | null };
 }
 
 /** The projects as a phrase: "all projects", or the chosen projects' names. */
-function projectsPhrase(choice: ProjectChoice | null, projects: readonly { id: string; name: string }[]): string {
-	if (!choice || choice.mode === "all") return "all projects";
+function projectsPhrase(choice: ProjectChoice | null, projects: readonly { id: string; name: string }[]): string | null {
+	if (!choice || choice.mode === "all") return null;
 	const names = new Map(projects.map((p) => [p.id, p.name]));
 	return choice.ids.map((id) => names.get(id) ?? id).join(", ");
 }
@@ -137,8 +137,8 @@ export function consentChanges(
 	};
 }
 
-/** The existing grant's projects as a phrase ("Currently: …"). */
-export function existingProjectsPhrase(org: ConsentOrgView): string {
+/** The existing grant's projects as a phrase ("Currently: …"); null means all projects, which the screen words. */
+export function existingProjectsPhrase(org: ConsentOrgView): string | null {
 	return org.existing ? projectsPhrase(existingChoice(org.existing), org.projects) : "";
 }
 
@@ -184,18 +184,18 @@ export function connectedAppsHref(org: Pick<ConsentOrg, "slug" | "personal">): s
 	return org.slug ? globalHref(org.slug, "settings/connected") : null;
 }
 
-/** The Allow button's words. */
-export function allowLabel(o: { verified: boolean; reconsent: boolean; submitting: boolean }): string {
-	if (o.submitting) return "Allowing…";
-	if (!o.verified) return "Allow unverified app";
-	if (o.reconsent) return "Update connection";
-	return "Allow";
+/** Which of the Allow button's words to show (the screen's catalogue, `auth.consent.allow.*`, words it). */
+export function allowLabel(o: { verified: boolean; reconsent: boolean; submitting: boolean }): "allowing" | "unverified" | "update" | "allow" {
+	if (o.submitting) return "allowing";
+	if (!o.verified) return "unverified";
+	if (o.reconsent) return "update";
+	return "allow";
 }
 
-/** "a", "a and b", "a, b and c". */
-export function joinWithAnd(items: readonly string[]): string {
+/** "a", "a and b", "a, b and c" — with `and` in the reader's language. */
+export function joinWithAnd(items: readonly string[], and: string): string {
 	if (items.length <= 1) return items[0] ?? "";
-	return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+	return `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`;
 }
 
 /** The signed-query marker parameters Better Auth adds (`@better-auth/oauth-provider`, signed-query.ts). */

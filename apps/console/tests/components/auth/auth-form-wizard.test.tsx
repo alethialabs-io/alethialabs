@@ -43,6 +43,7 @@ vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.hardNavigate }));
 
 import { AuthForm } from "@/components/auth/auth-form";
+import { readPrefillEmail, writePrefillEmail } from "@/components/auth/prefill-email";
 import { clearSentCode, readSentCode, writeSentCode } from "@/components/auth/sent-code";
 import { signInWizard } from "@/components/auth/sign-in.wizard";
 import { signedOAuthQuery } from "@/lib/auth/oauth-resume";
@@ -175,7 +176,8 @@ describe("browser Back moves between steps", () => {
 		await waitFor(() => expect(h.sendVerificationOtp).toHaveBeenCalledTimes(2));
 		await onCode();
 		expect(screen.getByText("grace@example.com")).toBeInTheDocument();
-		expect(new URLSearchParams(window.location.search).get("email")).toBe("grace@example.com");
+		// The address is the tab's record's, never the URL's (no personal data in the address bar).
+		expect(new URLSearchParams(window.location.search).get("email")).toBeNull();
 	});
 
 	it("'Change' is a step of its own: Back returns to the code", async () => {
@@ -332,6 +334,65 @@ describe("no account for this address", () => {
 
 		await waitFor(() => expect(h.sendVerificationOtp).toHaveBeenCalledTimes(1));
 		await screen.findByRole("heading", { name: /enter your code/i });
+	});
+});
+
+describe("the address never rides in the URL between the auth pages", () => {
+	it("an inbound ?email= fills the field, leaves the address bar, and is handed over in the tab", async () => {
+		h.search = "email=ada%40example.com&next=%2Facme";
+		render(<AuthForm mode="login" />);
+		await booted();
+		await onEmail();
+		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		await waitFor(() => expect(window.location.search).not.toContain("example.com"));
+		expect(urlStep()).toBe("email");
+		expect(new URLSearchParams(window.location.search).get("next")).toBe("/acme");
+		expect(readPrefillEmail()).toBe("ada@example.com");
+	});
+
+	it("'Create an account' from no-account goes to /signup with no address in the URL", async () => {
+		h.requestEmailCode.mockResolvedValue({ outcome: "no-account" });
+		h.search = "email=ada%40example.com&next=%2Facme";
+		render(<AuthForm mode="login" />);
+		await booted();
+		continueWithEmail();
+		await onNoAccount();
+
+		fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+
+		expect(h.push).toHaveBeenCalledWith("/signup?next=%2Facme");
+		for (const [href] of h.push.mock.calls) expect(String(href)).not.toContain("example.com");
+		expect(readPrefillEmail()).toBe("ada@example.com");
+	});
+
+	it("the page opened next in the tab starts on the email step with the handed-over address", async () => {
+		writePrefillEmail("ada@example.com");
+		h.search = "";
+		render(<AuthForm mode="signup" />);
+		await booted();
+
+		await screen.findByRole("heading", { name: "Sign up with email" });
+		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(urlStep()).toBe("email");
+		expect(window.location.search).not.toContain("example.com");
+	});
+
+	it("a handed-over address wins over the remembered one", async () => {
+		useAuthPrefsStore.setState({ lastMethod: "email", lastEmail: "bob@example.com" });
+		writePrefillEmail("ada@example.com");
+		render(<AuthForm mode="signup" />);
+		await booted();
+		await screen.findByRole("heading", { name: "Sign up with email" });
+		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+	});
+
+	it("a verified sign-in forgets the hand-off", async () => {
+		h.signInEmailOtp.mockResolvedValue({ data: { user: {} }, error: null });
+		await sendCodeTo("ada@example.com");
+		expect(readPrefillEmail()).toBe("ada@example.com");
+		fireEvent.paste(window, { clipboardData: { getData: () => "123456" } });
+		await waitFor(() => expect(h.push).toHaveBeenCalledWith("/dashboard"));
+		expect(readPrefillEmail()).toBeNull();
 	});
 });
 

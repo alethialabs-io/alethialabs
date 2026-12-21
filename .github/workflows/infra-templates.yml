@@ -8,6 +8,7 @@ on:
       - 'infra/.trivy.yaml'
       - '.github/actions/iac-checks/**'
       - 'scripts/check-templates-refresh-safe.mjs'
+      - 'scripts/check-templates-single-owner.mjs'
       # This file itself: a change to which engine runs a template's `tofu test` is only measured
       # if the workflow runs on the PR that makes it (#5709 had no other path to a run).
       - '.github/workflows/infra-templates.yml'
@@ -19,6 +20,7 @@ on:
       - 'infra/templates/**'
       - 'packages/core/compat/matrix.json'
       - 'scripts/check-templates-refresh-safe.mjs'
+      - 'scripts/check-templates-single-owner.mjs'
 
 # The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba}) are
 # applied at provision time by the runner, NOT by this repo's CI. So this workflow gates them with
@@ -96,6 +98,16 @@ jobs:
       # "found nothing" from "asks nothing".
       - name: Refresh-safety guard self-test
         run: node scripts/check-templates-refresh-safe.mjs --self-test
+
+      # And the class drift detection cannot dismiss: a relationship written by BOTH a container's
+      # inline argument and a separate attachment (inline `route` + aws_route, `policy` +
+      # aws_sqs_queue_policy). Each apply rewrites the other's value, so the environment reads
+      # "modified" on every check after a clean deploy.
+      - name: Project templates give each relationship one owner
+        run: node scripts/check-templates-single-owner.mjs
+
+      - name: Single-owner guard self-test
+        run: node scripts/check-templates-single-owner.mjs --self-test
 
   # The engines the gate runs: the `latest` of every supported minor in the engine catalog
   # (packages/core/compat/matrix.json `engines[opentofu]`, docs/design/iac-engine-selection.md §7.2).

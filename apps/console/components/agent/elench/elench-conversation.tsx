@@ -12,6 +12,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { AgentArtifactGallery } from "@/components/agent/agent-artifact-gallery";
 import { AgentKnowledgePanel } from "@/components/agent/agent-knowledge-panel";
@@ -78,12 +79,7 @@ import {
 	useElenchSend,
 } from "./use-elench-send";
 import type { ElenchThreadsLoadError } from "./use-elench-threads";
-import {
-	ORG_SUGGESTIONS,
-	PROJECT_SUGGESTIONS,
-} from "./elench-suggestions";
-
-const PLACEHOLDER = "Ask Elench, or type @ to tag a resource";
+import { useElenchSuggestions } from "./elench-suggestions";
 
 /** The thumbs of a thread with none recorded (or none loaded yet): one object, so its identity is stable. */
 const NO_FEEDBACK: Record<string, "up" | "down"> = {};
@@ -103,23 +99,30 @@ const TURN_RECHECK_MS = 95_000;
  */
 const ROUTE_DEADLINE_MS = 60_000;
 
-/** The status line each typed refusal leaves above the composer (ADR 0003 §9.3's table). */
-const REFUSAL_NOTICE: Partial<Record<TurnRefusedError["refusal"]["refusal"], string>> = {
-	"turn-in-progress": "Being answered in another tab or device",
-	"turn-committed-different-text":
-		"An earlier version of this message was already sent. It is shown above. Your edit is still in the box.",
-	"thread-busy": "Another message in this conversation is being answered",
-	"transcript-stale":
-		"This conversation has newer messages. They are shown now. Press Enter to send.",
-	"thread-deleted": "That conversation was deleted. Your message is in a new conversation.",
-	"thread-not-found": "That conversation is not available. Your message is still in the box.",
-	"org-forbidden":
-		"This conversation belongs to an organization you are no longer a member of",
-	"project-not-found": "That project is not available. Your message is still in the box.",
-	"client-outdated": "Reload to continue",
-	"turn-has-accepted-approval":
-		"This answer started an approved operation, so it cannot be regenerated.",
-};
+/**
+ * The typed refusals that leave a status line above the composer (ADR 0003 §9.3's table); each one's
+ * line is `agent.conversation.refusals.<refusal>`.
+ */
+const REFUSAL_NOTICES = [
+	"turn-in-progress",
+	"turn-committed-different-text",
+	"thread-busy",
+	"transcript-stale",
+	"thread-deleted",
+	"thread-not-found",
+	"org-forbidden",
+	"project-not-found",
+	"client-outdated",
+	"turn-has-accepted-approval",
+] as const satisfies readonly TurnRefusedError["refusal"]["refusal"][];
+
+/** A refusal with a status line of its own. */
+type RefusalNotice = (typeof REFUSAL_NOTICES)[number];
+
+/** The status line's refusal for `refusal`, or null when it leaves none. */
+function refusalNoticeOf(refusal: string): RefusalNotice | null {
+	return REFUSAL_NOTICES.find((notice) => notice === refusal) ?? null;
+}
 
 /**
  * What a chat error says about a request that failed before `streaming` (D9d): a typed refusal and
@@ -172,22 +175,13 @@ function retryKind(messages: readonly UIMessage[]): RetryKind {
 }
 
 /** The card an answer that stopped at an unresolved proposal shows instead of a Retry. */
-const AWAIT_APPROVAL = new ChatNoticeError(
-	"The answer stopped at a proposal",
-	"Approve or reject the proposal above to continue.",
-);
+const AWAIT_APPROVAL = new ChatNoticeError("awaitApproval");
 
 /** The card a send gets while the page has not yet told the conversation its org. */
-const ORG_NOT_READY = new ChatNoticeError(
-	"Your organization is still loading",
-	"Your organization is still loading. Try again in a moment.",
-);
+const ORG_NOT_READY = new ChatNoticeError("orgNotReady");
 
 /** The card a continuation refused from a stale revision keeps, with its Retry (§9.1). */
-const STALE_RESUME = new ChatNoticeError(
-	"The answer was interrupted",
-	"This conversation changed while the answer was being continued. Retry to continue it.",
-);
+const STALE_RESUME = new ChatNoticeError("staleResume");
 
 /** The error a resumed transcript shows when it ends on a user turn that was never answered.
  * `ChatError` recognises it by type: "No reply arrived" + Retry, and no `elench_error` event. */
@@ -264,6 +258,7 @@ export function ElenchConversation({
 	loadError = null,
 	retryLoad,
 }: ElenchThreadApi) {
+	const t = useTranslations("agent.conversation");
 	const ctx = useElenchStore((s) => s.ctx);
 	const view = useElenchStore((s) => s.view);
 	const epoch = useElenchStore((s) => s.epoch);
@@ -410,7 +405,7 @@ export function ElenchConversation({
 	const draftsScope = useListedScope(tab);
 
 	// The status line of a refused regenerate or continuation (ADR 0003 §9.3), which no draft owns.
-	const [refusalNotice, setRefusalNotice] = useState<string | null>(null);
+	const [refusalNotice, setRefusalNotice] = useState<RefusalNotice | null>(null);
 	// The turn of the conversation on screen that is being answered in another tab or device (D20):
 	// its thread is polled until done. It belongs to that conversation: a switch, a new chat or a
 	// delete (each changes `conversationId`) drops it, so a poll never outlives the screen it was for.
@@ -505,7 +500,7 @@ export function ElenchConversation({
 				// D12: the pending Open-in-new-chat placements land on the conversation's new thread.
 				for (const artifactId of e.artifacts)
 					void materializeOnto(artifactId, e.key.conversationId).catch(() =>
-						toast.error("An artifact could not be placed in the new conversation."),
+						toast.error(t("artifactNotPlaced")),
 					);
 				return;
 			}
@@ -572,6 +567,7 @@ export function ElenchConversation({
 			loaded,
 			setBaseRevision,
 			attachStarted,
+			t,
 		],
 	);
 	const runEffectRef = useRef(runEffect);
@@ -697,7 +693,7 @@ export function ElenchConversation({
 			setBeingAnswered(
 				refusal.refusal === "turn-in-progress" && threadId ? { conversationId, threadId } : null,
 			);
-			setRefusalNotice(REFUSAL_NOTICE[refusal.refusal] ?? null);
+			setRefusalNotice(refusalNoticeOf(refusal.refusal));
 		}
 	}
 	/**
@@ -723,10 +719,10 @@ export function ElenchConversation({
 			if (err.refusal.refusal === "thread-deleted") newChat();
 			else if (threadId && reloadThread)
 				void reloadThread(threadId).catch(() =>
-					toast.error("The conversation could not be reloaded. Reopen it to see its latest messages."),
+					toast.error(t("reloadFailed")),
 				);
 		},
-		[clearError, ownedRefusedTurn, routeEvent, newChat, reloadThread],
+		[clearError, ownedRefusedTurn, routeEvent, newChat, reloadThread, t],
 	);
 	useEffect(() => {
 		if (error instanceof TurnRefusedError) onTurnRefused(error);
@@ -1003,13 +999,13 @@ export function ElenchConversation({
 	// Empty only once the thread list has resolved (while loading, the chrome shows the
 	// active-conversation top bar over a skeleton, not the hero landing).
 	const isEmpty = ready && messages.length === 0;
-	const suggestions = isOrg ? ORG_SUGGESTIONS : PROJECT_SUGGESTIONS;
+	const suggestions = useElenchSuggestions(isOrg ? "org" : "project");
 	// The centered title in the modal's active-conversation top bar.
 	const convoTitle = !ready
-		? "Loading…"
+		? t("loading")
 		: isOrg
-			? (shownThreads.find((t) => t.id === activeId)?.title ?? "New chat")
-			: "Assistant";
+			? (shownThreads.find((thread) => thread.id === activeId)?.title ?? t("newChat"))
+			: t("assistant");
 
 	// The chat body swaps between three in-place states inside the SAME chrome: a skeleton
 	// while the list resolves, the modal hero landing when settled-empty, or the shared
@@ -1043,7 +1039,7 @@ export function ElenchConversation({
 					onRegenerate={(messageId) => void regenerate({ messageId })}
 					onStop={() => void stop()}
 					renderToolPart={renderToolPart}
-					placeholder={PLACEHOLDER}
+					placeholder={t("placeholder")}
 					className={
 						view === "modal" ? "mx-auto w-full max-w-[720px]" : undefined
 					}
@@ -1054,7 +1050,7 @@ export function ElenchConversation({
 						<>
 							{refusalNotice && (
 								<p role="status" className="px-1 pb-2 text-ui-sm text-muted-foreground">
-									{refusalNotice}
+									{t(`refusals.${refusalNotice}`)}
 								</p>
 							)}
 							<ElenchComposer

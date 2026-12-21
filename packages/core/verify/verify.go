@@ -34,6 +34,17 @@ type plannedResource struct {
 	// hasCfg records whether the plan's configuration section contained this
 	// resource at all (independent of whether it had any expressions).
 	hasCfg bool
+	// moduleSource and moduleVersion are the source and version constraint of the
+	// module call this resource is declared in ("" for the root module). They let a
+	// control trust the fixed shape of a pinned public module (deferredTrust).
+	moduleSource, moduleVersion string
+	// reads are the plan's data-source reads, keyed by absolute address (shared by
+	// every resource of one plan). A data source whose inputs are unknown at plan
+	// time is DEFERRED to apply, and a managed attribute built from it — a role's
+	// assume_role_policy from a policy document's json — is then unknown too; the
+	// read's own planned body is still in the plan, which is what deferredTrust
+	// evaluates. Nil when the resource was not gathered from a plan.
+	reads map[string]*plannedResource
 }
 
 // exprRefs returns the configuration references of attribute `attr` for this
@@ -83,8 +94,9 @@ func (r *plannedResource) hasConfig() bool { return r.hasCfg }
 // resourceConfig pairs a configuration resource's expressions with its module
 // prefix for reference resolution.
 type resourceConfig struct {
-	exprs     map[string]*tfjson.Expression
-	modPrefix string
+	exprs                       map[string]*tfjson.Expression
+	modPrefix                   string
+	moduleSource, moduleVersion string
 }
 
 // configExprIndex walks the plan's configuration and indexes each resource's
@@ -96,8 +108,8 @@ func configExprIndex(plan *tfjson.Plan) map[string]resourceConfig {
 		return nil
 	}
 	out := map[string]resourceConfig{}
-	var walk func(m *tfjson.ConfigModule, prefix string)
-	walk = func(m *tfjson.ConfigModule, prefix string) {
+	var walk func(m *tfjson.ConfigModule, prefix, source, version string)
+	walk = func(m *tfjson.ConfigModule, prefix, source, version string) {
 		if m == nil {
 			return
 		}
@@ -105,15 +117,16 @@ func configExprIndex(plan *tfjson.Plan) map[string]resourceConfig {
 			if cr == nil {
 				continue
 			}
-			out[prefix+cr.Address] = resourceConfig{exprs: cr.Expressions, modPrefix: prefix}
+			out[prefix+cr.Address] = resourceConfig{exprs: cr.Expressions, modPrefix: prefix,
+				moduleSource: source, moduleVersion: version}
 		}
 		for name, mc := range m.ModuleCalls {
 			if mc != nil {
-				walk(mc.Module, prefix+"module."+name+".")
+				walk(mc.Module, prefix+"module."+name+".", mc.Source, mc.VersionConstraint)
 			}
 		}
 	}
-	walk(plan.Config.RootModule, "")
+	walk(plan.Config.RootModule, "", "", "")
 	return out
 }
 
@@ -180,8 +193,29 @@ func awsControls(planned []plannedResource) []ControlResult {
 // gatherPlanned reduces the plan's resource changes to the managed resources that
 // are being created/updated/replaced (skipping data sources, no-ops and pure
 // deletes, whose `after` is absent and which create no new authority).
+//
+// Data sources are not controls' subjects — they create nothing — but a deferred
+// read's planned body is what a managed attribute computed from it was going to
+// be, so the reads are indexed and handed to every gathered resource (reads).
 func gatherPlanned(plan *tfjson.Plan) []plannedResource {
 	cfg := configExprIndex(plan)
+	reads := map[string]*plannedResource{}
+	for _, rc := range plan.ResourceChanges {
+		if rc == nil || rc.Change == nil || rc.Mode != tfjson.DataResourceMode || !rc.Change.Actions.Read() {
+			continue
+		}
+		after, ok := asObject(rc.Change.After)
+		if !ok {
+			continue
+		}
+		d := &plannedResource{address: rc.Address, rtype: rc.Type, provider: rc.ProviderName,
+			after: after, afterUnknown: rc.Change.AfterUnknown}
+		if rcfg, ok := cfg[tfaddr.ConfigAddress(rc.Address)]; ok {
+			d.configExprs, d.modPrefix, d.hasCfg = rcfg.exprs, rcfg.modPrefix, true
+			d.moduleSource, d.moduleVersion = rcfg.moduleSource, rcfg.moduleVersion
+		}
+		reads[rc.Address] = d
+	}
 	var out []plannedResource
 	for _, rc := range plan.ResourceChanges {
 		if rc == nil || rc.Change == nil {
@@ -203,11 +237,13 @@ func gatherPlanned(plan *tfjson.Plan) []plannedResource {
 			provider:     rc.ProviderName,
 			after:        after,
 			afterUnknown: rc.Change.AfterUnknown,
+			reads:        reads,
 		}
 		if rcfg, ok := cfg[tfaddr.ConfigAddress(rc.Address)]; ok {
 			pr.configExprs = rcfg.exprs
 			pr.modPrefix = rcfg.modPrefix
 			pr.hasCfg = true
+			pr.moduleSource, pr.moduleVersion = rcfg.moduleSource, rcfg.moduleVersion
 		}
 		out = append(out, pr)
 	}
@@ -428,6 +464,20 @@ func controlFederatedTrust(planned []plannedResource) ControlResult {
 			continue
 		}
 		if !ok {
+			// Unknown until apply — on a fresh EKS cluster EVERY IRSA role, because the trust
+			// policy names the OIDC provider the same apply creates (#9678). The policy
+			// document it is built from is still in the plan; judge that.
+			if federated, findings, judged := deferredTrust(&r); judged {
+				if !federated {
+					continue // service role, not in scope for federation binding
+				}
+				for _, f := range findings {
+					c.Findings = append(c.Findings, Finding{Address: r.address, Message: f})
+				}
+				relevant++
+				evaluable++
+				continue
+			}
 			notEval++
 			relevant++
 			coverage = append(coverage, r.address+": assume_role_policy not known until apply")
@@ -518,8 +568,18 @@ func controlLeastPrivilege(planned []plannedResource) ControlResult {
 				c.Findings = append(c.Findings, Finding{Address: r.address, Message: "attaches over-broad AWS-managed policy " + shortARN(arn)})
 				continue
 			}
+			if doc, _, _, ok := lookupAWSManagedPolicy(arn); ok {
+				// AWS-managed and vendored (awsmanaged.go): judged against the catalog's document,
+				// exactly as an inline body would be. CatalogVersion pins which snapshot that was.
+				evaluable++
+				findings, f, w := inspectPolicyDoc(r.address, doc)
+				failed += f
+				warned += w
+				c.Findings = append(c.Findings, findings...)
+				continue
+			}
 			if strings.Contains(arn, ":aws:policy/") {
-				// AWS-managed (non-admin): body not in the plan, can't fully judge.
+				// AWS-managed (non-admin) and not in the catalog: body not in the plan, can't judge.
 				coverage = append(coverage, r.address+": AWS-managed policy body not in plan ("+shortARN(arn)+")")
 				notEval++
 				continue

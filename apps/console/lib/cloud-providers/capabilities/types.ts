@@ -44,7 +44,7 @@ export type {
  * and credentials (the keyless session/* assume). Identical to the inventory lanes' input. */
 export type CapabilityIdentity = Pick<
 	CloudIdentity,
-	"id" | "provider" | "credentials"
+	"id" | "provider" | "credentials" | "org_id"
 >;
 
 /** The one Wave-1 method every cloud implements. Enumerates + upserts this account's launchable regions

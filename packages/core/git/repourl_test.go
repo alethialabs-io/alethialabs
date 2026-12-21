@@ -490,3 +490,38 @@ func TestEnvAllowlist(t *testing.T) {
 		t.Fatalf("envAllowlist = %+v, %v", a, err)
 	}
 }
+
+// failingResolver fails every lookup: a stage with no network of its own.
+type failingResolver struct{}
+
+// LookupNetIP always fails.
+func (failingResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return nil, errors.New("no resolver in a --network none container")
+}
+
+// TestValidateRepoURL_BehindTheEgressProxy pins what changes inside a stage behind the per-job
+// egress proxy: a public name is no longer resolved locally (the proxy resolves and checks it), while
+// every other rule — local names, private literals, scheme, credentials — still refuses; and the
+// setting does nothing outside a stage.
+func TestValidateRepoURL_BehindTheEgressProxy(t *testing.T) {
+	t.Setenv(EgressProxiedEnv, "1")
+	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "1")
+	if err := validateRepoURL(context.Background(), "https://github.com/owner/repo", RepoURLOptions{}, failingResolver{}, allowlist{}); err != nil {
+		t.Errorf("a public name must be left to the proxy, got %v", err)
+	}
+	for _, raw := range []string{"https://localhost/x", "https://10.0.0.1/x", "http://github.com/x", "https://u:p@github.com/x", "https://metadata.internal/x"} {
+		if err := validateRepoURL(context.Background(), raw, RepoURLOptions{}, failingResolver{}, allowlist{}); err == nil {
+			t.Errorf("%s must still be refused behind the proxy", raw)
+		}
+	}
+	for _, raw := range []string{"git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo.git"} {
+		err := validateRepoURL(context.Background(), raw, RepoURLOptions{AllowSSH: true}, failingResolver{}, allowlist{})
+		if err == nil || !strings.Contains(err.Error(), "ssh remote cannot be cloned") || !strings.Contains(err.Error(), "https://") {
+			t.Errorf("%s behind the proxy: want the ssh refusal pointing to https, got %v", raw, err)
+		}
+	}
+	t.Setenv("ALETHIA_RUNNER_EXEC_STAGE", "")
+	if err := validateRepoURL(context.Background(), "https://github.com/owner/repo", RepoURLOptions{}, failingResolver{}, allowlist{}); err == nil {
+		t.Error("outside a stage the name must still be resolved, and an unresolvable one refused")
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 )
 
@@ -60,7 +61,7 @@ func (w *Runner) executeDeployRunner(ctx context.Context, job *Job, provider str
 
 	fmt.Fprintf(stdout, "Deploying runner %q (%s) to %s/%s\n", cfg.RunnerName, shortID(cfg.RunnerID, 8), cfg.CloudProvider, cfg.Region)
 
-	tmpRoot, err := os.MkdirTemp("", "alethia-deploy-runner-*")
+	tmpRoot, err := newJobWorkDir(job.ID)
 	if err != nil {
 		return fmt.Errorf("failed to create temp dir: %w", err)
 	}
@@ -100,35 +101,18 @@ func (w *Runner) executeDeployRunner(ctx context.Context, job *Job, provider str
 	if err != nil {
 		return fmt.Errorf("failed to write backend config: %w", err)
 	}
-	restoreStateAuth := stateBackend.SetAuthEnv()
-	defer restoreStateAuth()
 	fmt.Fprintln(stdout, "State backend: console HTTP proxy (per-job token)")
 
-	tf, err := tofu.NewTofuCLI(ctx, tofu.ResolvedIaCVersion(), workDir, stdout, stderr)
+	// OpenTofu runs over the runner template with variables the tenant chose, against the tenant's
+	// cloud, so it runs through the sandbox seam with the state token on the stage's env only.
+	outputs, err := w.runRunnerLifecycle(ctx, job.ID, cfg.CloudProvider, tmpRoot, stageRunnerLifecyclePayload{
+		Mode: runnerLifecycleApply, TofuDir: workDir, VarFile: varFile, BackendFile: backendFile,
+		IacVersion: tofu.ResolvedIaCVersion(),
+	}, stateToken, stdout, stderr)
 	if err != nil {
-		return fmt.Errorf("tofu setup failed: %w", err)
+		return err
 	}
-
-	fmt.Fprintln(stdout, "Running tofu init...")
-	if err := tf.InitWithBackendFile(ctx, backendFile, false); err != nil {
-		return fmt.Errorf("tofu init failed: %w", err)
-	}
-
-	planFile := filepath.Join(workDir, "tofu.plan.out")
-	fmt.Fprintln(stdout, "Running tofu plan...")
-	if _, err := tf.Plan(ctx, varFile, planFile); err != nil {
-		return fmt.Errorf("tofu plan failed: %w", err)
-	}
-
-	fmt.Fprintln(stdout, "Running tofu apply...")
-	if err := tf.Apply(ctx, planFile); err != nil {
-		return fmt.Errorf("tofu apply failed: %w", err)
-	}
-
-	outputs, err := tf.Output(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "Warning: could not read tofu outputs: %v\n", err)
-	} else if len(outputs) > 0 {
+	if len(outputs) > 0 {
 		_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", map[string]any{
 			"runner_outputs": outputs,
 		})
@@ -219,4 +203,45 @@ func copyDir(src, dst string) error {
 		}
 		return os.WriteFile(target, data, info.Mode())
 	})
+}
+
+// runRunnerLifecycle runs one runner-lifecycle stage through the sandbox seam and returns the
+// apply's OpenTofu outputs (none for a destroy). stageRoot is the per-job workdir the stage mounts;
+// the template copy, its variables and its backend file are under it.
+func (w *Runner) runRunnerLifecycle(ctx context.Context, jobID, provider, stageRoot string, p stageRunnerLifecyclePayload, stateToken string, stdout, stderr *JobLogger) (map[string]any, error) {
+	stage, err := newStage(sandbox.StageRunnerLifecycle, p)
+	if err != nil {
+		return nil, err
+	}
+	sec := stageSecrets{StateToken: stateToken}
+	if err := w.sandbox.Run(ctx, sandbox.Spec{
+		Kind: string(sandbox.StageRunnerLifecycle), JobID: jobID, WorkDir: stageRoot, Stage: stage,
+		// Alethia's own runner template; the tenant supplies variables, not code.
+		Trusted: true,
+		// The runner template's cloud and the registries; no environment state to read endpoints from.
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider}),
+		Secrets: sec.specSecrets(),
+		Stdout:  stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
+	}, func(ctx context.Context) error {
+		return runRunnerLifecycleStage(ctx, p, sec, stageRoot, stdout, stderr)
+	}); err != nil {
+		return nil, err
+	}
+	if p.Mode != runnerLifecycleApply {
+		return nil, nil
+	}
+	res, err := readStageResult(stageRoot)
+	if err != nil {
+		return nil, fmt.Errorf("read the runner deploy result: %w", err)
+	}
+	if len(res.TofuOutputs) == 0 {
+		return nil, nil
+	}
+	var outputs map[string]any
+	if err := json.Unmarshal(res.TofuOutputs, &outputs); err != nil {
+		fmt.Fprintf(stderr, "Warning: could not read tofu outputs: %v\n", err)
+		return nil, nil
+	}
+	return outputs, nil
 }

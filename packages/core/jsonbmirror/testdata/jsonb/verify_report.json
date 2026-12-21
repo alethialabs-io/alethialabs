@@ -8,7 +8,9 @@
       "title": "IAM policies avoid wildcard administrative grants",
       "severity": "high",
       "status": "fail",
-      "frameworks": ["CIS-1.16"],
+      "frameworks": [
+        "CIS-1.16"
+      ],
       "provider": "aws",
       "findings": [
         {
@@ -24,5 +26,6 @@
     "fail": 1,
     "warn": 2,
     "not_evaluable": 3
-  }
+  },
+  "phase": "applied"
 }

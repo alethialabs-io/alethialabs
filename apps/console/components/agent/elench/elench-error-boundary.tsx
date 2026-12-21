@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
@@ -45,24 +46,30 @@ export class ElenchErrorBoundary extends Component<Props, State> {
 				// --z-overlay, not --z-toast: this reads like a toast, but it has always sat at 50
 				// and the named scale records today's values rather than re-layering them. If it
 				// should outrank toasts, that is a deliberate visual change, not a rename.
-				<div className="fixed right-4 top-4 z-[var(--z-overlay)] flex max-w-sm flex-col gap-2 border border-border bg-background p-4 shadow-lg">
-					<span className="text-sm font-medium text-foreground">
-						The assistant hit an error
-					</span>
-					<span className="text-xs text-muted-foreground">
-						Something went wrong rendering the conversation. Close and reopen it to
-						continue.
-					</span>
-					<button
-						type="button"
-						onClick={this.reset}
-						className="self-start border border-border px-3 py-1 text-xs text-foreground transition-colors hover:bg-muted"
-					>
-						Close
-					</button>
-				</div>
+				<ErrorNotice onClose={this.reset} />
 			);
 		}
 		return this.props.children;
 	}
+}
+
+/**
+ * The boundary's notice, in the interface language. A function component, because the boundary is
+ * a class and cannot call the translation hook itself.
+ */
+function ErrorNotice({ onClose }: { onClose: () => void }) {
+	const t = useTranslations("agent.errorBoundary");
+	return (
+		<div className="fixed right-4 top-4 z-[var(--z-overlay)] flex max-w-sm flex-col gap-2 border border-border bg-background p-4 shadow-lg">
+			<span className="text-sm font-medium text-foreground">{t("title")}</span>
+			<span className="text-xs text-muted-foreground">{t("body")}</span>
+			<button
+				type="button"
+				onClick={onClose}
+				className="self-start border border-border px-3 py-1 text-xs text-foreground transition-colors hover:bg-muted"
+			>
+				{t("close")}
+			</button>
+		</div>
+	);
 }

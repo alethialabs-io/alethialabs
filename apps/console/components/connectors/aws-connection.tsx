@@ -9,7 +9,11 @@ import { Input } from "@repo/ui/input";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
-import { useConnectorAssets } from "@/components/connectors/connector-assets";
+import {
+	connectorSubjectAssignment,
+	connectorSubjectVar,
+	useConnectorAssets,
+} from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import { awsConnectWizard, extractAwsRoleArn } from "@/components/cloud-connect/cloud-connect.wizard";
 import { type ConnectSession, useConnectWizard } from "@/components/cloud-connect/use-connect-wizard";
@@ -38,8 +42,10 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	const { assetUrl, issuerUrl } = useConnectorAssets();
 	const scriptUrl = assetUrl("alethia-aws-setup.sh");
 	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN
-	// issuer (the script also defaults it). Creates the OIDC provider + role.
-	const cloudShellCmd = `curl -sO ${scriptUrl} && bash alethia-aws-setup.sh ${issuerUrl}`;
+	// issuer (the script also defaults it), and this organization's connector subject, which the
+	// role's trust pins. Creates the OIDC provider + role.
+	const cloudShellCmd = `curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-aws-setup.sh ${issuerUrl}`;
+	const terraformCmd = `terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "issuer_url=${issuerUrl}"`;
 
 	/** A paste of the script's whole output keeps only the role ARN in it. */
 	const onArnPaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -171,9 +177,13 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 					<div className="space-y-6">
 						<Step n={1} title="Apply the Terraform module">
 							<p className="max-w-sm text-muted-foreground text-xs">
-								Creates the IAM OIDC provider + role that trust the Alethia issuer. No variables are
-								required — the defaults pin the issuer, audience, and subject.
+								Creates the IAM OIDC provider + role that trust the Alethia issuer, pinned to this
+								organization. Run the command below — it names this organization&apos;s subject.
 							</p>
+							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
+								<span className="min-w-0 break-all">{terraformCmd}</span>
+								<CopyButton text={terraformCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
+							</div>
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
 									type="button"

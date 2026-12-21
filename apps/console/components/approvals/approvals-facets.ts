@@ -12,8 +12,9 @@ import { Activity, Layers, Send, Wrench } from "lucide-react";
 import type { ApprovalFacets } from "@/lib/queries/approvals";
 import type { FacetOption } from "@/lib/queries/facets";
 import type { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
-import { lookup } from "@/lib/typed-object";
-import { APPROVAL_STATUS, CREDENTIAL_LABEL, OPERATION_LABEL } from "./approval-vocabulary";
+import { lookup, typedKeys } from "@/lib/typed-object";
+import type { ApprovalStatus } from "@/lib/approvals/types";
+import { APPROVAL_STATUS, type ApprovalWords } from "./approval-vocabulary";
 
 /** The approvals filter store's state; the facets' values and mutators are the store's own. */
 type ApprovalsFilterStore = ReturnType<typeof useApprovalsFilters.getState>;
@@ -23,20 +24,25 @@ function options(facet: FacetOption[] | undefined, label: (o: FacetOption) => st
 	return (facet ?? []).map((o) => ({ value: o.value, label: label(o), count: o.count }));
 }
 
-/** A status value's label, or the raw value for one the vocabulary does not name. */
-function statusLabel(value: string): string {
-	return lookup(APPROVAL_STATUS, value)?.label ?? value;
+/** A value's label in `labels`, or the raw value for one the vocabulary does not name. */
+function labelOf(labels: Record<string, string>, value: string): string {
+	return lookup(labels, value) ?? value;
 }
 
-/** An operation value's label, or the raw value. */
-function operationLabel(value: string): string {
-	return lookup(OPERATION_LABEL, value) ?? value;
-}
+/** The `approvals.facets` messages the toolbar is worded with. */
+type ApprovalFacetKey =
+	| "status"
+	| "searchStatuses"
+	| "operation"
+	| "searchOperations"
+	| "through"
+	| "search"
+	| "nothingAsked"
+	| "environment"
+	| "searchEnvironments";
 
-/** A credential value's label, or the raw value. */
-function credentialLabel(value: string): string {
-	return lookup(CREDENTIAL_LABEL, value) ?? value;
-}
+/** The `approvals.facets` translator, narrowed to the facet messages. */
+export type ApprovalFacetTranslator = (key: ApprovalFacetKey) => string;
 
 /**
  * The four facets of the approvals toolbar. `facets` is undefined until the first answer; the
@@ -47,43 +53,52 @@ export function approvalToolbarFacets(
 	filters: ApprovalsFilterStore["filters"],
 	set: ApprovalsFilterStore["set"],
 	facets: ApprovalFacets | undefined,
+	words: ApprovalWords,
+	t: ApprovalFacetTranslator,
+	statusWord: (status: ApprovalStatus) => string,
 ): ListToolbarFacet[] {
+	const statusLabel = (value: string) => {
+		const status = typedKeys(APPROVAL_STATUS).find((s) => s === value);
+		return status ? statusWord(status) : value;
+	};
+	const operationLabel = (value: string) => labelOf(words.operation, value);
+	const credentialLabel = (value: string) => labelOf(words.credential, value);
 	return [
 		{
-			label: "Status",
+			label: t("status"),
 			icon: Activity,
 			options: options(facets?.status, (o) => statusLabel(o.value)),
 			value: filters.status,
 			onChange: (next) => set("status", next),
-			searchPlaceholder: "Search statuses…",
+			searchPlaceholder: t("searchStatuses"),
 			formatValue: statusLabel,
 		},
 		{
-			label: "Operation",
+			label: t("operation"),
 			icon: Wrench,
 			options: options(facets?.operation, (o) => operationLabel(o.value)),
 			value: filters.operation,
 			onChange: (next) => set("operation", next),
-			searchPlaceholder: "Search operations…",
+			searchPlaceholder: t("searchOperations"),
 			formatValue: operationLabel,
 		},
 		{
-			label: "Requested through",
+			label: t("through"),
 			icon: Send,
 			options: options(facets?.credential, (o) => credentialLabel(o.value)),
 			value: filters.credential,
 			onChange: (next) => set("credential", next),
-			searchPlaceholder: "Search…",
-			emptyText: "Nothing has asked yet.",
+			searchPlaceholder: t("search"),
+			emptyText: t("nothingAsked"),
 			formatValue: credentialLabel,
 		},
 		{
-			label: "Environment",
+			label: t("environment"),
 			icon: Layers,
 			options: options(facets?.environment, (o) => o.label ?? o.value),
 			value: filters.environment,
 			onChange: (next) => set("environment", next),
-			searchPlaceholder: "Search environments…",
+			searchPlaceholder: t("searchEnvironments"),
 		},
 	];
 }

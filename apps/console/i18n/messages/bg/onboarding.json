@@ -77,5 +77,26 @@
 			"retry": "Проверете отново"
 		},
 		"stillStuck": "Все още имате проблем?"
+	},
+	"setupGuide": {
+		"cloudTitle": "Свържи облачен акаунт",
+		"cloudDesc": "Свържи облачния акаунт, в който ще се deploy-ват проектите ти.",
+		"projectTitle": "Създай първия си проект",
+		"projectDesc": "Подреди инфраструктурата му на страницата Architecture.",
+		"provisionTitle": "Deploy-ни първата си среда",
+		"provisionDescOpen": "Отвори проекта, после направи plan и deploy.",
+		"provisionDescCreate": "Първо създай проект, после направи plan и deploy.",
+		"inviteTitle": "Покани екипа си",
+		"inviteDesc": "Добави колеги с роли и общ достъп.",
+		"progress": "{done} от {total} готови",
+		"button": "Ръководство за настройка",
+		"eyebrow": "Първи стъпки",
+		"title": "Настрой организацията си",
+		"description": "{done} от {total} готови — продължи оттам, докъдето стигна.",
+		"minimize": "Скрий ръководството за настройка",
+		"done": " (готово)",
+		"installCli": "Инсталирай alethia CLI",
+		"docs": "Към документацията →",
+		"ring": "{done} от {total} стъпки са готови"
 	}
 }

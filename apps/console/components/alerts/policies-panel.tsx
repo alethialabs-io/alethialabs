@@ -25,7 +25,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Bell, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useAlertsLabels, usePolicyFormMessages } from "@/components/alerts/alerts-labels";
 import { type UseFormReturn, useForm, useFormState, useWatch } from "react-hook-form";
 import {
 	deletePolicy,
@@ -96,6 +98,11 @@ interface PoliciesPanelProps {
 /** Policies master-detail. */
 export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) {
 	const { policies, channels, canManage } = hub;
+	const t = useTranslations("alerts.policies");
+	const tf = useTranslations("alerts.facets");
+	const labels = useAlertsLabels();
+	const formMessages = usePolicyFormMessages();
+	const schema = useMemo(() => policyFormSchema(formMessages), [formMessages]);
 	const selectedId = useAlertsSection((s) => s.selectedPolicyId);
 	const setSelectedId = useAlertsSection((s) => s.setSelectedPolicyId);
 
@@ -109,7 +116,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 
 	// The same form as the create sheet (policy-form.ts): one schema, inline field errors.
 	const form = useForm<PolicyFormValues>({
-		resolver: zodResolver(policyFormSchema),
+		resolver: zodResolver(schema),
 		defaultValues: NEW_POLICY_FORM,
 	});
 	// Read during render: react-hook-form tracks `isDirty` only for a component that reads it.
@@ -117,7 +124,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 
 	const update = useActionMutation(updatePolicy, {
 		invalidates: alertsKeys(),
-		successMessage: "Policy saved",
+		successMessage: t("saved"),
 		onSuccess: () => setEditingId(null),
 		form: { instance: form, fields: POLICY_SERVER_FIELDS },
 	});
@@ -127,7 +134,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 	});
 	const remove = useActionMutation(deletePolicy, {
 		invalidates: alertsKeys(),
-		successMessage: "Policy deleted",
+		successMessage: t("deleted"),
 		onSuccess: () => {
 			setSelectedId(null);
 			setDeleteTarget(null);
@@ -204,7 +211,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 	const newPolicyBtn = (
 		<DisabledReason reason={reason}>
 			<Button size="sm" onClick={() => setSheetOpen(true)}>
-				<Plus className="mr-1 size-3.5" /> New policy
+				<Plus className="mr-1 size-3.5" /> {t("new")}
 			</Button>
 		</DisabledReason>
 	);
@@ -214,7 +221,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 			{view.state === "loading" ? (
 				<AlertsPanelSkeleton kind="policies" />
 			) : view.state === "error" ? (
-				<RegionError title="Couldn't load policies" onRetry={view.retry} />
+				<RegionError title={t("loadFailed")} onRetry={view.retry} />
 			) : view.universeEmpty ? (
 				<EmptyState
 					icon={<Bell />}
@@ -222,8 +229,8 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 					// EmptyState's title is a `<div>` unless a level is passed, and this state heads
 					// the whole Policies region.
 					level={3}
-					title="No policies yet"
-					description="A policy watches a set of events and routes matches to your channels. Create one to start."
+					title={t("emptyTitle")}
+					description={t("emptyDescription")}
 					action={newPolicyBtn}
 				/>
 			) : (
@@ -232,11 +239,11 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 						search={{
 							value: filters.search,
 							onChange: (value) => setFilter("search", value),
-							placeholder: "Filter policies by name or description…",
+							placeholder: t("searchPlaceholder"),
 							inputRef,
 							shortcut,
 						}}
-						facets={policyToolbarFacets(filters, setFilter, facets)}
+						facets={policyToolbarFacets(filters, setFilter, facets, tf)}
 						reset={{ count: countActiveFilters(filters, DEFAULT_POLICY_FILTERS), onReset: resetFilters }}
 						actions={newPolicyBtn}
 					/>
@@ -253,11 +260,11 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 							)}
 						>
 							<div className="px-4 py-3 font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
-								Policies
+								{t("listLabel")}
 							</div>
 							{rows.length === 0 ? (
 								// The shared empty state — see the twin in channels-panel.tsx (#4939).
-								<FilterEmpty noun="policies" onClear={resetFilters} />
+								<FilterEmpty noun={t("noun")} onClear={resetFilters} />
 							) : (
 								/*
 								 * A single-select rail: a listbox of options, not a stack of buttons.
@@ -268,7 +275,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 								 * page by role. The caption above stays outside the listbox: a
 								 * listbox's children must all be options.
 								 */
-								<div role="listbox" aria-label="Policies">
+								<div role="listbox" aria-label={t("listLabel")}>
 									{rows.map((p) => (
 										<button
 											key={p.id}
@@ -287,14 +294,16 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 													: "border-l-transparent",
 											)}
 										>
-											<StatusBadge {...policyBadge(p)} showLabel={false} />
+											<StatusBadge {...policyBadge(p, labels.policyStatus)} showLabel={false} />
 											<span className="min-w-0 flex-1">
 												<span className="block truncate font-medium text-ui-md">
 													{p.name}
 												</span>
 												<span className="font-mono text-ui-2xs text-muted-foreground">
-													{p.event_patterns.length} events ·{" "}
-													{p.enabled ? "enabled" : "off"}
+													{t("rowSummary", {
+														count: p.event_patterns.length,
+														state: p.enabled ? t("rowEnabled") : t("rowOff"),
+													})}
 												</span>
 												<ClassificationChips
 													kind="alert_rule"
@@ -349,7 +358,7 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 								/>
 							) : (
 								<div className="rounded-xl border border-border/60 bg-background p-12 text-center text-muted-foreground text-sm shadow-sm">
-									Select a policy to view it.
+									{t("selectPrompt")}
 								</div>
 							)}
 						</div>
@@ -368,9 +377,9 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 
 			<DiscardPrompt
 				open={held}
-				title="Discard unsaved changes?"
-				description={`Your edits to "${draftPolicy?.name ?? ""}" have not been saved. Opening another policy discards them.`}
-				confirmLabel="Discard changes"
+				title={t("discardTitle")}
+				description={t("discardDescription", { name: draftPolicy?.name ?? "" })}
+				confirmLabel={t("discardConfirm")}
 				// Keep editing: back to the policy being edited, draft intact.
 				onKeep={() => {
 					if (editingId !== null) setSelectedId(editingId);
@@ -382,10 +391,10 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 			<ConfirmAction
 				open={disableTarget !== null}
 				onOpenChange={(o) => !o && setDisableTarget(null)}
-				title="Disable this policy?"
-				description="This policy stops watching its events until you re-enable it, across every channel it routes to. You can re-enable any time."
-				confirmLabel="Disable"
-				pendingLabel="Disabling…"
+				title={t("disableTitle")}
+				description={t("disableDescription")}
+				confirmLabel={t("disable")}
+				pendingLabel={t("disabling")}
 				severity={{ level: "confirm" }}
 				mutation={toggle}
 				variables={disableTarget ? { id: disableTarget.id, enabled: false } : null}
@@ -394,10 +403,10 @@ export function PoliciesPanel({ hub, view, onOpenChannel }: PoliciesPanelProps) 
 			<ConfirmAction
 				open={deleteTarget !== null}
 				onOpenChange={(o) => !o && setDeleteTarget(null)}
-				title={`Delete policy "${deleteTarget?.name ?? ""}"?`}
-				description="This policy stops watching its events immediately. Delivery history is kept. This cannot be undone."
-				confirmLabel="Delete policy"
-				pendingLabel="Deleting…"
+				title={t("deleteTitle", { name: deleteTarget?.name ?? "" })}
+				description={t("deleteDescription")}
+				confirmLabel={t("delete")}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
 				mutation={remove}
 				variables={deleteTarget ? { id: deleteTarget.id } : null}
@@ -455,6 +464,8 @@ function PolicyDetail({
 	onOpenChannel,
 }: DetailProps) {
 	const { categories, channels, conditionOptions, advancedAlerting } = hub;
+	const t = useTranslations("alerts.policies");
+	const labels = useAlertsLabels();
 	const reason = manageReason(hub);
 	const [
 		eventPatterns,
@@ -491,7 +502,7 @@ function PolicyDetail({
 	const throttle = values.throttle_seconds;
 	const totalEv = categories.reduce((n, c) => n + c.events.length, 0);
 	const throttleLabel =
-		throttle <= 0 ? "Every event" : `${Math.round(throttle / 60)} min`;
+		throttle <= 0 ? t("everyEvent") : t("throttleMinutes", { minutes: Math.round(throttle / 60) });
 	const nameId = `policy-name-${policy.id}`;
 	const nameErrorId = `${nameId}-error`;
 
@@ -511,11 +522,11 @@ function PolicyDetail({
 									    the field's own text is this panel's heading, and a placeholder
 									    is not a label. */}
 									<Label htmlFor={nameId} className="sr-only">
-										Policy name
+										{t("name")}
 									</Label>
 									<Input
 										id={nameId}
-										placeholder="Policy name"
+										placeholder={t("name")}
 										aria-invalid={errors.name ? true : undefined}
 										aria-describedby={errors.name ? nameErrorId : undefined}
 										className="h-8 w-64 font-semibold"
@@ -534,15 +545,15 @@ function PolicyDetail({
 							)}
 							{policy.is_security && (
 								<span className="rounded-full border border-border/60 px-2 py-0.5 font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
-									security
+									{t("securityTag")}
 								</span>
 							)}
 						</div>
 						{ed ? (
 							<Textarea
-								aria-label="Policy description"
+								aria-label={t("descriptionLabel")}
 								rows={2}
-								placeholder="What this policy watches and why"
+								placeholder={t("descriptionPlaceholder")}
 								className="text-xs"
 								{...form.register("description")}
 							/>
@@ -563,11 +574,11 @@ function PolicyDetail({
 					</div>
 				</div>
 				<div className="flex flex-none items-center gap-2">
-					<StatusBadge {...policyBadge(policy)} className="text-ui-2xs" />
+					<StatusBadge {...policyBadge(policy, labels.policyStatus)} className="text-ui-2xs" />
 					{/* Named in both states — the name is the control, the state is `aria-checked`. */}
 					<DisabledReason reason={reason}>
 						<Switch
-							aria-label="Enabled"
+							aria-label={t("enabled")}
 							checked={policy.enabled}
 							disabled={ed || togglePending}
 							onCheckedChange={(c) => onToggleEnabled(policy, c)}
@@ -581,16 +592,16 @@ function PolicyDetail({
 								onClick={onCancel}
 								disabled={saving}
 							>
-								Cancel
+								{t("cancel")}
 							</Button>
 							<Button size="sm" onClick={onSave} disabled={saving || !dirty}>
-								{saving ? "Saving…" : "Save"}
+								{saving ? t("saving") : t("save")}
 							</Button>
 						</>
 					) : (
 						<DisabledReason reason={reason}>
 							<Button size="sm" variant="outline" onClick={onStartEdit}>
-								Edit policy
+								{t("edit")}
 							</Button>
 						</DisabledReason>
 					)}
@@ -600,22 +611,22 @@ function PolicyDetail({
 
 			{/* meta */}
 			<div className="flex flex-wrap border-b border-border/60">
-				<MetaCell k="Events" v={`${values.event_patterns.length} of ${totalEv}`} />
+				<MetaCell k={t("events")} v={t("eventsOf", { count: values.event_patterns.length, total: totalEv })} />
 				<MetaCell
-					k="Routes to"
-					v={`${values.channels.length} ${values.channels.length === 1 ? "channel" : "channels"}`}
+					k={t("routesTo")}
+					v={t("channelCount", { count: values.channels.length })}
 				/>
-				<MetaCell k="Throttle" v={throttleLabel} />
+				<MetaCell k={t("throttle")} v={throttleLabel} />
 			</div>
 
 			{/* events */}
 			<div className="space-y-3 border-b border-border/60 p-5">
 				<div className="flex items-center gap-2">
 					<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-						Trigger · events
+						{t("trigger")}
 					</span>
 					<span className="ml-auto font-mono text-ui-2xs text-muted-foreground">
-						{values.event_patterns.length} selected
+						{t("selected", { count: values.event_patterns.length })}
 					</span>
 				</div>
 				<EventMatrix
@@ -640,7 +651,7 @@ function PolicyDetail({
 			<div className="space-y-3 border-b border-border/60 p-5">
 				<div className="flex items-center gap-2">
 					<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-						Routing · channels
+						{t("routing")}
 					</span>
 					{/* An in-page LINK to the Channels section, not a button that scrolls — see the
 					    "All policies →" twin in channels-panel.tsx for why (#7673). */}
@@ -648,7 +659,7 @@ function PolicyDetail({
 						href="#channels"
 						className="ml-auto text-muted-foreground text-xs hover:text-foreground"
 					>
-						All channels →
+						{t("allChannels")}
 					</a>
 				</div>
 				<ChannelRouting
@@ -668,7 +679,7 @@ function PolicyDetail({
 			{/* conditions */}
 			<div className="space-y-3 border-b border-border/60 p-5">
 				<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-					Conditions
+					{t("conditions")}
 				</span>
 				<PolicyConditions
 					options={conditionOptions}
@@ -688,7 +699,7 @@ function PolicyDetail({
 			<div className="space-y-2 p-5">
 				<div className="flex items-center gap-1.5">
 					<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-						Notify at most once per
+						{t("notifyOnce")}
 					</span>
 				</div>
 				{ed ? (
@@ -707,13 +718,11 @@ function PolicyDetail({
 			{!ed && (
 				<div className="flex items-center justify-between border-t border-border/60 bg-muted/20 px-5 py-3">
 					<span className="text-muted-foreground text-xs">
-						{policy.is_security
-							? "Security policy · PDP-sourced events"
-							: "Operational policy"}
+						{policy.is_security ? t("securityFooter") : t("operationalFooter")}
 					</span>
 					<DisabledReason reason={reason}>
 						<Button variant="ghost" size="sm" onClick={() => onDelete(policy)}>
-							<Trash2 className="mr-1.5 size-3.5" /> Delete policy
+							<Trash2 className="mr-1.5 size-3.5" /> {t("delete")}
 						</Button>
 					</DisabledReason>
 				</div>

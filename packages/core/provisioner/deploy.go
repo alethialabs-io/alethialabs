@@ -209,8 +209,12 @@ type TalosKubeconfigMinter func(ctx context.Context, config *types.ProjectConfig
 
 // PlanResult holds structured output from a deployment (dry-run or full apply).
 type PlanResult struct {
-	PlanJSON        map[string]interface{}
-	CostBreakdown   *infracost.CostBreakdown
+	PlanJSON      map[string]interface{}
+	CostBreakdown *infracost.CostBreakdown
+	// CostEstimate says whether CostBreakdown was produced and, when it was not, why (a missing
+	// pricing key, an Infracost failure). Always set once the plan exists; the runner persists it as
+	// execution_metadata.cost_estimate so the console can say why a plan is not priced.
+	CostEstimate    *CostEstimate
 	PlanFileBytes   []byte
 	Outputs         map[string]interface{}
 	ClusterName     string
@@ -925,23 +929,15 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		}
 	}
 
-	// A Hetzner plan is priced from Hetzner's list prices; Infracost cannot price it (#9321).
-	if hetznerCost := hetznerPlanCost(params.DryRun, planJSON, stdout); hetznerCost != nil {
-		result.CostBreakdown = hetznerCost
-	} else if params.InfracostToken != "" {
-		infracostEnv := []string{"INFRACOST_API_KEY=" + params.InfracostToken}
-		infracostCLI := infracost.NewInfracostCLI(infracost.ResolvedInfracostVersion(), params.InfracostToken)
-		infracostInput := planFile
-		if planJSONFile != "" {
-			infracostInput = planJSONFile
-		}
-		costBreakdown, err := infracostCLI.RunInfracost(infracostInput, infracostEnv)
-		if err != nil {
-			fmt.Fprintf(stderr, "Warning: Infracost analysis failed: %v\n", err)
-		} else if costBreakdown != nil {
-			result.CostBreakdown = costBreakdown
-		}
+	// Price the plan (Hetzner list prices, else Infracost) and record whether it was priced and why
+	// not — never a silent absence (plan_cost.go).
+	infracostInput := planFile
+	if planJSONFile != "" {
+		infracostInput = planJSONFile
 	}
+	costBreakdown, costEstimate := pricePlan(params.DryRun, planJSON, infracostInput, params.InfracostToken, runInfracostCLI, stdout, stderr)
+	result.CostBreakdown = costBreakdown
+	result.CostEstimate = &costEstimate
 
 	if params.DryRun {
 		if planBytes, readErr := os.ReadFile(planFile); readErr == nil {
@@ -1076,6 +1072,15 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	// resources are all tracked. "apply" must mean strictly "apply in-flight / state maybe not
 	// yet persisted" — the true orphan window.
 	writePhase(params.PhaseFile, "applied")
+
+	// Post-apply verification: the same controls over the resources this plan changed, read from
+	// the state the apply just wrote, where values the plan could only call "known after apply" (an
+	// IRSA trust policy's OIDC issuer) now exist. Sealed into the receipt as post_apply; the
+	// receipt's own verdict stays the pre-apply decision.
+	if err := verifyApplied(ctx, tf, planJSON, &result, params.VerifyOverride, stdout, stderr); err != nil {
+		telemetry.GateBlocked(ctx, provider.Name())
+		return &result, err
+	}
 
 	outputs, err := tf.Output(ctx)
 	if err != nil {
@@ -1258,9 +1263,13 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		if err := kube.refresh(ctx, "the external-secrets store"); err != nil {
 			return nil, err
 		}
+		// What the post-apply bootstrap did, classified for the RESULT (#9678): a required step that
+		// failed fails the job at the end of the wiring; an optional one becomes a deploy warning.
+		var boot bootstrapReport
 		if esErr := argocd.EnsureExternalSecretsStore(facts, stdout, stderr); esErr != nil {
 			fmt.Fprintf(stderr, "Warning: external-secrets ClusterSecretStore not applied yet "+
 				"(will reconcile once the operator webhook is ready): %v\n", esErr)
+			boot.record("external-secrets ClusterSecretStore not applied (the next deploy reconciles it once the operator webhook is ready)", false, esErr)
 		}
 		// The cert-manager ACME DNS01 ClusterIssuer, on the same terms and for the same #1208
 		// reason as the store above: it is a CR whose CRD + webhook the cert-manager Application
@@ -1273,24 +1282,32 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		if cmErr := argocd.EnsureCertManagerIssuer(facts, stdout, stderr); cmErr != nil {
 			fmt.Fprintf(stderr, "Warning: cert-manager ClusterIssuer not applied yet "+
 				"(will reconcile once the controller webhook is ready): %v\n", cmErr)
+			boot.record("cert-manager ClusterIssuer not applied (the next deploy reconciles it once the controller webhook is ready)", false, cmErr)
 		}
 		// Post-apply Karpenter node class (AWS + enable_karpenter only). Karpenter launches EC2
 		// via its OWN AWS API calls, so the OpenTofu provider default_tags never reach them — the
 		// EC2NodeClass spec.tags (from the karpenter_node_tags output) is the ONLY lever that
 		// stamps the classification + sweep-handle tags onto launched instances/volumes (gap G2).
-		// Non-fatal like the add-on path: a node-class hiccup must not fail an otherwise-healthy
-		// cluster — the operator sees the warning and Karpenter still runs (it just can't scale
-		// until the CR lands). The apply retries because the CRDs sync in asynchronously.
+		// REQUIRED when Karpenter is enabled (#9678): without its EC2NodeClass/NodePool Karpenter runs
+		// but never launches a node, so a deploy that reported success here had silently switched
+		// autoscaling off. The rest of the wiring still runs, so the cluster is as complete as it can
+		// be; the job then FAILS at the end with this named. applyKarpenterNodeClass waits for the CRDs
+		// to be Established first, on a deadline sized to the install.
 		setStage("karpenter")
 		if err := kube.refresh(ctx, "the post-install wiring"); err != nil {
 			return nil, err
 		}
 		if kErr := applyKarpenterNodeClass(ctx, result.Outputs, facts, stdout, stderr); kErr != nil {
-			fmt.Fprintf(stderr, "Warning: Karpenter EC2NodeClass/NodePool setup skipped: %v\n", kErr)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			fmt.Fprintf(stderr, "Error: Karpenter EC2NodeClass/NodePool not applied — the cluster cannot autoscale: %v\n", kErr)
+			boot.record("Karpenter EC2NodeClass/NodePool not applied, so Karpenter cannot launch nodes", true, kErr)
 		}
 		// Remove infra-service objects earlier deploys applied but this render skipped
-		// (pre-parity clusters carry a broken external-dns / a foreign-cloud secret store).
-		argocd.CleanupSkippedInfraServices(facts, stdout, stderr)
+		// (pre-parity clusters carry a broken external-dns / a foreign-cloud secret store). An orphan
+		// it could not remove is a warning on the deploy, not only a log line.
+		boot.warn(argocd.CleanupSkippedInfraServices(facts, stdout, stderr)...)
 
 		// An in-cluster Harbor (a Hetzner `registry` node) needs credentials nothing else provides:
 		// unlike ECR / Artifact Registry / ACR there is no node identity to authenticate with. Seed
@@ -1582,7 +1599,14 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// Attach the manifest-generation warnings (skipped services, unresolved bindings,
 		// unsatisfiable credential facets) so the console's Deploy tab can surface WHY a service
 		// may be misconfigured, instead of the operator digging through raw deploy logs (#717).
-		attachDeployReport(result.GitopsStatus, manifestWarnings, byoAdmission, addonDrift)
+		attachDeployReport(result.GitopsStatus, append(boot.Warnings(), manifestWarnings...), byoAdmission, addonDrift)
+		// A required bootstrap step that failed fails the job HERE, after everything else was wired
+		// and the snapshot (warnings included) attached, so the partial result still reaches the
+		// console. Never "Deployment completed successfully." over a cluster that cannot do what its
+		// design asks (#9678).
+		if bootErr := boot.Err(); bootErr != nil {
+			return &result, bootErr
+		}
 	}
 
 	fmt.Fprintln(stdout, "Deployment completed successfully.")
@@ -1696,22 +1720,79 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, e
 		EvaluatedAt:          time.Now().UTC().Format(time.RFC3339),
 	})
 
+	result.VerifyReceipt = signReceipt(receipt, stdout)
+}
+
+// signReceipt signs a receipt with the runner's key when one is configured, and otherwise returns
+// it unsigned (Algorithm "none"). A key or signing error is logged and also yields an unsigned
+// receipt: the receipt is evidence, never a precondition for the apply.
+func signReceipt(receipt verify.Receipt, stdout io.Writer) *verify.SignedReceipt {
 	priv, keyID, ok, err := verify.SigningKeyFromEnv()
 	if err != nil {
 		fmt.Fprintf(stdout, "Warning: receipt signing key invalid: %v — attaching unsigned receipt\n", err)
 	}
 	if ok {
-		if signed, sErr := verify.Sign(receipt, priv, keyID); sErr != nil {
+		signed, sErr := verify.Sign(receipt, priv, keyID)
+		if sErr != nil {
 			fmt.Fprintf(stdout, "Warning: receipt signing failed: %v — attaching unsigned receipt\n", sErr)
-			result.VerifyReceipt = &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
-		} else {
-			result.VerifyReceipt = signed
-			fmt.Fprintf(stdout, "Evidence receipt signed (key %s, plan sha256 %s)\n", keyID, shortHash(receipt.PlanSHA256))
+			return &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
 		}
-		return
+		fmt.Fprintf(stdout, "Evidence receipt signed (key %s, plan sha256 %s)\n", keyID, shortHash(receipt.PlanSHA256))
+		return signed
 	}
-	result.VerifyReceipt = &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
 	fmt.Fprintf(stdout, "Evidence receipt built (unsigned — set %s to sign)\n", verify.SigningKeyEnv)
+	return &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
+}
+
+// appliedStateReader reads the state an apply wrote (tofu.TofuCLI.ShowStateJSON).
+type appliedStateReader interface {
+	ShowStateJSON(ctx context.Context) (*tfjson.State, error)
+}
+
+// verifyApplied evaluates the applied state (verify.EvaluateApplied), makes that report the job's
+// verify result, seals it into the receipt as post_apply and re-signs the receipt.
+//
+// A state that cannot be read, or a report that cannot be built, is logged and leaves the pre-apply
+// report in place: the apply has happened, the pre-apply gate decided it, and an unreadable state is
+// not evidence that anything is wrong. An evaluated post-apply report with an unwaived FAILING control
+// fails the job: the apply produced something the gate would have refused had the plan shown it.
+func verifyApplied(ctx context.Context, tf appliedStateReader, planJSON *tfjson.Plan, result *PlanResult, override *verify.Override, stdout, stderr io.Writer) error {
+	if planJSON == nil || result.VerifyReport == nil {
+		return nil
+	}
+	state, err := tf.ShowStateJSON(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: post-apply verification skipped (state unreadable: %v)\n", err)
+		return nil
+	}
+	rep, err := verify.EvaluateApplied(ctx, planJSON, state, verify.Options{})
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: post-apply verification failed to run: %v\n", err)
+		return nil
+	}
+	fmt.Fprintf(stdout, "Verification after apply: verdict=%s (pass=%d fail=%d warn=%d not_evaluable=%d, catalog %s)\n",
+		rep.Verdict, rep.Summary.Pass, rep.Summary.Fail, rep.Summary.Warn, rep.Summary.NotEvaluable, rep.CatalogVersion)
+	for _, c := range rep.Controls {
+		if c.Status == verify.StatusFail || c.Status == verify.StatusWarn {
+			for _, f := range c.Findings {
+				fmt.Fprintf(stdout, "  [%s/%s] %s: %s\n", c.ID, c.Status, f.Address, f.Message)
+			}
+		}
+		if c.Coverage != "" {
+			fmt.Fprintf(stdout, "  [%s] coverage: %s\n", c.ID, c.Coverage)
+		}
+	}
+	result.VerifyReport = rep
+	if result.VerifyReceipt != nil {
+		receipt := result.VerifyReceipt.Receipt
+		receipt.PostApply = verify.NewPostApplyEvidence(rep, state, time.Now().UTC().Format(time.RFC3339))
+		result.VerifyReceipt = signReceipt(receipt, stdout)
+	}
+	if unresolved := rep.Unwaived(override); len(unresolved) > 0 {
+		return fmt.Errorf("verification after apply FAILED: controls %v fail on the applied state (catalog %s). The apply completed and the infrastructure exists — fix the configuration and re-apply, or destroy it",
+			unresolved, rep.CatalogVersion)
+	}
+	return nil
 }
 
 func shortHash(h string) string {

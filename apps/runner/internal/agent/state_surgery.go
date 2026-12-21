@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 )
 
 // executeStateSurgery is the runner-side handler for a break-glass STATE_SURGERY job — a privileged,
@@ -73,29 +73,43 @@ func (w *Runner) executeStateSurgery(ctx context.Context, job *Job, stdout, stde
 		provider = "aws"
 	}
 
+	// The import runs the project's providers against its state: bring-your-own IaC is held to the
+	// same E0 boundary as a deploy.
+	if err := w.byoManagedGate(vc, "STATE_SURGERY"); err != nil {
+		return err
+	}
+
 	// Same http state backend as deploy/drift ⇒ the import takes the state lock and fencing holds.
 	stateBackend, err := w.stateBackend(job.ID)
 	if err != nil {
 		return err
 	}
 
-	res, err := provisioner.RunStateImport(ctx, provisioner.ImportParams{
-		ProjectConfig: vc,
-		Provider:      string(provider),
-		TemplatesDir:  filepath.Join(resolveProjectTemplatesDir(), string(provider)),
-		CategoriesDir: resolveCategoriesTemplatesDir(),
-		StateBackend:  stateBackend,
-		Address:       address,
-		CloudID:       cloudID,
-		Stdout:        stdout,
-		Stderr:        stderr,
-	})
+	workDir, err := newJobWorkDir(job.ID)
+	if err != nil {
+		return fmt.Errorf("create workdir: %w", err)
+	}
+	defer os.RemoveAll(workDir)
+	payload := stageStateImportPayload{
+		stageDestroyPayload: buildDestroyPayload(vc, string(provider),
+			filepath.Join(resolveProjectTemplatesDir(), string(provider)), resolveCategoriesTemplatesDir(),
+			w.config.AlethiaURL, job.ID),
+		Address: address,
+		CloudID: cloudID,
+	}
+	stage, err := newStage(sandbox.StageStateImport, payload)
 	if err != nil {
 		return err
 	}
-
-	fmt.Fprintf(stdout,
-		"STATE_SURGERY import complete: %s is now tracked in state (imported=%v). The environment is no longer wedged — the next plan/apply can manage this resource normally.\n",
-		res.Address, res.Imported)
-	return nil
+	sec := stageSecrets{StateToken: stateBackend.Token}
+	return w.sandbox.Run(ctx, sandbox.Spec{
+		Kind: string(sandbox.StageStateImport), JobID: job.ID, Provider: string(provider), WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: string(provider), Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
+		Secrets: sec.specSecrets(),
+		Stdout:  stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
+	}, func(ctx context.Context) error {
+		return runStateImportStage(ctx, payload, sec, workDir, stdout, stderr)
+	})
 }

@@ -20,6 +20,7 @@
 // page can say which happened.
 
 import { headers } from "next/headers";
+import { getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -67,15 +68,6 @@ export type ConsentAnswer =
 	| { outcome: "answered" }
 	| { outcome: "invalid" };
 
-/** The refusal sentences, in the consent screen's wording (SPEC §5b). */
-const REFUSALS = {
-	agent_access_disabled: "Agents are turned off in this organization. Choose another organization, or ask someone who manages agents there.",
-	client_not_allowed: "This organization only lets approved apps act as agents. Choose another organization, or ask someone who manages agents to add this app.",
-	no_scope: "Choose at least one permission, or deny.",
-	scope_not_offered: "One of the chosen permissions isn't one your role can grant here.",
-	no_org: "Choose an organization.",
-	project_not_allowed: "One of the chosen projects isn't one you can use in this organization.",
-} as const;
 
 /**
  * Better Auth's consent endpoint, called in-process through its own handler with the person's
@@ -136,22 +128,24 @@ export async function answerAgentConsent(raw: z.input<typeof answerInput>): Prom
 				return { outcome: "redirect", url };
 			}
 
-			if (!input.orgId) throw new ActionRefusal("conflict", REFUSALS.no_org);
+			// The refusal sentences, in the consent screen's wording (SPEC §5b) and the reader's language.
+			const refusals = await getTranslations("auth.consent.refusals");
+			if (!input.orgId) throw new ActionRefusal("conflict", refusals("no_org"));
 			const actor = await authorizeInOrg("view", { type: "org" }, input.orgId);
 			const refusal = await withActorScope(actor, (tx) => orgConsentRefusal(tx, actor.orgId, request.clientId));
-			if (refusal) throw new ActionRefusal("conflict", REFUSALS[refusal]);
+			if (refusal) throw new ActionRefusal("conflict", refusals(refusal));
 
 			const requested = partitionRequestedScopes(request.requestedScopes);
 			const grantable = grantableScopes(requested.agent, await scopesRoleAllows(actor));
 			const chosen = [...new Set(input.scopes ?? [])];
-			if (chosen.length === 0) throw new ActionRefusal("conflict", REFUSALS.no_scope);
-			if (chosen.some((s) => !grantable.includes(s))) throw new ActionRefusal("conflict", REFUSALS.scope_not_offered);
+			if (chosen.length === 0) throw new ActionRefusal("conflict", refusals("no_scope"));
+			if (chosen.some((s) => !grantable.includes(s))) throw new ActionRefusal("conflict", refusals("scope_not_offered"));
 
 			let projectIds: string[] | null = null;
 			if (input.projectIds) {
 				const wanted = [...new Set(input.projectIds)];
 				const allowed = await grantableProjectIds(actor.orgId, wanted, await viewableProjectIds(actor));
-				if (allowed.length !== wanted.length) throw new ActionRefusal("conflict", REFUSALS.project_not_allowed);
+				if (allowed.length !== wanted.length) throw new ActionRefusal("conflict", refusals("project_not_allowed"));
 				projectIds = allowed;
 			}
 

@@ -5,11 +5,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 )
 
@@ -54,92 +54,77 @@ func (w *Runner) executeDriftDetection(ctx context.Context, job *Job, provider s
 		return err
 	}
 
-	// BYO IaC drift runs the customer's own untrusted module → route it through the sandbox
-	// seam (like deploy/plan/destroy), so a managed runner with the container backend active
-	// (which the gate above guarantees) executes it INSIDE the container, not in-process.
-	// InspectCluster is skipped: a customer's arbitrary module has no Alethia-managed
-	// ArgoCD/add-on surface to inspect, and its (sensitive) tofu outputs stay in the sandbox.
-	if vc.IacSource != nil {
+	// Drift runs OpenTofu over the environment's state with its providers, for a BYO module and for
+	// Alethia's bundled templates alike, so both run through the sandbox seam: in a job container on
+	// a hosted runner. A BYO module is untrusted (the gate above holds it to the egress-enforced
+	// container on a managed runner); InspectCluster is skipped for it, because a customer's
+	// arbitrary module has no Alethia-managed ArgoCD/add-on surface to inspect.
+	bundled := vc.IacSource == nil
+	var gitToken string
+	templatesDir, categoriesDir := "", ""
+	if bundled {
+		templatesDir, categoriesDir = filepath.Join(resolveProjectTemplatesDir(), provider), resolveCategoriesTemplatesDir()
+	} else {
 		// Drift clones only the BYO module, so its token is requested for that repo by name. The
 		// snapshot's git_access_token is not read (see deployGitTokens).
 		fetched := w.fetchRepoToken(job.ID, vc.IacSource.RepoURL, stderr)
-		gitToken := fetched.Token
+		gitToken = fetched.Token
 		if fetched.Provider != "" {
 			vc.GitProviders = map[string]string{vc.IacSource.RepoURL: fetched.Provider}
 		}
-		workDir, werr := newJobWorkDir(job.ID)
-		if werr != nil {
-			return fmt.Errorf("create workdir: %w", werr)
-		}
-		defer os.RemoveAll(workDir)
+	}
+	workDir, werr := newJobWorkDir(job.ID)
+	if werr != nil {
+		return fmt.Errorf("create workdir: %w", werr)
+	}
+	defer os.RemoveAll(workDir)
 
-		payload := buildDriftPayload(vc, provider, "", "", w.config.AlethiaURL, job.ID)
-		stage, serr := newStage(sandbox.StageDrift, payload)
-		if serr != nil {
-			return serr
-		}
-		sec := stageSecrets{GitToken: gitToken, StateToken: stateBackend.Token}
-		if rerr := w.sandbox.Run(ctx, sandbox.Spec{
-			Kind: "drift", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
-			Secrets: sec.specSecrets(),
-			Stdout:  stdout, Stderr: stderr,
-			Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
-		}, func(ctx context.Context) error {
-			return runDriftStage(ctx, payload, sec, workDir, stdout, stderr)
-		}); rerr != nil {
-			return rerr
-		}
+	payload := buildDriftPayload(vc, provider, templatesDir, categoriesDir, w.config.AlethiaURL, job.ID)
+	payload.Bundled = bundled
+	payload.ConnectorCredentials = vc.ConnectorCredentials
+	stage, serr := newStage(sandbox.StageDrift, payload)
+	if serr != nil {
+		return serr
+	}
+	sec := stageSecrets{GitToken: gitToken, StateToken: stateBackend.Token}
+	if rerr := w.sandbox.Run(ctx, sandbox.Spec{
+		Kind: "drift", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
+		Egress:  w.jobEgressPolicy(ctx, egressInput{Provider: provider, Config: vc, Trusted: bundledTemplatesOnly(vc), State: stateBackend}),
+		Secrets: sec.specSecrets(),
+		Stdout:  stdout, Stderr: stderr,
+		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
+	}, func(ctx context.Context) error {
+		return runDriftStage(ctx, payload, sec, workDir, stdout, stderr)
+	}); rerr != nil {
+		return rerr
+	}
 
-		posture, prerr := readDriftPosture(workDir)
-		if prerr != nil {
-			fmt.Fprintf(stderr, "Warning: could not read drift result: %v\n", prerr)
-		}
-		if posture != nil {
-			_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", map[string]any{"drift_posture": posture})
-		}
+	res, rerr := readStageResult(workDir)
+	if rerr != nil {
+		fmt.Fprintf(stderr, "Warning: could not read drift result: %v\n", rerr)
 		return nil
 	}
-
-	posture, outputs, err := provisioner.RunDriftDetection(ctx, provisioner.DriftParams{
-		ProjectConfig: vc,
-		Provider:      provider,
-		TemplatesDir:  filepath.Join(resolveProjectTemplatesDir(), provider),
-		CategoriesDir: resolveCategoriesTemplatesDir(),
-		StateBackend:  stateBackend,
-		Stdout:        stdout,
-		Stderr:        stderr,
-		// Maintainer ruling 2026-09-30: an AWS Load Balancer Controller security-group rule that
-		// traces to a TargetGroupBinding existing in the cluster is kubernetes_owned, not drift.
-		// Only the cluster can say whether the binding exists, so the aws drift job reads it (with
-		// the same creds and kubeconfig path InspectCluster uses below). Nil for other providers.
-		// Never for BYO IaC above: a customer module has no Alethia-managed cluster surface.
-		ClusterEvidence: provisioner.ClusterEvidenceReader(vc, provider, stdout),
-	})
-	if err != nil {
-		return err
+	metadata := map[string]any{}
+	if len(res.DriftPosture) > 0 {
+		var posture map[string]any
+		if err := json.Unmarshal(res.DriftPosture, &posture); err != nil {
+			fmt.Fprintf(stderr, "Warning: could not read drift posture: %v\n", err)
+		} else {
+			metadata["drift_posture"] = posture
+		}
 	}
-
-	// Day-2 continuous refresh (best-effort): while we have the cluster's creds, read the
-	// live ArgoCD add-on health + Trivy security posture so the console's Add-ons page and
-	// Evidence Security tab stay current between deploys. Posted alongside drift_posture in one
-	// update so it rides the same persistence path (the status route reads all three on SUCCESS).
-	// The drift run's workspace outputs feed kubeconfig acquisition (alibaba reads the sensitive
-	// `kubeconfig` output; hetzner mints from the `talosconfig` output, because the stored certificate
-	// expires — #5330) and stay strictly in-process — never posted to the console.
-	metadata := map[string]any{"drift_posture": posture}
-	addonStatus, security, gitops := provisioner.InspectCluster(ctx, vc, provider, outputs, mintFromTalosconfig, stdout, stderr)
-	if len(addonStatus) > 0 {
-		metadata["addon_status"] = addonStatus
+	if len(res.DayTwo) > 0 {
+		var dayTwo map[string]any
+		if err := json.Unmarshal(res.DayTwo, &dayTwo); err != nil {
+			fmt.Fprintf(stderr, "Warning: could not read the day-2 inspection: %v\n", err)
+		}
+		for k, v := range dayTwo {
+			metadata[k] = v
+		}
 	}
-	if security != nil {
-		metadata["security_report"] = security
+	if len(metadata) > 0 {
+		_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", metadata)
 	}
-	// GitOps status (issue #574): day-2 refresh of the apps Application's revision +
-	// per-service health, so the console's Deploy tab stays current between deploys.
-	if gitops != nil {
-		metadata["gitops_status"] = gitops
-	}
-
-	_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", metadata)
 	return nil
 }

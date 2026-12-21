@@ -56,7 +56,11 @@ func EvaluateWithOptions(ctx context.Context, plan *tfjson.Plan, opts Options) (
 		return rep, nil
 	}
 
-	planned := gatherPlanned(plan)
+	return evaluatePlanned(ctx, rep, gatherPlanned(plan), opts), nil
+}
+
+// evaluatePlanned runs the control set over already-gathered resources and finalizes rep.
+func evaluatePlanned(ctx context.Context, rep *Report, planned []plannedResource, opts Options) *Report {
 	providers := detectProviders(planned)
 	rep.Provider = providerLabel(providers)
 	rep.Controls = selectControls(providers, planned)
@@ -82,7 +86,7 @@ func EvaluateWithOptions(ctx context.Context, plan *tfjson.Plan, opts Options) (
 	}
 
 	rep.finalize()
-	return rep, nil
+	return rep
 }
 
 // controlAccessAnalyzer — ACCESS-ANALYZER-001. For every inline IAM policy the plan

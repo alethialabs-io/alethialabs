@@ -96,6 +96,7 @@ vi.mock("@/lib/cloud-providers/capabilities/sync-state", () => ({
 import { syncHetznerCapabilities } from "@/lib/cloud-providers/capabilities/hetzner";
 
 const identity: CapabilityIdentity = {
+	org_id: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
 	id: "ci-1",
 	provider: "hetzner",
 	credentials: { token: { v: 0, iv: "iv", tag: "tag", data: "data" } },

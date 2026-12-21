@@ -57,14 +57,22 @@ interface InviteArgs {
 }
 
 /**
+ * The accept link of an invitation: the token and nothing else. The address is NOT in it — an
+ * address in a URL reaches server logs, analytics page views and `Referer` headers; the accept page
+ * resolves it from the token on the server (`app/(public)/invites/accept/invited-address-read.ts`).
+ */
+export function inviteAcceptUrl(baseURL: string, token: string): string {
+	return `${baseURL}/invites/accept?${new URLSearchParams({ token }).toString()}`;
+}
+
+/**
  * Organization invitation. The accept link points at /invites/accept?token=… on
  * the configured base URL; the accept page resolves the invitation and (after
  * sign-in, if needed) joins the user. Called by the ee/ organization plugin's
  * sendInvitationEmail hook via CoreContext (so ee/ never imports this module).
  */
 export async function sendInviteEmail(args: InviteArgs): Promise<void> {
-	// Carry the recipient email so the accept page can prefill sign-in / sign-up.
-	const acceptUrl = `${getAuthConfig().baseURL}/invites/accept?token=${encodeURIComponent(args.token)}&email=${encodeURIComponent(args.to)}`;
+	const acceptUrl = inviteAcceptUrl(getAuthConfig().baseURL, args.token);
 	const config = getEmailConfig();
 	await sendGuardedEmail({
 		from: config.from.general,

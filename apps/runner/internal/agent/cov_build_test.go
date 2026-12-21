@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +50,7 @@ func covBuildNewStubs(t *testing.T) *covBuildStubs {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(covBuildStubDirEnv, dir)
 	return &covBuildStubs{dir: dir, logPath: filepath.Join(dir, "calls.log")}
 }
 
@@ -199,9 +202,43 @@ func (a *covBuildAPI) FetchGitToken(jobID, repoURL string) (GitToken, error) {
 // sandbox and a console URL the state backend can render.
 func covBuildRunner(t *testing.T, api JobAPI) *Runner {
 	t.Helper()
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
+	t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough")
 	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
-	return NewWithAPI(Config{Operator: "self", AlethiaURL: "https://console.test"}, api)
+	return NewWithAPI(Config{Operator: "self", AlethiaURL: covBuildStateServer(t)}, api)
+}
+
+// covBuildStubDirEnv names the current test's stub directory for covBuildStateServer.
+const covBuildStubDirEnv = "COVBUILD_STUB_DIR"
+
+// covBuildStateServer is the console's state proxy for the build tests. A state read
+// (provisioner.ReadStateOutputs) GETs it; it answers with a version-4 state whose outputs are
+// the stub directory's `out.output` (the `tofu output -json` envelope, which is the same
+// name → {value, type, sensitive} shape a state stores), 404 when there is none, and a server
+// error when the test wired `code.init` or `code.output` to fail — the same knobs the tofu stub
+// reads, so a test's "unreadable state" stays unreadable.
+func covBuildStateServer(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dir := os.Getenv(covBuildStubDirEnv)
+		if r.Method != http.MethodGet || dir == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		for _, f := range []string{"code.init", "code.output"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+				http.Error(w, "state proxy down", http.StatusInternalServerError)
+				return
+			}
+		}
+		outputs, err := os.ReadFile(filepath.Join(dir, "out.output"))
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"version":4,"serial":1,"lineage":"cov-build","outputs":%s,"resources":[]}`, outputs)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // covBuildLoggers returns a STDOUT/STDERR JobLogger pair, closed at test end so their
