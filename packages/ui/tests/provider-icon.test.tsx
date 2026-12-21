@@ -7,15 +7,39 @@
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ProviderIcon } from "../src/provider-icon";
+import { GITHUB_MARK, GOOGLE_G_FILE, ProviderIcon, VECTOR_MARKS } from "../src/provider-icon";
 
 describe("ProviderIcon", () => {
-	it("renders a cloud provider as an <img> with the bucketed favicon path and label alt", () => {
-		render(<ProviderIcon provider="aws" size={32} />);
-		const img = screen.getByRole("img", { name: "AWS" });
-		expect(img).toHaveAttribute("src", "/aws/favicon_32x32.png");
+	it("renders a raster cloud as an <img> with the bucketed favicon path and label alt", () => {
+		render(<ProviderIcon provider="gcp" size={32} />);
+		const img = screen.getByRole("img", { name: "GCP" });
+		expect(img).toHaveAttribute("src", "/gcp/favicon_32x32.png");
 		expect(img).toHaveAttribute("width", "32");
 		expect(img).toHaveAttribute("height", "32");
+	});
+
+	// AWS ships its 2026 vector mark, one file per surface: the owner draws the wordmark in the
+	// page's ink, which an <img> cannot inherit, so the light file hides in the dark theme and the
+	// dark file shows only there. jsdom applies no stylesheet, so both are in the tree here.
+	it("renders AWS as its vector mark, a light and a dark file, both named", () => {
+		render(<ProviderIcon provider="aws" size={32} />);
+		const [light, dark] = screen.getAllByRole("img", { name: "AWS" });
+		expect(light).toHaveAttribute("src", "/aws/aws-logo.svg");
+		expect(light).toHaveClass("dark:hidden");
+		expect(dark).toHaveAttribute("src", "/aws/aws-logo-dark.svg");
+		expect(dark).toHaveClass("hidden", "dark:block");
+		for (const img of [light, dark]) {
+			expect(img).toHaveAttribute("width", "32");
+			expect(img).toHaveAttribute("height", "32");
+		}
+	});
+
+	it("names neither AWS file when decorative", () => {
+		const { container } = render(<ProviderIcon provider="aws" decorative />);
+		expect(screen.queryByRole("img")).not.toBeInTheDocument();
+		const imgs = container.querySelectorAll("img");
+		expect(imgs).toHaveLength(2);
+		for (const img of imgs) expect(img).toHaveAttribute("alt", "");
 	});
 
 	it("buckets the cloud favicon size up to the next available asset", () => {
@@ -66,12 +90,11 @@ describe("ProviderIcon", () => {
 		);
 		// The four buckets cloudIconPath can emit (size<=16, <=32, <=48, else 64).
 		const buckets = [16, 32, 48, 64];
+		// AWS and DigitalOcean are vector marks with no favicon buckets; their files are checked below.
 		const clouds = [
-			"aws",
 			"gcp",
 			"azure",
 			"alibaba",
-			"digitalocean",
 			"hetzner",
 			"civo",
 		];
@@ -81,6 +104,12 @@ describe("ProviderIcon", () => {
 			for (const size of buckets) {
 				const rel = `${slug}/favicon_${size}x${size}.png`;
 				if (!existsSync(join(staticDir, rel))) missing.push(rel);
+			}
+		}
+		if (!existsSync(join(staticDir, GOOGLE_G_FILE))) missing.push(GOOGLE_G_FILE);
+		for (const { light, dark } of VECTOR_MARKS.values()) {
+			for (const path of [light, dark]) {
+				if (!existsSync(join(staticDir, path))) missing.push(path);
 			}
 		}
 		expect(
@@ -97,11 +126,11 @@ describe("ProviderIcon", () => {
 	});
 
 	it("uppercases/normalizes the slug before mapping", () => {
-		render(<ProviderIcon provider="AWS" />);
+		render(<ProviderIcon provider="GCP" />);
 		// Resolved despite the mixed-case input.
-		expect(screen.getByRole("img", { name: "AWS" })).toHaveAttribute(
+		expect(screen.getByRole("img", { name: "GCP" })).toHaveAttribute(
 			"src",
-			"/aws/favicon_16x16.png",
+			"/gcp/favicon_16x16.png",
 		);
 	});
 
@@ -126,10 +155,31 @@ describe("ProviderIcon", () => {
 		for (const path of paths) expect(path).toHaveAttribute("fill", "currentColor");
 	});
 
-	it("renders google in its own four colours when mono=false (sign-in surfaces)", () => {
-		const { container } = render(<ProviderIcon provider="google" mono={false} />);
-		const fills = [...container.querySelectorAll("path")].map((p) => p.getAttribute("fill"));
-		expect(fills).toEqual(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
+	// Google's sign-in guidelines require the current gradient "G" on a sign-in control and forbid an
+	// outdated or monochrome one, so colour mode is Google's own file, not a redrawing.
+	it("renders google as Google's gradient G file when mono=false (sign-in surfaces)", () => {
+		const { container } = render(<ProviderIcon provider="google" mono={false} size={18} />);
+		expect(container.querySelector("svg")).toBeNull();
+		const img = screen.getByRole("img", { name: "Google" });
+		expect(img).toHaveAttribute("src", "/icons/google/g-logo.png");
+		expect(img).toHaveAttribute("width", "18");
+	});
+
+	it("names the gradient G nothing when decorative", () => {
+		const { container } = render(<ProviderIcon provider="google" mono={false} decorative />);
+		expect(container.querySelector("img")).toHaveAttribute("alt", "");
+	});
+
+	it("renders bitbucket as Atlassian's light and dark tiles", () => {
+		render(<ProviderIcon provider="bitbucket" mono={false} />);
+		const srcs = screen.getAllByRole("img", { name: "Bitbucket" }).map((i) => i.getAttribute("src"));
+		expect(srcs).toEqual(["/icons/bitbucket/bitbucket-tile-light.svg", "/icons/bitbucket/bitbucket-tile-dark.svg"]);
+	});
+
+	it("draws github as GitHub's own Invertocat path", () => {
+		const { container } = render(<ProviderIcon provider="github" />);
+		expect(container.querySelector("svg")).toHaveAttribute("viewBox", GITHUB_MARK.viewBox);
+		expect(container.querySelector("path")).toHaveAttribute("d", GITHUB_MARK.d);
 	});
 
 	it("falls back to rendering nothing for an unknown provider slug", () => {
@@ -139,18 +189,23 @@ describe("ProviderIcon", () => {
 	});
 
 	it("applies the grayscale mono treatment by default and drops it when mono=false", () => {
-		const { rerender } = render(<ProviderIcon provider="aws" />);
-		expect(screen.getByRole("img", { name: "AWS" })).toHaveClass("grayscale");
+		const { rerender } = render(<ProviderIcon provider="gcp" />);
+		expect(screen.getByRole("img", { name: "GCP" })).toHaveClass("grayscale");
 
+		rerender(<ProviderIcon provider="gcp" mono={false} />);
+		expect(screen.getByRole("img", { name: "GCP" })).not.toHaveClass("grayscale");
+
+		rerender(<ProviderIcon provider="aws" />);
+		for (const img of screen.getAllByRole("img", { name: "AWS" })) expect(img).toHaveClass("grayscale");
 		rerender(<ProviderIcon provider="aws" mono={false} />);
-		expect(screen.getByRole("img", { name: "AWS" })).not.toHaveClass("grayscale");
+		for (const img of screen.getAllByRole("img", { name: "AWS" })) expect(img).not.toHaveClass("grayscale");
 	});
 
 	it("merges a custom className onto the rendered element", () => {
 		const { rerender, container } = render(
-			<ProviderIcon provider="aws" className="size-8 rounded" />,
+			<ProviderIcon provider="gcp" className="size-8 rounded" />,
 		);
-		const img = screen.getByRole("img", { name: "AWS" });
+		const img = screen.getByRole("img", { name: "GCP" });
 		expect(img).toHaveClass("size-8");
 		expect(img).toHaveClass("rounded");
 		expect(img).toHaveClass("object-contain");

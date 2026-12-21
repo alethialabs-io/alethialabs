@@ -3,6 +3,7 @@
 
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { PrivacySettingsButton } from "@repo/privacy/privacy-settings-button";
+import { GITHUB_MARK } from "@repo/ui/provider-icon";
 import { ArrowUpRight } from "lucide-react";
 import { SiteLink } from "./site-link";
 import type { CSSProperties } from "react";
@@ -83,11 +84,12 @@ const COLUMNS: FooterColumn[] = [
 	},
 ];
 
-/** One account elsewhere, drawn as its mark. `path` is a 24×24 single-path glyph. */
+/** One account elsewhere, drawn as its mark: a single-path glyph in `viewBox` (24×24 unless given). */
 interface SocialLink {
 	label: string;
 	href: string;
 	path: string;
+	viewBox?: string;
 }
 
 /**
@@ -98,7 +100,9 @@ const SOCIAL: SocialLink[] = [
 	{
 		label: "GitHub",
 		href: GITHUB_URL,
-		path: "M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z",
+		// GitHub's own Invertocat, shared with ProviderIcon (one source for the mark).
+		path: GITHUB_MARK.d,
+		viewBox: GITHUB_MARK.viewBox,
 	},
 	{
 		label: "LinkedIn",
@@ -161,7 +165,7 @@ function SocialIcons({ text }: { text: SiteText }) {
 						title={s.label}
 						className="inline-flex size-9 items-center justify-center border border-border bg-surface text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:text-text-primary"
 					>
-						<svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="currentColor">
+						<svg aria-hidden="true" width={16} height={16} viewBox={s.viewBox ?? "0 0 24 24"} fill="currentColor">
 							<path d={s.path} />
 						</svg>
 					</a>
