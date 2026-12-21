@@ -38,6 +38,7 @@ function serverPlan(over: Partial<ReviewPlan> = {}): ReviewPlan {
 		createdAt: "2026-11-20T10:00:00.000Z",
 		summary: { create: 3, update: 1, delete: 0, replace: 0 },
 		cost: { totalMonthly: 212.4, currency: "EUR" },
+		costUnpricedReason: null,
 		designRevision: "7",
 		savedRevision: "7",
 		digest: null,

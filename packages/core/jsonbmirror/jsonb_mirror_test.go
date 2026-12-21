@@ -231,6 +231,10 @@ func mirrorPairs() []mirrorPair {
 		{TSFile: tsMirrorFile, TSName: "ProbeDetail", GoName: "provisioner.ProbeDetail", Fixture: "probe_detail.json",
 			New: func() any { return new(provisioner.ProbeDetail) }},
 
+		// ── provisioner (a PLAN's cost estimate: priced, or why not) ──
+		{TSFile: tsMirrorFile, TSName: "PlanCostEstimate", GoName: "provisioner.CostEstimate", Fixture: "cost_estimate.json",
+			New: func() any { return new(provisioner.CostEstimate) }},
+
 		// ── packages/core/types (the ANALYZE_REPO digest) ──
 		{TSFile: tsMirrorFile, TSName: "RepoFile", GoName: "types.RepoFile", Fixture: "repo_file.json",
 			New: func() any { return new(types.RepoFile) }},
@@ -871,6 +875,13 @@ func valueVocabularies() []valueVocabulary {
 			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "GitopsFailedStep") },
 			GoPath:   filepath.Join("..", "argocd", "gitops_status.go"),
 			GoAnchor: "GitopsStepArgocdInstall",
+		},
+		{
+			Name:     "PlanCostUnpricedReason ↔ provisioner.CostReason",
+			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "PlanCostUnpricedReason") },
+			GoPath:   filepath.Join("..", "provisioner", "plan_cost.go"),
+			GoAnchor: "CostReasonNoPricingKey",
+			GoType:   "provisioner.CostReason",
 		},
 	}
 }
