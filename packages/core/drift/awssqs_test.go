@@ -153,6 +153,15 @@ func TestSQSRedrivePolicyAttachment(t *testing.T) {
 	if got := awsSQSQueueAttachments(b, map[string]any{"id": sqsURL, "redrive_policy": 5.0}, sib); got != nil {
 		t.Fatalf("a non-string redrive policy: %v", got)
 	}
+	// An attachment whose own document is unreadable vouches for nothing.
+	for name, doc := range map[string]any{"not a string": 5.0, "null": nil, "not JSON": "{", "not an object": `["x"]`} {
+		bad := sameViews(map[string]stateObject{
+			sqsRedrive: awsObj("aws_sqs_queue_redrive_policy", sqsModRedri, map[string]any{"queue_url": sqsURL, "redrive_policy": doc}),
+		})
+		if got := awsSQSQueueAttachments(b, map[string]any{"id": sqsURL, "redrive_policy": read}, siblingScope{st: bad, provider: awsProv, module: sqsModRedri}); got != nil {
+			t.Errorf("an attachment with a %s document vouched for the queue: %v", name, got)
+		}
+	}
 }
 
 // TestSQSDocKeyEquivalence pins what the canonical form treats as the same document, and what not.
