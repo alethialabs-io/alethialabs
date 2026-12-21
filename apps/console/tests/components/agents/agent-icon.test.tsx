@@ -26,6 +26,13 @@ describe("AgentIcon", () => {
 		expect(paths[0]?.getAttribute("fill")).toBe("#D97757");
 	});
 
+	it("draws Claude Code as Anthropic's spark, the same mark as Claude", () => {
+		const code = render(<AgentIcon mark="claudecode" name="Claude Code" />).container.querySelector("path");
+		const claude = render(<AgentIcon mark="claude" name="Claude" />).container.querySelector("path");
+		expect(code?.getAttribute("d")).toBeTruthy();
+		expect(code?.getAttribute("d")).toBe(claude?.getAttribute("d"));
+	});
+
 	it("draws Cursor in its owner's light and dark variants, one per theme", () => {
 		const { container } = render(<AgentIcon mark="cursor" name="Cursor" />);
 		const fills = [...container.querySelectorAll("path")].map((p) => [p.getAttribute("fill"), p.getAttribute("class")]);

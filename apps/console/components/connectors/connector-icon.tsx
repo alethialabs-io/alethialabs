@@ -22,10 +22,21 @@ const THIRD_PARTY_MARK_PREFIX = "/icons/";
 /**
  * Marks whose owner supplies a separate file for dark backgrounds. GitHub publishes the Invertocat
  * in black and in white (brand.github.com, `GitHub_Logos.zip`) and permits only those colours, so
- * the dark theme swaps to GitHub's white file rather than inverting the black one in CSS.
+ * the dark theme swaps to GitHub's white file rather than inverting the black one in CSS. AWS's
+ * 2026 mark is drawn the same way on aws.amazon.com: a dark wordmark on light, a white one on dark.
  */
 const DARK_VARIANTS: Readonly<Record<string, string>> = {
 	"/icons/github/GitHub_Invertocat_Black.png": "/icons/github/GitHub_Invertocat_White.png",
+	// AWS draws its wordmark in the page's ink (#161D26 on light, white on dark) with the smile in
+	// #FF6200 on both — the same pair `ProviderIcon` renders (VECTOR_MARKS in @repo/ui).
+	"/aws/aws-logo.svg": "/aws/aws-logo-dark.svg",
+	// The rest are each owner's own light/dark pair (packages/assets/brand-marks.json): Docker's
+	// Ether and Zero marks, HashiCorp's Vault LogoMark onLight/onDark, DigitalOcean's black and
+	// white favicon, Atlassian's light and dark Bitbucket tiles.
+	"/icons/dockerhub/docker-mark-ether.svg": "/icons/dockerhub/docker-mark-zero.svg",
+	"/icons/vault/Vault-LogoMark_onLight.svg": "/icons/vault/Vault-LogoMark_onDark.svg",
+	"/digitalocean/digitalocean-mark.svg": "/digitalocean/digitalocean-mark-dark.svg",
+	"/icons/bitbucket/bitbucket-tile-light.svg": "/icons/bitbucket/bitbucket-tile-dark.svg",
 };
 
 /**
@@ -37,7 +48,7 @@ const DARK_VARIANTS: Readonly<Record<string, string>> = {
  * monogram renders instead of the mark.
  */
 const LINKED_MARKS: Readonly<Record<string, string>> = {
-	"/icons/vault/vault-32x32.png": "https://developer.hashicorp.com/vault",
+	"/icons/vault/Vault-LogoMark_onLight.svg": "https://developer.hashicorp.com/vault",
 };
 
 /**
