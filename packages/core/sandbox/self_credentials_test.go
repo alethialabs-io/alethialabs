@@ -78,6 +78,8 @@ func TestContainerRun_HandsSelfAWSCredentialsToTheStage(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "s3cr3t")
 	t.Setenv("AWS_SESSION_TOKEN", "tok")
+	// The runner's own shared-credentials file must not reach the stage beside the handed-over one.
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "operator-credentials"))
 	bin := t.TempDir()
 	argv := filepath.Join(bin, "argv")
 	runtime := filepath.Join(bin, "rt.sh")
@@ -93,8 +95,11 @@ func TestContainerRun_HandsSelfAWSCredentialsToTheStage(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	b, _ := os.ReadFile(argv)
-	if !strings.Contains(string(b), "AWS_SHARED_CREDENTIALS_FILE") {
-		t.Errorf("the stage was not given its credentials file: %s", b)
+	if n := strings.Count(string(b), "AWS_SHARED_CREDENTIALS_FILE"); n != 1 {
+		t.Errorf("the stage must be given exactly one credentials file, got %d mentions: %s", n, b)
+	}
+	if strings.Contains(string(b), "operator-credentials") {
+		t.Errorf("the runner's own credentials file reached the stage: %s", b)
 	}
 	if strings.Contains(string(b), "s3cr3t") || strings.Contains(string(b), "AKIAEXAMPLE") {
 		t.Errorf("a key reached the runtime's argv: %s", b)
@@ -106,5 +111,14 @@ func TestContainerRun_HandsSelfAWSCredentialsToTheStage(t *testing.T) {
 	}
 	if err := c.Run(t.Context(), blocked, nil); err == nil || !strings.Contains(err.Error(), "AWS credentials file") {
 		t.Errorf("want the credentials-file failure, got %v", err)
+	}
+}
+
+// TestAllowlistedEnv_KeepsTheStageAWSSettings: a tool the stage starts through AllowlistedEnv (a
+// kubectl and its exec plugin) keeps the handed-over credentials file and the metadata switch.
+func TestAllowlistedEnv_KeepsTheStageAWSSettings(t *testing.T) {
+	got := strings.Join(AllowlistedEnv([]string{"AWS_SHARED_CREDENTIALS_FILE=/w/aws-credentials", "AWS_EC2_METADATA_DISABLED=true", "AWS_SECRET_ACCESS_KEY=x"}), " ")
+	if got != "AWS_EC2_METADATA_DISABLED=true AWS_SHARED_CREDENTIALS_FILE=/w/aws-credentials" {
+		t.Errorf("AllowlistedEnv = %q", got)
 	}
 }
