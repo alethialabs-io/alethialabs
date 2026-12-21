@@ -124,6 +124,14 @@ func main() {
 	if !engineSettingsUsable(os.Getenv, os.Stat, os.Stderr) {
 		os.Exit(1)
 	}
+	// Job isolation, before the runner registers or claims anything: a hosted runner that cannot
+	// run every job in its own container does not start (agent/sandbox_select.go).
+	isolation, err := agent.SandboxPreflight(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "refusing to start: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(isolation)
 
 	if cfg.AlethiaURL == "" {
 		fmt.Fprintln(os.Stderr, "Error: ALETHIA_WEB_ORIGIN is required (set it to your Alethia control-plane URL).")

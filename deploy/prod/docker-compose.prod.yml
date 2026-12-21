@@ -14,6 +14,11 @@ services:
   app:
     image: "ghcr.io/alethialabs-io/console:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
+    # `runner-jobs` is how the hosted runner reaches the console (ALETHIA_WEB_ORIGIN=http://app:3000);
+    # `default` is everything else.
+    networks:
+      - default
+      - runner-jobs
   docs:
     image: "ghcr.io/alethialabs-io/docs:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
@@ -62,6 +67,34 @@ services:
       # as a pre-users choice with a known expiry, NOT as a settled architecture for a
       # multi-tenant deployment. Revisit it when the first customer connects an account.
       ALETHIA_RUNNER_OPERATOR: managed
+      # JOB ISOLATION. This runner is shared by every organization on the hosted service, so every
+      # job it runs — bundled templates included — runs in its own container (rootless podman inside
+      # this one), with an allowlisted environment that carries only that job's own short-lived
+      # credentials and none of this container's. The runner refuses to run a job in-process here
+      # and refuses to START if it cannot isolate (apps/runner/internal/agent/sandbox_select.go), so
+      # removing any line below stops provisioning rather than weakening it.
+      ALETHIA_SANDBOX_BACKEND: container
+      ALETHIA_SANDBOX_RUNTIME: podman
+      # The child is this very image: it re-execs the runner binary for one stage.
+      ALETHIA_SANDBOX_IMAGE: "ghcr.io/alethialabs-io/runner:${ALETHIA_IMAGE_TAG:-latest}"
+      # The child shares this container's network namespace, which is the `runner-jobs` network
+      # below: the console and the internet, but none of the data services, and (metadata-block.sh)
+      # not the cloud metadata service. The runner verifies the last part at start-up.
+      ALETHIA_SANDBOX_NETWORK: host
+      ALETHIA_SANDBOX_NETWORK_SEPARATED: "1"
+    # Nested rootless podman needs a FUSE device for fuse-overlayfs and the default seccomp,
+    # AppArmor and masked /proc paths lifted for user namespaces — the same flags the managed fleet
+    # VM runs its runner with (apps/console/lib/fleet/hcloud.ts). Each job container is itself
+    # started with every capability dropped, no-new-privileges and a read-only root.
+    devices:
+      - /dev/fuse:/dev/fuse
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    # Only `runner-jobs`: not `default`, where Postgres, the object store and OpenFGA live.
+    networks:
+      - runner-jobs
   # Marketing public site (the tunnel overlay turns the zone on). Inactive unless the
   # operator runs with COMPOSE_PROFILES=marketing AND enables the `import marketing*.caddy`
   # line in deploy/prod/Caddyfile.
@@ -129,3 +162,9 @@ services:
     ports: !reset []
   seaweedfs:
     ports: !reset []
+
+networks:
+  # The hosted runner's network, shared with the console and nothing else. Its job containers
+  # share it too (ALETHIA_SANDBOX_NETWORK=host above), so a job can reach the console's API and the
+  # internet but not the data services on `default`.
+  runner-jobs: {}

@@ -42,9 +42,9 @@ type Config struct {
 type Runner struct {
 	config Config
 	api    JobAPI
-	// sandbox is the isolation boundary a job's untrusted work runs through. The
-	// default is a no-isolation Passthrough (today's behavior); an isolating backend
-	// is swapped in behind a flag once proven (see the E0 plan). Never nil.
+	// sandbox is the isolation boundary a job's work runs through, chosen by selectSandbox
+	// (sandbox_select.go): a per-job container on every hosted runner, in-process only on a
+	// self-operated runner that opts in. Never nil.
 	sandbox sandbox.Sandbox
 	// cancels tracks in-flight jobs so a cancel event pushed over the wake stream can
 	// tear down the right job mid-flight (and mark it CANCELLED, not FAILED).
@@ -59,40 +59,6 @@ func New(cfg Config) *Runner {
 
 func NewWithAPI(cfg Config, api JobAPI) *Runner {
 	return &Runner{config: cfg, api: api, sandbox: selectSandbox(cfg), cancels: newCancelRegistry()}
-}
-
-// selectSandbox picks the isolation backend from ALETHIA_SANDBOX_BACKEND. Default is the
-// no-isolation Passthrough (today's behavior). "container" selects the per-job container
-// backend; if it can't initialize on an operator=managed runner it is **fail-closed** — a
-// Passthrough with EnforceManaged=true that REFUSES every job — rather than silently
-// running untrusted work unsandboxed.
-//
-// ALETHIA_SANDBOX_ENFORCE_MANAGED is the config-driven kill-switch for the DEFAULT
-// (no-container) path: once the container backend is proven on the fleet (Step 3b), the
-// maintainer sets it fleet-wide so any managed pool that LACKS the container backend
-// refuses jobs rather than silently running unsandboxed — no code redeploy to flip. Left
-// false today so existing trusted managed provisioning is unaffected.
-func selectSandbox(cfg Config) sandbox.Sandbox {
-	if os.Getenv("ALETHIA_SANDBOX_BACKEND") != "container" {
-		return sandbox.Passthrough{
-			Operator:       cfg.Operator,
-			EnforceManaged: envTrue("ALETHIA_SANDBOX_ENFORCE_MANAGED"),
-		}
-	}
-	c, err := sandbox.NewContainerFromEnv(cfg.Operator)
-	if err == nil {
-		c.Engines = sandboxEngineCache()
-		return c
-	}
-	// Fail-closed for anything that is not an EXPLICIT self operator: an empty/unknown
-	// operator string must NOT downgrade to a lenient Passthrough when the container backend
-	// was requested but is unavailable — only "self" (customer's own cloud) is lenient.
-	if cfg.Operator != "self" {
-		fmt.Fprintf(os.Stderr, "sandbox: container backend required but unavailable on non-self runner (operator=%q): %v — refusing jobs (fail-closed)\n", cfg.Operator, err)
-		return sandbox.Passthrough{Operator: cfg.Operator, EnforceManaged: true}
-	}
-	fmt.Fprintf(os.Stderr, "sandbox: container backend unavailable (%v); using Passthrough (operator=%s)\n", err, cfg.Operator)
-	return sandbox.Passthrough{Operator: cfg.Operator}
 }
 
 // stateBackend mints a per-job tofu-state token and returns the console http
@@ -863,6 +829,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// runDeployStage in-process; the container backend re-execs it in a per-job container.
 	runErr := w.sandbox.Run(stageCtx, sandbox.Spec{
 		Kind: "deploy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1219,6 +1186,7 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 	// Run the untrusted plan through the isolation seam (Passthrough in-process / container re-exec).
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1374,6 +1342,7 @@ func (w *Runner) executeDestroy(ctx context.Context, job *Job, provider string, 
 	// deploy/plan — Passthrough runs it in-process; the container backend re-execs it.
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "destroy", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
@@ -1457,6 +1426,7 @@ func (w *Runner) executeDestroyPlan(ctx context.Context, job *Job, provider stri
 
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "plan", JobID: job.ID, Provider: provider, WorkDir: workDir, Stage: stage,
+		Trusted: bundledTemplatesOnly(vc),
 		Secrets: sec.specSecrets(),
 		Stdout:  stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },

@@ -243,8 +243,10 @@ function toEnvFlags(env: Record<string, string>): string {
  *  PER-VM bootstrap token (E0 0b — minted by the scaler, short-TTL, instance-bound).
  *
  *  Two modes, selected by `cfg.sandboxContainer` (FLEET_SANDBOX_CONTAINER):
- *  - OFF (default): the trusted-provisioning cloud-init — a single `docker run` of the runner. This
- *    output is byte-identical to before 3b; today's managed provisioning is unaffected.
+ *  - OFF (default): a single `docker run` of the runner, with no container sandbox. A managed runner
+ *    started this way refuses to start: every job on a hosted runner runs in its own container, and
+ *    there is no in-process fallback (apps/runner/internal/agent/sandbox_select.go). A pool needs ON
+ *    and FLEET_SANDBOX_EGRESS_ENFORCED before it can take jobs.
  *  - ON (E0 Step 3b, untrusted BYO): additionally stands up a **default-deny egress net**
  *    (`docker network --internal`, no route off the VM) + a **domain-allowlist squid forward proxy**,
  *    and runs the runner ON that net with the container sandbox backend + proxy env. The nested

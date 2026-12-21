@@ -199,7 +199,7 @@ func (a *covBuildAPI) FetchGitToken(jobID, repoURL string) (GitToken, error) {
 // sandbox and a console URL the state backend can render.
 func covBuildRunner(t *testing.T, api JobAPI) *Runner {
 	t.Helper()
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
+	t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough")
 	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
 	return NewWithAPI(Config{Operator: "self", AlethiaURL: "https://console.test"}, api)
 }

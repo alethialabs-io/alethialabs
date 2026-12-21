@@ -8,11 +8,11 @@
 // templates. Bringing-your-own IaC/Helm makes that unsafe (untrusted code would
 // inherit platform creds + the receipt-signing key + the storage master key).
 //
-// This package introduces the isolation boundary without yet changing behavior: the
-// runner calls Sandbox.Run instead of invoking the provisioner directly, and the
-// default Passthrough backend runs the work in-process exactly as before. Isolating
-// backends (env-scrubbed subprocess → container → microVM) implement the same
-// interface and are swapped in behind a flag once proven — see the E0 plan.
+// The runner calls Sandbox.Run instead of invoking the provisioner directly, and the
+// backend decides the isolation: Container runs each job in its own container with an
+// allowlisted environment; Passthrough runs it in-process; Refusing runs nothing. The
+// runner's policy (apps/runner/internal/agent/sandbox_select.go) gives every hosted runner
+// the container backend, and Passthrough only to a self-operated runner that asks for it.
 package sandbox
 
 import (
@@ -84,6 +84,12 @@ type Spec struct {
 	// local chart and needs no network). Backends that can't enforce it must fail closed
 	// rather than silently allow egress.
 	NoEgress bool
+	// Trusted marks a stage that runs only Alethia's own bundled templates — no customer
+	// IaC, chart or repository code. It relaxes nothing about isolation (the stage still runs
+	// in its own container with a scrubbed environment); on a managed runner it only lets the
+	// stage run on a separated network instead of the egress allowlist. The zero value is
+	// untrusted, so a call site that does not set it gets the strict rule.
+	Trusted bool
 	// Secrets is THIS job's secret material, keyed by the env var the re-exec'd stage child
 	// reads it back from (the Env* constants below). It is the only channel by which a
 	// per-job secret crosses the isolation boundary: the container backend injects each

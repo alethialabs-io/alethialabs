@@ -23,23 +23,33 @@ master key, the bootstrap token — captured at `execve` time, immune to any lat
 follows from that: the container is the boundary, and the secrets it must not see are **removed at the
 source** so they aren't in the environment (or the workdir) to begin with.
 
-## The two backends
+## The backends, and which runner gets which
 
-Both implement `Sandbox` (`sandbox.go`). The single call site (`agent/runner.go` `selectSandbox`) builds the
-work **once** as both a closure and a serializable `Stage`, so the two backends converge on identical work.
+All three implement `Sandbox` (`sandbox.go`). The single call site (`agent/sandbox_select.go`
+`selectSandbox`) builds the work **once** as both a closure and a serializable `Stage`, so the backends
+converge on identical work.
 
-| Backend | File | Isolation | When |
-|---|---|---|---|
-| `Passthrough` | `passthrough.go` | none — runs the closure in-process with the full host env | default; **trusted** templates only (today's managed provisioning + self-hosted) |
-| `Container` | `container.go` | fresh per-job container: allowlisted env, own PID ns, RO cred mounts, egress gate | **untrusted** BYO on the managed fleet, once enabled (E0 3b) |
+| Backend | File | Isolation |
+|---|---|---|
+| `Container` | `container.go` | fresh per-job container: allowlisted env, own PID ns, RO cred mounts, network gate |
+| `Passthrough` | `passthrough.go` | none — runs the closure in-process with the full host env |
+| `Refusing` | `refusing.go` | runs nothing; every job is refused with the reason the runner could not isolate it |
 
-`Passthrough` is fail-**open** (it runs), so it is deliberately loud and can be made to **refuse** on any
-non-`self` runner via `EnforceManaged` (wired to `ALETHIA_SANDBOX_ENFORCE_MANAGED`) — the config-driven
-kill-switch so a mis-configured pool never silently downgrades to no isolation. The refusal is
-fail-**closed** against the operator string: only an explicit `operator=self` is lenient, so an
-empty/miscased/unknown operator refuses rather than running untrusted tofu in-process. Selection is off
-`ALETHIA_SANDBOX_BACKEND`; a container backend that fails to initialize on any non-`self` runner is
-**fail-closed** (a refusing `Passthrough`), never a silent fallback.
+The policy (`chooseSandbox`, a pure function with its own tests) is:
+
+- **A hosted runner** — any operator that is not exactly `self`, so a mis-set or empty operator counts
+  as hosted — gets `Container` for **every** job, bundled templates included. `ALETHIA_SANDBOX_BACKEND`
+  unset or `container` builds it; `passthrough` is refused; an engine that cannot be used is `Refusing`,
+  never a fallback to in-process execution.
+- **A self-operated runner** (`operator=self`: one organization, its own infrastructure) gets `Container`
+  by default too, and `Passthrough` only when it names it (`ALETHIA_SANDBOX_BACKEND=passthrough`). A
+  missing engine without that setting is `Refusing`, naming both remedies.
+- **A development build** (version `dev`, never a published image) may also name `passthrough` as a
+  managed runner, so keyless federation can be exercised against a developer's own environment.
+
+`SandboxPreflight` runs before the runner registers or claims anything. A runner whose backend is
+`Refusing`, or a hosted runner whose `Container` has no network control (below), or one whose network
+still reaches the cloud metadata service, **does not start** and prints what to change.
 
 ## The Container backend
 
@@ -127,6 +137,12 @@ carries. So on the managed fleet the child gets **no route of its own**:
 - The backend enforces this with a **fail-closed managed egress gate**: `operator=managed` + a non-`NoEgress`
   stage refuses to run unless `ALETHIA_SANDBOX_EGRESS_ENFORCED=1`. A `chart_scan` stage is exempt because it
   runs with `--network none` (deny-all) and zero secrets.
+- **Separated network** (`ALETHIA_SANDBOX_NETWORK_SEPARATED=1`) is the weaker posture the hosted
+  control-plane runner uses (`deploy/prod/docker-compose.prod.yml`): the job shares a network with the
+  console only — none of the data services — and `deploy/prod/metadata-block.sh` keeps every container
+  off the metadata service, which the runner re-checks at start-up. It admits only a stage the runner
+  marked `Spec.Trusted` (no bring-your-own IaC); untrusted work still needs the egress allowlist, and
+  `Spec.Trusted`'s zero value is untrusted.
 
 The nested-podman runtime + this egress net can't be reproduced in CI (userns, `/dev/fuse`, link-local IMDS),
 so they are **verified on a real Hetzner VM** — see the 3b canary in the
@@ -156,18 +172,20 @@ cloud-init is byte-identical); turn-on is config-only after the real-VM canary.
 - **Receipt signing** stays in the parent and is not on the managed fleet, so managed receipts are unsigned —
   consistent, not a regression. The future hardening is a plan(child)→gate+sign(parent)→apply(child) split.
 - **Self-hosted static-AWS creds** would be *denied* by the allowlist — the container backend targets managed
-  OIDC; self-hosted uses `Passthrough`, so this only bites if a self-runner is opted into `container`.
+  OIDC; a self-operated runner on static keys names `passthrough` (the bundled self-host layout, the Helm
+  chart and the customer-account runner templates all do).
 
 ## Env reference
 
 | Var | Where | Meaning |
 |---|---|---|
-| `ALETHIA_SANDBOX_BACKEND` | runner | `container` selects the Container backend; unset = `Passthrough` |
+| `ALETHIA_SANDBOX_BACKEND` | runner | unset or `container` = the Container backend; `passthrough` = in-process, self-operated runners (and development builds) only |
 | `ALETHIA_SANDBOX_RUNTIME` | runner | `docker` (local) or `podman` (fleet) |
 | `ALETHIA_SANDBOX_IMAGE` | runner | child image (defaults to the runner's own image ref) |
 | `ALETHIA_SANDBOX_NETWORK` | runner | child `--network` (`host` on the fleet → inherit the IMDS-less netns) |
 | `ALETHIA_SANDBOX_EGRESS_ENFORCED` | runner | confirms egress control — the managed gate requires it (set only after the canary) |
-| `ALETHIA_SANDBOX_ENFORCE_MANAGED` | runner | `Passthrough` kill-switch: refuse managed-unsandboxed |
+| `ALETHIA_SANDBOX_NETWORK_SEPARATED` | runner | confirms a separated job network — admits trusted stages on a managed runner; the metadata half is re-checked at start-up |
+| `ALETHIA_SANDBOX_ENFORCE_MANAGED` | runner | with the egress allowlist, admits bring-your-own IaC on a managed runner (`requireManagedContainerSandbox`) |
 | `FLEET_SANDBOX_CONTAINER` | console | render the 3b cloud-init (egress net + proxy + container backend) |
 | `FLEET_SANDBOX_EGRESS_ENFORCED` / `FLEET_SANDBOX_ENFORCE_MANAGED` | console | inject the two runner flags above |
 | `FLEET_EGRESS_EXTRA_DOMAINS` / `FLEET_EGRESS_PROXY_IMAGE` | console | extra allowlist domains / the proxy image |

@@ -41,7 +41,7 @@ func (p *planModeAPI) UploadPlanArtifact(jobID, filePath string) error {
 func TestPlanArtifactWrittenOwnerOnly(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
+	t.Setenv("ALETHIA_SANDBOX_BACKEND", "passthrough")
 	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "")
 
 	api := &planModeAPI{mockAPI: &mockAPI{}}

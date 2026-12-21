@@ -348,41 +348,17 @@ func TestRun_New_BuildsAPIBackedRunner(t *testing.T) {
 	}
 }
 
-// TestRun_SelectSandbox_FailsClosedWhenContainerUnavailable proves the fail-closed contract: when
-// the container backend is REQUESTED but cannot initialize, a non-self operator gets a Passthrough
-// that REFUSES every job (EnforceManaged), while an explicit self operator gets a lenient one.
-func TestRun_SelectSandbox_FailsClosedWhenContainerUnavailable(t *testing.T) {
+// TestRun_SelectSandbox_RefusesWhenContainerUnavailable proves the fail-closed contract through
+// the real environment: when the container backend cannot initialize, neither a hosted nor a
+// self-operated runner falls back to in-process execution — both get a backend that refuses.
+func TestRun_SelectSandbox_RefusesWhenContainerUnavailable(t *testing.T) {
 	t.Setenv("ALETHIA_SANDBOX_BACKEND", "container")
 	t.Setenv("ALETHIA_SANDBOX_RUNTIME", "covrun-no-such-container-runtime")
 
-	managed, ok := selectSandbox(Config{Operator: "managed"}).(sandbox.Passthrough)
-	if !ok {
-		t.Fatal("an unavailable container backend must degrade to Passthrough")
-	}
-	if !managed.EnforceManaged {
-		t.Error("a non-self operator must get an EnforceManaged (job-refusing) Passthrough")
-	}
-
-	self, ok := selectSandbox(Config{Operator: "self"}).(sandbox.Passthrough)
-	if !ok {
-		t.Fatal("an unavailable container backend must degrade to Passthrough for self too")
-	}
-	if self.EnforceManaged {
-		t.Error("an explicit self operator must get the lenient Passthrough")
-	}
-}
-
-// TestRun_SelectSandbox_DefaultPassthroughHonoursEnforceFlag proves the config-driven kill-switch on
-// the DEFAULT (no-container) path.
-func TestRun_SelectSandbox_DefaultPassthroughHonoursEnforceFlag(t *testing.T) {
-	t.Setenv("ALETHIA_SANDBOX_BACKEND", "")
-	t.Setenv("ALETHIA_SANDBOX_ENFORCE_MANAGED", "yes")
-	p, ok := selectSandbox(Config{Operator: "managed"}).(sandbox.Passthrough)
-	if !ok {
-		t.Fatalf("default backend must be Passthrough, got %T", selectSandbox(Config{}))
-	}
-	if !p.EnforceManaged {
-		t.Error("ALETHIA_SANDBOX_ENFORCE_MANAGED must reach the default Passthrough")
+	for _, op := range []string{"managed", "self", ""} {
+		if sb, ok := selectSandbox(Config{Operator: op}).(sandbox.Refusing); !ok {
+			t.Errorf("operator %q: an unavailable container backend must refuse, got %T", op, sb)
+		}
 	}
 }
 

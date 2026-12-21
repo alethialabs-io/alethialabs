@@ -79,6 +79,12 @@ cat > deploy/seaweedfs/s3.json <<JSON
 { "identities": [ { "name": "alethia", "credentials": [ { "accessKey": "${AK}", "secretKey": "${SK}" } ], "actions": ["Admin", "Read", "Write", "List", "Tagging"] } ] }
 JSON
 cf="-f docker-compose.yml -f deploy/prod/docker-compose.prod.yml -f deploy/prod/docker-compose.tunnel.yml"
+# Containers stay off the cloud metadata service, now and after every reboot. The hosted runner
+# checks this at start-up and refuses to start without it (deploy/prod/metadata-block.sh says why).
+# Not fatal here: a failure leaves the runner stopped with that reason in its log, and every other
+# service deploys as before.
+bash deploy/prod/metadata-block.sh --install ||
+  echo "::warning::could not block the metadata service for containers; the hosted runner will refuse to start until it is"
 # THE CLOUDFLARED TO FALL BACK TO (#9546), recorded before anything changes. Whatever image the
 # current cloudflared container was created from is tagged alethia-local/cloudflared:previous, so
 # the prune below cannot take it and the final step can start it again if the new one does not

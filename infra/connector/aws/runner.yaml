@@ -165,6 +165,11 @@ Resources:
           Environment:
             - Name: ALETHIA_RUNNER_MODE
               Value: !Ref RunnerMode
+            # Self-hosted: one organization's runner in its own account, on Fargate (no container
+            # engine), so jobs run in-process. A cloud-hosted runner may not: it names the container
+            # backend, and a runner that cannot provide one refuses to start.
+            - Name: ALETHIA_SANDBOX_BACKEND
+              Value: !If [IsSelfHosted, passthrough, container]
             - Name: ALETHIA_WEB_ORIGIN
               Value: !Ref AlethiaUrl
             - Name: ALETHIA_RUNNER_ID
