@@ -16,6 +16,8 @@
 //   in sync                 Up to date                                    Review plan (quiet)
 //   a job is running        Deploying                                  View log | Review plan
 //   the last deploy failed  Deploy failed                              View log | Review plan
+//   a deploy stopped        Partially deployed · Last deploy cancelled View log | Review plan
+//     part-way, none done
 //   issues in the draft     the "2 issues" button, in any of the states above
 //
 // The board's host draws this in its bottom-centre region. The review view is mounted from here,
@@ -141,6 +143,7 @@ function UiChangesBar({
 		deployState: env.deployState,
 		activeJob: env.activeJob,
 		recentJobs: env.recentJobs,
+		partialDeploy: env.partialDeploy,
 	});
 	const pendingCount = changes.length + operations.length;
 	const busy = Boolean(discarding || saving);
@@ -269,7 +272,7 @@ function UiChangesBar({
 						</Button>
 					)}
 
-					{state.jobId && (state.kind === "running" || state.kind === "failed") && (
+					{state.jobId && (state.kind === "running" || state.kind === "failed" || state.kind === "partial") && (
 						<JobLink jobId={state.jobId} variant="ghost" className="h-8 text-xs">
 							View log
 						</JobLink>

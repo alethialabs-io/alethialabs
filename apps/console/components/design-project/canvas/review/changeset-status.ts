@@ -18,6 +18,7 @@ import type {
 	DeployRefusal,
 	DeployState,
 	EnvironmentJob,
+	PartialDeploy,
 	ReviewPlan,
 } from "@/lib/canvas/component-status";
 import type { DeployGate } from "@/lib/canvas/store/derive";
@@ -96,8 +97,8 @@ export function activeJobLabel(job: Pick<ActiveJob, "type" | "status">): string 
 	return JOB_RUNNING[job.type] ?? "Running a job";
 }
 
-/** The bar's states. `pending` and `running` are about now; the other four are where things rest. */
-export type BarKind = "pending" | "running" | "failed" | "never" | "ahead" | "in-sync";
+/** The bar's states. `pending` and `running` are about now; the other five are where things rest. */
+export type BarKind = "pending" | "running" | "failed" | "partial" | "never" | "ahead" | "in-sync";
 
 /** What the bar shows. */
 export interface BarState {
@@ -122,12 +123,20 @@ export interface BarFacts {
 	activeJob: ActiveJob | null;
 	/** The environment's most recent settled job, newest first. */
 	recentJobs: readonly EnvironmentJob[];
+	/** A deploy that stopped part-way on an environment nothing deployed to completion; null otherwise. */
+	partialDeploy: PartialDeploy | null;
+}
+
+/** The bar's detail for a partial deploy: how the last deploy ended. "Last deploy cancelled". */
+function partialDeployDetail(partial: PartialDeploy): string {
+	return `Last deploy ${partial.outcome}`;
 }
 
 /**
  * The bar's state. Pending changes come first, because they are the person's own unsaved work and
  * Discard must stay reachable whatever else is happening; then a job in flight; then a failed last
- * deploy; then where the saved design stands against the deployed one.
+ * deploy; then a deploy that stopped part-way; then where the saved design stands against the
+ * deployed one.
  */
 export function barState(facts: BarFacts): BarState {
 	const pending = facts.changes.length + facts.operations.length;
@@ -161,6 +170,18 @@ export function barState(facts: BarFacts): BarState {
 			detail: "The log says why.",
 			tier: "failed",
 			jobId: last.id,
+			reviewIsPrimary: true,
+		};
+	}
+	// Before the deploy state: `never` means no deploy finished, not that nothing is in the cloud. A
+	// deploy that stopped part-way left resources, and the plan already counts only what is missing.
+	if (facts.partialDeploy) {
+		return {
+			kind: "partial",
+			label: "Partially deployed",
+			detail: partialDeployDetail(facts.partialDeploy),
+			tier: "failed",
+			jobId: facts.partialDeploy.jobId,
 			reviewIsPrimary: true,
 		};
 	}

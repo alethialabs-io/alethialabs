@@ -66,6 +66,7 @@ vi.mock("@/app/server/actions/promotions", () => ({
 	rejectPromotion: vi.fn(),
 }));
 vi.mock("@/app/server/actions/protection", () => ({ setProtectionRules: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ destroyEnvironmentAction: vi.fn() }));
 vi.mock("@/app/server/actions/missing-cluster", () => ({ markEnvironmentDestroyedAction: vi.fn() }));
 // The classification chips are their own unit's read; here they are empty.
 vi.mock("@/lib/query/use-classification-query", () => ({

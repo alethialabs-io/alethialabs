@@ -37,7 +37,7 @@ import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
 import { buildDefaultFormValues, type SourceProjectData } from "../source-project";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { CanvasSkeleton } from "./canvas-skeleton";
-import { BoardGuideView, type CloudChoices } from "./empty/board-guide-view";
+import { BoardGuideView, boardStanding, clusterFacts, type CloudChoices } from "./empty/board-guide-view";
 import { EnvironmentStatusScope } from "./environment-status-scope";
 import { formToGraph } from "./graph/form-to-graph";
 import { configName } from "./graph/node-config";
@@ -204,6 +204,8 @@ function StaticBoard({ data, overlay }: { data: BoardPreviewData; overlay: boole
 		data;
 	const env = useEnvironmentStatus();
 	const t = useTranslations("design.toolbar");
+	const previewCloud = previewProjectCloud(sourceProject, cloudIdentities);
+	const previewForm = useMemo(() => buildDefaultFormValues(sourceProject), [sourceProject]);
 	const layout = useMemo(
 		() => previewLayout(sourceProject, cloudIdentities),
 		[sourceProject, cloudIdentities],
@@ -256,13 +258,20 @@ function StaticBoard({ data, overlay }: { data: BoardPreviewData; overlay: boole
 					className="pointer-events-none absolute inset-0 flex items-center justify-center p-3"
 				>
 					<BoardGuideView
-						projectCloud={previewProjectCloud(sourceProject, cloudIdentities)}
+						projectCloud={previewCloud}
 						cloudChoices={CLOUDS_ON_THEIR_WAY}
 						onTemplate={noop}
 						onAdd={noop}
 						onAttachChart={byoHelmEnabled ? noop : undefined}
 						onAttachIac={byoIacEnabled ? noop : undefined}
 						onOpenCluster={noop}
+						standing={boardStanding(env)}
+						cluster={clusterFacts({
+							provider: previewCloud,
+							version: previewForm.cluster.cluster_version,
+							clusterRegion: previewForm.cluster.region,
+							projectRegion: previewForm.project.region,
+						})}
 					/>
 				</div>
 			)}
