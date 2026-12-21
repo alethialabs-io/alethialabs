@@ -23,6 +23,12 @@ terraform {
       source  = "hashicorp/tls"
       version = ">= 4.0, < 5.0"
     }
+    archive = {
+      # Used only by events.tf (the forwarder zip). Declared here because a module may have one
+      # `required_providers` block.
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
+    }
   }
 }
 

@@ -59,6 +59,12 @@ terraform {
       # (.github/workflows/infra-connector-assets.yml, job `connector-modules`; #9686).
       version = ">= 5.0, < 9.0"
     }
+    archive = {
+      # Used only by events.tf (the forwarder zip). Declared here because a module may have one
+      # `required_providers` block.
+      source  = "hashicorp/archive"
+      version = ">= 2.0, < 3.0"
+    }
   }
 }
 
