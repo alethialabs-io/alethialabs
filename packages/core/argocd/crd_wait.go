@@ -133,7 +133,9 @@ func DescribeApplication(name string) string {
 		`jsonpath='sync={.status.sync.status} health={.status.health.status} operation={.status.operationState.phase}: {.status.operationState.message} conditions={.status.conditions[*].message}'`,
 		name)
 	if err := utils.ExecuteCommand(cmd, ".", nil, &out, &errOut); err != nil {
-		return fmt.Sprintf("the %s Application could not be read (%s)", name, lastLine(errOut.String(), err))
+		// Both streams: kubectl writes its reason to stderr, but classifying on one stream is how a
+		// diagnostic ends up reading a failure it never saw.
+		return fmt.Sprintf("the %s Application could not be read (%s)", name, lastLine(out.String()+"\n"+errOut.String(), err))
 	}
 	return strings.TrimSpace(out.String())
 }
@@ -144,16 +146,19 @@ func DescribeApplication(name string) string {
 // `could not remove stale cert-manager ClusterIssuer` on every deploy (#9678) — a warning about an
 // object that cannot exist. Every other failure is returned for the caller to report.
 func deleteIfKindServed(cmd string, stdout, stderr io.Writer) error {
-	var captured bytes.Buffer
-	err := utils.ExecuteCommand(cmd, ".", nil, stdout, &captured)
+	// kubectl writes the refusal to stderr; both streams are read so the classification does not
+	// depend on which one a given kubectl (or a test's stub) used.
+	var out, errOut bytes.Buffer
+	err := utils.ExecuteCommand(cmd, ".", nil, io.MultiWriter(stdout, &out), &errOut)
 	if err == nil {
+		_, _ = io.Copy(stderr, &errOut)
 		return nil
 	}
-	if strings.Contains(captured.String(), "the server doesn't have a resource type") {
+	if strings.Contains(out.String()+errOut.String(), "the server doesn't have a resource type") {
 		return nil
 	}
-	_, _ = io.Copy(stderr, &captured)
-	return err
+	_, _ = io.Copy(stderr, &errOut)
+	return fmt.Errorf("%w: %s", err, lastLine(out.String()+"\n"+errOut.String(), err))
 }
 
 // IsOperatorNotReady is isOperatorNotReady for callers outside this package that apply a custom
