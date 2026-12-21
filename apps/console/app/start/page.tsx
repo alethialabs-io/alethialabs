@@ -4,7 +4,6 @@
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
 import { createCheckoutSession } from "@/app/server/actions/billing";
 import { getActiveOrgSlug } from "@/app/server/actions/resolve";
 import { AuthShell } from "@/components/auth/auth-shell";
