@@ -74,8 +74,8 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		fireEvent.change(await screen.findByLabelText("Work email"), { target: { value: "ada@example.com" } });
 		fireEvent.click(screen.getByRole("button", { name: /^continue with email/i }));
 
-		expect(await sentToSentence()).toContain("ada@example.com");
-		expect(screen.queryByText(/code to \./i)).toBeNull();
+		// The address is the sentence's own: "…code to ada@example.com.", never "…code to ."
+		expect(await sentToSentence()).toMatch(/code to ada@example\.com\./);
 	});
 
 	it("when it was the remembered address, left as it was", async () => {
@@ -86,7 +86,7 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		await waitFor(() => expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com"));
 		fireEvent.click(screen.getByRole("button", { name: /^continue with email/i }));
 
-		expect(await sentToSentence()).toContain("ada@example.com");
+		expect(await sentToSentence()).toMatch(/code to ada@example\.com\./);
 	});
 
 	it("after a refresh, with no address in the URL", async () => {
@@ -95,7 +95,7 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		render(<AuthForm mode={mode} />);
 		await booted();
 
-		expect(await sentToSentence()).toContain("ada@example.com");
+		expect(await sentToSentence()).toMatch(/code to ada@example\.com\./);
 		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
 
