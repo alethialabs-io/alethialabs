@@ -3,12 +3,6 @@
 		"title": "Overview",
 		"description": "Your organization's projects, usage, alerts, and recent jobs."
 	},
-	"error": {
-		"title": "Something broke on our side.",
-		"description": "Nothing in your cloud changed.",
-		"retry": "Try again",
-		"support": "Contact support"
-	},
 	"projects": {
 		"heading": "Projects",
 		"noun": "projects",

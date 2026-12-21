@@ -48,38 +48,6 @@ entries:
     phrase: "team"
     count: 2
     reason: "the Teams object (its settings page)"
-  - file: apps/console/components/alerts/channel-form.ts
-    phrase: "integration"
-    count: 1
-    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
-  - file: apps/console/components/agent/agent-artifact-gallery.tsx
-    phrase: "team"
-    count: 1
-    reason: "a team you belong to: the Teams object, a share target"
-  - file: apps/console/components/agent/agent-knowledge-panel.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/approval-card.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/artifact-share-popover.tsx
-    phrase: "team"
-    count: 1
-    reason: "the Teams object, a share target"
-  - file: apps/console/components/agent/elench/elench-empty-landing.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/elench/elench-suggestions.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/layout.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "integration"
     count: 3
