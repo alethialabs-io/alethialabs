@@ -28,6 +28,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useTranslations } from "next-intl";
 import {
 	buildClusterColumns,
 	ClusterOpenContext,
@@ -44,7 +45,6 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import { ARCHITECTURE, sentenceStart, PROJECT } from "@/lib/copy/vocabulary";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import {
@@ -78,6 +78,8 @@ const FILTER_RESET_PARAMS: readonly string[] = [SELECTION_PARAM];
  */
 export function ClustersClient({ projectId }: { projectId?: string }) {
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("environments.clusters");
+	const tAll = useTranslations("environments");
 	const params = useParams<{ project?: string }>();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -130,14 +132,14 @@ export function ClustersClient({ projectId }: { projectId?: string }) {
 		const refusal = list.query.isError ? readRefusalOf(list.query.error) : null;
 		if (refusal) {
 			// An expected refusal, not a failure: retrying will not change it, so there is no button.
-			return <RegionRefusal refusal={refusal} subject="clusters" className={CLUSTERS_REGION} />;
+			return <RegionRefusal refusal={refusal} subject={t("refusalSubject")} className={CLUSTERS_REGION} />;
 		}
 		if (list.query.isError) {
 			return (
 				<RegionError
 					className={CLUSTERS_REGION}
-					title="Couldn't load clusters"
-					description="Something went wrong fetching your clusters. Check your connection and try again."
+					title={t("failedTitle")}
+					description={t("failedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 			);
@@ -154,20 +156,16 @@ export function ClustersClient({ projectId }: { projectId?: string }) {
 			<EmptyState
 				className={CLUSTERS_REGION}
 				icon={<Server />}
-				title={projectId ? `This ${PROJECT.one} has no clusters yet` : "No clusters under management"}
-				description={
-					projectId
-						? `A cluster appears here once an environment's first deploy succeeds. Design the ${PROJECT.one} and deploy it from ${ARCHITECTURE}.`
-						: `A cluster appears here once an environment's first deploy succeeds, and stays until it is destroyed. Create a ${PROJECT.one} to deploy one.`
-				}
+				title={projectId ? t("projectEmptyTitle") : t("emptyTitle")}
+				description={projectId ? t("projectEmptyDescription") : t("emptyDescription")}
 				action={
 					projectId && architecture ? (
 						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={architecture} />}>
-							Open {ARCHITECTURE}
+							{t("openArchitecture")}
 						</Button>
 					) : (
 						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/new`} />}>
-							{sentenceStart(`create a ${PROJECT.one}`)}
+							{t("createProject")}
 						</Button>
 					)
 				}
@@ -187,16 +185,16 @@ export function ClustersClient({ projectId }: { projectId?: string }) {
 				search={{
 					value: filters.search,
 					onChange: (value) => set("search", value),
-					placeholder: "Search by environment, project or cluster…",
-					ariaLabel: "Search clusters",
+					placeholder: t("searchPlaceholder"),
+					ariaLabel: t("searchLabel"),
 					inputRef,
 					shortcut,
 				}}
-				facets={clusterToolbarFacets(filters, set, facets)}
+				facets={clusterToolbarFacets(filters, set, facets, tAll)}
 				reset={{ count: countActiveFilters(filters, DEFAULT_CLUSTER_FILTERS), onReset: reset }}
 			/>
 			{rows.length === 0 ? (
-				<FilterEmpty className="min-h-[40vh]" noun="clusters" onClear={reset} />
+				<FilterEmpty className="min-h-[40vh]" noun={t("noun")} onClear={reset} />
 			) : (
 				<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
 					<ClusterOpenContext.Provider value={open}>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import { getTranslations } from "next-intl/server";
 import { prefetchClustersList } from "@/components/clusters/clusters-prefetch";
 import { isClustersRead } from "@/components/clusters/clusters-reads";
 import { getQueryClient } from "@/lib/query/client";
@@ -9,10 +10,11 @@ import { paramReader } from "@/lib/query/filter-url-codec";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { ClustersClient } from "./clusters-client";
 
-export const metadata = pageMetadata({
-	title: "Clusters",
-	description: "Provisioned infrastructure and access credentials.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("environments.clusters.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 

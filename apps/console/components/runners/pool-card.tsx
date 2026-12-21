@@ -20,6 +20,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { MoreVertical, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useTranslations } from "next-intl";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 
 /** Management callbacks; when `canManage` and these are provided the card shows its menu. */
@@ -74,6 +75,7 @@ function Tally({ tally, strike }: { tally: { key: string; count: number; flagged
  *  reads through a dot fill + label, never hue. */
 export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelete }: { pool: FleetPoolView; economics?: PoolEconomics } & PoolCardActions) {
 	const label = pool.name?.trim() ? pool.name : (lookup(PROVIDER_LABELS, pool.provider) ?? pool.provider);
+	const t = useTranslations("runners.poolCard");
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const segments: ("on" | "busy" | "miss")[] = Array.from({ length: pool.target }, (_, i) => {
 		if (i >= pool.online) return "miss";
@@ -81,9 +83,9 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 	});
 
 	const noteBits: string[] = [];
-	if (pool.belowFloor) noteBits.push(`${pool.target - pool.online} below floor`);
-	noteBits.push(`${pool.busy} busy`);
-	if (pool.draining) noteBits.push(`${pool.draining} draining`);
+	if (pool.belowFloor) noteBits.push(t("belowFloor", { count: pool.target - pool.online }));
+	noteBits.push(t("busy", { count: pool.busy }));
+	if (pool.draining) noteBits.push(t("draining", { count: pool.draining }));
 
 	const liveTotal = pool.versions.reduce((sum, v) => sum + v.count, 0);
 	const showMenu = canManage && (onEdit || onToggle || onDelete);
@@ -100,7 +102,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 						<span className="truncate text-sm font-semibold tracking-tight text-foreground">{label}</span>
 						{/* The shared status device (R6 C-19), as the connected-agent sheet says "Paused". */}
 						{!pool.enabled && (
-							<StatusBadge className="shrink-0" status="paused" tier="disabled" label="Paused" />
+							<StatusBadge className="shrink-0" status="paused" tier="disabled" label={t("paused")} />
 						)}
 					</div>
 					<div className={cn(MONO_LABEL, "mt-0.5 truncate")}>{pool.locations.join(" · ") || "—"}</div>
@@ -112,7 +114,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 					<StatusBadge
 						status={pool.degraded ? "degraded" : "healthy"}
 						tier={pool.degraded ? "pending" : "active"}
-						label={pool.degraded ? "Degraded" : "Healthy"}
+						label={pool.degraded ? t("degraded") : t("healthy")}
 					/>
 					{showMenu && (
 						<DropdownMenu>
@@ -122,7 +124,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 							label the menu the registry names does not exist by any accessible name, and
 							neither a spec nor a screen reader can find it. */}
 							<DropdownMenuTrigger
-								aria-label="Pool actions"
+								aria-label={t("actions")}
 								className="-mr-1 ml-0.5 flex size-6 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
 							>
 								<MoreVertical className="size-4" />
@@ -130,20 +132,20 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 							<DropdownMenuContent align="end">
 								{onEdit && (
 									<DropdownMenuItem onClick={onEdit}>
-										<Pencil className="size-3.5" /> Edit
+										<Pencil className="size-3.5" /> {t("edit")}
 									</DropdownMenuItem>
 								)}
 								{onToggle && (
 									<DropdownMenuItem onClick={onToggle}>
 										{pool.enabled ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-										{pool.enabled ? "Pause" : "Resume"}
+										{pool.enabled ? t("pause") : t("resume")}
 									</DropdownMenuItem>
 								)}
 								{onDelete && (
 									<>
 										<DropdownMenuSeparator />
 										<DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-											<Trash2 className="size-3.5" /> Delete
+											<Trash2 className="size-3.5" /> {t("delete")}
 										</DropdownMenuItem>
 									</>
 								)}
@@ -157,10 +159,10 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 				<ConfirmAction
 					open={confirmDelete}
 					onOpenChange={setConfirmDelete}
-					title={`Delete the ${label} pool?`}
-					description="The controller drains and removes this pool's runners on its next pass. This cannot be undone."
-					confirmLabel="Delete"
-					pendingLabel="Deleting…"
+					title={t("deleteTitle", { name: label })}
+					description={t("deleteDescription")}
+					confirmLabel={t("delete")}
+					pendingLabel={t("deleting")}
 					severity={{ level: "confirm" }}
 					run={onDelete}
 				/>
@@ -171,10 +173,10 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 				{/* capacity */}
 				<div className="flex flex-col gap-2">
 					<div className="flex items-baseline justify-between gap-2">
-						<span className={MONO_LABEL}>Warm capacity</span>
+						<span className={MONO_LABEL}>{t("warmCapacity")}</span>
 						<span className="flex items-baseline gap-1">
 							<span className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{pool.online}</span>
-							<span className="font-mono text-xs text-muted-foreground">/ {pool.target} target</span>
+							<span className="font-mono text-xs text-muted-foreground">{t("target", { target: pool.target })}</span>
 						</span>
 					</div>
 					<div className="flex gap-[3px]">
@@ -189,23 +191,28 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 				<div className="flex flex-col gap-2">
 					<div className="flex items-baseline justify-between gap-2">
 						<span className={MONO_LABEL}>
-							{pool.targetVersion ? `Rollout → ${pool.targetVersion}` : "Rollout"}
+							{pool.targetVersion ? t("rolloutTo", { version: pool.targetVersion }) : t("rollout")}
 						</span>
 						<span className="font-mono text-ui-xs text-muted-foreground tabular-nums">{pool.rolloutPct}%</span>
 					</div>
 					{pool.fullyRolled || !pool.targetVersion ? (
 						<div className="font-mono text-ui-2xs uppercase tracking-[0.06em] text-muted-foreground">
 							{liveTotal > 0 && pool.targetVersion
-								? `All ${liveTotal} on ${pool.targetVersion}`
-								: "No version target set"}
+								? t("allOn", { count: liveTotal, version: pool.targetVersion })
+								: t("noTarget")}
 						</div>
 					) : (
 						<>
 							<div className="text-xs text-foreground">
-								<span className="font-semibold tabular-nums">
-									{pool.versions.find((v) => v.key === pool.targetVersion)?.count ?? 0}
-								</span>{" "}
-								of {liveTotal} on {pool.targetVersion}
+								{t.rich("someOn", {
+									done: () => (
+										<span className="font-semibold tabular-nums">
+											{pool.versions.find((v) => v.key === pool.targetVersion)?.count ?? 0}
+										</span>
+									),
+									total: liveTotal,
+									version: pool.targetVersion,
+								})}
 							</div>
 							<div className="relative h-1.5 overflow-hidden bg-muted ring-1 ring-inset ring-border">
 								<span className="block h-full bg-foreground transition-all" style={{ width: `${pool.rolloutPct}%` }} />
@@ -217,7 +224,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 				{/* distribution */}
 				<div className="flex flex-col gap-2.5 border-t border-border pt-3">
 					<div className="flex items-center gap-2.5">
-						<span className={cn(MONO_LABEL, "w-14 shrink-0")}>Versions</span>
+						<span className={cn(MONO_LABEL, "w-14 shrink-0")}>{t("versions")}</span>
 						<div className="flex flex-1 flex-wrap gap-1.5">
 							{pool.versions.length ? (
 								pool.versions.map((v) => <Tally key={v.key} tally={v} />)
@@ -227,7 +234,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 						</div>
 					</div>
 					<div className="flex items-center gap-2.5">
-						<span className={cn(MONO_LABEL, "w-14 shrink-0")}>Locations</span>
+						<span className={cn(MONO_LABEL, "w-14 shrink-0")}>{t("locations")}</span>
 						<div className="flex flex-1 flex-wrap gap-1.5">
 							{pool.locDist.length ? (
 								pool.locDist.map((l) => <Tally key={l.key} tally={l} strike />)
@@ -248,7 +255,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 					    which wants minor units and gets a major-unit estimate from the fleet query. */}
 					<span>{formatMoney(Math.round(economics.estCostEur * 100), "EUR")}</span>
 					<span aria-hidden>·</span>
-					<span>{economics.utilizationPct.toFixed(0)}% util</span>
+					<span>{t("util", { pct: economics.utilizationPct.toFixed(0) })}</span>
 				</div>
 			)}
 		</Card>
@@ -280,6 +287,7 @@ export function PoolCardSkeleton() {
  * own "Add pool" control (disabled, with its reason, for a viewer who cannot manage pools).
  */
 export function PoolsEmpty({ action }: { action?: ReactNode }) {
+	const t = useTranslations("runners.poolCard");
 	return (
 		<EmptyState
 			className="border border-border bg-card"
@@ -287,8 +295,8 @@ export function PoolsEmpty({ action }: { action?: ReactNode }) {
 			// region of the runners page, so demoting it to `EmptyTitle`'s default `<div>` would
 			// take an entry out of the document outline.
 			level={3}
-			title="No runner pools configured"
-			description="A pool keeps a number of managed runners warm in one cloud, sized to demand. Add one to have the controller provision runners for you."
+			title={t("emptyTitle")}
+			description={t("emptyDescription")}
 			action={action}
 		/>
 	);

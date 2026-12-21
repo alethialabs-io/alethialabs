@@ -14,25 +14,28 @@
 // A job from before the resolver shows the same block from what it recorded (requested, ran and, on a
 // mismatch, the reason). A job that recorded no engine renders nothing.
 
+import { useTranslations } from "next-intl";
+import type { JobsT } from "@/components/jobs/jobs-facets";
 import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
 import { parseIacEngine } from "@/lib/iac-engine/metadata";
 import { StatusBadge } from "@repo/ui/status-badge";
 
-/** How each engine source reads to a person. An unknown source shows as recorded. */
-const SOURCE_LABEL: Record<string, string> = {
-	baked: "Baked into the runner",
-	download: "Downloaded and verified",
-	cache: "From the runner's engine cache",
-	path: "From the runner's PATH",
-};
+/** The engine sources the runner writes; each has a sentence in the `jobs.engine.source` catalogue. */
+const SOURCES = ["baked", "download", "cache", "path"] as const;
 
-/** The source sentence for a recorded engine source. */
-export function engineSourceLabel(source: string): string {
-	return SOURCE_LABEL[source] ?? source;
+/** Narrows a recorded engine source to one the catalogue words. */
+function isKnownSource(source: string): source is (typeof SOURCES)[number] {
+	return SOURCES.some((known) => known === source);
+}
+
+/** The source sentence for a recorded engine source, in the interface language. An unknown source shows as recorded. */
+export function engineSourceLabel(t: JobsT, source: string): string {
+	return isKnownSource(source) ? t(`engine.source.${source}`) : source;
 }
 
 /** The job's OpenTofu engine block, from its `execution_metadata`; nothing when none was recorded. */
 export function EngineVersion({ metadata }: { metadata: { iac_engine?: unknown } | null | undefined }) {
+	const t = useTranslations("jobs");
 	const engine = parseIacEngine(metadata);
 	if (!engine) return null;
 	const warnings = engine.warnings.filter((w) => w.level === "warning");
@@ -40,28 +43,28 @@ export function EngineVersion({ metadata }: { metadata: { iac_engine?: unknown }
 	const ranDiffers = engine.ran !== null && engine.ran !== engine.resolved;
 	return (
 		<div className="mt-3 space-y-2" data-testid="engine-version">
-			<p className="text-ui-sm font-medium text-text-primary">OpenTofu engine</p>
+			<p className="text-ui-sm font-medium text-text-primary">{t("engine.title")}</p>
 			<div className="overflow-hidden rounded-md border border-border">
 				<FactList>
-					<Fact label="Requested" value={engine.requested} />
+					<Fact label={t("engine.requested")} value={engine.requested} />
 					<Fact
-						label="Running"
+						label={t("engine.running")}
 						value={engine.resolved}
-						sub={ranDiffers ? `${engine.ran} reported by the binary` : undefined}
+						sub={ranDiffers ? t("engine.reported", { version: engine.ran ?? "" }) : undefined}
 					/>
-					{engine.source && <Fact label="Source" value={engineSourceLabel(engine.source)} />}
+					{engine.source && <Fact label={t("engine.sourceLabel")} value={engineSourceLabel(t, engine.source)} />}
 				</FactList>
 			</div>
 			{/* The why is a sentence, so it is set as one rather than squeezed into a value column. */}
 			{engine.reason !== "" && (
 				<p className="text-ui-sm text-text-secondary">
-					<span className="text-text-tertiary">Why: </span>
+					<span className="text-text-tertiary">{t("engine.why")} </span>
 					<span>{engine.reason}</span>
 				</p>
 			)}
 			{warnings.map((w) => (
 				<div key={`${w.code}:${w.message}`} className="flex items-start gap-2" data-engine-warning={w.code}>
-					<StatusBadge status="warning" tier="caution" label="Warning" className="shrink-0" />
+					<StatusBadge status="warning" tier="caution" label={t("engine.warning")} className="shrink-0" />
 					<p className="text-ui-sm text-text-primary">{w.message}</p>
 				</div>
 			))}

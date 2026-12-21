@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button } from "@repo/ui/button";
+import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
@@ -44,6 +45,7 @@ function failureText(logs: readonly JobLogEntry[], errorMessage: string | null):
 
 /** One cause: how many errors, what, and which resources. */
 function CauseRow({ group }: { group: FailureGroup }) {
+	const t = useTranslations("jobs.failureSummary");
 	const shown = group.addresses.slice(0, ADDRESSES_SHOWN);
 	const more = group.addresses.length - shown.length;
 	return (
@@ -54,7 +56,7 @@ function CauseRow({ group }: { group: FailureGroup }) {
 			{shown.length > 0 && (
 				<p className="min-w-0 break-all font-mono text-ui-xs text-text-tertiary">
 					{shown.join(", ")}
-					{more > 0 && <span className="font-sans"> and {more} more</span>}
+					{more > 0 && <span className="font-sans">{t("andMore", { count: more })}</span>}
 				</p>
 			)}
 		</li>
@@ -79,6 +81,7 @@ export function JobFailureSummary({
 	errorMessage: string | null;
 	executionMetadata: unknown;
 }) {
+	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
 	const [showAllCauses, setShowAllCauses] = useState(false);
 	const summary = useMemo(() => summarizeFailure(failureText(logs, errorMessage)), [logs, errorMessage]);
@@ -101,7 +104,7 @@ export function JobFailureSummary({
 				</p>
 			)}
 			{summary.groups.length > 0 && (
-				<ul aria-label="Errors by cause" className="divide-y divide-border/40">
+				<ul aria-label={t("byCause")} className="divide-y divide-border/40">
 					{causes.map((group) => (
 						<CauseRow key={`${group.cause}|${group.code}|${group.action}|${group.operation}`} group={group} />
 					))}
@@ -110,7 +113,7 @@ export function JobFailureSummary({
 			<div className="flex flex-wrap items-center gap-x-3 text-ui-sm text-text-tertiary">
 				{hiddenCauses > 0 && (
 					<Button variant="link" size="sm" className="h-auto px-0" onClick={() => setShowAllCauses(true)}>
-						Show {hiddenCauses} more {hiddenCauses === 1 ? "cause" : "causes"}
+						{t("showMoreCauses", { count: hiddenCauses })}
 					</Button>
 				)}
 				{errorMessage && (
@@ -121,10 +124,10 @@ export function JobFailureSummary({
 						aria-expanded={showRaw}
 						onClick={() => setShowRaw((v) => !v)}
 					>
-						{showRaw ? "Hide the raw error" : "Show the raw error"}
+						{showRaw ? t("hideRaw") : t("showRaw")}
 					</Button>
 				)}
-				<span>Every line is in the log below.</span>
+				<span>{t("everyLine")}</span>
 			</div>
 			{showRaw && errorMessage && (
 				<p className="max-h-48 overflow-y-auto break-all font-mono text-ui-xs text-text-tertiary">{errorMessage}</p>

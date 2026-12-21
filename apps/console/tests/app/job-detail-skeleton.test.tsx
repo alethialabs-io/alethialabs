@@ -31,6 +31,10 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
 import { JOB_DETAIL_SECTIONS } from "@/app/(private)/[org]/~/jobs/[id]/detail-column";
+import { EN_MESSAGES } from "@/i18n/messages";
+
+/** The section titles as the page prints them (in English, the language every test runs in). */
+const SECTION_TITLES = JOB_DETAIL_SECTIONS.map((key) => EN_MESSAGES.jobs.detail.sections[key]);
 import { JobDetail } from "@/app/(private)/[org]/~/jobs/[id]/job-detail";
 import JobDetailLoading from "@/app/(private)/[org]/~/jobs/[id]/loading";
 import { orpc } from "@/lib/rpc/client";
@@ -80,7 +84,7 @@ function headingTexts(container: HTMLElement): string[] {
 describe("job detail skeleton — the strip under the log", () => {
 	it("the page draws every detail section for a job with no payloads, in the skeleton's order", () => {
 		const { container } = renderPage(BARE_JOB);
-		expect(headingTexts(container)).toEqual([...JOB_DETAIL_SECTIONS]);
+		expect(headingTexts(container)).toEqual(SECTION_TITLES);
 	});
 
 	it("the page draws the same sections for a job with both payloads", () => {
@@ -89,7 +93,7 @@ describe("job detail skeleton — the strip under the log", () => {
 			config_snapshot: { region: "eu-west-1" },
 			execution_metadata: { tofu_version: "1.8.0" },
 		});
-		expect(headingTexts(container)).toEqual([...JOB_DETAIL_SECTIONS]);
+		expect(headingTexts(container)).toEqual(SECTION_TITLES);
 	});
 
 	it("an absent payload, opened, says it is absent rather than showing an empty block", async () => {
@@ -107,7 +111,7 @@ describe("job detail skeleton — the strip under the log", () => {
 		expect(rows).toHaveLength(JOB_DETAIL_SECTIONS.length);
 		// The page's own `SectionHeading`, so the row is as tall as the disclosure that replaces it.
 		for (const row of rows) expect(row.querySelector('[data-slot="section-heading"]')).not.toBeNull();
-		expect(headingTexts(container)).toEqual([...JOB_DETAIL_SECTIONS]);
+		expect(headingTexts(container)).toEqual(SECTION_TITLES);
 	});
 });
 
