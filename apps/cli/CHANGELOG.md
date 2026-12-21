@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.20.0...cli-v0.20.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **templates:** aws subnet lists keep a plan-known length, so a fresh stack with a cache plans ([#9628](https://github.com/alethialabs-io/alethialabs/issues/9628)) ([cfff410](https://github.com/alethialabs-io/alethialabs/commit/cfff410f9e51262129120b910882d80c8e58d071)), refs [#9626](https://github.com/alethialabs-io/alethialabs/issues/9626)
+
 ## [0.20.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.19.0...cli-v0.20.0) (2026-12-17)
 
 
