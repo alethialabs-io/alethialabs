@@ -7,6 +7,9 @@
 //   A-19  one skeleton from the first paint to the card;
 //   A-20  the card names the organization and the inviter, an invitation for another account says
 //         so instead of offering Accept, a refused decline is shown, and a dead link has a way on.
+//   2026-12-21  no address in any URL this route generates: the invitation email links with the token
+//         alone, the server resolves the address from it, and sign-in gets it through this tab's
+//         hand-off record. A `?email=` from elsewhere is still read.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -47,7 +50,8 @@ vi.mock("@/lib/auth/client", () => ({
 }));
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.hardNavigate }));
 
-import { AcceptInviteScreen } from "@/app/(public)/invites/accept/accept-invite";
+import { AcceptInviteScreen, signInHrefForInvitation } from "@/app/(public)/invites/accept/accept-invite";
+import { clearPrefillEmail, readPrefillEmail } from "@/components/auth/prefill-email";
 import { invitationActionFailure, readInvitation } from "@/app/(public)/invites/accept/invitation";
 
 const ADA: Viewer = {
@@ -77,17 +81,19 @@ function refused(code: string, status = 400) {
 	return { data: null, error: { code, status, statusText: "", message: "server text" } };
 }
 
-/** Renders the route with a fresh query cache. */
-function renderPage() {
+/** Renders the route with a fresh query cache, and the address the server resolved, if any. */
+function renderPage(invitedEmail: string | null = null) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	return render(
 		<QueryClientProvider client={client}>
-			<AcceptInviteScreen completeSetup={h.markOnboardingComplete} />
+			<AcceptInviteScreen completeSetup={h.markOnboardingComplete} invitedEmail={invitedEmail} />
 		</QueryClientProvider>,
 	);
 }
 
 beforeEach(() => {
+	sessionStorage.clear();
+	clearPrefillEmail();
 	h.state.search = "token=inv-1&email=ada%40example.com";
 	h.state.viewer = ADA;
 	for (const fn of [
@@ -239,8 +245,27 @@ describe("/invites/accept", () => {
 		await waitFor(() => expect(h.hardNavigate).toHaveBeenCalledTimes(1));
 		const target = new URL(String(h.hardNavigate.mock.calls[0]?.[0]), "https://console.test");
 		expect(target.pathname).toBe("/login");
-		expect(target.searchParams.get("next")).toBe("/invites/accept?token=inv-1&email=ada%40example.com");
-		expect(target.searchParams.get("email")).toBe("ada@example.com");
+		expect(target.searchParams.get("next")).toBe("/invites/accept?token=inv-1");
+		expect(target.searchParams.get("email")).toBeNull();
+		expect(String(h.hardNavigate.mock.calls[0]?.[0])).not.toContain("example.com");
+		expect(readPrefillEmail()).toBe("ada@example.com");
+	});
+
+	it("names the address the server resolved from the token when the link carries none", async () => {
+		h.state.search = "token=inv-1";
+		h.getInvitation.mockResolvedValue(refused("YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION", 403));
+		renderPage("grace@elsewhere.test");
+
+		expect(await screen.findByText(/sent to grace@elsewhere\.test/i)).toBeInTheDocument();
+	});
+
+	it("prefers the server's address to one a link was edited to carry", async () => {
+		h.state.search = "token=inv-1&email=mallory%40evil.test";
+		h.getInvitation.mockResolvedValue(refused("YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION", 403));
+		renderPage("grace@elsewhere.test");
+
+		expect(await screen.findByText(/sent to grace@elsewhere\.test/i)).toBeInTheDocument();
+		expect(screen.queryByText(/mallory/)).toBeNull();
 	});
 
 	it("says an expired or used invitation is no longer valid, with a way on", async () => {
@@ -272,15 +297,34 @@ describe("/invites/accept", () => {
 		expect(screen.getByRole("link", { name: /go to alethia/i })).toBeInTheDocument();
 	});
 
-	it("sends a signed-out visitor to sign in, carrying the invitation and the address", async () => {
+	it("sends a signed-out visitor to sign in with the invitation as next, and the address in the tab", async () => {
 		h.state.viewer = null;
-		renderPage();
+		h.state.search = "token=inv-1";
+		renderPage("ada@example.com");
 
 		await waitFor(() => expect(h.replace).toHaveBeenCalledTimes(1));
-		const target = new URL(String(h.replace.mock.calls[0]?.[0]), "https://console.test");
+		const href = String(h.replace.mock.calls[0]?.[0]);
+		const target = new URL(href, "https://console.test");
 		expect(target.pathname).toBe("/login");
-		expect(target.searchParams.get("next")).toBe("/invites/accept?token=inv-1&email=ada%40example.com");
-		expect(target.searchParams.get("email")).toBe("ada@example.com");
+		expect(target.searchParams.get("next")).toBe("/invites/accept?token=inv-1");
+		expect(target.searchParams.get("email")).toBeNull();
+		expect(href).not.toContain("example.com");
+		expect(readPrefillEmail()).toBe("ada@example.com");
 		expect(h.getInvitation).not.toHaveBeenCalled();
+	});
+
+	it("still reads a ?email= from a link made elsewhere, and still keeps it out of the URL it makes", async () => {
+		h.state.viewer = null;
+		renderPage(null);
+
+		await waitFor(() => expect(h.replace).toHaveBeenCalledTimes(1));
+		expect(String(h.replace.mock.calls[0]?.[0])).not.toContain("example.com");
+		expect(readPrefillEmail()).toBe("ada@example.com");
+	});
+
+	it("builds the sign-in link from the token alone", () => {
+		expect(signInHrefForInvitation("0b5f0c1e-8a43-4d2e-9a43-2f6f8b1c7d10")).toBe(
+			"/login?next=%2Finvites%2Faccept%3Ftoken%3D0b5f0c1e-8a43-4d2e-9a43-2f6f8b1c7d10",
+		);
 	});
 });
