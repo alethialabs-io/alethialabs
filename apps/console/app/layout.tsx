@@ -6,36 +6,38 @@ import "@xyflow/react/dist/style.css";
 import { PublicEnvScript } from "next-runtime-env";
 import { brandFontVariables } from "@repo/brand/fonts";
 import { NextIntlClientProvider } from "next-intl";
-import { getLocale } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@repo/ui/sonner";
 import { Providers } from "./providers";
 import "./globals.css";
 
-const SITE_DESCRIPTION =
-	"Configure multi-cloud infrastructure in the browser. Deploy from the terminal.";
-
-export const metadata: Metadata = {
-	metadataBase: new URL("https://alethialabs.io"),
-	title: {
-		default: "Alethia",
-		template: "%s — Alethia",
-	},
-	description: SITE_DESCRIPTION,
-	applicationName: "Alethia",
-	openGraph: {
-		title: "Alethia",
-		description: SITE_DESCRIPTION,
-		url: "/",
-		siteName: "Alethia",
-		type: "website",
-	},
-	twitter: {
-		card: "summary_large_image",
-		title: "Alethia",
-		description: SITE_DESCRIPTION,
-	},
-};
+/** The document's metadata; its description is in the request's interface language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("shell.site");
+	const description = t("description");
+	return {
+		metadataBase: new URL("https://alethialabs.io"),
+		title: {
+			default: "Alethia",
+			template: "%s — Alethia",
+		},
+		description,
+		applicationName: "Alethia",
+		openGraph: {
+			title: "Alethia",
+			description,
+			url: "/",
+			siteName: "Alethia",
+			type: "website",
+		},
+		twitter: {
+			card: "summary_large_image",
+			title: "Alethia",
+			description,
+		},
+	};
+}
 
 /**
  * The document shell: fonts, theme, the data layer, toasts — and the interface language. `lang`

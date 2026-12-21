@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Metadata } from "next";
+import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { ErrorState } from "@repo/ui/error-state";
 import { Button } from "@repo/ui/button";
 
-export const metadata: Metadata = { title: "Not found" };
+/** The tab title, in the interface language. */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("shell.errors");
+	return { title: t("notFoundTitle") };
+}
 
 /**
  * App-wide 404 for unmatched URLs and any unscoped notFound(). The signed-off 404 form (spec §4,
@@ -17,20 +23,21 @@ export const metadata: Metadata = { title: "Not found" };
  * IS the mark, with the code where the dot was.
  */
 export default function NotFound() {
+	const t = useTranslations("shell.errors");
 	return (
 		<ErrorState
 			fullPage
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
-			description="There's no page at this address. The link may be out of date, or the page has moved."
+			title={t("nothingHere")}
+			description={t("noPage")}
 			actions={
 				<>
 					<Button size="sm" nativeButton={false} render={<Link href="/" />}>
-						Go home
+						{t("goHome")}
 					</Button>
 					<Button size="sm" variant="outline" nativeButton={false} render={<Link href="/login" />}>
-						Sign in
+						{t("signIn")}
 					</Button>
 				</>
 			}

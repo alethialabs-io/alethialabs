@@ -10,6 +10,7 @@ import { cn } from "@repo/ui/utils";
 import { ArrowUpRight, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { useHydrated } from "@repo/ui/use-hydrated";
 
 type OS = "mac" | "linux" | "windows";
@@ -43,6 +44,7 @@ function detectOS(): OS {
 export function DownloadCliButton() {
   // The OS the person picked, if they switched; otherwise the browser's, read only once
   // hydrated so the server's HTML (which cannot know it) and the hydrating render agree.
+  const t = useTranslations("shell.cli");
   const [os, setOs] = useState<OS | null>(null);
   const hydrated = useHydrated();
 
@@ -56,8 +58,8 @@ export function DownloadCliButton() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Download alethia CLI"
-            title="Download alethia CLI"
+            aria-label={t("download")}
+            title={t("download")}
             className="h-9 w-9 text-muted-foreground hover:text-foreground"
           >
             {/* `>_` prompt glyph (borderless) — mirrors the CLI itself. */}
@@ -68,10 +70,10 @@ export function DownloadCliButton() {
       <PopoverContent className="w-96 p-0" align="end">
         <div className="border-b border-border/40 px-4 py-3">
           <p className="text-sm font-semibold text-foreground">
-            Download Alethia
+            {t("title")}
           </p>
           <p className="text-ui-xs text-muted-foreground">
-            Install the <code className="font-mono">alethia</code> CLI
+            {t.rich("install", { code: (chunks) => <code className="font-mono">{chunks}</code> })}
           </p>
         </div>
 
@@ -111,7 +113,7 @@ export function DownloadCliButton() {
             href="/docs"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            Installation docs
+            {t("docs")}
             <ArrowUpRight className="h-3 w-3" />
           </Link>
         </div>
