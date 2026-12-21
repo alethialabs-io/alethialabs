@@ -59,6 +59,7 @@ const NO_PLAN: ReviewPlan = {
 	createdAt: null,
 	summary: null,
 	cost: null,
+	costUnpricedReason: null,
 	designRevision: null,
 	savedRevision: "0",
 	digest: null,

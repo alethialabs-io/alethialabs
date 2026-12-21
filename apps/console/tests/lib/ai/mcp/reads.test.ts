@@ -302,6 +302,7 @@ describe("get_plan_result", () => {
 					destroys: 0,
 					plan_sha256: "a".repeat(64),
 					monthly_cost_delta: { amount_minor: 1250, currency: "USD" },
+					cost_unpriced_reason: null,
 					iac_engine: ENGINE,
 				};
 			}),
@@ -314,6 +315,7 @@ describe("get_plan_result", () => {
 			changes: 1,
 			destroys: 0,
 			monthly_cost_delta: { amount_minor: 1250, currency: "USD" },
+			cost_unpriced_reason: null,
 			verify_verdict: "pass",
 			verify_result: { verdict: "pass" },
 			plan_sha256: "a".repeat(64),
@@ -326,7 +328,7 @@ describe("get_plan_result", () => {
 	it("answers a plan with no verify report as null", async () => {
 		const d = deps({
 			getPlanResult: vi.fn(async () => ({ status: "QUEUED", error: null, output_keys: [], verify_verdict: null, verify_result: null })),
-			planFacts: vi.fn(async () => ({ adds: null, changes: null, destroys: null, plan_sha256: null, monthly_cost_delta: null, iac_engine: null })),
+			planFacts: vi.fn(async () => ({ adds: null, changes: null, destroys: null, plan_sha256: null, monthly_cost_delta: null, cost_unpriced_reason: null, iac_engine: null })),
 		});
 		expect(await call(d, "get_plan_result", { job_id: "plan-1" })).toMatchObject({ verify_result: null, adds: null });
 	});

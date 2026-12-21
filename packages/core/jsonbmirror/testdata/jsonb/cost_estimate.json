@@ -1,0 +1,5 @@
+{
+  "status": "unpriced",
+  "reason": "estimate_failed",
+  "detail": "infracost breakdown failed: invalid API key [redacted]"
+}

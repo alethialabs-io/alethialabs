@@ -114,6 +114,7 @@ describe("readPlanFacts", () => {
 			destroys: 0,
 			plan_sha256: "b".repeat(64),
 			monthly_cost_delta: null,
+			cost_unpriced_reason: null,
 			iac_engine: null,
 		});
 		expect(order).toEqual(["result", "cost"]);

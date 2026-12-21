@@ -174,6 +174,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			createdAt: QUEUED_AT.toISOString(),
 			summary: { create: 1, update: 1, delete: 1, replace: 0 },
 			cost: { totalMonthly: 212.4, currency: "EUR" },
+			costUnpricedReason: null,
 			designRevision: "7",
 			savedRevision: "7",
 			digest: DIGEST,
@@ -193,6 +194,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			createdAt: null,
 			summary: null,
 			cost: null,
+			costUnpricedReason: null,
 			designRevision: null,
 			savedRevision: "7",
 			digest: null,
@@ -259,6 +261,23 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 	it("a plan that was never priced has no cost", async () => {
 		queue({ plan: planRow(), cost: null });
 		expect((await readReviewPlan("p1", null)).cost).toBeNull();
+	});
+
+	it("an unpriced plan answers the reason the runner recorded (prod, 2026-12-21: no pricing key)", async () => {
+		queue({
+			plan: planRow({ metadata: { cost_estimate: { status: "unpriced", reason: "no_pricing_key" } } }),
+			cost: null,
+		});
+		const answer = await readReviewPlan("p1", null);
+		expect(answer.cost).toBeNull();
+		expect(answer.costUnpricedReason).toBe("no_pricing_key");
+	});
+
+	it("a priced plan answers no unpriced reason, whatever the metadata says", async () => {
+		queue({ plan: planRow({ metadata: { cost_estimate: { status: "unpriced", reason: "estimate_failed" } } }) });
+		const answer = await readReviewPlan("p1", null);
+		expect(answer.cost).toEqual({ totalMonthly: 212.4, currency: "EUR" });
+		expect(answer.costUnpricedReason).toBeNull();
 	});
 
 	it("refuses an environment outside the actor's org as NOT_FOUND before any plan is read", async () => {

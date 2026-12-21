@@ -74,6 +74,7 @@ import {
 	readLiveFabricTenants,
 } from "@/lib/queries/destroy-tree";
 import { serviceBindingsByOwner } from "@/lib/db/normalized-reads";
+import { readUnpricedReason } from "@/lib/plan/cost-estimate";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { queryEnvironmentJobsPage } from "@/lib/queries/environment-jobs";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
@@ -1070,6 +1071,7 @@ export async function readReviewPlan(
 			createdAt: null,
 			summary: null,
 			cost: null,
+			costUnpricedReason: null,
 			designRevision: null,
 			savedRevision,
 			digest: null,
@@ -1122,6 +1124,7 @@ export async function readReviewPlan(
 		createdAt: plan.created_at.toISOString(),
 		summary: planCounts(plan.metadata?.plan_result),
 		cost: cost ? { totalMonthly: cost.total_monthly, currency: cost.currency } : null,
+		costUnpricedReason: cost ? null : readUnpricedReason(plan.metadata?.cost_estimate),
 		designRevision,
 		savedRevision,
 		digest: receiptDigest && SHA256_HEX.test(receiptDigest) ? receiptDigest : null,
