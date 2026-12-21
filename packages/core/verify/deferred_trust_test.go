@@ -304,6 +304,10 @@ func TestDeferredTrustBranches(t *testing.T) {
 		{"principals that are not a list", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{map[string]any{
 			"actions": []any{"sts:AssumeRoleWithWebIdentity"}, "principals": "Federated",
 		}}})), want{judged: true}},
+		{"known keys with a wildcard subject fail", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{fedStatement(
+			map[string]any{"test": "StringLike", "variable": "oidc.example/id/X:sub", "values": []any{"system:serviceaccount:ns:*"}},
+			map[string]any{"test": "StringLike", "variable": "oidc.example/id/X:sub", "values": []any{"system:serviceaccount:other:sa"}})}})), want{federated: true, judged: true, findings: 1}},
+		{"blank source json is no source", docRole(docRefs, pinnedDoc(map[string]any{"source_json": "  ", "statement": []any{fedStatement(sub, aud)}})), want{federated: true, judged: true}},
 		{"statement is not a list", docRole(docRefs, pinnedDoc(map[string]any{"statement": "x"})), want{}},
 		{"a statement that is not an object", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{"x"}})), want{}},
 		{"not_actions", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{func() map[string]any {
@@ -336,5 +340,28 @@ func TestDeferredTrustBranches(t *testing.T) {
 				t.Fatalf("deferredTrust() = (federated %v, findings %v, judged %v), want %+v", fed, findings, judged, tc.want)
 			}
 		})
+	}
+}
+
+// TestOIDC001DeferredServiceRoleAndBodylessReads: a deferred trust that turns out to be a SERVICE
+// role is out of OIDC-001's scope (not a coverage gap), and a data read with no planned body is
+// skipped rather than indexed.
+func TestOIDC001DeferredServiceRoleAndBodylessReads(t *testing.T) {
+	plan := irsaPlan(t, func(p map[string]any) {
+		st, unk := firstStatement(t, p)
+		st["actions"] = []any{"sts:AssumeRole"}
+		st["principals"] = []any{map[string]any{"type": "Service", "identifiers": []any{"ec2.amazonaws.com"}}}
+		st["condition"] = []any{}
+		unk["principals"] = []any{map[string]any{"identifiers": []any{false}}}
+		unk["condition"] = []any{}
+		p["resource_changes"] = append(p["resource_changes"].([]any), map[string]any{
+			"address": "data.aws_region.current", "mode": "data", "type": "aws_region", "name": "current",
+			"provider_name": "registry.opentofu.org/hashicorp/aws",
+			"change":        map[string]any{"actions": []any{"read"}, "before": nil, "after": nil},
+		})
+	})
+	c := oidcControl(t, plan)
+	if c.Status != StatusPass || strings.Contains(c.Coverage, "not known until apply") {
+		t.Fatalf("OIDC-001 = %s (coverage %q), want pass with the service role out of scope", c.Status, c.Coverage)
 	}
 }
