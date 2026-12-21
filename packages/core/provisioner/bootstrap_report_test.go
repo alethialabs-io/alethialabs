@@ -158,3 +158,62 @@ func TestKarpenterCRDTimeoutFailsWithTheApplicationsOwnState(t *testing.T) {
 		}
 	}
 }
+
+// TestKarpenterApplyRetriesOnlyDiscoveryLag: once the CRDs are Established, the apply retries only a
+// discovery cache that has not caught up (`resource mapping not found`), and a real apply failure is
+// returned at once.
+func TestKarpenterApplyRetriesOnlyDiscoveryLag(t *testing.T) {
+	origInterval := karpenterApplyRetryInterval
+	karpenterApplyRetryInterval = time.Millisecond
+	t.Cleanup(func() { karpenterApplyRetryInterval = origInterval })
+	orig := deleteKarpenterNodePool
+	t.Cleanup(func() { deleteKarpenterNodePool = orig })
+	deleteKarpenterNodePool = func(string, io.Writer, io.Writer) error { return nil }
+
+	stub := func(t *testing.T, firstApply string) string {
+		dir := t.TempDir()
+		counter := filepath.Join(dir, "n")
+		log := filepath.Join(dir, "calls.log")
+		provStubTool(t, "kubectl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+log+"\n"+
+			"case \"$1\" in\n"+
+			"  apply) n=$(cat "+counter+" 2>/dev/null || echo 0); n=$((n+1)); printf '%s' \"$n\" > "+counter+"\n"+
+			"    if [ \"$n\" = 1 ]; then printf '%s' '"+firstApply+"' >&2; exit 1; fi; exit 0;;\n"+
+			"esac\nexit 0\n")
+		return log
+	}
+
+	t.Run("discovery lag is retried", func(t *testing.T) {
+		log := stub(t, `resource mapping not found for name: "default": no matches for kind "NodePool"`)
+		if err := applyKarpenterNodeClass(context.Background(), provKarpenterOutputs(),
+			&argocd.InfraFacts{Provider: "aws", EnableKarpenter: true}, io.Discard, io.Discard); err != nil {
+			t.Fatalf("applyKarpenterNodeClass() = %v, want nil after one retry", err)
+		}
+		applies := 0
+		for _, c := range readCalls(t, log) {
+			if strings.HasPrefix(c, "apply") {
+				applies++
+			}
+		}
+		if applies != 2 {
+			t.Errorf("apply was issued %d times, want 2 (lag, then success)", applies)
+		}
+	})
+
+	t.Run("a real failure is not retried", func(t *testing.T) {
+		log := stub(t, `Error from server (Forbidden): ec2nodeclasses.karpenter.k8s.aws is forbidden`)
+		err := applyKarpenterNodeClass(context.Background(), provKarpenterOutputs(),
+			&argocd.InfraFacts{Provider: "aws", EnableKarpenter: true}, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "kubectl apply of the Karpenter EC2NodeClass/NodePool failed") {
+			t.Fatalf("applyKarpenterNodeClass() = %v, want the apply failure", err)
+		}
+		applies := 0
+		for _, c := range readCalls(t, log) {
+			if strings.HasPrefix(c, "apply") {
+				applies++
+			}
+		}
+		if applies != 1 {
+			t.Errorf("a non-race failure was retried: %d applies", applies)
+		}
+	})
+}

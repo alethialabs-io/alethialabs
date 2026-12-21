@@ -219,3 +219,108 @@ func TestOIDC001DeferredTrustRefusesOtherUnknowns(t *testing.T) {
 		})
 	}
 }
+
+// fedStatement is a federated IRSA statement in policy-document form, keys unknown.
+func fedStatement(conds ...any) map[string]any {
+	cs := append([]any{}, conds...)
+	return map[string]any{
+		"actions":    []any{"sts:AssumeRoleWithWebIdentity"},
+		"effect":     "Allow",
+		"principals": []any{map[string]any{"type": "Federated", "identifiers": []any{nil}}},
+		"condition":  cs,
+	}
+}
+
+// docRole builds a role whose assume_role_policy is the json of the policy-document read doc, the
+// way gatherPlanned would, with refs as its configuration references.
+func docRole(refs []string, doc *plannedResource) plannedResource {
+	reads := map[string]*plannedResource{}
+	if doc != nil {
+		reads[doc.address] = doc
+	}
+	return plannedResource{
+		address: "module.m[0].aws_iam_role.this[0]",
+		rtype:   "aws_iam_role",
+		configExprs: map[string]*tfjson.Expression{
+			"assume_role_policy": {ExpressionData: &tfjson.ExpressionData{References: refs}},
+		},
+		reads: reads,
+	}
+}
+
+// pinnedDoc is a deferred policy-document read from the pinned IRSA module.
+func pinnedDoc(after map[string]any) *plannedResource {
+	return &plannedResource{
+		address:       "module.m[0].data.aws_iam_policy_document.this[0]",
+		rtype:         "aws_iam_policy_document",
+		after:         after,
+		afterUnknown:  map[string]any{"json": true},
+		moduleSource:  "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks",
+		moduleVersion: "5.34.0",
+	}
+}
+
+var docRefs = []string{"data.aws_iam_policy_document.this[0].json", "data.aws_iam_policy_document.this[0]", "data.aws_iam_policy_document.this"}
+
+// TestDeferredTrustBranches drives deferredTrust's refusals and judgements directly, one each.
+func TestDeferredTrustBranches(t *testing.T) {
+	sub := map[string]any{"test": "StringEquals", "values": []any{"system:serviceaccount:ns:sa"}}
+	aud := map[string]any{"test": "StringEquals", "values": []any{"sts.amazonaws.com"}}
+	empty := map[string]any{"test": "StringEquals", "values": []any{}}
+	type want struct {
+		federated, judged bool
+		findings          int
+	}
+	cases := []struct {
+		name string
+		role plannedResource
+		want want
+	}{
+		{"no reads at all", plannedResource{address: "aws_iam_role.r", rtype: "aws_iam_role"}, want{}},
+		{"no references", docRole(nil, pinnedDoc(map[string]any{})), want{}},
+		{"a reference to something else", docRole([]string{"local.policy"}, pinnedDoc(map[string]any{})), want{}},
+		{"two documents", docRole([]string{"data.aws_iam_policy_document.a.json", "data.aws_iam_policy_document.b.json"}, pinnedDoc(map[string]any{})), want{}},
+		{"the read is not in the plan", docRole(docRefs, nil), want{}},
+		{"an address the role's type is not in", plannedResource{address: "weird", rtype: "aws_iam_role",
+			configExprs: map[string]*tfjson.Expression{"assume_role_policy": {ExpressionData: &tfjson.ExpressionData{References: docRefs}}},
+			reads:       map[string]*plannedResource{}}, want{}},
+		{"an unkeyed document", func() plannedResource {
+			d := pinnedDoc(map[string]any{"statement": []any{fedStatement(sub, aud)}})
+			d.address = "module.m[0].data.aws_iam_policy_document.this"
+			return docRole([]string{"data.aws_iam_policy_document.this.json", "data.aws_iam_policy_document.this"}, d)
+		}(), want{federated: true, judged: true}},
+		{"a source document", docRole(docRefs, pinnedDoc(map[string]any{"source_policy_documents": []any{"{}"}, "statement": []any{}})), want{}},
+		{"statement is not a list", docRole(docRefs, pinnedDoc(map[string]any{"statement": "x"})), want{}},
+		{"a statement that is not an object", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{"x"}})), want{}},
+		{"not_actions", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{func() map[string]any {
+			s := fedStatement(sub, aud)
+			s["not_actions"] = []any{"s3:*"}
+			return s
+		}()}})), want{}},
+		{"a service role is out of scope", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{map[string]any{
+			"actions": []any{"sts:AssumeRole"}, "principals": []any{map[string]any{"type": "Service", "identifiers": []any{"ec2.amazonaws.com"}}},
+		}}})), want{judged: true}},
+		{"a Deny statement is not a trust", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{func() map[string]any {
+			s := fedStatement(sub, aud)
+			s["effect"] = "Deny"
+			return s
+		}()}})), want{judged: true}},
+		{"a federated principal without the web-identity action", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{func() map[string]any {
+			s := fedStatement(sub, aud)
+			s["actions"] = []any{"sts:TagSession"}
+			return s
+		}()}})), want{judged: true}},
+		{"bound subject", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{fedStatement(aud, sub)}})), want{federated: true, judged: true}},
+		{"no subject among empty and audience conditions", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{fedStatement(empty, aud, "bad")}})), want{federated: true, judged: true, findings: 1}},
+		{"a StringLike subject without a wildcard is bound", docRole(docRefs, pinnedDoc(map[string]any{"statement": []any{fedStatement(
+			map[string]any{"test": "StringLike", "values": []any{"system:serviceaccount:ns:sa"}}, aud)}})), want{federated: true, judged: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fed, findings, judged := deferredTrust(&tc.role)
+			if judged != tc.want.judged || (judged && (fed != tc.want.federated || len(findings) != tc.want.findings)) {
+				t.Fatalf("deferredTrust() = (federated %v, findings %v, judged %v), want %+v", fed, findings, judged, tc.want)
+			}
+		})
+	}
+}
