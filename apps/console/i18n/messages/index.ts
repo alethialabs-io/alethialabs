@@ -12,6 +12,7 @@ import bgDesign from "./bg/design.json";
 import bgInvites from "./bg/invites.json";
 import bgOnboarding from "./bg/onboarding.json";
 import bgPlans from "./bg/plans.json";
+import bgProjects from "./bg/projects.json";
 import bgSupport from "./bg/support.json";
 import enAuth from "./en/auth.json";
 import enBilling from "./en/billing.json";
@@ -23,6 +24,7 @@ import enDesign from "./en/design.json";
 import enInvites from "./en/invites.json";
 import enOnboarding from "./en/onboarding.json";
 import enPlans from "./en/plans.json";
+import enProjects from "./en/projects.json";
 import enSupport from "./en/support.json";
 
 /**
@@ -41,6 +43,7 @@ export const EN_MESSAGES = {
 	onboarding: enOnboarding,
 	checkout: enCheckout,
 	plans: enPlans,
+	projects: enProjects,
 	billing: enBilling,
 	billingSettings: enBillingSettings,
 	support: enSupport,
@@ -60,6 +63,7 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = {
 		onboarding: bgOnboarding,
 		checkout: bgCheckout,
 		plans: bgPlans,
+		projects: bgProjects,
 		billing: bgBilling,
 		billingSettings: bgBillingSettings,
 		support: bgSupport,

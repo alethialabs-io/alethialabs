@@ -21,6 +21,7 @@
 // It is one subject of the one inspector: it draws inside `InspectorFrame`, so its name, its
 // state, its one action and its messages sit where every other subject's do.
 
+import { useTranslations } from "next-intl";
 import { ChevronsUpDown } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -272,19 +273,21 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a, blank) === JSON.stringify(b, blank);
 }
 
+type CardT = ReturnType<typeof useTranslations<"projects.addons.card">>;
+
 /** The frame's status row for an add-on: its ArgoCD health once read back, else its install state. */
-function addonStatus(item: AddonMarketItem): { label: string; tier: StatusTier } {
+function addonStatus(t: CardT, item: AddonMarketItem): { label: string; tier: StatusTier } {
   const install = item.install;
-  if (!install) return { label: "Not installed", tier: "idle" };
+  if (!install) return { label: t("notInstalled"), tier: "idle" };
   if (install.health && install.health !== "Unknown") {
-    if (install.health === "Healthy") return { label: "Healthy", tier: "active" };
+    if (install.health === "Healthy") return { label: t("healthy"), tier: "active" };
     if (install.health === "Degraded" || install.health === "Missing") {
       return { label: install.health, tier: "failed" };
     }
     return { label: install.health, tier: "pending" };
   }
-  if (install.status === "PENDING") return { label: "Pending deploy", tier: "pending" };
-  if (install.status === "FAILED") return { label: "Failed", tier: "failed" };
+  if (install.status === "PENDING") return { label: t("pendingDeploy"), tier: "pending" };
+  if (install.status === "FAILED") return { label: t("failed"), tier: "failed" };
   return { label: install.status.charAt(0) + install.status.slice(1).toLowerCase(), tier: "idle" };
 }
 
@@ -302,6 +305,7 @@ export function AddonConfigCard({
   projectId: string;
   environmentId: string | null;
 }) {
+  const t = useTranslations("projects.addons.card");
   const addons = useAddonsQuery(projectId, environmentId);
   const board = useBoard();
   const close = useCloseInspector();
@@ -340,8 +344,8 @@ export function AddonConfigCard({
     // The catalog is still being read: the frame is already the subject's, and the body is the
     // shape of the form that is coming.
     return (
-      <InspectorFrame eyebrow="Add-on" title="Add-on" onClose={close}>
-        <SkeletonRoot className="space-y-4" aria-label="Loading the add-on">
+      <InspectorFrame eyebrow={t("eyebrow")} title={t("eyebrow")} onClose={close}>
+        <SkeletonRoot className="space-y-4" aria-label={t("loading")}>
           {[0, 1, 2, 3].map((row) => (
             <div key={row} className="space-y-2">
               <Skeleton className="h-3 w-24 rounded-none" />
@@ -354,10 +358,10 @@ export function AddonConfigCard({
   }
   if (!item) {
     return (
-      <InspectorFrame eyebrow="Add-on" title="Add-on" onClose={close}>
+      <InspectorFrame eyebrow={t("eyebrow")} title={t("eyebrow")} onClose={close}>
         <EmptyState
-          title="This add-on is not in the catalog"
-          description="It may have been removed from the marketplace. Pick one from the Add menu."
+          title={t("notInCatalogTitle")}
+          description={t("notInCatalogDescription")}
         />
       </InspectorFrame>
     );
@@ -419,6 +423,7 @@ export function AddonConfigForm({
   /** Called on the first input into any field. */
   onTouched?: () => void;
 }) {
+  const t = useTranslations("projects.addons.card");
   const board = useBoard();
   const requested = useInspectorTab();
   const tab = resolveTab(requested, TABS);
@@ -442,7 +447,7 @@ export function AddonConfigForm({
   const [refusal, setRefusal] = useState<string | null>(null);
   const disable = useDisableAddon({
     onRefusal: (error) => setRefusal(error.message),
-    successMessage: `${item.name} removed`,
+    successMessage: t("removed", { name: item.name }),
   });
   // The GitOps bump pull request (#6549): the last press's outcome, said in the notice.
   const [bumpResult, setBumpResult] = useState<GitopsBumpResult | null>(null);
@@ -514,11 +519,15 @@ export function AddonConfigForm({
         target: "addon",
         verb: isInstalled ? "update" : "install",
         targetId: item.id,
-        summary: `${isInstalled ? "Reconfigure" : "Install"} add-on ${item.name}${next.version ? ` at ${next.version}` : ""}`,
+        summary: t(isInstalled ? "summaryReconfigure" : "summaryInstall", {
+          name: item.name,
+          version: next.version ?? "",
+          pinned: next.version ? "yes" : "no",
+        }),
         input: next,
       });
     },
-    [board, closedToNew, environmentId, form, isInstalled, item, operationId, projectId],
+    [board, closedToNew, environmentId, form, isInstalled, item, operationId, projectId, t],
   );
 
   // A subject that goes away — another card is selected, the board is clicked, Escape — commits
@@ -665,14 +674,14 @@ export function AddonConfigForm({
           <div className="flex items-center justify-between">
             <Label htmlFor={path}>{f.label}</Label>
             <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-              {typed ? "Staged" : set ? "Set" : "Unset"}
+              {typed ? t("secretStaged") : set ? t("secretSet") : t("secretUnset")}
             </span>
           </div>
           <Input
             id={path}
             type="password"
             autoComplete="off"
-            placeholder={set || typed ? "Enter a new value to replace" : "Set a value"}
+            placeholder={set || typed ? t("secretReplace") : t("secretEnter")}
             onChange={(e) => form.setValue(path, e.target.value, { shouldDirty: true })}
           />
           {help}
@@ -701,30 +710,30 @@ export function AddonConfigForm({
     );
   };
 
-  const status = addonStatus(item);
+  const status = addonStatus(t, item);
   const versionError = form.getFieldState("_version", form.formState).error?.message;
 
   return (
     <InspectorFrame
       icon={<AddonIcon icon={item.icon} className="h-4 w-4" />}
-      eyebrow="Add-on"
+      eyebrow={t("eyebrow")}
       title={item.name}
       summary={item.summary}
       status={{
         label: status.label,
         tier: status.tier,
-        message: `The ${item.chart} chart, in the ${item.namespace} namespace.`,
+        message: t("chartIn", { chart: item.chart, namespace: item.namespace }),
       }}
       action={
         isInstalled ? (
           <InspectorAction
-            label="Remove"
+            label={t("remove")}
             variant="ghost"
             onClick={() => setConfirmRemove(true)}
-            disabledReason={disable.isPending ? "This add-on is being removed." : null}
+            disabledReason={disable.isPending ? t("beingRemoved") : null}
           />
         ) : operation || closedToNew ? undefined : (
-          <InspectorAction label="Add to changes" onClick={() => stage(true)} />
+          <InspectorAction label={t("addToChanges")} onClick={() => stage(true)} />
         )
       }
       tabs={TABS}
@@ -734,11 +743,10 @@ export function AddonConfigForm({
         operation ? (
           <span className="flex items-center justify-between gap-3">
             <span>
-              {isInstalled ? "New settings staged." : "Install staged."} It runs when you apply
-              your changes, and reaches the cluster on the next deploy.
+              {isInstalled ? t("stagedSettings") : t("stagedInstall")}
             </span>
             <Button type="button" variant="ghost" size="xs" onClick={discard}>
-              Discard
+              {t("discard")}
             </Button>
           </span>
         ) : undefined
@@ -753,13 +761,13 @@ export function AddonConfigForm({
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Badge variant="outline" className="text-ui-2xs uppercase">
-                Free · OSS
+                {t("freeOss")}
               </Badge>
               <span>{item.license}</span>
             </div>
             {item.requires.length > 0 && (
               <div className="space-y-1.5 pt-2">
-                <p className="text-xs font-medium text-muted-foreground">Requirements</p>
+                <p className="text-xs font-medium text-muted-foreground">{t("requirements")}</p>
                 {item.requires.map((req) => {
                   const h = REQUIREMENT_HINTS[req](provider);
                   return (
@@ -783,7 +791,7 @@ export function AddonConfigForm({
                   variant={compat.status === "fail" ? "destructive" : "outline"}
                   className="shrink-0 text-ui-2xs uppercase"
                 >
-                  {compat.status === "fail" ? "Incompatible" : "Unverified"}
+                  {compat.status === "fail" ? t("incompatible") : t("unverified")}
                 </Badge>
                 <span className="text-xs text-muted-foreground">{compat.note}</span>
               </div>
@@ -837,7 +845,7 @@ export function AddonConfigForm({
             <fieldset disabled={closedToNew} className="space-y-5">
               {/* Delivery mode */}
               <div className="space-y-2">
-                <Label>Delivery</Label>
+                <Label>{t("delivery")}</Label>
                 <Select
                   value={mode}
                   onValueChange={(v) => choose("_mode", v === "gitops" ? "gitops" : "managed")}
@@ -846,9 +854,9 @@ export function AddonConfigForm({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="managed">Managed — Alethia applies it</SelectItem>
+                    <SelectItem value="managed">{t("managedOption")}</SelectItem>
                     <SelectItem value="gitops" disabled={!hasAppsRepo || gitopsRefusal !== null}>
-                      GitOps — written to your apps repo
+                      {t("gitopsOption")}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -856,10 +864,10 @@ export function AddonConfigForm({
                   {gitopsRefusal !== null
                     ? gitopsRefusal
                     : mode === "gitops"
-                      ? "The manifest is seeded into your apps repo (you own + edit it thereafter); ArgoCD syncs it."
+                      ? t("gitopsHelp")
                       : !hasAppsRepo
-                        ? "GitOps mode needs an apps repo on this environment (set one in the project)."
-                        : "Alethia renders + applies the ArgoCD Application directly."}
+                        ? t("gitopsNeedsRepo")
+                        : t("managedHelp")}
                 </p>
               </div>
 
@@ -872,7 +880,7 @@ export function AddonConfigForm({
 
               {/* Chart version pin (#5525) — empty means the catalog's default version. */}
               <div className="space-y-2">
-                <Label htmlFor="addon-chart-version">Chart version</Label>
+                <Label htmlFor="addon-chart-version">{t("chartVersion")}</Label>
                 <Input
                   id="addon-chart-version"
                   autoComplete="off"
@@ -889,21 +897,19 @@ export function AddonConfigForm({
                   </p>
                 )}
                 <p id="addon-chart-version-help" className="text-xs text-muted-foreground">
-                  Leave empty to use the catalog&apos;s default ({item.version}). A pinned chart is
-                  not checked against the catalog&apos;s settings, so a major-version jump can break
-                  the options above.
+                  {t("chartVersionHelp", { version: item.version })}
                 </p>
               </div>
 
               {/* Advanced — raw Helm values */}
               <Collapsible>
                 <CollapsibleTrigger className="flex w-full items-center justify-between rounded-md border px-3 py-2 text-sm hover:bg-muted/50">
-                  <span>Advanced — raw Helm values (YAML)</span>
+                  <span>{t("advanced")}</span>
                   <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
                 </CollapsibleTrigger>
                 <CollapsibleContent className="pt-2">
                   <Textarea
-                    aria-label="Raw Helm values (YAML)"
+                    aria-label={t("rawValues")}
                     rows={8}
                     spellCheck={false}
                     placeholder={
@@ -913,7 +919,7 @@ export function AddonConfigForm({
                     {...form.register("_valuesYaml")}
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Overrides the options above; merged into the chart values.
+                    {t("rawValuesHelp")}
                   </p>
                 </CollapsibleContent>
               </Collapsible>
@@ -925,16 +931,16 @@ export function AddonConfigForm({
       <ConfirmAction
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title="Remove this add-on?"
+        title={t("removeTitle")}
         description={
           // Past the removal date a removed add-on is a NEW install the next time, and new installs
           // are refused (#6543) — so the usual "re-enabling starts from the defaults" would be false.
           closedForNewInstalls && deprecation
-            ? `${item.name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. This cannot be undone: ${item.name} no longer accepts new installs, so it cannot be re-enabled here. Move your traffic to ${deprecation.replacementName} first.`
-            : `${item.name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. Its configuration is not kept — re-enabling it starts from the defaults.`
+            ? t("removeClosed", { name: item.name, replacement: deprecation.replacementName })
+            : t("removeOpen", { name: item.name })
         }
-        confirmLabel="Remove add-on"
-        pendingLabel="Removing…"
+        confirmLabel={t("removeConfirm")}
+        pendingLabel={t("removing")}
         severity={{ level: "confirm" }}
         run={onRemove}
       />
@@ -944,27 +950,28 @@ export function AddonConfigForm({
 
 /** The add-on's Status view: how it is installed here, and what was last read back from the cluster. */
 function AddonStatusView({ item }: { item: AddonMarketItem }) {
+  const t = useTranslations("projects.addons.card");
   const install = item.install;
   if (!install) {
     return (
       <EmptyState
         className="px-0 py-4 md:px-0 md:py-4"
-        title="Not installed in this environment"
-        description="Add it to your changes from Settings. Its health is shown here once it has been deployed."
+        title={t("notInstalledTitle")}
+        description={t("notInstalledDescription")}
       />
     );
   }
   const rows: { label: string; value: string }[] = [
-    { label: "Delivery", value: install.mode === "gitops" ? "GitOps" : "Managed" },
-    { label: "Chart", value: item.chart },
-    { label: "Version", value: install.version ?? `${item.version} (catalog default)` },
-    { label: "Namespace", value: item.namespace },
-    { label: "Health", value: install.health ?? "Not read yet" },
-    { label: "Sync", value: install.sync ?? "Not read yet" },
+    { label: t("delivery"), value: install.mode === "gitops" ? "GitOps" : t("managed") },
+    { label: t("chart"), value: item.chart },
+    { label: t("version"), value: install.version ?? t("catalogDefault", { version: item.version }) },
+    { label: t("namespace"), value: item.namespace },
+    { label: t("health"), value: install.health ?? t("notReadYet") },
+    { label: t("sync"), value: install.sync ?? t("notReadYet") },
   ];
   return (
     <section className="space-y-3">
-      <SectionHeading level={3} title="Installed here" />
+      <SectionHeading level={3} title={t("installedHere")} />
       <dl className="space-y-1.5 border border-border bg-surface-sunken px-3 py-2.5 text-xs">
         {rows.map((row) => (
           <div key={row.label} className="flex gap-3">
