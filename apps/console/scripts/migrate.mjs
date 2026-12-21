@@ -246,6 +246,20 @@ try {
 		);
 	}
 
+	// The operator read role (alethia_readonly, lib/db/programmables.sql) signs in only where the
+	// instance gives it a password; everywhere else it stays NOLOGIN, so an unset value REVOKES a
+	// login an earlier run granted rather than leaving it behind.
+	phase = "readonly-role-password";
+	const readonlyPassword = process.env.ALETHIA_READONLY_DB_PASSWORD;
+	if (readonlyPassword) {
+		console.log("→ setting operator read role login password…");
+		await sql.unsafe(
+			`ALTER ROLE alethia_readonly LOGIN PASSWORD ${sqlLiteral(readonlyPassword)}`,
+		);
+	} else {
+		await sql.unsafe("ALTER ROLE alethia_readonly NOLOGIN PASSWORD NULL");
+	}
+
 	phase = "oauth-token-sealing";
 	await sealPlaintextOAuthTokens();
 

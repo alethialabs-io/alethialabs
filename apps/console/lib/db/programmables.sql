@@ -5547,3 +5547,69 @@ DROP TRIGGER IF EXISTS git_install_requests_notify_change_insdel ON public.git_i
 CREATE TRIGGER git_install_requests_notify_change_insdel
   AFTER INSERT OR DELETE ON public.git_install_requests
   FOR EACH ROW EXECUTE FUNCTION public.notify_git_installation_change();
+
+-- ── Operator read role (alethia_readonly) and its schema (ops_readonly) ─────────────────────────────
+-- The production read path for reviewed operator queries (alethialabs-io/ops,
+-- .github/workflows/prod-readonly-query.yml, which runs only checked-in .sql files). Least privilege
+-- by construction:
+--   * the role is granted NOTHING in `public` — no table, no sequence. It reads only the views in
+--     `ops_readonly`, each of which names the columns it exposes and nothing else (no secret, no
+--     sealed credential, no personal data unless a reviewed query needs it);
+--   * the views are owned by the migrating role, so they read across organizations, which an
+--     operator audit needs and an RLS-scoped connection could not do;
+--   * NOLOGIN until the migrate runner sets a password from ALETHIA_READONLY_DB_PASSWORD; with that
+--     unset (every self-host install by default) the role cannot sign in at all;
+--   * read-only transactions, a statement timeout and two connections at most, as role defaults.
+--     The query workflow ALSO opens every transaction READ ONLY itself — a role default is a default
+--     the session could change, so it is a second layer, not the guarantee. The guarantee is that
+--     nothing the role can reach is writable.
+-- To expose a new view: add it here, `GRANT SELECT` it to alethia_readonly, and add the query that
+-- needs it to the ops repo in the same review.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_readonly') THEN
+    CREATE ROLE alethia_readonly NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+  END IF;
+END $$;
+ALTER ROLE alethia_readonly NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
+ALTER ROLE alethia_readonly SET default_transaction_read_only = on;
+ALTER ROLE alethia_readonly SET statement_timeout = '30s';
+ALTER ROLE alethia_readonly SET idle_in_transaction_session_timeout = '60s';
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM alethia_readonly;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM alethia_readonly;
+
+CREATE SCHEMA IF NOT EXISTS ops_readonly;
+REVOKE ALL ON SCHEMA ops_readonly FROM PUBLIC;
+GRANT USAGE ON SCHEMA ops_readonly TO alethia_readonly;
+
+-- The keyless trust identifiers of each cloud connection: the public identifiers a cloud trust is
+-- keyed on, never a token or a sealed credential (credentials.token is not selected).
+CREATE OR REPLACE VIEW ops_readonly.cloud_identity_trust AS
+SELECT
+  ci.id,
+  ci.org_id,
+  ci.provider,
+  ci.scope,
+  ci.status,
+  ci.is_verified,
+  ci.created_at,
+  ci.verified_account_id,
+  ci.credentials->>'role_arn' AS role_arn,
+  ci.credentials->>'account_id' AS account_id,
+  ci.credentials->>'oidc_provider_arn' AS oidc_provider_arn,
+  ci.credentials->>'tenant_id' AS tenant_id,
+  ci.credentials->>'client_id' AS client_id,
+  ci.credentials->>'subscription_id' AS subscription_id,
+  ci.credentials->>'project_id' AS project_id,
+  ci.credentials->'wif_config'->>'audience' AS wif_audience,
+  ci.credentials->'wif_config'->>'service_account_impersonation_url' AS wif_service_account_url
+FROM public.cloud_identities ci;
+REVOKE ALL ON ops_readonly.cloud_identity_trust FROM PUBLIC;
+GRANT SELECT ON ops_readonly.cloud_identity_trust TO alethia_readonly;
+
+-- Organizations by id and slug, so an audit can tell its own test organizations from customers'.
+-- No name, logo or metadata.
+CREATE OR REPLACE VIEW ops_readonly.organizations AS
+SELECT o.id, o.slug, o.created_at
+FROM public.organization o;
+REVOKE ALL ON ops_readonly.organizations FROM PUBLIC;
+GRANT SELECT ON ops_readonly.organizations TO alethia_readonly;
