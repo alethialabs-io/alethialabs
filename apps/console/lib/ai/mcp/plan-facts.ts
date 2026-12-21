@@ -13,6 +13,7 @@ import type { Actor } from "@/lib/authz/types";
 import { type Tx, withActorScope } from "@/lib/db";
 import { environmentCost, projects } from "@/lib/db/schema";
 import { planIacEngine } from "@/lib/iac-engine/metadata";
+import { readUnpricedReason } from "@/lib/plan/cost-estimate";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 import type { PlanFacts } from "./reads";
@@ -90,6 +91,7 @@ export async function readPlanFacts(jobId: string): Promise<PlanFacts> {
 		...planCounts(metadata?.plan_result),
 		plan_sha256: digest && SHA256_HEX.test(digest) ? digest : null,
 		monthly_cost_delta: await planCostDelta(actor, jobId),
+		cost_unpriced_reason: readUnpricedReason(metadata?.cost_estimate),
 		iac_engine: planIacEngine(metadata),
 	};
 }

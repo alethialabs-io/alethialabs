@@ -94,6 +94,7 @@ function serverPlan(over: Partial<ReviewPlan> = {}): ReviewPlan {
 		createdAt: "2026-11-20T10:00:00.000Z",
 		summary: { create: 2, update: 1, delete: 0, replace: 0 },
 		cost: { totalMonthly: 212.4, currency: "EUR" },
+		costUnpricedReason: null,
 		designRevision: "7",
 		savedRevision: "7",
 		digest: null,
@@ -424,6 +425,29 @@ describe("ReviewView: Deploy is enabled only for a reviewed, current plan", () =
 		await untilBlock("design-changed");
 		await userEvent.setup().click(deployButton());
 		expect(m.apply).not.toHaveBeenCalled();
+	});
+});
+
+describe("ReviewView: the plan's cost", () => {
+	// Prod, 2026-12-21: an EKS plan reached Deploy with "not priced" and no reason — the runner had
+	// no INFRACOST_API_KEY. The line now says why, so nobody deploys believing the price is unknown
+	// to everyone.
+	it("an unpriced plan says why it was not priced", async () => {
+		answer = serverPlan({ cost: null, costUnpricedReason: "no_pricing_key" });
+		renderView();
+		expect(await screen.findByText(/no pricing key \(INFRACOST_API_KEY\)/)).toBeInTheDocument();
+	});
+
+	it("a failed estimate points at the plan log", async () => {
+		answer = serverPlan({ cost: null, costUnpricedReason: "estimate_failed" });
+		renderView();
+		expect(await screen.findByText(/The cost estimate for this plan failed; the plan log says why/)).toBeInTheDocument();
+	});
+
+	it("a plan with no recorded reason keeps the plain line, and invents none", async () => {
+		answer = serverPlan({ cost: null, costUnpricedReason: null });
+		renderView();
+		expect(await screen.findByText(/This plan has no cost estimate/)).toBeInTheDocument();
 	});
 });
 

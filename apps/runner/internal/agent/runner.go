@@ -1255,6 +1255,11 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 				metadata["cost_summary"] = result.CostBreakdown.Summary
 			}
 		}
+		if result.CostEstimate != nil {
+			// Whether the plan was priced and, when not, why — so the console can say "no pricing
+			// key on the runner" instead of a bare "not priced" (provisioner/plan_cost.go).
+			metadata["cost_estimate"] = result.CostEstimate
+		}
 		if result.VerifyReport != nil {
 			metadata["verify_result"] = result.VerifyReport
 		}

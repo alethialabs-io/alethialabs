@@ -13,7 +13,7 @@ import type {
 	ProvisionJobStatus,
 	ProvisionJobType,
 } from "@/lib/db/schema/enums";
-import type { DriftDetail } from "@/types/jsonb.types";
+import type { DriftDetail, PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { GitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import type { PlanSummary } from "@/lib/plan/parse-plan";
 import type { IacGroup } from "./iac-inventory";
@@ -240,6 +240,11 @@ export interface ReviewPlan {
 	summary: PlanSummary["counts"] | null;
 	/** The monthly cost priced from THIS plan job; null when it was never priced. */
 	cost: { totalMonthly: number | null; currency: string } | null;
+	/**
+	 * Why the plan has no cost, as the runner recorded it (lib/plan/cost-estimate.ts); null when it
+	 * is priced, still running, or predates the record.
+	 */
+	costUnpricedReason: PlanCostUnpricedReason | null;
 	/** The design revision the plan was queued at; null when there is no plan job. */
 	designRevision: string | null;
 	/** The saved design's revision now. */
