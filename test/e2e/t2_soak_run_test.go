@@ -197,7 +197,7 @@ func soakDriftRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soakPa
 	s.DriftStateResources = resCount
 	t.Logf("A0.3 drift: deploy state records %d managed resource instances", resCount)
 
-	driftJobID, err := seedT2DriftJob(ctx, cp, p.project, p.env, p.provider, p.region, p.owner)
+	driftJobID, err := seedT2DriftJob(ctx, cp, p.deployJobID, p.owner)
 	if err != nil {
 		t.Fatalf("A0.3 drift ["+phase+"]: seed DETECT_DRIFT job: %v", err)
 	}
@@ -295,10 +295,20 @@ func soakDriftRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soakPa
 	return details
 }
 
-// seedT2DriftJob enqueues a QUEUED DETECT_DRIFT job carrying the SAME base config_snapshot
-// as the deploy (+ the same ALETHIA_E2E_CLUSTER_JSON node-shape override), so its
-// ProviderTfvars match and its refresh-only plan reconciles the deploy's exact state. The
-// running runner claims it on its safety poll.
+// seedT2DriftJob enqueues a QUEUED DETECT_DRIFT job whose config_snapshot IS the deploy job's
+// stored config_snapshot, copied row to row — exactly what the console's drift sweep does
+// (apps/console/lib/drift/dispatch.ts: `config_snapshot: src.config_snapshot` of the environment's
+// latest successful DEPLOY). The running runner claims it on its safety poll.
+//
+// WHY A COPY AND NOT A REBUILD. This used to rebuild a snapshot with t2BaseSnapshot — the LEAN
+// base — while its comment said it carried "the SAME base config_snapshot as the deploy". It did
+// not: the deploy's snapshot carries `environment_id` (t2DeployBaseSnapshot, #9549) and, on the full
+// bar, the whole real console shape. The rebuilt one had neither, so the drift job's provider ran
+// with different `default_tags` (the `alethia:environment-id` sweep handle comes from
+// ProjectConfig.EnvironmentID) and every tagged resource read "modified" on `tags` — the AWS full bar
+// (T2 run 50697875052) reported 17 drifted, most of them that. A drift check must evaluate the
+// environment's own configuration against the environment's own state, so the snapshot is read
+// from the deploy row and the state slot is aliased onto the deploy's (the callers do the latter).
 //
 // owner MUST equal the SeedRunner owner. claim_next_job's self-runner branch scopes to
 // `j.org_id = v_runner_org_id` (#392, programmables.sql), so a job seeded into a RANDOM org is never
@@ -306,26 +316,26 @@ func soakDriftRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soakPa
 // reads like a product failure rather than a harness bug. This used to pass newUUID() here, making
 // every drift re-prove structurally unclaimable; seedT2DeployJob and seedT2VClusterDestroyJob
 // already take the owner for exactly this reason.
-func seedT2DriftJob(ctx context.Context, cp *ControlPlane, project, env, provider, region, owner string) (string, error) {
+func seedT2DriftJob(ctx context.Context, cp *ControlPlane, deployJobID, owner string) (string, error) {
 	if strings.TrimSpace(owner) == "" {
 		return "", fmt.Errorf("seed drift job: empty owner — the job would be unclaimable (the self-runner claim is org-scoped, #392)")
 	}
+	if strings.TrimSpace(deployJobID) == "" {
+		return "", fmt.Errorf("seed drift job: no deploy job to take the environment's configuration from")
+	}
 	jobID := newUUID()
-	snap := t2BaseSnapshot(project, env, provider, region)
-	if err := t2MergeClusterJSON(snap); err != nil {
-		return "", err
-	}
-	snapshot, err := json.Marshal(snap)
-	if err != nil {
-		return "", err
-	}
-	_, err = cp.pool.Exec(ctx, `
+	tag, err := cp.pool.Exec(ctx, `
 		INSERT INTO public.jobs
 		  (id, user_id, org_id, job_type, config_snapshot, status, provider)
-		VALUES ($1, $2, $2, 'DETECT_DRIFT', $3::jsonb, 'QUEUED', NULL)`,
-		jobID, owner, string(snapshot))
+		SELECT $1, $2, $2, 'DETECT_DRIFT', d.config_snapshot, 'QUEUED', NULL
+		  FROM public.jobs d
+		 WHERE d.id = $3 AND d.config_snapshot IS NOT NULL`,
+		jobID, owner, deployJobID)
 	if err != nil {
 		return "", fmt.Errorf("seed drift job: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return "", fmt.Errorf("seed drift job: deploy job %s has no stored config_snapshot to check drift against (%d rows)", deployJobID, tag.RowsAffected())
 	}
 	return jobID, nil
 }
