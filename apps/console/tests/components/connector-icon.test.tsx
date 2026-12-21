@@ -14,7 +14,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
 
-const VAULT = "/icons/vault/vault-32x32.png";
+const VAULT = "/icons/vault/Vault-LogoMark_onLight.svg";
 const GITHUB_BLACK = "/icons/github/GitHub_Invertocat_Black.png";
 const GITHUB_WHITE = "/icons/github/GitHub_Invertocat_White.png";
 
@@ -22,7 +22,7 @@ describe("isThirdPartyMark", () => {
 	it("is true for a connector mark and false for a cloud mark or no mark", () => {
 		expect(isThirdPartyMark("/icons/datadog/datadog-32x32.png")).toBe(true);
 		expect(isThirdPartyMark(GITHUB_BLACK)).toBe(true);
-		expect(isThirdPartyMark("/aws/favicon_64x64.png")).toBe(false);
+		expect(isThirdPartyMark("/aws/aws-logo.svg")).toBe(false);
 		expect(isThirdPartyMark(null)).toBe(false);
 		expect(isThirdPartyMark("")).toBe(false);
 	});
@@ -31,10 +31,17 @@ describe("isThirdPartyMark", () => {
 describe("ConnectorIcon — the Vault mark", () => {
 	it("renders as a link to the Vault project, unmodified, where it can link", () => {
 		render(<ConnectorIcon src={VAULT} name="HashiCorp Vault" mono={false} canLink />);
-		const link = screen.getByRole("link", { name: "HashiCorp Vault" });
+		// HashiCorp supplies the Vault LogoMark onLight and onDark; both are inside the one link (jsdom
+		// applies no stylesheet, so the theme's hidden one is still in the tree here).
+		const link = screen.getByRole("link", { name: /HashiCorp Vault/ });
 		expect(link).toHaveAttribute("href", "https://developer.hashicorp.com/vault");
 		expect(link).toHaveAttribute("rel", "noopener noreferrer");
-		expect(screen.getByAltText("HashiCorp Vault").className).not.toContain("grayscale");
+		const marks = screen.getAllByAltText("HashiCorp Vault");
+		expect(marks.map((m) => decodeURIComponent(m.getAttribute("src") ?? ""))).toEqual([
+			expect.stringContaining("Vault-LogoMark_onLight.svg"),
+			expect.stringContaining("Vault-LogoMark_onDark.svg"),
+		]);
+		for (const m of marks) expect(m.className).not.toContain("grayscale");
 	});
 
 	it("renders the monogram, not the mark, inside another control", () => {
