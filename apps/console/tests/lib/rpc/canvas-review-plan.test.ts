@@ -51,6 +51,34 @@ import { readReviewPlan } from "@/lib/rpc/procedures/canvas";
 const DIGEST = "d00afee3a0a1aa46d3814c234df364d0ffee658def91126693e00cea6ab0f0c9";
 const QUEUED_AT = new Date("2026-11-17T10:00:00.000Z");
 
+/**
+ * `execution_metadata.cost_breakdown` in the shape the runner records it — the Go
+ * `infracost.CostBreakdown` serialised, amounts as decimal strings — carrying the totals prod plan
+ * ec989e29 logged (AWS cluster only, 2026-12-22: "Monthly: $250.24, Diff: $250.24"). Its job page
+ * showed that cost while the review panel for the same plan said "not priced". The resource lines
+ * are illustrative; the reader takes only the totals and the currency.
+ */
+const RECORDED_BREAKDOWN = {
+	version: "0.2",
+	currency: "USD",
+	totalMonthlyCost: "250.2400",
+	totalHourlyCost: "0.3428",
+	pastTotalMonthlyCost: "0",
+	diffTotalMonthlyCost: "250.2400",
+	timeGenerated: "2026-12-22T08:41:12Z",
+	projects: [
+		{
+			name: "plan",
+			breakdown: {
+				resources: [{ name: "module.eks.aws_eks_cluster.this", resourceType: "aws_eks_cluster", monthlyCost: "73" }],
+				totalMonthlyCost: "250.2400",
+				totalHourlyCost: "0.3428",
+			},
+		},
+	],
+	summary: { total_monthly: 250.24, total_hourly: 0.3428, diff_monthly: 250.24, resources_with_cost: 5, resources_free: 0, total_resources: 5 },
+};
+
 /** A PLAN job row as the read selects it. */
 function planRow(over: { status?: string; metadata?: unknown } = {}) {
 	return {
@@ -69,13 +97,16 @@ function planRow(over: { status?: string; metadata?: unknown } = {}) {
 							],
 						},
 						verify_receipt: { receipt: { plan_sha256: DIGEST } },
+						cost_breakdown: RECORDED_BREAKDOWN,
+						cost_estimate: { status: "priced" },
 					},
 	};
 }
 
 /**
  * Queues the read's selects in the order it issues them: the environment guard, the latest plan,
- * the saved revision, then (only with a plan) the plan's revision, a later run and the plan's cost.
+ * the saved revision, then (only with a plan) the plan's revision and a later run. The cost is read
+ * from the plan row itself, not a further select.
  */
 function queue(input: {
 	environment?: unknown[];
@@ -83,7 +114,6 @@ function queue(input: {
 	savedRevision?: number | null;
 	planRevision?: number | null;
 	laterRun?: boolean;
-	cost?: { total_monthly: number | null; currency: string } | null;
 }) {
 	const revision = (id: number | null | undefined, fallback: number) =>
 		id === null ? [] : [{ id: id ?? fallback }];
@@ -96,7 +126,6 @@ function queue(input: {
 	h.results.push(
 		revision(input.planRevision, 7),
 		input.laterRun ? [{ id: "deploy-1" }] : [],
-		input.cost === null ? [] : [input.cost ?? { total_monthly: 212.4, currency: "EUR" }],
 	);
 }
 
@@ -173,7 +202,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			status: "SUCCESS",
 			createdAt: QUEUED_AT.toISOString(),
 			summary: { create: 1, update: 1, delete: 1, replace: 0 },
-			cost: { totalMonthly: 212.4, currency: "EUR" },
+			cost: { totalMonthly: 250.24, currency: "USD" },
 			costUnpricedReason: null,
 			designRevision: "7",
 			savedRevision: "7",
@@ -181,8 +210,8 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			current: true,
 			staleReason: null,
 		});
-		// Guard, plan, saved revision, plan revision, later run, cost: nothing else is read.
-		expect(h.selects).toBe(6);
+		// Guard, plan, saved revision, plan revision, later run: nothing else is read.
+		expect(h.selects).toBe(5);
 	});
 
 	it("an environment with no plan job has nothing to deploy, and reads only what that needs", async () => {
@@ -230,7 +259,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 	});
 
 	it("a failed plan of the saved design is not current", async () => {
-		queue({ plan: planRow({ status: "FAILED", metadata: null }), cost: null });
+		queue({ plan: planRow({ status: "FAILED", metadata: null }) });
 		expect(await readReviewPlan("p1", null)).toMatchObject({
 			status: "FAILED",
 			summary: null,
@@ -259,14 +288,20 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 	});
 
 	it("a plan that was never priced has no cost", async () => {
-		queue({ plan: planRow(), cost: null });
+		queue({ plan: planRow({ metadata: { plan_result: { resource_changes: [] } } }) });
 		expect((await readReviewPlan("p1", null)).cost).toBeNull();
+	});
+
+	it("prices the plan from the breakdown the runner recorded on it (prod plan ec989e29)", async () => {
+		queue({ plan: planRow() });
+		const answer = await readReviewPlan("p1", null);
+		expect(answer.cost).toEqual({ totalMonthly: 250.24, currency: "USD" });
+		expect(answer.costUnpricedReason).toBeNull();
 	});
 
 	it("an unpriced plan answers the reason the runner recorded (prod, 2026-12-21: no pricing key)", async () => {
 		queue({
 			plan: planRow({ metadata: { cost_estimate: { status: "unpriced", reason: "no_pricing_key" } } }),
-			cost: null,
 		});
 		const answer = await readReviewPlan("p1", null);
 		expect(answer.cost).toBeNull();
@@ -274,9 +309,13 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 	});
 
 	it("a priced plan answers no unpriced reason, whatever the metadata says", async () => {
-		queue({ plan: planRow({ metadata: { cost_estimate: { status: "unpriced", reason: "estimate_failed" } } }) });
+		queue({
+			plan: planRow({
+				metadata: { cost_breakdown: RECORDED_BREAKDOWN, cost_estimate: { status: "unpriced", reason: "estimate_failed" } },
+			}),
+		});
 		const answer = await readReviewPlan("p1", null);
-		expect(answer.cost).toEqual({ totalMonthly: 212.4, currency: "EUR" });
+		expect(answer.cost).toEqual({ totalMonthly: 250.24, currency: "USD" });
 		expect(answer.costUnpricedReason).toBeNull();
 	});
 
