@@ -5,6 +5,7 @@ package agent
 
 import (
 	"errors"
+	"net"
 	"strings"
 	"testing"
 
@@ -163,15 +164,15 @@ func TestRunSandboxCanary(t *testing.T) {
 	var out, errOut strings.Builder
 	down := func() bool { return false }
 
-	err := runSandboxCanary(t.Context(), "managed", sandbox.Refusing{Reason: "no engine here"}, down, &out, &errOut)
+	err := runSandboxCanary(t.Context(), "managed", sandbox.Refusing{Reason: "no engine here"}, down, nil, &out, &errOut)
 	if err == nil || !strings.Contains(err.Error(), "no engine here") {
 		t.Errorf("a refusing backend must fail the canary with its reason, got %v", err)
 	}
-	err = runSandboxCanary(t.Context(), "managed", sandbox.Container{Runtime: "podman"}, down, &out, &errOut)
+	err = runSandboxCanary(t.Context(), "managed", sandbox.Container{Runtime: "podman"}, down, nil, &out, &errOut)
 	if err == nil || !strings.Contains(err.Error(), "no network control") {
 		t.Errorf("a hosted container without network control must fail the canary, got %v", err)
 	}
-	if err := runSandboxCanary(t.Context(), "self", sandbox.Passthrough{Operator: "self"}, down, &out, &errOut); err != nil {
+	if err := runSandboxCanary(t.Context(), "self", sandbox.Passthrough{Operator: "self"}, down, nil, &out, &errOut); err != nil {
 		t.Errorf("an in-process self-operated runner has no job container to start, got %v", err)
 	}
 }
@@ -180,7 +181,7 @@ func TestRunSandboxCanary(t *testing.T) {
 // with an error only when the metadata service answers.
 func TestRunCanaryStage(t *testing.T) {
 	dir := t.TempDir()
-	err := runCanaryStage(dir)
+	err := runCanaryStage(dir, stageCanaryPayload{})
 	b, rerr := readStageResultFile(dir)
 	if rerr != nil {
 		t.Fatalf("the canary stage left no result.json: %v", rerr)
@@ -193,5 +194,29 @@ func TestRunCanaryStage(t *testing.T) {
 	}
 	if err != nil {
 		t.Errorf("metadata does not answer here, so the stage must pass: %v", err)
+	}
+}
+
+// TestRunCanaryStage_FailsOnAReachableService pins the must-not-reach half: a listening address
+// fails the stage and is named; a name that does not resolve does not.
+func TestRunCanaryStage_FailsOnAReachableService(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	dir := t.TempDir()
+	err = runCanaryStage(dir, stageCanaryPayload{MustNotReach: []string{"no-such-host.invalid:5432", ln.Addr().String()}})
+	if err == nil || !strings.Contains(err.Error(), ln.Addr().String()) || strings.Contains(err.Error(), "no-such-host") {
+		t.Fatalf("want a failure naming only the listening address, got %v", err)
 	}
 }

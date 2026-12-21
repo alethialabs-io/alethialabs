@@ -138,11 +138,13 @@ carries. So on the managed fleet the child gets **no route of its own**:
   stage refuses to run unless `ALETHIA_SANDBOX_EGRESS_ENFORCED=1`. A `chart_scan` stage is exempt because it
   runs with `--network none` (deny-all) and zero secrets.
 - **Separated network** (`ALETHIA_SANDBOX_NETWORK_SEPARATED=1`) is the weaker posture the hosted
-  control-plane runner uses (`deploy/prod/docker-compose.prod.yml`): the job shares a network with the
-  console only — none of the data services — and the deploy unit (`scripts/ci/deploy-console-remote.sh`) keeps every container
-  off the metadata service, which the runner re-checks at start-up. It admits only a stage the runner
+  control-plane runner uses (`deploy/prod/docker-compose.prod.yml`): the job's network is joined by no
+  other container (it reaches the console only by its public address), and the deploy unit
+  (`scripts/ci/deploy-console-remote.sh`) keeps every container off the metadata service, which the
+  deploy's canary and the runner's start-up check both verify. It admits only a stage the runner
   marked `Spec.Trusted` (no bring-your-own IaC); untrusted work still needs the egress allowlist, and
-  `Spec.Trusted`'s zero value is untrusted.
+  `Spec.Trusted`'s zero value is untrusted. The per-job egress allowlist that comes next, including
+  bare-IP cluster endpoints, is designed in [`docs/design/hosted-runner-egress.md`](../../../docs/design/hosted-runner-egress.md).
 
 The nested-podman runtime + this egress net can't be reproduced in CI (userns, `/dev/fuse`, link-local IMDS),
 so they are **verified on a real Hetzner VM** — see the 3b canary in the

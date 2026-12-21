@@ -99,7 +99,11 @@ func RunExecStage(parent context.Context) error {
 		}
 		return runIacScanStage(ctx, p, workDir, os.Stdout, os.Stderr)
 	case sandbox.StageCanary:
-		return runCanaryStage(workDir)
+		var p stageCanaryPayload
+		if err := json.Unmarshal(st.Payload, &p); err != nil {
+			return fmt.Errorf("parse canary payload: %w", err)
+		}
+		return runCanaryStage(workDir, p)
 	case sandbox.StageAnalyzeRepo:
 		var p stageAnalyzeRepoPayload
 		if err := json.Unmarshal(st.Payload, &p); err != nil {
