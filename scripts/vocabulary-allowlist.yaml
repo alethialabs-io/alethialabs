@@ -22,6 +22,12 @@
 #
 # Shape (one entry):
 #   entries:
+#     - file: apps/console/components/x/y.tsx
+#       phrase: "canvas"
+#       count: 1
+#       reason: what the word means here
+#     (or `lifts: "#<issue>"` in place of `reason`)
+entries:
   - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
     phrase: "infrastructure"
     count: 1
@@ -46,34 +52,6 @@
     phrase: "team"
     count: 2
     reason: "the Teams object (its settings page)"
-  - file: apps/console/app/layout.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/agent-artifact-gallery.tsx
-    phrase: "team"
-    count: 1
-    reason: "a team you belong to: the Teams object, a share target"
-  - file: apps/console/components/agent/agent-knowledge-panel.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/approval-card.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/artifact-share-popover.tsx
-    phrase: "team"
-    count: 1
-    reason: "the Teams object, a share target"
-  - file: apps/console/components/agent/elench/elench-empty-landing.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/elench/elench-suggestions.tsx
-    phrase: "infrastructure"
-    count: 2
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/alerts/channel-form.ts
     phrase: "integration"
     count: 1
@@ -262,14 +240,6 @@
     phrase: "team"
     count: 1
     reason: "the Teams object (its breadcrumb, keyed by the trail's English label)"
-  - file: apps/console/components/onboarding/setup-guide.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/onboarding/setup-guide.tsx
-    phrase: "team"
-    count: 1
-    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/runners/add-runner-dialog.tsx
     phrase: "infrastructure"
     count: 1
@@ -538,9 +508,3 @@
     phrase: "infrastructure"
     count: 5
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-#     - file: apps/console/components/x/y.tsx
-#       phrase: "canvas"
-#       count: 1
-#       reason: what the word means here
-#     (or `lifts: "#<issue>"` in place of `reason`)
-entries:
