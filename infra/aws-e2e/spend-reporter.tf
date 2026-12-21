@@ -90,6 +90,35 @@ data "aws_iam_policy_document" "spend_reporter" {
     actions   = ["tag:GetResources"]
     resources = ["*"]
   }
+  # Leak-list verification: every hit from the tagging API is confirmed with a describe call, because
+  # the index keeps listing terminated instances, deleted ENIs/endpoints and KMS keys in their deletion
+  # window for hours to weeks (80 of 84 "leaks" in the 2026-12-21 email). Control-plane metadata only:
+  # no data-plane read, no write. Resource "*": the Describe actions do not support
+  # resource-level permissions (kms:DescribeKey and iam:Get* do, but the keys and policies to read are
+  # exactly the ones a teardown missed, so they cannot be named in advance).
+  statement {
+    sid    = "LeakVerifyDescribe"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeInstances",
+      "ec2:DescribeLaunchTemplates",
+      "ec2:DescribeNatGateways",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeVolumes",
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeVpcs",
+      "eks:DescribeCluster",
+      "events:DescribeRule",
+      "iam:GetPolicy",
+      "iam:GetRole",
+      "kms:DescribeKey",
+      "logs:DescribeLogGroups",
+      "rds:DescribeDBSubnetGroups",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "spend_reporter" {
