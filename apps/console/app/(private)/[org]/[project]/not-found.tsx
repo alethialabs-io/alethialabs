@@ -17,6 +17,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { ErrorState } from "@repo/ui/error-state";
 import { orgHref } from "@/lib/routing";
 import { Button } from "@repo/ui/button";
@@ -25,15 +26,16 @@ import { Button } from "@repo/ui/button";
 export default function ProjectNotFound() {
 	// `/{org}/{project}/…` — the org segment resolved, so the way back is its project list.
 	const org = usePathname().split("/").filter(Boolean)[0];
+	const t = useTranslations("projects.notFound");
 	return (
 		<ErrorState
 			code="404"
 			codeVariant="bracketed"
-			title="Nothing here."
+			title={t("title")}
 			description={
 				org
-					? `This project doesn't exist in ${org}, or you don't have access to it.`
-					: "This project doesn't exist, or you don't have access to it."
+					? t("descriptionInOrg", { org })
+					: t("description")
 			}
 			actions={
 				// The only way out of this page — an `<a href>` — is announced as a link, as on the
@@ -44,7 +46,7 @@ export default function ProjectNotFound() {
 					nativeButton={false}
 					render={<Link href={org ? orgHref(org) : "/"} />}
 				>
-					All projects
+					{t("allProjects")}
 				</Button>
 			}
 		/>

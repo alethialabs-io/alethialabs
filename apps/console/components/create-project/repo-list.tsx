@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
@@ -19,9 +20,6 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import type { ImportedRepo } from "./create-project.wizard";
 import { type RepoScan, useLinkedGitProviders } from "./use-create-project-reads";
 
-/** What a scan costs, said where a repository is added. */
-const SCAN_COST = "Adding one scans it. Each scan uses AI credits.";
-
 /** `owner/repo` from a repository URL, or the URL itself when it does not parse. */
 export function repoLabel(url: string): string {
 	try {
@@ -31,9 +29,12 @@ export function repoLabel(url: string): string {
 	}
 }
 
-/** A row's repository in words: its `owner/repo`, or what is known when only its scan is. */
-export function rowLabel(repo: ImportedRepo): string {
-	return repo.repoUrl ? repoLabel(repo.repoUrl) : "A scanned repository";
+/**
+ * A row's repository in words: its `owner/repo`, or `unnamed` (the caller's "a scanned repository",
+ * in the interface language) when only its scan is known.
+ */
+export function rowLabel(repo: ImportedRepo, unnamed: string): string {
+	return repo.repoUrl ? repoLabel(repo.repoUrl) : unnamed;
 }
 
 /** The reads a new scan changes: the shell's job feed and the jobs lists. */
@@ -48,32 +49,35 @@ interface RescanVariables {
 
 /** The badge and the sentence for one row's scan. */
 function RowState({ scan }: { scan: RepoScan }) {
+	const t = useTranslations("projects.create.repos.badge");
 	switch (scan.status) {
 		case "SCANNING":
-			return <StatusBadge status="Scanning" tier="pending" />;
+			return <StatusBadge status={t("scanning")} tier="pending" />;
 		case "SCANNED":
-			return <StatusBadge status="Scanned" tier="active" />;
+			return <StatusBadge status={t("scanned")} tier="active" />;
 		case "FAILED":
 		case "NOT_FOUND":
-			return <StatusBadge status="Failed" tier="failed" />;
+			return <StatusBadge status={t("failed")} tier="failed" />;
 		case "ERROR":
-			return <StatusBadge status="Unknown" tier="idle" />;
+			return <StatusBadge status={t("unknown")} tier="idle" />;
 	}
 }
 
+type ReposT = ReturnType<typeof useTranslations<"projects.create.repos">>;
+
 /** The line under a row's name: what its scan is doing, in a sentence. */
-function rowDetail(scan: RepoScan): string {
+function rowDetail(t: ReposT, scan: RepoScan): string {
 	switch (scan.status) {
 		case "SCANNING":
-			return "Usually under a minute.";
+			return t("detail.scanning");
 		case "SCANNED":
-			return "Scanned.";
+			return t("detail.scanned");
 		case "FAILED":
-			return `The scan did not finish (${scan.jobStatus.toLowerCase()}).`;
+			return t("detail.failed", { status: scan.jobStatus.toLowerCase() });
 		case "NOT_FOUND":
-			return "That scan was not found. Remove it and add the repository again.";
+			return t("detail.notFound");
 		case "ERROR":
-			return "We could not check on this scan.";
+			return t("detail.error");
 	}
 }
 
@@ -131,6 +135,7 @@ export function RepoList({
 	providerAvailability,
 	pending,
 }: RepoListProps) {
+	const t = useTranslations("projects.create.repos");
 	const linked = useLinkedGitProviders();
 	const [picked, setPicked] = useState<string | undefined>(undefined);
 	const [refusal, setRefusal] = useState<string | null>(null);
@@ -138,7 +143,7 @@ export function RepoList({
 	const refusalTarget = {
 		target: {
 			applyFieldErrors: (fields: FieldErrors, summary?: string) =>
-				setRefusal(fields.repoUrl?.[0] ?? summary ?? "This repository cannot be scanned."),
+				setRefusal(fields.repoUrl?.[0] ?? summary ?? t("cannotScan")),
 		},
 	};
 
@@ -171,7 +176,9 @@ export function RepoList({
 		setRefusal(null);
 		if (repos.some((r) => r.repoUrl === repository.url && r.ref === ref)) {
 			setRefusal(
-				`Already added. ${repoLabel(repository.url)}${ref ? ` on ${ref}` : ""} is in this project.`,
+				ref
+					? t("alreadyAddedOnRef", { repo: repoLabel(repository.url), ref })
+					: t("alreadyAdded", { repo: repoLabel(repository.url) }),
 			);
 			return;
 		}
@@ -189,15 +196,15 @@ export function RepoList({
 	return (
 		<div className="border border-border bg-card" data-testid="repo-list">
 			<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-				<span className="vx-eyebrow text-muted-foreground">Repositories</span>
-				<span className="text-ui-xs text-muted-foreground">One project, designed from all of them.</span>
+				<span className="vx-eyebrow text-muted-foreground">{t("heading")}</span>
+				<span className="text-ui-xs text-muted-foreground">{t("subheading")}</span>
 			</div>
 
 			{repos.length > 0 ? (
-				<ul aria-label="Repositories" className="border-t border-border">
+				<ul aria-label={t("heading")} className="border-t border-border">
 					{repos.map((repo) => {
 						const scan: RepoScan = scans.get(repo.scanJobId) ?? { status: "SCANNING", jobStatus: null };
-						const label = rowLabel(repo);
+						const label = rowLabel(repo, t("unnamed"));
 						const failed = scan.status === "FAILED";
 						return (
 							<li
@@ -209,12 +216,12 @@ export function RepoList({
 									<RowState scan={scan} />
 								</span>
 								<span className="min-w-0 truncate font-mono text-ui-md text-foreground">{label}</span>
-								<span className="font-mono text-ui-xs text-muted-foreground">{repo.ref || "default branch"}</span>
+								<span className="font-mono text-ui-xs text-muted-foreground">{repo.ref || t("defaultBranch")}</span>
 								<span
 									role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
 									className="min-w-0 basis-full text-ui-xs text-muted-foreground sm:flex-1 sm:basis-auto"
 								>
-									{rowDetail(scan)}
+									{rowDetail(t, scan)}
 								</span>
 								<span className="ml-auto flex items-center gap-1">
 									{failed && repo.repoUrl ? (
@@ -229,12 +236,12 @@ export function RepoList({
 												rescan.mutate({ repo });
 											}}
 										>
-											Scan again
+											{t("scanAgain")}
 										</Button>
 									) : null}
 									{scan.status === "ERROR" ? (
 										<Button type="button" variant="outline" size="sm" onClick={() => onRetryRead(repo.scanJobId)}>
-											Try again
+											{t("tryAgain")}
 										</Button>
 									) : null}
 									<Button
@@ -242,10 +249,10 @@ export function RepoList({
 										variant="ghost"
 										size="sm"
 										disabled={pending}
-										aria-label={`Remove ${label}`}
+										aria-label={t("removeLabel", { repo: label })}
 										onClick={() => onRemove(repo.scanJobId)}
 									>
-										Remove
+										{t("remove")}
 									</Button>
 								</span>
 							</li>
@@ -257,10 +264,9 @@ export function RepoList({
 			{components.length > 0 ? (
 				<div className="space-y-2 border-t border-border px-3 py-2.5">
 					<p className="text-ui-xs text-muted-foreground">
-						One design from {repos.length === 1 ? "this repository" : "these repositories"}. It opens in
-						Architecture as proposed changes to review; nothing is provisioned.
+						{t("oneDesign", { count: repos.length })}
 					</p>
-					<ul aria-label="Proposed components" className="flex flex-wrap gap-1.5">
+					<ul aria-label={t("proposedComponents")} className="flex flex-wrap gap-1.5">
 						{components.map((change) => (
 							<li key={change.key} className="border border-border px-2 py-1 text-ui-xs text-foreground">
 								{changeLabel(change.component_type, change.key)}
@@ -276,14 +282,14 @@ export function RepoList({
 					onChange={(value) => setPicked(value || undefined)}
 					onRepositorySelect={onRepositorySelect}
 					label=""
-					placeholder={repos.length === 0 ? "Select a repository to import…" : "Add a repository…"}
+					placeholder={repos.length === 0 ? t("selectToImport") : t("addAnother")}
 					providerAvailability={providerAvailability}
 					linkedProviders={linked.data}
 				/>
 				{add.isPending ? (
 					<p role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
 						<Plus aria-hidden="true" className="size-3.5" />
-						Adding {picked ? repoLabel(picked) : "the repository"} and starting its scan.
+						{picked ? t("adding", { repo: repoLabel(picked) }) : t("addingUnnamed")}
 					</p>
 				) : refusal ? (
 					<p role="alert" className="text-ui-sm text-foreground">
@@ -292,13 +298,13 @@ export function RepoList({
 				) : (
 					<p className="text-ui-xs text-muted-foreground">
 						{repos.length === 0
-							? "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers."
-							: SCAN_COST}
+							? t("pickHint")
+							: t("scanCost")}
 					</p>
 				)}
 				{everyFailed ? (
 					<Button type="button" variant="outline" size="sm" onClick={onCreateWithoutScan} disabled={pending}>
-						Create without the scans
+						{t("createWithoutScans")}
 					</Button>
 				) : null}
 			</div>
