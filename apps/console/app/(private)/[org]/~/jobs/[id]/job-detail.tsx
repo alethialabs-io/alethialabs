@@ -49,6 +49,7 @@ import { useState } from "react";
 import JobDetailLoading from "./loading";
 import { JOB_DETAIL_SECTIONS, JOB_VIEWPORT_HEIGHT } from "./detail-column";
 import { JobApprovalNotice } from "./job-approval";
+import { JobFailureSummary } from "./job-failure-summary";
 import { JobLog } from "./job-log";
 import { DeployWarnings, JobOutcome } from "./job-outcome";
 import { JobRunnerLabel } from "./job-runner";
@@ -430,11 +431,13 @@ export function JobDetail({
 								)}
 								{jobState === "FAILED" ? "Job failed" : "Job cancelled"}
 							</p>
-							{jobError && (
-								<p className="mt-1 max-h-24 overflow-y-auto break-all pl-6 text-ui-xs text-text-tertiary">
-									{jobError}
-								</p>
-							)}
+							{/* The errors grouped by cause, with the first one a person can act on said
+							    as a sentence; the raw error stays one click away (job-failure-summary.tsx). */}
+							<JobFailureSummary
+								logs={log.logs}
+								errorMessage={jobError}
+								executionMetadata={job.execution_metadata}
+							/>
 						</div>
 					)}
 					{/* What a deploy went on without. In any status: on a success it is the gap

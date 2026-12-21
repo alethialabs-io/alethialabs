@@ -633,6 +633,7 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 			failMeta = map[string]any{planBindingMetadataKey: string(code)}
 		}
 		failMeta = withCapacityFailure(failMeta, execErr)
+		failMeta = withPermissionFailure(failMeta, execErr)
 		stderrLogger.Close()
 		_ = w.postTerminal(jlog, job.ID, "FAILED", execErr.Error(), failMeta) // logged inside; this path already returns its error
 		return execErr
@@ -1863,7 +1864,7 @@ func shouldMarkOrphanRisk(phase string, wasCancelled bool, ctxErr error) bool {
 }
 
 // failureClassKey and failureHintKey name a failed job's class and the user's next step in
-// execution_metadata. Only a cloud-capacity failure sets them today (#9543).
+// execution_metadata. A cloud-capacity failure (#9543) and a refused cloud permission set them.
 const (
 	failureClassKey = "failure_class"
 	failureHintKey  = "failure_hint"
@@ -1884,6 +1885,27 @@ func withCapacityFailure(meta map[string]any, execErr error) map[string]any {
 		meta = map[string]any{}
 	}
 	meta[failureClassKey] = provisioner.CapacityFailureClass
+	meta[failureHintKey] = f.Hint()
+	return meta
+}
+
+// withPermissionFailure adds the cloud-permission class to a failed job's metadata when execErr is a
+// failure on an action the connected cloud identity was refused (provisioner.ClassifyPermissionError),
+// so the job page can say "the connected role is missing iam:TagPolicy" instead of showing forty
+// copies of the provider's error. A class another branch already recorded wins: a capacity failure
+// is the more specific diagnosis, and it is decided from what the provisioner concluded.
+func withPermissionFailure(meta map[string]any, execErr error) map[string]any {
+	if _, classed := meta[failureClassKey]; classed {
+		return meta
+	}
+	f, ok := provisioner.PermissionFailureOf(execErr)
+	if !ok {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[failureClassKey] = provisioner.PermissionFailureClass
 	meta[failureHintKey] = f.Hint()
 	return meta
 }
