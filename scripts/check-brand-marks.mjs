@@ -26,6 +26,12 @@
 //   · package      — a dependency on, or an import from, a brand-icon library (simple-icons,
 //                    react-icons, …), or a lucide brand glyph (`Github`, `Linkedin`, …): those draw
 //                    a vendor's mark from a copy nobody here sourced or updates.
+//   · email-mark   — an email template (packages/email/src, apps/<app>/emails, apps/<app>/lib/email)
+//                    that draws Alethia's mark itself — an inline `<svg>`, or the bracket path
+//                    `M11 6 H6.5` — instead of `EmailLockup` (packages/email/src/components/lockup.tsx),
+//                    the PNG packages/brand renders from the website's AlethiaLockup. Gmail strips
+//                    inline SVG, and a second drawing is how the email and the website came to show
+//                    two different logos (2026-12-21).
 //   · dangling     — a literal path into the synced tree (`"/aws/…svg"`, `"/icons/x/x-32x32.png"`)
 //                    in tracked source or JSON that resolves to no file in packages/assets/static.
 //
@@ -48,6 +54,17 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const STATIC = "packages/assets/static/";
+/** The one email component allowed to draw the lockup (as the rendered PNG). */
+export const EMAIL_LOCKUP_FILE = "packages/email/src/components/lockup.tsx";
+
+/** Is this source file an email template or email component? */
+export function isEmailSource(path) {
+	return (
+		path.startsWith("packages/email/src/") ||
+		/^apps\/[^/]+\/emails\//.test(path) ||
+		/^apps\/[^/]+\/lib\/email\//.test(path)
+	);
+}
 export const MANIFEST = "packages/assets/brand-marks.json";
 /** Directories under STATIC that hold Alethia's own marks or site art, not a vendor's. */
 export const OWN_DIRS = ["brand/", "mkt-assets/"];
@@ -181,6 +198,11 @@ export function check({ tracked, read, manifest }) {
 			const names = m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0].replace(/Icon$/, ""));
 			for (const n of names) if (LUCIDE_BRANDS.includes(n)) findings.push({ rule: "package", path: p, detail: `imports lucide's ${n} brand glyph` });
 		}
+		if (isEmailSource(p) && p !== EMAIL_LOCKUP_FILE && /\.(tsx|jsx)$/.test(p)) {
+			if (/<svg[\s>]/.test(text) || /M11 6 H6\.5/.test(text)) {
+				findings.push({ rule: "email-mark", path: p, detail: "draws Alethia's mark itself; use <EmailLockup /> from @repo/email/components/lockup" });
+			}
+		}
 		for (const m of text.matchAll(assetPath)) {
 			if (!trackedSet.has(STATIC + m[1].slice(1))) findings.push({ rule: "dangling", path: p, detail: `${m[1]} is not a file in ${STATIC}` });
 		}
@@ -240,6 +262,11 @@ function selfTest() {
 		["a dangling path in a catalog JSON", { tracked: [...base, "packages/core/categories/catalog.json"], files: { "packages/core/categories/catalog.json": '{"icon_url": "/aws/favicon_64x64.png"}' }, marks: [good] }, ["dangling"]],
 		["a resolving mark path", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": 'const src = "/aws/aws-logo.svg";' }, marks: [good] }, []],
 		["a run-time path is not read", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": "const src = `/aws/${n}.svg`;" }, marks: [good] }, []],
+		["an email template drawing the mark", { tracked: [...base, "packages/email/src/components/header.tsx"], files: { "packages/email/src/components/header.tsx": '<svg viewBox="0 0 32 32"><path d="M11 6 H6.5 V26 H11" /></svg>' }, marks: [good] }, ["email-mark"]],
+		["an app's email template with an inline svg", { tracked: [...base, "apps/marketing/emails/release.tsx"], files: { "apps/marketing/emails/release.tsx": "<svg width={22} />" }, marks: [good] }, ["email-mark"]],
+		["the email lockup component may", { tracked: [...base, "packages/email/src/components/lockup.tsx"], files: { "packages/email/src/components/lockup.tsx": "<svg />" }, marks: [good] }, []],
+		["an email template using EmailLockup", { tracked: [...base, "apps/console/emails/invite.tsx"], files: { "apps/console/emails/invite.tsx": "<EmailLayout><EmailLockup /></EmailLayout>" }, marks: [good] }, []],
+		["a console component with an svg is not an email", { tracked: [...base, "apps/console/components/x.tsx"], files: { "apps/console/components/x.tsx": '<svg><path d="M11 6 H6.5 V26 H11" /></svg>' }, marks: [good] }, []],
 		["tests are not read", { tracked: [...base, "apps/console/tests/x.test.tsx"], files: { "apps/console/tests/x.test.tsx": '"/aws/nope.png"' }, marks: [good] }, []],
 	];
 	let failed = 0;
