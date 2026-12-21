@@ -34,7 +34,12 @@ export ALETHIA_WEB_ORIGIN=https://alethia.example.com
 export ALETHIA_RUNNER_ID=<runner-id>
 export ALETHIA_RUNNER_TOKEN=<runner-token>
 export ALETHIA_RUNNER_OPERATOR=self
+export ALETHIA_SANDBOX_BACKEND=passthrough
 ```
+
+`ALETHIA_SANDBOX_BACKEND=passthrough` runs each job in the runner process. To run each job in its
+own container instead, leave it unset and give the runner a container engine. See
+[Sandbox configuration](/reference/sandbox-configuration).
 
 ### Start the runner
 
@@ -59,6 +64,7 @@ proxy, with a token for each job. See [Cloud credentials](/concepts/runner/cloud
 | `ALETHIA_RUNNER_ID` | Yes | The runner ID from registration |
 | `ALETHIA_RUNNER_TOKEN` | Yes | The runner token from registration |
 | `ALETHIA_RUNNER_OPERATOR` | No | `self`, the default. The older `ALETHIA_RUNNER_MODE=self-hosted` still works. |
+| `ALETHIA_SANDBOX_BACKEND` | Yes, without a container engine | `passthrough` runs jobs in the runner process. Unset, the runner runs each job in a container, and does not start without a container engine. |
 | `ALETHIA_RUNNER_PROVIDERS` | No | The clouds this runner serves, separated by commas, such as `aws`. Unset means any. |
 | `ALETHIA_RUNNER_SLOTS` | No | Jobs at once (default `1`). Above `1`, each job runs in its own worker process: run the container with an init (`docker --init`, or `init: true` in Compose) so that stray tools are cleaned up. |
 | `ALETHIA_RUNNER_INSTANCE_ID` | No | A separate ID for each runner when several share a host |

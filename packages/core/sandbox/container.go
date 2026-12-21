@@ -46,6 +46,12 @@ type Container struct {
 	// EgressEnforced reports that the runtime constrains egress (default-deny + IMDS
 	// block). The managed fail-closed gate requires it; local/self dev does not.
 	EgressEnforced bool
+	// NetworkSeparated reports that the stage's network has no route to the host's private
+	// services or to the cloud metadata service, while public egress stays open
+	// (ALETHIA_SANDBOX_NETWORK_SEPARATED=1). It is weaker than EgressEnforced: on a managed
+	// runner it admits a stage the runner marked Trusted (a bundled template), never untrusted
+	// work. The runner verifies the metadata half at start-up before it accepts any job.
+	NetworkSeparated bool
 	// Network is the --network value (e.g. an egress-filtered net name on the fleet, or
 	// "none" for a no-egress stage). Empty uses the runtime default.
 	Network string
@@ -109,9 +115,11 @@ func NewContainerFromEnv(operator string) (Container, error) {
 		Image:          image,
 		Operator:       operator,
 		EgressEnforced: envTrue("ALETHIA_SANDBOX_EGRESS_ENFORCED"),
-		Network:        strings.TrimSpace(os.Getenv("ALETHIA_SANDBOX_NETWORK")),
-		PidsLimit:      512,
-		MemLimit:       envOr("ALETHIA_SANDBOX_MEMORY", "2g"),
+		// Declared by the deployment; the runner re-checks its metadata half at start-up.
+		NetworkSeparated: envTrue("ALETHIA_SANDBOX_NETWORK_SEPARATED"),
+		Network:          strings.TrimSpace(os.Getenv("ALETHIA_SANDBOX_NETWORK")),
+		PidsLimit:        512,
+		MemLimit:         envOr("ALETHIA_SANDBOX_MEMORY", "2g"),
 	}
 	if c.Image == "" {
 		// Reached only by a runner with no published image ref — a locally built or natively run
@@ -143,14 +151,19 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		return fmt.Errorf("container sandbox: spec.WorkDir is required")
 	}
 
-	// Fail-closed managed egress gate: on a managed runner untrusted code must not run
-	// without confirmed egress control — otherwise it curls the metadata service and
-	// recovers the fleet's storage key + bootstrap token. A no-egress stage (chart_scan)
-	// is exempt because it gets --network none.
-	if c.Operator == "managed" && !spec.NoEgress && !c.EgressEnforced {
+	// Fail-closed managed egress gate: on a managed runner a stage must not run without
+	// confirmed network control. Untrusted work needs the default-deny egress allowlist
+	// (EgressEnforced); a stage the runner marked Trusted (a bundled template) may also run on
+	// a separated network (NetworkSeparated: no route to the host's private services or the
+	// metadata service). A no-egress stage (chart_scan) is exempt because it gets
+	// --network none. Spec.Trusted defaults to false, so a call site that does not say
+	// gets the strict rule.
+	networkControlled := c.EgressEnforced || (spec.Trusted && c.NetworkSeparated)
+	if c.Operator == "managed" && !spec.NoEgress && !networkControlled {
 		return fmt.Errorf(
 			"container sandbox: refusing to run %q job %s on a managed runner without egress enforcement "+
-				"(set ALETHIA_SANDBOX_EGRESS_ENFORCED=1 once the default-deny egress net is wired)",
+				"(set ALETHIA_SANDBOX_EGRESS_ENFORCED=1 once the default-deny egress net is wired; "+
+				"ALETHIA_SANDBOX_NETWORK_SEPARATED=1 admits bundled-template stages only)",
 			spec.Kind, spec.JobID)
 	}
 
