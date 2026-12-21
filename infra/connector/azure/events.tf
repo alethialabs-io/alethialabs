@@ -10,11 +10,8 @@
 # NOTE: deploy/verify in a real Azure subscription. The console ingester + normalized contract are live;
 # this is the in-subscription forwarder half.
 
-# subscription_id / app_name / alethia_aws_account_id are declared in main.tf (same module).
-variable "location" {
-  type    = string
-  default = "eastus"
-}
+# subscription_id and location are declared in main.tf (same module). Declaring either here again is
+# a "Duplicate variable declaration" that fails `tofu validate` for the whole directory.
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
@@ -67,11 +64,11 @@ resource "azurerm_linux_function_app" "forwarder" {
 
 # Subscription-scoped system topic for resource changes.
 resource "azurerm_eventgrid_system_topic" "subscription" {
-  name                   = "alethia-subscription-events"
-  resource_group_name    = azurerm_resource_group.forwarder.name
-  location               = "global"
-  source_arm_resource_id = "/subscriptions/${var.subscription_id}"
-  topic_type             = "Microsoft.Resources.Subscriptions"
+  name                = "alethia-subscription-events"
+  resource_group_name = azurerm_resource_group.forwarder.name
+  location            = "global"
+  source_resource_id  = "/subscriptions/${var.subscription_id}"
+  topic_type          = "Microsoft.Resources.Subscriptions"
 }
 
 # Route VNet/subnet write+delete events to the forwarder function.

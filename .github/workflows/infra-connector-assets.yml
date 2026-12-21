@@ -5,6 +5,7 @@ on:
     paths:
       - 'infra/connector-assets/**'
       - 'infra/connector/**'
+      - '.github/workflows/infra-connector-assets.yml'
   push:
     branches: [main]
     paths:
@@ -61,6 +62,61 @@ jobs:
         uses: ./.github/actions/iac-checks
         with:
           working-directory: ${{ env.TF_DIR }}
+
+  # The customer-run connector modules (infra/connector/<cloud>), validated against the provider
+  # range each one declares. Nothing ran `tofu validate` on them before #9686, so when azurerm 5.0
+  # removed `parent_id` / `resource_group_name` from the federated credential, the Azure module's
+  # `>= 3.80` pin resolved 5.x on every fresh init and no customer could apply it — and nothing here
+  # went red. Each leg pins one end of the declared range with an override file (OpenTofu merges
+  # `*_override.tf` over the module, replacing the version constraint), so a module that only works
+  # at one end of its own range fails here instead of on a customer's laptop. No backend, no creds.
+  connector-modules:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Floor of `>= 4.65, < 6.0`: 4.65 is the first release with `user_assigned_identity_id`.
+          - { dir: infra/connector/azure, provider: azurerm, pin: "= 4.65.0", leg: azurerm-4.65-floor }
+          - { dir: infra/connector/azure, provider: azurerm, pin: "~> 4.65", leg: azurerm-4.x-latest }
+          # Empty pin: the module's own constraint, i.e. what a customer's fresh `tofu init` gets.
+          - { dir: infra/connector/azure, provider: azurerm, pin: "", leg: azurerm-declared-range }
+    name: Connector module validate (${{ matrix.leg }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: tofu fmt (check)
+        working-directory: ${{ matrix.dir }}
+        run: tofu fmt -check
+
+      - name: Pin the provider for this leg
+        if: matrix.pin != ''
+        working-directory: ${{ matrix.dir }}
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          PIN: ${{ matrix.pin }}
+        run: |
+          cat > ci_pin_override.tf <<EOF
+          terraform {
+            required_providers {
+              ${PROVIDER} = {
+                source  = "hashicorp/${PROVIDER}"
+                version = "${PIN}"
+              }
+            }
+          }
+          EOF
+
+      - name: OpenTofu validate (no backend, no creds)
+        working-directory: ${{ matrix.dir }}
+        run: |
+          tofu init -backend=false -input=false
+          tofu version
+          tofu validate
 
   apply:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
