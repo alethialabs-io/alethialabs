@@ -14,6 +14,7 @@ import { formatMonthlyRate, formatRelative } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import type { ProjectListItem } from "@/app/server/actions/projects";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ProjectActionsMenu } from "@/components/overview/project-actions-menu";
 import { orgHref, projectHref } from "@/lib/routing";
@@ -38,6 +39,7 @@ export function ProjectCard({
 	cloudUnavailable: string | null;
 }) {
 	const t = useTranslations("overview.card");
+	const formatLocale = useFormatLocale();
 	const href = project.slug ? projectHref(orgSlug, project.slug) : orgHref(orgSlug);
 	const provider = project.cloud_provider;
 	const repo = project.repositories[0];
@@ -91,7 +93,7 @@ export function ProjectCard({
 						<ClockSlot
 							sizer={t("deployedSizer")}
 							className="justify-items-end truncate text-ui-xs text-muted-foreground"
-							render={() => t("deployed", { when: formatRelative(deployedAt) })}
+							render={() => t("deployed", { when: formatRelative(deployedAt, undefined, formatLocale) })}
 						/>
 					) : (
 						<span className="truncate text-ui-xs text-muted-foreground">{t("neverDeployed")}</span>

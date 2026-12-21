@@ -26,6 +26,7 @@ import { AlertTriangle, Link2, Lock, X } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { RegionError } from "@repo/ui/region-error";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { orpc } from "@/lib/rpc/client";
 import type { ApprovalSheet as ApprovalSheetData } from "@/lib/rpc/procedures/approvals";
@@ -221,6 +222,7 @@ function SheetBody({
 	const { viewer } = useViewer();
 	const t = useTranslations("approvals.sheet");
 	const words = useApprovalWords();
+	const formatLocale = useFormatLocale();
 	const title = approvalTitle(approval, words);
 	const link = () => {
 		const href = `${window.location.origin}/${orgSlug}/~/approvals?selected=${approval.id}`;
@@ -245,7 +247,7 @@ function SheetBody({
 					</div>
 					<SheetTitle className="mt-1.5 text-ui-xl text-text-primary">{title}</SheetTitle>
 					<SheetDescription className="mt-0.5 text-ui-sm text-text-secondary">
-						{t("requestedThrough", { when: formatRelative(approval.created_at), name: requesterName(approval, words) })}
+						{t("requestedThrough", { when: formatRelative(approval.created_at, undefined, formatLocale), name: requesterName(approval, words) })}
 					</SheetDescription>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">

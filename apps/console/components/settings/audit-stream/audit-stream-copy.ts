@@ -160,7 +160,8 @@ export function deliveryFacts(
 	locale: Locale = "en",
 ): { fact: string; note: string | null } {
 	const t = copyIn(locale);
-	const at = (iso: string) => formatDate(iso, "datetime", undefined, dateLocaleFor(locale));
+	const dateLocale = dateLocaleFor(locale);
+	const at = (iso: string) => formatDate(iso, "datetime", undefined, dateLocale);
 	const since = at(dest.startsAt);
 	if (!dest.enabled) {
 		return {
@@ -173,16 +174,16 @@ export function deliveryFacts(
 			if (dest.lastSuccessAt === null) {
 				return { fact: t("waiting", { since }), note: null };
 			}
-			return { fact: t("lastDelivered", { when: formatRelative(dest.lastSuccessAt, now), since }), note: null };
+			return { fact: t("lastDelivered", { when: formatRelative(dest.lastSuccessAt, now, dateLocale), since }), note: null };
 		case "failing": {
 			const parts = [
 				dest.stateChangedAt
 					? t("attemptsSince", { attempts: attempts(dest.consecutiveFailures, locale), since: at(dest.stateChangedAt) })
 					: attempts(dest.consecutiveFailures, locale),
 				dest.nextAttemptAt
-					? t("retryingNext", { when: formatRelative(dest.nextAttemptAt, now) })
+					? t("retryingNext", { when: formatRelative(dest.nextAttemptAt, now, dateLocale) })
 					: t("retrying"),
-				dest.lastSuccessAt ? t("lastDeliveredLower", { when: formatRelative(dest.lastSuccessAt, now) }) : t("nothingYet"),
+				dest.lastSuccessAt ? t("lastDeliveredLower", { when: formatRelative(dest.lastSuccessAt, now, dateLocale) }) : t("nothingYet"),
 			];
 			return {
 				fact: parts.join(" · "),

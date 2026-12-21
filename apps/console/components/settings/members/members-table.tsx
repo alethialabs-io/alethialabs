@@ -37,6 +37,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { type ActionResult, describeActionError } from "@/lib/actions/result";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { type KeysetList, useKeysetList } from "@/lib/query/use-keyset-list";
 import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
@@ -46,7 +47,7 @@ import type { MembersListRow } from "@/lib/queries/members";
 import { orpc } from "@/lib/rpc/client";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useMembersFilters } from "@/lib/stores/use-settings-filters";
-import { formatRelative } from "@repo/format";
+import { type DateLocale, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import {
@@ -388,10 +389,11 @@ export function invitationExpiry(
   expiresAt: string,
   asOf: string | undefined,
   t: MembersT,
+  locale: DateLocale = "en-GB",
 ): { label: string; expired: boolean } {
   const now = asOf ? new Date(asOf) : undefined;
   const expired = new Date(expiresAt).getTime() <= (now ?? new Date()).getTime();
-  const when = formatRelative(expiresAt, now);
+  const when = formatRelative(expiresAt, now, locale);
   return { label: expired ? t("expired", { when }) : t("expires", { when }), expired };
 }
 
@@ -723,7 +725,7 @@ async function runBulk(steps: BulkStep[], t: MembersT): Promise<BulkOutcome> {
  * One row of the `members.page` read as the table renders it — a member or a pending invitation.
  * Every relative time is measured from the row's own `asOf` (the instant its page was read, #5377).
  */
-function toRowView(r: MembersListRow, t: MembersT): MemberRowView {
+function toRowView(r: MembersListRow, t: MembersT, locale: DateLocale = "en-GB"): MemberRowView {
   const asOf = new Date(r.asOf);
   if (r.kind === "member") {
     return {
@@ -737,7 +739,7 @@ function toRowView(r: MembersListRow, t: MembersT): MemberRowView {
       role: r.role,
       teams: r.teams,
       status: r.status === "suspended" ? "suspended" : "active",
-      activity: r.lastActiveAt ? formatRelative(r.lastActiveAt, asOf) : "—",
+      activity: r.lastActiveAt ? formatRelative(r.lastActiveAt, asOf, locale) : "—",
       isYou: r.isYou,
       roleManagedBy: r.roleManagedBy ? r.roleManagedBy.groups : undefined,
       managedTeams:
@@ -756,7 +758,7 @@ function toRowView(r: MembersListRow, t: MembersT): MemberRowView {
     // active", which is `whitespace-nowrap`: "invited less than a minute ago" there widened that
     // column until the row's last column — the "Manage …" trigger — was pushed past the table's clip
     // edge.
-    meta: t("invitedBy", { name: r.inviterName, when: formatRelative(r.createdAt, asOf) }),
+    meta: t("invitedBy", { name: r.inviterName, when: formatRelative(r.createdAt, asOf, locale) }),
     avatar: userInitials({ email: r.email }),
     role: r.role,
     teams: [],
@@ -765,7 +767,7 @@ function toRowView(r: MembersListRow, t: MembersT): MemberRowView {
     isYou: false,
     // When its link stops working (#6827, CON-PB2): Better Auth keeps an expired invitation
     // `pending`, so this comparison is the only thing that tells the two apart.
-    expiry: invitationExpiry(r.expiresAt, r.asOf, t),
+    expiry: invitationExpiry(r.expiresAt, r.asOf, t, locale),
   };
 }
 
@@ -791,6 +793,7 @@ function oneRowList(row: MemberRowView): KeysetList<MemberRowView> {
 /** Settings · Members: the filterable members + invitations table and its confirmations. */
 export function MembersTable() {
   const t = useTranslations("settings.members");
+  const formatLocale = useFormatLocale();
   const words = useNoticeCopy();
   // The gate is the SERVER's answer, prefetched with the rows (#6129, F017): whether this org may
   // manage members (the select and actions columns) and invite, and why not. `canManage` unlocks
@@ -943,7 +946,7 @@ export function MembersTable() {
   // is viewing (`isYou`) and WHEN each page was read (`asOf`) both come from the payload, never from
   // this renderer: the route dehydrates the payload, so the server render and the hydrating client
   // read the same values and produce the same markup (#5377, React #418).
-  const rows = useMemo(() => list.rows.map((r) => toRowView(r, t)), [list.rows, t]);
+  const rows = useMemo(() => list.rows.map((r) => toRowView(r, t, formatLocale)), [list.rows, t, formatLocale]);
   // The table renders the SAME list, its rows mapped for display: the footer, the busy state and
   // the stale notice all still read the list's own paging state.
   const tableList = useMemo<KeysetList<MemberRowView>>(() => ({ ...list, rows }), [list, rows]);
@@ -961,7 +964,7 @@ export function MembersTable() {
     retry: retryUnlessRefused,
   });
   const selectedRow = loadedSelected ?? selectedRead.data?.rows.find((r) => r.id === selectedId);
-  const linked = useMemo(() => (selectedRow ? oneRowList(toRowView(selectedRow, t)) : null), [selectedRow, t]);
+  const linked = useMemo(() => (selectedRow ? oneRowList(toRowView(selectedRow, t, formatLocale)) : null), [selectedRow, t, formatLocale]);
   const clearSelection = useCallback(() => {
     window.history.replaceState(
       null,

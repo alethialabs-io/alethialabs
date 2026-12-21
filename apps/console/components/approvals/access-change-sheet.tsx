@@ -36,6 +36,7 @@ import {
 	GroupMappingApprovalPreview,
 	previewedGroupMappingChange,
 } from "@/components/settings/sso-group-mapping/approval-preview";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ApprovalLockout, asksToEnforceSso } from "@/components/settings/sso-policy/approval-lockout";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
@@ -178,6 +179,7 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 	const t = useTranslations("approvals.access");
 	const ts = useTranslations("approvals.sheet");
 	const words = useApprovalWords();
+	const formatLocale = useFormatLocale();
 	const through = requestedThrough(request, words);
 	const groupMappingChange = previewedGroupMappingChange(request.feature, request.change);
 	return (
@@ -190,7 +192,7 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 					</div>
 					<SheetTitle className="mt-1.5 text-ui-xl text-text-primary">{request.feature_label}</SheetTitle>
 					<SheetDescription className="mt-0.5 text-ui-sm text-text-secondary">
-						{ts("requestedThrough", { when: formatRelative(request.created_at), name: through.name })}
+						{ts("requestedThrough", { when: formatRelative(request.created_at, undefined, formatLocale), name: through.name })}
 					</SheetDescription>
 				</div>
 				<CloseButton closeRef={closeRef} />

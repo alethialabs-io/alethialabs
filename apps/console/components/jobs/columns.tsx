@@ -26,6 +26,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { useTranslations } from "next-intl";
 import { jobTypeLabel } from "@/components/jobs/jobs-facets";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 export { JOB_TYPES };
 
@@ -110,6 +111,7 @@ export function useSecondsClock(): number | null {
  */
 export function RelativeTime({ at }: { at: Date | string }) {
   const hydrated = useHydrated();
+  const formatLocale = useFormatLocale();
   const instant = new Date(at);
   // A value that is not a date (a malformed string, Postgres `infinity`) must not take the whole
   // table down: `toISOString()` throws on it, and `formatRelative` already answers "—".
@@ -118,7 +120,7 @@ export function RelativeTime({ at }: { at: Date | string }) {
   }
   return (
     <time dateTime={instant.toISOString()} className="text-xs text-muted-foreground">
-      <ClockSlot sizer={RELATIVE_SIZER}>{hydrated ? formatRelative(instant) : null}</ClockSlot>
+      <ClockSlot sizer={RELATIVE_SIZER}>{hydrated ? formatRelative(instant, undefined, formatLocale) : null}</ClockSlot>
     </time>
   );
 }

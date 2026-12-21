@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { decideApplyApproval } from "@/app/server/actions/approvals";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { type InAppApprovalDetail, readInAppApproval, startInAppApproval } from "@/lib/agent/approval-actions";
 import type { InAppApprovalOutput } from "@/lib/agent/approval-output";
 import { IN_APP_APPROVAL_KEY } from "@/lib/query/topics";
@@ -57,6 +58,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 	});
 	const t = useTranslations("agent.inApp");
 	const ta = useTranslations("agent.approval");
+	const formatLocale = useFormatLocale();
 	const [message, setMessage] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const now = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
@@ -156,7 +158,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 					</div>
 					<div className="vx-eyebrow text-ui-3xs">
 						{t("requestedBy", { digest })}
-						{now && live ? t("expires", { when: formatRelative(request.expires_at, now) }) : ""}
+						{now && live ? t("expires", { when: formatRelative(request.expires_at, now, formatLocale) }) : ""}
 					</div>
 				</div>
 			</div>

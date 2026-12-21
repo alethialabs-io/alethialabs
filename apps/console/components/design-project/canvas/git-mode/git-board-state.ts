@@ -28,7 +28,7 @@ import type {
 	GitOpenChange,
 	GitPlanLine,
 } from "@/lib/rpc/procedures/canvas";
-import { formatRelative } from "@repo/format";
+import { type DateLocale, formatRelative } from "@repo/format";
 import { countOf, planCountsSentence } from "../review/changeset-status";
 
 /** Where a git-managed project's design lives, as the banner and the notices name it. */
@@ -117,11 +117,17 @@ function boardCommit(sha: string | null): string {
 }
 
 /** What the banner says for `state` on `target`, with what the last merge's sync recorded. */
-export function bannerView(state: BannerState, target: DesignTarget, lastMerge: GitLastMerge | null = null, now?: Date): BannerView {
+export function bannerView(
+	state: BannerState,
+	target: DesignTarget,
+	lastMerge: GitLastMerge | null = null,
+	now?: Date,
+	locale: DateLocale = "en-GB",
+): BannerView {
 	switch (state.kind) {
 		case "synced": {
 			// "Synced 3f9c2e1 · 2 hours ago" once the sync recorded when; the commit alone before that.
-			const when = lastMerge?.syncedAt && lastMerge.mergeSha === state.sha ? ` · ${formatRelative(lastMerge.syncedAt, now)}` : "";
+			const when = lastMerge?.syncedAt && lastMerge.mergeSha === state.sha ? ` · ${formatRelative(lastMerge.syncedAt, now, locale)}` : "";
 			return {
 				tier: "active",
 				status: `Synced ${shortSha(state.sha)}${when}`,
