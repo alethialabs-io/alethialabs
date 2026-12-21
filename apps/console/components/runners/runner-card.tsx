@@ -105,7 +105,7 @@ export function RunnerCard({
 						{runner.is_default && (
 							<>
 								<Star className="h-3 w-3 shrink-0 fill-foreground text-foreground" aria-hidden />
-								<span className="sr-only">Default runner</span>
+								<span className="sr-only">{t("defaultRunner")}</span>
 							</>
 						)}
 					</div>

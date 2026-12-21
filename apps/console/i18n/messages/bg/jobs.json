@@ -253,5 +253,28 @@
 		"showEarlier": "Покажи по-ранните редове",
 		"earlierHidden": "{count, plural, one {# по-ранен ред не е показан} other {# по-ранни реда не са показани}}",
 		"jumpToLatest": "Към най-новото"
+	},
+	"failureSummary": {
+		"andMore": " и още {count}",
+		"byCause": "Грешки по причина",
+		"showMoreCauses": "Покажи още {count, plural, one {# причина} other {# причини}}",
+		"hideRaw": "Скрий суровата грешка",
+		"showRaw": "Покажи суровата грешка",
+		"everyLine": "Всеки ред е в лога по-долу."
+	},
+	"engine": {
+		"title": "OpenTofu engine",
+		"requested": "Поискана",
+		"running": "Изпълнявана",
+		"reported": "{version} според самия binary",
+		"sourceLabel": "Източник",
+		"why": "Защо:",
+		"warning": "Предупреждение",
+		"source": {
+			"baked": "Вграден в runner-а",
+			"download": "Изтеглен и проверен",
+			"cache": "От кеша на runner-а",
+			"path": "От PATH на runner-а"
+		}
 	}
 }

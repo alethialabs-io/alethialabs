@@ -253,5 +253,28 @@
 		"showEarlier": "Show earlier lines",
 		"earlierHidden": "{count, plural, one {# earlier line is not drawn} other {# earlier lines are not drawn}}",
 		"jumpToLatest": "Jump to latest"
+	},
+	"failureSummary": {
+		"andMore": " and {count} more",
+		"byCause": "Errors by cause",
+		"showMoreCauses": "{count, plural, one {Show # more cause} other {Show # more causes}}",
+		"hideRaw": "Hide the raw error",
+		"showRaw": "Show the raw error",
+		"everyLine": "Every line is in the log below."
+	},
+	"engine": {
+		"title": "OpenTofu engine",
+		"requested": "Requested",
+		"running": "Running",
+		"reported": "{version} reported by the binary",
+		"sourceLabel": "Source",
+		"why": "Why:",
+		"warning": "Warning",
+		"source": {
+			"baked": "Baked into the runner",
+			"download": "Downloaded and verified",
+			"cache": "From the runner's engine cache",
+			"path": "From the runner's PATH"
+		}
 	}
 }

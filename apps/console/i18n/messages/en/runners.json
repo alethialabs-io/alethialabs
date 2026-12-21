@@ -89,7 +89,8 @@
 		"provisioned": "Provisioned",
 		"lastSeen": "Last seen",
 		"never": "Never",
-		"edit": "Edit"
+		"edit": "Edit",
+		"defaultRunner": "Default runner"
 	},
 	"versions": {
 		"queued": "{count, plural, one {# update queued} other {# updates queued}}",

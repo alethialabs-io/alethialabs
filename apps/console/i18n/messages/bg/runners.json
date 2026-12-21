@@ -89,7 +89,8 @@
 		"provisioned": "Работил",
 		"lastSeen": "Последно видян",
 		"never": "Никога",
-		"edit": "Редактирай"
+		"edit": "Редактирай",
+		"defaultRunner": "Runner по подразбиране"
 	},
 	"versions": {
 		"queued": "{count, plural, one {# обновяване е в опашката} other {# обновявания са в опашката}}",

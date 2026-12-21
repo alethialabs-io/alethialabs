@@ -413,5 +413,9 @@
 		"oldRunner": "A runner older than this setting deploys as before and does not apply it. The Deploy tab shows the mode each namespace actually got.",
 		"cancel": "Cancel",
 		"save": "Save"
+	},
+	"destroyFromList": {
+		"queued": "Destroy queued",
+		"queuedMany": "Destroy queued for {count} environments"
 	}
 }

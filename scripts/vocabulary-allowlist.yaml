@@ -28,7 +28,15 @@
 #       reason: what the word means here
 #     (or `lifts: "#<issue>"` in place of `reason`)
 entries:
-  - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
+  - file: apps/console/app/(private)/[org]/[project]/architecture/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/[project]/clusters/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/[project]/page.tsx
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
@@ -40,7 +48,7 @@ entries:
     phrase: "configuration"
     count: 1
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
+  - file: apps/console/app/(private)/[org]/~/new/page.tsx
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
@@ -188,6 +196,14 @@ entries:
     phrase: "Apply"
     count: 1
     reason: "a promotion option (carry the source's deletions over), not a queued deploy"
+  - file: apps/console/components/evidence/evidence-empty.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/gifts/redeem/redeem-copy.ts
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/header-breadcrumbs.tsx
     phrase: "team"
     count: 1
@@ -196,6 +212,26 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/onboarding/setup-guide.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/onboarding/setup-guide.tsx
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/settings/access/access-manager.tsx
+    phrase: "team"
+    count: 9
+    reason: "the Teams object, a grant subject"
+  - file: apps/console/components/settings/activity/humanize-event.ts
+    phrase: "infrastructure"
+    count: 1
+    reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
+  - file: apps/console/components/settings/activity/humanize-event.ts
+    phrase: "team"
+    count: 2
+    reason: "the Teams object, an activity category"
   - file: apps/console/components/settings/connected/connected-agents-board.ts
     phrase: "identity"
     count: 1
@@ -240,6 +276,46 @@ entries:
     phrase: "workspace"
     count: 2
     reason: "the AI guard's refusal sentences (lib/billing/ai-guard.ts), mirrored byte for byte so the chat error can recognise and translate them"
+  - file: apps/console/i18n/messages/en/connectors.json
+    phrase: "configuration"
+    count: 2
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "Apply"
+    count: 1
+    reason: "a promotion option (carry the source's deletions over), not a queued deploy"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "configuration"
+    count: 3
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "Processing"
+    count: 1
+    reason: "the job status PROCESSING as the runner reports it, moved unchanged from lib/jobs (outside the scan); the in-flight labels themselves come from vocabulary.ts"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "Provision"
+    count: 2
+    reason: "a job type's one-line description, moved unchanged from lib/jobs (outside the scan); the type's label beside it is Deploy"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "configuration"
+    count: 4
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "infrastructure"
+    count: 5
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/runners.json
+    phrase: "Provision"
+    count: 1
+    reason: "creating a runner machine in a cloud account, not a queued deploy of a project"
+  - file: apps/console/i18n/messages/en/runners.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/billing-settings.json
     phrase: "Apply"
     count: 1
@@ -364,3 +440,5 @@ entries:
     phrase: "team"
     count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
+  - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
+  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
