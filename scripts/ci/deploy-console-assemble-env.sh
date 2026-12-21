@@ -203,6 +203,8 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "ALETHIA_DB_NAME=alethia"
   emit ALETHIA_DB_PASSWORD
   emit ALETHIA_APP_DB_PASSWORD
+  # The operator read role's password (alethia_readonly); migrate grants it LOGIN only when set.
+  emit ALETHIA_READONLY_DB_PASSWORD
   emit OPENFGA_DB_PASSWORD
   emit ALETHIA_STORAGE_ACCESS_KEY_ID
   emit ALETHIA_STORAGE_SECRET_ACCESS_KEY
