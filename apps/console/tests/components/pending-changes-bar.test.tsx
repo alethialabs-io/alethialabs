@@ -167,6 +167,28 @@ describe("PendingChangesBar: one render per state", () => {
 		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
 	});
 
+	// Beta run 2026-12-21: a first deploy created 96 resources and was cancelled; plans ran after it,
+	// and the bar said "Not deployed yet".
+	it("a deploy that stopped part-way: says partially deployed, how it ended, and links to it", () => {
+		renderBar({
+			deployState: "never",
+			partialDeploy: { jobId: "job-7", outcome: "cancelled" },
+			recentJobs: [
+				{ id: "plan-2", type: "PLAN", status: "SUCCESS", createdAt: "2026-12-21T10:00:00.000Z" },
+				{ id: "job-7", type: "DEPLOY", status: "CANCELLED", createdAt: "2026-12-21T09:00:00.000Z" },
+			],
+		});
+		expect(bar()).toHaveAttribute("data-state", "partial");
+		expect(within(bar()).getByText("Partially deployed")).toBeInTheDocument();
+		expect(within(bar()).getByText("Last deploy cancelled")).toBeInTheDocument();
+		expect(within(bar()).queryByText("Not deployed yet")).toBeNull();
+		expect(within(bar()).getByRole("link", { name: "View log" })).toHaveAttribute(
+			"href",
+			"/acme/~/jobs?job=job-7",
+		);
+		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
+	});
+
 	it("issues in the draft: a button says how many and opens the review", async () => {
 		// An unconfigured project has issues of its own (no name, no cloud account).
 		renderBar();

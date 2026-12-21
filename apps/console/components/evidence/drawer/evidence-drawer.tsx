@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The evidence detail drawer — the full drill-down in-place (no bounce to the job page).
-// Three tabs over one environment, ALWAYS all rendered: Report (per-control verdicts +
+// Four tabs over one environment, ALWAYS all rendered: Report (per-control verdicts +
 // findings + coverage blind-spots + env waivers), Receipt (signed/unsigned + field grid +
-// sealed exception + download), and Drift (per-resource divergence). A tab without data
+// sealed exception + download), Drift (per-resource divergence), and Security (the scan's
+// status and its reason). A tab without data
 // shows a purposeful empty state — the sheet can never open blank.
 //
 // The project name is the sheet's `SheetTitle` and the environment line its `SheetDescription`, so
@@ -28,6 +29,7 @@ import { EvIcon, isKnownCloud, stageTextClass } from "../evidence-status";
 import { DriftTab } from "./drift-tab";
 import { ReceiptTab } from "./receipt-tab";
 import { ReportTab } from "./report-tab";
+import { SecurityTab } from "./security-tab";
 
 /** The evidence detail drawer for one environment. */
 export function EvidenceDrawer({
@@ -106,6 +108,7 @@ export function EvidenceDrawer({
 								<TabsTrigger value="report">Report</TabsTrigger>
 								<TabsTrigger value="receipt">Receipt</TabsTrigger>
 								<TabsTrigger value="drift">Drift</TabsTrigger>
+								<TabsTrigger value="security">Security</TabsTrigger>
 							</TabsList>
 
 							<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-4">
@@ -117,6 +120,9 @@ export function EvidenceDrawer({
 								</TabsContent>
 								<TabsContent value="drift">
 									<DriftTab row={row} />
+								</TabsContent>
+								<TabsContent value="security">
+									<SecurityTab org={org} row={row} />
 								</TabsContent>
 							</div>
 						</Tabs>
