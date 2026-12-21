@@ -29,15 +29,16 @@ function subscribeNever(): () => void {
 
 /**
  * The interface language without next-intl: this page replaces the root layout, so its provider is
- * gone. The same rule as `i18n/request.ts` — the `NEXT_LOCALE` cookie, else the browser's languages —
- * read in the browser; the server render (and its hydration) says English.
+ * gone. The same rule as `i18n/request.ts` — the language saved in account settings (`LOCALE_COOKIE`),
+ * else, on the purchase path only, the browser's languages — read in the browser; the server render
+ * (and its hydration) says English.
  */
 function readBrowserLocale(): Locale {
 	const cookie = document.cookie
 		.split("; ")
 		.find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
 		?.slice(LOCALE_COOKIE.length + 1);
-	return resolveLocale(cookie, navigator.languages.join(","));
+	return resolveLocale(cookie, navigator.languages.join(","), window.location.pathname);
 }
 
 /** English, for the server render. */
