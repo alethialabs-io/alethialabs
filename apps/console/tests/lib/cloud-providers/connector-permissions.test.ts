@@ -72,7 +72,7 @@ function preTagPolicyDocuments(): unknown[] {
 	}));
 }
 
-const ROLE = "arn:aws:iam::270587882865:role/AlethiaProvisionerRole";
+const ROLE = "arn:aws:iam::123456789012:role/AlethiaProvisionerRole";
 
 /** A fake IAM answering from fixed data; each method can be made to fail like a denied call. */
 function fakePort(over: Partial<AwsIamPort> = {}): AwsIamPort {
