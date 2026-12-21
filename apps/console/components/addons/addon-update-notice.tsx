@@ -12,7 +12,9 @@
 // pull request that changes that one field (#6549), which the user reviews and merges. A pull
 // request the user closed is said, and only reopened when they press "Open it again".
 
+import { useTranslations } from "next-intl";
 import { ShieldAlert } from "lucide-react";
+import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import type { GitopsBumpResult } from "@/lib/addons/gitops-bump/service";
@@ -54,37 +56,38 @@ function shownPull(
  * version the bump moves the file to: the install's pin, else the catalog's (what a deploy seeds).
  */
 function GitopsBumpOffer({ bump, version }: { bump: GitopsBumpView; version: string }) {
+	const t = useTranslations("projects.addons.update");
 	const pull = shownPull(bump, version);
 	const refused = bump.result?.status === "refused" ? bump.result : null;
 	return (
 		<div className="space-y-2" data-testid="gitops-bump">
 			{pull && (
 				<p>
-					{pull.state === "open" && "Pull request "}
-					{pull.state === "merged" && "Pull request "}
-					{pull.state === "declined" && "You closed pull request "}
-					<a href={pull.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-						#{pull.number}
-					</a>
-					{pull.state === "open" && ` moves the file to ${pull.version}. Review and merge it in your repo.`}
-					{pull.state === "merged" && ` was merged. The next deploy reads ${pull.version} from the file.`}
-					{pull.state === "declined" && ` for ${pull.version} without merging it, so Alethia does not open it again unless you ask.`}
+					{t.rich(`pull.${pull.state}`, {
+						number: pull.number,
+						version: pull.version,
+						link: (chunks) => (
+							<a href={pull.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+								{chunks}
+							</a>
+						),
+					})}
 				</p>
 			)}
 			{refused && <p role="alert">{refused.message}</p>}
 			{!pull && (
 				<Button type="button" size="sm" variant="outline" disabled={bump.pending} onClick={() => bump.onRequest(false)}>
-					Open a pull request to {version}
+					{t("openPull", { version })}
 				</Button>
 			)}
 			{(!pull || pull.state === "declined") && bump.repo && (
 				<p className="text-muted-foreground">
-					It is opened in <code>{bump.repo}</code>, with your own GitHub account.
+					{t.rich("openedIn", { repo: bump.repo, code: (chunks) => <code>{chunks}</code> })}
 				</p>
 			)}
 			{pull?.state === "declined" && (
 				<Button type="button" size="sm" variant="outline" disabled={bump.pending} onClick={() => bump.onRequest(true)}>
-					Open it again
+					{t("openAgain")}
 				</Button>
 			)}
 		</div>
@@ -109,6 +112,8 @@ export function AddonUpdateNotice({
   /** GitOps mode: the bump pull request, when the card can request one. */
   bump?: GitopsBumpView;
 }) {
+  const t = useTranslations("projects.addons.update");
+  const code = (chunks: ReactNode) => <code>{chunks}</code>;
   const { security, catalogVersion } = notice;
   // The version a GitOps bump moves the file to: the stored pin, else the catalog's. The same
   // `row.version ?? def.version` the bump itself resolves (lib/addons/gitops-bump/service.ts).
@@ -117,8 +122,8 @@ export function AddonUpdateNotice({
   // file change it names read as the one that carries that release's fix.
   const pinNotSecurity = security !== null && bumpVersion !== catalogVersion;
   const title = security
-    ? `Security update: ${name} ${catalogVersion}`
-    : `The catalog now ships ${name} ${catalogVersion}`;
+    ? t("securityTitle", { name, version: catalogVersion })
+    : t("catalogTitle", { name, version: catalogVersion });
   return (
     <Alert
       variant={security ? "destructive" : "default"}
@@ -131,26 +136,20 @@ export function AddonUpdateNotice({
       <AlertDescription className="space-y-2">
         {notice.kind === "pin-behind" ? (
           <p>
-            This environment is pinned to <code>{notice.installedVersion}</code>. The pin is your
-            decision, so Alethia does not move it. Update it here, or clear the Chart version field
-            below to follow the catalog.
+            {t.rich("pinBehind", { version: notice.installedVersion ?? "", code })}
           </p>
         ) : (
           <p>
-            This add-on is managed in your apps repo. <code>addons/{addonId}.yaml</code> decides the
-            chart version, and Alethia never rewrites that file. To move, set{" "}
-            <code>spec.source.targetRevision</code> there to <code>{bumpVersion}</code>
-            {bumpVersion !== catalogVersion && ", the version this environment is pinned to"}. Each
-            deploy reads the file and names an older version on the Deploy tab. On GitHub, Alethia
-            can open a pull request that changes only that field, for you to review.
+            {t.rich(bumpVersion !== catalogVersion ? "gitopsPinned" : "gitops", {
+              addonId,
+              version: bumpVersion,
+              code,
+            })}
           </p>
         )}
         {notice.kind === "gitops" && pinNotSecurity && (
           <p data-testid="gitops-pin-not-security">
-            The security release is <code>{catalogVersion}</code>. This environment is pinned to{" "}
-            <code>{bumpVersion}</code>, so a change to <code>{bumpVersion}</code> is not that
-            release, and Alethia cannot say it includes the fix. Clear the Chart version field below
-            to move to <code>{catalogVersion}</code>.
+            {t.rich("pinNotSecurity", { catalogVersion, version: bumpVersion, code })}
           </p>
         )}
         {notice.kind === "gitops" && bump && <GitopsBumpOffer bump={bump} version={bumpVersion} />}
@@ -163,7 +162,7 @@ export function AddonUpdateNotice({
               rel="noreferrer"
               className="underline underline-offset-2"
             >
-              Read the advisory
+              {t("advisory")}
             </a>
           </p>
         )}
@@ -175,7 +174,7 @@ export function AddonUpdateNotice({
             disabled={pending}
             onClick={() => onUpdatePin(catalogVersion)}
           >
-            Update pin to {catalogVersion}
+            {t("updatePin", { version: catalogVersion })}
           </Button>
         )}
       </AlertDescription>

@@ -11,13 +11,12 @@ import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
 export async function generateMetadata() {
-	return pageMetadata({
-		title: "Environments",
-		description: "Isolated instances of this project's services.",
-	});
+	const t = await getTranslations("projects.metadata");
+	return pageMetadata({ title: t("environmentsTitle"), description: t("environmentsDescription") });
 }
 
 /**

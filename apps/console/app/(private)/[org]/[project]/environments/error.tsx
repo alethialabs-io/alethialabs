@@ -8,6 +8,7 @@
 // the region form every data-region boundary shares; `tests/components/errors/` holds the form.
 
 import { useEffect, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
@@ -23,6 +24,7 @@ export default function EnvironmentsError({
 }) {
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
+	const t = useTranslations("projects.errors");
 
 	useEffect(() => {
 		captureException(error, { boundary: "environments", digest: error.digest });
@@ -38,12 +40,12 @@ export default function EnvironmentsError({
 
 	return (
 		<ErrorState
-			title="Environments didn't load"
-			description="We couldn't read this project's environments just now. The rest of the project still works, and nothing was deployed or changed."
+			title={t("environmentsTitle")}
+			description={t("environmentsDescription")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("tryAgain")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">
