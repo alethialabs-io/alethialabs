@@ -30,7 +30,12 @@ h.handlers["environments.byoAdmissionReport"] = async (input) => {
 	return { environmentId, report: st.byoAdmission, reportAt: st.byoAdmissionReportAt };
 };
 
+import { createTranslator } from "next-intl";
 import { ByoAdmissionSheet, byoAdmissionFormSchema } from "@/components/environments/byo-admission-sheet";
+import { EN_MESSAGES } from "@/i18n/messages";
+
+/** The environments catalogue in English, which the form's messages come from. */
+const t = createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "environments" });
 import { EMPTY_GITOPS_DEPLOY_STATUS } from "@/lib/gitops/deploy-status";
 import type { ByoAdmissionNamespaceReport } from "@/types/jsonb.types";
 
@@ -154,14 +159,14 @@ describe("ByoAdmissionSheet", () => {
 
 describe("byoAdmissionFormSchema", () => {
 	it("asks for the acknowledgement only when turning refusal on", () => {
-		expect(byoAdmissionFormSchema(false, true).safeParse({ enforce: true, acknowledged: false }).success).toBe(false);
-		expect(byoAdmissionFormSchema(false, true).safeParse({ enforce: true, acknowledged: true }).success).toBe(true);
-		expect(byoAdmissionFormSchema(true, true).safeParse({ enforce: false, acknowledged: false }).success).toBe(true);
-		expect(byoAdmissionFormSchema(true, true).safeParse({ enforce: true, acknowledged: false }).success).toBe(true);
+		expect(byoAdmissionFormSchema(false, true, t).safeParse({ enforce: true, acknowledged: false }).success).toBe(false);
+		expect(byoAdmissionFormSchema(false, true, t).safeParse({ enforce: true, acknowledged: true }).success).toBe(true);
+		expect(byoAdmissionFormSchema(true, true, t).safeParse({ enforce: false, acknowledged: false }).success).toBe(true);
+		expect(byoAdmissionFormSchema(true, true, t).safeParse({ enforce: true, acknowledged: false }).success).toBe(true);
 	});
 
 	it("refuses turning refusal on over an incomplete report, even acknowledged; never the off switch", () => {
-		expect(byoAdmissionFormSchema(false, false).safeParse({ enforce: true, acknowledged: true }).success).toBe(false);
-		expect(byoAdmissionFormSchema(true, false).safeParse({ enforce: false, acknowledged: false }).success).toBe(true);
+		expect(byoAdmissionFormSchema(false, false, t).safeParse({ enforce: true, acknowledged: true }).success).toBe(false);
+		expect(byoAdmissionFormSchema(true, false, t).safeParse({ enforce: false, acknowledged: false }).success).toBe(true);
 	});
 });

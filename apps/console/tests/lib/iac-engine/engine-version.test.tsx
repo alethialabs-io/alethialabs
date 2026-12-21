@@ -7,7 +7,9 @@
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { createTranslator } from "next-intl";
 import { EngineVersion, engineSourceLabel } from "@/components/jobs/engine-version";
+import { EN_MESSAGES } from "@/i18n/messages";
 
 const EOL = {
 	code: "engine_eol",
@@ -86,8 +88,9 @@ describe("EngineVersion", () => {
 
 describe("engineSourceLabel", () => {
 	it("names every source the runner writes, and shows an unknown one as recorded", () => {
-		expect(engineSourceLabel("baked")).toBe("Baked into the runner");
-		expect(engineSourceLabel("cache")).toBe("From the runner's engine cache");
-		expect(engineSourceLabel("mirror")).toBe("mirror");
+		const t = createTranslator({ locale: "en", messages: EN_MESSAGES, namespace: "jobs" });
+		expect(engineSourceLabel(t, "baked")).toBe("Baked into the runner");
+		expect(engineSourceLabel(t, "cache")).toBe("From the runner's engine cache");
+		expect(engineSourceLabel(t, "mirror")).toBe("mirror");
 	});
 });

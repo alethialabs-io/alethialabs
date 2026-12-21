@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type React from "react";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
 // The job detail page is a client component (live log streaming), so its metadata lives on
@@ -12,9 +13,10 @@ export async function generateMetadata({
 	params: Promise<{ id: string }>;
 }) {
 	const { id } = await params;
+	const t = await getTranslations("jobs.metadata");
 	return pageMetadata({
-		title: `Job ${id.slice(0, 8)}`,
-		description: "Job logs, status, and execution details.",
+		title: t("detailTitle", { id: id.slice(0, 8) }),
+		description: t("detailDescription"),
 	});
 }
 

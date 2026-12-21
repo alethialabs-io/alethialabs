@@ -37,9 +37,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { createFleetPoolAction, updateFleetPoolAction } from "@/app/server/actions/fleet";
 import {
+	FLEET_POOL_SCHEMA_MESSAGE_KEY,
 	FLEET_POOL_WIZARD_ID,
 	type FleetPoolWizardValues,
 	defaultLocationsFor,
@@ -63,34 +65,29 @@ import { useWizard } from "@/lib/wizard/use-wizard";
 /** The query param naming the pool being edited, beside `?wizard=fleet-pool`. Absent = a new pool. */
 export const POOL_PARAM = "pool";
 
-/** The step rail's accessible name. */
-const STEPPER_LABEL = "Warm pool";
-
-/** Said when the pool named in the URL is not among the configured pools any more. */
-const POOL_GONE_MESSAGE = "That pool no longer exists.";
-
-/** Said when the pool named in the URL cannot be looked up because the pools did not load. */
-const POOL_UNREADABLE_MESSAGE = "The pool could not be loaded. Open it again from its card.";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
 
-/** The heading and one line of copy each step opens with. */
-interface StepCopy {
-	readonly title: string;
-	readonly description: string;
+/** The wizard catalogue's translator. */
+type PoolWizardT = ReturnType<typeof useTranslations<"runners.poolWizard">>;
+
+/** The steps, by id, whose heading the catalogue carries. */
+const STEP_IDS = ["cloud", "placement", "capacity", "version", "review"] as const;
+
+/** A step's heading and one line of copy, in the interface language. */
+function stepCopy(t: PoolWizardT, id: string): { title: string; description: string } {
+	const step = STEP_IDS.find((s) => s === id);
+	if (!step) return { title: t("stepper"), description: "" };
+	return { title: t(`steps.${step}.title`), description: t(`steps.${step}.description`) };
 }
 
-/** Each step's heading, by step id. */
-const STEP_COPY: Readonly<Record<string, StepCopy>> = {
-	cloud: { title: "Cloud", description: "The cloud whose runners this pool manages." },
-	placement: { title: "Placement", description: "Where the controller spreads the runners." },
-	capacity: { title: "Capacity", description: "How many runners stay warm, and how far the pool may grow." },
-	version: { title: "Version", description: "Which runner release the pool converges to." },
-	review: { title: "Review", description: "Check the pool before it is saved." },
-};
+/** The rail's items with their labels in the interface language. */
+function translatedItems<I extends { id: string; label: string }>(t: PoolWizardT, items: readonly I[]): I[] {
+	return items.map((item) => ({ ...item, label: stepCopy(t, item.id).title }));
+}
 
-/** What a step without its own copy would show; never reached while every step id is above. */
-const FALLBACK_COPY: StepCopy = { title: "Warm pool", description: "" };
+/** The number fields, by form name, whose label, hint and help the catalogue carries. */
+type NumberFieldKey = "minPerLocation" | "warmMin" | "max" | "buffer" | "slotsPerRunner" | "surge" | "scaleDownGraceTicks";
 
 /** The clouds a new pool may be put on, as far as this sheet knows them. */
 type OfferedClouds =
@@ -184,6 +181,7 @@ interface FleetPoolWizardProps {
  */
 export function FleetPoolWizard({ open, onOpenChange, pool, usedProviders }: FleetPoolWizardProps) {
 	const { location } = useWizardEnvironment();
+	const t = useTranslations("runners.poolWizard");
 	const reader = { get: (name: string) => location.read(name) };
 	const urlOpen = isWizardOpenInUrl(reader, FLEET_POOL_WIZARD_ID);
 	const urlPoolId = readViewParam(reader, POOL_PARAM);
@@ -236,7 +234,7 @@ export function FleetPoolWizard({ open, onOpenChange, pool, usedProviders }: Fle
 		}
 		if (announcedGone.current) return;
 		announcedGone.current = true;
-		toast.error(configs !== undefined ? POOL_GONE_MESSAGE : POOL_UNREADABLE_MESSAGE);
+		toast.error(configs !== undefined ? t("poolGone") : t("poolUnreadable"));
 		location.replace({ [WIZARD_PARAM]: null, [STEP_PARAM]: null, [POOL_PARAM]: null });
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per vanished pool
 	}, [poolGone]);
@@ -250,7 +248,7 @@ export function FleetPoolWizard({ open, onOpenChange, pool, usedProviders }: Fle
 		<Sheet open={urlOpen && !poolGone} onOpenChange={(next) => (next ? undefined : close())}>
 			<SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
 				{waitingForPool ? (
-					<FleetPoolWizardSkeleton title="Edit pool" />
+					<FleetPoolWizardSkeleton title={t("editTitle")} />
 				) : (
 					<FleetPoolWizardBody
 						key={editing?.id ?? "new"}
@@ -274,7 +272,15 @@ interface FleetPoolWizardBodyProps {
 /** The wizard itself: one engine per pool (a new pool is one more), keyed by the parent. */
 function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBodyProps) {
 	const orgSlug = useActiveOrgSlug();
+	const t = useTranslations("runners.poolWizard");
 	const isEdit = pool !== null;
+
+	/** A number field's label, hint and help, in the interface language. */
+	const numberCopy = (key: NumberFieldKey) => ({
+		label: t(`fields.${key}.label`),
+		hint: t(`fields.${key}.hint`),
+		help: { title: t(`fields.${key}.helpTitle`), description: t(`fields.${key}.help`) },
+	});
 	const nameId = useId();
 	const locationsId = useId();
 	const versionId = useId();
@@ -304,12 +310,12 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 	};
 	const create = useActionMutation(createFleetPoolAction, {
 		invalidates: TOPIC_KEYS.fleet(),
-		successMessage: "Pool created",
+		successMessage: t("created"),
 		...routeRefusal,
 	});
 	const update = useActionMutation(updateFleetPoolAction, {
 		invalidates: TOPIC_KEYS.fleet(),
-		successMessage: "Pool updated",
+		successMessage: t("updated"),
 		...routeRefusal,
 	});
 
@@ -332,14 +338,14 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 		}
 	}, [wizard.ready, isEdit, firstChoosable, form]);
 
-	if (!wizard.ready) return <FleetPoolWizardSkeleton title={isEdit ? "Edit pool" : "Add a warm pool"} />;
+	if (!wizard.ready) return <FleetPoolWizardSkeleton title={isEdit ? t("editTitle") : t("addTitle")} />;
 
 	const values = form.getValues();
 	const step = wizard.current.id;
-	const copy = STEP_COPY[step] ?? FALLBACK_COPY;
+	const copy = stepCopy(t, step);
 	const pending = create.isPending || update.isPending || create.isSuccess || update.isSuccess;
 	const provider: CloudProvider | undefined = values.provider;
-	const providerLabel = provider === undefined ? "this cloud" : (PROVIDER_LABELS[provider] ?? provider);
+	const providerLabel = provider === undefined ? t("thisCloud") : (PROVIDER_LABELS[provider] ?? provider);
 	const locations = parseLocations(values.locationsCsv);
 	const minPerLocation = numberOrNull(values.minPerLocation) ?? 0;
 	const max = numberOrNull(values.max);
@@ -352,10 +358,10 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 	/** Why Next cannot be pressed on the Cloud step of a new pool, if it cannot. */
 	function cloudReason(): string | undefined {
 		if (isEdit || step !== "cloud") return undefined;
-		if (offered.status === "pending") return "Loading the clouds this deployment offers.";
-		if (offered.status === "error") return "The clouds this deployment offers could not be loaded.";
-		if (choosable.length === 0) return "Every cloud offered here already has a pool. Edit that pool instead.";
-		if (provider === undefined) return "Choose a cloud to continue.";
+		if (offered.status === "pending") return t("reasonLoading");
+		if (offered.status === "error") return t("reasonFailed");
+		if (choosable.length === 0) return t("reasonAllPooled");
+		if (provider === undefined) return t("reasonChoose");
 		return undefined;
 	}
 
@@ -381,10 +387,10 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 	return (
 		<>
 			<SheetHeader className="border-b border-border">
-				<SheetTitle>{isEdit ? "Edit pool" : "Add a warm pool"}</SheetTitle>
-				<SheetDescription>A declarative pool of managed runners the controller keeps sized to demand.</SheetDescription>
+				<SheetTitle>{isEdit ? t("editTitle") : t("addTitle")}</SheetTitle>
+				<SheetDescription>{t("description")}</SheetDescription>
 				<div className="mt-2">
-					<Stepper label={STEPPER_LABEL} items={wizard.items} onSelect={wizard.goTo} />
+					<Stepper label={t("stepper")} items={translatedItems(t, wizard.items)} onSelect={wizard.goTo} />
 				</div>
 			</SheetHeader>
 
@@ -403,29 +409,28 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 						<div className="space-y-4">
 							{offered.status === "error" && !isEdit ? (
 								<Notice tone="warning">
-									<span>The clouds this deployment offers could not be loaded. </span>
+									<span>{t("reasonFailed")} </span>
 									<button
 										type="button"
 										onClick={offered.retry}
 										className="underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									>
-										Try again
+										{t("retry")}
 									</button>
 								</Notice>
 							) : null}
 							{offered.status === "ready" && !isEdit && choosable.length === 0 ? (
-								<Notice>Every cloud offered here already has a pool. Close this and edit that pool instead.</Notice>
+								<Notice>{t("allPooledNotice")}</Notice>
 							) : null}
 							<div className="space-y-1.5">
 								<FieldLabel
 									required
 									help={{
-										title: "Cloud provider",
-										description:
-											"The cloud whose runners this pool manages. One pool per cloud; the provider can't change after creation.",
+										title: t("provider"),
+										description: t("providerHelp"),
 									}}
 								>
-									Cloud provider
+									{t("provider")}
 								</FieldLabel>
 								{offered.status === "pending" && !isEdit ? (
 									<Skeleton className="h-9 w-full rounded-none" />
@@ -433,10 +438,10 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 									<Select value={provider ?? ""} onValueChange={chooseProvider} disabled={isEdit}>
 										<SelectTrigger
 											className="w-full"
-											aria-label="Cloud provider"
+											aria-label={t("provider")}
 											aria-invalid={errors.provider !== undefined}
 										>
-											<SelectValue placeholder="Choose a cloud" />
+											<SelectValue placeholder={t("chooseCloud")} />
 										</SelectTrigger>
 										<SelectContent>
 											{providerOptions.map((p) => {
@@ -446,7 +451,7 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 														<span className="flex items-center gap-2">
 															<ProviderIcon provider={p} size={16} />
 															{PROVIDER_LABELS[p] ?? p}
-															{pooled && <span className="text-ui-2xs text-muted-foreground">· pooled</span>}
+															{pooled && <span className="text-ui-2xs text-muted-foreground">· {t("pooled")}</span>}
 														</span>
 													</SelectItem>
 												);
@@ -457,15 +462,15 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 								<FieldError message={errors.provider?.message} />
 							</div>
 							<div className="space-y-1.5">
-								<FieldLabel htmlFor={nameId}>Display name (optional)</FieldLabel>
+								<FieldLabel htmlFor={nameId}>{t("displayName")}</FieldLabel>
 								<Input
 									id={nameId}
-									placeholder="e.g. AWS primary"
+									placeholder={t("displayNamePlaceholder")}
 									aria-invalid={errors.name !== undefined}
 									{...register("name")}
 								/>
 								<FieldError message={errors.name?.message} />
-								<p className="text-ui-xs text-muted-foreground">Shown on the pool card. Defaults to the provider name.</p>
+								<p className="text-ui-xs text-muted-foreground">{t("displayNameHint")}</p>
 							</div>
 						</div>
 					)}
@@ -477,21 +482,20 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 									htmlFor={locationsId}
 									required
 									help={{
-										title: "Locations",
-										description:
-											"Region or datacenter codes the controller spreads runners across. More locations = better resilience if one region degrades.",
+										title: t("locations"),
+										description: t("locationsHelp"),
 									}}
 								>
-									Locations
+									{t("locations")}
 								</FieldLabel>
 								<Input
 									id={locationsId}
-									placeholder={defaultLocationsFor(provider) || "region codes"}
+									placeholder={defaultLocationsFor(provider) || t("regionCodes")}
 									aria-invalid={errors.locationsCsv !== undefined}
 									{...register("locationsCsv")}
 								/>
 								<FieldError message={errors.locationsCsv?.message} />
-								<p className="text-ui-xs text-muted-foreground">Comma-separated region codes for {providerLabel}.</p>
+								<p className="text-ui-xs text-muted-foreground">{t("locationsHint", { provider: providerLabel })}</p>
 								{locations.length > 0 && (
 									<div className="flex flex-wrap gap-1.5 pt-1">
 										{locations.map((l) => (
@@ -506,13 +510,7 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 								)}
 							</div>
 							<NumberField
-								label="Minimum per location"
-								hint="0 = no per-location floor."
-								help={{
-									title: "Minimum per location",
-									description:
-										"Keep at least this many healthy runners in every location, so a single region can always serve work. Leave 0 unless you need guaranteed per-region capacity.",
-								}}
+								{...numberCopy("minPerLocation")}
 								error={errors.minPerLocation?.message}
 								{...register("minPerLocation", { setValueAs: numberOrNull })}
 							/>
@@ -523,49 +521,25 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 						<div className="space-y-5">
 							<div className="grid grid-cols-2 gap-3">
 								<NumberField
-									label="Warm minimum"
+									{...numberCopy("warmMin")}
 									required
-									hint="Always-on floor"
-									help={{
-										title: "Warm minimum",
-										description:
-											"Runners kept booted and ready at all times, even with zero queued jobs — they absorb the first burst with no cold-start wait.",
-									}}
 									error={errors.warmMin?.message}
 									{...register("warmMin", { setValueAs: numberOrNull })}
 								/>
 								<NumberField
-									label="Maximum"
+									{...numberCopy("max")}
 									required
-									hint="Hard ceiling"
-									help={{
-										title: "Maximum",
-										description:
-											"The most runners this pool will ever provision, no matter how deep the queue gets. Caps spend.",
-									}}
 									error={errors.max?.message}
 									{...register("max", { setValueAs: numberOrNull })}
 								/>
 								<NumberField
-									label="Idle buffer"
-									hint="Spare above demand"
-									help={{
-										title: "Idle buffer",
-										description:
-											"Extra idle runners kept above current demand (N+1 headroom) so a new job rarely waits for a boot. 0 = scale exactly to demand.",
-									}}
+									{...numberCopy("buffer")}
 									error={errors.buffer?.message}
 									{...register("buffer", { setValueAs: numberOrNull })}
 								/>
 								<NumberField
-									label="Slots / runner"
+									{...numberCopy("slotsPerRunner")}
 									required
-									hint="Concurrent jobs each"
-									help={{
-										title: "Slots per runner",
-										description:
-											"How many jobs one runner executes at once. Higher packs more work per VM (cheaper) but shares CPU/memory across jobs.",
-									}}
 									error={errors.slotsPerRunner?.message}
 									{...register("slotsPerRunner", { setValueAs: numberOrNull })}
 								/>
@@ -573,9 +547,12 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 
 							{overcommit && max !== null && (
 								<Notice tone="warning">
-									{minPerLocation} per location × {locations.length} locations needs{" "}
-									{minPerLocation * locations.length} runners — above your max of {max}. Raise max or lower the
-									per-location floor.
+									{t("overcommit", {
+										perLocation: minPerLocation,
+										locations: locations.length,
+										needed: minPerLocation * locations.length,
+										max,
+									})}
 								</Notice>
 							)}
 
@@ -586,27 +563,15 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 								slots={numberOrNull(values.slotsPerRunner) ?? 1}
 							/>
 
-							<WizardDisclosure label="Advanced scaling" forceOpen={advancedError}>
+							<WizardDisclosure label={t("advanced")} forceOpen={advancedError}>
 								<div className="grid grid-cols-2 gap-3">
 									<NumberField
-										label="Rollout surge"
-										hint="Extra during a version roll"
-										help={{
-											title: "Rollout surge",
-											description:
-												"During a version rollout the controller may run this many runners above the ceiling so it can replace old ones without dropping capacity.",
-										}}
+										{...numberCopy("surge")}
 										error={errors.surge?.message}
 										{...register("surge", { setValueAs: numberOrNull })}
 									/>
 									<NumberField
-										label="Scale-down grace"
-										hint="Idle ticks before reap"
-										help={{
-											title: "Scale-down grace",
-											description:
-												"Consecutive 60s ticks a runner must sit idle before it's removed. Higher avoids flapping when demand is spiky.",
-										}}
+										{...numberCopy("scaleDownGraceTicks")}
 										error={errors.scaleDownGraceTicks?.message}
 										{...register("scaleDownGraceTicks", { setValueAs: numberOrNull })}
 									/>
@@ -620,18 +585,17 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 							<div className="space-y-1.5">
 								<FieldLabel
 									help={{
-										title: "Version source",
-										description:
-											"Channel tracks a moving release stream and auto-updates as new runner versions ship. Pinned holds one exact version until you change it.",
+										title: t("versionSource"),
+										description: t("versionSourceHelp"),
 									}}
 								>
-									Version source
+									{t("versionSource")}
 								</FieldLabel>
-								<div role="radiogroup" aria-label="Version source" className="grid grid-cols-2 gap-2">
+								<div role="radiogroup" aria-label={t("versionSource")} className="grid grid-cols-2 gap-2">
 									{(
 										[
-											{ value: "channel", title: "Channel", desc: "Auto-update to the channel's newest release." },
-											{ value: "pin", title: "Pinned", desc: "Hold an exact version until you change it." },
+											{ value: "channel", title: t("channel"), desc: t("channelDesc") },
+											{ value: "pin", title: t("pinned"), desc: t("pinnedDesc") },
 										] as const
 									).map((opt) => {
 										const on = values.versionSource === opt.value;
@@ -670,11 +634,11 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 							{values.versionSource === "pin" ? (
 								<div className="space-y-1.5">
 									<FieldLabel htmlFor={versionId} required>
-										Pinned version
+										{t("pinnedVersion")}
 									</FieldLabel>
 									<Input
 										id={versionId}
-										placeholder="e.g. v1.4.2"
+										placeholder={t("pinnedPlaceholder")}
 										aria-invalid={errors.version !== undefined}
 										{...register("version")}
 									/>
@@ -683,7 +647,7 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 							) : (
 								<div className="space-y-1.5">
 									<FieldLabel htmlFor={channelId} required>
-										Channel
+										{t("channel")}
 									</FieldLabel>
 									<Input
 										id={channelId}
@@ -693,7 +657,7 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 									/>
 									<FieldError message={errors.channel?.message} />
 									<p className="text-ui-xs text-muted-foreground">
-										Usually <span className="font-mono">stable</span>.
+										{t.rich("usually", { code: (chunks) => <span className="font-mono">{chunks}</span> })}
 									</p>
 								</div>
 							)}
@@ -702,23 +666,23 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 
 					{step === "review" && (
 						<dl className="divide-y divide-border rounded-lg border border-border text-sm">
-							<ReviewRow label="Provider" value={providerLabel} />
-							{values.name.trim() && <ReviewRow label="Name" value={values.name.trim()} />}
-							<ReviewRow label="Locations" value={locations.join(", ") || "—"} />
+							<ReviewRow label={t("review.provider")} value={providerLabel} />
+							{values.name.trim() && <ReviewRow label={t("review.name")} value={values.name.trim()} />}
+							<ReviewRow label={t("review.locations")} value={locations.join(", ") || "—"} />
 							<ReviewRow
-								label="Capacity"
-								value={`warm ${values.warmMin} · max ${values.max} · +${values.buffer} spare`}
+								label={t("review.capacity")}
+								value={t("review.capacityValue", { warm: values.warmMin, max: values.max, buffer: values.buffer })}
 							/>
-							<ReviewRow label="Slots / runner" value={String(values.slotsPerRunner)} />
-							{minPerLocation > 0 && <ReviewRow label="Min / location" value={String(minPerLocation)} />}
-							<ReviewRow label="Surge" value={String(values.surge)} />
-							<ReviewRow label="Scale-down grace" value={`${values.scaleDownGraceTicks} ticks`} />
+							<ReviewRow label={t("review.slots")} value={String(values.slotsPerRunner)} />
+							{minPerLocation > 0 && <ReviewRow label={t("review.minPerLocation")} value={String(minPerLocation)} />}
+							<ReviewRow label={t("review.surge")} value={String(values.surge)} />
+							<ReviewRow label={t("review.grace")} value={t("review.ticks", { count: values.scaleDownGraceTicks })} />
 							<ReviewRow
-								label="Version"
+								label={t("review.version")}
 								value={
 									values.versionSource === "pin"
 										? values.version.trim() || "—"
-										: `${values.channel.trim() || "stable"} (channel)`
+										: t("review.channelValue", { channel: values.channel.trim() || "stable" })
 								}
 							/>
 						</dl>
@@ -734,10 +698,10 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 							wizard.isLast
 								? {
 										kind: "submit",
-										label: isEdit ? "Save changes" : "Create pool",
+										label: isEdit ? t("save") : t("create"),
 										onPress: () => void wizard.submit(),
 									}
-								: { kind: "next", label: "Next", onPress: () => void wizard.next() }
+								: { kind: "next", label: t("next"), onPress: () => void wizard.next() }
 						}
 						pending={pending}
 						disabledReason={cloudReason()}
@@ -753,17 +717,18 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
  * first step and the Cloud step's two fields, in the places the answered sheet draws them.
  */
 function FleetPoolWizardSkeleton({ title }: { title: string }) {
+	const t = useTranslations("runners.poolWizard");
 	return (
 		<>
 			<SheetHeader className="border-b border-border">
 				<SheetTitle>{title}</SheetTitle>
-				<SheetDescription>A declarative pool of managed runners the controller keeps sized to demand.</SheetDescription>
+				<SheetDescription>{t("description")}</SheetDescription>
 				<div className="mt-2">
 					<Stepper
-						label={STEPPER_LABEL}
+						label={t("stepper")}
 						items={fleetPoolWizard.steps.map((s, i) => ({
 							id: s.id,
-							label: s.label,
+							label: stepCopy(t, s.id).title,
 							state: i === 0 ? "current" : "todo",
 						}))}
 					/>
@@ -820,8 +785,12 @@ function NumberField({
 
 /** Inline field error message. */
 function FieldError({ message }: { message?: string }) {
+	const t = useTranslations("runners.poolWizard.errors");
 	if (!message) return null;
-	return <p className="text-ui-xs text-destructive">{message}</p>;
+	const key = FLEET_POOL_SCHEMA_MESSAGE_KEY.get(message);
+	const atLeast = /^At least (\d+)$/.exec(message);
+	const text = key ? t(key) : atLeast ? t("atLeast", { min: Number(atLeast[1]) }) : message;
+	return <p className="text-ui-xs text-destructive">{text}</p>;
 }
 
 /** A small inline notice block (informational by default, or a warning). */
@@ -859,10 +828,11 @@ function PoolCapacityPreview({
 	const spare = Math.max(0, Math.min(Number.isFinite(buffer) ? buffer : 0, safeMax - warm));
 	const slotCount = Math.max(1, Number.isFinite(slots) ? slots : 1);
 	const cells = Math.min(safeMax, 16);
+	const t = useTranslations("runners.poolWizard.preview");
 
 	return (
 		<div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-			<span className={MONO_LABEL}>What this means</span>
+			<span className={MONO_LABEL}>{t("title")}</span>
 			<div className="flex gap-[3px]">
 				{Array.from({ length: cells }, (_, i) => {
 					const kind = i < warm ? "warm" : i < warm + spare ? "spare" : "ceiling";
@@ -888,17 +858,17 @@ function PoolCapacityPreview({
 				})}
 			</div>
 			<p className="text-xs leading-relaxed text-foreground">
-				Keeps <strong>{warm}</strong> runner{warm !== 1 ? "s" : ""} warm, scales to demand{" "}
-				{spare > 0 ? (
-					<>
-						plus <strong>{spare}</strong> idle spare
-					</>
-				) : (
-					"with no spare"
-				)}
-				, never past <strong>{safeMax}</strong>. Each runner takes <strong>{slotCount}</strong> job
-				{slotCount !== 1 ? "s" : ""} at once
-				{slotCount > 1 ? ` (up to ${safeMax * slotCount} concurrent jobs)` : ""}.
+				{t.rich(spare > 0 ? "withSpare" : "noSpare", {
+					warm,
+					spare,
+					max: safeMax,
+					strong: (chunks) => <strong>{chunks}</strong>,
+				})}{" "}
+				{t.rich(slotCount > 1 ? "slotsMany" : "slotsOne", {
+					slots: slotCount,
+					concurrent: safeMax * slotCount,
+					strong: (chunks) => <strong>{chunks}</strong>,
+				})}
 			</p>
 		</div>
 	);

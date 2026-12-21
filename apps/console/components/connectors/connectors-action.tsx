@@ -20,6 +20,7 @@ import { DisabledReason } from "@repo/ui/disabled-reason";
 import { INLINE_PX, INLINE_STROKE, MarkGlyph } from "@repo/ui/spinner";
 import { cn } from "@repo/ui/utils";
 import { RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 interface ConnectorActionProps {
 	integration: ConnectorWithConnection;
@@ -68,16 +69,18 @@ export function ConnectorAction({
 	const needsReconnection =
 		integration.token_health === "expired" || integration.token_health === "refresh_failed";
 	const denied = canManage ? null : MANAGE_DENIED_REASON;
+	const t = useTranslations("connectors.action");
+	const name = integration.name;
 
 	const manage = (
 		<Button
 			variant="ghost"
 			size="sm"
 			className="h-7 px-2.5 text-xs"
-			aria-label={`Manage ${integration.name}`}
+			aria-label={t("manageLabel", { name })}
 			onClick={onManage}
 		>
-			Manage
+			{t("manage")}
 		</Button>
 	);
 
@@ -90,14 +93,14 @@ export function ConnectorAction({
 			<span
 				title={
 					integration.github_app?.kind === "not_configured"
-						? "This instance has no GitHub app yet. An instance admin creates one from this card."
+						? t("unavailableGithub")
 						: isGit
-						? "This git provider has no OAuth app configured on this instance. See the docs to enable it."
-						: "This cloud needs Alethia platform credentials, which aren't configured on this instance. See the docs to enable managed cloud connections."
+						? t("unavailableGit")
+						: t("unavailableCloud")
 				}
 				className="rounded-full border border-border/60 px-2 py-0.5 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground"
 			>
-				Unavailable
+				{t("unavailable")}
 			</span>
 		);
 		// GitHub with no App on a self-hosted instance: the setup lives in its sheet (GIT-G8).
@@ -116,11 +119,11 @@ export function ConnectorAction({
 				<Button
 					size="sm"
 					className="h-7 px-2.5 text-xs"
-					aria-label={isConnecting ? `Installing app on ${integration.name}…` : `Install app on ${integration.name}`}
+					aria-label={isConnecting ? t("installingLabel", { name }) : t("installLabel", { name })}
 					pending={isConnecting}
 					onClick={onConnect}
 				>
-					{isConnecting ? "Installing…" : "Install app"}
+					{isConnecting ? t("installing") : t("install")}
 				</Button>
 			</DisabledReason>
 		);
@@ -131,12 +134,12 @@ export function ConnectorAction({
 			<Button
 				size="sm"
 				className="h-7 px-2.5 text-xs"
-				aria-label={isConnecting ? `Reconnecting ${integration.name}…` : `Reconnect ${integration.name}`}
+				aria-label={isConnecting ? t("reconnectingLabel", { name }) : t("reconnectLabel", { name })}
 				pending={isConnecting}
 				onClick={onConnect}
 			>
 				<RefreshCw className="mr-1 size-3.5" aria-hidden />
-				{isConnecting ? "Reconnecting…" : "Reconnect"}
+				{isConnecting ? t("reconnecting") : t("reconnect")}
 			</Button>
 		);
 	}
@@ -174,12 +177,12 @@ export function ConnectorAction({
 					<Button
 						size="sm"
 						className="h-7 px-2.5 text-xs"
-						aria-label={isConnecting ? `Re-verifying ${integration.name}…` : `Re-verify ${integration.name}`}
+						aria-label={isConnecting ? t("reverifyingLabel", { name }) : t("reverifyLabel", { name })}
 						pending={isConnecting}
 						onClick={onReverify}
 					>
 						<RefreshCw className="mr-1 size-3.5" aria-hidden />
-						{isConnecting ? "Re-verifying…" : "Re-verify"}
+						{isConnecting ? t("reverifying") : t("reverify")}
 					</Button>
 				</DisabledReason>
 			</div>
@@ -193,11 +196,11 @@ export function ConnectorAction({
 			<Button
 				size="sm"
 				className="h-7 px-2.5 text-xs"
-				aria-label={isConnecting ? `Connecting ${integration.name}…` : `Connect ${integration.name}`}
+				aria-label={isConnecting ? t("connectingLabel", { name }) : t("connectLabel", { name })}
 				pending={isConnecting}
 				onClick={onConnect}
 			>
-				{isConnecting ? "Connecting…" : "Connect"}
+				{isConnecting ? t("connecting") : t("connect")}
 			</Button>
 		</DisabledReason>
 	);

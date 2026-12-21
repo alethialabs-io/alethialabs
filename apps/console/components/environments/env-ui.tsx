@@ -17,7 +17,9 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { typedKeys } from "@/lib/typed-object";
 import type { GateResult } from "@/types/jsonb.types";
+import type { EnvironmentsT } from "./environments-facets";
 
 /** The widest relative time `formatRelative` prints, so the slot is that wide before it is read. */
 const RELATIVE_SIZER = "less than a minute ago";
@@ -105,19 +107,20 @@ export function Avatar({
 
 // ── Promotion status ─────────────────────────────────────────────────────────
 
-export const PROMO_STATUS: Record<string, { label: string; tier: StatusTier }> = {
-	PENDING_PLAN: { label: "Planning", tier: "pending" },
-	PENDING_APPROVAL: { label: "Pending approval", tier: "pending" },
-	APPROVED: { label: "Approved", tier: "active" },
-	DEPLOYING: { label: "Deploying", tier: "live" },
-	SUCCEEDED: { label: "Succeeded", tier: "active" },
-	FAILED: { label: "Failed", tier: "failed" },
-	BLOCKED: { label: "Blocked", tier: "failed" },
-	CANCELLED: { label: "Cancelled", tier: "disabled" },
-};
+const PROMO_STATUS = {
+	PENDING_PLAN: "pending",
+	PENDING_APPROVAL: "pending",
+	APPROVED: "active",
+	DEPLOYING: "live",
+	SUCCEEDED: "active",
+	FAILED: "failed",
+	BLOCKED: "failed",
+	CANCELLED: "disabled",
+} as const satisfies Record<string, StatusTier>;
 
-export function promoStatus(status: string): { label: string; tier: StatusTier } {
-	return PROMO_STATUS[status] ?? { label: status, tier: "pending" };
+export function promoStatus(t: EnvironmentsT, status: string): { label: string; tier: StatusTier } {
+	const known = typedKeys(PROMO_STATUS).find((s) => s === status);
+	return known ? { label: t(`promotionStatus.${known}`), tier: PROMO_STATUS[known] } : { label: status, tier: "pending" };
 }
 
 // ── Pipeline (Plan → Approval → Deploy → Live) ───────────────────────────────
@@ -139,7 +142,7 @@ const STEP_MAP: Record<string, string[]> = {
 	BLOCKED: ["done", "failed", "todo", "todo"],
 	CANCELLED: ["done", "cancelled", "todo", "todo"],
 };
-const STEP_LABELS = ["Plan", "Approval", "Deploy", "Live"];
+const STEP_KEYS = ["plan", "approval", "deploy", "live"] as const;
 
 export interface PipelineStep {
 	label: string;
@@ -147,25 +150,25 @@ export interface PipelineStep {
 }
 
 /** The four-stage pipeline for a promotion status. */
-export function pipelineSteps(status: string): PipelineStep[] {
+export function pipelineSteps(t: EnvironmentsT, status: string): PipelineStep[] {
 	const arr = STEP_MAP[status] ?? STEP_MAP.PENDING_APPROVAL;
-	return arr.map((st, i) => ({ label: STEP_LABELS[i], tier: STEP_TIER[st] }));
+	return arr.map((st, i) => ({ label: t(`pipeline.${STEP_KEYS[i]}`), tier: STEP_TIER[st] }));
 }
 
 // ── Gates ────────────────────────────────────────────────────────────────────
 
-const GATE_META: Record<GateResult["type"], { label: string; icon: LucideIcon }> = {
-	predecessor_healthy: { label: "Predecessor healthy", icon: Layers },
-	verify_pass: { label: "Verify pass", icon: ShieldCheck },
-	soak_timer: { label: "Soak timer", icon: Clock },
-	cost_delta: { label: "Cost delta", icon: DollarSign },
-	manual_approval: { label: "Manual approval", icon: UserCheck },
+const GATE_ICON: Record<GateResult["type"], LucideIcon> = {
+	predecessor_healthy: Layers,
+	verify_pass: ShieldCheck,
+	soak_timer: Clock,
+	cost_delta: DollarSign,
+	manual_approval: UserCheck,
 };
-const GATE_STATUS: Record<GateResult["status"], { tier: StatusTier; word: string }> = {
-	pass: { tier: "active", word: "Pass" },
-	fail: { tier: "failed", word: "Fail" },
-	pending: { tier: "pending", word: "Pending" },
-	skipped: { tier: "disabled", word: "Skipped" },
+const GATE_STATUS: Record<GateResult["status"], StatusTier> = {
+	pass: "active",
+	fail: "failed",
+	pending: "pending",
+	skipped: "disabled",
 };
 
 export interface GateView {
@@ -178,9 +181,15 @@ export interface GateView {
 }
 
 /** Maps a stored gate result to its display view. */
-export function gateView(g: GateResult): GateView {
-	const meta = GATE_META[g.type] ?? { label: g.type, icon: ShieldCheck };
-	const st: { tier: StatusTier; word: string } =
-		GATE_STATUS[g.status] ?? { tier: "pending", word: g.status };
-	return { type: g.type, label: meta.label, icon: meta.icon, tier: st.tier, word: st.word, detail: g.detail };
+export function gateView(t: EnvironmentsT, g: GateResult): GateView {
+	const type = typedKeys(GATE_ICON).find((k) => k === g.type);
+	const status = typedKeys(GATE_STATUS).find((k) => k === g.status);
+	return {
+		type: g.type,
+		label: type ? t(`gates.types.${type}`) : g.type,
+		icon: type ? GATE_ICON[type] : ShieldCheck,
+		tier: status ? GATE_STATUS[status] : "pending",
+		word: status ? t(`gates.results.${status}`) : g.status,
+		detail: g.detail,
+	};
 }

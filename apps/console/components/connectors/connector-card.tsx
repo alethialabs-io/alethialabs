@@ -7,11 +7,13 @@ import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
 import { ConnectorAction } from "@/components/connectors/connectors-action";
 import { GitHubAppMeta } from "@/components/connectors/github-app-meta";
-import { NOT_OFFERED_SHORT, connectorState } from "@/components/connectors/connectors-query";
+import { connectorState } from "@/components/connectors/connectors-query";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
 import { Check } from "lucide-react";
 import { useId } from "react";
+import { useTranslations } from "next-intl";
+import { connectorStateLabel } from "@/components/connectors/connectors-facets";
 
 interface ConnectorCardProps {
 	integration: ConnectorWithConnection;
@@ -68,6 +70,7 @@ export function ConnectorCard({
 	// Ids for the two nodes the pick's accessible DESCRIPTION is built from. See the pick-mode
 	// block on the root element below for why a description is needed at all.
 	const uid = useId();
+	const t = useTranslations("connectors");
 	const descId = `${uid}-desc`;
 	const metaId = `${uid}-meta`;
 	const isConnected = integration.connected;
@@ -160,7 +163,7 @@ export function ConnectorCard({
 			// Icon-only in effect — the visible distinguishing text is the cloud's name, and the
 			// verb matches this file's other five controls (Connect / Manage / Re-verify / Reconnect
 			// all read "<verb> <connector>"). WCAG 2.5.3 holds: the visible name is a substring.
-			aria-label={isPick ? `Select ${integration.name}` : undefined}
+			aria-label={isPick ? t("card.select", { name: integration.name }) : undefined}
 			aria-describedby={isPick ? `${descId} ${metaId}` : undefined}
 			// The selected state was carried by border colour ALONE. `aria-pressed` is the same
 			// state a screen reader can hear; `aria-checked` would require the radio role above.
@@ -232,7 +235,7 @@ export function ConnectorCard({
 						id={descId}
 						className={cn("mt-0.5 line-clamp-2 text-xs leading-snug", secondaryInk)}
 					>
-						{offered ? integration.description : NOT_OFFERED_SHORT}
+						{offered ? integration.description : t("card.notOffered")}
 					</p>
 				</div>
 				{/* status dot — filled when connected, outline otherwise */}
@@ -257,17 +260,17 @@ export function ConnectorCard({
 				>
 					{isCloud && isConnected && (
 						<span className="rounded-full border border-border/60 px-1.5 py-0.5">
-							{accountCount} {accountCount === 1 ? "account" : "accounts"}
+							{t("card.accounts", { count: accountCount })}
 						</span>
 					)}
 					{integration.scope === "org" && !isCloud && isConnected && (
 						<span className="rounded-full border border-border/60 px-1.5 py-0.5">
-							Org
+							{t("card.org")}
 						</span>
 					)}
 					<GitHubAppMeta integration={integration} />
 					<span className={cn(state.destructive && "text-destructive")}>
-						{state.label}
+						{connectorStateLabel(t, state.label)}
 					</span>
 				</div>
 

@@ -7,7 +7,9 @@ import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connect
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { ConnectorAction } from "@/components/connectors/connectors-action";
 import { GitHubAppMeta } from "@/components/connectors/github-app-meta";
-import { NOT_OFFERED_SHORT, connectorState } from "@/components/connectors/connectors-query";
+import { connectorState } from "@/components/connectors/connectors-query";
+import { connectorStateLabel } from "@/components/connectors/connectors-facets";
+import { useTranslations } from "next-intl";
 import { TableCell, TableRow } from "@repo/ui/table";
 import { cn } from "@repo/ui/utils";
 
@@ -47,6 +49,7 @@ export function ConnectorRow({
 	isConnecting,
 }: ConnectorRowProps) {
 	const isConnected = integration.connected;
+	const t = useTranslations("connectors");
 	// One ladder for the wording, shared with the card and the Status facet. See connectors-query.ts.
 	const state = connectorState(integration, platformConfigured);
 	// "Coming soon" only when NOT already connected — a connected account keeps its Manage → disconnect
@@ -96,9 +99,9 @@ export function ConnectorRow({
 						</div>
 						<div
 							className={cn("truncate text-xs", secondaryInk)}
-							title={offered ? integration.description : NOT_OFFERED_SHORT}
+							title={offered ? integration.description : t("card.notOffered")}
 						>
-							{offered ? integration.description : NOT_OFFERED_SHORT}
+							{offered ? integration.description : t("card.notOffered")}
 						</div>
 					</div>
 				</div>
@@ -124,7 +127,7 @@ export function ConnectorRow({
 							state.destructive && "text-destructive",
 						)}
 					>
-						{state.label}
+						{connectorStateLabel(t, state.label)}
 					</span>
 				</div>
 			</TableCell>
@@ -136,11 +139,11 @@ export function ConnectorRow({
 					</span>
 				) : isCloud && isConnected ? (
 					<span className="rounded-full border border-border/60 px-1.5 py-0.5">
-						{accountCount} {accountCount === 1 ? "account" : "accounts"}
+						{t("card.accounts", { count: accountCount })}
 					</span>
 				) : integration.scope === "org" && !isCloud && isConnected ? (
 					<span className="rounded-full border border-border/60 px-1.5 py-0.5">
-						Org
+						{t("card.org")}
 					</span>
 				) : (
 					<span className="text-text-tertiary">—</span>
