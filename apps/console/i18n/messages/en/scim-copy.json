@@ -1,0 +1,63 @@
+{
+	"sectionDescription": "Your identity provider adds, updates and removes {org}'s members for you.",
+	"days": "{count, plural, one {# day} other {# days}}",
+	"mode": {
+		"bearer": {
+			"label": "Bearer token",
+			"short": "Bearer token",
+			"description": "Okta, OneLogin, JumpCloud, Google and most SCIM 2.0 providers. You paste one URL and one token."
+		},
+		"oauth": {
+			"label": "OAuth client credentials",
+			"short": "OAuth client",
+			"description": "The Alethia app in the Microsoft Entra ID gallery. You paste a tenant URL, a token endpoint, a client ID and a client secret."
+		}
+	},
+	"formerMember": "A former member",
+	"cred": {
+		"revoked": "Revoked",
+		"disconnected": "Disconnected",
+		"expired": "Expired",
+		"expiresIn": "Expires in {days}",
+		"live": "Live"
+	},
+	"badge": {
+		"notProvisioning": "Not provisioning",
+		"offboardingOnly": "Offboarding only",
+		"provisioning": "Provisioning"
+	},
+	"neverUsed": "Never used",
+	"credentialExpires": "Credential expires {date}",
+	"banner": {
+		"soonTitle": "{name}'s credential expires on {date}.",
+		"soonBody": "Issue a new credential, give it to {name}, then revoke the old one.",
+		"imminentTitle": "{name} stops provisioning in {days}, on {date}.",
+		"imminentOne": "Its only live credential expires then. Issue a new one now.",
+		"imminentMany": "Its live credentials expire by then. Issue a new one now.",
+		"stoppedOn": "{name} can't provision members: its credential expired on {date}.",
+		"stoppedNone": "{name} can't provision members: it has no live credential.",
+		"stoppedBody": "Signing in with SSO still won't add members while this connection exists. Issue a new credential to resume, or disconnect {name} to bring back just-in-time provisioning."
+	},
+	"rotation": {
+		"unusedTitle": "{name} hasn't used the new credential yet.",
+		"unusedBody": "Paste it into {name}, then come back.",
+		"usingTitle": "{name} is using the new credential.",
+		"oldUsed": "The old one was last used {when}. Revoke it once its Last used stops moving.",
+		"oldNever": "The old one was never used. You can revoke it now."
+	},
+	"event": {
+		"created": "Connected, with its first credential",
+		"issued": "Credential issued",
+		"revoked": "Credential revoked",
+		"decommissioning": "Disconnecting",
+		"decommissioned": "Disconnected"
+	},
+	"members": "{count, plural, one {# member} other {# members}}",
+	"disconnect": {
+		"stops": "The connection and all its credentials stop working. {name} can no longer add, change or remove members.",
+		"stayCount": "The {members} {name} added stay in {org}. You manage them by hand from now on.",
+		"stay": "Members {name} added stay in {org}. You manage them by hand from now on.",
+		"jit": "Signing in with SSO adds members again, if just-in-time provisioning is on for {org}.",
+		"final": "This can't be undone. To reconnect, set up SCIM again."
+	}
+}

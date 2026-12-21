@@ -10,16 +10,27 @@
 import { formatMinutes } from "@repo/format";
 import { createTranslator } from "next-intl";
 import type { Locale } from "@/i18n/locales";
-import { ACCESS_MESSAGES } from "@/i18n/messages/access";
+import bgSignInCopy from "@/i18n/messages/bg/sign-in-copy.json";
+import enSignInCopy from "@/i18n/messages/en/sign-in-copy.json";
 import type { SignInPolicyView } from "@/lib/rpc/procedures/sign-in-policy";
 import { SESSION_IDLE_MINUTES, SESSION_MAX_AGE_MINUTES, type SignInStepUpReason } from "@/lib/validations/sign-in-policy";
+
+/**
+ * This helper's words, per language: only its own namespace file, not the catalogue index or the whole
+ * `access` namespace. Organization pages (members, teams, activity, approvals) import these helpers,
+ * so whatever they import rides in those routes' first-load JS (R10, `apps/console/perf-budgets.yaml`).
+ */
+const SIGN_IN_COPY: Readonly<Record<Locale, { signInCopy: typeof enSignInCopy }>> = {
+	en: { signInCopy: enSignInCopy },
+	bg: { signInCopy: bgSignInCopy },
+};
 
 /** The DOM id of the section, for a link to it. */
 export const SIGN_IN_REQUIREMENTS_ANCHOR = "sign-in-requirements";
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.signIn.copy" });
+	return createTranslator({ locale, messages: SIGN_IN_COPY[locale], namespace: "signInCopy" });
 }
 
 /** The reasons a member would be stepped up, as the confirmation's table says them. */
