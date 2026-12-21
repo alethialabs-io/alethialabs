@@ -63,7 +63,7 @@ func TestAwaitCRDsEstablishedWaitsForEveryCRDInOrder(t *testing.T) {
 	}
 }
 
-// TestAwaitCRDsEstablishedDoesNotStreamKubectlsNotFound is #9661 item 2: on a fresh cluster the first
+// TestAwaitCRDsEstablishedDoesNotStreamKubectlsNotFound is #9678 item 2: on a fresh cluster the first
 // polls are `Error from server (NotFound)`, the EXPECTED state of a CRD being installed, and printing
 // kubectl's raw line made a healthy wait read as a failure in the job log.
 func TestAwaitCRDsEstablishedDoesNotStreamKubectlsNotFound(t *testing.T) {
@@ -178,7 +178,7 @@ func TestDescribeApplicationReportsWhatArgoCDSays(t *testing.T) {
 	}
 }
 
-// TestCleanupTreatsAnUnservedKindAsNothingToRemove is #9661 item 3: on a cluster that never installed
+// TestCleanupTreatsAnUnservedKindAsNothingToRemove is #9678 item 3: on a cluster that never installed
 // cert-manager (or external-secrets) there is no ClusterIssuer (ClusterSecretStore) kind, and
 // `kubectl delete` of it fails with "the server doesn't have a resource type". No CRD means no stale
 // object, so that is success — not the warning every cluster-only deploy used to log.
@@ -223,7 +223,7 @@ var (
 	ociPathRe  = regexp.MustCompile(`(?m)^\s*path:\s*"?\."?\s*$`)
 )
 
-// TestOCISourcesNameTheChartInTheRepoURL is the guard for #9661 item 1's root cause. ArgoCD 3.x
+// TestOCISourcesNameTheChartInTheRepoURL is the guard for #9678 item 1's root cause. ArgoCD 3.x
 // (the pinned v3.3.9) reads any `oci://` repoURL as the ARTIFACT itself — ApplicationSource.IsOCI is
 // a prefix test, and reposerver/repository.go takes the OCI branch before it looks at `chart:` — so
 // `repoURL: oci://public.ecr.aws/karpenter` + `chart: karpenter` pulled public.ecr.aws/karpenter:1.14.0,

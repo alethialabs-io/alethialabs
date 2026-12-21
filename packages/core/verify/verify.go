@@ -465,7 +465,7 @@ func controlFederatedTrust(planned []plannedResource) ControlResult {
 		}
 		if !ok {
 			// Unknown until apply — on a fresh EKS cluster EVERY IRSA role, because the trust
-			// policy names the OIDC provider the same apply creates (#9661). The policy
+			// policy names the OIDC provider the same apply creates (#9678). The policy
 			// document it is built from is still in the plan; judge that.
 			if federated, findings, judged := deferredTrust(&r); judged {
 				if !federated {

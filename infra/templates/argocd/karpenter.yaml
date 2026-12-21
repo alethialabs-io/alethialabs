@@ -11,7 +11,7 @@ metadata:
 spec:
   project: infra
   source:
-    {{- /* A NATIVE OCI source (#9661). ArgoCD 3.x reads any oci:// repoURL as the ARTIFACT
+    {{- /* A NATIVE OCI source (#9678). ArgoCD 3.x reads any oci:// repoURL as the ARTIFACT
          itself (ApplicationSource.IsOCI is a prefix test) and ignores `chart:`, so the old
          `repoURL: oci://public.ecr.aws/karpenter` + `chart: karpenter` pulled
          public.ecr.aws/karpenter:1.14.0 — which does not exist — and the Application never

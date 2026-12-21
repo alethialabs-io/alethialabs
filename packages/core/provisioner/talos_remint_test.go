@@ -464,7 +464,7 @@ func TestDeployRefreshesBeforeEveryLongWait(t *testing.T) {
 		"installArgoCD(",
 		"argocd.EnsureExternalSecretsStore(",
 		"argocd.EnsureCertManagerIssuer(",
-		// Waits up to karpenterCRDMaxWait for Karpenter's CRDs before applying its node class (#9661).
+		// Waits up to karpenterCRDMaxWait for Karpenter's CRDs before applying its node class (#9678).
 		"applyKarpenterNodeClass(",
 		"argocd.ApplyManifestAddOns(",
 		// The wave apply moved into runAddOnStage (#6439); RunDeployV2 hands it kube.refresh, and the

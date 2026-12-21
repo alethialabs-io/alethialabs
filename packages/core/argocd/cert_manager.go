@@ -157,7 +157,7 @@ func EnsureCertManagerIssuer(facts *InfraFacts, stdout, stderr io.Writer) error 
 	}
 	fmt.Fprintf(stdout, "Ensuring cert-manager ClusterIssuer %q (waiting for the controller's CRD + webhook)...\n", CertManagerIssuerName)
 	deadline := time.Now().Add(certManagerIssuerMaxWait)
-	// Wait for the kind first (#9661), on the same deadline, so the apply below runs against an API
+	// Wait for the kind first (#9678), on the same deadline, so the apply below runs against an API
 	// server that serves it instead of absorbing `no matches for kind` in its retry. Unconfirmed is
 	// not fatal here, exactly as for the ClusterSecretStore: the apply still runs and its own outcome
 	// decides the step.

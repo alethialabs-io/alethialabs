@@ -11,7 +11,7 @@ import (
 // bootstrapReport classifies the outcomes of the post-apply cluster bootstrap — the steps that run
 // against the new cluster after ArgoCD and its infra Applications are applied (the external-secrets
 // store, the cert-manager issuer, the Karpenter node class, the stale-object reapers) — into what
-// the deploy's RESULT must say about them (#9661).
+// the deploy's RESULT must say about them (#9678).
 //
 // Before it, every one of these steps logged `Warning: …` and the deploy went on to print
 // "Deployment completed successfully." and end SUCCESS — including when Karpenter was left with no

@@ -23,7 +23,7 @@ import (
 // module was planned from a local copy and the module call's source/version were written back to the
 // registry values. Its configuration section is trimmed to the role and its policy document.
 //
-// The shape that matters is the one the beta-r2 deploy hit (#9661): the role's assume_role_policy
+// The shape that matters is the one the beta-r2 deploy hit (#9678): the role's assume_role_policy
 // is unknown, and the deferred data.aws_iam_policy_document read carries the statement with every
 // condition KEY unknown and every condition VALUE known.
 
@@ -95,7 +95,7 @@ func moduleCall(p map[string]any) map[string]any {
 	return p["configuration"].(map[string]any)["root_module"].(map[string]any)["module_calls"].(map[string]any)["irsa_karpenter"].(map[string]any)
 }
 
-// TestOIDC001JudgesADeferredIRSATrust is #9661 item 4: the IRSA role of a fresh cluster is judged —
+// TestOIDC001JudgesADeferredIRSATrust is #9678 item 4: the IRSA role of a fresh cluster is judged —
 // pass, with no coverage gap — instead of making every AWS cluster plan not_evaluable.
 func TestOIDC001JudgesADeferredIRSATrust(t *testing.T) {
 	c := oidcControl(t, irsaPlan(t, nil))

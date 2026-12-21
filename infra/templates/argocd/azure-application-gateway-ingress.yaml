@@ -35,7 +35,7 @@ spec:
   source:
     {{- /* A NATIVE OCI source: the repoURL names the chart and `path: .` selects it. ArgoCD 3.x
          ignores `chart:` beside an oci:// repoURL and would pull
-         mcr.microsoft.com/azure-application-gateway/charts:1.9.12, which does not exist (#9661). */}}
+         mcr.microsoft.com/azure-application-gateway/charts:1.9.12, which does not exist (#9678). */}}
     repoURL: oci://mcr.microsoft.com/azure-application-gateway/charts/ingress-azure
     path: .
     targetRevision: "1.9.12"

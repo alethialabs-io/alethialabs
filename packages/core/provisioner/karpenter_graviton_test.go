@@ -409,7 +409,7 @@ func TestExtractStringTagMap_ShapesTheTagsOutputCanTake(t *testing.T) {
 }
 
 // TestKarpenterArm64_ApplyStopsRetryingWhenCancelled: a cancelled deploy stops at once — before the
-// CRD wait asks kubectl anything, and so before any apply (#9661 moved the wait in front of the apply).
+// CRD wait asks kubectl anything, and so before any apply (#9678 moved the wait in front of the apply).
 func TestKarpenterArm64_ApplyStopsRetryingWhenCancelled(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "calls.log")
 	provStubTool(t, "kubectl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+log+"\nexit 1\n")

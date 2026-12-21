@@ -1254,7 +1254,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		if err := kube.refresh(ctx, "the external-secrets store"); err != nil {
 			return nil, err
 		}
-		// What the post-apply bootstrap did, classified for the RESULT (#9661): a required step that
+		// What the post-apply bootstrap did, classified for the RESULT (#9678): a required step that
 		// failed fails the job at the end of the wiring; an optional one becomes a deploy warning.
 		var boot bootstrapReport
 		if esErr := argocd.EnsureExternalSecretsStore(facts, stdout, stderr); esErr != nil {
@@ -1279,7 +1279,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// via its OWN AWS API calls, so the OpenTofu provider default_tags never reach them — the
 		// EC2NodeClass spec.tags (from the karpenter_node_tags output) is the ONLY lever that
 		// stamps the classification + sweep-handle tags onto launched instances/volumes (gap G2).
-		// REQUIRED when Karpenter is enabled (#9661): without its EC2NodeClass/NodePool Karpenter runs
+		// REQUIRED when Karpenter is enabled (#9678): without its EC2NodeClass/NodePool Karpenter runs
 		// but never launches a node, so a deploy that reported success here had silently switched
 		// autoscaling off. The rest of the wiring still runs, so the cluster is as complete as it can
 		// be; the job then FAILS at the end with this named. applyKarpenterNodeClass waits for the CRDs
@@ -1594,7 +1594,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// A required bootstrap step that failed fails the job HERE, after everything else was wired
 		// and the snapshot (warnings included) attached, so the partial result still reaches the
 		// console. Never "Deployment completed successfully." over a cluster that cannot do what its
-		// design asks (#9661).
+		// design asks (#9678).
 		if bootErr := boot.Err(); bootErr != nil {
 			return &result, bootErr
 		}

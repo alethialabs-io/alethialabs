@@ -62,7 +62,7 @@ type GitopsStatus struct {
 	// secret. They explain why a rendered service may boot misconfigured — surfaced so the
 	// operator sees them without digging through raw deploy logs. The add-on stage appends one more
 	// kind: a BYO chart the runner refused to deploy because its namespace is malformed or reserved
-	// for the platform (#6439). The post-apply cluster bootstrap prepends its own (#9661): an
+	// for the platform (#6439). The post-apply cluster bootstrap prepends its own (#9678): an
 	// optional step that did not complete (the external-secrets store, the cert-manager issuer, a
 	// stale object it could not remove) and, on a failed deploy, the required step that failed it.
 	// Contains NO secret values (env/kind/facet/provider names, add-on ids

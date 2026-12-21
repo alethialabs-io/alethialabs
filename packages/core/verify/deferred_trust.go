@@ -13,7 +13,7 @@ import (
 // than an edge: an IRSA role trusts the cluster's OIDC provider, which the same apply creates, so
 // every IRSA role's assume_role_policy is computed. OIDC-001 used to report all of them as
 // not_evaluable, and a fresh AWS cluster-only plan therefore carried `verdict=not_evaluable` on every
-// deploy (#9661) — the gate could never say anything about the trust it exists to check.
+// deploy (#9678) — the gate could never say anything about the trust it exists to check.
 //
 // The policy is not unknowable, though. It is built from an aws_iam_policy_document data source, and
 // a data source whose inputs are unknown is DEFERRED: the plan carries a `read` change for it whose

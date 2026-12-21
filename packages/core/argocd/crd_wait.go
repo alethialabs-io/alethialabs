@@ -43,7 +43,7 @@ var ErrCRDWaitUnanswerable = errors.New("could not ask whether the CRD is Establ
 //
 // kubectl's own output is CAPTURED, never streamed: on a fresh cluster the first polls are
 // `Error from server (NotFound)`, which is the expected state of a CRD still being installed and
-// read, in a job log, as a failure (#9661). Each poll prints one line saying what it is waiting for;
+// read, in a job log, as a failure (#9678). Each poll prints one line saying what it is waiting for;
 // the captured text reaches the log only inside a returned error, when it is the reason.
 //
 // Outcomes:
@@ -141,7 +141,7 @@ func DescribeApplication(name string) string {
 // deleteIfKindServed runs a `kubectl delete <kind> …` reaper and treats "the API server does not
 // serve this kind" as the success it is: a kind with no CRD has no objects, so there is nothing stale
 // to remove. Before this, a cluster that never installed cert-manager logged
-// `could not remove stale cert-manager ClusterIssuer` on every deploy (#9661) — a warning about an
+// `could not remove stale cert-manager ClusterIssuer` on every deploy (#9678) — a warning about an
 // object that cannot exist. Every other failure is returned for the caller to report.
 func deleteIfKindServed(cmd string, stdout, stderr io.Writer) error {
 	var captured bytes.Buffer

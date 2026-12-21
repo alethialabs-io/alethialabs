@@ -262,7 +262,7 @@ var karpenterCRDs = []string{"ec2nodeclasses.karpenter.k8s.aws", "nodepools.karp
 
 // karpenterCRDMaxWait bounds the wait for karpenterCRDs. Sized to the real install, not to the
 // apply: ArgoCD reconciles the Application (sync-wave 2, after the wave-1 operators), pulls the chart
-// and applies its CRDs. On the beta-r2 EKS run (#9661) the wave-1 external-secrets CRD took ~1.5
+// and applies its CRDs. On the beta-r2 EKS run (#9678) the wave-1 external-secrets CRD took ~1.5
 // minutes; ten minutes is several times that, and it is spent only when something is wrong.
 var karpenterCRDMaxWait = 10 * time.Minute
 
@@ -285,7 +285,7 @@ var karpenterApplyRetryInterval = 5 * time.Second
 // The order is the operator contract: the karpenter Application is applied (ApplyApplications) →
 // its CRDs become Established (waited for here, on karpenterCRDMaxWait) → the CRs are applied. The
 // old form retried the apply four times fifteen seconds apart — one minute against an install that
-// takes longer, and against a chart ArgoCD could not pull at all (#9661: the Application named the
+// takes longer, and against a chart ArgoCD could not pull at all (#9678: the Application named the
 // chart in a form ArgoCD 3.x does not read) — then moved on, leaving Karpenter with no NodePool and
 // the cluster unable to scale while the deploy reported success.
 //

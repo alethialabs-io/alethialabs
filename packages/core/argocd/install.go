@@ -758,7 +758,7 @@ func applyStoreAwaitingOperator(manifest string, stdout, stderr io.Writer) error
 // A reaper whose KIND the cluster does not serve has nothing to reap: on a cluster that never
 // installed cert-manager there is no ClusterIssuer CRD, and `kubectl delete clusterissuer` fails with
 // "the server doesn't have a resource type" even with --ignore-not-found. That is success, not a
-// warning (deleteIfKindServed, #9661).
+// warning (deleteIfKindServed, #9678).
 //
 // It returns one sentence per delete that really failed, in a stable order, for the deploy's
 // warnings: an orphan we could not remove is something the operator should see without reading the

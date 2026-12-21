@@ -17,7 +17,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
 )
 
-// TestBootstrapReportClassifiesTheResult is the result half of #9661: a deploy whose bootstrap left
+// TestBootstrapReportClassifiesTheResult is the result half of #9678: a deploy whose bootstrap left
 // Karpenter with no NodePool ended SUCCESS. A REQUIRED failure must make Err non-nil and name the
 // step; an OPTIONAL one must not fail the job but must reach the warning list; a step that worked
 // says nothing.
@@ -100,7 +100,7 @@ func readCalls(t *testing.T, log string) []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
-// TestKarpenterNodeClassWaitsForItsCRDsBeforeApplying is #9661 item 1's ordering: the CRs are
+// TestKarpenterNodeClassWaitsForItsCRDsBeforeApplying is #9678 item 1's ordering: the CRs are
 // applied only after BOTH CRDs that serve their kinds were confirmed Established — never raced
 // against the ArgoCD sync that installs them.
 func TestKarpenterNodeClassWaitsForItsCRDsBeforeApplying(t *testing.T) {
@@ -133,7 +133,7 @@ func TestKarpenterNodeClassWaitsForItsCRDsBeforeApplying(t *testing.T) {
 
 // TestKarpenterCRDTimeoutFailsWithTheApplicationsOwnState is the failure branch: CRDs that never
 // appear must return an error — the caller's REQUIRED failure — that carries what the karpenter
-// Application reports, and must not apply anything. Before #9661 this branch was four retries and a
+// Application reports, and must not apply anything. Before #9678 this branch was four retries and a
 // buried warning on a SUCCESS deploy.
 func TestKarpenterCRDTimeoutFailsWithTheApplicationsOwnState(t *testing.T) {
 	notFound := `Error from server (NotFound): customresourcedefinitions.apiextensions.k8s.io "ec2nodeclasses.karpenter.k8s.aws" not found`
