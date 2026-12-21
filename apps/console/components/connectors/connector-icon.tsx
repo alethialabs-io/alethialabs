@@ -6,18 +6,14 @@ import { cn } from "@repo/ui/utils";
 import Image from "next/image";
 import { useState } from "react";
 
-// THIRD-PARTY MARKS ARE RENDERED AS THEIR OWNERS SUPPLY THEM (#3907). Every owner of the connector
-// marks under `/icons/` publishes terms that forbid changing a logo's colour, so the grayscale
-// treatment below is for the marks that are not third-party connector marks — and each ruling is
-// recorded, with its reason, in docs/legal/DESIGN_SYSTEM_AUDIT.md ("Rulings, 2026-09-30").
-//
-// The rule is keyed on the PATH, and the boundary is stated rather than implied: a connector mark
-// lives under `packages/assets/static/icons/<slug>/` and is served at `/icons/<slug>/…`; the cloud
-// marks live at `/<cloud>/favicon_*.png`, and whether THEY may be desaturated is a separate
-// question (#3907's "hyperscaler" item) that this file does not answer.
-
-/** The public path prefix every third-party connector mark is served under. */
-const THIRD_PARTY_MARK_PREFIX = "/icons/";
+// EVERY MARK IS RENDERED AS ITS OWNER SUPPLIES IT (#3907 for the connector marks; extended to the
+// cloud marks on 2026-12-21, when trademark terms were ruled to outrank the grayscale preference —
+// AWS's guidelines §9 forbid "changing the proportion, color, or font", and Microsoft, Google and
+// the rest say the same). No filter, desaturation or opacity is applied, connected or not; a
+// disconnected connector says so in its status dot and text. Where an owner publishes a monochrome
+// or light/dark pair, that pair is what is drawn (DARK_VARIANTS). Each brand's colour rule is in
+// packages/assets/brand-marks.json, and scripts/check-brand-marks.mjs (rule `mark-filter`) fails on
+// a filter class in this file or passed to it.
 
 /**
  * Marks whose owner supplies a separate file for dark backgrounds. GitHub publishes the Invertocat
@@ -52,19 +48,10 @@ const LINKED_MARKS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Whether `src` is a third-party connector mark — one that must render in its owner's own colours,
- * so its call sites pass `mono={false}` whatever the connection state.
- */
-export function isThirdPartyMark(src: string | null | undefined): boolean {
-	return Boolean(src?.startsWith(THIRD_PARTY_MARK_PREFIX));
-}
-
-/**
  * Renders a connector's icon, falling back to a clean monogram tile if the image
  * is missing or fails to load (e.g. a cloud whose logo hasn't been added to
- * public/<slug>/ yet). Keeps the connectors UI from breaking on a 404. The logo
- * is grayscale by default (design system); pass `mono={false}` to show it in full
- * color — which every third-party connector mark takes (see {@link isThirdPartyMark}).
+ * public/<slug>/ yet). Keeps the connectors UI from breaking on a 404. The mark is always drawn
+ * in its owner's colours (see the note at the top of this file).
  *
  * `canLink` says the icon is NOT inside another control, so a mark whose owner requires it to
  * hyperlink to the project (Vault) may render as that link. Without it such a mark renders the
@@ -74,13 +61,11 @@ export function ConnectorIcon({
 	src,
 	name,
 	size = 28,
-	mono = true,
 	canLink = false,
 }: {
 	src?: string | null;
 	name: string;
 	size?: number;
-	mono?: boolean;
 	canLink?: boolean;
 }) {
 	const [errored, setErrored] = useState(false);
@@ -98,7 +83,7 @@ export function ConnectorIcon({
 		);
 	}
 
-	const tone = cn("object-contain", mono && "grayscale opacity-90");
+	const tone = "object-contain";
 	const darkSrc = DARK_VARIANTS[src];
 	const mark = darkSrc ? (
 		<>

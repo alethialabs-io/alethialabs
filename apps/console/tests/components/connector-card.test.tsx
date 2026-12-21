@@ -3,8 +3,8 @@
 
 // Component test for ConnectorCard: a connected connector renders its logo in
 // full color (no grayscale filter) and offers "Manage"; a not-connected one offers
-// "Connect", and its logo stays unmodified when it is a third-party mark (#3907) and
-// turns grayscale only for a cloud mark.
+// "Connect", and its logo stays unmodified either way — a third-party connector mark (#3907) and a
+// cloud mark alike (trademark terms outrank the grayscale preference, 2026-12-21).
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -73,7 +73,7 @@ describe("ConnectorCard", () => {
 		expect(screen.getByRole("button", { name: /connect/i })).toBeInTheDocument();
 	});
 
-	it("still renders a not-connected CLOUD mark in grayscale — the hyperscaler question is separate", () => {
+	it("renders a not-connected CLOUD mark in its owner's colours too — trademark terms forbid desaturating it", () => {
 		render(
 			<ConnectorCard
 				integration={connector({
@@ -88,10 +88,10 @@ describe("ConnectorCard", () => {
 				onManage={() => {}}
 			/>,
 		);
-		// AWS's mark is a light/dark pair (AWS draws its wordmark in the page's ink); both are grayscale.
+		// AWS's mark is a light/dark pair (AWS draws its wordmark in the page's ink); neither is filtered.
 		const marks = screen.getAllByAltText("AWS");
 		expect(marks).toHaveLength(2);
-		for (const m of marks) expect(m.className).toContain("grayscale");
+		for (const m of marks) expect(m.className).not.toContain("grayscale");
 	});
 
 	it("shows Verification failed + a Re-verify action that calls onReverify", async () => {

@@ -104,39 +104,39 @@ interface ProviderIconProps {
 	 * there the alt text is the only thing naming it.
 	 */
 	decorative?: boolean;
-	/**
-	 * Render the brand mark desaturated (the grayscale design-system default). Set
-	 * `false` to show the logo in its real colors — e.g. to signal a *connected*
-	 * provider. GitHub/Google are inline `currentColor` marks and are unaffected.
-	 */
-	mono?: boolean;
 }
 
+/**
+ * A cloud, git host or identity provider's mark, ALWAYS as its owner supplies it (trademark terms
+ * outrank the grayscale preference, 2026-12-21): no CSS filter, desaturation or opacity is ever
+ * applied, and there is no prop to ask for one. Where an owner publishes a monochrome rendering
+ * (GitHub, DigitalOcean) that IS the file drawn. Each brand's colour rule is recorded in
+ * `packages/assets/brand-marks.json`, and `scripts/check-brand-marks.mjs` (rule `mark-filter`)
+ * fails on a filter class passed to this component. A muted state (a cloud with no account yet)
+ * is said in the surrounding text, never by altering the mark.
+ */
 export function ProviderIcon({
 	provider,
 	size = 16,
 	className,
-	mono = true,
 	decorative = false,
 }: ProviderIconProps) {
 	const slug = provider?.toLowerCase();
 
 	if (slug === "google") {
-		return <GoogleIcon size={size} className={className} color={!mono} decorative={decorative} />;
+		return <GoogleIcon size={size} className={className} decorative={decorative} />;
 	}
 
 	if (slug === "github") {
 		return <GitHubIcon size={size} className={className} />;
 	}
 
-	// Plain <img> (not next/image) so this stays framework-agnostic in the shared
-	// UI package; the icons are tiny static PNGs served from /public. The design
-	// system is grayscale, so brand-colored logos are desaturated via CSS unless
-	// `mono` is false (e.g. a connected provider shown in full color).
+	// Plain <img> (not next/image) so this stays framework-agnostic in the shared UI package; the
+	// files are served from /public by the asset sync.
 	const vector = VECTOR_MARKS.get(slug);
 	if (vector) {
 		const alt = decorative ? "" : (PROVIDER_LABELS[slug as Provider] ?? slug);
-		const tone = cn("object-contain", mono && "grayscale opacity-90", className);
+		const tone = cn("object-contain", className);
 		// Both carry the name: `display: none` takes the hidden one out of the accessibility tree,
 		// so exactly one is ever announced.
 		return (
@@ -148,37 +148,27 @@ export function ProviderIcon({
 	}
 
 	if (CLOUD_PROVIDERS.has(slug)) {
-		// Detailed multi-tone marks (GCP/Azure/…): desaturate but keep the shape.
 		return (
 			<img
 				src={cloudIconPath(slug, size)}
 				alt={decorative ? "" : (PROVIDER_LABELS[slug as Provider] ?? slug)}
 				width={size}
 				height={size}
-				className={cn(
-					"object-contain",
-					mono && "grayscale opacity-90",
-					className,
-				)}
+				className={cn("object-contain", className)}
 			/>
 		);
 	}
 
 	if (GIT_PROVIDERS.has(slug)) {
-		// Simple single-color marks (GitLab): flatten to a theme-aware
-		// monochrome silhouette (black on light, white on dark) — matches the
-		// currentColor GitHub/Google marks on the auth screens.
+		// GitLab's tanuki in its own colours: GitLab's terms forbid altering the mark, so it is no
+		// longer flattened to a silhouette.
 		return (
 			<img
 				src={gitIconPath(slug)}
 				alt={decorative ? "" : (PROVIDER_LABELS[slug as Provider] ?? slug)}
 				width={size}
 				height={size}
-				className={cn(
-					"object-contain",
-					mono && "brightness-0 opacity-90 dark:invert",
-					className,
-				)}
+				className={cn("object-contain", className)}
 			/>
 		);
 	}
@@ -202,36 +192,18 @@ function GitHubIcon({ size, className }: { size: number; className?: string }) {
 }
 
 /**
- * The Google "G". With `color`, Google's own gradient "G" file ({@link GOOGLE_G_FILE}) — Google's
- * sign-in branding guidelines require "the standard color gradient super G" on a "Sign in with
- * Google" control and forbid an outdated or monochrome G there, and the maintainer ruled every
- * sign-in surface shows identity-provider marks in their owners' colours (2026-11-21, recorded in
- * docs/legal/DESIGN_SYSTEM_AUDIT.md). Without it, the glyph in `currentColor` for grayscale
- * contexts, which are never a sign-in control.
+ * The Google "G": Google's own gradient file ({@link GOOGLE_G_FILE}), everywhere. Google's sign-in
+ * branding guidelines require "the standard color gradient super G" and forbid an outdated or
+ * monochrome G, and Google's brand terms forbid altering its marks, so there is no grayscale glyph.
  */
-function GoogleIcon({
-	size,
-	className,
-	color,
-	decorative,
-}: { size: number; className?: string; color: boolean; decorative: boolean }) {
-	if (color) {
-		return (
-			<img
-				src={GOOGLE_G_FILE}
-				alt={decorative ? "" : "Google"}
-				width={size}
-				height={size}
-				className={cn("object-contain", className)}
-			/>
-		);
-	}
+function GoogleIcon({ size, className, decorative }: { size: number; className?: string; decorative: boolean }) {
 	return (
-		<svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
-			<path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
-			<path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-			<path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-			<path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-		</svg>
+		<img
+			src={GOOGLE_G_FILE}
+			alt={decorative ? "" : "Google"}
+			width={size}
+			height={size}
+			className={cn("object-contain", className)}
+		/>
 	);
 }
