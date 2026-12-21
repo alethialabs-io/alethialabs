@@ -59,6 +59,7 @@
 				"$TURBO_ROOT$/infra/connector/aws/permissions.json",
 				"$TURBO_ROOT$/infra/connector/azure/alethia-azure-setup.sh",
 				"$TURBO_ROOT$/infra/connector/azure/main.tf",
+				"$TURBO_ROOT$/infra/connector/azure/permissions.json",
 				"$TURBO_ROOT$/infra/connector/gcp/alethia-gcp-setup.sh",
 				"$TURBO_ROOT$/infra/connector/gcp/main.tf",
 				"$TURBO_ROOT$/infra/connector/gcp/permissions.json",
