@@ -7,9 +7,20 @@
 
 import { createTranslator } from "next-intl";
 import type { Locale } from "@/i18n/locales";
-import { ACCESS_MESSAGES } from "@/i18n/messages/access";
+import bgSsoPolicyCopy from "@/i18n/messages/bg/sso-policy-copy.json";
+import enSsoPolicyCopy from "@/i18n/messages/en/sso-policy-copy.json";
 import type { SsoLockoutByReason } from "@/lib/rpc/procedures/sso-enforcement";
 import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
+
+/**
+ * This helper's words, per language: only its own namespace file, not the catalogue index or the whole
+ * `access` namespace. Organization pages (members, teams, activity, approvals) import these helpers,
+ * so whatever they import rides in those routes' first-load JS (R10, `apps/console/perf-budgets.yaml`).
+ */
+const SSO_POLICY_COPY: Readonly<Record<Locale, { ssoPolicyCopy: typeof enSsoPolicyCopy }>> = {
+	en: { ssoPolicyCopy: enSsoPolicyCopy },
+	bg: { ssoPolicyCopy: bgSsoPolicyCopy },
+};
 
 /** The element id of the provider pane's domain-verification card ("Verify the domain" scrolls to it). */
 export const DOMAIN_VERIFICATION_ANCHOR = "sso-domain-verification";
@@ -19,7 +30,7 @@ export const ENFORCEMENT_ANCHOR = "sso-enforcement";
 
 /** This module's sentences in `locale` — pure, so a unit test and a client component word them alike. */
 function copyIn(locale: Locale) {
-	return createTranslator({ locale, messages: ACCESS_MESSAGES[locale], namespace: "access.ssoPolicy.copy" });
+	return createTranslator({ locale, messages: SSO_POLICY_COPY[locale], namespace: "ssoPolicyCopy" });
 }
 
 /** "a", "a and b", "a, b and c" — with `word` ("and" / "or") before the last, in `locale`. */
