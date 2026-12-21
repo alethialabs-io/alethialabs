@@ -28,6 +28,17 @@ var stateOutputsClient = &http.Client{Timeout: 60 * time.Second}
 // The values can be sensitive (a kubeconfig, a talosconfig). They are returned to the caller only;
 // nothing here logs them, and an error names the status, never the body.
 func (c *HTTPBackendConfig) ReadOutputs(ctx context.Context) (map[string]any, error) {
+	body, err := c.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return decodeStateOutputs(body)
+}
+
+// ReadState fetches the environment's raw state document from the console's state proxy. A state
+// that does not exist yet is an empty document (nil, nil). The bytes can hold sensitive values; the
+// caller keeps them in memory.
+func (c *HTTPBackendConfig) ReadState(ctx context.Context) ([]byte, error) {
 	if c == nil || c.ConsoleURL == "" || c.JobID == "" {
 		return nil, errors.New("the state backend has no console URL or job id")
 	}
@@ -45,7 +56,7 @@ func (c *HTTPBackendConfig) ReadOutputs(ctx context.Context) (map[string]any, er
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNoContent, http.StatusNotFound:
-		return map[string]any{}, nil
+		return nil, nil
 	default:
 		return nil, fmt.Errorf("the state proxy answered %s", resp.Status)
 	}
@@ -56,7 +67,7 @@ func (c *HTTPBackendConfig) ReadOutputs(ctx context.Context) (map[string]any, er
 	if len(body) > maxStateBytes {
 		return nil, fmt.Errorf("the state is larger than %d bytes", maxStateBytes)
 	}
-	return decodeStateOutputs(body)
+	return body, nil
 }
 
 // decodeStateOutputs returns the root-module outputs of a state document (format version 4) as

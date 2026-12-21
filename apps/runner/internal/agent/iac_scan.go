@@ -112,6 +112,8 @@ func (w *Runner) executeIacScan(ctx context.Context, job *Job, stdout, stderr *J
 	// the child (no git/state token, no cloud creds).
 	if err := w.sandbox.Run(ctx, sandbox.Spec{
 		Kind: "iac_scan", JobID: job.ID, WorkDir: workDir, Stage: stage,
+		// Registries only: the module is already cloned, and nothing here reaches a cloud.
+		Egress: w.jobEgressPolicy(ctx, egressInput{}),
 		Stdout: stdout, Stderr: stderr,
 		Warn: func(s string) { fmt.Fprintln(stdout, "[sandbox] "+s) },
 	}, func(ctx context.Context) error {

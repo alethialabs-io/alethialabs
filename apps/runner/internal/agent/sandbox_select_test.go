@@ -220,3 +220,12 @@ func TestRunCanaryStage_FailsOnAReachableService(t *testing.T) {
 		t.Fatalf("want a failure naming only the listening address, got %v", err)
 	}
 }
+
+// TestSandboxPreflight_PerJobEgress: per-job egress is network control on its own, and its jobs
+// share no network with the runner, so the metadata check does not hold the runner back.
+func TestSandboxPreflight_PerJobEgress(t *testing.T) {
+	desc, err := sandboxPreflight("managed", sandbox.Container{Runtime: "podman", EgressPerJob: true}, func() bool { return true })
+	if err != nil || !strings.Contains(desc, "per-job egress") {
+		t.Fatalf("want a start described as per-job egress, got %q, %v", desc, err)
+	}
+}
