@@ -116,6 +116,15 @@ function boardCommit(sha: string | null): string {
 	return sha ? shortSha(sha) : "the design it had";
 }
 
+/**
+ * The "synced" status words for a commit and, when the sync recorded it, how long ago — in English
+ * unless the banner passes the interface language's wording (`design.gitBanner`).
+ */
+export type SyncedStatus = (sha: string, when: string | null) => string;
+
+/** The English "synced" status: "Synced 3f9c2e1", or "Synced 3f9c2e1 · 2 hours ago". */
+const ENGLISH_SYNCED: SyncedStatus = (sha, when) => (when ? `Synced ${sha} · ${when}` : `Synced ${sha}`);
+
 /** What the banner says for `state` on `target`, with what the last merge's sync recorded. */
 export function bannerView(
 	state: BannerState,
@@ -123,14 +132,15 @@ export function bannerView(
 	lastMerge: GitLastMerge | null = null,
 	now?: Date,
 	locale: DateLocale = "en-GB",
+	syncedStatus: SyncedStatus = ENGLISH_SYNCED,
 ): BannerView {
 	switch (state.kind) {
 		case "synced": {
 			// "Synced 3f9c2e1 · 2 hours ago" once the sync recorded when; the commit alone before that.
-			const when = lastMerge?.syncedAt && lastMerge.mergeSha === state.sha ? ` · ${formatRelative(lastMerge.syncedAt, now, locale)}` : "";
+			const when = lastMerge?.syncedAt && lastMerge.mergeSha === state.sha ? formatRelative(lastMerge.syncedAt, now, locale) : null;
 			return {
 				tier: "active",
-				status: `Synced ${shortSha(state.sha)}${when}`,
+				status: syncedStatus(shortSha(state.sha), when),
 				detail: "Edits here, in your editor or from an agent become pull requests.",
 			};
 		}

@@ -14,6 +14,7 @@
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import { type DateLocale, formatRelative } from "@repo/format";
+import { useTranslations } from "next-intl";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { AgentCardEntry } from "@/components/settings/connected/connected-agents-board";
@@ -28,16 +29,20 @@ interface AgentCardProps {
 	onManage: () => void;
 }
 
+/** The card's translator: `settings.connected.card`. */
+type AgentCardT = ReturnType<typeof useTranslations<"settings.connected.card">>;
+
 /** The state label of a card: "Not connected", "Paused · agent access off" or when it connected. */
-function agentStateLabel(card: AgentCardEntry, paused: boolean, locale: DateLocale = "en-GB"): string {
-	if (!card.grant) return "Not connected";
-	if (paused) return "Paused · agent access off";
-	return `Connected ${formatRelative(card.grant.connectedAt, undefined, locale)}`;
+function agentStateLabel(card: AgentCardEntry, paused: boolean, t: AgentCardT, locale: DateLocale = "en-GB"): string {
+	if (!card.grant) return t("notConnected");
+	if (paused) return t("paused");
+	return t("connected", { when: formatRelative(card.grant.connectedAt, undefined, locale) });
 }
 
 /** One agent app's card: its mark, name, description, connection state and its one action. */
 export function AgentCard({ card, projects, paused, onManage }: AgentCardProps) {
 	const formatLocale = useFormatLocale();
+	const t = useTranslations("settings.connected.card");
 	const connected = card.grant !== null;
 	return (
 		<li
@@ -69,7 +74,7 @@ export function AgentCard({ card, projects, paused, onManage }: AgentCardProps) 
 					{connected && projects ? (
 						<span className="rounded-full border border-border/60 px-1.5 py-0.5">{projects}</span>
 					) : null}
-					<span>{agentStateLabel(card, paused, formatLocale)}</span>
+					<span>{agentStateLabel(card, paused, t, formatLocale)}</span>
 				</div>
 				{connected ? (
 					<Button
