@@ -90,9 +90,22 @@ function readAny(): SentCode | null {
  * tab within the code's lifetime.
  */
 export function readSentCode(mode: SentCode["mode"], email: string, now: number = Date.now()): SentCode | null {
+	const record = readLatestSentCode(mode, now);
+	if (record === null || record.email !== normalizedEmail(email)) return null;
+	return record;
+}
+
+/**
+ * The record for this mode, whatever address it names, or null when the server has not answered
+ * for this mode in this tab within the code's lifetime.
+ *
+ * This is where the code step learns which address the code went to. The address is not in the
+ * URL: an address in a URL reaches server logs, analytics page views and `Referer` headers, and
+ * this record — written by the tab that sent the code, and only ever read by it — already holds it.
+ */
+export function readLatestSentCode(mode: SentCode["mode"], now: number = Date.now()): SentCode | null {
 	const record = readAny();
-	if (record === null) return null;
-	if (record.mode !== mode || record.email !== normalizedEmail(email)) return null;
+	if (record === null || record.mode !== mode) return null;
 	if (now - record.sentAt > SENT_CODE_TTL_MS || now < record.sentAt) return null;
 	return record;
 }

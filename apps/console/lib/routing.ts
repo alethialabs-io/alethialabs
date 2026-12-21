@@ -6,6 +6,7 @@
 // the path shape changes in one place. The personal (no-org) scope uses the reserved
 // `~` segment, which the `[org]` layout maps back to the user's personal scope.
 
+import { AUTH_ALIAS_SEGMENTS } from "@/lib/auth/auth-routes";
 import { MARKETING_RESERVED_SEGMENTS } from "@/lib/marketing-zone";
 
 /** Reserved org segment for the personal (no organization) scope. */
@@ -79,6 +80,9 @@ const STATIC_RESERVED_SLUGS = [
  * guards the rest of the chain (the marketing app/ routes + the Caddy mirror). */
 export const RESERVED_SLUGS = new Set([
 	...STATIC_RESERVED_SLUGS,
+	// The auth pages' other spellings (`/sign-up`, `/register`, …): redirected to `/signup` and
+	// `/login` by next.config.ts, so an org slugged after one could never be reached.
+	...AUTH_ALIAS_SEGMENTS,
 	...MARKETING_RESERVED_SEGMENTS,
 ]);
 
