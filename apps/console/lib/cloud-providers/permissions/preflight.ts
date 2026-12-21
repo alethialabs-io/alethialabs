@@ -3,7 +3,7 @@
 
 // Connector permission preflight — what the connect flow, the health sweep and the plan/deploy gate
 // call. One entry per question:
-//   - awsConnectorPermissions / gcpConnectorPermissions: the verdict, for a caller that already holds
+//   - aws/gcp/azureConnectorPermissions: the verdict, for a caller that already holds
 //     the cloud credential (the health probes);
 //   - connectorPermissionRefusalFor(identity): authenticate, check, and say why a plan or a deploy
 //     must not start — or null. Called before anything is queued, so a stale connection costs nothing.
@@ -15,10 +15,13 @@ import { cloudIdentities, type CloudIdentity } from "@/lib/db/schema";
 import { workloadAssertionSourceConfigured, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import { log } from "@/lib/observability/log";
 import { AWS_CONNECTOR_PERMISSIONS_VERSION } from "../generated/aws-connector-permissions";
+import { AZURE_CONNECTOR_PERMISSIONS_VERSION } from "../generated/azure-connector-permissions";
 import { GCP_CONNECTOR_PERMISSIONS_VERSION } from "../generated/gcp-connector-permissions";
 import { assumeAwsRole, type AwsSession } from "../session/aws";
+import { assumeAzureIdentity } from "../session/azure";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
+import { checkAzureConnectorPermissions, principalIdFromToken, restAzurePort } from "./azure";
 import {
 	type ConnectorPermissionCheck,
 	type RefusalSubject,
@@ -31,7 +34,7 @@ import { checkGcpConnectorPermissions, restGcpPort, serviceAccountFromImpersonat
 const PREFLIGHT_BUDGET_MS = 20_000;
 
 /** The clouds that carry a versioned connector permission set. */
-const VERSIONED = new Set<CloudIdentity["provider"]>(["aws", "gcp"]);
+const VERSIONED = new Set<CloudIdentity["provider"]>(["aws", "gcp", "azure"]);
 
 /** The "could not tell" verdict at a required version. */
 function unknownAt(requiredVersion: number): ConnectorPermissionCheck {
@@ -80,6 +83,16 @@ export function gcpConnectorPermissions(
 	);
 }
 
+/** Checks an Azure managed identity with an ARM token already acquired as it. */
+export function azureConnectorPermissions(
+	accessToken: string,
+	subscriptionId: string,
+): Promise<ConnectorPermissionCheck> {
+	return bounded(AZURE_CONNECTOR_PERMISSIONS_VERSION, () =>
+		checkAzureConnectorPermissions(subscriptionId, principalIdFromToken(accessToken), restAzurePort(accessToken)),
+	);
+}
+
 /**
  * The names a probe stores in `missing_permissions` for a stale check: the permissions when they are
  * known, else the version gap (a connection stamped with an older set that could not be inspected).
@@ -117,6 +130,18 @@ async function checkIdentity(
 			return {
 				check: await gcpConnectorPermissions(token, projectId, email),
 				subject: { cloud: "GCP", principal: email, noun: "service account" },
+			};
+		}
+		if (identity.provider === "azure") {
+			const { subscription_id: subscriptionId, tenant_id: tenantId, client_id: clientId } =
+				identity.credentials;
+			if (!subscriptionId || !tenantId || !clientId) return null;
+			const token = (await assumeAzureIdentity(tenantId, clientId).getToken("https://management.azure.com/.default"))
+				?.token;
+			if (!token) return null;
+			return {
+				check: await azureConnectorPermissions(token, subscriptionId),
+				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
 			};
 		}
 	} catch {

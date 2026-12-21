@@ -21,10 +21,11 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { generateAws } from "./connector-permissions/aws.mjs";
+import { generateAzure } from "./connector-permissions/azure.mjs";
 import { generateGcp } from "./connector-permissions/gcp.mjs";
 
 const check = process.argv.includes("--check");
-const results = [generateAws(), generateGcp()];
+const results = [generateAws(), generateGcp(), generateAzure()];
 
 const problems = results.flatMap((r) => r.ctx.problems);
 if (problems.length) {

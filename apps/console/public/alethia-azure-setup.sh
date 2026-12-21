@@ -124,20 +124,25 @@ fi
 echo ""
 echo "==> Creating the least-privilege 'Alethia Provisioner' custom role..."
 # Enumerates only the actions Alethia's project templates need — in place of Contributor
-# (which is both over-broad AND lacks roleAssignments/write the templates require). Parity
-# with infra/connector/azure/main.tf.
+# (which is both over-broad AND lacks roleAssignments/write the templates require). The set is
+# VERSIONED: infra/connector/azure/permissions.json is the one source, written into this script and
+# main.tf alike, and the version is stamped in the role's description so Alethia can tell a
+# connection made by an older script and refuse a plan up front. Re-running this script updates the
+# role and re-creates the assignment, so it upgrades an existing connection in place.
 ROLE_JSON="$(mktemp)"
+# >>> generated:azure-role — from infra/connector/azure/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 cat > "${ROLE_JSON}" <<JSON
 {
   "Name": "${ROLE_NAME}",
-  "Description": "Least-privilege provisioning role for Alethia — scoped to the services Alethia creates.",
+  "Description": "Least-privilege provisioning role for Alethia — scoped to the services Alethia creates. (alethia:connector-version=1)",
   "Actions": [
     "Microsoft.Resources/subscriptions/resourceGroups/read","Microsoft.Resources/subscriptions/resourceGroups/write","Microsoft.Resources/subscriptions/resourceGroups/delete","Microsoft.Resources/subscriptions/read","Microsoft.Resources/subscriptions/resourceGroups/resources/read","Microsoft.Resources/deployments/*","*/register/action",
     "Microsoft.ContainerService/managedClusters/*","Microsoft.ContainerService/locations/*/read",
     "Microsoft.Network/virtualNetworks/*","Microsoft.Network/networkSecurityGroups/*","Microsoft.Network/publicIPAddresses/*","Microsoft.Network/natGateways/*","Microsoft.Network/routeTables/*","Microsoft.Network/dnsZones/*","Microsoft.Network/privateDnsZones/*","Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/*",
     "Microsoft.DBforPostgreSQL/flexibleServers/*","Microsoft.Cache/redis/*","Microsoft.ContainerRegistry/registries/*","Microsoft.Storage/storageAccounts/*","Microsoft.ServiceBus/namespaces/*","Microsoft.DocumentDB/databaseAccounts/*",
     "Microsoft.ManagedIdentity/userAssignedIdentities/*",
-    "Microsoft.KeyVault/vaults/*","Microsoft.KeyVault/locations/deletedVaults/read","Microsoft.KeyVault/locations/deletedVaults/purge/action","Microsoft.KeyVault/locations/operationResults/read",
+    "Microsoft.KeyVault/vaults/*",
+    "Microsoft.KeyVault/locations/deletedVaults/read","Microsoft.KeyVault/locations/deletedVaults/purge/action","Microsoft.KeyVault/locations/operationResults/read",
     "Microsoft.Authorization/roleAssignments/read","Microsoft.Authorization/roleAssignments/write","Microsoft.Authorization/roleAssignments/delete","Microsoft.Authorization/roleDefinitions/read"
   ],
   "DataActions": ["Microsoft.KeyVault/vaults/secrets/*","Microsoft.KeyVault/vaults/keys/*"],
@@ -146,6 +151,7 @@ cat > "${ROLE_JSON}" <<JSON
   "AssignableScopes": ["/subscriptions/${SUBSCRIPTION_ID}"]
 }
 JSON
+# <<< generated:azure-role
 if az role definition list --name "${ROLE_NAME}" --query "[0].roleName" -o tsv 2>/dev/null | grep -q .; then
   az role definition update --role-definition "${ROLE_JSON}" -o none
 else
@@ -171,15 +177,23 @@ echo "==> Assigning it (constrained: may only grant the templates' least-priv ro
 #   - Key Vault Crypto User (AKS identity wraps/unwraps)        — secrets-encryption.tf
 # (A real apply proved the DNS-only condition too narrow: KV/AKS assignments 403'd — see #776.)
 # The two crypto roles were added to main.tf by #2262 but never here, so every deploy through a
-# connection made with THIS script 403'd on KMS etcd encryption, which is on by default. The set must
-# equal main.tf's `provisioner_assignable_role_ids`; scripts/check-connector-assets.mjs fails if not.
+# connection made with THIS script 403'd on KMS etcd encryption, which is on by default. The set is
+# now generated from infra/connector/azure/permissions.json into this script and main.tf alike.
+# >>> generated:azure-assignable-roles — from infra/connector/azure/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+# DNS Zone Contributor (external-dns)
 DNS_ZONE_CONTRIB="befefa01-2a29-4197-83a8-272ff33ce314"
+# Key Vault Secrets User (external-secrets workload id)
 KV_SECRETS_USER="4633458b-17de-408a-b874-0445c86b69e6"
+# Key Vault Secrets Officer (provisioner seeds secrets)
 KV_SECRETS_OFFICER="b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
+# Azure Kubernetes Service RBAC Cluster Admin
 AKS_RBAC_ADMIN="b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b"
+# Key Vault Crypto Officer (provisioner creates the KMS key)
 KV_CRYPTO_OFFICER="14b46e9e-c2b7-41b4-b07b-48a6ebf60603"
+# Key Vault Crypto User (AKS identity wraps/unwraps)
 KV_CRYPTO_USER="12338af0-0e69-4776-bea7-57ae8d297424"
 ASSIGNABLE_ROLES="${DNS_ZONE_CONTRIB}, ${KV_SECRETS_USER}, ${KV_SECRETS_OFFICER}, ${AKS_RBAC_ADMIN}, ${KV_CRYPTO_OFFICER}, ${KV_CRYPTO_USER}"
+# <<< generated:azure-assignable-roles
 CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${ASSIGNABLE_ROLES}}))"
 EXISTING_ROLE=$(az role assignment list \
   --assignee "${PRINCIPAL_ID}" \
