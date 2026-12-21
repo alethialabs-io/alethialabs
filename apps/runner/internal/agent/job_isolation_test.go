@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -250,5 +251,64 @@ func TestJobIsolation_GuardSeesAViolation(t *testing.T) {
 	defer func() { allowedProcessStarters = saved }()
 	if !reach(idx, kc)["exec.CommandContext"] {
 		t.Error("the walk does not see the exec.CommandContext in kubectlCommand")
+	}
+}
+
+// TestJobIsolation_StateOutputsReadStartsNoProcess holds the state read that probe, build and the
+// kubeconfig mint make in the runner process to what their jobIsolation reasons say: it decodes the
+// state document and runs no OpenTofu. It parses provisioner.ReadStateOutputs and the
+// cloud.HTTPBackendConfig.ReadOutputs it calls (other packages, so the walk above does not reach
+// them): the first must call ReadOutputs and nothing from tofu, exec or the engine builder; the
+// file holding the second must not import os/exec or the tofu package.
+func TestJobIsolation_StateOutputsReadStartsNoProcess(t *testing.T) {
+	core := filepath.Join("..", "..", "..", "..", "packages", "core")
+	fset := token.NewFileSet()
+
+	probe, err := parser.ParseFile(fset, filepath.Join(core, "provisioner", "probe.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *ast.FuncDecl
+	for _, d := range probe.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "ReadStateOutputs" {
+			fn = fd
+		}
+	}
+	if fn == nil {
+		t.Fatal("provisioner.ReadStateOutputs not found — this guard reads nothing")
+	}
+	callsReadOutputs := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch f := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			if f.Sel.Name == "ReadOutputs" {
+				callsReadOutputs = true
+			}
+			if id, ok := f.X.(*ast.Ident); ok && (id.Name == "tofu" || id.Name == "exec") {
+				t.Errorf("ReadStateOutputs calls %s.%s: the state read must start no process", id.Name, f.Sel.Name)
+			}
+		case *ast.Ident:
+			if strings.Contains(f.Name, "Tofu") {
+				t.Errorf("ReadStateOutputs calls %s: the state read must not build an OpenTofu CLI", f.Name)
+			}
+		}
+		return true
+	})
+	if !callsReadOutputs {
+		t.Error("ReadStateOutputs no longer reads the state document through HTTPBackendConfig.ReadOutputs")
+	}
+
+	outputsFile, err := parser.ParseFile(fset, filepath.Join(core, "cloud", "http_backend_outputs.go"), nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, imp := range outputsFile.Imports {
+		if p := strings.Trim(imp.Path.Value, `"`); p == "os/exec" || strings.HasSuffix(p, "/core/tofu") {
+			t.Errorf("cloud/http_backend_outputs.go imports %s: the state read must start no process", p)
+		}
 	}
 }
