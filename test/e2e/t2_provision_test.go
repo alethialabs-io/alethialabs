@@ -1024,13 +1024,17 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	//     health re-read.
 	remintBefore("the soak")
 	runT2Soak(t, ctx, cp, kc, soakParams{
-		project:      project,
-		env:          env,
-		provider:     provider,
-		region:       region,
-		clusterName:  clusterName,
-		deployJobID:  jobID,
-		expectedApps: expectedApps,
+		project:     project,
+		env:         env,
+		provider:    provider,
+		region:      region,
+		clusterName: clusterName,
+		deployJobID: jobID,
+		// The ASSERTED set, not expectedApps: the soak's re-read asks "is what we proved still
+		// true", and a withheld add-on was never proved. Passing the whole set re-asserted
+		// addon-external-dns (#3524, withheld permanently) after the soak and failed the azure full
+		// bar on it (run 50712711658), with every asserted Application still Healthy+Synced.
+		expectedApps: assertedApps,
 		owner:        owner,
 	})
 
