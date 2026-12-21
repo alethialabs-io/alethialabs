@@ -23,7 +23,7 @@ import {
 	GitHubAppSection,
 	GitHubAppSheetFooter,
 } from "@/components/connectors/github-app-sheet";
-import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
+import { ConnectorIcon } from "@/components/connectors/connector-icon";
 import { connectorKeys } from "@/components/connectors/connectors-board";
 import {
 	connectorState,
@@ -263,13 +263,12 @@ export function ConnectorDetailSheet({
 	const denied = canManage ? null : MANAGE_DENIED_REASON;
 
 	const logo = isGit ? (
-		<GitProviderIcon provider={integration.slug} size={20} mono={false} />
+		<GitProviderIcon provider={integration.slug} size={20} />
 	) : (
 		<ConnectorIcon
 			src={integration.icon_url}
 			name={integration.name}
 			size={22}
-			mono={!isConnected && !isThirdPartyMark(integration.icon_url)}
 			canLink
 		/>
 	);

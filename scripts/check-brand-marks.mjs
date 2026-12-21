@@ -32,6 +32,15 @@
 //                    the PNG packages/brand renders from the website's AlethiaLockup. Gmail strips
 //                    inline SVG, and a second drawing is how the email and the website came to show
 //                    two different logos (2026-12-21).
+//   · mark-filter  — a CSS filter, desaturation or opacity (`grayscale`, `brightness-*`, `invert`,
+//                    `saturate-*`, `sepia`, `hue-rotate-*`, `contrast-*`, `opacity-*`, `filter:`)
+//                    on a vendor mark: inside a component that draws marks (MARK_COMPONENT_FILES),
+//                    in the opening tag of one (`<ProviderIcon className="grayscale">`), or a `mono`
+//                    prop asking for one; or a brand-marks.json entry whose `colour` rule is missing
+//                    or permits a filter. Trademark terms outrank the grayscale preference
+//                    (2026-12-21): every owner on record forbids recolouring (AWS §9: "changing the
+//                    proportion, color, or font"), and where an owner publishes a monochrome or
+//                    light/dark rendering, THAT file is what is drawn — never a filtered colour one.
 //   · dangling     — a literal path into the synced tree (`"/aws/…svg"`, `"/icons/x/x-32x32.png"`)
 //                    in tracked source or JSON that resolves to no file in packages/assets/static.
 //
@@ -41,6 +50,9 @@
 //     brand-marks.json's `inline` section, by hand;
 //   · whether a listed mark is still its vendor's CURRENT mark — that is a dated research question,
 //     answered in the manifest's `retrieved` field, not by a script;
+//   · a filter on an ANCESTOR of a mark (`<div className="grayscale"><ProviderIcon …/></div>`) or
+//     a stylesheet rule that reaches one: only the mark components and their own opening tags are
+//     read. A wrapper filter is the same defect; this reads tags, not the cascade;
 //   · a path built at run time (`/icons/${id}/…`): this reads text, not values;
 //   · tests and `scripts/` directories, whose fixtures name paths that deliberately do not exist.
 //
@@ -50,10 +62,45 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripComments } from "./check-single-keydown.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const STATIC = "packages/assets/static/";
+/** The components that draw vendor marks. None may apply a filter, desaturation or opacity. */
+export const MARK_COMPONENT_FILES = [
+	"packages/ui/src/provider-icon.tsx",
+	"apps/console/components/connectors/connector-icon.tsx",
+	"apps/console/components/connectors/git-provider-icon.tsx",
+	"apps/console/components/alerts/channel-icon.tsx",
+	"apps/console/components/agents/agent-icon.tsx",
+];
+/** Their JSX names, whose opening tags are read at every call site. */
+export const MARK_COMPONENTS = ["ProviderIcon", "GitProviderIcon", "ConnectorIcon", "ChannelIcon", "AgentIcon", "Prov"];
+/** A class token or style that alters how a mark looks. */
+export const FILTER = /(?<![\w-])(?:[a-z0-9-]+:)*(?:grayscale|invert|sepia|(?:brightness|saturate|contrast|hue-rotate|opacity)-[\w.[\]%/]+)(?![\w-])|\bfilter\s*:|\bmono=\{/;
+/** The colour rules a brand-marks.json entry may record. */
+export const COLOUR_RULES = ["official-colours", "official-monochrome"];
+
+/** Every opening tag of a mark component in `code`, as `{ name, tag, offset }`. */
+export function markTags(code) {
+	const out = [];
+	const re = new RegExp(`<(${MARK_COMPONENTS.join("|")})\\b`, "g");
+	for (const m of code.matchAll(re)) {
+		// The tag runs to its first unbraced `>`.
+		let depth = 0;
+		let end = m.index + m[0].length;
+		for (; end < code.length; end++) {
+			const c = code[end];
+			if (c === "{") depth++;
+			else if (c === "}") depth--;
+			else if (c === ">" && depth === 0) break;
+		}
+		out.push({ name: m[1], tag: code.slice(m.index, end + 1), offset: m.index });
+	}
+	return out;
+}
+
 /** The one email component allowed to draw the lockup (as the rendered PNG). */
 export const EMAIL_LOCKUP_FILE = "packages/email/src/components/lockup.tsx";
 
@@ -141,6 +188,17 @@ function entryProblems(e) {
 	return out;
 }
 
+/** Validates an entry's colour rule; returns what is wrong with it. */
+function colourProblems(e) {
+	const c = e.colour;
+	if (!c || typeof c !== "object") return ["no colour rule"];
+	const out = [];
+	if (!COLOUR_RULES.includes(c.rule)) out.push(`colour.rule is not one of ${COLOUR_RULES.join(", ")}`);
+	if (c.filter !== "forbidden") out.push('colour.filter is not "forbidden" (no owner on record permits one; a brand that does needs its own rendering path, not a filter on a shared component)');
+	if (typeof c.basis !== "string" || !c.basis.trim()) out.push("colour.basis (the owner's words) is empty");
+	return out;
+}
+
 /**
  * Every finding for a tree: `tracked` is the repo-relative tracked file list, `read(path)` returns a
  * tracked file's text, `manifest` is brand-marks.json parsed. Pure, so the self-test can seed a tree.
@@ -152,6 +210,7 @@ export function check({ tracked, read, manifest }) {
 	for (const e of manifest.marks ?? []) {
 		const problems = entryProblems(e);
 		for (const pr of problems) findings.push({ rule: "entry", path: MANIFEST, detail: `${e.brand ?? "?"}: ${pr}` });
+		for (const pr of colourProblems(e)) findings.push({ rule: "mark-filter", path: MANIFEST, detail: `${e.brand ?? "?"}: ${pr}` });
 		for (const f of e.files ?? []) {
 			listed.add(f);
 			if (!trackedSet.has(f)) findings.push({ rule: "entry", path: MANIFEST, detail: `${e.brand ?? "?"}: ${f} is not a tracked file` });
@@ -198,6 +257,18 @@ export function check({ tracked, read, manifest }) {
 			const names = m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0].replace(/Icon$/, ""));
 			for (const n of names) if (LUCIDE_BRANDS.includes(n)) findings.push({ rule: "package", path: p, detail: `imports lucide's ${n} brand glyph` });
 		}
+		if (/\.(tsx|jsx)$/.test(p)) {
+			const code = stripComments(text);
+			if (MARK_COMPONENT_FILES.includes(p)) {
+				const m = FILTER.exec(code);
+				if (m) findings.push({ rule: "mark-filter", path: p, detail: `draws vendor marks and applies \`${m[0]}\` — render each mark as its owner supplies it` });
+			} else {
+				for (const { name, tag } of markTags(code)) {
+					const m = FILTER.exec(tag);
+					if (m) findings.push({ rule: "mark-filter", path: p, detail: `<${name}> is given \`${m[0]}\` — trademark terms forbid altering a vendor mark` });
+				}
+			}
+		}
 		if (isEmailSource(p) && p !== EMAIL_LOCKUP_FILE && /\.(tsx|jsx)$/.test(p)) {
 			if (/<svg[\s>]/.test(text) || /M11 6 H6\.5/.test(text)) {
 				findings.push({ rule: "email-mark", path: p, detail: "draws Alethia's mark itself; use <EmailLockup /> from @repo/email/components/lockup" });
@@ -238,6 +309,7 @@ function selfTest() {
 		retrieved: "2026-12-21",
 		guidelines: "https://aws.amazon.com/trademark-guidelines/",
 		files: ["packages/assets/static/aws/aws-logo.svg"],
+		colour: { rule: "official-colours", filter: "forbidden", basis: "§9: no changing the proportion, color, or font" },
 	};
 	const base = ["packages/assets/static/aws/aws-logo.svg", "packages/assets/static/brand/alethia-mark.svg"];
 	const cases = [
@@ -267,6 +339,17 @@ function selfTest() {
 		["the email lockup component may", { tracked: [...base, "packages/email/src/components/lockup.tsx"], files: { "packages/email/src/components/lockup.tsx": "<svg />" }, marks: [good] }, []],
 		["an email template using EmailLockup", { tracked: [...base, "apps/console/emails/invite.tsx"], files: { "apps/console/emails/invite.tsx": "<EmailLayout><EmailLockup /></EmailLayout>" }, marks: [good] }, []],
 		["a console component with an svg is not an email", { tracked: [...base, "apps/console/components/x.tsx"], files: { "apps/console/components/x.tsx": '<svg><path d="M11 6 H6.5 V26 H11" /></svg>' }, marks: [good] }, []],
+		["an entry with no colour rule", { tracked: base, files: {}, marks: [{ ...good, colour: undefined }] }, ["mark-filter"]],
+		["an entry that permits a filter", { tracked: base, files: {}, marks: [{ ...good, colour: { ...good.colour, filter: "permitted" } }] }, ["mark-filter"]],
+		["grayscale passed to ProviderIcon", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": '<ProviderIcon provider="aws" className="grayscale" />' }, marks: [good] }, ["mark-filter"]],
+		["a variant-prefixed opacity on a multi-line tag", { tracked: [...base, "packages/brand/src/x.tsx"], files: { "packages/brand/src/x.tsx": '<ProviderIcon\n  provider={p}\n  className={cn("shrink-0", "dark:opacity-55")}\n/>' }, marks: [good] }, ["mark-filter"]],
+		["a mono prop on ConnectorIcon", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": "<ConnectorIcon src={s} name={n} mono={!ok} />" }, marks: [good] }, ["mark-filter"]],
+		["a filter inside a mark component", { tracked: [...base, "packages/ui/src/provider-icon.tsx"], files: { "packages/ui/src/provider-icon.tsx": 'const tone = cn("object-contain", mono && "grayscale");' }, marks: [good] }, ["mark-filter"]],
+		["brightness-0 in a mark component", { tracked: [...base, "apps/console/components/alerts/channel-icon.tsx"], files: { "apps/console/components/alerts/channel-icon.tsx": '<img className="brightness-0 dark:invert" />' }, marks: [good] }, ["mark-filter"]],
+		["a comment naming grayscale is not code", { tracked: [...base, "packages/ui/src/provider-icon.tsx"], files: { "packages/ui/src/provider-icon.tsx": "// no grayscale here\nconst a = 1;" }, marks: [good] }, []],
+		["a plain ProviderIcon", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": '<ProviderIcon provider="aws" size={16} className="shrink-0" />' }, marks: [good] }, []],
+		["grayscale on something that is not a mark", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": '<div className="grayscale opacity-50"><ProviderIcon provider="aws" /></div>' }, marks: [good] }, []],
+		["a similarly named component is not a mark", { tracked: [...base, "apps/console/x.tsx"], files: { "apps/console/x.tsx": '<ProviderIconGrid className="opacity-50" />' }, marks: [good] }, []],
 		["tests are not read", { tracked: [...base, "apps/console/tests/x.test.tsx"], files: { "apps/console/tests/x.test.tsx": '"/aws/nope.png"' }, marks: [good] }, []],
 	];
 	let failed = 0;

@@ -125,7 +125,7 @@ export function CloudField({
 									aria-label={PROVIDERS[cloud].shortName}
 									aria-describedby={`cloud-${cloud}-status`}
 								/>
-								<ProviderIcon provider={cloud} size={18} decorative mono={!hasAccount} />
+								<ProviderIcon provider={cloud} size={18} decorative />
 								<span className="min-w-0">
 									<span className="block text-ui-sm font-medium text-foreground">
 										{PROVIDERS[cloud].shortName}

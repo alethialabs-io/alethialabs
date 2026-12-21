@@ -26,7 +26,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@repo/ui/select";
-import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
+import { ConnectorIcon } from "@/components/connectors/connector-icon";
 import { ProviderConfigFields } from "@/components/connectors/provider-config-fields";
 import { useConnectedProviders } from "@/components/design-project/connectors-context";
 import {
@@ -228,7 +228,6 @@ export function ConnectorSelect({
 											src={provider.icon_url}
 											name={provider.name}
 											size={16}
-											mono={!isThirdPartyMark(provider.icon_url)}
 										/>
 									</span>
 									{provider.name}
