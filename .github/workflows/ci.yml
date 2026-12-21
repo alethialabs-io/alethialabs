@@ -3353,6 +3353,12 @@ jobs:
       - name: Sweeper scope key (a CLI-created stack is found by e2e-run, an old one by project-id)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/lib/scope-key.sh --self-test
+      # The late re-sign-in the azure and aws sweepers do before touching the cloud: a GitHub OIDC
+      # token minted NOW for the right audience, the refresher file as the azure fallback, and a
+      # no-op outside the nightly. Hermetic — curl, az and aws are stubs on PATH.
+      - name: Cloud CLI re-sign-in from a fresh GitHub OIDC token (azure, aws)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/lib/cloud-cli-reauth.sh --self-test
       - name: Orphan reaper result contract is secret-free and fail-closed (#2465)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/e2e/reaper-result.mjs --self-test
