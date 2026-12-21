@@ -384,4 +384,3 @@ entries:
     phrase: "team"
     count: 74
     reason: "the Teams object inside an organization (a member or team a grant binds, a team an identity-provider group links), not the tenancy boundary"
-  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
