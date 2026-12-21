@@ -80,7 +80,7 @@ describe("ConnectorCard", () => {
 					category: "cloud",
 					slug: "aws",
 					name: "AWS",
-					icon_url: "/aws/favicon_64x64.png",
+					icon_url: "/aws/aws-logo.svg",
 					connected: false,
 				})}
 				canManage
