@@ -72,3 +72,14 @@ func TestStageRunsOutOfProcess(t *testing.T) {
 		t.Error("the container backend returns receipts unsigned")
 	}
 }
+
+// planStageReturnsAPlan is a covRunSandbox hook: a plan stage hands back a plan file, as the real one
+// does, so a deploy that plans first has a plan to apply.
+func planStageReturnsAPlan(t *testing.T) func(sandbox.Spec) error {
+	return func(spec sandbox.Spec) error {
+		if spec.Kind == "plan" {
+			writeStagePlanResult(t, spec.WorkDir, &provisioner.PlanResult{PlanFileBytes: []byte("planned")})
+		}
+		return nil
+	}
+}

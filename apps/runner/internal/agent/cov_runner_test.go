@@ -54,6 +54,17 @@ func (s *covRunSandbox) Run(_ context.Context, spec sandbox.Spec, _ sandbox.Job)
 	return nil
 }
 
+// kinds returns the Kind of every stage run, in order.
+func (s *covRunSandbox) kinds() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.specs))
+	for _, sp := range s.specs {
+		out = append(out, sp.Kind)
+	}
+	return out
+}
+
 // runs reports how many times the stage was run.
 func (s *covRunSandbox) runs() int {
 	s.mu.Lock()
