@@ -451,3 +451,90 @@ func TestDeployCanarySubcommandIsDispatched(t *testing.T) {
 		t.Errorf("the rollback does not run the same canary subcommand %q", m[1])
 	}
 }
+
+// runnerEnvNotFromDotEnv are setting names the runner's code reads that the hosted runner's
+// runner.env deliberately does not carry, each for its reason.
+var runnerEnvNotFromDotEnv = map[string]string{
+	"ALETHIA_RUNNER_EXEC_STAGE":         "set by the runner on its own job container",
+	"ALETHIA_RUNNER_WORKER":             "set by the runner on its own worker processes",
+	"ALETHIA_RUNNER_OPERATOR":           "set in the compose file's environment",
+	"ALETHIA_RUNNER_MODE":               "set in the compose file's environment",
+	"ALETHIA_WEB_ORIGIN":                "set in the compose file's environment",
+	"ALETHIA_RUNNER_SELF_IMAGE":         "baked into the image at build time",
+	"ALETHIA_STORAGE_ACCESS_KEY_ID":     "a self-hosted install's instance secret; the hosted runner reaches state through the console",
+	"ALETHIA_STORAGE_SECRET_ACCESS_KEY": "a self-hosted install's instance secret; the hosted runner reaches state through the console",
+	"ALETHIA_DB_TLS_REASON":             "set on a database job in the tenant's cluster, not on the runner",
+}
+
+// TestHostedRunnerEnvAllowlistCoversWhatTheRunnerReads reads the allowlist the production deploy
+// writes the hosted runner's runner.env with, and every ALETHIA_*/OTEL_*/SENTRY_*/INFRACOST_*
+// setting name in the runner's and core's non-test code, and asserts each name is either allowed or
+// recorded in runnerEnvNotFromDotEnv. A setting the runner starts reading then cannot silently be
+// missing on the hosted runner. It also asserts the allowlist keeps out the production secrets the
+// runner never needs.
+func TestHostedRunnerEnvAllowlistCoversWhatTheRunnerReads(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..")
+	src, err := os.ReadFile(filepath.Join(root, "scripts", "ci", "deploy-console-remote.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for _, m := range regexp.MustCompile(`(?m)^runner_env_keys=(?:"\$runner_env_keys")?'([^']*)'$`).FindAllSubmatch(src, -1) {
+		parts = append(parts, string(m[1]))
+	}
+	if len(parts) == 0 {
+		t.Fatal("scripts/ci/deploy-console-remote.sh no longer declares runner_env_keys — this guard reads nothing")
+	}
+	allowed := regexp.MustCompile("^(" + strings.Join(parts, "") + ")$")
+
+	names := map[string]bool{}
+	nameRe := regexp.MustCompile(`"((?:ALETHIA|OTEL|SENTRY|INFRACOST)_[A-Z0-9_]+)"`)
+	for _, dir := range []string{filepath.Join(root, "apps", "runner"), filepath.Join(root, "packages", "core")} {
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return nil
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			for _, m := range nameRe.FindAllSubmatch(b, -1) {
+				names[string(m[1])] = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !names["ALETHIA_RECEIPT_SIGNING_KEY"] || !names["ALETHIA_RUNNER_BOOTSTRAP_TOKEN"] {
+		t.Fatalf("the scan of the runner's code found %d setting names and missed ones it must see — this guard reads nothing", len(names))
+	}
+	for name := range names {
+		probe := name
+		if strings.HasSuffix(name, "_") {
+			probe = name + "X" // a prefix: the runner reads every name that starts with it
+		}
+		switch {
+		case allowed.MatchString(probe):
+		case strings.HasPrefix(name, "ALETHIA_STAGE_"), strings.HasPrefix(name, "ALETHIA_SANDBOX_"):
+			// The job container's own keys, and the sandbox settings the compose file sets.
+		case strings.HasPrefix(name, "ALETHIA_QUEUE_"):
+			// Sentinel values in a rendered message queue manifest, not settings.
+		case runnerEnvNotFromDotEnv[name] != "":
+		default:
+			t.Errorf("the runner reads %s, but the hosted runner's runner.env allowlist does not carry it: add it to runner_env_keys, or to runnerEnvNotFromDotEnv with the reason", name)
+		}
+	}
+	for _, secret := range []string{
+		"ALETHIA_DB_PASSWORD", "ALETHIA_DATABASE_URL", "ALETHIA_STORAGE_SECRET_ACCESS_KEY", "BETTER_AUTH_SECRET",
+		"HCLOUD_TOKEN", "AWS_SECRET_ACCESS_KEY", "STRIPE_SECRET_KEY", "ALETHIA_CRON_SECRET", "ALETHIA_OIDC_SIGNING_KEY",
+	} {
+		if allowed.MatchString(secret) {
+			t.Errorf("the hosted runner's allowlist lets %s through", secret)
+		}
+	}
+}

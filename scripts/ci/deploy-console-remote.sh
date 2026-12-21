@@ -73,6 +73,23 @@ web_image_tag() {
 }
 web_image_tag marketing ALETHIA_MARKETING_IMAGE_TAG
 web_image_tag blog ALETHIA_BLOG_IMAGE_TAG
+# THE HOSTED RUNNER'S ENVIRONMENT is an allowlist, not the box's .env. .env holds every production
+# secret (database, object store, mail, billing, the fleet's cloud token); the runner reads none of
+# them, and a process that holds a secret it does not need is one more place it can leak from. So
+# the runner's env_file is runner.env (deploy/prod/docker-compose.prod.yml), written here from .env
+# with only the settings the runner reads: its registration, its receipt key, its feature and
+# policy switches, cost estimation and telemetry. A setting the runner starts reading must be added
+# to this pattern, or the runner will not see it (apps/runner/cmd/runner/main_test.go checks the
+# pattern against every setting name the runner's code reads).
+runner_env_keys='ALETHIA_RUNNER_(BOOTSTRAP_TOKEN|ID|TOKEN|SLOTS|PROVIDERS|INSTANCE_ID|IMAGE)|ALETHIA_RECEIPT_SIGNING_KEY'
+runner_env_keys="$runner_env_keys"'|ALETHIA_(LOG_LEVEL|DEBUG|DEPLOYMENT_MODE|IAC_VERSION|INFRACOST_[A-Z0-9_]+|ENGINE_SOURCE|ENGINE_DIR|ENGINE_CACHE_DIR|WORKER_HOME_BASE|GIT_ALLOWED_HOSTS)'
+runner_env_keys="$runner_env_keys"'|ALETHIA_(HELM_REGISTRY_ALLOW_PRIVATE|COST_CEILING_MONTHLY_USD|SPEND_[A-Z0-9_]+|BREAKGLASS_STATE_SURGERY_ENABLED)'
+runner_env_keys="$runner_env_keys"'|ALETHIA_(BYO_DB_USERS_ENABLED|BYO_DB_PASSWORD_[A-Z0-9_]+|BYO_IAC_PROVIDER_ALLOWLIST|XACCT_[A-Z0-9_]+_ENABLED|VERIFY_ACCESS_ANALYZER)'
+runner_env_keys="$runner_env_keys"'|ALETHIA_(ENABLE_HIDDEN_CLOUDS|CANCEL_GRACE_SECONDS|SKIP_NODE_FIT_GATE|CLUSTER_[A-Z0-9_]+|ADDON_CONVERGE_TIMEOUT|ARGOCD_[A-Z0-9_]+|VCLUSTER_CHART_[A-Z0-9_]+)'
+runner_env_keys="$runner_env_keys"'|INFRACOST_API_KEY|OTEL_[A-Z0-9_]+|SENTRY_[A-Z0-9_]+'
+( umask 077; grep -E "^(${runner_env_keys})=" .env > runner.env.new || true )
+mv -f runner.env.new runner.env
+echo "runner.env: $(grep -c . runner.env || true) of $(grep -c '^[A-Za-z_]' .env || true) .env settings reach the hosted runner"
 AK="$(grep -m1 '^ALETHIA_STORAGE_ACCESS_KEY_ID=' .env | cut -d= -f2-)"
 SK="$(grep -m1 '^ALETHIA_STORAGE_SECRET_ACCESS_KEY=' .env | cut -d= -f2-)"
 cat > deploy/seaweedfs/s3.json <<JSON
