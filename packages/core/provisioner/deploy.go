@@ -1254,9 +1254,13 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		if err := kube.refresh(ctx, "the external-secrets store"); err != nil {
 			return nil, err
 		}
+		// What the post-apply bootstrap did, classified for the RESULT (#9678): a required step that
+		// failed fails the job at the end of the wiring; an optional one becomes a deploy warning.
+		var boot bootstrapReport
 		if esErr := argocd.EnsureExternalSecretsStore(facts, stdout, stderr); esErr != nil {
 			fmt.Fprintf(stderr, "Warning: external-secrets ClusterSecretStore not applied yet "+
 				"(will reconcile once the operator webhook is ready): %v\n", esErr)
+			boot.record("external-secrets ClusterSecretStore not applied (the next deploy reconciles it once the operator webhook is ready)", false, esErr)
 		}
 		// The cert-manager ACME DNS01 ClusterIssuer, on the same terms and for the same #1208
 		// reason as the store above: it is a CR whose CRD + webhook the cert-manager Application
@@ -1269,24 +1273,32 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		if cmErr := argocd.EnsureCertManagerIssuer(facts, stdout, stderr); cmErr != nil {
 			fmt.Fprintf(stderr, "Warning: cert-manager ClusterIssuer not applied yet "+
 				"(will reconcile once the controller webhook is ready): %v\n", cmErr)
+			boot.record("cert-manager ClusterIssuer not applied (the next deploy reconciles it once the controller webhook is ready)", false, cmErr)
 		}
 		// Post-apply Karpenter node class (AWS + enable_karpenter only). Karpenter launches EC2
 		// via its OWN AWS API calls, so the OpenTofu provider default_tags never reach them — the
 		// EC2NodeClass spec.tags (from the karpenter_node_tags output) is the ONLY lever that
 		// stamps the classification + sweep-handle tags onto launched instances/volumes (gap G2).
-		// Non-fatal like the add-on path: a node-class hiccup must not fail an otherwise-healthy
-		// cluster — the operator sees the warning and Karpenter still runs (it just can't scale
-		// until the CR lands). The apply retries because the CRDs sync in asynchronously.
+		// REQUIRED when Karpenter is enabled (#9678): without its EC2NodeClass/NodePool Karpenter runs
+		// but never launches a node, so a deploy that reported success here had silently switched
+		// autoscaling off. The rest of the wiring still runs, so the cluster is as complete as it can
+		// be; the job then FAILS at the end with this named. applyKarpenterNodeClass waits for the CRDs
+		// to be Established first, on a deadline sized to the install.
 		setStage("karpenter")
 		if err := kube.refresh(ctx, "the post-install wiring"); err != nil {
 			return nil, err
 		}
 		if kErr := applyKarpenterNodeClass(ctx, result.Outputs, facts, stdout, stderr); kErr != nil {
-			fmt.Fprintf(stderr, "Warning: Karpenter EC2NodeClass/NodePool setup skipped: %v\n", kErr)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			fmt.Fprintf(stderr, "Error: Karpenter EC2NodeClass/NodePool not applied — the cluster cannot autoscale: %v\n", kErr)
+			boot.record("Karpenter EC2NodeClass/NodePool not applied, so Karpenter cannot launch nodes", true, kErr)
 		}
 		// Remove infra-service objects earlier deploys applied but this render skipped
-		// (pre-parity clusters carry a broken external-dns / a foreign-cloud secret store).
-		argocd.CleanupSkippedInfraServices(facts, stdout, stderr)
+		// (pre-parity clusters carry a broken external-dns / a foreign-cloud secret store). An orphan
+		// it could not remove is a warning on the deploy, not only a log line.
+		boot.warn(argocd.CleanupSkippedInfraServices(facts, stdout, stderr)...)
 
 		// An in-cluster Harbor (a Hetzner `registry` node) needs credentials nothing else provides:
 		// unlike ECR / Artifact Registry / ACR there is no node identity to authenticate with. Seed
@@ -1578,7 +1590,14 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// Attach the manifest-generation warnings (skipped services, unresolved bindings,
 		// unsatisfiable credential facets) so the console's Deploy tab can surface WHY a service
 		// may be misconfigured, instead of the operator digging through raw deploy logs (#717).
-		attachDeployReport(result.GitopsStatus, manifestWarnings, byoAdmission, addonDrift)
+		attachDeployReport(result.GitopsStatus, append(boot.Warnings(), manifestWarnings...), byoAdmission, addonDrift)
+		// A required bootstrap step that failed fails the job HERE, after everything else was wired
+		// and the snapshot (warnings included) attached, so the partial result still reaches the
+		// console. Never "Deployment completed successfully." over a cluster that cannot do what its
+		// design asks (#9678).
+		if bootErr := boot.Err(); bootErr != nil {
+			return &result, bootErr
+		}
 	}
 
 	fmt.Fprintln(stdout, "Deployment completed successfully.")

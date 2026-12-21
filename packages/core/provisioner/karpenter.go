@@ -255,11 +255,44 @@ func sortedTagPairs(tags map[string]string) []kvPair {
 	return pairs
 }
 
+// karpenterCRDs are the CRDs the rendered manifest's kinds are served by: EC2NodeClass and NodePool.
+// The karpenter chart installs them (its crds/ directory) when ArgoCD syncs the karpenter
+// Application, which happens asynchronously after ApplyApplications returns.
+var karpenterCRDs = []string{"ec2nodeclasses.karpenter.k8s.aws", "nodepools.karpenter.sh"}
+
+// karpenterCRDMaxWait bounds the wait for karpenterCRDs. Sized to the real install, not to the
+// apply: ArgoCD reconciles the Application (sync-wave 2, after the wave-1 operators), pulls the chart
+// and applies its CRDs. On the beta-r2 EKS run (#9678) the wave-1 external-secrets CRD took ~1.5
+// minutes; ten minutes is several times that, and it is spent only when something is wrong.
+var karpenterCRDMaxWait = 10 * time.Minute
+
+// karpenterCRDPollInterval is the poll period of that wait. A var so a test can drive the loop
+// without sleeping.
+var karpenterCRDPollInterval = 15 * time.Second
+
+// karpenterApplyRetries bounds the apply retry that remains AFTER the CRDs are Established: an
+// API server's discovery cache can lag the Established condition by a few seconds, which kubectl
+// reports as the same `resource mapping not found`. It is not a second wait for the CRDs.
+const karpenterApplyRetries = 4
+
+// karpenterApplyRetryInterval is the pause between those retries. A var for the tests.
+var karpenterApplyRetryInterval = 5 * time.Second
+
 // applyKarpenterNodeClass renders and applies the Karpenter EC2NodeClass + NodePool after the
 // ArgoCD infra Applications (karpenter installs on sync-wave 2). It is a no-op unless the cluster
-// is AWS and Karpenter is enabled. The apply RETRIES: Karpenter's CRDs (ec2nodeclasses /
-// nodepools) land ASYNCHRONOUSLY via ArgoCD sync, so the first apply typically races ahead of the
-// CRDs — the loop (mirroring applyBootstrapManifests) waits for them to register.
+// is AWS and Karpenter is enabled.
+//
+// The order is the operator contract: the karpenter Application is applied (ApplyApplications) →
+// its CRDs become Established (waited for here, on karpenterCRDMaxWait) → the CRs are applied. The
+// old form retried the apply four times fifteen seconds apart — one minute against an install that
+// takes longer, and against a chart ArgoCD could not pull at all (#9678: the Application named the
+// chart in a form ArgoCD 3.x does not read) — then moved on, leaving Karpenter with no NodePool and
+// the cluster unable to scale while the deploy reported success.
+//
+// A non-nil error means the node class is NOT on the cluster. The caller treats that as a failed
+// REQUIRED bootstrap step: a Karpenter cluster with no NodePool never adds a node. On a CRD timeout
+// the error carries what the karpenter Application itself reports, because the timeout alone cannot
+// tell a slow install from one that can never sync.
 func applyKarpenterNodeClass(ctx context.Context, outputs map[string]interface{}, facts *argocd.InfraFacts, stdout, stderr io.Writer) error {
 	if facts == nil || facts.Provider != "aws" || !facts.EnableKarpenter {
 		return nil // not an AWS+Karpenter cluster — nothing to stamp
@@ -319,24 +352,40 @@ func applyKarpenterNodeClass(ctx context.Context, outputs map[string]interface{}
 		return err
 	}
 
+	fmt.Fprintf(stdout, "Waiting for Karpenter's CRDs (%s) to become Established (up to %s)...\n",
+		strings.Join(karpenterCRDs, ", "), karpenterCRDMaxWait)
+	deadline := time.Now().Add(karpenterCRDMaxWait)
+	if err := argocd.AwaitCRDsEstablished(ctx, karpenterCRDs, deadline, karpenterCRDPollInterval, stdout); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return fmt.Errorf("the Karpenter EC2NodeClass/NodePool were not applied: %w; the karpenter ArgoCD Application reports: %s",
+			err, argocd.DescribeApplication("karpenter"))
+	}
+
 	fmt.Fprintln(stdout, "Applying Karpenter EC2NodeClass + NodePool (stamping classification/sweep-handle tags onto launched EC2)...")
 	var lastErr error
-	for attempt := 1; attempt <= 4; attempt++ {
-		if lastErr = argocd.ApplyManifest(manifest, stdout, stderr); lastErr == nil {
-			fmt.Fprintln(stdout, "Karpenter EC2NodeClass + NodePool applied.")
+	for attempt := 1; attempt <= karpenterApplyRetries; attempt++ {
+		var captured bytes.Buffer
+		if lastErr = argocd.ApplyManifest(manifest, stdout, io.MultiWriter(stderr, &captured)); lastErr == nil {
+			fmt.Fprintf(stdout, "Karpenter EC2NodeClass + NodePool applied (attempt %d, after the CRDs were confirmed Established).\n", attempt)
 			if arm64 == nil {
 				return removeKarpenterArm64NodePool(stdout, stderr)
 			}
 			return nil
 		}
-		fmt.Fprintf(stderr, "Karpenter node class apply attempt %d/4 failed (CRDs not synced yet): %v\n", attempt, lastErr)
+		if !argocd.IsOperatorNotReady(captured.String()) || attempt == karpenterApplyRetries {
+			break
+		}
+		fmt.Fprintf(stdout, "  The API server does not serve the Karpenter kinds yet (attempt %d/%d) — waiting %s for discovery to catch up...\n",
+			attempt, karpenterApplyRetries, karpenterApplyRetryInterval)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(15 * time.Second):
+		case <-time.After(karpenterApplyRetryInterval):
 		}
 	}
-	return fmt.Errorf("kubectl apply of Karpenter node class failed after retries: %w", lastErr)
+	return fmt.Errorf("kubectl apply of the Karpenter EC2NodeClass/NodePool failed: %w", lastErr)
 }
 
 // deleteKarpenterNodePool deletes one Karpenter NodePool by name, if it exists, and waits for it to

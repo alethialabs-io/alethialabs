@@ -113,6 +113,12 @@ var crdNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-
 // waitForCRDEstablished blocks until the named CRD reports condition=Established, so a CR that
 // needs its schema can't be synced against an API server that doesn't know the kind yet.
 func waitForCRDEstablished(crd string, stdout, stderr io.Writer) error {
+	return waitForCRDEstablishedWithin(crd, crdEstablishTimeout, stdout, stderr)
+}
+
+// waitForCRDEstablishedWithin is waitForCRDEstablished with the kubectl timeout given, so a poll on a
+// shared deadline (AwaitCRDsEstablished) cannot block past it.
+func waitForCRDEstablishedWithin(crd string, timeout time.Duration, stdout, stderr io.Writer) error {
 	// Restated even though ApplyManifestAddOns already refuses these: this function is what builds
 	// the shell command, and a shell-command builder must not assume its caller checked. Without it
 	// the outer guard could be deleted with every test above still green.
@@ -121,7 +127,7 @@ func waitForCRDEstablished(crd string, stdout, stderr io.Writer) error {
 	}
 	cmd := fmt.Sprintf(
 		"kubectl wait --for=condition=established --timeout=%ds crd/%s",
-		int(crdEstablishTimeout.Seconds()), crd,
+		int(timeout.Seconds()), crd,
 	)
 	if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
 		return fmt.Errorf("CRD %s never became Established: %w", crd, err)
