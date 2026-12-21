@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
+
 /**
  * What the alerts route shows before the server has decided what the page IS (F021, #6125).
  *
@@ -12,9 +14,10 @@
  * once the gate has said the hub is coming.
  */
 export default function AlertsLoading() {
+	const t = useTranslations("alerts.page");
 	return (
 		<div role="status" aria-busy="true">
-			<span className="sr-only">Loading alerts</span>
+			<span className="sr-only">{t("loading")}</span>
 		</div>
 	);
 }

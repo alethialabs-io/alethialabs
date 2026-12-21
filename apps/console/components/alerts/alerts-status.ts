@@ -18,6 +18,7 @@ import {
 	channelStatusKey,
 	DELIVERY_STATUS_LABEL,
 	POLICY_STATUS_LABEL,
+	type PolicyStatusValue,
 	policyStatusKey,
 } from "@/components/alerts/alerts-query";
 import type { AlertDeliveryStatus } from "@/lib/db/schema/enums";
@@ -45,30 +46,39 @@ const DELIVERY_TIER: Record<AlertDeliveryStatus, StatusTier> = {
 };
 
 /** The badge for a channel: Verified / Not verified / Paused. */
-export function channelBadge(channel: ChannelDTO): AlertsStatusBadge {
+export function channelBadge(
+	channel: ChannelDTO,
+	labels: Record<ChannelStatusValue, string> = CHANNEL_STATUS_LABEL,
+): AlertsStatusBadge {
 	const key = channelStatusKey(channel);
 	return {
 		status: key,
 		tier: CHANNEL_TIER[key],
-		label: CHANNEL_STATUS_LABEL[key],
+		label: labels[key],
 	};
 }
 
 /** The badge for a policy: Enabled / Off. */
-export function policyBadge(policy: PolicyDTO): AlertsStatusBadge {
+export function policyBadge(
+	policy: PolicyDTO,
+	labels: Record<PolicyStatusValue, string> = POLICY_STATUS_LABEL,
+): AlertsStatusBadge {
 	const key = policyStatusKey(policy);
 	return {
 		status: key,
 		tier: policy.enabled ? "active" : "disabled",
-		label: POLICY_STATUS_LABEL[key],
+		label: labels[key],
 	};
 }
 
 /** The badge for one delivery attempt in the ledger. */
-export function deliveryBadge(status: AlertDeliveryStatus): AlertsStatusBadge {
+export function deliveryBadge(
+	status: AlertDeliveryStatus,
+	labels: Record<AlertDeliveryStatus, string> = DELIVERY_STATUS_LABEL,
+): AlertsStatusBadge {
 	return {
 		status,
 		tier: DELIVERY_TIER[status],
-		label: DELIVERY_STATUS_LABEL[status],
+		label: labels[status],
 	};
 }

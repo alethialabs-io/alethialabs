@@ -22,7 +22,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Send, Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useAlertsLabels, useChannelFormMessages } from "@/components/alerts/alerts-labels";
 import {
 	type UseFormReturn,
 	useForm,
@@ -81,13 +83,14 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 
-function targetOf(c: ChannelDTO): string {
+/** The channel's destination as the rail and the detail summarise it, in the interface language. */
+function targetOf(c: ChannelDTO, t: (key: "noRecipients" | "endpointConfigured" | "notConfigured") => string): string {
 	if (c.type === "email")
 		return c.recipients.length
 			? c.recipients[0] +
 					(c.recipients.length > 1 ? ` +${c.recipients.length - 1}` : "")
-			: "No recipients";
-	return c.has_secret ? "Endpoint configured" : "Not configured";
+			: t("noRecipients");
+	return c.has_secret ? t("endpointConfigured") : t("notConfigured");
 }
 
 /** Every edit-form field a server validation key can name directly; the rest go to the root error. */
@@ -103,14 +106,13 @@ interface ChannelsPanelProps {
 	onOpenPolicy: (id?: string) => void;
 }
 
-/** "1 policy" / "3 policies" — one noun, counted, never "policy/policies" (R6 C-29). */
-export function policyCount(n: number): string {
-	return `${n} ${n === 1 ? "policy" : "policies"}`;
-}
-
 /** Channels master-detail. */
 export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 	const { channels, policies, policiesKnown, canManage, encryptionConfigured } = hub;
+	const t = useTranslations("alerts.channels");
+	const tf = useTranslations("alerts.facets");
+	const formMessages = useChannelFormMessages();
+	const editSchema = useMemo(() => channelEditSchema(formMessages), [formMessages]);
 	const selectedId = useAlertsSection((s) => s.selectedChannelId);
 	const setSelectedId = useAlertsSection((s) => s.setSelectedChannelId);
 
@@ -131,7 +133,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 	// to this channel's SAVED values (compared by value — every live refetch hands back a new row
 	// object, and resetting on identity would throw away an edit in progress each time).
 	const form = useForm<ChannelFormValues>({
-		resolver: zodResolver(channelEditSchema),
+		resolver: zodResolver(editSchema),
 		defaultValues: NEW_CHANNEL_FORM,
 		values: formChannel ? channelFormFrom(formChannel) : undefined,
 	});
@@ -161,7 +163,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 
 	const remove = useActionMutation(deleteChannel, {
 		invalidates: alertsKeys(),
-		successMessage: "Channel deleted",
+		successMessage: t("deleted"),
 		onSuccess: () => {
 			setSelectedId(null);
 			setDeleteTarget(null);
@@ -172,7 +174,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 	const addBtn = (
 		<DisabledReason reason={reason}>
 			<Button size="sm" onClick={() => setSheetOpen(true)}>
-				<Plus className="mr-1 size-3.5" /> Add channel
+				<Plus className="mr-1 size-3.5" /> {t("add")}
 			</Button>
 		</DisabledReason>
 	);
@@ -185,7 +187,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 			{view.state === "loading" ? (
 				<AlertsPanelSkeleton kind="channels" />
 			) : view.state === "error" ? (
-				<RegionError title="Couldn't load channels" onRetry={view.retry} />
+				<RegionError title={t("loadFailed")} onRetry={view.retry} />
 			) : view.universeEmpty ? (
 				<EmptyState
 					icon={<Send />}
@@ -195,8 +197,8 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 					// hand-rolled empty state used to carry is silently dropped from the outline,
 					// which is the regression EmptyState's own docstring warns about.
 					level={3}
-					title="No channels yet"
-					description="Channels are where alerts get delivered — Slack, email, Rocket.Chat or a signed webhook. Add one to start."
+					title={t("emptyTitle")}
+					description={t("emptyDescription")}
 					action={addBtn}
 				/>
 			) : (
@@ -205,11 +207,11 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 						search={{
 							value: filters.search,
 							onChange: (value) => setFilter("search", value),
-							placeholder: "Filter channels by name or transport…",
+							placeholder: t("searchPlaceholder"),
 							inputRef,
 							shortcut,
 						}}
-						facets={channelToolbarFacets(filters, setFilter, facets)}
+						facets={channelToolbarFacets(filters, setFilter, facets, tf)}
 						reset={{ count: countActiveFilters(filters, DEFAULT_CHANNEL_FILTERS), onReset: resetFilters }}
 						actions={addBtn}
 					/>
@@ -226,13 +228,13 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 							)}
 						>
 							<div className="px-4 py-3 font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
-								Configured channels
+								{t("configured")}
 							</div>
 							{rows.length === 0 ? (
 								// The shared empty state, not a line of muted text: the zero-result answer
 								// is the same component on every console list, and it carries the way out
 								// (the audit's F10 reads `[data-slot="empty"]` for exactly this, #4939).
-								<FilterEmpty noun="channels" onClear={resetFilters} />
+								<FilterEmpty noun={t("noun")} onClear={resetFilters} />
 							) : (
 								/*
 								 * A single-select rail, so it is a listbox of options — not a stack of
@@ -243,7 +245,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 								 * (the "Configured channels" caption stays outside it) because a
 								 * listbox's children must all be options.
 								 */
-								<div role="listbox" aria-label="Configured channels">
+								<div role="listbox" aria-label={t("configured")}>
 									{rows.map((c) => (
 										<ChannelRow
 											key={c.id}
@@ -275,7 +277,7 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 								/>
 							) : (
 								<div className="rounded-xl border border-border/60 bg-background p-12 text-center text-muted-foreground text-sm shadow-sm">
-									Select a channel to view it.
+									{t("selectPrompt")}
 								</div>
 							)}
 						</div>
@@ -293,9 +295,9 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 
 			<DiscardPrompt
 				open={held}
-				title="Discard unsaved changes?"
-				description={`Your edits to "${formChannel?.name ?? ""}" have not been saved. Opening another channel discards them.`}
-				confirmLabel="Discard changes"
+				title={t("discardTitle")}
+				description={t("discardDescription", { name: formChannel?.name ?? "" })}
+				confirmLabel={t("discardConfirm")}
 				// Keep editing: back to the channel being edited, edits intact.
 				onKeep={() => {
 					if (formFor !== null) setSelectedId(formFor);
@@ -308,18 +310,18 @@ export function ChannelsPanel({ hub, view, onOpenPolicy }: ChannelsPanelProps) {
 			<ConfirmAction
 				open={deleteTarget !== null}
 				onOpenChange={(o) => !o && setDeleteTarget(null)}
-				title={`Delete channel "${deleteTarget?.name ?? ""}"?`}
+				title={t("deleteTitle", { name: deleteTarget?.name ?? "" })}
 				description={
 					// Without the policies read there is no answer to "what routes here" — say so rather
 					// than imply nothing does.
 					!policiesKnown
-						? "Couldn't check which policies route here; any that do will lose this destination. Delivery history is kept. This cannot be undone."
+						? t("deleteUnknown")
 						: deleteTarget && policiesUsing(deleteTarget.id).length > 0
-							? `${policyCount(policiesUsing(deleteTarget.id).length)} route here and will lose this destination. Delivery history is kept. This cannot be undone.`
-							: "Delivery history is kept. This cannot be undone."
+							? t("deleteRouted", { count: policiesUsing(deleteTarget.id).length })
+							: t("deleteDescription")
 				}
-				confirmLabel="Delete channel"
-				pendingLabel="Deleting…"
+				confirmLabel={t("deleteConfirm")}
+				pendingLabel={t("deleting")}
 				severity={{ level: "confirm" }}
 				mutation={remove}
 				variables={deleteTarget ? { id: deleteTarget.id } : null}
@@ -339,6 +341,8 @@ function ChannelRow({
 	onSelect: () => void;
 	assignments?: AssignedValue[];
 }) {
+	const t = useTranslations("alerts.channels");
+	const labels = useAlertsLabels();
 	return (
 		<button
 			type="button"
@@ -358,7 +362,7 @@ function ChannelRow({
 					{channel.name}
 				</span>
 				<span className="truncate font-mono text-ui-2xs text-muted-foreground">
-					{targetOf(channel)}
+					{targetOf(channel, t)}
 				</span>
 				<ClassificationChips
 					kind="alert_channel"
@@ -367,7 +371,7 @@ function ChannelRow({
 					className="mt-1 flex"
 				/>
 			</span>
-			<StatusBadge {...channelBadge(channel)} showLabel={false} />
+			<StatusBadge {...channelBadge(channel, labels.channelStatus)} showLabel={false} />
 		</button>
 	);
 }
@@ -399,6 +403,9 @@ function ChannelDetail({
 	onOpenPolicy,
 }: ChDetailProps) {
 	const meta = CHANNEL_TYPE_META[channel.type];
+	const t = useTranslations("alerts.channels");
+	const tt = useTranslations("alerts.types");
+	const labels = useAlertsLabels();
 	// Editable only once the form holds this channel's values; until then the saved ones show.
 	const editable = canManage && formReady;
 	// Each field's `id`, paired with its `<Label htmlFor>` so the label names it.
@@ -414,7 +421,7 @@ function ChannelDetail({
 
 	const update = useActionMutation(updateChannel, {
 		invalidates: alertsKeys(),
-		successMessage: "Channel saved",
+		successMessage: t("saved"),
 		// The saved values are what the form now holds; the credential fields go back to blank
 		// ("keep the stored one"), so nothing reads as unsaved after a save.
 		onSuccess: () =>
@@ -461,11 +468,11 @@ function ChannelDetail({
 								 * say the same thing twice.
 								 */}
 								<Label htmlFor={`channel-name-${channel.id}`} className="sr-only">
-									Channel name
+									{t("name")}
 								</Label>
 								<Input
 									id={`channel-name-${channel.id}`}
-									placeholder="Channel name"
+									placeholder={t("name")}
 									aria-invalid={errors.name ? true : undefined}
 									aria-describedby={errors.name ? nameErrorId : undefined}
 									className="h-8 w-64 font-display font-semibold text-lg"
@@ -483,7 +490,7 @@ function ChannelDetail({
 							</span>
 						)}
 						<p className="max-w-prose text-muted-foreground text-xs leading-relaxed">
-							{meta.desc}
+							{tt(`${channel.type}.desc`)}
 						</p>
 						{/* Classification (Workstream B) — chips + a picker for managers. */}
 						<ClassificationControl
@@ -494,16 +501,16 @@ function ChannelDetail({
 						/>
 					</div>
 				</div>
-				<StatusBadge {...channelBadge(channel)} className="flex-none text-ui-2xs" />
+				<StatusBadge {...channelBadge(channel, labels.channelStatus)} className="flex-none text-ui-2xs" />
 			</div>
 
 			{/* meta */}
 			<div className="flex flex-wrap border-b border-border/60">
-				<MetaCell k="Transport" v={meta.transport} />
-				<MetaCell k="Target" v={targetOf(channel)} mono />
+				<MetaCell k={t("transport")} v={tt(`${channel.type}.transport`)} />
+				<MetaCell k={t("target")} v={targetOf(channel, t)} mono />
 				<MetaCell
-					k="Used by"
-					v={policyCount(usingPolicies.length)}
+					k={t("usedBy")}
+					v={t("policyCount", { count: usingPolicies.length })}
 				/>
 			</div>
 
@@ -512,21 +519,19 @@ function ChannelDetail({
 				<div className="flex items-center gap-1.5">
 					<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
 						{meta.credential === "email"
-							? "Recipients"
+							? t("recipients")
 							: meta.credential === "routingKey"
-								? "Connection"
-								: "Endpoint"}
+								? t("connection")
+								: t("endpoint")}
 					</span>
-					<FieldHelp title="Configuration">{endpointHelp(channel.type)}</FieldHelp>
+					<FieldHelp title={t("configuration")}>{tt(`${channel.type}.help`)}</FieldHelp>
 				</div>
 
 				{needsKey && (
 					<div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-muted-foreground text-xs">
-						This transport stores a secret, which needs an encryption key. Set{" "}
-						<code className="font-mono text-foreground">
-							ALETHIA_CRED_ENCRYPTION_KEY
-						</code>{" "}
-						and restart, or use an Email channel.
+						{t.rich("needsKey", {
+							code: (chunks) => <code className="font-mono text-foreground">{chunks}</code>,
+						})}
 					</div>
 				)}
 
@@ -545,17 +550,17 @@ function ChannelDetail({
 
 				{meta.credential === "routingKey" && (
 					<div className="space-y-2">
-						<Label htmlFor={routingKeyId}>Integration routing key</Label>
+						<Label htmlFor={routingKeyId}>{t("routingKey")}</Label>
 						{editable ? (
 							<Input
 								id={routingKeyId}
-								placeholder="•••••• (leave blank to keep current)"
+								placeholder={t("keepCurrentMasked")}
 								className="font-mono text-xs"
 								{...form.register("routingKey")}
 							/>
 						) : (
 							<p className="font-mono text-muted-foreground text-xs">
-								{channel.has_secret ? "•••••• (stored, encrypted)" : "Not configured"}
+								{channel.has_secret ? t("storedEncrypted") : t("notConfigured")}
 							</p>
 						)}
 					</div>
@@ -566,13 +571,13 @@ function ChannelDetail({
 						<div className="space-y-2">
 							<Label htmlFor={urlId}>
 								{channel.type === "webhook"
-									? "Payload URL"
-									: `${meta.name} webhook URL`}
+									? t("payloadUrl")
+									: t("webhookUrl", { name: meta.name })}
 							</Label>
 							{editable ? (
 								<Input
 									id={urlId}
-									placeholder="•••••• (leave blank to keep current)"
+									placeholder={t("keepCurrentMasked")}
 									aria-invalid={errors.url ? true : undefined}
 									className="font-mono text-xs"
 									{...form.register("url")}
@@ -580,8 +585,8 @@ function ChannelDetail({
 							) : (
 								<p className="font-mono text-muted-foreground text-xs">
 									{channel.has_secret
-										? "•••••• (stored, encrypted)"
-										: "Not configured"}
+										? t("storedEncrypted")
+										: t("notConfigured")}
 								</p>
 							)}
 							{editable && errors.url && (
@@ -591,16 +596,16 @@ function ChannelDetail({
 						{channel.type === "webhook" && editable && (
 							<div className="space-y-2">
 								<div className="flex items-center gap-1.5">
-									<Label htmlFor={secretId}>Signing secret</Label>
-									<FieldHelp title="Signing secret">
-										Optional. If set, Alethia signs each request body and sends{" "}
-										<code className="font-mono">X-Alethia-Signature: sha256=…</code>{" "}
-										so your receiver can verify the request came from Alethia.
+									<Label htmlFor={secretId}>{t("signingSecret")}</Label>
+									<FieldHelp title={t("signingSecret")}>
+										{t.rich("signingSecretHelp", {
+											code: (chunks) => <code className="font-mono">{chunks}</code>,
+										})}
 									</FieldHelp>
 								</div>
 								<Input
 									id={secretId}
-									placeholder="Leave blank to keep current"
+									placeholder={t("keepCurrent")}
 									className="font-mono text-xs"
 									{...form.register("signingSecret")}
 								/>
@@ -614,12 +619,12 @@ function ChannelDetail({
 			<div className="flex items-center justify-between gap-4 border-b border-border/60 p-5">
 				<div>
 					<div className="text-sm">
-						{channel.enabled ? "Enabled" : "Disabled"}
+						{channel.enabled ? t("enabled") : t("disabled")}
 					</div>
 					<div className="text-muted-foreground text-xs">
 						{channel.enabled
-							? "Receiving alerts from the policies routed here."
-							: "Paused — policies routed here won't deliver."}
+							? t("enabledHint")
+							: t("disabledHint")}
 					</div>
 				</div>
 				{/*
@@ -631,7 +636,7 @@ function ChannelDetail({
 				 */}
 				<DisabledReason reason={reason}>
 					<Switch
-						aria-label="Enabled"
+						aria-label={t("enabled")}
 						checked={channel.enabled}
 						disabled={togglePending}
 						onCheckedChange={onToggle}
@@ -653,7 +658,7 @@ function ChannelDetail({
 			<div className="space-y-3 border-b border-border/60 p-5">
 				<div className="flex items-center gap-2">
 					<span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
-						Used by
+						{t("usedBy")}
 					</span>
 					{/* An in-page LINK to the Policies section, not a button that scrolls (#7673). The
 					    button moved the viewport and nothing else — focus stayed here, so a keyboard
@@ -664,12 +669,12 @@ function ChannelDetail({
 						href="#policies"
 						className="ml-auto text-muted-foreground text-xs hover:text-foreground"
 					>
-						All policies →
+						{t("allPolicies")}
 					</a>
 				</div>
 				{usingPolicies.length === 0 ? (
 					<p className="text-muted-foreground text-xs">
-						Not referenced by any policy yet.
+						{t("unreferenced")}
 					</p>
 				) : (
 					<div className="flex flex-wrap gap-2">
@@ -680,7 +685,7 @@ function ChannelDetail({
 								onClick={() => onOpenPolicy(p.id)}
 								className="flex items-center gap-2 rounded-full border border-border/60 px-3 py-1 text-muted-foreground text-xs transition-colors hover:border-foreground/30 hover:text-foreground"
 							>
-								<StatusBadge {...policyBadge(p)} showLabel={false} />
+								<StatusBadge {...policyBadge(p, labels.policyStatus)} showLabel={false} />
 								{p.name} →
 							</button>
 						))}
@@ -697,7 +702,7 @@ function ChannelDetail({
 						onClick={onRequestDelete}
 						className="text-destructive hover:text-destructive"
 					>
-						<Trash2 className="mr-1.5 size-3.5" /> Delete channel
+						<Trash2 className="mr-1.5 size-3.5" /> {t("deleteConfirm")}
 					</Button>
 				</DisabledReason>
 			</div>
@@ -706,15 +711,15 @@ function ChannelDetail({
 			{dirty && (
 				<div className="sticky bottom-0 flex items-center justify-between gap-4 border-t border-border bg-background/95 px-5 py-3 backdrop-blur">
 					<div className="min-w-0 space-y-1">
-						<span className="text-muted-foreground text-xs">Unsaved changes</span>
+						<span className="text-muted-foreground text-xs">{t("unsaved")}</span>
 						<FormRootError form={form} />
 					</div>
 					<div className="flex items-center gap-2">
 						<Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
-							Discard
+							{t("discard")}
 						</Button>
 						<Button size="sm" onClick={save} disabled={saving}>
-							{saving ? "Saving…" : "Save changes"}
+							{saving ? t("saving") : t("save")}
 						</Button>
 					</div>
 				</div>
@@ -723,40 +728,16 @@ function ChannelDetail({
 			<ConfirmAction
 				open={disableConfirm}
 				onOpenChange={setDisableConfirm}
-				title="Disable this channel?"
-				description="Policies routing here stop delivering until you re-enable it. You can re-enable any time."
-				confirmLabel="Disable"
-				pendingLabel="Disabling…"
+				title={t("disableTitle")}
+				description={t("disableDescription")}
+				confirmLabel={t("disable")}
+				pendingLabel={t("disabling")}
 				severity={{ level: "confirm" }}
 				mutation={toggle}
 				variables={{ id: channel.id, enabled: false }}
 			/>
 		</div>
 	);
-}
-
-/** Help copy for the endpoint/recipients field, per transport. */
-function endpointHelp(type: ChannelDTO["type"]) {
-	switch (type) {
-		case "email":
-			return "People or distribution lists that receive this channel. Type an address and press Enter or comma; paste a list to add several at once.";
-		case "slack":
-			return "In Slack: Apps → Incoming Webhooks → Add to a channel, then paste the webhook URL here.";
-		case "rocketchat":
-			return "In Rocket.Chat: Admin → Integrations → New → Incoming Webhook, enable it, then paste the generated URL.";
-		case "discord":
-			return "In Discord: Channel → Edit → Integrations → Webhooks → New Webhook, then copy the webhook URL.";
-		case "teams":
-			return "In Microsoft Teams: add a Workflows / Incoming Webhook connector to the channel and paste its POST URL.";
-		case "mattermost":
-			return "In Mattermost: Integrations → Incoming Webhooks → Add, then paste the URL.";
-		case "googlechat":
-			return "In a Google Chat space: Apps & integrations → Webhooks, add one and copy its URL.";
-		case "pagerduty":
-			return "In PagerDuty: a service's Integrations → Events API v2 integration — paste its Integration Key.";
-		default:
-			return "Any HTTPS endpoint. Alethia POSTs a JSON event body to it.";
-	}
 }
 
 function ChannelTile({

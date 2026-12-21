@@ -34,15 +34,17 @@ import { ApprovalCountdown } from "./approval-countdown";
 import { ApprovalDecision } from "./approval-decision";
 import { ApprovalStatusBadge } from "./approval-marks";
 import { NoteSection, PlanSection, RequestSection } from "./approval-sections";
+import { useTranslations } from "next-intl";
 import { approvalTitle, requesterName } from "./approval-vocabulary";
+import { useApprovalWords } from "./approval-words";
 
 /** The only id shape `approvals.get` accepts; anything else is "not available" without a request. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Copies `href` and says so. */
-async function copyLink(href: string): Promise<void> {
-	if (await copyText(href)) toast.success("Link copied.");
-	else toast.error("Couldn't copy the link. Copy it from the address bar instead.");
+/** Copies `href` and says so, in the words given. */
+async function copyLink(href: string, said: { copied: string; failed: string }): Promise<void> {
+	if (await copyText(href)) toast.success(said.copied);
+	else toast.error(said.failed);
 }
 
 /** The props of {@link ApprovalSheet}. */
@@ -62,6 +64,7 @@ export interface ApprovalSheetProps {
  * scrim close it; Escape inside the destroy confirmation closes only that.
  */
 export function ApprovalSheet({ approvalId, orgSlug, onClose, returnFocus }: ApprovalSheetProps) {
+	const t = useTranslations("approvals.sheet");
 	const closeRef = useRef<HTMLButtonElement | null>(null);
 	const open = approvalId !== null;
 	const valid = approvalId !== null && UUID.test(approvalId);
@@ -117,30 +120,30 @@ export function ApprovalSheet({ approvalId, orgSlug, onClose, returnFocus }: App
 				)}
 			>
 				{!valid || readRefusalOf(sheet.error) === "not-found" || readRefusalOf(sheet.error) === "forbidden" ? (
-					<SheetFrame title="Approval" closeRef={closeRef}>
+					<SheetFrame title={t("title")} closeRef={closeRef}>
 						<EmptyState
 							data-state="not-available"
 							icon={<Lock />}
 							level={3}
-							title="This approval isn't available to you"
-							description="You may not have access to its project, or the link may be wrong. Ask the person who sent it."
+							title={t("unavailableTitle")}
+							description={t("unavailableDescription")}
 							action={
 								<Button variant="outline" size="sm" onClick={onClose}>
-									Close
+									{t("close")}
 								</Button>
 							}
 						/>
 					</SheetFrame>
 				) : sheet.isError && !data ? (
-					<SheetFrame title="Approval" closeRef={closeRef}>
+					<SheetFrame title={t("title")} closeRef={closeRef}>
 						<RegionError
-							title="Couldn't load this approval"
-							description="Something went wrong on our side. Nothing was decided. Try again in a moment."
+							title={t("loadFailedTitle")}
+							description={t("loadFailedDescription")}
 							onRetry={() => void sheet.refetch()}
 						/>
 					</SheetFrame>
 				) : !data ? (
-					<SheetFrame title="Loading approval" closeRef={closeRef} busy>
+					<SheetFrame title={t("loading")} closeRef={closeRef} busy>
 						<div className="space-y-4" data-state="loading">
 							<Skeleton className="h-4 w-32" />
 							<Skeleton className="h-6 w-3/4" />
@@ -167,8 +170,9 @@ export function ApprovalSheet({ approvalId, orgSlug, onClose, returnFocus }: App
 
 /** The close button every state carries: the dialog's own close, so it, Escape and the scrim agree. */
 function CloseButton({ closeRef }: { closeRef: RefObject<HTMLButtonElement | null> }) {
+	const t = useTranslations("approvals.sheet");
 	return (
-		<SheetClose ref={closeRef} render={<Button variant="ghost" size="icon" aria-label="Close" />}>
+		<SheetClose ref={closeRef} render={<Button variant="ghost" size="icon" aria-label={t("close")} />}>
 			<X aria-hidden />
 		</SheetClose>
 	);
@@ -186,11 +190,12 @@ function SheetFrame({
 	busy?: boolean;
 	children: React.ReactNode;
 }) {
+	const t = useTranslations("approvals.sheet");
 	return (
 		<>
 			<header className="flex items-start gap-3 border-b p-5">
 				<SheetTitle className="min-w-0 flex-1 text-ui-xl">{title}</SheetTitle>
-				<SheetDescription className="sr-only">An apply approval request.</SheetDescription>
+				<SheetDescription className="sr-only">{t("srDescription")}</SheetDescription>
 				<CloseButton closeRef={closeRef} />
 			</header>
 			<div className="min-h-0 flex-1 overflow-y-auto p-5" aria-busy={busy || undefined}>
@@ -214,10 +219,12 @@ function SheetBody({
 }) {
 	const { approval } = data;
 	const { viewer } = useViewer();
-	const title = approvalTitle(approval);
+	const t = useTranslations("approvals.sheet");
+	const words = useApprovalWords();
+	const title = approvalTitle(approval, words);
 	const link = () => {
 		const href = `${window.location.origin}/${orgSlug}/~/approvals?selected=${approval.id}`;
-		void copyLink(href);
+		void copyLink(href, { copied: t("linkCopied"), failed: t("linkFailed") });
 	};
 	return (
 		<>
@@ -227,7 +234,7 @@ function SheetBody({
 					className="flex items-center gap-2 bg-foreground px-5 py-2 font-mono text-ui-xs uppercase tracking-wide text-background"
 				>
 					<AlertTriangle aria-hidden className="size-3.5" />
-					{serious === "destroy" ? "Destroy · can't be undone" : "Production environment"}
+					{serious === "destroy" ? t("bandDestroy") : t("bandProduction")}
 				</div>
 			) : null}
 			<header className="flex items-start gap-3 border-b p-5">
@@ -238,11 +245,11 @@ function SheetBody({
 					</div>
 					<SheetTitle className="mt-1.5 text-ui-xl text-text-primary">{title}</SheetTitle>
 					<SheetDescription className="mt-0.5 text-ui-sm text-text-secondary">
-						Requested {formatRelative(approval.created_at)} through {requesterName(approval)}.
+						{t("requestedThrough", { when: formatRelative(approval.created_at), name: requesterName(approval, words) })}
 					</SheetDescription>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
-					<Button variant="ghost" size="icon" aria-label="Copy link" onClick={link}>
+					<Button variant="ghost" size="icon" aria-label={t("copyLink")} onClick={link}>
 						<Link2 aria-hidden />
 					</Button>
 					<CloseButton closeRef={closeRef} />

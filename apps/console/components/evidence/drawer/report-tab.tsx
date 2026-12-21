@@ -11,21 +11,22 @@ import { cn } from "@repo/ui/utils";
 import type { EvidenceWaiver } from "@/lib/queries/evidence";
 import type { VerifyControlResult, VerifyStatus } from "@/types/jsonb.types";
 import type { EvidenceEnvRow } from "../evidence-derive";
+import { useTranslations } from "next-intl";
 import { EVIDENCE_HELP } from "../evidence-help";
-import { EvIcon, type IconKey, TONE_TEXT } from "../evidence-status";
+import { EvIcon, type IconKey, type MarkWord, TONE_TEXT } from "../evidence-status";
 import { TabEmpty } from "./tab-empty";
 
 /** Verdict → the header mark (icon + label + tone). */
 const VERDICT_HEADER: Record<
 	VerifyStatus,
-	{ icon: IconKey; label: string; tone: "good" | "warn" | "bad" | "unknown" }
+	{ icon: IconKey; label: Extract<MarkWord, "verified" | "warnings" | "failing" | "notEvaluable">; tone: "good" | "warn" | "bad" | "unknown" }
 > = {
-	pass: { icon: "shield-check", label: "Verified", tone: "good" },
-	warn: { icon: "triangle-alert", label: "Warnings", tone: "warn" },
-	fail: { icon: "shield-alert", label: "Failing", tone: "bad" },
+	pass: { icon: "shield-check", label: "verified", tone: "good" },
+	warn: { icon: "triangle-alert", label: "warnings", tone: "warn" },
+	fail: { icon: "shield-alert", label: "failing", tone: "bad" },
 	not_evaluable: {
 		icon: "shield-question",
-		label: "Not evaluable",
+		label: "notEvaluable",
 		tone: "unknown",
 	},
 };
@@ -49,6 +50,7 @@ const CONTROL_STATUS_TONE: Record<
 
 /** One control card: status + id/title, severity + provider chips, findings, coverage note. */
 function ControlCard({ ctl }: { ctl: VerifyControlResult }) {
+	const t = useTranslations("evidence.reportTab");
 	const hasDetail =
 		Boolean(ctl.frameworks?.length) ||
 		Boolean(ctl.findings?.length) ||
@@ -104,7 +106,7 @@ function ControlCard({ ctl }: { ctl: VerifyControlResult }) {
 					{ctl.coverage && (
 						<div className="flex gap-2.5 rounded-sm border border-dashed border-border-strong bg-surface-sunken px-2.5 py-2">
 							<span className="shrink-0 pt-px font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
-								Blind spot
+								{t("blindSpot")}
 							</span>
 							<span className="text-ui-xs leading-relaxed text-text-secondary">
 								{ctl.coverage}
@@ -127,20 +129,22 @@ export function ReportTab({
 	row: EvidenceEnvRow;
 	waivers: EvidenceWaiver[];
 }) {
+	const t = useTranslations("evidence.reportTab");
+	const tm = useTranslations("evidence.marks");
 	const report = row.verify?.report ?? null;
 	if (!report) {
 		return (
 			<TabEmpty
 				icon="shield-question"
-				title="No verification report yet"
-				description="Evidence is generated when a plan runs against this environment — the verify gate evaluates every control over the plan and records the verdict here."
+				title={t("emptyTitle")}
+				description={t("emptyDescription")}
 				docsHref={EVIDENCE_HELP.verify.docsHref}
 				action={
 					<Link
 						href={row.projectSlug ? `/${org}/${row.projectSlug}` : `/${org}`}
 						className="inline-flex items-center gap-1.5 border-b border-border-strong pb-0.5 text-ui-sm font-medium text-text-primary transition-colors hover:border-text-primary"
 					>
-						Open project
+						{t("openProject")}
 						<EvIcon name="arrow-right" size={12} />
 					</Link>
 				}
@@ -166,7 +170,7 @@ export function ReportTab({
 				>
 					<EvIcon name={VERDICT_HEADER[report.verdict].icon} size={17} />
 					<span className="font-display text-ui-lg font-semibold text-text-primary">
-						{VERDICT_HEADER[report.verdict].label}
+						{tm(VERDICT_HEADER[report.verdict].label)}
 					</span>
 				</span>
 				<span className="flex-1" />
@@ -175,7 +179,7 @@ export function ReportTab({
 				</span>
 			</div>
 			<div className="font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
-				Controls
+				{t("controls")}
 			</div>
 			<div className="flex flex-col gap-2.5">
 				{report.controls.map((c) => (
@@ -185,7 +189,7 @@ export function ReportTab({
 			{envWaivers.length > 0 && (
 				<>
 					<div className="font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
-						Active waivers touching this environment
+						{t("activeWaivers")}
 					</div>
 					<div className="flex flex-col gap-2">
 						{envWaivers.map((w) => (
@@ -211,7 +215,7 @@ export function ReportTab({
 									href={`/${org}/~/jobs/${w.jobId}`}
 									className="shrink-0 font-mono text-ui-2xs text-text-tertiary underline-offset-2 hover:text-text-primary hover:underline"
 								>
-									View job
+									{t("viewJob")}
 								</Link>
 							</div>
 						))}

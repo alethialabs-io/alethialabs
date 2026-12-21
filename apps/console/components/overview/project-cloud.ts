@@ -18,7 +18,7 @@ export function providerLabel(slug: string): string {
  *
  * A project with no cloud account has no cloud to refuse, so it answers `null`.
  */
-export function cloudNotOfferedReason(provider: string | null, offered: readonly string[]): string | null {
+export function cloudNotOffered(provider: string | null, offered: readonly string[]): string | null {
 	if (provider === null || offered.includes(provider)) return null;
-	return `${providerLabel(provider)} is not available in this release, so this project can't be planned or deployed.`;
+	return providerLabel(provider);
 }
