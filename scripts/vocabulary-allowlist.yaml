@@ -48,7 +48,7 @@ entries:
     phrase: "configuration"
     count: 1
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/new/page.tsx
+  - file: apps/console/app/(private)/[org]/~/evidence/page.tsx
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
@@ -440,5 +440,6 @@ entries:
     phrase: "team"
     count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
+  - file: apps/console/app/(private)/[org]/~/new/page.tsx
   - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
   - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
