@@ -8,11 +8,13 @@ import { DisabledReason } from "@repo/ui/disabled-reason";
 import { AddRunnerDialog } from "@/components/runners/add-runner-dialog";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
 /** Opens the Add runner dialog. With `disabledReason`, the button is disabled and says why. */
 export function AddRunnerButton({ disabledReason = null }: { disabledReason?: string | null }) {
 	const [open, setOpen] = useState(false);
 
+	const t = useTranslations("runners.list");
 	return (
 		<>
 			<DisabledReason reason={disabledReason}>
@@ -22,7 +24,7 @@ export function AddRunnerButton({ disabledReason = null }: { disabledReason?: st
 					onClick={() => setOpen(true)}
 				>
 					<Plus className="h-3.5 w-3.5" />
-					Add runner
+					{t("add")}
 				</Button>
 			</DisabledReason>
 			<AddRunnerDialog open={open} onOpenChange={setOpen} />

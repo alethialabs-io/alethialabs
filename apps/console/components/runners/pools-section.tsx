@@ -11,6 +11,7 @@ import { DisabledReason } from "@repo/ui/disabled-reason";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { MANAGE_PENDING_REASON, manageReason } from "@/components/errors/manage-gate";
@@ -25,6 +26,7 @@ import { useDeletePool, useFleetEconomicsQuery, useFleetQuery, useSetPoolEnabled
  * `fleet`, `runners` and `jobs` topics. Pending, error and empty are three distinct renders.
  */
 export function PoolsSection() {
+	const t = useTranslations("runners.pools");
 	const { data: fleet, isPending, isError, error, refetch } = useFleetQuery();
 	const setPoolEnabled = useSetPoolEnabled();
 	const deletePool = useDeletePool();
@@ -55,7 +57,7 @@ export function PoolsSection() {
 	const addPool = (
 		<DisabledReason reason={addPoolReason}>
 			<Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={openCreate}>
-				<Plus className="mr-1 h-3.5 w-3.5" aria-hidden /> Add pool
+				<Plus className="mr-1 h-3.5 w-3.5" aria-hidden /> {t("add")}
 			</Button>
 		</DisabledReason>
 	);
@@ -67,7 +69,7 @@ export function PoolsSection() {
 			    second pill earlier in the page would be read as the grid's (e2e/audit/filters.ts reads the
 			    first one in the main region). The pool cards themselves say how many there are. */}
 			<SectionHeading
-				title="Pools"
+				title={t("title")}
 				// The heading carries "Add pool" while pools are listed; with none, the empty state below
 				// carries it, so the control is on screen once. No action while the read has failed.
 				actions={!isError && (isPending || hasPools) ? addPool : undefined}
@@ -75,18 +77,17 @@ export function PoolsSection() {
 
 			{canManageFleet && hasPools && !fleet?.fleetProviderActive && (
 				<p className="border border-dashed border-border px-3 py-2 font-mono text-ui-2xs leading-relaxed text-muted-foreground">
-					No cloud provider wired — pools are advisory. Set{" "}
-					<span className="text-foreground">FLEET_PROVIDER=hcloud</span> to provision real runners.
+					{t.rich("advisory", { code: (chunks) => <span className="text-foreground">{chunks}</span> })}
 				</p>
 			)}
 
 			{isError && isForbidden(error) ? (
 				// An expected refusal, not a failure: no retry that would answer the same (RUBRIC B4).
-				<RegionRefusal compact refusal="forbidden" subject="the warm pools" />
+				<RegionRefusal compact refusal="forbidden" subject={t("refusalSubject")} />
 			) : isError ? (
 				<RegionError
-					title="Couldn't load pools"
-					description="Something went wrong fetching the warm pools. Try again."
+					title={t("failedTitle")}
+					description={t("failedDescription")}
 					onRetry={() => void refetch()}
 				/>
 			) : isPending ? (

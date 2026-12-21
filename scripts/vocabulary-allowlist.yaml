@@ -28,22 +28,6 @@
 #       reason: what the word means here
 #     (or `lifts: "#<issue>"` in place of `reason`)
 entries:
-  - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
-    phrase: "configuration"
-    count: 1
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
-    phrase: "configuration"
-    count: 1
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "integration"
     count: 3
@@ -176,26 +160,10 @@ entries:
     phrase: "team"
     count: 3
     reason: "Alethia's own team (sales, support): people, not tenancy"
-  - file: apps/console/components/environments/environments-view.tsx
-    phrase: "configuration"
-    count: 2
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/components/environments/new-environment-dialog.tsx
-    phrase: "configuration"
-    count: 1
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/components/environments/promote-dialog.tsx
-    phrase: "Apply"
-    count: 1
-    reason: "a promotion option (carry the source's deletions over), not a queued deploy"
   - file: apps/console/components/header-breadcrumbs.tsx
     phrase: "team"
     count: 1
     reason: "the Teams object (its breadcrumb, keyed by the trail's English label)"
-  - file: apps/console/components/runners/add-runner-dialog.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/settings/connected/connected-agents-board.ts
     phrase: "identity"
     count: 1
@@ -364,3 +332,43 @@ entries:
     phrase: "team"
     count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
+  - file: apps/console/i18n/messages/en/connectors.json
+    phrase: "configuration"
+    count: 2
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "Apply"
+    count: 1
+    reason: "a promotion option (carry the source's deletions over), not a queued deploy"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "configuration"
+    count: 3
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/environments.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "Processing"
+    count: 1
+    reason: "the job status PROCESSING as the runner reports it, moved unchanged from lib/jobs (outside the scan); the in-flight labels themselves come from vocabulary.ts"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "Provision"
+    count: 2
+    reason: "a job type's one-line description, moved unchanged from lib/jobs (outside the scan); the type's label beside it is Deploy"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "configuration"
+    count: 4
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/jobs.json
+    phrase: "infrastructure"
+    count: 5
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/runners.json
+    phrase: "Provision"
+    count: 1
+    reason: "creating a runner machine in a cloud account, not a queued deploy of a project"
+  - file: apps/console/i18n/messages/en/runners.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
