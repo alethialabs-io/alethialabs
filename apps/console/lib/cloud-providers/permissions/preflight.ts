@@ -12,7 +12,7 @@
 import { eq } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities, type CloudIdentity } from "@/lib/db/schema";
-import { workloadAssertionSourceConfigured } from "@/lib/oidc/assertion-source";
+import { workloadAssertionSourceConfigured, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import { log } from "@/lib/observability/log";
 import { AWS_CONNECTOR_PERMISSIONS_VERSION } from "../generated/aws-connector-permissions";
 import { GCP_CONNECTOR_PERMISSIONS_VERSION } from "../generated/gcp-connector-permissions";
@@ -93,7 +93,7 @@ export function missingPermissionLabels(check: ConnectorPermissionCheck): string
 
 /** Authenticates as the connection and checks it, or null when it cannot be checked at all. */
 async function checkIdentity(
-	identity: Pick<CloudIdentity, "provider" | "credentials">,
+	identity: Pick<CloudIdentity, "provider" | "credentials" | "org_id">,
 ): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject } | null> {
 	try {
 		if (identity.provider === "aws") {
@@ -110,7 +110,7 @@ async function checkIdentity(
 			const projectId = identity.credentials.project_id;
 			const email = serviceAccountFromImpersonationUrl(wif?.service_account_impersonation_url);
 			if (!wif || !projectId || !email) return null;
-			const client = externalAccountClientFromWif(wif);
+			const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity.org_id));
 			if (!client) return null;
 			const token = (await client.getAccessToken()).token;
 			if (!token) return null;
