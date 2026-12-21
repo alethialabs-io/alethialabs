@@ -173,9 +173,11 @@ cloud-init is byte-identical); turn-on is config-only after the real-VM canary.
   job needs them to provision). What the boundary protects is *cross-tenant* + *fleet-wide* secrets.
 - **Receipt signing** stays in the parent and is not on the managed fleet, so managed receipts are unsigned —
   consistent, not a regression. The future hardening is a plan(child)→gate+sign(parent)→apply(child) split.
-- **Self-hosted static-AWS creds** would be *denied* by the allowlist — the container backend targets managed
-  OIDC; a self-operated runner on static keys names `passthrough` (the bundled self-host layout, the Helm
-  chart and the customer-account runner templates all do).
+- **Self-operated AWS credentials in the environment** (the operator's keys, or the session the runner assumed
+  into the environment's role) never cross as environment variables (`assertNoSecrets`). On a self-operated
+  runner they reach the stage as a 0600 shared-credentials file in the job's workdir
+  (`AWS_SHARED_CREDENTIALS_FILE`, `self_credentials.go`); a managed runner's reach it as a web-identity
+  profile file and static keys stay refused there. A proxied stage also sets `AWS_EC2_METADATA_DISABLED=true`.
 
 ## Env reference
 
