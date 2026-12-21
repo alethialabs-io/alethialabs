@@ -21,26 +21,38 @@ vi.mock("@/lib/cloud-providers/health/gcp", () => ({ probeGcpHealth: async () =>
 vi.mock("@/lib/cloud-providers/health/alibaba", () => ({ probeAlibabaHealth: async () => h.result }));
 vi.mock("@/lib/cloud-providers/health/tokencloud", () => ({ probeTokenCloudHealth: async () => h.result }));
 
-import { probeHealth, RESETUP_HINT } from "@/lib/cloud-providers/health";
+import { probeHealth } from "@/lib/cloud-providers/health";
+import { LEGACY_TRUST_ERROR } from "@/lib/cloud-providers/trust-upgrade";
 
 const ORG_ID = "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
-const BEFORE = new Date("2026-06-01T00:00:00Z");
-const AFTER = new Date("2027-02-01T00:00:00Z");
+const BEFORE = new Date("2026-12-01T00:00:00Z");
+const AFTER = new Date("2026-12-22T00:00:00Z");
+const SUBJECT = `alethia:connector:org:${ORG_ID}`;
 
 beforeEach(() => {
 	h.result = { status: "disconnected", accountId: null, error: "AccessDenied", missingPermissions: [] };
 });
 
-describe("probeHealth — re-setup hint", () => {
+describe("probeHealth — a connection still on the earlier shared subject", () => {
 	it.each(["aws", "gcp", "azure", "alibaba"] as const)(
-		"%s: an older federated connection that fails is told to re-run its setup",
+		"%s: an older connection never verified under its organization's subject says so, plainly",
 		async (provider) => {
 			const r = await probeHealth({ provider, org_id: ORG_ID, credentials: {}, created_at: BEFORE });
-			expect(r?.error).toBe(`AccessDenied ${RESETUP_HINT}`);
+			expect(r?.error).toBe(LEGACY_TRUST_ERROR);
 		},
 	);
 
-	it("says nothing extra to a newer connection", async () => {
+	it("keeps the cloud's message for an older connection that HAS verified under its subject", async () => {
+		const r = await probeHealth({
+			provider: "aws",
+			org_id: ORG_ID,
+			credentials: { trust_subject: SUBJECT },
+			created_at: BEFORE,
+		});
+		expect(r?.error).toBe("AccessDenied");
+	});
+
+	it("keeps the cloud's message for a connection made after the per-organization subject", async () => {
 		const r = await probeHealth({ provider: "aws", org_id: ORG_ID, credentials: {}, created_at: AFTER });
 		expect(r?.error).toBe("AccessDenied");
 	});
