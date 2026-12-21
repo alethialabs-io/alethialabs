@@ -19,7 +19,7 @@ describe("AWS session assertion source", () => {
   });
 
   it("refuses an identity without a role before requesting an assertion", async () => {
-    await expect(assumeAwsRole({ credentials: {} })).rejects.toThrow(
+    await expect(assumeAwsRole({ org_id: null, credentials: {} })).rejects.toThrow(
       "This AWS connection has no role ARN.",
     );
   });

@@ -4,15 +4,14 @@
 #
 # Keyless GCP connector setup — DIRECT OIDC federation from the Alethia issuer.
 # Creates a Workload Identity Pool with an OIDC provider that trusts Alethia's control-plane
-# issuer directly (no AWS hop), pinned to the fixed workload subject + audience the console
-# mints, binds a provisioner service account, and prints an external_account credential config.
+# issuer directly (no AWS hop), pinned to YOUR organization's connector subject + the audience the
+# console mints, binds a provisioner service account, and prints an external_account credential config.
 # Alethia authenticates by presenting a short-lived minted JWT it writes to a token file that
 # google-auth re-reads — no service-account key, no static credential.
 set -euo pipefail
 
 ISSUER_URL="${ALETHIA_ISSUER_URL:-${2:-https://alethialabs.io/api/oidc}}"
 AUDIENCE="${ALETHIA_GCP_AUDIENCE:-alethia-gcp-wif}" # must equal GCP_TOKEN_AUDIENCE (session/gcp.ts)
-SUBJECT="alethia-connector"                         # must equal WORKLOAD_SUBJECT (lib/oidc/issuer.ts)
 POOL_ID="alethia-pool"
 PROVIDER_ID="alethia-oidc-provider"
 SA_NAME="alethia-provisioner"
@@ -29,6 +28,19 @@ if [ -z "${1:-}" ]; then
 fi
 
 PROJECT_ID="$1"
+
+# This organization's connector subject. The Alethia connect sheet puts it in the command it shows
+# (ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id>). The trust written below
+# accepts that subject and no other, so only that Alethia organization can use it. MUST match
+# connectorWorkloadSubject (packages/workload-identity/src/subject.ts).
+SUBJECT="${ALETHIA_CONNECTOR_SUBJECT:-}"
+SUBJECT_RE='^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
+  echo "ERROR: ALETHIA_CONNECTOR_SUBJECT must be your organization's connector subject" >&2
+  echo "       (alethia:connector:org:<organization id>). Copy the setup command from the" >&2
+  echo "       Alethia connect sheet, which sets it for you." >&2
+  exit 1
+fi
 
 echo "==> Setting project to ${PROJECT_ID}"
 gcloud config set project "${PROJECT_ID}"
@@ -219,12 +231,19 @@ else
     --description="Trusts the Alethia OIDC issuer for keyless federation"
 fi
 
+# Only Alethia connector subjects may federate through this pool's provider at all.
+ATTRIBUTE_CONDITION="assertion.sub.startsWith('alethia:connector:org:')"
+
 echo ""
 echo "==> Creating OIDC provider (trusting the Alethia issuer)..."
 if gcloud iam workload-identity-pools providers describe "${PROVIDER_ID}" \
   --location="global" \
   --workload-identity-pool="${POOL_ID}" &>/dev/null; then
-  echo "    Provider already exists, skipping."
+  echo "    Provider already exists, updating its attribute condition."
+  gcloud iam workload-identity-pools providers update-oidc "${PROVIDER_ID}" \
+    --location="global" \
+    --workload-identity-pool="${POOL_ID}" \
+    --attribute-condition="${ATTRIBUTE_CONDITION}" >/dev/null
 else
   gcloud iam workload-identity-pools providers create-oidc "${PROVIDER_ID}" \
     --location="global" \
@@ -232,11 +251,15 @@ else
     --issuer-uri="${ISSUER_URL}" \
     --allowed-audiences="${AUDIENCE}" \
     --attribute-mapping="google.subject=assertion.sub" \
+    --attribute-condition="${ATTRIBUTE_CONDITION}" \
     --display-name="Alethia OIDC Provider"
 fi
 
-# Bind ONLY the fixed workload subject (not the whole pool) to the provisioner SA.
-PRINCIPAL="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/subject/${SUBJECT}"
+# Bind ONLY this organization's connector subject (never the whole pool) to the provisioner SA. The
+# binding is the per-organization control; the provider's attribute condition above admits only
+# Alethia connector subjects into the pool at all.
+PRINCIPAL_BASE="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/subject"
+PRINCIPAL="${PRINCIPAL_BASE}/${SUBJECT}"
 
 echo ""
 echo "==> Waiting for IAM propagation..."
@@ -248,6 +271,13 @@ gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
   --role="roles/iam.workloadIdentityUser" \
   --member="${PRINCIPAL}" \
   --quiet
+
+# A binding written by an earlier version of this script named a subject that was not scoped to an
+# organization. Remove it if present; nothing is minted for it any more.
+gcloud iam service-accounts remove-iam-policy-binding "${SA_EMAIL}" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="${PRINCIPAL_BASE}/alethia-connector" \
+  --quiet >/dev/null 2>&1 || true
 
 OUTPUT_FILE="alethia-wif-config.json"
 

@@ -33,8 +33,8 @@ them.
 
 ### Create the RAM role
 A role whose trust policy allows `AssumeRoleWithOIDC` from that provider, scoped to Alethia's workload
-identity (`oidc:sub = alethia-connector`, `oidc:aud = sts.aliyuncs.com`) — a wrong subject/audience is
-rejected.
+identity for your organization (`oidc:sub = alethia:connector:org:<organization id>`,
+`oidc:aud = sts.aliyuncs.com`) — a wrong subject/audience is rejected.
 
 ### Attach provisioning permissions
 The setup attaches **4 enumerated custom RAM policies** — `ComputeCluster` (ACK + its transitive node-pool

@@ -39,7 +39,7 @@ function isFingerprintFailure(e: unknown): boolean {
 
 /** Probes one Alibaba cloud identity's health server-side. Never throws — failures map to a status. */
 export async function probeAlibabaHealth(
-	identity: Pick<CloudIdentity, "credentials">,
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
 ): Promise<HealthResult> {
 	let accountId: string | null = null;
 	try {

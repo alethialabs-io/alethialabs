@@ -18,6 +18,17 @@ const verifyRunnerToken = vi.fn();
 vi.mock("@/lib/runners/auth", () => ({
 	verifyRunnerToken: (req: Request) => verifyRunnerToken(req),
 }));
+// The runner (a self-hosted one minting without a job) belongs to one organization; the mint is bound
+// to it, so the assertion carries that organization's connector subject.
+vi.mock("@/lib/db", () => ({
+	getServiceDb: () => ({
+		select: () => ({
+			from: () => ({
+				where: () => ({ limit: async () => [{ org_id: "7c1d0e22-5d0c-4f7a-a2f6-9b3e1e4b4c8d" }] }),
+			}),
+		}),
+	}),
+}));
 
 const APP_URL = "https://alethialabs.io";
 const saved: Record<string, string | undefined> = {};
@@ -63,7 +74,7 @@ describe("POST /api/runners/azure-token", () => {
 			issuer: `${APP_URL}/api/oidc`,
 			audience: "api://AzureADTokenExchange",
 		});
-		expect(payload.sub).toBe("alethia-connector");
+		expect(payload.sub).toBe("alethia:connector:org:7c1d0e22-5d0c-4f7a-a2f6-9b3e1e4b4c8d");
 	});
 
 	it("is 501 when the issuer is not configured", async () => {

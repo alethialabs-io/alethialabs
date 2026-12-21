@@ -43,7 +43,9 @@ The **Azure CLI** and **Terraform / IaC** tabs create the same resources.
     the **Subscription ID** and choose **Terraform / IaC**.
 
     ### Apply the module
-    Download the module from the sheet and apply it with `tofu apply` or `terraform apply`.
+    Download the module from the sheet and apply it with the command the sheet shows. The command
+    sets `alethia_connector_subject` to your organization's subject, which the federated credential
+    pins.
 
     ### Enter the tenant_id and client_id outputs
     Enter them in **Tenant ID** and **Client ID**, then select **Connect**.
@@ -61,7 +63,7 @@ you already made, add `--tenant-id` and `--client-id`. See
 | Resource | Detail |
 | --- | --- |
 | User-assigned managed identity | A plain ARM resource in your subscription. |
-| Federated identity credential | Trusts the Alethia issuer for subject `alethia-connector` and audience `api://AzureADTokenExchange`. |
+| Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
 
 ### Assign the least-privilege role

@@ -10,7 +10,11 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { Textarea } from "@repo/ui/textarea";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
-import { useConnectorAssets } from "@/components/connectors/connector-assets";
+import {
+	connectorSubjectAssignment,
+	connectorSubjectVar,
+	useConnectorAssets,
+} from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import {
 	commandWith,
@@ -54,13 +58,13 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 	const { assetUrl } = useConnectorAssets();
 	const scriptUrl = assetUrl("alethia-gcp-setup.sh");
 	const cloudShellCmd = commandWith(
-		`curl -sO ${scriptUrl} && bash alethia-gcp-setup.sh YOUR_PROJECT_ID`,
+		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-gcp-setup.sh YOUR_PROJECT_ID`,
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,
 	);
 	const terraformCmd = commandWith(
-		'terraform init && terraform apply -var "project_id=YOUR_PROJECT_ID"',
+		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "project_id=YOUR_PROJECT_ID"`,
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,

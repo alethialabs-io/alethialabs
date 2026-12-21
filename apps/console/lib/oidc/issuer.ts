@@ -12,9 +12,9 @@
 
 import { createPublicKey } from "node:crypto";
 import {
+	isOrganizationScopedSubject,
 	MAX_ASSERTION_TTL_SECONDS,
 	MIN_ASSERTION_TTL_SECONDS,
-	WORKLOAD_SUBJECT,
 	type WorkloadAssertionRequest,
 } from "@repo/workload-identity";
 import * as jose from "jose";
@@ -24,12 +24,6 @@ const ALG = "RS256";
 
 /** Issuer path under the app origin. The full issuer is `${APP_URL}/api/oidc`. */
 const ISSUER_PATH = "/api/oidc";
-
-/**
- * The single stable, non-secret workload subject. It is the `sub` of every minted token and MUST match
- * the Azure federated-credential subject + the Alibaba RAM-role OIDC condition. Never per-customer.
- */
-export { WORKLOAD_SUBJECT } from "@repo/workload-identity";
 
 /** Env var holding the base64-encoded PKCS8 PEM private key (single line; auto-generated in the vault). */
 const SIGNING_KEY_ENV = "ALETHIA_OIDC_SIGNING_KEY";
@@ -149,11 +143,17 @@ export async function discoveryDocument(): Promise<Record<string, unknown>> {
 /**
  * Mints a short-lived assertion for one cloud's token exchange. `audience` is the cloud's expected
  * audience (e.g. `api://AzureADTokenExchange`, or the Alibaba OIDC client id) — scoping the token so it
- * can't be replayed at a different cloud. `subject` defaults to the fixed workload subject.
+ * can't be replayed at a different cloud. `subject` is an organization-scoped subject
+ * (`alethia:<purpose>:org:<organization id>` — a connector's, or an audit stream's) that the
+ * customer's trust pins; this issuer mints no other shape, so no caller can obtain an assertion whose
+ * `sub` is shared by more than one organization.
  */
 export async function mintWorkloadToken(
 	opts: WorkloadAssertionRequest,
 ): Promise<string> {
+	if (!isOrganizationScopedSubject(opts.subject)) {
+		throw new Error("A workload assertion needs an organization-scoped subject.");
+	}
 	const { signing } = await load();
 	const { privateKey, kid } = signing;
 	const now = Math.floor(Date.now() / 1000);
@@ -167,7 +167,7 @@ export async function mintWorkloadToken(
 	return await new jose.SignJWT({})
 		.setProtectedHeader({ alg: ALG, kid, typ: "JWT" })
 		.setIssuer(issuerUrl())
-		.setSubject(opts.subject ?? WORKLOAD_SUBJECT)
+		.setSubject(opts.subject)
 		.setAudience(opts.audience)
 		.setIssuedAt(now)
 		.setExpirationTime(now + ttl)

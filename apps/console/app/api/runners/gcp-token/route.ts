@@ -9,6 +9,7 @@
 import { GCP_TOKEN_AUDIENCE } from "@/lib/cloud-providers/session/gcp";
 import {
 	assertionSourceForProvider,
+	workloadSubjectFor,
 	workloadAssertionSourceConfigured,
 } from "@/lib/oidc/assertion-source";
 import { authorizeTokenMint } from "@/lib/runners/token-mint-auth";
@@ -16,8 +17,8 @@ import { NextResponse } from "next/server";
 
 /** Mints a GCP WIF assertion for a runner, bound to a job it owns. */
 export async function POST(req: Request) {
-	const { error: authError } = await authorizeTokenMint(req, "gcp");
-	if (authError) return authError;
+	const auth = await authorizeTokenMint(req, "gcp");
+	if (auth.error) return auth.error;
 
 	if (!workloadAssertionSourceConfigured()) {
 		return NextResponse.json(
@@ -29,6 +30,8 @@ export async function POST(req: Request) {
 	try {
 		const token = await assertionSourceForProvider("gcp").getAssertion({
 			audience: GCP_TOKEN_AUDIENCE,
+			// The job's organization subject — the only one that organization's trust accepts.
+			subject: workloadSubjectFor(auth.orgId),
 		});
 		return NextResponse.json({ token });
 	} catch {

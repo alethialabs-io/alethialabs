@@ -13,6 +13,7 @@ import { providerAudience } from "@repo/workload-identity";
 import {
 	assertionSourceForProvider,
 	workloadAssertionSourceConfigured,
+	workloadSubjectFor,
 } from "@/lib/oidc/assertion-source";
 import { toStr } from "@/lib/coerce";
 import { asRecord } from "@/lib/records";
@@ -72,11 +73,13 @@ export function deriveOidcProviderArn(roleArn: string | null | undefined): strin
  * Assumes the customer's RAM role for one Alibaba cloud identity via `AssumeRoleWithOIDC`. Throws when
  * the issuer isn't configured, the role/provider ARN is missing, or STS rejects the token (revoked
  * trust / wrong policy) — the caller maps that to DISCONNECTED. On success the assume itself is the
- * proof of access; we return the account id.
+ * proof of access; we return the account id. The assertion's `sub` is the identity's organization
+ * subject, which the role's `oidc:sub` condition pins; `opts.subject` replaces it only for the
+ * connect-time trust check.
  */
 export async function assumeAlibabaRole(
-	identity: Pick<CloudIdentity, "credentials">,
-	opts?: { purpose?: string },
+	identity: Pick<CloudIdentity, "credentials" | "org_id">,
+	opts?: { purpose?: string; subject?: string },
 ): Promise<AlibabaSession> {
 	if (!workloadAssertionSourceConfigured()) {
 		throw new Error("The workload-identity issuer is not configured (ALETHIA_OIDC_SIGNING_KEY).");
@@ -90,6 +93,7 @@ export async function assumeAlibabaRole(
 
 	const oidcToken = await assertionSourceForProvider("alibaba").getAssertion({
 		audience: ALIBABA_TOKEN_AUDIENCE,
+		subject: opts?.subject ?? workloadSubjectFor(identity.org_id),
 	});
 
 	// AssumeRoleWithOIDC is anonymous — the OIDC token authenticates the call, so there is no

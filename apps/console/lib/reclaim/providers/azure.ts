@@ -29,6 +29,7 @@ import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { assumeAzureIdentity } from "@/lib/cloud-providers/session/azure";
 import type { CloudResourceRef, LabelSelector, ReclaimAdapter } from "../types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const ARM = "https://management.azure.com";
 const TIMEOUT_MS = 20_000;
@@ -156,7 +157,7 @@ interface AzureContext {
  */
 async function azureContext(identityId: string): Promise<AzureContext> {
 	const [identity] = await getServiceDb()
-		.select({ credentials: cloudIdentities.credentials })
+		.select({ credentials: cloudIdentities.credentials, org_id: cloudIdentities.org_id })
 		.from(cloudIdentities)
 		.where(
 			and(
@@ -175,7 +176,7 @@ async function azureContext(identityId: string): Promise<AzureContext> {
 	if (!tenantId) throw new Error("azure reclaim: cloud identity has no tenant id");
 	if (!clientId) throw new Error("azure reclaim: cloud identity has no client id");
 
-	const credential = assumeAzureIdentity(tenantId, clientId);
+	const credential = assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity?.org_id));
 	const accessToken = await credential.getToken(`${ARM}/.default`);
 	if (!accessToken?.token) {
 		throw new Error("azure reclaim: ARM token acquisition returned no token");

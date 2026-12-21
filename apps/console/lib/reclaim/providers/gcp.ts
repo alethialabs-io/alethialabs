@@ -48,6 +48,7 @@ import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import type { CloudResourceRef, LabelSelector, ReclaimAdapter } from "../types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const COMPUTE_API = "https://compute.googleapis.com/compute/v1";
 const CONTAINER_API = "https://container.googleapis.com/v1";
@@ -96,7 +97,7 @@ async function gcpSession(
 	identityId: string,
 ): Promise<{ token: string; projectId: string }> {
 	const [identity] = await getServiceDb()
-		.select({ credentials: cloudIdentities.credentials })
+		.select({ credentials: cloudIdentities.credentials, org_id: cloudIdentities.org_id })
 		.from(cloudIdentities)
 		// Always scoped by provider: a cloud_identities read that does not filter by provider can hand back
 		// another cloud's credentials for the same id.
@@ -117,7 +118,7 @@ async function gcpSession(
 	const wif = credentials.wif_config;
 	if (!wif) throw new Error("gcp reclaim: cloud identity has no WIF config");
 
-	const client = externalAccountClientFromWif(wif);
+	const client = externalAccountClientFromWif(wif, workloadSubjectFor(identity?.org_id));
 	if (!client) {
 		throw new Error(
 			"gcp reclaim: this GCP connection uses the retired AWS-hub setup — reconnect it.",

@@ -65,15 +65,29 @@ describe("authorizeTokenMint", () => {
 		expect(error?.status).toBe(400);
 	});
 
-	it("allows a self-hosted runner without job_id (back-compat)", async () => {
+	it("allows a self-hosted runner without job_id (back-compat), bound to the runner's organization", async () => {
 		verifyRunnerToken.mockResolvedValue({
 			runnerId: "runner-1",
 			tokenHash: "h",
 			operator: "self",
 			error: null,
 		});
+		mockJob([{ org_id: "org-of-runner" }]);
+		const result = await authorizeTokenMint(req(), "aws");
+		expect(result.error).toBeNull();
+		expect(result.orgId).toBe("org-of-runner");
+	});
+
+	it("403s a self-hosted runner without job_id whose runner has no organization", async () => {
+		verifyRunnerToken.mockResolvedValue({
+			runnerId: "runner-1",
+			tokenHash: "h",
+			operator: "self",
+			error: null,
+		});
+		mockJob([{ org_id: null }]);
 		const { error } = await authorizeTokenMint(req(), "aws");
-		expect(error).toBeNull();
+		expect(error?.status).toBe(403);
 	});
 
 	it("404s when the job doesn't exist", async () => {
@@ -100,9 +114,16 @@ describe("authorizeTokenMint", () => {
 		expect(error?.status).toBe(403);
 	});
 
-	it("authorizes an owned, running, provider-matched job", async () => {
-		mockJob([{ runner_id: "runner-1", status: "PROCESSING", provider: "aws" }]);
+	it("authorizes an owned, running, provider-matched job, bound to the job's organization", async () => {
+		mockJob([{ runner_id: "runner-1", status: "PROCESSING", provider: "aws", org_id: "org-of-job" }]);
+		const result = await authorizeTokenMint(req({ job_id: "j" }), "aws");
+		expect(result.error).toBeNull();
+		expect(result.orgId).toBe("org-of-job");
+	});
+
+	it("403s a job that belongs to no organization", async () => {
+		mockJob([{ runner_id: "runner-1", status: "PROCESSING", provider: "aws", org_id: null }]);
 		const { error } = await authorizeTokenMint(req({ job_id: "j" }), "aws");
-		expect(error).toBeNull();
+		expect(error?.status).toBe(403);
 	});
 });

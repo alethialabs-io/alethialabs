@@ -149,6 +149,7 @@ vi.mock("@aws-sdk/client-service-quotas", () => {
 import { syncAwsCapabilities } from "@/lib/cloud-providers/capabilities/aws";
 
 const identity: CapabilityIdentity = {
+	org_id: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
 	id: "ci-1",
 	provider: "aws",
 	credentials: {},

@@ -22,11 +22,14 @@ export const AZURE_TOKEN_AUDIENCE = providerAudience("azure");
  * Builds a keyless credential for the customer tenant: the customer identity's client id + a minted
  * OIDC assertion as the client assertion. Authenticates against `tenantId` (the CUSTOMER tenant stored
  * on the identity). `clientId` is the customer's managed-identity application id (credentials.client_id),
- * not a platform app. Throws if the client id is missing or the issuer isn't configured.
+ * not a platform app. `subject` is the workload subject the identity's federated credential pins — the
+ * connection's organization subject (`workloadSubjectFor(identity.org_id)`). Throws if the client id is
+ * missing or the issuer isn't configured.
  */
 export function assumeAzureIdentity(
 	tenantId: string,
 	clientId: string,
+	subject: string,
 ): ClientAssertionCredential {
 	if (!clientId) {
 		throw new Error("This Azure connection has no client id (managed-identity application id).");
@@ -37,6 +40,7 @@ export function assumeAzureIdentity(
 	return new ClientAssertionCredential(tenantId, clientId, () =>
 		assertionSourceForProvider("azure").getAssertion({
 			audience: AZURE_TOKEN_AUDIENCE,
+			subject,
 		}),
 	);
 }

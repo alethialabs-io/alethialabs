@@ -178,6 +178,8 @@ interface OfferedClouds {
 	readonly settled: boolean;
 	/** Whether a keyless connect can work here. `undefined` until the server answers, or if it failed. */
 	readonly keyless: KeylessReadiness | undefined;
+	/** This organization's connector subject, which keyless setup pins. `null` until the server answers. */
+	readonly subject: string | null;
 }
 
 /** The offered clouds, read from the connectors board while a sheet is open. */
@@ -188,9 +190,14 @@ function useOfferedClouds(enabled: boolean): OfferedClouds {
 		enabled,
 	});
 	if (query.data !== undefined) {
-		return { clouds: query.data.offeredClouds, settled: true, keyless: query.data.keylessReadiness };
+		return {
+			clouds: query.data.offeredClouds,
+			settled: true,
+			keyless: query.data.keylessReadiness,
+			subject: query.data.connectorSubject,
+		};
 	}
-	return { clouds: AVAILABLE_CLOUDS, settled: query.isError, keyless: undefined };
+	return { clouds: AVAILABLE_CLOUDS, settled: query.isError, keyless: undefined, subject: null };
 }
 
 /** What the sheet shows for an offered cloud: its form, a wait, or why a keyless connect cannot work. */
@@ -307,6 +314,7 @@ export function useCloudConnect({
 	const sessionFor = (cloud: ConnectableCloudSlug, scope: string): ConnectSession => ({
 		provider: cloud,
 		scope,
+		trustSubject: offered.subject,
 		identity: async (): Promise<ActionResult<{ identityId: string }>> => {
 			const seed = seedFor(cloud);
 			if (!seed) return startCloudConnect({ provider: cloud });

@@ -13,13 +13,14 @@ import {
 } from "@/lib/db/schema";
 import { assumeAzureIdentity } from "../session/azure";
 import { sealSensitive, softRemoveUnseen } from "./upsert";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const TIMEOUT_MS = 15_000;
 const ARM = "https://management.azure.com";
 
 /** Acquires an ARM bearer token as the customer managed identity against its tenant (keyless), or throws. */
-async function azureToken(tenantId: string, clientId: string): Promise<string> {
-	const cred = assumeAzureIdentity(tenantId, clientId);
+async function azureToken(tenantId: string, clientId: string, subject: string): Promise<string> {
+	const cred = assumeAzureIdentity(tenantId, clientId, subject);
 	const t = await cred.getToken("https://management.azure.com/.default");
 	if (!t?.token) throw new Error("Azure token acquisition returned no token");
 	return t.token;
@@ -54,7 +55,7 @@ async function armGet<T>(url: string, token: string): Promise<T> {
 
 /** Syncs one Azure identity's virtual networks + subnets into the typed tables. */
 export async function syncAzureInventory(
-	identity: Pick<CloudIdentity, "id" | "credentials">,
+	identity: Pick<CloudIdentity, "id" | "credentials" | "org_id">,
 ): Promise<void> {
 	const subscriptionId = identity.credentials.subscription_id;
 	if (!subscriptionId) throw new Error("No Azure subscription id");
@@ -62,7 +63,7 @@ export async function syncAzureInventory(
 	if (!tenantId) throw new Error("No Azure tenant id");
 	const clientId = identity.credentials.client_id;
 	if (!clientId) throw new Error("No Azure client id");
-	const token = await azureToken(tenantId, clientId);
+	const token = await azureToken(tenantId, clientId, workloadSubjectFor(identity.org_id));
 	const db = getServiceDb();
 	const identityId = identity.id;
 

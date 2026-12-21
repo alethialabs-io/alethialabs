@@ -21,6 +21,7 @@ import {
 import { softRemoveUnseen } from "../../inventory/upsert";
 import { assumeAzureIdentity } from "../../session/azure";
 import type { CapabilityIdentity } from "../types";
+import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
 
 const ARM = "https://management.azure.com";
 const TIMEOUT_MS = 15_000;
@@ -84,8 +85,8 @@ export function normalizeAzureNetworkUsages(
 }
 
 /** Acquires an ARM bearer token as the customer managed identity (keyless), or throws. */
-async function azureToken(tenantId: string, clientId: string): Promise<string> {
-	const cred = assumeAzureIdentity(tenantId, clientId);
+async function azureToken(tenantId: string, clientId: string, subject: string): Promise<string> {
+	const cred = assumeAzureIdentity(tenantId, clientId, subject);
 	const t = await cred.getToken("https://management.azure.com/.default");
 	if (!t?.token) throw new Error("Azure token acquisition returned no token");
 	return t.token;
@@ -131,7 +132,7 @@ export async function syncAzureQuotaCapabilities(
 
 	let token: string;
 	try {
-		token = await azureToken(tenantId, clientId);
+		token = await azureToken(tenantId, clientId, workloadSubjectFor(identity.org_id));
 	} catch {
 		return;
 	}
