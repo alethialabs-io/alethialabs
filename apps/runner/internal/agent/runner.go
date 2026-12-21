@@ -867,7 +867,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 		// The PROCESSING post only jsonb-merges metadata; the caller's FAILED transition
 		// is untouched. Read BEFORE the deferred RemoveAll(workDir). A refusal because ownership
 		// was lost outranks the stage error: it is why nothing else will be recorded (#5162).
-		if postErr := w.postDeployMetadata(job.ID, workDir, stderr); errors.Is(postErr, ErrJobNotOwned) {
+		if postErr := w.postDeployMetadata(job.ID, workDir, bundledTemplatesOnly(vc), stdout, stderr); errors.Is(postErr, ErrJobNotOwned) {
 			return fmt.Errorf("%w (stage error: %v)", postErr, err)
 		}
 		return err
@@ -877,7 +877,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// the only record of what changed the customer's cloud, so a post that did not land fails the
 	// deploy rather than reporting SUCCESS without it (#5162: the receipt of a 116-resource apply
 	// was discarded here and a later re-run's receipt stored in its place).
-	if err := w.postDeployMetadata(job.ID, workDir, stderr); err != nil {
+	if err := w.postDeployMetadata(job.ID, workDir, bundledTemplatesOnly(vc), stdout, stderr); err != nil {
 		return fmt.Errorf("the apply finished but its execution metadata (evidence receipt) was not recorded: %w", err)
 	}
 	// hetzner-talos (#1389): after a successful DEDICATED apply, persist the Fabric's admin talosconfig
@@ -981,7 +981,7 @@ func talosOutputString(outputs map[string]interface{}, key string) string {
 // result just logs a warning and returns nil (there is nothing to lose). A post that does not
 // land is retried on transient failure (see postMetadataWithRetry) and otherwise RETURNED — it
 // carries the signed evidence receipt, and discarding it is how #5162 lost one.
-func (w *Runner) postDeployMetadata(jobID, workDir string, stderr *JobLogger) error {
+func (w *Runner) postDeployMetadata(jobID, workDir string, trusted bool, stdout, stderr *JobLogger) error {
 	result, err := readPlanResult(workDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "Warning: could not read stage result: %v\n", err)
@@ -989,6 +989,7 @@ func (w *Runner) postDeployMetadata(jobID, workDir string, stderr *JobLogger) er
 	if result == nil {
 		return nil
 	}
+	signStageReceipt(result, trusted, stdout)
 	metadata := buildDeployMetadata(result)
 	// Defense-in-depth over the WHOLE assembled blob: even if buildDeployMetadata regresses
 	// (a re-added top-level secret) or a new tofu output shape carries credential material,
@@ -1203,6 +1204,7 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 	if err != nil {
 		fmt.Fprintf(stderr, "Warning: could not read stage result: %v\n", err)
 	}
+	signStageReceipt(result, bundledTemplatesOnly(vc), stdout)
 
 	metadata := map[string]any{"plan_completed": true}
 	if result != nil {
