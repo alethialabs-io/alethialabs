@@ -399,7 +399,7 @@ func waitNamespaceAppConverged(ctx context.Context, kc, ns string, timeout time.
 // changes nothing in tofu, so right after these placements the Fabric must still read in-sync —
 // a drifted posture here means a placement touched infrastructure it had no business touching.
 func fabricDemoDriftCheck(t *testing.T, ctx context.Context, cp *ControlPlane, p fabricDemoParams, timeout time.Duration, s *FabricDemoSummary) error {
-	driftJobID, err := seedT2DriftJob(ctx, cp, p.project, p.env, p.provider, p.region, p.owner)
+	driftJobID, err := seedT2DriftJob(ctx, cp, p.deployJobID, p.owner)
 	if err != nil {
 		return fmt.Errorf("seed drift job: %w", err)
 	}
