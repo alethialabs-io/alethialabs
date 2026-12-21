@@ -105,6 +105,8 @@ services:
     environment:
       ALETHIA_DATABASE_URL: "postgres://${ALETHIA_DB_USER:-alethia}:${ALETHIA_DB_PASSWORD:?ALETHIA_DB_PASSWORD is not set in .env. Every instance secret is generated per install (deploy/install.sh; for local development, scripts/dev-env.sh); see deploy/selfhost/secrets.manifest}@postgres:5432/${ALETHIA_DB_NAME:-alethia}"
       ALETHIA_APP_DB_PASSWORD: "${ALETHIA_APP_DB_PASSWORD:?ALETHIA_APP_DB_PASSWORD is not set in .env. Every instance secret is generated per install (deploy/install.sh; for local development, scripts/dev-env.sh); see deploy/selfhost/secrets.manifest}"
+      # Optional: the operator read role's password (alethia_readonly). Unset keeps the role NOLOGIN.
+      ALETHIA_READONLY_DB_PASSWORD: "${ALETHIA_READONLY_DB_PASSWORD:-}"
       # So a migration failure reports to PostHog Error Tracking (scripts/migrate.mjs) — the migrate
       # one-shot isn't the Next app, so it's otherwise invisible on any dashboard. No-ops when unset.
       NEXT_PUBLIC_POSTHOG_KEY: "${NEXT_PUBLIC_POSTHOG_KEY:-}"
