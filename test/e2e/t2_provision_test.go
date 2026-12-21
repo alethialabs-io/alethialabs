@@ -748,7 +748,7 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	// endpoint. A file that fails any of the three is refused with a stated reason and the destroy
 	// behaves exactly as it does today. Before #3416 an ambient KUBECONFIG was trusted on sight and
 	// this would have been the wrong shape.
-	t2KubeconfigFromStateUnderSandbox(t, ctx, cp.URL(), jobID, provider, region, clusterName)
+	t2KubeconfigFromStateUnderSandbox(t, ctx, cp.URL(), jobID, provider, region, clusterName, runnerBin)
 	exportT2KubeconfigForTeardown(t)
 
 	_, metaRaw, err := cp.JobState(ctx, jobID)
@@ -1510,9 +1510,11 @@ func t2SandboxEnv(t *testing.T) []string {
 // own HOME, which is this test's HOME, and every later step reads it. A job container has a HOME of
 // its own under its workdir, removed with the job, so nothing lands here. The product never reads
 // that file across jobs — each job configures its own access — so the test makes the same call from
-// the environment's outputs, with the same exec plugin it already re-enters (kube-token). Best
-// effort: a failure is logged and step (5) still decides whether the cluster is reachable.
-func t2KubeconfigFromStateUnderSandbox(t *testing.T, ctx context.Context, cpURL, jobID, provider, region, clusterName string) {
+// the environment's outputs, then points its exec plugin at runnerBin: written here it would name
+// e2e.test, which answers `kube-token` only while T2KubeTokenBinEnv is set, and the teardown's
+// reachability probe runs kubectl with an allowlisted environment that drops it (run 50901362943).
+// Best effort: a failure is logged and step (5) still decides whether the cluster is reachable.
+func t2KubeconfigFromStateUnderSandbox(t *testing.T, ctx context.Context, cpURL, jobID, provider, region, clusterName, runnerBin string) {
 	t.Helper()
 	if os.Getenv("ALETHIA_E2E_SANDBOX_EGRESS") != "1" {
 		return
@@ -1540,5 +1542,20 @@ func t2KubeconfigFromStateUnderSandbox(t *testing.T, ctx context.Context, cpURL,
 		t.Logf("sandbox: could not write a kubeconfig from the environment's outputs: %v", err)
 		return
 	}
-	t.Logf("sandbox: wrote %s from the environment's outputs (the job container's own was removed with it)", t2RunnerKubeconfigPath())
+	path := t2RunnerKubeconfigPath()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Logf("sandbox: could not read back %s: %v", path, err)
+		return
+	}
+	rewritten, n, err := pointExecPluginAt(raw, runnerBin)
+	if err != nil {
+		t.Logf("sandbox: could not point %s at the runner: %v", path, err)
+		return
+	}
+	if err := os.WriteFile(path, rewritten, 0o600); err != nil {
+		t.Logf("sandbox: could not write %s: %v", path, err)
+		return
+	}
+	t.Logf("sandbox: wrote %s from the environment's outputs, %d exec plugin(s) naming the runner (the job container's own was removed with it)", path, n)
 }

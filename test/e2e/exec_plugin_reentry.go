@@ -9,6 +9,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // T2KubeTokenBinEnv names the runner binary an exec-credential-plugin re-entry is handed to.
@@ -68,4 +70,36 @@ func handleExecPluginReentry(args []string, getenv func(string) string, stdin io
 		return 1, true
 	}
 	return runForward(bin, args, stdin, stdout, stderr), true
+}
+
+// pointExecPluginAt rewrites every exec-credential plugin `command` in a kubeconfig to bin, and
+// reports how many it rewrote.
+//
+// A kubeconfig this test process writes through cloud.ConfigureKubeconfig names `e2e.test` as its
+// plugin, which is answered only while T2KubeTokenBinEnv is in the caller's environment. The
+// product's own kubectl probes run with an allowlisted environment that does not carry it, so a
+// kubeconfig the teardown will use must name the runner binary directly instead of re-entering
+// this one.
+func pointExecPluginAt(raw []byte, bin string) ([]byte, int, error) {
+	var cfg map[string]any
+	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+		return nil, 0, fmt.Errorf("parse kubeconfig: %w", err)
+	}
+	users, _ := cfg["users"].([]any)
+	n := 0
+	for _, u := range users {
+		entry, _ := u.(map[string]any)
+		user, _ := entry["user"].(map[string]any)
+		execCfg, _ := user["exec"].(map[string]any)
+		if execCfg == nil {
+			continue
+		}
+		execCfg["command"] = bin
+		n++
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, 0, fmt.Errorf("render kubeconfig: %w", err)
+	}
+	return out, n, nil
 }
