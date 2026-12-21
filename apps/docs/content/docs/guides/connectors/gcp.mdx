@@ -129,26 +129,16 @@ one database identity per environment instead.
 ### Verification
 
 When you select **Connect**, the console exchanges a token through your pool and runs a Compute
-read call. No runner is involved. Then it checks the permission set. The setup writes
-`alethia:connector-version=<N>` into the description of the `alethia-provisioner` service account. If
-that version is missing or old, the console calls `projects.testIamPermissions` to find the
-permissions the service account does not have. The account then shows **Connected**, **Limited
-permissions** (missing permissions are listed), or **Verification failed**. To fix a failed check, see
-[Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
+read call. Then it checks the permission set version that the setup writes into the
+`alethia-provisioner` description. If it is old, `projects.testIamPermissions` finds what is missing.
+The account shows **Connected**, **Limited permissions** (missing permissions are listed), or
+**Verification failed**. See [Troubleshoot: connect a cloud](/troubleshooting/connect#gcp).
 
 ## Upgrade the connection
 
-Alethia checks the permission set again before each plan and each deploy. If the service account
-does not have a permission that the templates need, Alethia stops the plan or deploy before it
-creates anything. The message names the missing permissions.
-
-To upgrade, run the same setup again:
-
-- **Script**: run the setup command again. It updates the custom roles, adds the missing role
-  bindings, and updates the version in the service account's description.
-- **OpenTofu**: get the current module and run `tofu apply` again.
-
-Then select **Re-verify** on the account, or start the plan again.
+Before each plan and deploy, Alethia checks the permission set again. A service account without a
+permission the templates need stops the plan before anything is created, and the message names what
+is missing. To upgrade, run the setup command or `tofu apply` again, then select **Re-verify**.
 
 ## Stop Alethia's access
 
