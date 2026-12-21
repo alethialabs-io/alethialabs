@@ -46,6 +46,7 @@
     "check:single-keydown": "node scripts/check-single-keydown.mjs",
     "check:toast-raw-error": "node scripts/check-toast-raw-error.mjs",
     "check:vocabulary": "node scripts/check-vocabulary.mjs",
+    "check:bg-tone": "node scripts/check-bg-tone.mjs",
     "check:cloud-availability": "node scripts/check-cloud-availability.mjs",
     "check:cli-surface": "node scripts/check-cli-surface.mjs",
     "gen:connector-permissions": "node scripts/gen-connector-permissions.mjs",
