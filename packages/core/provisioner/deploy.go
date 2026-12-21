@@ -209,8 +209,12 @@ type TalosKubeconfigMinter func(ctx context.Context, config *types.ProjectConfig
 
 // PlanResult holds structured output from a deployment (dry-run or full apply).
 type PlanResult struct {
-	PlanJSON        map[string]interface{}
-	CostBreakdown   *infracost.CostBreakdown
+	PlanJSON      map[string]interface{}
+	CostBreakdown *infracost.CostBreakdown
+	// CostEstimate says whether CostBreakdown was produced and, when it was not, why (a missing
+	// pricing key, an Infracost failure). Always set once the plan exists; the runner persists it as
+	// execution_metadata.cost_estimate so the console can say why a plan is not priced.
+	CostEstimate    *CostEstimate
 	PlanFileBytes   []byte
 	Outputs         map[string]interface{}
 	ClusterName     string
@@ -925,23 +929,15 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		}
 	}
 
-	// A Hetzner plan is priced from Hetzner's list prices; Infracost cannot price it (#9321).
-	if hetznerCost := hetznerPlanCost(params.DryRun, planJSON, stdout); hetznerCost != nil {
-		result.CostBreakdown = hetznerCost
-	} else if params.InfracostToken != "" {
-		infracostEnv := []string{"INFRACOST_API_KEY=" + params.InfracostToken}
-		infracostCLI := infracost.NewInfracostCLI(infracost.ResolvedInfracostVersion(), params.InfracostToken)
-		infracostInput := planFile
-		if planJSONFile != "" {
-			infracostInput = planJSONFile
-		}
-		costBreakdown, err := infracostCLI.RunInfracost(infracostInput, infracostEnv)
-		if err != nil {
-			fmt.Fprintf(stderr, "Warning: Infracost analysis failed: %v\n", err)
-		} else if costBreakdown != nil {
-			result.CostBreakdown = costBreakdown
-		}
+	// Price the plan (Hetzner list prices, else Infracost) and record whether it was priced and why
+	// not — never a silent absence (plan_cost.go).
+	infracostInput := planFile
+	if planJSONFile != "" {
+		infracostInput = planJSONFile
 	}
+	costBreakdown, costEstimate := pricePlan(params.DryRun, planJSON, infracostInput, params.InfracostToken, runInfracostCLI, stdout, stderr)
+	result.CostBreakdown = costBreakdown
+	result.CostEstimate = &costEstimate
 
 	if params.DryRun {
 		if planBytes, readErr := os.ReadFile(planFile); readErr == nil {

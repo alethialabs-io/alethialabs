@@ -824,6 +824,10 @@ export interface ExecutionMetadata {
 	// here (opaque payloads parsed by lib/plan/parse-plan.ts / parse-cost.ts).
 	plan_result?: Record<string, unknown>;
 	cost_breakdown?: Record<string, unknown>;
+	// PLAN jobs: whether the plan was priced and, when not, why (Go provisioner.CostEstimate). An
+	// runner-written payload — read only through lib/plan/cost-estimate.ts, which validates it. Absent
+	// on plans that ran before the runner recorded it.
+	cost_estimate?: PlanCostEstimate;
 	// Destroy-mode PLAN jobs (#7455): the runner marks the plan as a teardown plan and records the
 	// lowercase-hex SHA-256 of the saved plan file it stored as the job's artifact. A destroy plan has
 	// no verify receipt, so this is where its digest comes from (lib/approvals/plan-binding.ts).
@@ -890,6 +894,20 @@ export interface ExecutionMetadata {
 	// PLAN/DEPLOY/DESTROY jobs (IAC-P0a, IAC-P2d): the OpenTofu engine the run asked for, resolved
 	// and ran, and why. Unsigned; parsed by lib/iac-engine/metadata.ts before anything reads it.
 	iac_engine?: IacEngineMetadata;
+}
+
+/** Why a plan carries no cost breakdown. Mirrors the Go `provisioner.CostReason`. */
+export type PlanCostUnpricedReason = "no_pricing_key" | "estimate_failed" | "no_result";
+
+/**
+ * `execution_metadata.cost_estimate` on a PLAN job, as the runner writes it
+ * (packages/core/provisioner/plan_cost.go): whether the plan was priced and, when not, why. `detail`
+ * is the Infracost error with the pricing key redacted. Mirrors the Go `provisioner.CostEstimate`.
+ */
+export interface PlanCostEstimate {
+	status: "priced" | "unpriced";
+	reason?: PlanCostUnpricedReason;
+	detail?: string;
 }
 
 /**

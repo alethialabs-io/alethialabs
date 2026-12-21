@@ -336,7 +336,12 @@
 		"showFewer": "Show fewer",
 		"showAll": "Show all {count} resources",
 		"costAfter": "Cost after this plan:",
-		"notPriced": "not priced. This plan has no cost estimate."
+		"notPriced": "not priced. This plan has no cost estimate.",
+		"notPricedBecause": {
+			"no_pricing_key": "not priced. The runner that ran this plan has no pricing key (INFRACOST_API_KEY), so the plan was never sent for a cost estimate. Check the cloud's prices before you deploy.",
+			"estimate_failed": "not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
+			"no_result": "not priced. The cost estimator returned no estimate for this plan. Check the cloud's prices before you deploy."
+		}
 	},
 	"reviewDeploy": {
 		"consequence": {

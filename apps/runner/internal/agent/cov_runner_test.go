@@ -296,6 +296,7 @@ const covRunFullPlanResult = `{
   "GitopsStatus": {},
   "PlanJSON": {"resource_changes": [{"address": "module.x"}]},
   "CostBreakdown": {"summary": {}},
+  "CostEstimate": {"status": "priced"},
   "PlanFileBytes": "cGxhbmJ5dGVz"
 }`
 
@@ -1664,7 +1665,7 @@ func TestRun_ExecutePlan_PostsPlanCostAndArtifact(t *testing.T) {
 	if meta == nil {
 		t.Fatal("expected the plan metadata post")
 	}
-	for _, k := range []string{"plan_result", "cost_breakdown", "cost_summary", "verify_result", "verify_receipt", "compat_result", "plan_file_key"} {
+	for _, k := range []string{"plan_result", "cost_breakdown", "cost_summary", "cost_estimate", "verify_result", "verify_receipt", "compat_result", "plan_file_key"} {
 		if _, ok := meta[k]; !ok {
 			t.Errorf("plan metadata is missing %q: %v", k, meta)
 		}
