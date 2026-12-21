@@ -463,6 +463,85 @@ func TestTableM_RouteNarrowings(t *testing.T) {
 	})
 }
 
+// withRouteField writes field=value onto every route element of both route tables, in both views,
+// and onto every aws_route in state — the shape hashicorp/aws 6.x writes, where every element carries
+// every schema field, empty when unused.
+func withRouteField(t *testing.T, plan *tfjson.Plan, field string, value any) {
+	t.Helper()
+	for _, rt := range []string{rtPublic, "module.common_vpc[0].aws_route_table.private[0]"} {
+		for _, side := range []map[string]any{before(t, plan, rt), after(t, plan, rt), statePrior(t, plan, rt).AttributeValues} {
+			list, _ := side["route"].([]any)
+			for _, e := range list {
+				e.(map[string]any)[field] = value
+			}
+		}
+	}
+	var walk func(m *tfjson.StateModule)
+	walk = func(m *tfjson.StateModule) {
+		for _, r := range m.Resources {
+			if r.Type == "aws_route" {
+				r.AttributeValues[field] = value
+			}
+		}
+		for _, c := range m.ChildModules {
+			walk(c)
+		}
+	}
+	walk(plan.PriorState.Values.RootModule)
+}
+
+// TestRouteTableOnProvider6IsNotDrift is prod 2026-12-21 (beta run 3, AWS "Cluster only"): on
+// hashicorp/aws 6.75.0 both VPC route tables read "modified" minutes after a clean apply, because
+// every route element carries odb_network_arn and this tier refused any key it did not list. The
+// same goes for a field a later provider adds, as long as it is empty.
+func TestRouteTableOnProvider6IsNotDrift(t *testing.T) {
+	for name, field := range map[string]string{
+		"odb_network_arn (provider 6.x)":   "odb_network_arn",
+		"a field a later provider may add": "future_gateway_arn",
+	} {
+		for _, empty := range []any{"", nil} {
+			t.Run(name, func(t *testing.T) {
+				plan := loadPlan(t, awsFixture)
+				withRouteField(t, plan, field, empty)
+				p := withAWSSchemas(t)(plan)
+				for _, rt := range []string{rtPublic, "module.common_vpc[0].aws_route_table.private[0]"} {
+					found := false
+					for _, d := range p.NormalizedDetails {
+						if d.Address == rt {
+							found = d.Reason == ReasonAssignmentBackReference
+						}
+					}
+					if !found {
+						t.Errorf("%s with an empty %s was not dismissed as %s (drift: %+v)", rt, field, ReasonAssignmentBackReference, p.Details)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestRouteTableUnknownTargetSetStaysDrift: a route whose target is a field this tier does not
+// know cannot be compared, so it stays drift — even when an aws_route states the very same value.
+func TestRouteTableUnknownTargetSetStaysDrift(t *testing.T) {
+	route := func(t *testing.T, plan *tfjson.Plan) map[string]any {
+		return after(t, plan, rtPublic)["route"].([]any)[0].(map[string]any)
+	}
+	awsNarrowings(t, rtPublic, ReasonAssignmentBackReference, map[string]func(*testing.T, *tfjson.Plan){
+		"a future target field, set on the gained route": func(t *testing.T, plan *tfjson.Plan) {
+			withRouteField(t, plan, "future_gateway_arn", "")
+			route(t, plan)["future_gateway_arn"] = "arn:aws:x:eu-west-1:1:gw/attacker"
+			statePrior(t, plan, routePublic).AttributeValues["future_gateway_arn"] = "arn:aws:x:eu-west-1:1:gw/attacker"
+		},
+		"odb_network_arn set to a network no aws_route states": func(t *testing.T, plan *tfjson.Plan) {
+			withRouteField(t, plan, "odb_network_arn", "")
+			route(t, plan)["odb_network_arn"] = "arn:aws:odb:eu-west-1:1:odb-network/attacker"
+		},
+		"a non-string value in an unknown field": func(t *testing.T, plan *tfjson.Plan) {
+			route(t, plan)["future_gateway_arn"] = 1.0
+		},
+	})
+}
+
 func TestTableM_EIPNarrowings(t *testing.T) {
 	awsNarrowings(t, eipNAT, ReasonAssignmentBackReference, map[string]func(*testing.T, *tfjson.Plan){
 		"associated with an ENI that is NOT the NAT gateway's": func(t *testing.T, plan *tfjson.Plan) {
