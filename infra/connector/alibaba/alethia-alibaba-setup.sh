@@ -38,12 +38,20 @@ OIDC_PROVIDER_NAME="alethia"
 ROLE_NAME="AlethiaProvisioner"
 SLR_POLICY_NAME="${ROLE_NAME}-ServiceLinkedRoles"
 
-# Enumerated least-privilege CUSTOM policies (no service:*) — parity with main.tf locals
-# (provisioning_custom_policies). Each validated via aliyun ram CreatePolicy. Bucket -> policy doc.
+# Enumerated least-privilege CUSTOM policies (no service:*). The set is VERSIONED:
+# infra/connector/alibaba/permissions.json is the one source, written into this script and main.tf
+# alike, and the version is stamped in the role's description so Alethia can tell a connection made by
+# an older script and refuse a plan up front. Re-running this script upgrades an existing connection.
+# >>> generated:alibaba-policies — from infra/connector/alibaba/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+CONNECTOR_PERMISSIONS_VERSION="1"
+CONNECTOR_VERSION_MARKER="alethia:connector-version"
+ROLE_DESCRIPTION="Role Alethia assumes via AssumeRoleWithOIDC to provision infrastructure. Keyless — no stored credentials. (alethia:connector-version=1)"
 POLICY_COMPUTECLUSTER='{"Version":"1","Statement":[{"Effect":"Allow","Action":["cs:CreateCluster","cs:DeleteCluster","cs:ModifyCluster","cs:ModifyClusterConfiguration","cs:UpgradeCluster","cs:MigrateCluster","cs:CreateClusterNodePool","cs:ModifyClusterNodePool","cs:DeleteClusterNodePool","cs:ScaleClusterNodePool","cs:RepairClusterNodePool","cs:AttachInstances","cs:GrantPermissions","cs:TagResources","cs:UntagResources","cs:Describe*","cs:Get*","cs:List*","cs:CheckControlPlaneLogEnable","ecs:RunInstances","ecs:CreateInstance","ecs:DeleteInstance","ecs:DeleteInstances","ecs:StartInstance","ecs:StopInstance","ecs:StopInstances","ecs:ModifyInstanceAttribute","ecs:ModifyInstanceSpec","ecs:ReplaceSystemDisk","ecs:CreateSecurityGroup","ecs:DeleteSecurityGroup","ecs:AuthorizeSecurityGroup","ecs:AuthorizeSecurityGroupEgress","ecs:RevokeSecurityGroup","ecs:RevokeSecurityGroupEgress","ecs:ModifySecurityGroupPolicy","ecs:CreateDisk","ecs:DeleteDisk","ecs:AttachDisk","ecs:DetachDisk","ecs:ResizeDisk","ecs:CreateNetworkInterface","ecs:DeleteNetworkInterface","ecs:AttachNetworkInterface","ecs:DetachNetworkInterface","ecs:CreateKeyPair","ecs:ImportKeyPair","ecs:DeleteKeyPairs","ecs:AttachKeyPair","ecs:CreateLaunchTemplate","ecs:CreateLaunchTemplateVersion","ecs:DeleteLaunchTemplate","ecs:TagResources","ecs:UntagResources","ecs:Describe*","ecs:List*","slb:CreateLoadBalancer","slb:DeleteLoadBalancer","slb:ModifyLoadBalancerInstanceSpec","slb:ModifyLoadBalancerInternetSpec","slb:SetLoadBalancerName","slb:CreateLoadBalancerTCPListener","slb:CreateLoadBalancerUDPListener","slb:CreateLoadBalancerHTTPListener","slb:CreateLoadBalancerHTTPSListener","slb:DeleteLoadBalancerListener","slb:StartLoadBalancerListener","slb:StopLoadBalancerListener","slb:SetLoadBalancerTCPListenerAttribute","slb:AddBackendServers","slb:RemoveBackendServers","slb:SetBackendServers","slb:AddVServerGroupBackendServers","slb:CreateVServerGroup","slb:DeleteVServerGroup","slb:ModifyVServerGroupBackendServers","slb:TagResources","slb:UntagResources","slb:Describe*","slb:List*"],"Resource":"*"}]}'
 POLICY_NETWORK='{"Version":"1","Statement":[{"Effect":"Allow","Action":["vpc:CreateVpc","vpc:DeleteVpc","vpc:ModifyVpcAttribute","vpc:CreateVSwitch","vpc:DeleteVSwitch","vpc:ModifyVSwitchAttribute","vpc:CreateNatGateway","vpc:DeleteNatGateway","vpc:ModifyNatGatewayAttribute","vpc:CreateSnatEntry","vpc:DeleteSnatEntry","vpc:ModifySnatEntry","vpc:CreateRouteEntry","vpc:DeleteRouteEntry","vpc:AssociateRouteTable","vpc:TagResources","vpc:UnTagResources","vpc:Describe*","vpc:List*","vpc:Get*","vpc:AllocateEipAddress","vpc:ReleaseEipAddress","vpc:AssociateEipAddress","vpc:UnassociateEipAddress","vpc:ModifyEipAddressAttribute","vpc:DescribeEipAddresses","eip:AllocateEipAddress","eip:ReleaseEipAddress","eip:AssociateEipAddress","eip:UnassociateEipAddress","eip:ModifyEipAddressAttribute","eip:TagResources","eip:UnTagResources","eip:DescribeEipAddresses","eip:Describe*","eip:List*"],"Resource":"*"}]}'
-POLICY_DATA='{"Version":"1","Statement":[{"Effect":"Allow","Action":["rds:CreateDBInstance","rds:DeleteDBInstance","rds:ModifyDBInstanceSpec","rds:ModifyDBInstanceConnectionString","rds:AllocateInstancePublicConnection","rds:ModifySecurityIps","rds:CreateDatabase","rds:DeleteDatabase","rds:CreateAccount","rds:DeleteAccount","rds:ResetAccountPassword","rds:ModifyAccountDescription","rds:GrantAccountPrivilege","rds:RevokeAccountPrivilege","rds:ModifyBackupPolicy","rds:ModifyDBInstanceMaintainTime","rds:TagResources","rds:UntagResources","rds:Describe*","rds:List*","kvstore:CreateInstance","kvstore:DeleteInstance","kvstore:ModifyInstanceSpec","kvstore:ModifyInstanceAttribute","kvstore:ModifyInstanceMaintainTime","kvstore:ModifySecurityIps","kvstore:ModifyInstanceConnection","kvstore:AllocateInstancePublicConnection","kvstore:ResetAccountPassword","kvstore:TagResources","kvstore:UntagResources","kvstore:Describe*","kvstore:List*","oss:PutBucket","oss:PutBucketAcl","oss:PutBucketVersioning","oss:PutBucketTagging","oss:PutBucketLogging","oss:PutBucketEncryption","oss:DeleteBucket","oss:DeleteBucketTagging","oss:GetBucketInfo","oss:GetBucketAcl","oss:GetBucketVersioning","oss:GetBucketTagging","oss:GetBucketLocation","oss:GetBucketStat","oss:ListBuckets","oss:GetObject","oss:PutObject","oss:DeleteObject","oss:ListObjects","oss:AbortMultipartUpload","ots:CreateInstance","ots:DeleteInstance","ots:UpdateInstance","ots:GetInstance","ots:ListInstance","ots:InsertInstanceTag","ots:DeleteInstanceTag","ots:CreateTable","ots:DeleteTable","ots:UpdateTable","ots:DescribeTable","ots:ListTable","ots:Get*","ots:List*","ots:Describe*","kms:CreateSecret","kms:UpdateSecret","kms:PutSecretValue","kms:GetSecretValue","kms:UpdateSecretVersionStage","kms:DeleteSecret","kms:RestoreSecret","kms:TagResource","kms:UntagResource","kms:DescribeSecret","kms:ListSecrets","kms:ListSecretVersionIds","kms:Describe*","kms:List*","kms:Get*"],"Resource":"*"}]}'
+POLICY_DATA='{"Version":"1","Statement":[{"Effect":"Allow","Action":["rds:CreateDBInstance","rds:DeleteDBInstance","rds:ModifyDBInstanceSpec","rds:ModifyDBInstanceConnectionString","rds:AllocateInstancePublicConnection","rds:ModifySecurityIps","rds:CreateDatabase","rds:DeleteDatabase","rds:CreateAccount","rds:DeleteAccount","rds:ResetAccountPassword","rds:ModifyAccountDescription","rds:GrantAccountPrivilege","rds:RevokeAccountPrivilege","rds:ModifyBackupPolicy","rds:ModifyDBInstanceMaintainTime","rds:TagResources","rds:UntagResources","rds:Describe*","rds:List*","kvstore:CreateInstance","kvstore:DeleteInstance","kvstore:ModifyInstanceSpec","kvstore:ModifyInstanceAttribute","kvstore:ModifyInstanceMaintainTime","kvstore:ModifySecurityIps","kvstore:ModifyInstanceConnection","kvstore:AllocateInstancePublicConnection","kvstore:ResetAccountPassword","kvstore:TagResources","kvstore:UntagResources","kvstore:Describe*","kvstore:List*","oss:PutBucket","oss:PutBucketAcl","oss:PutBucketVersioning","oss:PutBucketTagging","oss:PutBucketLogging","oss:PutBucketEncryption","oss:DeleteBucket","oss:DeleteBucketTagging","oss:GetBucketInfo","oss:GetBucketAcl","oss:GetBucketVersioning","oss:GetBucketTagging","oss:GetBucketLocation","oss:GetBucketStat","oss:ListBuckets","oss:GetObject","oss:PutObject","oss:DeleteObject","oss:ListObjects","oss:AbortMultipartUpload","ots:CreateInstance","ots:DeleteInstance","ots:UpdateInstance","ots:GetInstance","ots:ListInstance","ots:InsertInstanceTag","ots:DeleteInstanceTag","ots:CreateTable","ots:DeleteTable","ots:UpdateTable","ots:DescribeTable","ots:ListTable","ots:Get*","ots:List*","ots:Describe*","kms:CreateSecret","kms:UpdateSecret","kms:PutSecretValue","kms:GetSecretValue","kms:UpdateSecretVersionStage","kms:DeleteSecret","kms:RestoreSecret","kms:TagResource","kms:UntagResource","kms:DescribeSecret","kms:ListSecrets","kms:ListSecretVersionIds","kms:Describe*","kms:List*","kms:Get*","kms:CreateKey","kms:ScheduleKeyDeletion","kms:CancelKeyDeletion","kms:EnableKey","kms:DisableKey","kms:UpdateKeyDescription","kms:UpdateRotationPolicy","kms:SetKeyPolicy"],"Resource":"*"}]}'
 POLICY_EDGEREG='{"Version":"1","Statement":[{"Effect":"Allow","Action":["cr:CreateInstance","cr:GetInstance","cr:GetInstanceEndpoint","cr:ListInstance","cr:ListInstanceEndpoint","cr:CreateNamespace","cr:UpdateNamespace","cr:DeleteNamespace","cr:GetNamespace","cr:ListNamespace","cr:CreateInstanceVpcEndpointLinkedVpc","cr:TagResources","cr:UntagResources","cr:Get*","cr:List*","alidns:AddDomain","alidns:DeleteDomain","alidns:ChangeDomainGroup","alidns:UpdateDomainRemark","alidns:AddDomainRecord","alidns:UpdateDomainRecord","alidns:DeleteDomainRecord","alidns:SetDomainRecordStatus","alidns:TagResources","alidns:UntagResources","alidns:Describe*","alidns:List*","alidns:Get*","mns:CreateQueue","mns:DeleteQueue","mns:SetQueueAttributes","mns:GetQueueAttributes","mns:ListQueue","mns:CreateTopic","mns:DeleteTopic","mns:SetTopicAttributes","mns:GetTopicAttributes","mns:ListTopic","mns:TagResources","mns:UntagResources","mns:Get*","mns:List*"],"Resource":"*"}]}'
+SLR_DOC='{"Version":"1","Statement":[{"Effect":"Allow","Action":["ram:CreateServiceLinkedRole","ram:DeleteServiceLinkedRole","ram:GetServiceLinkedRoleDeletionStatus"],"Resource":"*"},{"Effect":"Allow","Action":["ram:GetRole","ram:ListPoliciesForRole","ram:GetPolicy"],"Resource":"*"}]}'
+# <<< generated:alibaba-policies
 
 for bin in aliyun openssl; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -150,7 +158,7 @@ else
   aliyun ram CreateRole \
     --RoleName "${ROLE_NAME}" \
     --AssumeRolePolicyDocument "${TRUST_DOC}" \
-    --Description "Role Alethia assumes via AssumeRoleWithOIDC to provision infrastructure. Keyless." >/dev/null
+    --Description "${ROLE_DESCRIPTION}" >/dev/null
   echo "    Created."
 fi
 
@@ -159,34 +167,35 @@ echo "==> Creating + attaching the enumerated least-privilege custom policies...
 # Upsert each custom policy (create if absent, else roll a new default version) then attach it. These
 # replace the per-service System *FullAccess policies with enumerated action sets.
 upsert_policy() {
-  local name="$1" doc="$2"
+  local name="$1" doc="$2" description="$3"
   if aliyun ram GetPolicy --PolicyType Custom --PolicyName "${name}" >/dev/null 2>&1; then
-    aliyun ram CreatePolicyVersion --PolicyName "${name}" --PolicyDocument "${doc}" \
-      --SetAsDefault true --RotateExistingVersions true >/dev/null 2>&1 || true
+    # A new default version; RotateExistingVersions drops the oldest when RAM's five-version cap is hit.
+    if ! aliyun ram CreatePolicyVersion --PolicyName "${name}" --PolicyDocument "${doc}" \
+      --SetAsDefault true --RotateExistingVersions true >/dev/null; then
+      echo "ERROR: could not update ${name} to the current permission set." >&2
+      exit 1
+    fi
   else
     aliyun ram CreatePolicy --PolicyName "${name}" --PolicyDocument "${doc}" \
-      --Description "Enumerated least-priv (no service:*) for the Alethia provisioner." >/dev/null
+      --Description "${description}" >/dev/null
   fi
   aliyun ram AttachPolicyToRole --PolicyType Custom --PolicyName "${name}" --RoleName "${ROLE_NAME}" >/dev/null 2>&1 || true
   echo "    ${name} ready + attached."
 }
-upsert_policy "${ROLE_NAME}-ComputeCluster" "${POLICY_COMPUTECLUSTER}"
-upsert_policy "${ROLE_NAME}-Network"        "${POLICY_NETWORK}"
-upsert_policy "${ROLE_NAME}-Data"           "${POLICY_DATA}"
-upsert_policy "${ROLE_NAME}-EdgeReg"        "${POLICY_EDGEREG}"
+# The service-linked-role policy grants ONLY ram:CreateServiceLinkedRole (+ delete for teardown) — NOT
+# AliyunRAMFullAccess — plus the reads of this role's own policies the connector preflight needs. It
+# used to be created once and never updated, so a re-run could not change it.
+# >>> generated:alibaba-upserts — from infra/connector/alibaba/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+upsert_policy "${ROLE_NAME}-ComputeCluster"   "${POLICY_COMPUTECLUSTER}" "Enumerated least-priv (no service:*) for the services Alethia provisions."
+upsert_policy "${ROLE_NAME}-Network"          "${POLICY_NETWORK}" "Enumerated least-priv (no service:*) for the services Alethia provisions."
+upsert_policy "${ROLE_NAME}-Data"             "${POLICY_DATA}" "Enumerated least-priv (no service:*) for the services Alethia provisions."
+upsert_policy "${ROLE_NAME}-EdgeReg"          "${POLICY_EDGEREG}" "Enumerated least-priv (no service:*) for the services Alethia provisions."
+upsert_policy "${SLR_POLICY_NAME}" "${SLR_DOC}" "Narrow: service-linked-role creation for ACK/NAT, plus reading the description and policies of this role for the connector preflight. No policy-attach escalation."
+# <<< generated:alibaba-upserts
 
-echo ""
-echo "==> Creating the service-linked-role policy (ACK/NAT first-use; non-escalating)..."
-# Grant ONLY ram:CreateServiceLinkedRole (+ delete for teardown) — NOT AliyunRAMFullAccess.
-SLR_DOC='{"Version":"1","Statement":[{"Effect":"Allow","Action":["ram:CreateServiceLinkedRole","ram:DeleteServiceLinkedRole","ram:GetServiceLinkedRoleDeletionStatus"],"Resource":"*"}]}'
-if ! aliyun ram GetPolicy --PolicyType Custom --PolicyName "${SLR_POLICY_NAME}" >/dev/null 2>&1; then
-  aliyun ram CreatePolicy \
-    --PolicyName "${SLR_POLICY_NAME}" \
-    --PolicyDocument "${SLR_DOC}" \
-    --Description "Narrow: only service-linked-role creation for ACK/NAT — no policy-attach escalation." >/dev/null
-fi
-aliyun ram AttachPolicyToRole --PolicyType Custom --PolicyName "${SLR_POLICY_NAME}" --RoleName "${ROLE_NAME}" >/dev/null 2>&1 || true
-echo "    Ready."
+# Stamp the permission set this run granted; the console reads it before every plan and deploy.
+aliyun ram UpdateRole --RoleName "${ROLE_NAME}" --NewDescription "${ROLE_DESCRIPTION}" >/dev/null
+echo "    Role stamped ${CONNECTOR_VERSION_MARKER}=${CONNECTOR_PERMISSIONS_VERSION}."
 
 ROLE_ARN="acs:ram::${ACCOUNT_ID}:role/${ROLE_NAME}"
 

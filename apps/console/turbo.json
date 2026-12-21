@@ -53,6 +53,7 @@
 				"$TURBO_ROOT$/infra/config-carriage-exclusions.yaml",
 				"$TURBO_ROOT$/infra/connector/alibaba/alethia-alibaba-setup.sh",
 				"$TURBO_ROOT$/infra/connector/alibaba/main.tf",
+				"$TURBO_ROOT$/infra/connector/alibaba/permissions.json",
 				"$TURBO_ROOT$/infra/connector/aws/alethia-aws-setup.sh",
 				"$TURBO_ROOT$/infra/connector/aws/alethia-bootstrap.tf",
 				"$TURBO_ROOT$/infra/connector/aws/alethia-bootstrap.yaml",

@@ -3,7 +3,7 @@
 
 // Connector permission preflight — what the connect flow, the health sweep and the plan/deploy gate
 // call. One entry per question:
-//   - aws/gcp/azureConnectorPermissions: the verdict, for a caller that already holds
+//   - aws/gcp/azure/alibabaConnectorPermissions: the verdict, for a caller that already holds
 //     the cloud credential (the health probes);
 //   - connectorPermissionRefusalFor(identity): authenticate, check, and say why a plan or a deploy
 //     must not start — or null. Called before anything is queued, so a stale connection costs nothing.
@@ -14,12 +14,15 @@ import { getServiceDb } from "@/lib/db";
 import { cloudIdentities, type CloudIdentity } from "@/lib/db/schema";
 import { workloadAssertionSourceConfigured, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import { log } from "@/lib/observability/log";
+import { ALIBABA_CONNECTOR_PERMISSIONS_VERSION } from "../generated/alibaba-connector-permissions";
 import { AWS_CONNECTOR_PERMISSIONS_VERSION } from "../generated/aws-connector-permissions";
 import { AZURE_CONNECTOR_PERMISSIONS_VERSION } from "../generated/azure-connector-permissions";
 import { GCP_CONNECTOR_PERMISSIONS_VERSION } from "../generated/gcp-connector-permissions";
+import { type AlibabaCredentials, assumeAlibabaRole } from "../session/alibaba";
 import { assumeAwsRole, type AwsSession } from "../session/aws";
 import { assumeAzureIdentity } from "../session/azure";
 import { externalAccountClientFromWif } from "../session/gcp";
+import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
 import { checkAzureConnectorPermissions, principalIdFromToken, restAzurePort } from "./azure";
 import {
@@ -34,7 +37,7 @@ import { checkGcpConnectorPermissions, restGcpPort, serviceAccountFromImpersonat
 const PREFLIGHT_BUDGET_MS = 20_000;
 
 /** The clouds that carry a versioned connector permission set. */
-const VERSIONED = new Set<CloudIdentity["provider"]>(["aws", "gcp", "azure"]);
+const VERSIONED = new Set<CloudIdentity["provider"]>(["aws", "gcp", "azure", "alibaba"]);
 
 /** The "could not tell" verdict at a required version. */
 function unknownAt(requiredVersion: number): ConnectorPermissionCheck {
@@ -93,6 +96,16 @@ export function azureConnectorPermissions(
 	);
 }
 
+/** Checks an Alibaba RAM role with STS credentials already assumed into it. */
+export function alibabaConnectorPermissions(
+	credentials: AlibabaCredentials,
+	roleArn: string,
+): Promise<ConnectorPermissionCheck> {
+	return bounded(ALIBABA_CONNECTOR_PERMISSIONS_VERSION, () =>
+		checkAlibabaConnectorPermissions(roleArn, ramPort(credentials)),
+	);
+}
+
 /**
  * The names a probe stores in `missing_permissions` for a stale check: the permissions when they are
  * known, else the version gap (a connection stamped with an older set that could not be inspected).
@@ -142,6 +155,16 @@ async function checkIdentity(
 			return {
 				check: await azureConnectorPermissions(token, subscriptionId),
 				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
+			};
+		}
+		if (identity.provider === "alibaba") {
+			const roleArn = identity.credentials.role_arn;
+			if (!roleArn) return null;
+			const session = await assumeAlibabaRole(identity, { purpose: "preflight" });
+			if (!session.credentials) return null;
+			return {
+				check: await alibabaConnectorPermissions(session.credentials, roleArn),
+				subject: { cloud: "Alibaba", principal: roleArn, noun: "RAM role" },
 			};
 		}
 	} catch {

@@ -20,12 +20,13 @@
 // After writing, run `pnpm sync:connector-assets` so the served copies follow.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { generateAlibaba } from "./connector-permissions/alibaba.mjs";
 import { generateAws } from "./connector-permissions/aws.mjs";
 import { generateAzure } from "./connector-permissions/azure.mjs";
 import { generateGcp } from "./connector-permissions/gcp.mjs";
 
 const check = process.argv.includes("--check");
-const results = [generateAws(), generateGcp(), generateAzure()];
+const results = [generateAws(), generateGcp(), generateAzure(), generateAlibaba()];
 
 const problems = results.flatMap((r) => r.ctx.problems);
 if (problems.length) {
