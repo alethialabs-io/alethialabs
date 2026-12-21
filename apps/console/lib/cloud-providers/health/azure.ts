@@ -10,6 +10,7 @@
 // than a timeout.
 
 import type { CloudIdentity } from "@/lib/db/schema";
+import { azureConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
 import { assumeAzureIdentity } from "../session/azure";
 import { type HealthResult, errorMessage } from "./types";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -140,6 +141,11 @@ export async function probeAzureHealth(
 				// Transient/aborted — ignore rather than flap the connection to DEGRADED.
 			}
 		}
+
+		// Permission set → DEGRADED, naming what is missing, when the identity is shown to be stale
+		// (lib/cloud-providers/permissions).
+		const check = await azureConnectorPermissions(token, subscriptionId);
+		missingPermissions.push(...missingPermissionLabels(check));
 
 		return {
 			status: missingPermissions.length > 0 ? "degraded" : "connected",
