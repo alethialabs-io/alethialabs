@@ -17,7 +17,9 @@
 package provisioner
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -174,6 +176,42 @@ func provConfig() *types.ProjectConfig {
 func provBackend(t *testing.T) *cloud.HTTPBackendConfig {
 	t.Helper()
 	srv := startTestStateServer(t)
+	return &cloud.HTTPBackendConfig{ConsoleURL: srv.URL, JobID: "cov-prov", Token: "cov-token"}
+}
+
+// provOutputs are the outputs the probe fixtures' state carries: one sensitive, one plain.
+func provOutputs() map[string]any {
+	return map[string]any{"kubeconfig": "PROV-FAKE-KUBECONFIG", "cluster_name": "prov-cluster"}
+}
+
+// provBackendWithOutputs is provBackend with a version-4 state carrying `outputs` already written,
+// the document ReadStateOutputs reads.
+func provBackendWithOutputs(t *testing.T, outputs map[string]any) *cloud.HTTPBackendConfig {
+	t.Helper()
+	b := provBackend(t)
+	stateOutputs := map[string]any{}
+	for k, v := range outputs {
+		stateOutputs[k] = map[string]any{"value": v, "type": "string"}
+	}
+	body, err := json.Marshal(map[string]any{"version": 4, "serial": 1, "lineage": "cov-prov", "outputs": stateOutputs, "resources": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(b.ConsoleURL+"/api/jobs/"+b.JobID+"/state", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("seed state: %v", err)
+	}
+	_ = resp.Body.Close()
+	return b
+}
+
+// provRefusingBackend is a state proxy that answers every request with a server error.
+func provRefusingBackend(t *testing.T) *cloud.HTTPBackendConfig {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "state proxy down", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
 	return &cloud.HTTPBackendConfig{ConsoleURL: srv.URL, JobID: "cov-prov", Token: "cov-token"}
 }
 
@@ -1154,26 +1192,25 @@ func provStubTool(t *testing.T, name, body string) {
 // probe path depends on, and pins the security invariant it exists for: the sensitive values
 // reach the CALLER but never the job-log writer.
 func TestProv_ReadStateOutputsReadsWithoutPersisting(t *testing.T) {
-	argv := provFakeTofu(t, provTofuAt("terraform_data.probe"))
+	backend := provBackendWithOutputs(t, provOutputs())
+	// No OpenTofu anywhere: the read is a GET of the state document, not a `tofu output`.
+	provNoTofuBinary(t)
 	var out strings.Builder
 
 	outputs, err := ReadStateOutputs(context.Background(), ReadStateOutputsParams{
 		IacVersion:   "1.9.0",
-		StateBackend: provBackend(t),
+		StateBackend: backend,
 		Stdout:       &out,
 		Stderr:       io.Discard,
 	})
 	if err != nil {
-		t.Fatalf("ReadStateOutputs: %v\nargv:\n%s", err, argv())
+		t.Fatalf("ReadStateOutputs: %v", err)
 	}
 	if got, _ := outputs["kubeconfig"].(string); got != "PROV-FAKE-KUBECONFIG" {
 		t.Fatalf("the sensitive output never reached the caller, got %#v", outputs)
 	}
 	if strings.Contains(out.String(), "PROV-FAKE-KUBECONFIG") {
 		t.Errorf("the sensitive output leaked to the job log:\n%s", out.String())
-	}
-	if !strings.Contains(argv(), "output") {
-		t.Errorf("the read never ran `tofu output`; argv:\n%s", argv())
 	}
 }
 
@@ -1187,40 +1224,15 @@ func TestProv_ReadStateOutputsRejectsAndReportsFailures(t *testing.T) {
 		}
 	})
 
-	cases := []struct {
-		name   string
-		break_ func(t *testing.T)
-		script string
-		want   string
-	}{
-		{name: "no temp dir", break_: provNoTempDir, script: "", want: "failed to create temp dir"},
-		{name: "no OpenTofu binary", break_: provNoTofuBinary, script: "", want: "tofu init failed"},
-		{name: "init fails", script: "init", want: "tofu init failed"},
-		{name: "output fails", script: "output", want: "failed to read tofu outputs from state"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			backend := provBackend(t)
-			script := provTofuAt("terraform_data.probe")
-			if tc.script != "" {
-				script = provFailingTofu(tc.script)
-			}
-			provFakeTofu(t, script)
-			if tc.break_ != nil {
-				tc.break_(t)
-			}
-			// Stdout/Stderr left nil on purpose: the flow must default them rather than panic.
-			outputs, err := ReadStateOutputs(context.Background(), ReadStateOutputsParams{
-				StateBackend: backend,
-			})
-			if err == nil {
-				t.Fatalf("want an error containing %q, got %#v", tc.want, outputs)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("want an error containing %q, got: %v", tc.want, err)
-			}
+	t.Run("state proxy refuses", func(t *testing.T) {
+		// Stdout/Stderr left nil on purpose: the flow must default them rather than panic.
+		outputs, err := ReadStateOutputs(context.Background(), ReadStateOutputsParams{
+			StateBackend: provRefusingBackend(t),
 		})
-	}
+		if err == nil || !strings.Contains(err.Error(), "failed to read tofu outputs from state") {
+			t.Fatalf("want the state-read failure named, got %#v, %v", outputs, err)
+		}
+	})
 }
 
 // ─────────────────────────── cluster probe ───────────────────────────
@@ -1265,14 +1277,13 @@ func TestProv_ProbeReportsAnHonestDownWhenKubeconfigIsUnavailable(t *testing.T) 
 // answers ok, and the two enrichments (server version, node readiness) fail — which must
 // leave the result reachable, because the API server DID answer.
 func TestProv_ProbeReachableClusterEnrichesBestEffort(t *testing.T) {
-	provFakeTofu(t, provTofuAt("terraform_data.probe"))
 	provStubTool(t, "kubectl", provKubectlScript)
 
 	res, err := RunProbe(context.Background(), ProbeParams{
 		ProjectConfig: provConfig(),
 		Provider:      "aws",
 		IacVersion:    "1.9.0",
-		StateBackend:  provBackend(t),
+		StateBackend:  provBackendWithOutputs(t, provOutputs()),
 		// Under the 4s floor on purpose: runKubectlBounded must clamp the per-call
 		// --request-timeout rather than hand kubectl a negative one.
 		Timeout: 3 * time.Second,
@@ -1302,11 +1313,10 @@ func TestProv_ProbeReachableClusterEnrichesBestEffort(t *testing.T) {
 // an honest "the cluster is down".
 func TestProv_ProbeCannotRunIsAnError(t *testing.T) {
 	t.Run("state is unreadable", func(t *testing.T) {
-		provFakeTofu(t, provFailingTofu("init"))
 		res, err := RunProbe(context.Background(), ProbeParams{
 			ProjectConfig: provConfig(),
 			Provider:      "aws",
-			StateBackend:  provBackend(t),
+			StateBackend:  provRefusingBackend(t),
 			Stdout:        io.Discard,
 			Stderr:        io.Discard,
 		})
@@ -2475,27 +2485,11 @@ func TestProv_DestroyPlanRejectsAnUnbuildableWorkdir(t *testing.T) {
 
 // ─────────────────────────── probe cluster-name synthesis ───────────────────────────
 
-// provTofuNoClusterNameScript answers `output` with the kubeconfig alone — no cluster_name — which
-// is the shape that forces the probe to synthesize the name from the config.
-const provTofuNoClusterNameScript = `#!/bin/sh
-printf '%s\n' "$*" >> "LOGPATH"
-case "$1" in
-  version)
-    echo '{"terraform_version":"` + tofu.DefaultIaCVersion + `","platform":"linux_amd64","provider_selections":{},"terraform_outdated":false}'
-    ;;
-  output)
-    echo '{"kubeconfig":{"sensitive":true,"type":"string","value":"PROV-FAKE-KUBECONFIG"}}'
-    ;;
-esac
-exit 0
-`
-
 // TestProv_ProbeSynthesizesTheClusterNameWhenTheOutputIsAbsent pins the merge the probe does before
 // asking the provider for a kubeconfig: aws/gcp/azure build an exec-plugin kubeconfig from the
 // cluster NAME, so an environment whose state does not carry that output must still be probeable
 // from the name the config already holds — otherwise a healthy cluster reports as unreachable.
 func TestProv_ProbeSynthesizesTheClusterNameWhenTheOutputIsAbsent(t *testing.T) {
-	provFakeTofu(t, provTofuNoClusterNameScript)
 	provStubTool(t, "kubectl", provKubectlScript)
 
 	vc := provConfig()
@@ -2505,7 +2499,7 @@ func TestProv_ProbeSynthesizesTheClusterNameWhenTheOutputIsAbsent(t *testing.T) 
 		ProjectConfig: vc,
 		Provider:      "aws",
 		IacVersion:    "1.9.0",
-		StateBackend:  provBackend(t),
+		StateBackend:  provBackendWithOutputs(t, map[string]any{"kubeconfig": "PROV-FAKE-KUBECONFIG"}),
 		Timeout:       3 * time.Second,
 		Stdout:        io.Discard,
 		Stderr:        io.Discard,
