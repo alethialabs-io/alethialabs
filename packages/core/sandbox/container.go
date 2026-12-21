@@ -193,12 +193,13 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		sort.Strings(childEnv)
 	}
 	if c.perJobEgress(spec) {
-		stop, socket, err := serveJobEgress(spec)
+		stop, socket, consoleEnv, err := serveJobNetwork(spec)
 		if err != nil {
 			return fmt.Errorf("container sandbox: %w", err)
 		}
 		defer stop()
 		childEnv = append(childEnv, EnvEgressSocket+"="+socket)
+		childEnv = append(childEnv, consoleEnv...)
 		sort.Strings(childEnv)
 	}
 	if err := assertNoSecrets(childEnv); err != nil {

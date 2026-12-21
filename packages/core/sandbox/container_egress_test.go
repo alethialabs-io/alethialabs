@@ -5,7 +5,10 @@ package sandbox
 
 import (
 	"context"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -90,5 +93,40 @@ func TestServeJobEgress_RefusesWhatItCannotServe(t *testing.T) {
 	missing := Spec{WorkDir: "/no-such-dir-for-egress", Egress: &egress.Policy{}}
 	if _, _, err := serveJobEgress(missing); err == nil || !strings.Contains(err.Error(), "listen on the egress socket") {
 		t.Errorf("want the listen refusal, got %v", err)
+	}
+}
+
+// TestServeJobNetwork_ConsoleForward: a policy with a loopback console gets a second socket that
+// carries bytes to exactly that address, and the stage env names it.
+func TestServeJobNetwork_ConsoleForward(t *testing.T) {
+	console := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("console says hi"))
+	}))
+	defer console.Close()
+	target := strings.TrimPrefix(console.URL, "http://")
+	spec := Spec{WorkDir: shortWorkDir(t), Egress: &egress.Policy{ConsoleLoopback: target}}
+	stop, _, env, err := serveJobNetwork(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	var sock string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, EnvConsoleSocket+"=") {
+			sock = strings.TrimPrefix(kv, EnvConsoleSocket+"=")
+		}
+	}
+	if sock == "" || !strings.Contains(strings.Join(env, " "), EnvConsoleForward+"="+target) {
+		t.Fatalf("stage env lacks the console forward: %v", env)
+	}
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte("GET / HTTP/1.1\r\nHost: console\r\nConnection: close\r\n\r\n"))
+	b, _ := io.ReadAll(conn)
+	if !strings.Contains(string(b), "console says hi") {
+		t.Fatalf("console forward answered %q", b)
 	}
 }

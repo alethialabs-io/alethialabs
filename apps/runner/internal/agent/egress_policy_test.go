@@ -109,3 +109,15 @@ func TestAddrIn(t *testing.T) {
 		}
 	}
 }
+
+// TestConsoleLoopback: only a console on a loopback host gets the console forward.
+func TestConsoleLoopback(t *testing.T) {
+	for u, want := range map[string]string{
+		"http://127.0.0.1:41234": "127.0.0.1:41234", "http://localhost": "localhost:80",
+		"https://[::1]:8443": "[::1]:8443", "https://alethialabs.io": "", "http://app:3000": "", "": "",
+	} {
+		if got := consoleLoopback(u); got != want {
+			t.Errorf("consoleLoopback(%q) = %q, want %q", u, got, want)
+		}
+	}
+}

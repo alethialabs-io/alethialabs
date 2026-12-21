@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -125,7 +126,7 @@ func buildEgressPolicy(ctx context.Context, consoleURL string, in egressInput, r
 		add(urlHost(r))
 	}
 
-	p := &egress.Policy{}
+	p := &egress.Policy{ConsoleLoopback: consoleLoopback(consoleURL)}
 	for d := range domains {
 		p.Domains = append(p.Domains, d)
 	}
@@ -246,4 +247,27 @@ func portIn(p uint16, ports []uint16) bool {
 		}
 	}
 	return false
+}
+
+// consoleLoopback returns the console's host:port when its URL names a loopback host (a console on
+// the runner's own host), else "".
+func consoleLoopback(consoleURL string) string {
+	u, err := url.Parse(strings.TrimSpace(consoleURL))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host := u.Hostname()
+	a, err := netip.ParseAddr(host)
+	loopback := host == "localhost" || (err == nil && a.IsLoopback())
+	if !loopback {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if strings.EqualFold(u.Scheme, "https") {
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(host, port)
 }

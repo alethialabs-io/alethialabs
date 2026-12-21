@@ -221,6 +221,13 @@ func startStageEgress(ctx context.Context, socket string) error {
 	if _, err := egress.Forward(ctx, egress.LoopbackProxyAddr, socket); err != nil {
 		return fmt.Errorf("start the egress forwarder: %w", err)
 	}
+	// A console on the runner's loopback (a development or test control plane) is reached on the
+	// same address inside the container, carried over its own socket.
+	if consoleSocket, addr := os.Getenv(sandbox.EnvConsoleSocket), os.Getenv(sandbox.EnvConsoleForward); consoleSocket != "" && addr != "" {
+		if _, err := egress.Forward(ctx, addr, consoleSocket); err != nil {
+			return fmt.Errorf("start the console forwarder: %w", err)
+		}
+	}
 	proxy := "http://" + egress.LoopbackProxyAddr
 	for k, v := range map[string]string{
 		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,

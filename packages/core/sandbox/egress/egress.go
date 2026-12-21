@@ -52,6 +52,12 @@ type Policy struct {
 	// Admit, when set, is asked about an IP:port the Policy does not list. It is how a stage reaches
 	// an endpoint it created during the job; the runner answers from the job's own state.
 	Admit func(ctx context.Context, ap netip.AddrPort) bool
+	// ConsoleLoopback is the console's host:port when the runner reaches it on a loopback address
+	// (a console on the same host: a development or test control plane). HTTP clients never send a
+	// loopback request through a proxy, so the job reaches it on the same address inside its
+	// container, carried over a second socket straight to this address (ServeTCP). Empty for a
+	// console with a routable address, which the job reaches through the proxy like any host.
+	ConsoleLoopback string
 }
 
 // Resolver resolves a host name to addresses; *net.Resolver satisfies it.

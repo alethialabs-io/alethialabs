@@ -62,3 +62,23 @@ func Proxied() bool {
 func IsProxyDial(address string) bool {
 	return Proxied() && address == LoopbackProxyAddr
 }
+
+// ServeTCP accepts on ln and carries every connection byte for byte to target, until ln is closed.
+// It is the runner's half of the console forward (Policy.ConsoleLoopback): one fixed destination,
+// chosen by the runner, never by the job.
+func ServeTCP(ln net.Listener, target string) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func(c net.Conn) {
+			up, err := net.DialTimeout("tcp", target, 10*time.Second)
+			if err != nil {
+				_ = c.Close()
+				return
+			}
+			pipe(c, up)
+		}(c)
+	}
+}
