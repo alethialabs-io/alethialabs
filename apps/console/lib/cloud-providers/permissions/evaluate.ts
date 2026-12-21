@@ -156,6 +156,8 @@ function nameActions(missing: readonly string[]): string {
 export interface RefusalSubject {
 	cloud: string;
 	principal: string;
+	/** What the principal is called on that cloud: "role" (the default), "service account", … */
+	noun?: string;
 }
 
 /**
@@ -168,13 +170,14 @@ export function connectorPermissionRefusal(
 	subject: RefusalSubject,
 ): string | null {
 	if (check.status !== "stale") return null;
+	const noun = subject.noun ?? "role";
 	const version =
 		check.roleVersion === null
 			? `It was set up before the connector's permissions were versioned (the current set is v${check.requiredVersion}).`
 			: `It was set up with permission set v${check.roleVersion}; the current set is v${check.requiredVersion}.`;
 	const what =
 		check.missing.length > 0
-			? `The ${subject.cloud} connection's role (${subject.principal}) is missing ${check.missing.length} permission${check.missing.length === 1 ? "" : "s"} Alethia's templates need: ${nameActions(check.missing)}.`
-			: `The ${subject.cloud} connection's role (${subject.principal}) was set up from an older permission set and may lack permissions Alethia's templates need.`;
+			? `The ${subject.cloud} connection's ${noun} (${subject.principal}) is missing ${check.missing.length} permission${check.missing.length === 1 ? "" : "s"} Alethia's templates need: ${nameActions(check.missing)}.`
+			: `The ${subject.cloud} connection's ${noun} (${subject.principal}) was set up from an older permission set and may lack permissions Alethia's templates need.`;
 	return `${what} ${version} Re-run the setup command shown under Connectors → ${subject.cloud} to upgrade the connection, then try again. Nothing was planned or created.`;
 }

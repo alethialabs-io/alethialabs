@@ -61,6 +61,7 @@
 				"$TURBO_ROOT$/infra/connector/azure/main.tf",
 				"$TURBO_ROOT$/infra/connector/gcp/alethia-gcp-setup.sh",
 				"$TURBO_ROOT$/infra/connector/gcp/main.tf",
+				"$TURBO_ROOT$/infra/connector/gcp/permissions.json",
 				"$TURBO_ROOT$/infra/offer-exclusions.yaml",
 				"$TURBO_ROOT$/infra/templates/argocd/cert-manager.yaml",
 				"$TURBO_ROOT$/infra/templates/argocd/external-dns.yaml",

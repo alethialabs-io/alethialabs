@@ -6,9 +6,13 @@
 // proves access to the project, then a capability probe surfaces DEGRADED when the service account
 // can't see what we provision into (parity with the AWS/Alibaba probes). NOTE: token minting needs
 // Alethia's OIDC subject-token source (present in a hosted/staging env, not local dev) — otherwise it
-// returns a clear DISCONNECTED reason instead of a 5-min timeout.
+// returns a clear DISCONNECTED reason instead of a 5-min timeout. Last, the connector permission
+// preflight: the version in the service account's description, and projects.testIamPermissions over the
+// current permission set when it is older.
 
 import type { CloudIdentity } from "@/lib/db/schema";
+import { gcpConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
+import { serviceAccountFromImpersonationUrl } from "../permissions/gcp";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { type HealthResult, errorMessage } from "./types";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -127,6 +131,14 @@ export async function probeGcpHealth(
 			} catch {
 				// Transient/aborted — ignore.
 			}
+		}
+
+		// 3) Permission set → DEGRADED, naming the missing permissions, when the provisioner service
+		// account is shown to be stale (lib/cloud-providers/permissions).
+		const email = serviceAccountFromImpersonationUrl(wif.service_account_impersonation_url);
+		if (email) {
+			const check = await gcpConnectorPermissions(token, projectId, email);
+			missingPermissions.push(...missingPermissionLabels(check));
 		}
 
 		return {
