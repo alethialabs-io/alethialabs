@@ -1398,7 +1398,14 @@ func maxConfigPostgresShape(provider string) (engineVersion, instanceClass strin
 	case "azure":
 		// PostgreSQL Flexible Server takes a bare major version ("16") and a B_/GP_/MO_ SKU
 		// name — a full minor and the RDS class db.r6g.large are both rejected.
-		engineVersion, instanceClass = "16", "B_Standard_B1ms"
+		//
+		// General Purpose, not Burstable. MEASURED 2026-12-21 on the e2e subscription in
+		// swedencentral (the only EU region it can run AKS in): Standard_B1ms answered
+		// RegionalAllocationFailed in zones 1, 2 and 3 alike, and on seven full-bar runs in a row
+		// (last 50700164144). Standard_D2ds_v5 and _v4 allocated on the first try in the same probe.
+		// Credits pay for the difference (founder ruling 2026-12-20), and a full bar that never
+		// reaches its database proves nothing.
+		engineVersion, instanceClass = "16", "GP_Standard_D2ds_v5"
 	case "alibaba":
 		// ApsaraDB RDS PostgreSQL versions are MAJOR.0 ("16.0" — catalog `database.alibaba`
 		// offers 17.0/16.0/15.0/14.0, and nothing else), and the instance class is an
