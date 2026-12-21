@@ -56,7 +56,13 @@ import {
 	PASSKEY_AUTOCOMPLETE,
 	shouldReportPasskeyFailure,
 } from "@/components/auth/passkey/passkey-sign-in";
-import { clearSentCode, readSentCode, resendCooldownLeft, writeSentCode } from "@/components/auth/sent-code";
+import {
+	clearSentCode,
+	readLatestSentCode,
+	readSentCode,
+	resendCooldownLeft,
+	writeSentCode,
+} from "@/components/auth/sent-code";
 import {
 	codeSchema,
 	defineSignInWizard,
@@ -83,8 +89,10 @@ export type AuthMode = "login" | "signup";
  * than as "none", is what lets browser Back return to the address the page was opened on: the
  * engine resumes a URL that names no step at the step the user last moved to.
  *
- * The code step's address (`?email=…&step=code`, R6 A-25) is the form's to write: it puts the
- * address in the URL before it moves to that step, so a refresh there keeps both.
+ * The code step's URL names the step and nothing else (`?step=code`, R6 A-25). The address the code
+ * went to is NOT in the URL — it would reach server logs, analytics page views and `Referer` headers.
+ * This tab's record of the send (`sent-code.ts`) holds it, and the email step's gate reads it back
+ * on a refresh, so the code step still says where the code went.
  */
 function signInLocation(base: WizardLocation): WizardLocation {
 	return {
@@ -97,6 +105,12 @@ function signInLocation(base: WizardLocation): WizardLocation {
 		replace: base.replace,
 		leave: base.leave,
 	};
+}
+
+/** Whether `location` names a step that comes after the email step: the code, or "no account". */
+function pastEmailStep(location: WizardLocation): boolean {
+	const step = location.read(STEP_PARAM);
+	return step === SIGN_IN_STEPS.code || step === SIGN_IN_STEPS.noAccount;
 }
 
 /** The email step's gate of the form on screen, set by it (see `settleEmailStep`). */
@@ -572,8 +586,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	 * "no account" — so nothing re-sends it.
 	 */
 	const settleEmailStep = async (): Promise<Settlement> => {
-		const sent = readSentCode(mode, email);
+		const typed = form.getValues("email").trim();
+		// A URL past the email step with no address in the field is a refresh of the code (or "no
+		// account") step: the address is this tab's record of the send, not the URL's to carry.
+		const resuming = typed === "" && pastEmailStep(baseLocation);
+		const sent = resuming ? readLatestSentCode(mode) : readSentCode(mode, typed);
 		if (sent === null) return { kind: "not-started" };
+		if (resuming) form.setValue("email", sent.email);
 		return {
 			kind: "done",
 			continueAt: sent.route === "code" ? SIGN_IN_STEPS.code : SIGN_IN_STEPS.noAccount,
@@ -890,9 +909,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const handleSendCode = async () => {
 		if (challengePending || isLoading || !wizard.ready) return;
 		const address = form.getValues("email").trim();
-		/** The next step, with the address in the URL beside it, so a refresh there keeps both (A-25). */
+		/**
+		 * The next step. An address the page was opened with (`?email=`) leaves the URL first: the
+		 * entry stays the email step, so Back returns to it, and the code step's URL carries no
+		 * personal data. A refresh there reads the address from this tab's record of the send.
+		 */
 		const moveOn = async () => {
-			baseLocation.replace({ email: address });
+			baseLocation.replace({ email: null, [STEP_PARAM]: SIGN_IN_STEPS.email });
 			await wizard.next();
 		};
 		// An address that does not parse: the engine's `next()` puts the sentence under the field.
