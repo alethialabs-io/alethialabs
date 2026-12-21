@@ -327,9 +327,9 @@ export function AccountSettingsDialog({
 					    the sidebar or the account menu. It saves to the profile; English until it is set. */}
 					<div className="h-px bg-border" />
 					<SectionHeading
-						title="Language"
+						title={t("language.title")}
 						level={4}
-						description="The language of the console's interface."
+						description={t("language.description")}
 						actions={<LanguageSwitch className="shrink-0" />}
 					/>
 

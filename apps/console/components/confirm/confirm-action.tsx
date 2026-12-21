@@ -287,7 +287,7 @@ function TypedConfirmation({
 			{consequences.length > 0 && (
 				<div
 					role="region"
-					aria-label="What this does"
+					aria-label={t("consequences")}
 					tabIndex={0}
 					data-slot="confirm-consequences"
 					className="max-h-[40dvh] min-w-0 overflow-y-auto"

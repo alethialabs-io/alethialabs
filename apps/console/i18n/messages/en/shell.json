@@ -106,6 +106,10 @@
 			"confirmDescriptionNoEmail": "This opens an erasure request for your account and sends it to the privacy team. Nothing is deleted now, and your account keeps working while the request is handled.",
 			"confirm": "Open erasure request",
 			"confirmPending": "Opening…"
+		},
+		"language": {
+			"title": "Language",
+			"description": "The language of the console's interface."
 		}
 	},
 	"session": {
@@ -299,7 +303,8 @@
 		"gate": "What must be resolved first",
 		"cancel": "Cancel",
 		"typeExactly": "Type {subject} exactly to confirm",
-		"typeToConfirm": "Type <subject></subject> to confirm"
+		"typeToConfirm": "Type <subject></subject> to confirm",
+		"consequences": "What this does"
 	},
 	"refusal": {
 		"this": "this",
