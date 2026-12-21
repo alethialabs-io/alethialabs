@@ -141,7 +141,7 @@ function Landing({ link }: { link: LinkSummary }) {
 			</ConsentHeading>
 			<Summary link={link} />
 			{PRO_HIGHLIGHTS.length > 0 ? (
-				<ul className="space-y-1.5" aria-label="What Pro includes">
+				<ul className="space-y-1.5" aria-label={copy.LANDING.includesLabel}>
 					{PRO_HIGHLIGHTS.map((h) => (
 						<li key={h} className="flex items-center gap-2 text-ui-md text-text-secondary">
 							<Check aria-hidden className="size-3.5 shrink-0 text-text-primary" />

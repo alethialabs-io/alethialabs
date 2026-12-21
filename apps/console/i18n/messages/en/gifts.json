@@ -75,7 +75,8 @@
 			"create": "Create an account to redeem",
 			"signIn": "I already have an account",
 			"giftFine": "The gift applies to one organization. You'll choose it after you sign in.",
-			"passFine": "Guest passes are for people whose organizations have never had a paid plan. One per person."
+			"passFine": "Guest passes are for people whose organizations have never had a paid plan. One per person.",
+			"includesLabel": "What Pro includes"
 		},
 		"typed": {
 			"title": "Enter your code",

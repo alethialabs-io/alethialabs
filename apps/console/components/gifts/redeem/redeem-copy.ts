@@ -150,6 +150,7 @@ export function redeemCopy(t: RedeemT, locale: DateLocale) {
 		plan: t("landing.plan"),
 		length: t("landing.length"),
 		redeemBy: t("landing.redeemBy"),
+		includesLabel: t("landing.includesLabel"),
 		create: t("landing.create"),
 		signIn: t("landing.signIn"),
 		giftFine: t("landing.giftFine"),
