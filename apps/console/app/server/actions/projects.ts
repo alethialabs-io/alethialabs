@@ -58,6 +58,9 @@ import {
 import {
 	EnvStateConflictError,
 	type EnvTransitionContext,
+	envFootprint,
+	partialDeploySql,
+	tornDownSql,
 	transitionEnv,
 } from "@/lib/db/env-status";
 import {
@@ -3052,6 +3055,40 @@ export async function provisionProject(
 }
 
 /**
+ * Why a drift check on `environmentId` is refused, or null when it may run. A drift check compares the
+ * cloud against what was deployed, so an environment with nothing deployed has nothing to check:
+ * released, torn down (a successful DESTROY with no DEPLOY since, `tornDownSql`) or marked destroyed,
+ * or never deployed (no deploy stamp and no partial apply, `envFootprint`). Reads through `db`, the
+ * enqueue's own transaction.
+ */
+async function driftRefusalFor(
+	db: Pick<Tx, "select">,
+	environmentId: string,
+): Promise<string | null> {
+	const [env] = await db
+		.select({
+			status: projectEnvironments.status,
+			lastDeployedAt: projectEnvironments.last_deployed_at,
+			// Bound as a parameter: inside these subqueries a bare column would resolve to `jobs`'.
+			tornDown: tornDownSql(sql`${environmentId}::uuid`),
+			partial: partialDeploySql(sql`${environmentId}::uuid`),
+		})
+		.from(projectEnvironments)
+		.where(eq(projectEnvironments.id, environmentId))
+		.limit(1);
+	if (env?.status === "RELEASED") {
+		return "This environment was released: Alethia no longer manages it, so it does not check it for drift.";
+	}
+	if (env?.tornDown === true || env?.status === "DESTROYED") {
+		return "This environment was destroyed: nothing of it runs in your cloud account, so there is nothing to check for drift. Deploy it to check it again.";
+	}
+	if (envFootprint(env?.lastDeployedAt != null, env?.partial === true) === "none") {
+		return "This environment has not been deployed yet, so there is nothing to check for drift. Deploy it first.";
+	}
+	return null;
+}
+
+/**
  * Queue a DETECT_DRIFT job — the runner runs `tofu plan -refresh-only -json` and
  * `drift.Analyze` on the environment's provisioned state, and posts the posture back
  * (persisted to `environment_drift` by the job-status route). The day-2 "keep proving
@@ -3077,10 +3114,15 @@ export async function queueDriftDetection(
 		environmentId,
 		"drift",
 	);
-
 	const result = await withScope(
 		{ ownerId: owner, orgId: actor.orgId },
 		async (tx) => {
+			// A drift check compares the cloud against what was deployed. With nothing deployed — never,
+			// or torn down since — there is nothing to compare, and the refresh-only plan over an empty
+			// state fails on the template's own locals (beta-r3, 2026-12-21). Refused with the reason,
+			// not queued as a job that will fail.
+			const nothingDeployed = await driftRefusalFor(tx, environment.id);
+			if (nothingDeployed) throw new JobRefusalError(nothingDeployed);
 			const [job] = await tx
 				.insert(jobs)
 				.values(
