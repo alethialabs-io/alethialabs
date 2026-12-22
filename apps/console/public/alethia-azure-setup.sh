@@ -443,6 +443,38 @@ assign_provisioner_role() {
 		-o none
 }
 
+# Lowercases a scope: ARM compares scopes case-insensitively (tr, which bash 3.2 on macOS also runs).
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# Removes the identity's Alethia Provisioner assignments outside the scoped group and collects every
+# other assignment outside it. Sets REMOVED and FOREIGN ("<role> on <scope>|<assignment id>"), one per
+# line. Kept: anything inside the group, Reader on the identity itself, and the read-only catalog role.
+confine_identity() {
+	local outside scope_lc identity_lc a_id a_scope a_role a_scope_lc
+	outside=$(az role assignment list --assignee "${PRINCIPAL_ID}" --all \
+		--query "[].[id, scope, roleDefinitionName]" -o tsv 2>/dev/null || true)
+	scope_lc=$(lower "${ROLE_SCOPE}")
+	identity_lc=$(lower "${IDENTITY_ID}")
+	while IFS=$'\t' read -r a_id a_scope a_role; do
+		[ -z "${a_id}" ] && continue
+		a_scope_lc=$(lower "${a_scope}")
+		case "${a_scope_lc}" in
+			"${scope_lc}" | "${scope_lc}"/*) continue ;; # inside the scoped group
+			"${identity_lc}") continue ;;              # Reader on the identity itself
+		esac
+		case "${a_role}" in
+			"${CATALOG_READER_BASE_NAME} ("*) continue ;; # read-only catalog, by design
+			"${ROLE_BASE_NAME}" | "${ROLE_BASE_NAME} - "*)
+				az role assignment delete --ids "${a_id}" -o none || return $?
+				REMOVED="${REMOVED}${a_role} on ${a_scope}
+"
+				;;
+			*) FOREIGN="${FOREIGN}${a_role} on ${a_scope}|${a_id}
+" ;;
+		esac
+	done <<< "${outside}"
+}
+
 # Creates (or updates) the read-only catalog role on the subscription and assigns it once.
 assign_catalog_reader() {
 	if az role definition list --name "${CATALOG_NAME}" --query "[0].roleName" -o tsv 2>/dev/null | grep -q .; then
@@ -588,8 +620,8 @@ if [ -n "${SCOPE_RG}" ]; then
   ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${SCOPE_RG}"
   ROLE_NOT_ACTIONS="${RESOURCE_GROUP_NOT_ACTIONS}"
   SCOPE_LABEL="resource group ${SCOPE_RG} (the role reaches nothing outside it)"
-  UI_TOTAL=9
-  if [ "${CATALOG_READER}" != "0" ]; then UI_TOTAL=10; fi
+  UI_TOTAL=10
+  if [ "${CATALOG_READER}" != "0" ]; then UI_TOTAL=11; fi
 else
   ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}"
   ROLE_NOT_ACTIONS="${SUBSCRIPTION_NOT_ACTIONS}"
@@ -754,44 +786,28 @@ UI_HINT="Assigning a role needs Owner or User Access Administrator on ${ROLE_SCO
 ui_run "Assignment on ${ROLE_SCOPE}, with the no-escalation condition" assign_provisioner_role
 
 if [ -n "${SCOPE_RG}" ]; then
-  echo ""
-  echo "==> Confining the identity to ${SCOPE_RG}: checking for role assignments outside it..."
+  ui_step "Confining the identity to ${SCOPE_RG}"
   # Re-using an identity from a subscription-scoped setup leaves its subscription-wide Provisioner
   # assignment in place, and the connection is then not confined at all. Alethia's own Provisioner
   # roles outside the group are removed here; anything else is named, and Alethia refuses plans on
   # this connection until it is gone. Kept: the read-only catalog role, and Reader on the identity.
-  OUTSIDE=$(az role assignment list --assignee "${PRINCIPAL_ID}" --all \
-    --query "[].[id, scope, roleDefinitionName]" -o tsv 2>/dev/null || true)
-  FOREIGN=()
-  # ARM compares scopes case-insensitively; lowercased with tr, which bash 3.2 (macOS) also runs.
-  lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
-  SCOPE_LC=$(lower "${ROLE_SCOPE}")
-  IDENTITY_LC=$(lower "${IDENTITY_ID}")
-  while IFS=$'\t' read -r a_id a_scope a_role; do
-    [ -z "${a_id}" ] && continue
-    a_scope_lc=$(lower "${a_scope}")
-    case "${a_scope_lc}" in
-      "${SCOPE_LC}"|"${SCOPE_LC}"/*) continue ;;   # inside the scoped group
-      "${IDENTITY_LC}") continue ;;                # Reader on the identity itself
-    esac
-    case "${a_role}" in
-      "${CATALOG_READER_BASE_NAME} ("*) continue ;;         # read-only catalog, by design
-      "${ROLE_BASE_NAME}"|"${ROLE_BASE_NAME} - "*)
-        az role assignment delete --ids "${a_id}" -o none
-        echo "    Removed ${a_role} on ${a_scope}"
-        ;;
-      *) FOREIGN+=("${a_role} on ${a_scope}|${a_id}") ;;
-    esac
-  done <<< "${OUTSIDE}"
-  if [ "${#FOREIGN[@]}" -gt 0 ]; then
-    echo "WARNING: the identity also holds these assignments outside ${SCOPE_RG}. Alethia refuses plans and deploys" >&2
-    echo "  on this connection until they are removed (or until you connect with the subscription scope):" >&2
-    for f in "${FOREIGN[@]}"; do
-      echo "    ${f%%|*}" >&2
-      echo "      az role assignment delete --ids ${f##*|}" >&2
-    done
+  REMOVED=""
+  FOREIGN=""
+  UI_HINT="Removing a role assignment needs Owner or User Access Administrator where it was made."
+  ui_run "Role assignments outside ${SCOPE_RG}" confine_identity
+  while IFS= read -r line; do
+    [ -n "${line}" ] && ui_detail "Removed ${line}"
+  done <<< "${REMOVED}"
+  if [ -n "${FOREIGN}" ]; then
+    ui_warn "The identity also holds these assignments outside ${SCOPE_RG}. Alethia refuses plans and deploys" \
+      "on this connection until they are removed (or until you connect with the subscription scope):"
+    while IFS= read -r f; do
+      [ -z "${f}" ] && continue
+      echo "        ${f%%|*}" >&2
+      echo "          az role assignment delete --ids ${f##*|}" >&2
+    done <<< "${FOREIGN}"
   else
-    echo "    Confined: no role assignment outside ${SCOPE_RG} but the read-only catalog role."
+    ui_detail "Confined: no role assignment outside ${SCOPE_RG} but the read-only catalog role."
   fi
 fi
 
