@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import * as cloudConnect from "@/components/cloud-connect/cloud-connect.wizard";
 import {
+	alibabaConnectWizard,
 	awsConnectWizard,
 	azureConnectWizard,
 	CLOUD_CONNECT_WIZARD_ID,
@@ -151,6 +152,23 @@ describe("cloud connect field messages", () => {
 	it("an AWS CloudFormation stack ARN is named as one", () => {
 		const found = messages(awsConnectWizard.schema, { roleArn: "arn:aws:cloudformation:eu-west-1:123456789012:stack/x/y" });
 		expect(found.roleArn?.[0]).toMatch(/CloudFormation stack ARN/);
+	});
+
+	// The account the person said they are connecting (optional) must be the account the role is in —
+	// the AWS and Alibaba half of the auto-pairing mismatch defence, and a mis-paste check on its own.
+	it("an AWS or Alibaba role in another account than the one named is refused on the role", () => {
+		const arn = "arn:aws:iam::123456789012:role/AlethiaProvisionerRole";
+		expect(messages(awsConnectWizard.schema, { accountId: "123456789012", roleArn: arn })).toEqual({});
+		expect(messages(awsConnectWizard.schema, { roleArn: arn })).toEqual({});
+		expect(messages(awsConnectWizard.schema, { accountId: "999999999999", roleArn: arn }).roleArn?.[0]).toMatch(
+			/in account 123456789012, not 999999999999/,
+		);
+		expect(Object.keys(messages(awsConnectWizard.schema, { accountId: "1234", roleArn: arn }))).toEqual(["accountId"]);
+		const ram = "acs:ram::5123456789012345:role/AlethiaProvisioner";
+		expect(messages(alibabaConnectWizard.schema, { accountId: "5123456789012345", roleArn: ram })).toEqual({});
+		expect(messages(alibabaConnectWizard.schema, { accountId: "5000000000000000", roleArn: ram }).roleArn?.[0]).toMatch(
+			/in account 5123456789012345/,
+		);
 	});
 
 	it("an Azure subscription pasted as the client ID is caught before a round trip", () => {

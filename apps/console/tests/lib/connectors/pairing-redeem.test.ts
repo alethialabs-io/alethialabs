@@ -8,7 +8,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const redeemPairing = vi.fn(async (_submission: unknown) => true);
+const REDEEMED = { pairingId: "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10", orgId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b", userId: "1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d" };
+type Redeemed = typeof REDEEMED | null;
+const redeemPairing = vi.fn(async (_submission: unknown): Promise<Redeemed> => REDEEMED);
+const recordPairingRedeemed = vi.fn((..._args: unknown[]) => undefined);
 const checkRateLimit = vi.fn(async (_key: string, _limit: number, _windowMs: number) => ({ ok: true, remaining: 1 }));
 const logged: unknown[] = [];
 
@@ -20,6 +23,9 @@ vi.mock("@/lib/connectors/pairing-server", async () => {
 		redeemPairing: (submission: unknown) => redeemPairing(submission),
 	};
 });
+vi.mock("@/lib/connectors/pairing-audit", () => ({
+	recordPairingRedeemed: (...args: unknown[]) => recordPairingRedeemed(...args),
+}));
 vi.mock("@/lib/rate-limit", () => ({
 	checkRateLimit: (key: string, limit: number, windowMs: number) => checkRateLimit(key, limit, windowMs),
 }));
@@ -52,7 +58,8 @@ function post(body: unknown, ip = "203.0.113.7"): Request {
 beforeEach(() => {
 	process.env.ALETHIA_CONNECTOR_PAIRING_ENABLED = "true";
 	redeemPairing.mockClear();
-	redeemPairing.mockResolvedValue(true);
+	redeemPairing.mockResolvedValue(REDEEMED);
+	recordPairingRedeemed.mockClear();
 	checkRateLimit.mockClear();
 	checkRateLimit.mockResolvedValue({ ok: true, remaining: 1 });
 	logged.length = 0;
@@ -76,11 +83,20 @@ describe("POST /api/connectors/pair", () => {
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ ok: true });
 		expect(redeemPairing).toHaveBeenCalledWith(BODY);
+		// The Activity record names the minter, the pairing, the delivered ids and the client address
+		// (the audit module keeps only its class) — and is handed nothing that carries the code.
+		expect(recordPairingRedeemed).toHaveBeenCalledWith(
+			{ userId: REDEEMED.userId, orgId: REDEEMED.orgId },
+			REDEEMED.pairingId,
+			BODY.values,
+			"203.0.113.7",
+		);
+		expect(JSON.stringify(recordPairingRedeemed.mock.calls)).not.toContain(CODE);
 		expect(res.headers.get("cache-control")).toBe("no-store");
 	});
 
 	it("gives every refused code the same answer, whatever the reason", async () => {
-		redeemPairing.mockResolvedValue(false);
+		redeemPairing.mockResolvedValue(null);
 		const unknown = await handlePairingRedeem(post(BODY));
 		const malformed = await handlePairingRedeem(post({ ...BODY, code: "alethia_pair_short" }));
 		const badIds = await handlePairingRedeem(post({ ...BODY, values: { cloud: "aws", roleArn: "nope" } }));
@@ -89,6 +105,8 @@ describe("POST /api/connectors/pair", () => {
 			expect(res.status).toBe(400);
 			expect(await res.json()).toEqual({ error: PAIR_REFUSED_MESSAGE });
 		}
+		// A refused code records nothing: there is no pairing to name.
+		expect(recordPairingRedeemed).not.toHaveBeenCalled();
 	});
 
 	it("stops one source at its limit before reading the body", async () => {
@@ -118,7 +136,7 @@ describe("POST /api/connectors/pair", () => {
 
 	it("never logs the code, whatever happens", async () => {
 		await handlePairingRedeem(post(BODY));
-		redeemPairing.mockResolvedValue(false);
+		redeemPairing.mockResolvedValue(null);
 		await handlePairingRedeem(post(BODY));
 		redeemPairing.mockRejectedValue(new Error(`boom ${CODE}`));
 		const failed = await handlePairingRedeem(post(BODY));
