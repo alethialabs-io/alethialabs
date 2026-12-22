@@ -846,6 +846,7 @@ jobs:
         env:
           REGION_INPUT: ${{ github.event.inputs.region }}
           PROVIDER: ${{ matrix.provider }}
+          POOL_DIMENSION: ${{ needs.resolve.outputs.dimension }}
         run: |
           PROJECT="alethia-nl"
           ENVNAME="${{ github.run_id }}-${{ github.run_attempt }}"
@@ -871,8 +872,11 @@ jobs:
           #    verbatim and only takes its pool SKU; otherwise the pool decides — entries[0] unless
           #    the pool rotates. A cloud with no pool (gcp: its zone step below) keeps the default.
           #    The SKU replaces the cheapest shape's instance type in the shape step. ──
-          POOL="$(node scripts/e2e/resolve-region.mjs --provider "$PROVIDER" --seed "$ENVNAME" ${REGION_INPUT:+--pinned "$REGION_INPUT"})" || {
-            echo "::error::scripts/e2e/region-pools.json could not resolve a region for $PROVIDER"; exit 1; }
+          #    --dimension drops an entry whose `skip_dimensions` names this run's dimension (a region where
+          #    that shape is priced over the cost ceiling), so it is refused here, before a runner is spent,
+          #    instead of at the ceiling check after the plan.
+          POOL="$(node scripts/e2e/resolve-region.mjs --provider "$PROVIDER" --seed "$ENVNAME" --dimension "${POOL_DIMENSION:-floor}" ${REGION_INPUT:+--pinned "$REGION_INPUT"})" || {
+            echo "::error::scripts/e2e/region-pools.json could not resolve a region for $PROVIDER on dimension ${POOL_DIMENSION:-floor} (see the line above)"; exit 1; }
           POOL_REGION="$(printf '%s\n' "$POOL" | sed -n 's/^E2E_POOL_REGION=//p')"
           POOL_SKU="$(printf '%s\n' "$POOL" | sed -n 's/^E2E_POOL_SKU=//p')"
           [ -n "$POOL_REGION" ] && REGION="$POOL_REGION"
@@ -3770,10 +3774,10 @@ jobs:
               echo "::notice::${cloud}: its pool does not retry (region-pools.json retry=false) — CAPACITY in ${region} stays INCONCLUSIVE."
               continue
             fi
-            out="$(node scripts/e2e/resolve-region.mjs --provider "$cloud" --seed "${RUN_ID}-${RUN_ATTEMPT}" --exclude "$region")"; rc=$?
+            out="$(node scripts/e2e/resolve-region.mjs --provider "$cloud" --seed "${RUN_ID}-${RUN_ATTEMPT}" --dimension "${DIMENSION:-floor}" --exclude "$region")"; rc=$?
             next="$(printf '%s\n' "$out" | sed -n 's/^E2E_POOL_REGION=//p')"
             if [ "$rc" -ne 0 ] || [ -z "$next" ] || [ "$next" = "$region" ]; then
-              echo "::warning::${cloud}: no other pool entry than ${region} — not retried."
+              echo "::warning::${cloud}: no other pool entry than ${region} fits dimension ${DIMENSION:-floor} — not retried."
               continue
             fi
             if gh workflow run e2e-nightly.yml --ref "$REF" \
