@@ -1,5 +1,5 @@
 {
   "apps/cli": "0.20.1",
   "apps/runner": "0.22.0",
-  "deploy": "1.0.0-alpha.10"
+  "deploy": "1.0.0-alpha.11"
 }

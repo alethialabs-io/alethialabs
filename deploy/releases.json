@@ -1,11 +1,11 @@
 {
   "$comment": "The platform release this tree is. release-please writes every version below at each platform release (release-please-config.json, package deploy; jsonpath extra-files), and release-platform.yml refuses a tag whose copy of this file names any other version. 0.0.0 means no platform release has been cut from this tree. Images are ghcr.io/alethialabs-io/<name>:<version>. Never edit by hand; docs/releases/README.md.",
-  "version": "1.0.0-alpha.10",
+  "version": "1.0.0-alpha.11",
   "images": {
-    "console": "1.0.0-alpha.10",
-    "console-community": "1.0.0-alpha.10",
-    "console-migrate": "1.0.0-alpha.10",
-    "runner": "1.0.0-alpha.10",
-    "docs": "1.0.0-alpha.10"
+    "console": "1.0.0-alpha.11",
+    "console-community": "1.0.0-alpha.11",
+    "console-migrate": "1.0.0-alpha.11",
+    "runner": "1.0.0-alpha.11",
+    "docs": "1.0.0-alpha.11"
   }
 }

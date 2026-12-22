@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-alpha.11](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.10...v1.0.0-alpha.11) (2026-12-22)
+
+
+### Features
+
+* **connectors:** connector identity: per-organization workload subject (tenant-scoped federation) ([#9659](https://github.com/alethialabs-io/alethialabs/issues/9659)) ([9998b5c](https://github.com/alethialabs-io/alethialabs/commit/9998b5c221c1c17b61bc2d437193274a30d78c3c))
+* **db:** operator read role — alethia_readonly over reviewed ops_readonly views ([#9675](https://github.com/alethialabs-io/alethialabs/issues/9675)) ([2998882](https://github.com/alethialabs-io/alethialabs/commit/2998882f8611db4ee456b472804c0ad09b0b2a02))
+
+
+### Bug Fixes
+
+* **cost:** price every plan or say why not — INFRACOST_API_KEY to the prod runner + cost_estimate ([#9657](https://github.com/alethialabs-io/alethialabs/issues/9657)) ([ffaa7ca](https://github.com/alethialabs-io/alethialabs/commit/ffaa7ca4080c760e7e7a50f95fe168ec9ef32fd4))
+* **deploy:** publish no internal service port on the production host ([#9699](https://github.com/alethialabs-io/alethialabs/issues/9699)) ([0ca9611](https://github.com/alethialabs-io/alethialabs/commit/0ca96111b6913f0b7068c53eb7deb5d864f3c034))
+* **deploy:** the hosted runner gets an allowlisted environment, not the box .env ([#9676](https://github.com/alethialabs-io/alethialabs/issues/9676)) ([8a3849a](https://github.com/alethialabs-io/alethialabs/commit/8a3849a981b9f6fdf2e27947146a98055726037d))
+* **deploy:** the hosted runner's job network carries no internal service ([#9677](https://github.com/alethialabs-io/alethialabs/issues/9677)) ([6e8fca2](https://github.com/alethialabs-io/alethialabs/commit/6e8fca2f4b158cf21b49776640585c67c42d9c81))
+* **runner:** delegate a cgroup v2 subtree so hosted job containers get their limits ([#9754](https://github.com/alethialabs-io/alethialabs/issues/9754)) ([7eb796c](https://github.com/alethialabs-io/alethialabs/commit/7eb796c6b26a3df9e222da51a10343d6d743cd9f))
+* **runner:** hosted runner isolates every job (defense in depth) ([#9658](https://github.com/alethialabs-io/alethialabs/issues/9658)) ([026a287](https://github.com/alethialabs-io/alethialabs/commit/026a287255ee06349a6fa38fa11d3a7e2ad37e0d))
+
 ## [1.0.0-alpha.10](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.9...v1.0.0-alpha.10) (2026-12-20)
 
 
