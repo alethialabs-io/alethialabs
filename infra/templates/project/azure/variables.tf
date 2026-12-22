@@ -17,6 +17,24 @@ variable "subscription_id" {
   }
 }
 
+# Resource-group scope (scope.tf). Empty — the default — is the subscription mode: the template
+# creates `rg-<project>-<environment>` and deploys into it, exactly as before. Set, it names an
+# EXISTING resource group the connector's role is assigned on; the template creates nothing outside
+# it and never deletes it. The runner fills it from the connection (CloudIdentity.resource_group),
+# never from the design, so a design cannot point a deploy at another group.
+variable "existing_resource_group_name" {
+  type        = string
+  description = "Existing resource group to deploy into (a resource-group-scoped Azure connection). Empty creates rg-<project_name>-<environment>."
+  default     = ""
+
+  # Azure's rule, ASCII only (as the connector setup accepts): 1-90 characters of letters, digits,
+  # underscores, parentheses, hyphens and periods, not ending in a period.
+  validation {
+    condition     = var.existing_resource_group_name == "" || (length(var.existing_resource_group_name) <= 90 && can(regex("^[-\\w._()]+$", var.existing_resource_group_name)) && !endswith(var.existing_resource_group_name, "."))
+    error_message = "existing_resource_group_name must be an Azure resource group name: 1-90 letters, digits, underscores, parentheses, hyphens or periods, not ending in a period."
+  }
+}
+
 variable "location" {
   type        = string
   description = "Azure region to deploy to"

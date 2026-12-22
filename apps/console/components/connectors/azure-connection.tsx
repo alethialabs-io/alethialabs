@@ -22,7 +22,12 @@ import {
 } from "@/components/cloud-connect/cloud-connect.wizard";
 import { type ConnectSession, useConnectWizard } from "@/components/cloud-connect/use-connect-wizard";
 import { downloadFile } from "@/components/cloud-connect/download-file";
-import { AZURE_GUID_REGEX, parseAzureIds } from "@/lib/cloud-providers/azure-ids";
+import {
+	AZURE_GUID_REGEX,
+	azureResourceGroupProblem,
+	parseAzureIds,
+	parseAzureResourceGroup,
+} from "@/lib/cloud-providers/azure-ids";
 import { ClipboardPaste, Download, ExternalLink, Terminal } from "lucide-react";
 import { type ClipboardEvent, useState } from "react";
 import { useWatch } from "react-hook-form";
@@ -34,7 +39,21 @@ const CLOUD_SHELL_URL = "https://shell.azure.com";
 const AZURE_FIELDS = ["subscriptionId", "tenantId", "clientId"] as const;
 
 /** What the form starts with: nothing typed. */
-const DEFAULTS: AzureConnectValues = { subscriptionId: "", tenantId: "", clientId: "" };
+const DEFAULTS: AzureConnectValues = { subscriptionId: "", resourceGroup: "", tenantId: "", clientId: "" };
+
+/** The resource-group field's label and help. */
+const RESOURCE_GROUP_COPY = {
+	label: "Resource group (optional)",
+	help: "Scope Alethia to ONE existing resource group instead of the whole subscription — for a subscription shared with other teams, or when you hold Owner only on a group. Projects then deploy into that group and nothing outside it. Leave empty for the subscription scope.",
+};
+
+/**
+ * A resource group name as a shell word. Azure allows parentheses in one, which a shell would read,
+ * so it is single-quoted; it holds no quote of its own (azureResourceGroupProblem refuses any).
+ */
+function shellWord(value: string): string {
+	return /^[-\w.]+$/.test(value) ? value : `'${value}'`;
+}
 
 /** Each id field's label and help. */
 const FIELD_COPY: Record<(typeof AZURE_FIELDS)[number], { label: string; help: string }> = {
@@ -67,6 +86,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	// A re-run of an existing account's setup starts from the ids it was set up with.
 	const defaults: AzureConnectValues = {
 		subscriptionId: session.prefill?.subscriptionId ?? DEFAULTS.subscriptionId,
+		resourceGroup: session.prefill?.resourceGroup ?? DEFAULTS.resourceGroup,
 		tenantId: session.prefill?.tenantId ?? DEFAULTS.tenantId,
 		clientId: session.prefill?.clientId ?? DEFAULTS.clientId,
 	};
@@ -77,19 +97,22 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	});
 	const { form } = flow.wizard;
 	const subscriptionId = useWatch({ control: form.control, name: "subscriptionId" }) ?? "";
+	const resourceGroupValue = (useWatch({ control: form.control, name: "resourceGroup" }) ?? "").trim();
+	// Only a valid name reaches a command; an invalid one shows its own field error instead.
+	const resourceGroup = azureResourceGroupProblem(resourceGroupValue) === null ? resourceGroupValue : "";
 
 	const { assetUrl } = useConnectorAssets();
 	const scriptUrl = assetUrl("alethia-azure-setup.sh");
 	// No platform app id — the script creates a managed identity in the customer's subscription and
 	// prints its client id, which the form collects.
 	const cloudShellCmd = commandWith(
-		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-azure-setup.sh YOUR_SUBSCRIPTION_ID`,
+		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}${resourceGroup ? `ALETHIA_AZURE_RESOURCE_GROUP=${shellWord(resourceGroup)} ` : ""}bash alethia-azure-setup.sh YOUR_SUBSCRIPTION_ID`,
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,
 	);
 	const terraformCmd = commandWith(
-		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "subscription_id=YOUR_SUBSCRIPTION_ID"`,
+		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "subscription_id=YOUR_SUBSCRIPTION_ID"${resourceGroup ? ` -var "resource_group_scope=${resourceGroup}"` : ""}`,
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,
@@ -107,6 +130,9 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 				filled++;
 			}
 		}
+		// A resource-group-scoped setup also prints the group it scoped the identity to.
+		const group = parseAzureResourceGroup(text);
+		if (group) form.setValue("resourceGroup", group, { shouldDirty: true });
 		return filled;
 	};
 
@@ -162,6 +188,32 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 		/>
 	);
 
+	/** The optional resource group the setup scopes the identity to. */
+	const resourceGroupField = (
+		<FormField
+			control={form.control}
+			name="resourceGroup"
+			render={({ field }) => (
+				<FormItem>
+					<div className="flex items-center gap-1.5">
+						<FormLabel className="font-medium text-xs">{RESOURCE_GROUP_COPY.label}</FormLabel>
+						<FieldHelp title={RESOURCE_GROUP_COPY.label}>{RESOURCE_GROUP_COPY.help}</FieldHelp>
+					</div>
+					<FormControl>
+						<Input
+							placeholder="Whole subscription"
+							className="h-9 border-border/60 font-mono text-sm"
+							autoComplete="off"
+							spellCheck={false}
+							{...field}
+						/>
+					</FormControl>
+					<FormMessage className="text-xs" />
+				</FormItem>
+			)}
+		/>
+	);
+
 	const outputFields = (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between gap-2">
@@ -198,7 +250,8 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 					</p>
 					<p>
 						3. The only thing stored is your tenant, subscription, and managed-identity client id
-						(all public). Delete the managed identity to revoke access.
+						(all public) — and the resource group, if you scoped it to one. Delete the managed
+						identity to revoke access.
 					</p>
 				</>
 			}
@@ -215,6 +268,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 				}
 			>
 				{idField("subscriptionId")}
+				{resourceGroupField}
 				<MethodTabs
 					value={method}
 					onChange={(id) => setMethod(coerceEnum(id, ["cli", "terraform"] as const, "terraform"))}

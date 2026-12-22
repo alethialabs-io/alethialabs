@@ -28,7 +28,7 @@ import {
 import { purgeCloudQuotaCapabilities } from "@/lib/cloud-providers/capabilities/quotas-index";
 import { purgeCloudServiceCapabilities } from "@/lib/cloud-providers/capabilities/services-index";
 import type { CloudCredentials, WifCredentialConfig } from "@/types/jsonb.types";
-import { azureIdConflict } from "./azure-ids";
+import { azureIdConflict, azureResourceGroupProblem } from "./azure-ids";
 import { buildWifConfig, GCP_PROJECT_ID_REGEX } from "./gcp-wif";
 
 /**
@@ -614,13 +614,18 @@ export async function saveGcpIdentityFromIds(
 const GUID_REGEX =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Validates the three Azure GUIDs, persists them, and verifies the connection server-side (no runner). */
+/**
+ * Validates the three Azure GUIDs (and, for the resource-group scope, the one group the identity's role
+ * is assigned on), persists them, and verifies the connection server-side (no runner). An empty or
+ * absent resource group is the subscription scope.
+ */
 export async function saveAzureIdentity(
 	scope: ConnScope,
 	identityId: string,
 	tenantId: string,
 	clientId: string,
 	subscriptionId: string,
+	resourceGroup?: string,
 ): Promise<ConnectionResult> {
 	assertCloudOffered("azure");
 	if (!GUID_REGEX.test(tenantId)) {
@@ -640,17 +645,25 @@ export async function saveAzureIdentity(
 	// CLI reaches this action directly, so the form is not the boundary.
 	const conflict = azureIdConflict({ tenantId, clientId, subscriptionId });
 	if (conflict) throw new Error(conflict.message);
+	// The CLI reaches this directly too, so the group is checked here and not only on the form. It is
+	// handed to the runner as a tfvar, so a malformed one must never be stored.
+	const group = resourceGroup?.trim() ?? "";
+	const groupProblem = azureResourceGroupProblem(group);
+	if (groupProblem) throw new Error(groupProblem);
 
 	await loadIdentityToSave(scope, identityId);
 
 	await getServiceDb()
 		.update(cloudIdentities)
 		.set({
-			name: `Azure Subscription (${subscriptionId.slice(0, 8)}...)`,
+			name: group
+				? `Azure resource group ${group} (${subscriptionId.slice(0, 8)}...)`
+				: `Azure Subscription (${subscriptionId.slice(0, 8)}...)`,
 			credentials: {
 				tenant_id: tenantId,
 				client_id: clientId,
 				subscription_id: subscriptionId,
+				resource_group: group || null,
 			},
 			is_verified: false,
 			status: "testing",

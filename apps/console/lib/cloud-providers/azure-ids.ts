@@ -80,3 +80,34 @@ export function azureIdConflict(
 	}
 	return null;
 }
+
+/**
+ * An Azure resource group name: 1-90 ASCII letters, digits, underscores, parentheses, hyphens and
+ * periods. Not ending in a period is checked separately ({@link azureResourceGroupProblem}). Azure also
+ * allows non-ASCII letters; the setup script, the module and the template all accept the ASCII set
+ * only, so the four agree on one rule.
+ */
+const AZURE_RESOURCE_GROUP_REGEX = /^[-\w.()]{1,90}$/;
+
+/**
+ * Why a resource group name is not one Azure accepts, or null when it is. The empty string is valid:
+ * it means the subscription scope.
+ */
+export function azureResourceGroupProblem(name: string): string | null {
+	if (name === "") return null;
+	if (!AZURE_RESOURCE_GROUP_REGEX.test(name) || name.endsWith(".")) {
+		return "A resource group name is 1-90 letters, digits, _ . ( ) or -, and does not end in a period.";
+	}
+	return null;
+}
+
+/**
+ * The resource group a resource-group-scoped setup prints — `resource_group=<name>` in the
+ * machine-readable block, `Resource group:  <name>` in the human one — or undefined when the output
+ * has none (a subscription-scoped setup).
+ */
+export function parseAzureResourceGroup(text: string): string | undefined {
+	const m = text.match(/resource[_ ]group\s*[:=][ \t]*([^\s]+)/i);
+	const name = m?.[1];
+	return name && azureResourceGroupProblem(name) === null ? name : undefined;
+}

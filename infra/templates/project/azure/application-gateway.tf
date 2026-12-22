@@ -33,7 +33,7 @@ resource "azurerm_public_ip" "application_gateway" {
 
   name                = "${local.azure_app_gateway_name}-pip"
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   allocation_method   = "Static"
   sku                 = "Standard"
 
@@ -49,7 +49,7 @@ resource "azurerm_application_gateway" "this" {
 
   name                = local.azure_app_gateway_name
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   # WAF_v2 is a REQUIREMENT of the association, not a preference: a Standard_v2 gateway refuses
   # firewall_policy_id, and OWASP 3.2 (the rule set modules/azure-waf pins) is only offered on the
@@ -165,7 +165,7 @@ resource "azurerm_user_assigned_identity" "agic" {
   count = local.enable_agic ? 1 : 0
 
   name                = "${local.aks_name}-agic"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
 }
 
@@ -198,7 +198,7 @@ resource "azurerm_role_assignment" "agic_gateway" {
 resource "azurerm_role_assignment" "agic_resource_group_reader" {
   count = local.enable_agic ? 1 : 0
 
-  scope                = azurerm_resource_group.main.id
+  scope                = local.resource_group_id
   role_definition_name = "Reader"
   principal_id         = one(azurerm_user_assigned_identity.agic[*].principal_id)
 }

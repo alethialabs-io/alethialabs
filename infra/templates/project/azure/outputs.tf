@@ -25,7 +25,7 @@ output "aks_cluster_ca_certificate" {
 
 output "resource_group_name" {
   description = "Name of the Azure resource group"
-  value       = azurerm_resource_group.main.name
+  value       = local.resource_group_name
 }
 
 #########################################################################

@@ -11,6 +11,7 @@ import {
 	cloudNetworks,
 	cloudSubnets,
 } from "@/lib/db/schema";
+import { azureScopePath } from "../permissions/azure";
 import { assumeAzureIdentity } from "../session/azure";
 import { sealSensitive, softRemoveUnseen } from "./upsert";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -67,8 +68,11 @@ export async function syncAzureInventory(
 	const db = getServiceDb();
 	const identityId = identity.id;
 
+	// A resource-group-scoped connection lists its own group: its role cannot list the subscription,
+	// and a network outside the group is one its deploys could not use anyway.
+	const scope = azureScopePath({ subscriptionId, resourceGroup: identity.credentials.resource_group });
 	const vnets = await armGet<{ value?: AzureVnet[] }>(
-		`${ARM}/subscriptions/${subscriptionId}/providers/Microsoft.Network/virtualNetworks?api-version=2023-09-01`,
+		`${ARM}${scope}/providers/Microsoft.Network/virtualNetworks?api-version=2023-09-01`,
 		token,
 	);
 

@@ -10,7 +10,7 @@ module "storage_account" {
   location            = var.location
   environment         = var.environment
   project_name        = var.project_name
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   account_name        = local.azure_storage_account_name
   account_tier        = var.storage_account_tier
   replication_type    = var.storage_account_replication
@@ -72,7 +72,7 @@ resource "azurerm_user_assigned_identity" "storage_cmek" {
 
   name                = "${local.azure_storage_account_name}-cmek"
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   tags = local.azure_default_tags
 }

@@ -31,7 +31,7 @@ module "azure_cache" {
   location            = var.location
   environment         = var.environment
   project_name        = var.project_name
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   cache_name = local.azure_cache_name
 

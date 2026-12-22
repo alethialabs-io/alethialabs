@@ -20,7 +20,7 @@ module "aks" {
   # "MC_<resource_group>_<cluster_name>_<location>" rendered 82 characters against an 80-character
   # cap on the e2e nightly and failed the apply mid-create (#1921).
   node_resource_group = local.azure_aks_node_resource_group
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   vnet_subnet_id      = try(module.vnet[0].private_subnet_id, null) != null ? module.vnet[0].private_subnet_id : one(data.azurerm_subnet.existing[*].id)
 
   machine_types     = var.aks_instance_types
@@ -97,7 +97,7 @@ resource "azurerm_log_analytics_workspace" "aks" {
 
   name                = local.aks_log_workspace_name
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   sku                 = "PerGB2018"
   retention_in_days   = var.aks_log_retention_days
 
@@ -109,7 +109,7 @@ resource "azurerm_monitor_data_collection_rule" "aks_container_insights" {
 
   name                = "dcr-${local.aks_log_workspace_name}"
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   destinations {
     log_analytics {
