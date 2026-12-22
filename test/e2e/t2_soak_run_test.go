@@ -182,7 +182,17 @@ func soakReadyz(ctx context.Context, kc string) error {
 // either end of the window.
 //
 // `phase` names which read this is ("baseline" / "final") so the log can be followed.
-func soakDriftRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soakParams, s *SoakSummary, phase string) []SoakDriftResource {
+// driftTB is the slice of *testing.T soakDriftRead uses. An interface so the idempotency check
+// can run the SAME non-vacuous read in `measure` mode, where a failed read is recorded rather
+// than failing the leg (t2_idempotency_run_test.go measureTB).
+type driftTB interface {
+	Helper()
+	Logf(format string, args ...any)
+	Fatalf(format string, args ...any)
+	Fatal(args ...any)
+}
+
+func soakDriftRead(t driftTB, ctx context.Context, cp *ControlPlane, p soakParams, s *SoakSummary, phase string) []SoakDriftResource {
 	t.Helper()
 
 	// Non-vacuity floor: the deploy must have written real, non-empty state to reconcile.

@@ -1953,6 +1953,10 @@ jobs:
           #    sweep-tag hard-fail, and an add-on health re-read. Its machine-readable summary is
           #    written for the A0.4 proof/verdict capture. ──
           ALETHIA_E2E_SOAK_SUMMARY: ${{ runner.temp }}/soak-summary.json
+          # Post-apply idempotency re-plan (test/e2e/t2_idempotency.go): `measure` records perpetual
+          # diffs into the bundle without failing; vars.E2E_IDEMPOTENCY=enforce makes a NEW one red.
+          ALETHIA_E2E_IDEMPOTENCY_SUMMARY: ${{ runner.temp }}/idempotency-summary.json
+          ALETHIA_E2E_IDEMPOTENCY: ${{ vars.E2E_IDEMPOTENCY || 'measure' }}
           # ── ArgoCD convergence counts (#2688). Written by AssertArgoAppsHealthy at the moment
           #    it asserts, because that is the ONLY moment the numbers exist: the proof capture
           #    runs after t.Cleanup has destroyed the cluster, so it counted a cluster that was
@@ -2718,6 +2722,9 @@ jobs:
           # Day-2 soak summary (BYOC A0.3), written by the T2 test; folded into the bundle +
           # step-summary verdict when present (absent ⇒ the capture is unchanged).
           ALETHIA_E2E_SOAK_SUMMARY: ${{ runner.temp }}/soak-summary.json
+          # Post-apply idempotency re-plan (test/e2e/t2_idempotency.go): `measure` records perpetual
+          # diffs into the bundle without failing; vars.E2E_IDEMPOTENCY=enforce makes a NEW one red.
+          ALETHIA_E2E_IDEMPOTENCY_SUMMARY: ${{ runner.temp }}/idempotency-summary.json
           # ArgoCD convergence counts (#2688), written by the T2 assertion at the SAME path the t2
           # step set. This is the one summary the capture must NOT be indifferent to: it is what
           # makes a PASS bundle numerically different from a FAIL one. Absent ⇒ the capture says so
