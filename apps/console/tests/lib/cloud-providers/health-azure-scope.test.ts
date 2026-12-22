@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ permissionsScope: [] as unknown[], selfTrust: null as string | null }));
+const h = vi.hoisted(() => ({ permissionsScope: [] as unknown[], selfTrust: null as string | null, confinement: null as string | null }));
 
 vi.mock("@/lib/cloud-providers/session/azure", () => ({
 	assumeAzureIdentity: () => ({ getToken: async () => ({ token: "arm-token" }) }),
@@ -22,6 +22,7 @@ vi.mock("@/lib/cloud-providers/permissions/preflight", () => ({
 	},
 	missingPermissionLabels: () => [],
 	azureSelfTrustFindingFor: async () => h.selfTrust,
+	azureConfinementFinding: async () => h.confinement,
 }));
 
 import { probeAzureHealth } from "@/lib/cloud-providers/health/azure";
@@ -41,6 +42,7 @@ beforeEach(() => {
 	urls = [];
 	h.permissionsScope = [];
 	h.selfTrust = null;
+	h.confinement = null;
 	answer = () => 200;
 	vi.stubGlobal(
 		"fetch",
@@ -82,5 +84,14 @@ describe("probeAzureHealth — scope", () => {
 		const r = await probeAzureHealth({ org_id: "org", credentials: credentials() });
 		expect(r.status).toBe("degraded");
 		expect(r.missingPermissions).toEqual([h.selfTrust]);
+	});
+
+	// A resource-group-scoped connection that can write outside its group is reported on the connection
+	// (and the plan gate refuses it — connector-permissions-azure.test.ts).
+	it("a resource-group connection that is not confined is a finding on it", async () => {
+		h.confinement = "This Azure connection is scoped to resource group team-payments, but …";
+		const r = await probeAzureHealth({ org_id: "org", credentials: credentials("team-payments") });
+		expect(r.status).toBe("degraded");
+		expect(r.missingPermissions).toContain(h.confinement);
 	});
 });

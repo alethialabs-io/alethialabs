@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 276 write sites.
+27 machines · 44 machine-typed columns · 277 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -37,7 +37,7 @@ scripts, migrations, seed data or type declarations.
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
 | access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
 | runner | `runner_status` | 1 | 19 | 4 | 0 | implicit |
-| cloud identity (connector) | `cloud_identity_status` | 1 | 12 | 10 | 2 | implicit |
+| cloud identity (connector) | `cloud_identity_status` | 1 | 13 | 11 | 2 | implicit |
 | connector catalog status | `connector_status` | 1 | 0 | 0 | 0 | implicit |
 | connector health check | `connector_health_status` | 1 | 3 | 1 | 0 | implicit |
 | design proposal (scan) | `design_proposal_status` | 1 | 6 | 4 | 2 | implicit |
@@ -401,6 +401,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/cloud-providers/connections.ts › reverifyConnection` | `cloud_identities.status` | update | `testing` | unguarded | `and( eq(cloudIdentities.id, identityId), eq(cloudIdentities.org_id, scope.orgId), ),` |
 | `apps/console/lib/cloud-providers/connections.ts › disconnectIdentity` | `cloud_identities.status` | update | `pending` | unguarded | `and( eq(cloudIdentities.id, identityId), eq(cloudIdentities.org_id, scope.orgId), ),` |
 | `apps/console/lib/cloud-providers/permissions/preflight.ts › connectorPermissionRefusalFor` | `cloud_identities.status` | update | `degraded` | unguarded | `eq(cloudIdentities.id, identity.id)` |
+| `apps/console/lib/cloud-providers/permissions/preflight.ts › connectorPermissionRefusalFor #2` | `cloud_identities.status` | update | `degraded` | unguarded | `eq(cloudIdentities.id, identity.id)` |
 | `apps/console/lib/cloud-providers/sweep.ts › persistHealth` | `cloud_identities.status` | update | dynamic: `result.status` | unguarded | `eq(cloudIdentities.id, identityId)` |
 | `apps/console/lib/db/programmables.sql › factura_manual_has_operator` | `cloud_identities.status` | sql-update | `connected` | `pending` `testing` `degraded` `disconnected` `failed` | `is_verified = true AND status <> 'connected'` |
 

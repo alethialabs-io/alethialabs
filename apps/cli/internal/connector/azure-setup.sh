@@ -362,6 +362,48 @@ az role assignment create \
   -o none
 echo "    Least-privilege role assigned (condition applied)."
 
+if [ -n "${SCOPE_RG}" ]; then
+  echo ""
+  echo "==> Confining the identity to ${SCOPE_RG}: checking for role assignments outside it..."
+  # Re-using an identity from a subscription-scoped setup leaves its subscription-wide Provisioner
+  # assignment in place, and the connection is then not confined at all. Alethia's own Provisioner
+  # roles outside the group are removed here; anything else is named, and Alethia refuses plans on
+  # this connection until it is gone. Kept: the read-only catalog role, and Reader on the identity.
+  OUTSIDE=$(az role assignment list --assignee "${PRINCIPAL_ID}" --all \
+    --query "[].[id, scope, roleDefinitionName]" -o tsv 2>/dev/null || true)
+  FOREIGN=()
+  # ARM compares scopes case-insensitively; lowercased with tr, which bash 3.2 (macOS) also runs.
+  lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+  SCOPE_LC=$(lower "${ROLE_SCOPE}")
+  IDENTITY_LC=$(lower "${IDENTITY_ID}")
+  while IFS=$'\t' read -r a_id a_scope a_role; do
+    [ -z "${a_id}" ] && continue
+    a_scope_lc=$(lower "${a_scope}")
+    case "${a_scope_lc}" in
+      "${SCOPE_LC}"|"${SCOPE_LC}"/*) continue ;;   # inside the scoped group
+      "${IDENTITY_LC}") continue ;;                # Reader on the identity itself
+    esac
+    case "${a_role}" in
+      "${CATALOG_READER_BASE_NAME} ("*) continue ;;         # read-only catalog, by design
+      "${ROLE_BASE_NAME}"|"${ROLE_BASE_NAME} - "*)
+        az role assignment delete --ids "${a_id}" -o none
+        echo "    Removed ${a_role} on ${a_scope}"
+        ;;
+      *) FOREIGN+=("${a_role} on ${a_scope}|${a_id}") ;;
+    esac
+  done <<< "${OUTSIDE}"
+  if [ "${#FOREIGN[@]}" -gt 0 ]; then
+    echo "WARNING: the identity also holds these assignments outside ${SCOPE_RG}. Alethia refuses plans and deploys" >&2
+    echo "  on this connection until they are removed (or until you connect with the subscription scope):" >&2
+    for f in "${FOREIGN[@]}"; do
+      echo "    ${f%%|*}" >&2
+      echo "      az role assignment delete --ids ${f##*|}" >&2
+    done
+  else
+    echo "    Confined: no role assignment outside ${SCOPE_RG} but the read-only catalog role."
+  fi
+fi
+
 if [ -n "${SCOPE_RG}" ] && [ "${CATALOG_READER}" != "0" ]; then
   echo ""
   echo "==> Assigning the read-only catalog role on the subscription (regions, sizes, quotas, versions)..."

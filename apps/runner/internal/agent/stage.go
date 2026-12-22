@@ -38,8 +38,12 @@ import (
 // ConnectorCredentials) are dropped by JSON, so they are carried explicitly and
 // reattached in runDeployStage.
 type stageDeployPayload struct {
-	ProjectConfig        *types.ProjectConfig        `json:"project_config"`
-	CloudAccountID       string                      `json:"cloud_account_id"`
+	ProjectConfig  *types.ProjectConfig `json:"project_config"`
+	CloudAccountID string               `json:"cloud_account_id"`
+	// CloudResourceGroup is ProjectConfig.CloudResourceGroup (a resource-group-scoped Azure
+	// connection's one group), which JSON drops like CloudAccountID; without it the template
+	// would deploy as if the connection were subscription-scoped.
+	CloudResourceGroup   string                      `json:"cloud_resource_group,omitempty"`
 	ConnectorCredentials []types.ConnectorCredential `json:"connector_credentials"`
 	Provider             string                      `json:"provider"`
 	DryRun               bool                        `json:"dry_run"`
@@ -74,8 +78,12 @@ type stageDeployPayload struct {
 // stageDestroyPayload reconstructs provisioner.DestroyParams for a teardown (DryRun=false) or a
 // destroy-mode plan (DryRun=true), the same split stageDeployPayload makes for deploy and plan.
 type stageDestroyPayload struct {
-	ProjectConfig        *types.ProjectConfig        `json:"project_config"`
-	CloudAccountID       string                      `json:"cloud_account_id"`
+	ProjectConfig  *types.ProjectConfig `json:"project_config"`
+	CloudAccountID string               `json:"cloud_account_id"`
+	// CloudResourceGroup is ProjectConfig.CloudResourceGroup (a resource-group-scoped Azure
+	// connection's one group), which JSON drops like CloudAccountID; without it the template
+	// would deploy as if the connection were subscription-scoped.
+	CloudResourceGroup   string                      `json:"cloud_resource_group,omitempty"`
 	ConnectorCredentials []types.ConnectorCredential `json:"connector_credentials"`
 	Provider             string                      `json:"provider"`
 	TemplatesDir         string                      `json:"templates_dir"`
@@ -120,14 +128,18 @@ type stageIacScanPayload struct {
 // git/state tokens cross via the child's allowlisted env (stageSecrets), not the payload.
 type stageDriftPayload struct {
 	// GitProviders is ProjectConfig.GitProviders, carried explicitly as in stageDeployPayload.
-	GitProviders    map[string]string    `json:"git_providers,omitempty"`
-	ProjectConfig   *types.ProjectConfig `json:"project_config"`
-	CloudAccountID  string               `json:"cloud_account_id"`
-	Provider        string               `json:"provider"`
-	TemplatesDir    string               `json:"templates_dir,omitempty"`
-	CategoriesDir   string               `json:"categories_dir,omitempty"`
-	StateConsoleURL string               `json:"state_console_url"`
-	JobID           string               `json:"job_id"`
+	GitProviders   map[string]string    `json:"git_providers,omitempty"`
+	ProjectConfig  *types.ProjectConfig `json:"project_config"`
+	CloudAccountID string               `json:"cloud_account_id"`
+	// CloudResourceGroup is ProjectConfig.CloudResourceGroup (a resource-group-scoped Azure
+	// connection's one group), which JSON drops like CloudAccountID; without it the template
+	// would deploy as if the connection were subscription-scoped.
+	CloudResourceGroup string `json:"cloud_resource_group,omitempty"`
+	Provider           string `json:"provider"`
+	TemplatesDir       string `json:"templates_dir,omitempty"`
+	CategoriesDir      string `json:"categories_dir,omitempty"`
+	StateConsoleURL    string `json:"state_console_url"`
+	JobID              string `json:"job_id"`
 	// Bundled is a drift run over Alethia's bundled templates rather than a BYO module: it also
 	// reads the cluster's evidence for the drift classification and runs the day-2 inspection, and
 	// hands that inspection back in result.json (DayTwo). Both need the workspace outputs, which
@@ -258,6 +270,7 @@ func buildDeployPayload(vc *types.ProjectConfig, provider string, dryRun bool, p
 		GitProviders:          vc.GitProviders,
 		ProjectConfig:         &cfg,
 		CloudAccountID:        vc.CloudAccountID,
+		CloudResourceGroup:    vc.CloudResourceGroup,
 		ConnectorCredentials:  vc.ConnectorCredentials,
 		Provider:              provider,
 		DryRun:                dryRun,
@@ -321,6 +334,7 @@ func buildDestroyPayload(vc *types.ProjectConfig, provider, templatesDir, catego
 	return stageDestroyPayload{
 		ProjectConfig:        &cfg,
 		CloudAccountID:       vc.CloudAccountID,
+		CloudResourceGroup:   vc.CloudResourceGroup,
 		ConnectorCredentials: vc.ConnectorCredentials,
 		Provider:             provider,
 		TemplatesDir:         templatesDir,
@@ -338,6 +352,7 @@ func buildDestroyPayload(vc *types.ProjectConfig, provider, templatesDir, catego
 func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets, workDir string, stdout, stderr io.Writer) error {
 	vc := p.ProjectConfig
 	vc.CloudAccountID = p.CloudAccountID
+	vc.CloudResourceGroup = p.CloudResourceGroup
 	vc.ConnectorCredentials = p.ConnectorCredentials
 	vc.GitAccessToken = sec.GitToken
 	vc.GitProviders = p.GitProviders
@@ -398,6 +413,7 @@ func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets,
 func runDestroyStage(ctx context.Context, p stageDestroyPayload, sec stageSecrets, workDir string, stdout, stderr io.Writer) error {
 	vc := p.ProjectConfig
 	vc.CloudAccountID = p.CloudAccountID
+	vc.CloudResourceGroup = p.CloudResourceGroup
 	vc.ConnectorCredentials = p.ConnectorCredentials
 
 	if p.DryRun {
@@ -476,14 +492,15 @@ func buildDriftPayload(vc *types.ProjectConfig, provider, templatesDir, categori
 	cfg := *vc // shallow copy — don't mutate the caller's config
 	cfg.GitAccessToken = ""
 	return stageDriftPayload{
-		GitProviders:    vc.GitProviders,
-		ProjectConfig:   &cfg,
-		CloudAccountID:  vc.CloudAccountID,
-		Provider:        provider,
-		TemplatesDir:    templatesDir,
-		CategoriesDir:   categoriesDir,
-		StateConsoleURL: stateConsoleURL,
-		JobID:           jobID,
+		GitProviders:       vc.GitProviders,
+		ProjectConfig:      &cfg,
+		CloudAccountID:     vc.CloudAccountID,
+		CloudResourceGroup: vc.CloudResourceGroup,
+		Provider:           provider,
+		TemplatesDir:       templatesDir,
+		CategoriesDir:      categoriesDir,
+		StateConsoleURL:    stateConsoleURL,
+		JobID:              jobID,
 	}
 }
 
@@ -606,6 +623,7 @@ func engineCatalog() (compat.EngineCatalog, error) {
 func runDriftStage(ctx context.Context, p stageDriftPayload, sec stageSecrets, workDir string, stdout, stderr io.Writer) error {
 	vc := p.ProjectConfig
 	vc.CloudAccountID = p.CloudAccountID
+	vc.CloudResourceGroup = p.CloudResourceGroup
 	vc.GitAccessToken = sec.GitToken
 	vc.GitProviders = p.GitProviders
 	if p.ConnectorCredentials != nil {

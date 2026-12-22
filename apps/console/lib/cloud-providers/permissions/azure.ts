@@ -327,3 +327,41 @@ export async function azureSelfTrustFinding(
 	}
 	return null;
 }
+
+/**
+ * The write actions a resource-group-scoped connection's identity holds ABOVE its group, or null when
+ * that cannot be read (or the connection is subscription-scoped). Read from the identity's effective
+ * permissions at the subscription, which carry exactly the assignments at the subscription and above
+ * (management groups) — so the group's own role, the identity's Reader on itself and the read-only
+ * catalog role never appear as writes here. An entry's subtractions apply to that entry only.
+ *
+ * Any write here means the connection is not confined to its group: a deploy could create or change
+ * resources outside it (beta run 2026-12-22: a subscription-wide assignment left from an earlier
+ * subscription-scoped setup). The caller refuses plans and deploys on it.
+ */
+export async function azureConfinementBreach(
+	connection: AzureConnectorScope,
+	port: AzureArmPort,
+): Promise<string[] | null> {
+	if (!connection.resourceGroup) return null;
+	const entries = await orNull(() => port.permissions(`/subscriptions/${connection.subscriptionId}`));
+	if (entries === null) return null;
+	const isRead = (a: string) => /\/read$/i.test(a);
+	const writes = new Set<string>();
+	for (const e of entries) {
+		for (const a of e.actions) {
+			if (!isRead(a) && !e.notActions.some((n) => actionMatches(n, a))) writes.add(a);
+		}
+		for (const a of e.dataActions) {
+			if (!isRead(a) && !e.notDataActions.some((n) => actionMatches(n, a))) writes.add(a);
+		}
+	}
+	return [...writes].sort();
+}
+
+/** The refusal for a resource-group-scoped connection that is not confined to its group. */
+export function azureConfinementRefusal(resourceGroup: string, clientId: string, writes: readonly string[]): string {
+	const shown = writes.slice(0, 3).join(", ");
+	const more = writes.length > 3 ? ` and ${writes.length - 3} more` : "";
+	return `This Azure connection is scoped to resource group ${resourceGroup}, but its managed identity (${clientId}) can also write outside it (${shown}${more}), through a role assignment on the subscription or above. Plans and deploys on it are refused until that assignment is removed: list them with \`az role assignment list --assignee ${clientId} --all\`, or re-run the setup with ALETHIA_AZURE_RESOURCE_GROUP=${resourceGroup}, which removes Alethia's own and names the rest.`;
+}
