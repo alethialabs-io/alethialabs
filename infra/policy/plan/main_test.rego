@@ -57,14 +57,14 @@ test_aws_admin_attachment_denied if {
 	count(deny) == 1 with input as plan([rc("aws_iam_role_policy_attachment", ["create"], {"policy_arn": "arn:aws:iam::aws:policy/AdministratorAccess"}, {})])
 }
 
-test_azure_tags_without_managedby_warn if {
-	count(warn) == 1 with input as plan([rc("azurerm_storage_account", ["create"], {"tags": {"Service": "x"}}, {})])
+test_azure_tags_without_managedby_denied if {
+	count(deny) == 1 with input as plan([rc("azurerm_storage_account", ["create"], {"tags": {"Service": "x"}}, {})])
 }
 
 test_azure_tags_with_managedby_quiet if {
-	count(warn) == 0 with input as plan([rc("azurerm_storage_account", ["create"], {"tags": {"ManagedBy": "opentofu"}}, {})])
+	count(deny) == 0 with input as plan([rc("azurerm_storage_account", ["create"], {"tags": {"ManagedBy": "opentofu"}}, {})])
 }
 
-test_gcp_labels_without_managed_by_warn if {
-	count(warn) == 1 with input as plan([rc("google_storage_bucket", ["create"], {"labels": {"service": "x"}}, {})])
+test_gcp_labels_without_managed_by_denied if {
+	count(deny) == 1 with input as plan([rc("google_storage_bucket", ["create"], {"labels": {"service": "x"}}, {})])
 }

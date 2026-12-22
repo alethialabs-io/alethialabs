@@ -83,9 +83,8 @@ deny contains msg if {
 # `tags`/`labels` map and drops them is invisible to both. AWS is not judged here: it carries the
 # tags through provider `default_tags`, which a mocked plan cannot show (`tags_all` is computed).
 #
-# WARN, not deny, on introduction: the rule is new and its first run measures how many resources
-# already miss the key. Promote it to deny once that count is zero.
-warn contains msg if {
+# DENY: its first CI run (2026-12-22) measured zero misses on every snapshotted plan.
+deny contains msg if {
 	some rc in managed
 	startswith(rc.type, "azurerm_")
 	known(rc, "tags")
@@ -94,7 +93,7 @@ warn contains msg if {
 	msg := sprintf("%s: sets tags without ManagedBy (azure_base_tags); the e2e sweep and cost reports cannot attribute it", [rc.address])
 }
 
-warn contains msg if {
+deny contains msg if {
 	some rc in managed
 	startswith(rc.type, "google_")
 	known(rc, "labels")
