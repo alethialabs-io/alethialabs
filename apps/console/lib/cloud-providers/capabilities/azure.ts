@@ -12,12 +12,13 @@
 // limit of 0 → still unlaunchable. Availability is design-time GUIDANCE, never a hard gate; best-effort.
 
 import { getServiceDb } from "@/lib/db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
 	type CapabilityLaunchable,
 	type CapabilityLaunchableReason,
 	cloudCapabilityInstanceTypes,
 	cloudCapabilityRegions,
+	cloudIdentities,
 } from "@/lib/db/schema";
 import { assumeAzureIdentity } from "../session/azure";
 import { softRemoveUnseen } from "../inventory/upsert";
@@ -133,6 +134,29 @@ export async function syncAzureCapabilities(
 	const token = await azureToken(tenantId, clientId, workloadSubjectFor(identity.org_id));
 	const db = getServiceDb();
 	const identityId = identity.id;
+
+	// A connection scoped to one resource group deploys into it: record the group's location, which
+	// is where a new project on this connection starts. First, because the subscription-wide reads
+	// below need the optional catalog role and may be refused; this read is inside the group's scope.
+	const resourceGroup = identity.credentials.resource_group;
+	if (resourceGroup) {
+		try {
+			const group = await armGet<{ location?: string }>(
+				`${ARM}/subscriptions/${subscriptionId}/resourceGroups/${encodeURIComponent(resourceGroup)}?api-version=2021-04-01`,
+				token,
+			);
+			if (group.location) {
+				await db
+					.update(cloudIdentities)
+					.set({
+						credentials: sql`${cloudIdentities.credentials} || jsonb_build_object('resource_group_location', ${group.location.toLowerCase()}::text)`,
+					})
+					.where(eq(cloudIdentities.id, identityId));
+			}
+		} catch {
+			// Best-effort: without it the picker falls back to its other defaults.
+		}
+	}
 
 	// Physical locations the subscription can use.
 	const locations = await armList<AzureLocation>(

@@ -8,9 +8,11 @@
 
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { JobFailureSummary } from "@/app/(private)/[org]/~/jobs/[id]/job-failure-summary";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
+import { orpc } from "@/lib/rpc/client";
 
 /** One refused IAM policy create, as tofu prints it without colour. */
 function denied(n: number): string {
@@ -75,5 +77,38 @@ describe("JobFailureSummary", () => {
 		expect(screen.getByText("runner lost its connection")).toBeInTheDocument();
 		expect(screen.queryByRole("list", { name: "Errors by cause" })).toBeNull();
 		expect(screen.queryByTestId("failure-advice")).toBeNull();
+	});
+});
+
+// Beta run 12-22: a deploy failed with AKSCapacityHeavyUsage in swedencentral, on a subscription that
+// cannot use westeurope. The page suggests regions the ACCOUNT can use, never the failed one or one
+// its subscription refuses.
+describe("JobFailureSummary — a region with no capacity", () => {
+	const AZ = "33333333-3333-4333-8333-333333333333";
+	const aks =
+		'Error: creating Kubernetes Cluster: performing CreateOrUpdate: unexpected status 400 (400 Bad Request) with response: {\n  "code": "AKSCapacityHeavyUsage",\n  "message": "Creating a new cluster is unavailable at this time in region swedencentral."\n }\n\n  with module.aks[0].azurerm_kubernetes_cluster.this,\n';
+
+	it("names regions the account can use instead, nearest first", () => {
+		const client = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
+		client.setQueryData(orpc.connectors.regionAvailability.queryKey({ input: { identityId: AZ } }), {
+			identityId: AZ,
+			provider: "azure",
+			homeRegion: "swedencentral",
+			unavailable: ["westeurope"],
+		});
+		render(
+			<QueryClientProvider client={client}>
+				<JobFailureSummary
+					logs={logOf(aks)}
+					errorMessage={`tofu apply failed: ${aks}`}
+					executionMetadata={{}}
+					cloudIdentityId={AZ}
+					configSnapshot={{ region: "swedencentral" }}
+				/>
+			</QueryClientProvider>,
+		);
+		const line = screen.getByTestId("failure-alternatives");
+		expect(line).toHaveTextContent(/^Regions this account can use instead: [a-z0-9]+(, [a-z0-9]+)*\.$/);
+		expect(line.textContent).not.toMatch(/swedencentral|westeurope/);
 	});
 });

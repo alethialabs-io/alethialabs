@@ -23,6 +23,8 @@ interface RegionSelectProps {
 	value: string;
 	onChange: (region: string) => void;
 	disabled?: boolean;
+	/** Regions the chosen account cannot use: shown, disabled, and said so — never offered. */
+	unavailable?: readonly string[];
 }
 
 /**
@@ -35,8 +37,10 @@ export function RegionSelect({
 	value,
 	onChange,
 	disabled,
+	unavailable = [],
 }: RegionSelectProps) {
 	const t = useTranslations("projects.create.fields");
+	const blocked = new Set(unavailable);
 	const groups = groupRegions(
 		Object.keys(REGION_LABELS[provider] ?? {}),
 		provider,
@@ -52,12 +56,15 @@ export function RegionSelect({
 					<SelectGroup key={g.group}>
 						<SelectLabel>{g.group}</SelectLabel>
 						{g.regions.map((r) => (
-							<SelectItem key={r.value} value={r.value}>
+							<SelectItem key={r.value} value={r.value} disabled={blocked.has(r.value)}>
 								<span className="flex items-center gap-2">
 									{r.label}
 									<span className="font-mono text-ui-xs text-muted-foreground">
 										{r.value}
 									</span>
+									{blocked.has(r.value) ? (
+										<span className="text-ui-xs text-muted-foreground">{t("regionUnavailable")}</span>
+									) : null}
 								</span>
 							</SelectItem>
 						))}
