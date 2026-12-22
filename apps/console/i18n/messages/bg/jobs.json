@@ -255,6 +255,7 @@
 		"jumpToLatest": "Към най-новото"
 	},
 	"failureSummary": {
+		"tryRegions": "Региони, които този акаунт може да използва вместо това: {regions}.",
 		"andMore": " и още {count}",
 		"byCause": "Грешки по причина",
 		"showMoreCauses": "Покажете още {count, plural, one {# причина} other {# причини}}",
