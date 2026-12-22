@@ -1016,6 +1016,22 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		snapshot:     full,
 	})
 
+	// (7b) IDEMPOTENCY (management/research/2026-12-22-iac-e2e-testing-strategy.md §3.3). A real
+	//      DETECT_DRIFT re-plans the state this deploy just wrote; anything it would change is a
+	//      perpetual diff a customer would read as drift. Ratcheted against
+	//      demos/proofs/perpetual-diff-baseline.json; ALETHIA_E2E_IDEMPOTENCY picks off / measure /
+	//      enforce, and it stands down when the soak runs (its baseline read is this measurement).
+	remintBefore("the idempotency re-plan")
+	runT2Idempotency(t, ctx, cp, soakParams{
+		project:     project,
+		env:         env,
+		provider:    provider,
+		region:      region,
+		clusterName: clusterName,
+		deployJobID: jobID,
+		owner:       owner,
+	})
+
 	// (8) SOAK / day-2 window (BYOC A0.3). Opt-in via ALETHIA_E2E_SOAK — unset ⇒ a clean
 	//     skip (everything above is the unchanged base T2 proof). Runs AFTER the readiness +
 	//     ArgoCD asserts and BEFORE this function returns, so the GUARANTEED t.Cleanup
