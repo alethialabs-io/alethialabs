@@ -508,12 +508,18 @@ export async function PUT(
 						// advances, so the gate below can actually see a delta.
 						// Best-effort: a plan that priced nothing (no Infracost key on the runner) is still
 						// a perfectly good plan — cost is an overlay, never a reason to fail the job.
-						if (job.project_id && job.environment_id && execution_metadata?.cost_breakdown) {
+						//
+						// Read from the STORED metadata (`job`, selected after the merge above), not this
+						// request's body: the runner posts its plan metadata with PROCESSING and its SUCCESS
+						// with none, so the body never carried `cost_breakdown` and no plan's cost was ever
+						// recorded here (prod, 2026-12-22).
+						const storedBreakdown = job.execution_metadata?.cost_breakdown;
+						if (job.project_id && job.environment_id && storedBreakdown) {
 							await recordEnvironmentCost({
 								projectId: job.project_id,
 								environmentId: job.environment_id,
 								planJobId: jobId,
-								costBreakdown: execution_metadata.cost_breakdown,
+								costBreakdown: storedBreakdown,
 							}).catch((err) =>
 								jlog.error("record environment cost error", { err }),
 							);

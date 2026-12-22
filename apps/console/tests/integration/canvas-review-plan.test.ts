@@ -23,7 +23,6 @@ import { getServiceDb } from "@/lib/db";
 import {
 	auditLog,
 	authzActivityLog,
-	environmentCost,
 	grants,
 	jobs,
 	member,
@@ -79,7 +78,7 @@ async function audit(action: "UPDATED" | "PROVISIONED", seconds: number): Promis
 }
 
 /** Queues one finished job of the environment at `seconds`. */
-function job(type: "PLAN" | "DEPLOY", seconds: number): Promise<string> {
+function job(type: "PLAN" | "DEPLOY", seconds: number, costBreakdown?: Record<string, unknown>): Promise<string> {
 	return seedJob(ADMIN, ORG, {
 		project_id: P,
 		environment_id: env,
@@ -95,6 +94,7 @@ function job(type: "PLAN" | "DEPLOY", seconds: number): Promise<string> {
 							],
 						},
 						verify_receipt: RECEIPT,
+						...(costBreakdown ? { cost_breakdown: costBreakdown } : {}),
 					},
 				}
 			: {}),
@@ -169,14 +169,8 @@ describeIfDb("canvas.reviewPlan over one environment's save, plan and deploy (#6
 
 	it("a plan queued after a save is current, and carries its job id, revision and digest", async () => {
 		firstSave = await audit("UPDATED", 10);
-		firstPlan = await job("PLAN", 20);
-		await getServiceDb().insert(environmentCost).values({
-			project_id: P,
-			environment_id: env,
-			plan_job_id: firstPlan,
-			total_monthly: 212.4,
-			currency: "EUR",
-		});
+		// Priced on the job itself, as the runner records it (lib/plan/plan-cost.ts reads it).
+		firstPlan = await job("PLAN", 20, { currency: "EUR", totalMonthlyCost: "212.4000", diffTotalMonthlyCost: "212.4000" });
 		expect(await review()).toEqual({
 			environmentId: env,
 			planJobId: firstPlan,
