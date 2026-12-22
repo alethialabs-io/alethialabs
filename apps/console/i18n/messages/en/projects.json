@@ -90,7 +90,8 @@
 			"region": "Region",
 			"projectName": "Project name",
 			"estimate": "Estimate",
-			"selectRegion": "Select a region"
+			"selectRegion": "Select a region",
+			"regionUnavailable": "Not available for this account"
 		},
 		"cloud": {
 			"pricing": "Pricing",
@@ -115,6 +116,7 @@
 		"draftNote": "Creates a draft. Nothing is provisioned until you deploy from Architecture.",
 		"submit": "Create project",
 		"regionReason": {
+			"account": "Where this account's resource group is",
 			"scan": "From the scan",
 			"projects": "Where your other {cloud} projects run",
 			"location": "Nearest to you",
