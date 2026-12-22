@@ -7,7 +7,8 @@
 // sources, so syncing here keeps all serving paths in lock-step.
 // Run: node scripts/sync-connector-assets.mjs
 
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const PAIRS = [
 	[
@@ -83,6 +84,25 @@ const PAIRS = [
 	],
 ];
 
+/**
+ * The sha256 of each setup script, in `sha256sum`/`shasum -a 256 -c` format, served beside the scripts
+ * as /connector-setup.sha256 (and at https://get.alethialabs.io/connector-setup.sha256), so a person
+ * can verify a download before running it. Computed from the canonical sources in infra/connector/.
+ */
+const CHECKSUMS = "apps/console/public/connector-setup.sha256";
+function connectorChecksums() {
+	// Every cloud directory under infra/connector that ships a setup script — derived, not listed.
+	return readdirSync("infra/connector")
+		.filter((cloud) => existsSync(`infra/connector/${cloud}/alethia-${cloud}-setup.sh`))
+		.sort()
+		.map((cloud) => {
+			const file = `alethia-${cloud}-setup.sh`;
+			const hex = createHash("sha256").update(readFileSync(`infra/connector/${cloud}/${file}`)).digest("hex");
+			return `${hex}  ${file}\n`;
+		})
+		.join("");
+}
+
 let synced = 0;
 for (const [src, copy] of PAIRS) {
 	const before = (() => {
@@ -96,6 +116,19 @@ for (const [src, copy] of PAIRS) {
 	if (before !== next) {
 		writeFileSync(copy, next);
 		console.log(`  synced ${copy}`);
+		synced++;
+	}
+}
+
+{
+	const next = connectorChecksums();
+	let before = null;
+	try {
+		before = readFileSync(CHECKSUMS, "utf8");
+	} catch {}
+	if (before !== next) {
+		writeFileSync(CHECKSUMS, next);
+		console.log(`  wrote ${CHECKSUMS}`);
 		synced++;
 	}
 }
