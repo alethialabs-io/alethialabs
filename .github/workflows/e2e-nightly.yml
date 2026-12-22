@@ -1998,7 +1998,10 @@ jobs:
           # Post-apply idempotency re-plan (test/e2e/t2_idempotency.go): `measure` records perpetual
           # diffs into the bundle without failing; vars.E2E_IDEMPOTENCY=enforce makes a NEW one red.
           ALETHIA_E2E_IDEMPOTENCY_SUMMARY: ${{ runner.temp }}/idempotency-summary.json
-          ALETHIA_E2E_IDEMPOTENCY: ${{ vars.E2E_IDEMPOTENCY || 'measure' }}
+          # PER CLOUD: vars.E2E_IDEMPOTENCY_ENFORCE is a comma list of clouds (e.g. `aws,hetzner`) whose
+          # leg fails on a NEW post-apply change; every other cloud measures. Enforce a cloud only after
+          # one of its real runs reads `new: []` in idempotency-summary.json.
+          ALETHIA_E2E_IDEMPOTENCY: ${{ contains(format(',{0},', vars.E2E_IDEMPOTENCY_ENFORCE), format(',{0},', matrix.provider)) && 'enforce' || (vars.E2E_IDEMPOTENCY || 'measure') }}
           # ── ArgoCD convergence counts (#2688). Written by AssertArgoAppsHealthy at the moment
           #    it asserts, because that is the ONLY moment the numbers exist: the proof capture
           #    runs after t.Cleanup has destroyed the cluster, so it counted a cluster that was
