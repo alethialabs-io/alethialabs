@@ -1,0 +1,118 @@
+{
+  "$comment": "Perpetual diffs: resources a real DETECT_DRIFT found planning a change right AFTER a clean apply, per cloud. Read by test/e2e/t2_idempotency.go as a ratchet: a drifted address NOT listed here is a new non-idempotent resource (FAIL under ALETHIA_E2E_IDEMPOTENCY=enforce, recorded under measure); a listed address that comes back clean is logged as CLEARED, remove it. Seeded from the committed day-2 soak baselines (drift_baseline) of August 2026; later soak runs on the same clouds read 0, so several entries are expected to clear. Every entry needs an issue or a note.",
+  "clouds": {
+    "aws": [
+      {
+        "address": "module.common_vpc[0].aws_default_network_acl.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: egress[0].icmp_code, egress[0].icmp_type, egress[1].icmp_code, egress[1].icmp_type, ingress[0].icmp_code, ingress[0].icmp_type, ingress[1].icmp_code, ingress[1].icmp_type, subnet_ids)"
+      },
+      {
+        "address": "module.common_vpc[0].aws_eip.nat[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: association_id, network_interface, private_dns, private_ip)"
+      },
+      {
+        "address": "module.common_vpc[0].aws_route_table.private[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: route)"
+      },
+      {
+        "address": "module.common_vpc[0].aws_route_table.public[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: route)"
+      },
+      {
+        "address": "module.eks[0].module.eks.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns)"
+      },
+      {
+        "address": "module.eks[0].module.eks.aws_security_group.cluster[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: egress, ingress)"
+      },
+      {
+        "address": "module.eks[0].module.eks.aws_security_group.node[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: egress, ingress)"
+      },
+      {
+        "address": "module.eks[0].module.eks.module.eks_managed_node_group[\"eks_workers\"].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns)"
+      },
+      {
+        "address": "module.eks[0].module.iam_assumable_role_admin_aws_load_balancer_controller.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.eks[0].module.iam_assumable_role_admin_secrets_operator.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.eks[0].module.iam_assumable_role_external_dns.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.eks[0].module.irsa-ebs-csi.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.eks[0].module.vpc_cni_irsa.aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.irsa_ai_bedrock[0].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.irsa_alethia_agent[0].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.irsa_fluentbit_cloudwatch[0].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.irsa_karpenter[0].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      },
+      {
+        "address": "module.karpenter[0].aws_sqs_queue.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: policy, tags)"
+      },
+      {
+        "address": "module.s3_bucket_irsa_role[0].aws_iam_role.this[0]",
+        "note": "measured post-apply in demos/proofs/aws/20260828T190408Z (attrs: managed_policy_arns, tags)"
+      }
+    ],
+    "hetzner": [
+      {
+        "address": "hcloud_firewall.this",
+        "note": "measured post-apply in demos/proofs/hetzner/20260825T192100Z (attrs: apply_to)"
+      },
+      {
+        "address": "hcloud_primary_ip.control_plane_ipv4[0]",
+        "note": "measured post-apply in demos/proofs/hetzner/20260825T192100Z (attrs: assignee_id)"
+      },
+      {
+        "address": "hcloud_primary_ip.worker_ipv4[0]",
+        "note": "measured post-apply in demos/proofs/hetzner/20260825T192100Z (attrs: assignee_id)"
+      },
+      {
+        "address": "talos_cluster_kubeconfig.this",
+        "note": "measured post-apply in demos/proofs/hetzner/20260825T192100Z"
+      },
+      {
+        "address": "talos_machine_secrets.this",
+        "note": "measured post-apply in demos/proofs/hetzner/20260825T192100Z"
+      }
+    ],
+    "azure": [
+      {
+        "address": "module.vnet[0].azurerm_virtual_network.this",
+        "note": "measured post-apply in demos/proofs/azure/20260825T235236Z (attrs: subnet)"
+      }
+    ],
+    "gcp": [
+      {
+        "address": "module.gke[0].google_container_cluster.cluster",
+        "note": "measured post-apply in demos/proofs/gcp/20260825T210602Z (attrs: node_config, node_pool)"
+      }
+    ],
+    "alibaba": []
+  }
+}
