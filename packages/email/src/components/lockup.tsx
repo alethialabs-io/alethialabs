@@ -18,8 +18,8 @@ import { Img } from "@react-email/components";
  */
 export const EMAIL_LOCKUP = { path: "/brand/email/alethia-lockup.png", width: 107, height: 23 } as const;
 
-/** Alethia's own console, which serves the lockup when the sender names no origin of its own. */
-export const DEFAULT_EMAIL_ASSET_ORIGIN = "https://console.alethialabs.io";
+/** alethialabs.io serves the lockup (`/brand/email/alethia-lockup.png`) when the sender names no origin of its own. console.alethialabs.io does not resolve. */
+export const DEFAULT_EMAIL_ASSET_ORIGIN = "https://alethialabs.io";
 
 /** The lockup image, at `scale` of its natural size (the header uses 1, the footer less). */
 export function EmailLockup({ scale = 1, origin = DEFAULT_EMAIL_ASSET_ORIGIN }: { scale?: number; origin?: string }) {
