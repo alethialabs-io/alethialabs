@@ -79,8 +79,14 @@ const fake = vi.hoisted(() => {
 		}
 	}
 
+	/** Every `db.select(fields)` argument, in order (undefined for a bare `select()`). */
+	const selectedFields: unknown[] = [];
+
 	const db = {
-		select: () => new Chain("select"),
+		select: (fields?: unknown) => {
+			selectedFields.push(fields);
+			return new Chain("select");
+		},
 		insert: () => new Chain("insert"),
 		update: () => new Chain("update"),
 	};
@@ -92,13 +98,20 @@ const fake = vi.hoisted(() => {
 		inserted.length = 0;
 		updated.length = 0;
 		updateCounts.length = 0;
+		selectedFields.length = 0;
 	}
 
-	return { db, selects, insertReturns, inserted, updated, updateCounts, reset };
+	return { db, selects, insertReturns, inserted, updated, updateCounts, selectedFields, reset };
 });
 
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fake.db }));
-vi.mock("@/lib/db/env-status", () => ({ transitionEnv: vi.fn(async () => true) }));
+// The live fingerprint and the torn-down test are SQL, asserted against Postgres in
+// tests/integration/env-torn-down.test.ts; here they are markers the source read must select.
+vi.mock("@/lib/db/env-status", () => ({
+	transitionEnv: vi.fn(async () => true),
+	liveDeployedHashSql: () => "LIVE_DEPLOYED_HASH",
+	tornDownSql: () => "TORN_DOWN",
+}));
 vi.mock("@/lib/billing/job-quota", () => ({ assertJobQuotaAllowed: vi.fn(async () => undefined) }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/cost/previous-environment-cost", () => ({
@@ -379,6 +392,31 @@ describe("advancePromotionOnPlan", () => {
 			expect.objectContaining({
 				status: "BLOCKED",
 				error_message: "1 unwaived hard control failure(s)",
+			}),
+		]);
+	});
+
+	// Beta-r3, 2026-12-21: an environment destroyed before #9810 kept its fingerprint. Read through
+	// `liveDeployedHashSql`, the database answers NULL for it, and the gate fails — even with a drift
+	// record from before the teardown that said "in sync".
+	it("reads the source's fingerprint through liveDeployedHashSql, so a destroyed source fails the gate", async () => {
+		const rules = rulesRow({ require_predecessor: true });
+		fake.selects.push([{ ...PROMOTION, plan_job_id: null }], [PLAN_JOB]);
+		scriptGateContext({
+			rules,
+			source: { ...SOURCE_ENV, deployed_config_hash: null, last_deployed_at: null, torn_down: true },
+			drift: { in_sync: false },
+		});
+
+		await advancePromotionOnPlan("plan-1");
+
+		expect(fake.selectedFields).toContainEqual(
+			expect.objectContaining({ deployed_config_hash: "LIVE_DEPLOYED_HASH", torn_down: "TORN_DOWN" }),
+		);
+		expect(fake.updated).toEqual([
+			expect.objectContaining({
+				status: "BLOCKED",
+				error_message: "Predecessor hasn't deployed this design yet",
 			}),
 		]);
 	});
