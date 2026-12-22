@@ -44,7 +44,7 @@ const DEFAULTS: AzureConnectValues = { subscriptionId: "", resourceGroup: "", te
 /** The resource-group field's label and help. */
 const RESOURCE_GROUP_COPY = {
 	label: "Resource group (optional)",
-	help: "Scope Alethia to ONE existing resource group instead of the whole subscription — for a subscription shared with other teams, or when you hold Owner only on a group. Projects then deploy into that group and nothing outside it. Leave empty for the subscription scope.",
+	help: "Scope Alethia to ONE existing resource group instead of the whole subscription — for a subscription you share with others, or when you are Owner of a group only. Projects then deploy into that group and nothing outside it. Leave empty for the subscription scope.",
 };
 
 /**
