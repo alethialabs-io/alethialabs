@@ -68,3 +68,28 @@ test_azure_tags_with_managedby_quiet if {
 test_gcp_labels_without_managed_by_denied if {
 	count(deny) == 1 with input as plan([rc("google_storage_bucket", ["create"], {"labels": {"service": "x"}}, {})])
 }
+
+test_talos_stored_kubeconfig_denied if {
+	count(deny) == 1 with input as plan([rc("talos_cluster_kubeconfig", ["create"], {}, {})])
+}
+
+test_talos_kubeconfig_forget_allowed if {
+	# The migration's own plan: the resource is forgotten, never created or destroyed. (Rule 1 still
+	# flags a non-create action in a FRESH plan; this rule must not add a second finding.)
+	denials := deny with input as plan([rc("talos_cluster_kubeconfig", ["forget"], {}, {})])
+	count([m | some m in denials; contains(m, "admin kubeconfig")]) == 0
+}
+
+test_talos_kubeconfig_output_denied if {
+	count(deny) == 1 with input as {
+		"resource_changes": [rc("talos_machine_secrets", ["create"], {}, {})],
+		"output_changes": {"kubeconfig": {"actions": ["create"]}},
+	}
+}
+
+test_kubeconfig_output_on_another_cloud_is_not_this_rule if {
+	count(deny) == 0 with input as {
+		"resource_changes": [rc("aws_eks_cluster", ["create"], {}, {})],
+		"output_changes": {"kubeconfig": {"actions": ["create"]}},
+	}
+}

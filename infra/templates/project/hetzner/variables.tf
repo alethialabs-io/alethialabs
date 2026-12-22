@@ -318,8 +318,8 @@ variable "admin_kubeconfig_cert_lifetime" {
   # so a cluster still at the old 24h refuses admin mints until its next deploy applies this.
   # Nothing in the platform holds one certificate for longer than a step: the dedicated deploy
   # re-mints from the state's talosconfig before each post-apply step, and probe, drift and destroy
-  # mint per use (#5330, packages/core/provisioner/talos_remint.go). The `kubeconfig` output's
-  # stored certificate is therefore stale an hour after each apply, by design; nothing reads it.
+  # mint per use (#5330, packages/core/provisioner/talos_remint.go), and no kubeconfig is stored in
+  # state at all (talos.tf, the `removed` block).
   # Changing this on an existing cluster is a no-reboot apply on Talos v1.13.6: the whole `.cluster`
   # section is CanApplyImmediate (see #5331 for the sources).
   default = "1h0m0s"

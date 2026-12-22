@@ -39,7 +39,7 @@ The runner copies this template verbatim, feeds it a `.tfvars.json`, then runs
 3. **Bootstrap:** `talos_machine_secrets` → `talos_machine_configuration`
    (controlplane + worker, patched to disable the default CNI + kube-proxy and
    set the pod/service CIDRs + install disk) → `talos_machine_configuration_apply`
-   per node → `talos_machine_bootstrap` → `talos_cluster_kubeconfig`.
+   per node → `talos_machine_bootstrap`. No admin kubeconfig is stored: consumers mint one from the `talosconfig` output.
 4. **CNI + cloud integration:** [Cilium](https://cilium.io/) in
    kube-proxy-replacement / native-routing mode, the
    [hcloud cloud-controller-manager](https://github.com/hetznercloud/hcloud-cloud-controller-manager),
