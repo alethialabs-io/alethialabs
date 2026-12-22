@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useMoveRegionParam } from "./use-move-region-param";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { cn } from "@repo/ui/utils";
@@ -170,6 +171,8 @@ function CanvasInner({
 	const hasDrawnNodes = useHasDrawnNodes();
 	// The board in scope: its view store holds the hand tool and what the right-hand panel shows.
 	const board = useBoard();
+	// "Move to <region>" from a capacity-failed job: the region goes into the draft, the review opens.
+	useMoveRegionParam();
 	// The middle of what the board shows, in flow coordinates — where an add lands unless it was
 	// asked for at a point. Computed here (inside the ReactFlowProvider) and handed to the palettes
 	// so they don't each need the React Flow context (and stay testable without a provider).

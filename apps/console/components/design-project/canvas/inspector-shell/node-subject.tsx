@@ -45,6 +45,7 @@ import { BindingsField } from "../inspector/bindings-field";
 import { ConfigFields } from "../inspector/config-fields";
 import { getKindConfig, type KindConfig } from "../inspector/config-schema";
 import { DangerZone } from "../inspector/danger-zone";
+import { EnvironmentRegionSetting } from "../inspector/environment-region";
 import { useNodeCapabilities } from "../inspector/use-node-capabilities";
 import { InspectorAction, InspectorFrame } from "./inspector-frame";
 import { resolveTab, useCloseInspector } from "./subject";
@@ -269,6 +270,9 @@ export function NodeSubject({ node }: { node: CanvasNode }) {
 							</Alert>
 						)}
 						{realEnv && <EnvironmentBlock env={realEnv} />}
+						{/* The project root is never drawn, so the cluster settings are where an environment's
+						    region is changed (environment-region.tsx). */}
+						{node.data.kind === "cluster" && <EnvironmentRegionSetting provider={provider} />}
 						{settingsSchema && (
 							<ConfigFields
 								schema={settingsSchema}
