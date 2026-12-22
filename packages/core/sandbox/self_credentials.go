@@ -59,3 +59,36 @@ func selfAWSCredentials(operator string, parentEnv []string, workDir string) ([]
 	}
 	return []string{"AWS_SHARED_CREDENTIALS_FILE=" + path}, nil
 }
+
+// azureOIDCTokenFileEnv names, for the azurerm provider, the federated token file a stage already
+// receives as AZURE_FEDERATED_TOKEN_FILE.
+//
+// With ARM_USE_OIDC set and no ARM_OIDC_TOKEN_FILE_PATH, azurerm looks for a token in the GitHub
+// Actions request variables (ACTIONS_ID_TOKEN_REQUEST_*), which never cross into a job container,
+// and then falls back to the Azure CLI, which the job image does not carry. A runner whose own
+// environment authenticates through the workload-identity variables (AZURE_FEDERATED_TOKEN_FILE, as a
+// pod's projected token or a CI job's refreshed assertion) therefore planned with no credential at all
+// inside a container. The file is the same one AZURE_FEDERATED_TOKEN_FILE names, already mounted
+// read-only with its directory so refreshes are seen; this only gives azurerm its own name for it.
+//
+// It returns the entry to add, or none when ARM_USE_OIDC is off, the stage already names a file for
+// azurerm, or there is no federated token file.
+func azureOIDCTokenFileEnv(childEnv []string) []string {
+	get := func(key string) string {
+		p := key + "="
+		for _, kv := range childEnv {
+			if strings.HasPrefix(kv, p) {
+				return kv[len(p):]
+			}
+		}
+		return ""
+	}
+	if !strings.EqualFold(get("ARM_USE_OIDC"), "true") || get("ARM_OIDC_TOKEN_FILE_PATH") != "" {
+		return nil
+	}
+	file := get("AZURE_FEDERATED_TOKEN_FILE")
+	if file == "" || !filepath.IsAbs(file) {
+		return nil
+	}
+	return []string{"ARM_OIDC_TOKEN_FILE_PATH=" + file}
+}

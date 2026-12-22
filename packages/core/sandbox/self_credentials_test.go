@@ -122,3 +122,57 @@ func TestAllowlistedEnv_KeepsTheStageAWSSettings(t *testing.T) {
 		t.Errorf("AllowlistedEnv = %q", got)
 	}
 }
+
+// TestAzureOIDCTokenFileEnv pins when azurerm is given the federated token file by its own name.
+func TestAzureOIDCTokenFileEnv(t *testing.T) {
+	base := []string{"ARM_USE_OIDC=true", "AZURE_FEDERATED_TOKEN_FILE=/tmp/fed/token"}
+	if got := azureOIDCTokenFileEnv(base); len(got) != 1 || got[0] != "ARM_OIDC_TOKEN_FILE_PATH=/tmp/fed/token" {
+		t.Fatalf("got %q", got)
+	}
+	for name, env := range map[string][]string{
+		"oidc off":            {"AZURE_FEDERATED_TOKEN_FILE=/tmp/fed/token"},
+		"already named":       append([]string{"ARM_OIDC_TOKEN_FILE_PATH=/w/azure-token"}, base...),
+		"no federated file":   {"ARM_USE_OIDC=true"},
+		"relative token file": {"ARM_USE_OIDC=true", "AZURE_FEDERATED_TOKEN_FILE=token"},
+	} {
+		if got := azureOIDCTokenFileEnv(env); got != nil {
+			t.Errorf("%s: want nothing, got %q", name, got)
+		}
+	}
+}
+
+// TestContainerRun_NamesTheAzureFederatedTokenForAzurerm pins the Run wiring: a runner that
+// authenticates through AZURE_FEDERATED_TOKEN_FILE starts its stage with azurerm's name for the same
+// file, and the file's directory mounted read-only.
+func TestContainerRun_NamesTheAzureFederatedTokenForAzurerm(t *testing.T) {
+	tokDir := t.TempDir()
+	tok := filepath.Join(tokDir, "azure-federated-token")
+	if err := os.WriteFile(tok, []byte("assertion"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARM_USE_OIDC", "true")
+	t.Setenv("ARM_CLIENT_ID", "client")
+	t.Setenv("AZURE_FEDERATED_TOKEN_FILE", tok)
+	t.Setenv("ARM_OIDC_TOKEN_FILE_PATH", "")
+	bin := t.TempDir()
+	argv := filepath.Join(bin, "argv")
+	runtime := filepath.Join(bin, "rt.sh")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + shellQuote(argv) + "\n" +
+		"for a in \"$@\"; do case \"$a\" in ALETHIA_STAGE_WORKDIR=*) wd=${a#ALETHIA_STAGE_WORKDIR=} ;; esac; done\n" +
+		"printf '{}' > \"$wd/result.json\"\n"
+	if err := os.WriteFile(runtime, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := Container{Runtime: runtime, Image: "img", Operator: "self"}
+	spec := Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
+	if err := c.Run(t.Context(), spec, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	b, _ := os.ReadFile(argv)
+	if !strings.Contains(string(b), "ARM_OIDC_TOKEN_FILE_PATH="+tok) {
+		t.Errorf("azurerm was not given the federated token file: %s", b)
+	}
+	if !strings.Contains(string(b), tokDir) || strings.Contains(string(b), "assertion") {
+		t.Errorf("want the token's directory mounted and the token itself absent from argv: %s", b)
+	}
+}
