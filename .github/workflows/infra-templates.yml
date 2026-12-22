@@ -14,6 +14,9 @@ on:
       - '.github/workflows/infra-templates.yml'
       # The engine catalog decides which OpenTofu releases the gate runs (IAC-P2b).
       - 'packages/core/compat/matrix.json'
+      # The plan-shape + policy layer (job `plan-shape`).
+      - 'infra/policy/**'
+      - 'scripts/ci/plan-shape.mjs'
   push:
     branches: [main]
     paths:
@@ -21,6 +24,8 @@ on:
       - 'packages/core/compat/matrix.json'
       - 'scripts/check-templates-refresh-safe.mjs'
       - 'scripts/check-templates-single-owner.mjs'
+      - 'infra/policy/**'
+      - 'scripts/ci/plan-shape.mjs'
 
 # The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba}) are
 # applied at provision time by the runner, NOT by this repo's CI. So this workflow gates them with
@@ -234,3 +239,78 @@ jobs:
         run: |
           echo "::error title=Incomplete provider lock (${{ matrix.cloud }})::infra/templates/project/${{ matrix.cloud }}/.terraform.lock.hcl does not cover the template's provider constraints. Commit the regenerated lock from the artifact terraform-lock-${{ matrix.cloud }} (gh run download ${{ github.run_id }} -n terraform-lock-${{ matrix.cloud }})."
           exit 1
+
+  # ── PLAN SHAPE + POLICY (free PR layer, docs/research: management/research/2026-12-22-iac-e2e-testing-strategy.md §3.5).
+  #
+  #    `tofu test -json -verbose` prints each run's full plan JSON. scripts/ci/plan-shape.mjs takes
+  #    the runs named in infra/templates/project/plan-shape.json, compares each plan's SHAPE (every
+  #    managed resource change as `<actions> <address>`) with the committed snapshot, and hands the
+  #    plans to conftest (infra/policy/plan). A template change that adds, drops or replaces a
+  #    resource therefore shows up in the PR diff as a snapshot change, instead of passing every
+  #    assertion its author did not think to write. Same mocked providers as the `check` job: no
+  #    credentials, no cloud calls, no cost. One engine (the runner's), because the shape is the
+  #    config's, not the engine's.
+  plan-shape:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, gcp, azure, hetzner, alibaba]
+    env:
+      CONFTEST_VERSION: "0.71.1"
+      CONFTEST_SHA256: "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: Plan-shape self-test
+        run: node scripts/ci/plan-shape.mjs --self-test
+      - name: Init (no backend, no creds)
+        working-directory: infra/templates/project/${{ matrix.cloud }}
+        run: tofu init -backend=false -input=false
+      - name: Plan shape matches the committed snapshot
+        id: shape
+        env:
+          TOFU_TEST_FETCH_ATTEMPTS: "3"
+        run: node scripts/ci/plan-shape.mjs --cloud "${{ matrix.cloud }}" --plans-out "$RUNNER_TEMP/plans"
+      # On a mismatch, regenerate so the author can commit the reviewed shape from the artifact
+      # instead of initialising five templates locally (the lock-file job above does the same).
+      - name: Regenerate the snapshot (mismatch only)
+        if: failure() && steps.shape.outcome == 'failure'
+        run: |
+          node scripts/ci/plan-shape.mjs --cloud "${{ matrix.cloud }}" --update || true
+          echo "::notice::Commit the regenerated snapshot: gh run download ${{ github.run_id }} -n plan-shape-${{ matrix.cloud }} -D infra/templates/project/${{ matrix.cloud }}/testdata/plan-shape"
+      - name: Upload the regenerated snapshot
+        if: failure() && steps.shape.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: plan-shape-${{ matrix.cloud }}
+          path: infra/templates/project/${{ matrix.cloud }}/testdata/plan-shape/
+          # `error`: --update always writes a snapshot per manifest run, so an empty capture means
+          # the regeneration itself failed — that must not read as "nothing to commit".
+          if-no-files-found: error
+      - name: Install conftest (pinned, checksum-verified)
+        if: always() && steps.shape.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          f="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/$f"
+          echo "${CONFTEST_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" conftest
+          sudo install -m 0755 "$RUNNER_TEMP/conftest" /usr/local/bin/conftest
+      - name: Policy self-test (every rule fires on its shape)
+        if: always() && steps.shape.outcome != 'skipped'
+        run: conftest verify -p infra/policy/plan
+      - name: Policy over the plans
+        if: always() && steps.shape.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          plans=("$RUNNER_TEMP"/plans/*.json)
+          if [ "${#plans[@]}" -eq 0 ]; then
+            echo "::error::no plan was extracted for ${{ matrix.cloud }} — nothing to judge"
+            exit 1
+          fi
+          conftest test -p infra/policy/plan "${plans[@]}"
