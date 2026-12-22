@@ -6,6 +6,8 @@ package aws
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -180,5 +182,44 @@ func TestWaitUntilGone(t *testing.T) {
 	cancel()
 	if _, err := WaitUntilGone(ctx, time.Minute, time.Minute, func(context.Context) ([]string, error) { return []string{"x"}, nil }); err == nil {
 		t.Error("a cancelled wait must return the context's error")
+	}
+}
+
+// TestENIHelpersReachTheEC2API drives the exported helpers through a real SDK client against a local
+// endpoint answering an empty DescribeNetworkInterfaces, so the client wiring is exercised too.
+func TestENIHelpersReachTheEC2API(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = w.Write([]byte(`<DescribeNetworkInterfacesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>r</requestId><networkInterfaceSet/></DescribeNetworkInterfacesResponse>`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("AWS_ENDPOINT_URL", srv.URL)
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_CONFIG_FILE", "/nonexistent")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_DEFAULT_PROFILE", "")
+
+	if got, err := ReapLeakedCNIInterfaces(context.Background(), "us-east-1", "vpc-1", "env-a"); err != nil || len(got) != 0 {
+		t.Errorf("reap: got %v, %v; want nothing deleted", got, err)
+	}
+	if got, err := LoadBalancerInterfacesIn(context.Background(), "us-east-1", "vpc-1"); err != nil || len(got) != 0 {
+		t.Errorf("load-balancer interfaces: got %v, %v; want none", got, err)
+	}
+}
+
+// TestENIHelpersReportAConfigError pins that a credential configuration that cannot load is an error,
+// never an empty answer.
+func TestENIHelpersReportAConfigError(t *testing.T) {
+	t.Setenv("AWS_CONFIG_FILE", "/nonexistent")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+	t.Setenv("AWS_PROFILE", "no-such-profile")
+	if _, err := ReapLeakedCNIInterfaces(context.Background(), "us-east-1", "vpc-1", "env-a"); err == nil {
+		t.Error("reap: want the configuration error")
+	}
+	if _, err := LoadBalancerInterfacesIn(context.Background(), "us-east-1", "vpc-1"); err == nil {
+		t.Error("load-balancer interfaces: want the configuration error")
 	}
 }
