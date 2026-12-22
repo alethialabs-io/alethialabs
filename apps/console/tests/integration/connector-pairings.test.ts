@@ -159,6 +159,8 @@ describeIfDb("connector_pairings — single use, binding, RLS, notify, sweep", (
 	});
 
 	it("the redeem notifies the minter's streams in that org alone; the mint notifies nothing", async () => {
+		// Drain what earlier tests' redeems emitted, so the mint below is measured on its own.
+		await emitted(async () => undefined);
 		let minted = { pairingId: "", code: "", expiresAt: "" };
 		const onMint = await emitted(async () => {
 			minted = await mintPairing(actor(USER, ORG_A), "aws");

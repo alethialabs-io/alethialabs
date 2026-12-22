@@ -6,9 +6,9 @@
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
 import { randomUUID } from "node:crypto";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { hashPairingCode } from "@/lib/connectors/pairing-server";
-import { connectorPairings, gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
+import { connectorPairings, gitInstallationRepos, gitInstallations, profiles } from "@/lib/db/schema";
 import { type Org, type TenancyFeature, boardListsIdentity, field, hasElement, identityOf } from "../kit";
 
 /** #8719's markers, written by `seed` below: each org's installation repository, by its row id. */
@@ -16,6 +16,9 @@ const repoOf: Record<Org, string> = { x: "", y: "" };
 
 /** Connector auto-pairing's markers, written by `seed` below: a pairing the CALLER U minted in each org. */
 const pairingOf: Record<Org, string> = { x: "", y: "" };
+
+/** Whether `seed` had to create U's profile row (connector_pairings.user_id references profiles). */
+let createdCallerProfile = false;
 
 /** The rows of a keyset page output, or undefined. */
 function rowsOf(out: unknown): unknown {
@@ -59,6 +62,8 @@ export const feature: TenancyFeature = {
 	},
 	// #8719's markers: an active installation of the hosted App per org, each seeing one repository.
 	async seed({ db, orgs, users }) {
+		const made = await db.insert(profiles).values({ id: users.u }).onConflictDoNothing().returning({ id: profiles.id });
+		createdCallerProfile = made.length > 0;
 		for (const org of ["x", "y"] as const) {
 			const [inst] = await db
 				.insert(gitInstallations)
@@ -98,8 +103,9 @@ export const feature: TenancyFeature = {
 		}
 	},
 	// Repositories cascade with their installation.
-	async cleanup({ db, orgs }) {
+	async cleanup({ db, orgs, users }) {
 		await db.delete(gitInstallations).where(inArray(gitInstallations.org_id, [orgs.x, orgs.y]));
 		await db.delete(connectorPairings).where(inArray(connectorPairings.org_id, [orgs.x, orgs.y]));
+		if (createdCallerProfile) await db.delete(profiles).where(eq(profiles.id, users.u));
 	},
 };
