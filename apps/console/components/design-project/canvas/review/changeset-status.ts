@@ -98,7 +98,15 @@ export function activeJobLabel(job: Pick<ActiveJob, "type" | "status">): string 
 }
 
 /** The bar's states. `pending` and `running` are about now; the other five are where things rest. */
-export type BarKind = "pending" | "running" | "failed" | "partial" | "never" | "ahead" | "in-sync";
+export type BarKind =
+	| "pending"
+	| "running"
+	| "failed"
+	| "partial"
+	| "destroyed"
+	| "never"
+	| "ahead"
+	| "in-sync";
 
 /** What the bar shows. */
 export interface BarState {
@@ -125,6 +133,8 @@ export interface BarFacts {
 	recentJobs: readonly EnvironmentJob[];
 	/** A deploy that stopped part-way on an environment nothing deployed to completion; null otherwise. */
 	partialDeploy: PartialDeploy | null;
+	/** The environment was torn down (`EnvironmentStatus.destroyed`). */
+	destroyed: boolean;
 }
 
 /** The bar's detail for a partial deploy: how the last deploy ended. "Last deploy cancelled". */
@@ -182,6 +192,18 @@ export function barState(facts: BarFacts): BarState {
 			detail: partialDeployDetail(facts.partialDeploy),
 			tier: "failed",
 			jobId: facts.partialDeploy.jobId,
+			reviewIsPrimary: true,
+		};
+	}
+	// A torn-down environment is not "never deployed", and never "Up to date": its own jobs say a
+	// destroy succeeded and nothing was deployed since (beta-r3, 2026-12-21).
+	if (facts.destroyed) {
+		return {
+			kind: "destroyed",
+			label: "Destroyed",
+			detail: "Nothing is running",
+			tier: "idle",
+			jobId: null,
 			reviewIsPrimary: true,
 		};
 	}

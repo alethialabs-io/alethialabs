@@ -69,7 +69,13 @@ import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { CloudNotOfferedError, isCloudOffered } from "@/lib/cloud-providers/availability";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { getServiceDb, withActorScope } from "@/lib/db";
-import { type EnvFootprint, envFootprint, partialDeploySql } from "@/lib/db/env-status";
+import {
+	type EnvFootprint,
+	envFootprint,
+	liveDeployedHashSql,
+	partialDeploySql,
+	tornDownSql,
+} from "@/lib/db/env-status";
 import {
 	buildDestroyTree,
 	type DestroyTreeNode,
@@ -259,8 +265,13 @@ export async function readEnvironmentStatus(
 			name: projectEnvironments.name,
 			stage: projectEnvironments.stage,
 			status: projectEnvironments.status,
-			deployed_config_hash: projectEnvironments.deployed_config_hash,
+			// The fingerprint of the deployed design, NULL once the environment was torn down: a row
+			// written before the destroy path cleared the column must not read as deployed (beta-r3).
+			deployed_config_hash: liveDeployedHashSql(),
 			last_deployed_at: projectEnvironments.last_deployed_at,
+			// A successful DESTROY with no successful DEPLOY after it: the environment's own jobs say
+			// it was torn down. Bound like `partial_deploy`, for the same reason.
+			torn_down: tornDownSql(sql`${resolvedEnvId}::uuid`),
 			// Whether a deploy began applying and never succeeded (#9449). The id is bound as a
 			// parameter, not passed as the column: drizzle renders a column in a select-list `sql`
 			// unqualified, and inside this subquery a bare "id" would resolve to jobs.id.
@@ -393,7 +404,7 @@ export async function readEnvironmentStatus(
 		setOutputs(components, `registry:${row.name}`, [["Repository", row.repository_url]]);
 	}
 
-	const [activeJobRow, recentJobRows, driftRow, probeRow] = await Promise.all([
+	const [activeJobRow, recentJobRows, recordedDrift, probeRow] = await Promise.all([
 		db
 			.select({ id: jobs.id, job_type: jobs.job_type, status: jobs.status })
 			.from(jobs)
@@ -448,6 +459,8 @@ export async function readEnvironmentStatus(
 			.then((r) => r[0]),
 	]);
 
+	// A drift posture recorded before a teardown describes infrastructure that is gone: not read.
+	const driftRow = env.torn_down === true ? undefined : recordedDrift;
 	const partialDeploy = await readPartialDeploy(
 		db,
 		envId,
@@ -542,6 +555,9 @@ export async function readEnvironmentStatus(
 		updatePending: deployState === "ahead",
 		deployState,
 		partialDeploy,
+		// Torn down by a DESTROY, or marked destroyed by hand (which writes no job). Never while a
+		// deploy that stopped part-way may have left resources.
+		destroyed: partialDeploy === null && (env.torn_down === true || env.status === "DESTROYED"),
 		deployRefusal,
 		probe: probeRow
 			? { reachable: probeRow.reachable, message: probeRow.message }

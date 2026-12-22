@@ -253,7 +253,9 @@ export async function finalizeDeployment(jobId: string) {
 		await db.transaction(async (tx) => {
 			const torn = await tx
 				.update(projectEnvironments)
-				.set({ last_deployed_at: null, updated_at: new Date() })
+				// The fingerprint goes with the stamp: it is what "deployed, and is the design ahead of it"
+				// is read from, and a torn-down environment has no deployed design (beta-r3, 2026-12-21).
+				.set({ last_deployed_at: null, deployed_config_hash: null, updated_at: new Date() })
 				.where(
 					and(
 						eq(projectEnvironments.id, environmentId),

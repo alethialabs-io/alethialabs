@@ -46,9 +46,12 @@ export interface AppliedTemplateNote {
  * - `none`: nothing deployed, nothing left behind.
  * - `deployed`: a deploy succeeded; the cluster runs.
  * - `partial`: a deploy stopped part-way on an environment nothing deployed to completion.
+ * - `destroyed`: a destroy succeeded and nothing was deployed since; nothing runs (beta-r3,
+ *   2026-12-21: the board said "Cluster deployed" over an environment whose AWS account was empty).
  */
 export type BoardStanding =
 	| { readonly kind: "none" }
+	| { readonly kind: "destroyed" }
 	| { readonly kind: "deployed" }
 	| { readonly kind: "partial"; readonly outcome: "failed" | "cancelled" };
 
@@ -59,9 +62,11 @@ export type BoardStanding =
  * `none`, the guide's original words.
  */
 export function boardStanding(
-	status: Partial<Pick<EnvironmentStatus, "deployState" | "partialDeploy">>,
+	status: Partial<Pick<EnvironmentStatus, "deployState" | "partialDeploy" | "destroyed">>,
 ): BoardStanding {
 	if (status.partialDeploy) return { kind: "partial", outcome: status.partialDeploy.outcome };
+	// The environment's own jobs outrank any fingerprint: torn down is never "deployed".
+	if (status.destroyed) return { kind: "destroyed" };
 	return status.deployState === "in-sync" || status.deployState === "ahead"
 		? { kind: "deployed" }
 		: { kind: "none" };
@@ -196,19 +201,24 @@ export function BoardGuideView({
 						? t("partial.title")
 						: standing.kind === "deployed"
 							? t("deployed.title")
-							: t("title")}
+							: standing.kind === "destroyed"
+								? t("destroyed.title")
+								: t("title")}
 				</EmptyTitle>
 				<EmptyDescription>
 					{standing.kind === "partial"
 						? t("partial.sentence", { outcome: standing.outcome })
 						: standing.kind === "deployed"
 							? t("deployed.sentence")
-							: t("sentence")}
+							: standing.kind === "destroyed"
+								? t("destroyed.sentence")
+								: t("sentence")}
 				</EmptyDescription>
 			</EmptyHeader>
 			{/* Once the cluster exists it IS the environment's content: named here, with its settings one
 			    press away, rather than an empty board's invitation (beta run 2026-12-21). */}
-			{standing.kind !== "none" && cluster && (
+			{/* Only while something exists: a destroyed environment's cluster is gone. */}
+			{(standing.kind === "deployed" || standing.kind === "partial") && cluster && (
 				<div
 					data-testid="board-guide-cluster"
 					className="flex w-full max-w-xl flex-wrap items-center justify-between gap-2 border border-border bg-background px-3 py-2 text-left"

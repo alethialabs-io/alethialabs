@@ -61,6 +61,10 @@
 			"title": "Cluster deployed",
 			"sentence": "This environment is this cluster. Add what runs on it, then review the plan."
 		},
+		"destroyed": {
+			"title": "Destroyed",
+			"sentence": "This environment was destroyed: nothing of it runs in your cloud account. Review the plan to deploy it again."
+		},
 		"partial": {
 			"title": "The cluster is partially deployed",
 			"sentence": "{outcome, select, cancelled {The last deploy was cancelled part-way} other {The last deploy failed part-way}}, so some of this environment already exists in your cloud account. Review the plan to finish it: it lists only what is still missing."
