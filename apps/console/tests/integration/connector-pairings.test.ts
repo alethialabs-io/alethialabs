@@ -89,12 +89,17 @@ describeIfDb("connector_pairings — single use, binding, RLS, notify, sweep", (
 
 	it("redeems once; a replay, another org's address and another cloud are the same refusal", async () => {
 		const minted = await mintPairing(actor(USER, ORG_A), "aws");
-		expect(await redeemPairing({ code: minted.code, org: ORG_B, values: AWS })).toBe(false);
-		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: GCP })).toBe(false);
-		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: AWS })).toBe(true);
+		expect(await redeemPairing({ code: minted.code, org: ORG_B, values: AWS })).toBeNull();
+		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: GCP })).toBeNull();
+		// The redeem names whose pairing took the ids — the Activity record is written as that person.
+		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: AWS })).toEqual({
+			pairingId: minted.pairingId,
+			orgId: ORG_A,
+			userId: USER,
+		});
 		// The replay — even with different ids — changes nothing.
 		const replay = { ...AWS, roleArn: "arn:aws:iam::999999999999:role/Attacker" };
-		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: replay })).toBe(false);
+		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: replay })).toBeNull();
 		const read = await readPairing(actor(USER, ORG_A), minted.pairingId);
 		expect(read?.status).toBe("received");
 		expect(read?.values).toEqual(AWS);
@@ -106,12 +111,12 @@ describeIfDb("connector_pairings — single use, binding, RLS, notify, sweep", (
 			.update(connectorPairings)
 			.set({ created_at: sql`now() - interval '20 minutes'`, expires_at: sql`now() - interval '1 minute'` })
 			.where(eq(connectorPairings.id, minted.pairingId));
-		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: GCP })).toBe(false);
+		expect(await redeemPairing({ code: minted.code, org: ORG_A, values: GCP })).toBeNull();
 		expect((await readPairing(actor(USER, ORG_A), minted.pairingId))?.status).toBe("expired");
 	});
 
 	it("refuses a code nobody minted", async () => {
-		expect(await redeemPairing({ code: `alethia_pair_${"Z".repeat(32)}`, org: ORG_A, values: AWS })).toBe(false);
+		expect(await redeemPairing({ code: `alethia_pair_${"Z".repeat(32)}`, org: ORG_A, values: AWS })).toBeNull();
 	});
 
 	it("holds a result only once submitted, and only a small object", async () => {

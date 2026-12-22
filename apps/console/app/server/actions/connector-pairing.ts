@@ -8,6 +8,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { isCloudOffered } from "@/lib/cloud-providers/availability";
 import { type MintedPairing, PAIRING_CLOUDS } from "@/lib/connectors/pairing";
+import { recordPairingMinted } from "@/lib/connectors/pairing-audit";
 import { isConnectorPairingEnabled, mintPairing } from "@/lib/connectors/pairing-server";
 import { log } from "@/lib/observability/log";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -47,5 +48,7 @@ async function runStartConnectorPairing(input: z.output<typeof startConnectorPai
 		plog.warn("pairing mint refused by the rate limit; the sheet falls back to paste", { cloud: input.cloud });
 		return null;
 	}
-	return mintPairing(actor, input.cloud);
+	const minted = await mintPairing(actor, input.cloud);
+	recordPairingMinted(actor, minted.pairingId, input.cloud);
+	return minted;
 }

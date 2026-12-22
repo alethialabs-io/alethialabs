@@ -22,6 +22,7 @@ import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import { useConnectorPairing } from "@/components/connectors/use-connector-pairing";
 import { PairingNote } from "@/components/connectors/pairing-note";
 import {
+	ALIBABA_ACCOUNT_ID,
 	alibabaConnectWizard,
 	civoConnectWizard,
 	digitaloceanConnectWizard,
@@ -32,6 +33,7 @@ import { type ConnectSession, useConnectWizard } from "@/components/cloud-connec
 import { downloadFile } from "@/components/cloud-connect/download-file";
 import { Download, ExternalLink, Terminal } from "lucide-react";
 import { type ClipboardEvent, useState } from "react";
+import { useWatch } from "react-hook-form";
 
 // --- Token clouds: DigitalOcean / Civo ---
 
@@ -136,15 +138,22 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 /** Connect Alibaba Cloud with a RAM role. Pasting the setup's whole output keeps only the ARN. */
 export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	const [method, setMethod] = useState<"cli" | "terraform">("cli");
-	const flow = useConnectWizard(alibabaConnectWizard, { roleArn: session.prefill?.roleArn ?? "" }, {
+	// A re-run of an existing account's setup names that account up front.
+	const prefillArn = session.prefill?.roleArn ?? "";
+	const defaults = { accountId: prefillArn.split(":")[3] ?? "", roleArn: prefillArn };
+	const flow = useConnectWizard(alibabaConnectWizard, defaults, {
 		session,
 		toInput: (values, identityId) => ({ method: "alibaba", identityId, roleArn: values.roleArn }),
 	});
 	const { form } = flow.wizard;
 
 	// The setup hands the RAM role ARN straight back to this sheet (auto-pairing; off unless enabled).
+	const accountId = (useWatch({ control: form.control, name: "accountId" }) ?? "").trim();
 	const pairing = useConnectorPairing("alibaba", method === "cli", (values) => {
 		if (values.cloud !== "alibaba") return false;
+		// A role from another account than the one named here did not come from this person's run.
+		const expected = form.getValues("accountId")?.trim() ?? "";
+		if (expected !== "" && values.roleArn.split(":")[3] !== expected) return false;
 		form.setValue("roleArn", values.roleArn, { shouldDirty: true, shouldValidate: true });
 		return true;
 	});
@@ -152,7 +161,12 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN issuer,
 	// and this organization's connector subject, which the role's trust pins.
-	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("alibaba"), session.trustSubject, issuerUrl, pairing.args);
+	// With a pairing code, a named account travels too (public): the script refuses any other account.
+	const accountArgs = pairing.args.length > 0 && ALIBABA_ACCOUNT_ID.test(accountId) ? ["--account", accountId] : [];
+	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("alibaba"), session.trustSubject, issuerUrl, [
+		...pairing.args,
+		...accountArgs,
+	]);
 	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
 	const cloudShellUrl = "https://shell.aliyun.com";
 
@@ -164,6 +178,37 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 		event.preventDefault();
 		form.setValue("roleArn", arn, { shouldDirty: true });
 	};
+
+	/** The account being connected (optional): a role from any other account is refused on the role. */
+	const accountField = (
+		<FormField
+			control={form.control}
+			name="accountId"
+			render={({ field }) => (
+				<FormItem>
+					<div className="flex items-center gap-1.5">
+						<FormLabel className="font-medium text-xs">Alibaba Cloud account ID (optional)</FormLabel>
+						<FieldHelp title="Alibaba Cloud account ID (optional)">
+							The ID of the Alibaba Cloud account you are connecting (your account UID). When it is
+							set, a RAM role from any other account is refused.
+						</FieldHelp>
+					</div>
+					<FormControl>
+						<Input
+							placeholder="5123456789012345"
+							inputMode="numeric"
+							className="h-9 border-border/60 font-mono text-sm"
+							autoComplete="off"
+							spellCheck={false}
+							{...field}
+							value={field.value ?? ""}
+						/>
+					</FormControl>
+					<FormMessage className="text-xs" />
+				</FormItem>
+			)}
+		/>
+	);
 
 	const arnField = (
 		<FormField
@@ -226,6 +271,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 					/>
 				}
 			>
+				{accountField}
 				<MethodTabs
 					value={method}
 					onChange={(id) => setMethod(coerceEnum(id, ["cli", "terraform"] as const, "terraform"))}

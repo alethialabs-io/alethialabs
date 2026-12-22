@@ -60,6 +60,12 @@ and the sheet fills its fields. You do not copy anything back.
   cannot connect an account or sign anyone in.
 - The sheet shows which account the IDs belong to. Check that it is your account, then select
   **Connect**. Alethia tests the connection as before.
+- Name the account before you run the command: the subscription for Azure, the project for GCP,
+  or the optional account ID for AWS and Alibaba Cloud. The sheet then refuses IDs from any
+  other account, and on AWS and Alibaba Cloud the script stops if the shell is signed in to a
+  different account.
+- Your organization's Activity log records each code that is made and each time a script sends
+  IDs with one, with the account the IDs name. The code itself is never recorded.
 - If the code has expired, select **Get a new command**, or paste the output as before. A command
   without `--pair` works the same way it always did.
 
