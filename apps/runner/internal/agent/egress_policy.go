@@ -47,9 +47,16 @@ var egressBaseDomains = []string{
 
 // egressProviderDomains are a cloud's API domains, reached by a stage that provisions on it.
 var egressProviderDomains = map[string][]string{
-	"aws":     {".amazonaws.com", ".aws"},
-	"gcp":     {".googleapis.com", ".pkg.dev", ".gcr.io"},
-	"azure":   {".azure.com", ".microsoftonline.com", ".azmk8s.io", ".azurecr.io", ".windows.net"},
+	"aws": {".amazonaws.com", ".aws"},
+	"gcp": {".googleapis.com", ".pkg.dev", ".gcr.io"},
+	// Azure, from Microsoft's documented endpoints: Resource Manager (management.azure.com), Entra ID
+	// sign-in (login.microsoftonline.com), Microsoft Graph for the azuread provider
+	// (graph.microsoft.com), Key Vault's data plane (<vault>.vault.azure.net — azurerm waits on it
+	// after creating a vault and writes keys through it), Storage (<account>.*.core.windows.net), the
+	// AKS API server (<cluster>.hcp.<region>.azmk8s.io), container registries (<name>.azurecr.io) and
+	// the Microsoft Container Registry (mcr.microsoft.com, its data endpoints *.data.mcr.microsoft.com).
+	"azure": {".azure.com", ".microsoftonline.com", "graph.microsoft.com", ".azure.net", ".azmk8s.io", ".azurecr.io",
+		".windows.net", "mcr.microsoft.com", ".data.mcr.microsoft.com"},
 	"alibaba": {".aliyuncs.com"},
 	"hetzner": {"api.hetzner.cloud", "api.hetznercloud.com"},
 }
