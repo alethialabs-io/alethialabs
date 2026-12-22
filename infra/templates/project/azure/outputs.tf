@@ -167,7 +167,7 @@ output "waf_policy_id" {
 
 output "location_short" {
   description = "Short form of the deployment location"
-  value       = local.location_short
+  value       = lookup(local.azure_locations_short, var.location, substr(sha1(var.location), 0, 3))
 }
 
 #########################################################################
