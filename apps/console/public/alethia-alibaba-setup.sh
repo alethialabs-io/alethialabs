@@ -347,6 +347,18 @@ ui_pair_send() {
   esac
   return 0
 }
+
+# The account the connect sheet says this setup is for (`--account <id>`, public; the sheet adds it with
+# --pair). Checked against the account the cloud CLI is signed in to, BEFORE anything is created in it,
+# so the ids that go back to the sheet can only be the account the person named.
+#   ui_expect_account "${ACCOUNT_ID}"
+ui_expect_account() {
+  if [ -z "${EXPECTED_ACCOUNT:-}" ]; then return 0; fi
+  if [ "$1" != "${EXPECTED_ACCOUNT}" ]; then
+    ui_die "This shell is signed in to account $1, but the connect sheet names account ${EXPECTED_ACCOUNT}." \
+      "Sign in to account ${EXPECTED_ACCOUNT} (or correct the account in the connect sheet), then run the command again."
+  fi
+}
 # <<< generated:connector-ui
 
 # The usage text, for --help.
@@ -360,6 +372,7 @@ Options:
   --org <id>         Your Alethia organization id (the connect sheet fills it in).
   --issuer <url>     A self-hosted Alethia's OIDC issuer (default https://alethialabs.io/api/oidc).
   --pair <code>      The one-time code the connect sheet adds: the values go back to the sheet.
+  --account <id>     The account the connect sheet names: the setup stops in any other account.
   --no-color         Plain output (so does NO_COLOR=1, or a pipe).
   -h, --help         This text.
 
@@ -472,6 +485,7 @@ while [ $# -gt 0 ]; do
     --org) ORG_ARG="$(ui_flag_value "$1" "${2:-}")"; ALETHIA_CONNECTOR_SUBJECT="alethia:connector:org:${ORG_ARG#alethia:connector:org:}"; shift 2 ;;
     --issuer) ALETHIA_ISSUER_URL="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
     --pair) PAIR_CODE="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
+    --account) EXPECTED_ACCOUNT="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
     --no-color) shift ;;
     -*) ui_die "Unknown option $1." "Run with --help to see every option." ;;
     *)
@@ -502,6 +516,9 @@ if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
   exit 1
 fi
 ui_pair_check
+if [ -n "${EXPECTED_ACCOUNT:-}" ] && [[ ! "${EXPECTED_ACCOUNT}" =~ ^[0-9]{1,20}$ ]]; then
+  ui_die "An Alibaba Cloud account id is digits only." "Copy the setup command from the connect sheet again."
+fi
 OIDC_PROVIDER_NAME="alethia"
 ROLE_NAME="AlethiaProvisioner"
 SLR_POLICY_NAME="${ROLE_NAME}-ServiceLinkedRoles"
@@ -543,6 +560,7 @@ if [ -z "${ACCOUNT_ID}" ]; then
   ui_die "Could not read your account id (is the aliyun CLI configured?)."
 fi
 ui_ok "Account ID: ${ACCOUNT_ID}"
+ui_expect_account "${ACCOUNT_ID}"
 
 ui_step "The issuer's CA fingerprints"
 ISSUER_HOST=$(printf '%s' "${ISSUER_URL}" | sed -E 's#^https?://([^/]+).*#\1#')

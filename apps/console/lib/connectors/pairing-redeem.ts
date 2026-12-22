@@ -4,7 +4,8 @@
 import "server-only";
 
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
-import { pairingSubmissionSchema } from "@/lib/connectors/pairing";
+import { asPairingValues, pairingSubmissionSchema } from "@/lib/connectors/pairing";
+import { recordPairingRedeemed } from "@/lib/connectors/pairing-audit";
 import { hashPairingCode, isConnectorPairingEnabled, redeemPairing } from "@/lib/connectors/pairing-server";
 import { errorName } from "@/lib/errors";
 import { log } from "@/lib/observability/log";
@@ -103,11 +104,19 @@ export async function handlePairingRedeem(request: Request): Promise<Response> {
 
 	try {
 		const redeemed = await redeemPairing(parsed.data);
-		if (!redeemed) {
+		if (redeemed === null) {
 			rlog.info("pairing redeem refused: no live pairing for that code", { cloud: parsed.data.values.cloud });
 			return answer(400, { error: PAIR_REFUSED_MESSAGE });
 		}
 		rlog.info("pairing redeemed", { cloud: parsed.data.values.cloud });
+		// The Activity record (org log + audit stream): whose code, the cloud, the account delivered,
+		// the source network's class. Never the code.
+		recordPairingRedeemed(
+			{ userId: redeemed.userId, orgId: redeemed.orgId },
+			redeemed.pairingId,
+			asPairingValues(parsed.data.values),
+			ip,
+		);
 		return answer(200, { ok: true });
 	} catch (error) {
 		// The name only: a driver error's message can quote the statement's parameters.

@@ -35,6 +35,49 @@ const DRAFT_TTL_MINUTES = 60;
 /** The shape of an IAM role ARN. */
 const AWS_ROLE_ARN = /^arn:aws:iam::\d{12}:role\/[\w+=,.@-]+$/;
 
+/** An AWS account ID: twelve digits. */
+export const AWS_ACCOUNT_ID = /^\d{12}$/;
+
+/** An Alibaba Cloud account ID (UID): digits. */
+export const ALIBABA_ACCOUNT_ID = /^\d{1,20}$/;
+
+/**
+ * The optional account ID a person types before running the setup: the account they mean to connect.
+ * Empty is allowed (the form then checks nothing about the account); anything else must be the shape.
+ */
+function expectedAccountField(shape: RegExp, message: string) {
+	return z
+		.string()
+		.trim()
+		.optional()
+		.superRefine((value, ctx) => {
+			if (value && !shape.test(value)) ctx.addIssue({ code: "custom", message });
+		});
+}
+
+/**
+ * The account a role ARN belongs to differs from the account the person said they are connecting —
+ * a mis-paste, or values that came from someone else's setup. Adds the error to `roleArn`.
+ */
+function refuseOtherAccount(
+	arn: string,
+	expected: string | undefined,
+	accountShape: RegExp,
+	arnShape: RegExp,
+	accountOf: (arn: string) => string,
+	ctx: z.RefinementCtx,
+): void {
+	if (!expected || !accountShape.test(expected) || !arnShape.test(arn)) return;
+	const actual = accountOf(arn);
+	if (actual !== expected) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["roleArn"],
+			message: `This role is in account ${actual}, not ${expected}. Use the role from the account you are connecting.`,
+		});
+	}
+}
+
 /** The shape of an Alibaba RAM role ARN. */
 const ALIBABA_ROLE_ARN = /^acs:ram::\d+:role\/[\w+=,.@-]+$/;
 
@@ -87,6 +130,7 @@ export function commandWith(command: string, placeholder: string, value: string,
 // ── AWS ─────────────────────────────────────────────────────────────────────────────────────
 
 const awsFields = z.object({
+	accountId: expectedAccountField(AWS_ACCOUNT_ID, "An AWS account ID is 12 digits."),
 	roleArn: z
 		.string()
 		.trim()
@@ -106,7 +150,7 @@ const awsFields = z.object({
 				});
 			}
 		}),
-});
+}).superRefine((v, ctx) => refuseOtherAccount(v.roleArn, v.accountId, AWS_ACCOUNT_ID, AWS_ROLE_ARN, (arn) => arn.split(":")[4] ?? "", ctx));
 
 /** The AWS form as typed. */
 export type AwsConnectValues = z.input<typeof awsFields>;
@@ -118,7 +162,7 @@ export const awsConnectWizard = defineWizard<AwsConnectValues, AwsConnectInput>(
 	id: CLOUD_CONNECT_WIZARD_ID,
 	presentation: "overlay",
 	schema: awsFields,
-	steps: [{ id: "aws", label: "AWS", fields: ["roleArn"], schema: awsFields }],
+	steps: [{ id: "aws", label: "AWS", fields: ["accountId", "roleArn"], schema: awsFields }],
 	draft: { version: 1, schema: z.object({ roleArn: z.string() }), ttlMinutes: DRAFT_TTL_MINUTES },
 });
 
@@ -308,12 +352,15 @@ export const hetznerConnectWizard = defineWizard<HetznerConnectValues, HetznerCo
 
 // ── Clouds offered only when an operator re-enables them ───────────────────────────────────
 
-const alibabaFields = z.object({
-	roleArn: z
-		.string()
-		.trim()
-		.regex(ALIBABA_ROLE_ARN, "That is not a RAM role ARN. It looks like acs:ram::5123456789012345:role/AlethiaProvisioner."),
-});
+const alibabaFields = z
+	.object({
+		accountId: expectedAccountField(ALIBABA_ACCOUNT_ID, "An Alibaba Cloud account ID is digits only."),
+		roleArn: z
+			.string()
+			.trim()
+			.regex(ALIBABA_ROLE_ARN, "That is not a RAM role ARN. It looks like acs:ram::5123456789012345:role/AlethiaProvisioner."),
+	})
+	.superRefine((v, ctx) => refuseOtherAccount(v.roleArn, v.accountId, ALIBABA_ACCOUNT_ID, ALIBABA_ROLE_ARN, (arn) => arn.split(":")[3] ?? "", ctx));
 
 /** The Alibaba Cloud form as typed. */
 export type AlibabaConnectValues = z.input<typeof alibabaFields>;
@@ -325,7 +372,7 @@ export const alibabaConnectWizard = defineWizard<AlibabaConnectValues, AlibabaCo
 	id: CLOUD_CONNECT_WIZARD_ID,
 	presentation: "overlay",
 	schema: alibabaFields,
-	steps: [{ id: "alibaba", label: "Alibaba Cloud", fields: ["roleArn"], schema: alibabaFields }],
+	steps: [{ id: "alibaba", label: "Alibaba Cloud", fields: ["accountId", "roleArn"], schema: alibabaFields }],
 	draft: { version: 1, schema: z.object({ roleArn: z.string() }), ttlMinutes: DRAFT_TTL_MINUTES },
 });
 
