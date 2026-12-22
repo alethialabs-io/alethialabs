@@ -797,7 +797,13 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// this hash (signStageReceipt).
 	recordedPlanSHA := ""
 	if planBound {
-		recordedPlanSHA = binding.digest
+		if bundledTemplatesOnly(vc) {
+			recordedPlanSHA = binding.digest
+		} else {
+			// An untrusted apply is signed only against a reviewed plan whose own receipt this runner's
+			// key signed over the same digest (plan_receipt.go).
+			recordedPlanSHA = w.verifiedReviewedPlanDigest(binding.planJobID, binding.digest, stdout)
+		}
 	} else if !bundledTemplatesOnly(vc) && stageRunsOutOfProcess(w.sandbox) {
 		planFile, recordedPlanSHA, err = w.planBeforeApply(ctx, job.ID, vc, provider, workDir,
 			stageSecrets{GitTokens: gitTokens, StateToken: stateBackend.Token}, stateBackend,
