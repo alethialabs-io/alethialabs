@@ -185,6 +185,17 @@ CREDIT_FUNDED_PROVIDERS="azure aws"
 
 _self="${BASH_SOURCE[0]}"
 case "$_self" in */*) HOOK_DIR="${_self%/*}" ;; *) HOOK_DIR="." ;; esac
+# THE MAINTAINED COPY IS THE PRIVATE HARNESS'S (#7975). Where it is cloned beside this checkout
+# (`../harness`, the maintainer's layout), this in-tree copy hands every call to it — the hook payload
+# on stdin and any flag (--status, --self-test) alike — so the two registered copies price with ONE
+# table: the harness's, re-priced from list prices on 2026-12-22. Before this, both ran and the older
+# in-tree table refused what the harness admitted (a Hetzner full bar at its old EUR 15.50). Without
+# a harness clone (a fork, CI) this file is the guard, unchanged. Both copies deduplicate on the hook
+# input's tool_use_id, so the call is still charged once.
+_harness_guard="$HOOK_DIR/../../../harness/hooks/guard-spend.sh"
+if [ -f "$_harness_guard" ] && [ -f "${_harness_guard%/*}/lib/cmdline.sh" ]; then
+	exec bash "$_harness_guard" "$@"
+fi
 # shellcheck source=lib/cmdline.sh
 . "$HOOK_DIR/lib/cmdline.sh"
 
