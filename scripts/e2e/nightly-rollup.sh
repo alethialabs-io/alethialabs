@@ -571,6 +571,37 @@ jobs_payload_is_broken() {
 # in_list <space-separated list> <item> — membership, the one shape this file's accumulators use.
 # Written once because the ad-hoc `case " $list " in *" $item "*)` it replaces is easy to get
 # subtly wrong (drop either padding space and `aws` starts matching inside `awsx`).
+# list_without <space-list> <word> — the list without that word, space-separated.
+list_without() {
+	local out="" w
+	for w in $1; do [ "$w" = "$2" ] || out="$out $w"; done
+	printf '%s' "$out"
+}
+
+# quarantine_entry <cloud> <dimension> — prints "owner <o>, <issue>, until <date>" and succeeds when
+# QUARANTINE_FILE (default demos/proofs/quarantine.json) holds an UNEXPIRED entry for exactly that
+# cloud and dimension. Fails closed: a missing file quarantines nothing, and an unreadable one also
+# quarantines nothing (with an ::error::), because the failure mode of a broken ledger must be "every
+# red is red", never "every red is hidden". `expires` is an ISO date, inclusive, compared in UTC
+# against QUARANTINE_TODAY (default: today) so the self-test can pin the clock.
+quarantine_entry() {
+	local f="${QUARANTINE_FILE:-demos/proofs/quarantine.json}" today
+	[ -f "$f" ] || return 1
+	today="${QUARANTINE_TODAY:-$(date -u +%Y-%m-%d)}"
+	if ! jq -e '.entries | type == "array"' "$f" >/dev/null 2>&1; then
+		echo "::error::${f} is not {\"entries\": [...]} — quarantining nothing" >&2
+		return 1
+	fi
+	jq -er --arg c "$1" --arg d "$2" --arg t "$today" '
+		[.entries[]
+		 | select(.cloud == $c and .dimension == $d)
+		 | select((.owner // "") != "" and (.issue // "") != "")
+		 | select((.expires // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+		 | select(.expires >= $t)]
+		| (first // empty)
+		| "owner \(.owner), \(.issue), until \(.expires)"' "$f" 2>/dev/null
+}
+
 in_list() {
 	case " ${1} " in
 	*" ${2} "*) return 0 ;;
@@ -720,6 +751,14 @@ derive() {
 	# (#9543) — see capacity_banner(). Not a red: no issue is filed for them and the matrix fallback
 	# does not fire on them. They are not PASS either: nothing was proven.
 	local capacity="" cap_line
+	# `<cloud>=<region>` for each capacity leg: the region the cloud was full in. The workflow's
+	# capacity-retry step reads it to re-dispatch the leg ONCE in a different entry of that cloud's
+	# pool (scripts/e2e/region-pools.json), so the retry never lands in the region that just refused.
+	local capacity_regions="" cap_region
+	# Legs that FAILED but are QUARANTINED (demos/proofs/quarantine.json): a named owner, an open
+	# issue and an expiry. Kubernetes' `[Flaky]` rule — the leg still runs and is still reported,
+	# but files no red issue and does not count in REDS. An EXPIRED entry quarantines nothing.
+	local quarantined="" q_note
 	# One `cloud<TAB>status<TAB>scored` row per leg, in table order, for verdicts.json (#9249).
 	local verdict_rows="" scored_flag
 
@@ -795,6 +834,8 @@ derive() {
 				status="CAPACITY"
 				detail="cloud out of capacity — not a product regression: ${cap_line}"
 				capacity="$capacity $p"
+				cap_region="$(jq -r '.region // ""' "$path" 2>/dev/null || true)"
+				case "$cap_region" in "" | unknown | *[!a-z0-9-]*) ;; *) capacity_regions="$capacity_regions ${p}=${cap_region}" ;; esac
 				printf '%s\t%s\t%s\t%s\n' "$p" "BLOCKED" "$detail" "e2e-proof-${p}-${run_id}" >>"$out/ledger.tsv"
 			else
 				status="FAIL"
@@ -813,6 +854,18 @@ derive() {
 			status="SKIP"
 			detail="gate off — no secret/var wired"
 			in_list "$unscored" "$p" || skips="$skips $p"
+		fi
+		# ── Quarantine (demos/proofs/quarantine.json). Only a FAIL is ever quarantined: a PASS needs
+		#    no excuse, and CAPACITY / SKIP are already not reds. The leg keeps its row, its ledger
+		#    FAIL and its job conclusion; what it loses is the red issue and its place in REDS.
+		if [ "$status" = "FAIL" ] && q_note="$(quarantine_entry "$p" "${E2E_DIMENSION:-floor}")"; then
+			status="QUARANTINED"
+			quarantined="$quarantined $p"
+			reds="$(list_without "$reds" "$p")"
+			post_capture="$(list_without "$post_capture" "$p")"
+			died_early="$(list_without "$died_early" "$p")"
+			job_no_summary="$(list_without "$job_no_summary" "$p")"
+			detail="quarantined (${q_note}) — still a FAIL, files no red: ${detail}"
 		fi
 		# ── Teardown outcome (#2330). Asked for every leg that RAN, independent of pass/fail:
 		#    a green leg whose sweep was killed is still billing, and a red leg that never
@@ -875,7 +928,8 @@ derive() {
 	local matrix_red=""
 	# A capacity leg's job is red too, and it IS attributed — to the cloud — so it must not reach
 	# the unattributed fallback either (#9543).
-	if [ "${MATRIX_RESULT:-}" = "failure" ] && [ -z "${reds// /}" ] && [ -z "${capacity// /}" ]; then
+	# A quarantined leg is attributed too, to its cloud and its quarantine entry.
+	if [ "${MATRIX_RESULT:-}" = "failure" ] && [ -z "${reds// /}" ] && [ -z "${capacity// /}" ] && [ -z "${quarantined// /}" ]; then
 		if [ -n "${passes// /}" ]; then
 			matrix_red="unattributed"
 			echo "| (matrix) | FAIL | matrix red, but every leg that ran left a PASS bundle:${passes} — and no leg's job conclusion reads \`failure\`, so the red cannot be attributed |" >>"$out/summary.md"
@@ -927,6 +981,12 @@ derive() {
 			echo "> requested size, after the runner's one retry (#9543). Not a product regression, so no red"
 			echo "> issue is filed; but nothing was proven either, so the leg is not green. If it repeats, move"
 			echo "> the leg's size, zone or region."
+		fi
+		if [ -n "${quarantined// /}" ]; then
+			echo
+			echo "> 🧪 QUARANTINED:${quarantined} — a FAIL under an unexpired entry in \`demos/proofs/quarantine.json\`"
+			echo "> (owner, issue, expiry). Still reported and still FAIL in the parity ledger; no red issue is"
+			echo "> filed. An entry stops quarantining the day it expires, so a flake cannot hide for good."
 		fi
 		if [ -n "${post_capture// /}" ]; then
 			echo
@@ -1234,6 +1294,10 @@ derive() {
 		echo "POST_CAPTURE='${post_capture# }'"
 		# Legs that failed on cloud capacity (#9543). NOT a subset of REDS: no issue is filed for them.
 		echo "CAPACITY='${capacity# }'"
+		# `<cloud>=<region>` per capacity leg, for the capacity-retry step (one retry, other region).
+		echo "CAPACITY_REGIONS='${capacity_regions# }'"
+		# FAILs under an unexpired quarantine entry. NOT a subset of REDS: no red issue is filed.
+		echo "QUARANTINED='${quarantined# }'"
 		# Legs whose cloud sweep reached NO conclusion — resources may still be billing (#2330).
 		# Orthogonal to REDS on purpose: a green leg can be UNSWEPT (its teardown was killed) and a
 		# red one can be clean (it never provisioned). Exported so the notification step can say
@@ -1265,11 +1329,18 @@ derive() {
 	# with no attributable leg (`matrix_red`) is carried so a reader cannot mistake it for all-PASS.
 	printf '%s' "$verdict_rows" | jq -R -s -c \
 		--arg run_id "$run_id" --arg run_attempt "${RUN_ATTEMPT:-}" --arg dimension "$dim" \
-		--arg scored "$PROVIDERS" --arg matrix_red "$matrix_red" '
+		--arg scored "$PROVIDERS" --arg matrix_red "$matrix_red" --arg residual "$residual" '
+		# `outcome` is the four-class reading (management/research/2026-12-22-iac-e2e-testing-strategy.md
+		# §3.1): CAPACITY is INCONCLUSIVE (nothing proven, nothing broken). `leak` is the orthogonal
+		# teardown axis: the post-teardown re-list found this run'"'"'s resources still standing.
+		($residual | split(" ") | map(select(. != ""))) as $leaks |
 		{schema_version: 1, run_id: $run_id, run_attempt: $run_attempt, dimension: $dimension,
 		 scored: ($scored | split(" ") | map(select(. != ""))),
 		 matrix_red: ($matrix_red != ""),
-		 legs: [split("\n")[] | select(. != "") | split("\t") | {cloud: .[0], status: .[1], scored: (.[2] == "true")}]}' \
+		 legs: [split("\n")[] | select(. != "") | split("\t")
+		   | {cloud: .[0], status: .[1], scored: (.[2] == "true"),
+		      outcome: ({"PASS": "PASS", "FAIL": "FAIL", "CAPACITY": "INCONCLUSIVE", "QUARANTINED": "QUARANTINED", "SKIP": "SKIP"}[.[1]] // "FAIL"),
+		      leak: (.[0] as $c | $leaks | index($c) != null)}]}' \
 		>"$out/verdicts.json"
 
 	echo "coverage:${enabled_n}/${TOTAL} dimension:${dim} reds:${reds:-<none>} skips:${skips:-<none>}"
@@ -2619,6 +2690,70 @@ gcp	FAIL" "$(cut -f1,2 "$c/out/ledger.tsv")" \
 	done
 	_a "" "$(offered_clouds "$tmp/catalog-garbage.json" 2>/dev/null)" \
 		"(C-refuse) offered_clouds prints NOTHING on stdout when it refuses — never a partial list"
+
+	# ── Outcome classes, the capacity region, and the quarantine ledger ─────────────────────────────
+	# (R1) A capacity leg names the region the cloud was full in — the retry step must not go back there.
+	c="$tmp/r1-capacity-region"
+	write_summary "$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z" azure "nightly-777-1" failure applying
+	printf '%s\n' "$cap_banner" >"$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z/summary.txt"
+	write_jobs "$c/jobs.json" azure=failure
+	CASE_MATRIX=failure _derive "$c" >/dev/null
+	_a "azure=eu-x" "$(_state "$c/out" CAPACITY_REGIONS)" "(R1) CAPACITY_REGIONS carries the bundle's own region"
+	_a "azure=INCONCLUSIVE" "$(jq -r '[.legs[] | select(.cloud == "azure") | "\(.cloud)=\(.outcome)"] | join(" ")' "$c/out/verdicts.json")" \
+		"(R1) verdicts.json reads a capacity leg as INCONCLUSIVE — neither PASS nor FAIL"
+
+	# The quarantine fixtures: one FAIL leg (aws), a ledger written per case, a pinned clock.
+	local qf="$tmp/quarantine.json"
+	_qcase() { # <case-name> <ledger-json> → derive one red aws leg against that ledger
+		# Runs inside $( ), so it cannot set the caller's $c — each call site sets c="$tmp/<name>" first.
+		c="$tmp/$1"
+		write_summary "$c/proofs/e2e-proof-aws-777/2026-08-25T060000Z" aws "nightly-777-1" failure applying
+		write_jobs "$c/jobs.json" aws=failure
+		printf '%s' "$2" >"$qf"
+		QUARANTINE_FILE="$qf" QUARANTINE_TODAY=2026-12-22 CASE_MATRIX=failure _derive "$c"
+	}
+	local q_ok='{"entries":[{"cloud":"aws","dimension":"floor","owner":"lane-x","issue":"#1","expires":"2026-12-31","reason":"flaky ENI drain"}]}'
+
+	# (Q1) An unexpired entry for this cloud and dimension ⇒ QUARANTINED: no red, no issue, no matrix red.
+	c="$tmp/q1"
+	_a "|hetzner gcp azure alibaba|1" "$(c="$tmp/q1"; _qcase q1 "$q_ok")" \
+		"(Q1) a quarantined FAIL leaves REDS empty, and the matrix fallback does not claim it"
+	_a "aws" "$(_state "$c/out" QUARANTINED)" "(Q1) state.env names it QUARANTINED"
+	_a "absent absent" "$([ -e "$c/out/issue-red-aws.title" ] && echo present || echo absent) $([ -e "$c/out/issue-red-matrix.title" ] && echo present || echo absent)" \
+		"(Q1) no red issue is filed against aws or as a matrix red"
+	_a "1" "$(grep -c '^| aws | QUARANTINED | quarantined (owner lane-x, #1, until 2026-12-31)' "$c/out/summary.md")" \
+		"(Q1) the row says QUARANTINED and names owner, issue and expiry"
+	_a "aws	FAIL" "$(cut -f1,2 "$c/out/ledger.tsv")" "(Q1) the parity ledger still records FAIL — quarantine hides nothing there"
+	_a "aws=QUARANTINED" "$(jq -r '[.legs[] | select(.cloud == "aws") | "\(.cloud)=\(.outcome)"] | join(" ")' "$c/out/verdicts.json")" \
+		"(Q1) verdicts.json outcome is QUARANTINED"
+
+	# (Q2) The same entry, expired yesterday ⇒ an ordinary red. An expiry is what stops a flake hiding for good.
+	_a "aws|hetzner gcp azure alibaba|1" "$(c="$tmp/q2"; _qcase q2 "${q_ok/2026-12-31/2026-12-21}")" \
+		"(Q2) an EXPIRED entry quarantines nothing — the leg is red again"
+	# (Q3) Another dimension's entry does not cover this one.
+	_a "aws|hetzner gcp azure alibaba|1" "$(c="$tmp/q3"; _qcase q3 "${q_ok/\"floor\"/\"full\"}")" \
+		"(Q3) a quarantine is per dimension — a full-bar entry does not hide a floor red"
+	# (Q4) No owner ⇒ not a quarantine. Ownership is the whole point of the rule.
+	_a "aws|hetzner gcp azure alibaba|1" "$(c="$tmp/q4"; _qcase q4 "${q_ok/\"owner\":\"lane-x\",/}")" \
+		"(Q4) an entry without an owner quarantines nothing"
+	# (Q5) A ledger that is not {entries:[…]} fails CLOSED: every red stays red.
+	_a "aws|hetzner gcp azure alibaba|1" "$(c="$tmp/q5"; _qcase q5 '{"aws":"floor"}')" \
+		"(Q5) a malformed quarantine ledger hides nothing"
+	# (Q6) The quarantine never touches a PASS or a CAPACITY leg — there is nothing to excuse.
+	c="$tmp/q6-capacity-untouched"
+	write_summary "$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z" azure "nightly-777-1" failure applying
+	printf '%s\n' "$cap_banner" >"$c/proofs/e2e-proof-azure-777/2026-12-17T093724Z/summary.txt"
+	write_jobs "$c/jobs.json" azure=failure
+	printf '%s' "${q_ok/\"aws\"/\"azure\"}" >"$qf"
+	QUARANTINE_FILE="$qf" QUARANTINE_TODAY=2026-12-22 CASE_MATRIX=failure _derive "$c" >/dev/null
+	_a "azure|" "$(_state "$c/out" CAPACITY)|$(_state "$c/out" QUARANTINED)" "(Q6) a capacity leg stays CAPACITY under a matching entry"
+
+	# (Q7) The committed ledger itself parses and every entry is complete — a malformed one fails here,
+	#      on the PR that wrote it, instead of failing closed silently on a night.
+	local repo_q
+	repo_q="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/demos/proofs/quarantine.json"
+	_a "ok" "$(jq -er '.entries | type == "array" and all(.[]; (.cloud // "") != "" and (.dimension // "") != "" and (.owner // "") != "" and (.issue // "") != "" and ((.expires // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))' "$repo_q" >/dev/null 2>&1 && echo ok || echo BAD)" \
+		"(Q7) demos/proofs/quarantine.json is {entries:[{cloud,dimension,owner,issue,expires}]}"
 
 	if [ "$fails" -eq 0 ]; then
 		echo "self-test: all passed"

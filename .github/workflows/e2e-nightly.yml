@@ -152,6 +152,10 @@ on:
         description: "ArgoCD convergence budget for THIS RUN ONLY, as a Go duration (e.g. 45m). Blank keeps vars.E2E_ARGO_TIMEOUT, and blank there keeps the derived default — which is now the MEASURED 35m for the 18-chart surface, not the 19m30s guess this input was added to test. It answered #2717 class (b) on run 33107415369: kube-prometheus-stack, loki and vault were slow, not stuck (all three cleared by 35m); falco and harbor were still Progressing and are real defects. Keep it for the next question of the same shape — a chart still Progressing with generous room is a ceiling, not a slow start."
         type: string
         default: ""
+      capacity_retry_of:
+        description: "Set ONLY by the rollup's capacity retry: the run id whose leg ended CAPACITY. A run carrying it never retries again (one retry per night, never a loop). Leave blank by hand."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -774,7 +778,17 @@ jobs:
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           REGION="${REGION_INPUT:-$DEFAULT_REGION}"
+          # ── Capacity pool (scripts/e2e/region-pools.json). A pinned (dispatched) region is used
+          #    verbatim and only takes its pool SKU; otherwise the pool decides — entries[0] unless
+          #    the pool rotates. A cloud with no pool (gcp: its zone step below) keeps the default.
+          #    The SKU replaces the cheapest shape's instance type in the shape step. ──
+          POOL="$(node scripts/e2e/resolve-region.mjs --provider "$PROVIDER" --seed "$ENVNAME" ${REGION_INPUT:+--pinned "$REGION_INPUT"})" || {
+            echo "::error::scripts/e2e/region-pools.json could not resolve a region for $PROVIDER"; exit 1; }
+          POOL_REGION="$(printf '%s\n' "$POOL" | sed -n 's/^E2E_POOL_REGION=//p')"
+          POOL_SKU="$(printf '%s\n' "$POOL" | sed -n 's/^E2E_POOL_SKU=//p')"
+          [ -n "$POOL_REGION" ] && REGION="$POOL_REGION"
           {
+            echo "E2E_POOL_SKU=$POOL_SKU"
             echo "E2E_PROJECT=$PROJECT"
             echo "E2E_ENV=$ENVNAME"
             echo "E2E_CLUSTER=$PROJECT-$ENVNAME"
@@ -1063,6 +1077,11 @@ jobs:
             SHAPE="$(jq -c . "$DEMO")"
             echo "::notice::T2 FABRIC-DEMO shape for $PROVIDER (from $DEMO): $SHAPE"
           elif [ -n "$SHAPE" ]; then
+            # The pool entry's node size for this region (region-pools.json `sku`), cheapest shape only:
+            # the heavy, templates and demo fixtures carry their own sizes on purpose.
+            if [ -n "${E2E_POOL_SKU:-}" ]; then
+              SHAPE="$(jq -c --arg s "$E2E_POOL_SKU" '.instance_types = [$s]' <<<"$SHAPE")"
+            fi
             echo "::notice::T2 cheapest shape for $PROVIDER: $SHAPE"
           fi
           if [ -n "$SHAPE" ]; then
@@ -3208,8 +3227,9 @@ jobs:
       issues: write
       # The fail-closed second source for "did this matrix job exist?". Enabled, failed, and gate-off
       # legs all emit an explicit summary; a matching job with no current-run summary is a reporting
-      # failure rather than an inferred skip.
-      actions: read
+      # failure rather than an inferred skip. WRITE because the capacity retry below dispatches this
+      # workflow once for a leg the cloud had no room for; nothing else in the job writes Actions.
+      actions: write
     steps:
       # `id:` so the ledger upload at the bottom of this job can name it. That step is `always()`,
       # and an `always()` step in a job whose checkout never landed runs against an EMPTY workspace
@@ -3545,6 +3565,70 @@ jobs:
               && echo "::notice::filed tracking issue: ${title}" \
               || echo "::warning::could not create issue '${title}' (continuing)."
           done
+
+      # ── CAPACITY RETRY: ONE more attempt, in a DIFFERENT region (management/research/2026-12-22-iac-e2e-testing-strategy.md §3.2). ──
+      #
+      #    A CAPACITY leg (the runner's own verdict after its in-region retries, #9543/#9826) proved
+      #    nothing and broke nothing: the cloud had no room in that region. Every cloud documents the
+      #    remedy as "deploy to a different region", so this re-dispatches the leg ONCE, pinned to
+      #    another entry of its pool (scripts/e2e/region-pools.json, `--exclude` the region that
+      #    refused), with `capacity_retry_of` set so the retried run never retries again.
+      #
+      #    Only where the pool says retry=true (azure, hetzner today; aws is region-locked, gcp and
+      #    alibaba would bill a card). Only for schedule, and for a dispatch that is not itself a
+      #    retry. A retry is a NEW run: a second apply cannot fit a floor leg's own timeout, and the
+      #    new run gets its own proof, rollup and verdict. It queues behind this cloud's concurrency
+      #    group, so it never overlaps a live leg or the reaper.
+      - name: Capacity retry (one dispatch, another region)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_ENV: ${{ runner.temp }}/rollup/state.env
+          EVENT_NAME: ${{ github.event_name }}
+          RETRY_OF: ${{ github.event.inputs.capacity_retry_of }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          [ -f "$STATE_ENV" ] || { echo "::notice::no rollup state — nothing to retry."; exit 0; }
+          CAPACITY_REGIONS="" DIMENSION=""
+          # shellcheck disable=SC1090
+          . "$STATE_ENV"
+          if [ -z "${CAPACITY_REGIONS// /}" ]; then
+            echo "::notice::no CAPACITY leg — nothing to retry."
+            exit 0
+          fi
+          if [ -n "$RETRY_OF" ]; then
+            echo "::notice::this run is already the capacity retry of run ${RETRY_OF} — not retrying again (${CAPACITY_REGIONS})."
+            exit 0
+          fi
+          if [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "::notice::event ${EVENT_NAME} — capacity retries are for schedule/dispatch only."
+            exit 0
+          fi
+          for pair in $CAPACITY_REGIONS; do
+            cloud="${pair%%=*}"; region="${pair#*=}"
+            if ! node scripts/e2e/resolve-region.mjs --retry-allowed "$cloud"; then
+              echo "::notice::${cloud}: its pool does not retry (region-pools.json retry=false) — CAPACITY in ${region} stays INCONCLUSIVE."
+              continue
+            fi
+            out="$(node scripts/e2e/resolve-region.mjs --provider "$cloud" --seed "${RUN_ID}-${RUN_ATTEMPT}" --exclude "$region")"; rc=$?
+            next="$(printf '%s\n' "$out" | sed -n 's/^E2E_POOL_REGION=//p')"
+            if [ "$rc" -ne 0 ] || [ -z "$next" ] || [ "$next" = "$region" ]; then
+              echo "::warning::${cloud}: no other pool entry than ${region} — not retried."
+              continue
+            fi
+            if gh workflow run e2e-nightly.yml --ref "$REF" \
+                 -f provider="$cloud" -f region="$next" -f dimension="${DIMENSION:-floor}" \
+                 -f capacity_retry_of="$RUN_ID"; then
+              echo "::notice::${cloud}: CAPACITY in ${region} — dispatched ONE retry in ${next} (dimension ${DIMENSION:-floor})."
+              echo "- ${cloud}: CAPACITY in \`${region}\` → retry dispatched in \`${next}\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::${cloud}: the retry dispatch failed — the leg stays INCONCLUSIVE for tonight."
+            fi
+          done
+          exit 0
 
       # ── Provisioning-parity ledger append (P2-F, #1068). Every scheduled/dispatched run auto-records
       #    one append-only row PER LEG THAT RAN into demos/proofs/provisioning-e2e-log.md, via the
