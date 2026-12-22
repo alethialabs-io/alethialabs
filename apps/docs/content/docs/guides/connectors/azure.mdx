@@ -60,40 +60,22 @@ you already made, add `--tenant-id` and `--client-id`. See
 
 ## Scope the connection to one resource group
 
-By default the role is assigned on the whole subscription. If you share the subscription with other
-teams, or you are Owner of a resource group but not of the subscription, scope the connection to
-one resource group instead.
-
-In the connect sheet, enter the group in **Resource group (optional)** before you copy the command.
-The command then sets `ALETHIA_AZURE_RESOURCE_GROUP` for the script, or `resource_group_scope` for
-the module. The setup uses the group if it exists and creates it if it does not. To create a group,
-you need rights on the subscription.
+By default the role covers the whole subscription. If you share the subscription, or you are Owner
+of a resource group only, enter the group in **Resource group (optional)** before you copy the
+command. The setup uses the group, or creates it if you have rights on the subscription.
 
 With a resource group scope:
 
-- Projects deploy into that group. Alethia does not create, change or delete the group itself.
-- The managed identity is created in that group. To keep it somewhere else, set
-  `ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP` (or `identity_resource_group`) to another group that
-  already exists.
-- The custom role is named **Alethia Provisioner - &lt;group&gt; (&lt;first 8 characters of the
-  subscription ID&gt;)**, because role names must be unique in a tenant. The group is its only
-  assignable scope. The role cannot write or delete the group, register resource providers, or
-  purge deleted key vaults.
-- AKS still creates its node resource group (`MC_…`). The AKS service creates that group, not the
-  managed identity.
-- The setup checks that the resource providers the templates use are registered, and registers the
-  ones that are not. If you cannot register a provider, the setup prints the command for a
-  subscription admin.
-- The setup also assigns a read-only **Alethia Catalog Reader** role on the subscription. It reads
-  only Azure's catalog: regions, VM sizes, quotas and service versions. It cannot read any resource.
-  To skip it, set `ALETHIA_AZURE_CATALOG_READER=0` (or `catalog_reader = false`). The console then
-  offers only the regions and sizes it can see.
-- When a project is destroyed, its key vault stays soft-deleted for its retention period (7 days).
-  A new environment with the same name cannot reuse the vault name until that period ends.
+- Projects deploy into the group. Alethia never changes or deletes the group itself.
+- The managed identity and the role **Alethia Provisioner - &lt;group&gt; (&lt;subscription
+  prefix&gt;)** live in the group. The role cannot register resource providers or purge deleted
+  key vaults, so the setup registers the providers for you.
+- A read-only **Alethia Catalog Reader** role on the subscription lists regions, VM sizes, quotas and
+  versions. It cannot read any resource. Set `ALETHIA_AZURE_CATALOG_READER=0` to skip it.
+- A destroyed project's key vault stays soft-deleted for 7 days.
 
-A plan stops before it creates anything if the design uses something in another resource group: an
-existing virtual network, an adopted managed identity, or a Log Analytics workspace. Move it into
-the group, or connect with the subscription scope.
+A plan stops before it creates anything if the design uses a virtual network, identity or workspace
+in another resource group.
 
 ## What the setup creates
 

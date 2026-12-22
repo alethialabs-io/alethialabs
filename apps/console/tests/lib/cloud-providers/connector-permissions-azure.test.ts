@@ -304,6 +304,7 @@ describe("alethia-azure-setup.sh, executed against a recording az", () => {
 		chmodSync(join(dir, "az"), 0o755);
 		const out = execFileSync("bash", [repo("infra/connector/azure/alethia-azure-setup.sh"), SUB_ID], {
 			env: {
+				...process.env,
 				PATH: `${dir}:${process.env.PATH ?? ""}`,
 				AZLOG: log,
 				ALETHIA_CONNECTOR_SUBJECT: SUBJECT,
