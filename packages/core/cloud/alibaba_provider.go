@@ -15,8 +15,12 @@ import (
 
 // alibabaProvider provisions a full managed stack on Alibaba Cloud (ACK cluster + ApsaraDB /
 // Redis / MNS / Tablestore / OSS / ACR / KMS / Alibaba DNS), reaching parity with AWS/GCP/Azure.
-// Auth is keyless: the runner activates ALICLOUD_ACCESS_KEY/_SECRET/_STS_TOKEN in the env from
-// the OIDC identity (AssumeRoleWithOIDC) — no static keys in tfvars/state. Kubeconfig is produced
+// Auth is keyless on a managed runner: ActivateAlibabaOIDC (apps/runner) writes a fresh OIDC token
+// file and sets ALIBABA_CLOUD_ROLE_ARN / _OIDC_PROVIDER_ARN / _OIDC_TOKEN_FILE, and ProviderTfvars
+// hands those to the template's assume_role_with_oidc block (alibabaOIDCIdentityFromEnv), where the provider
+// runs AssumeRoleWithOIDC from the file and re-reads it before its session expires. A self-operated
+// runner passes nothing and the provider reads its ambient ALICLOUD_* keys. No key reaches
+// tfvars/state either way. Kubeconfig is produced
 // by the ACK resource and surfaced as a (sensitive) OpenTofu output the runner reads back.
 type alibabaProvider struct{}
 
@@ -76,7 +80,8 @@ var (
 	// assignment fails the suite until it is listed here.
 	alibabaTypedTfvars = []string{
 		"ack_cluster_version", "ack_disk_size_gb", "ack_instance_types", "ack_node_capacity_type",
-		"ack_node_desired_size", "ack_node_max_size", "ack_node_min_size", "alibaba_account", "alidns_domain", "alidns_enabled",
+		"ack_node_desired_size", "ack_node_max_size", "ack_node_min_size", "alibaba_account",
+		"alibaba_oidc_provider_arn", "alibaba_oidc_role_arn", "alibaba_oidc_token_file", "alidns_domain", "alidns_enabled",
 		"alidns_managed_certificate", "alidns_zone_name", "classification_tags", "cr_repos",
 		"create_kvstore", "create_mns", "create_oss", "create_ots", "create_rds", "custom_secrets",
 		"environment", "kvstore_engine_version", "kvstore_instance_class", "kvstore_multi_az",
@@ -295,6 +300,14 @@ func (p *alibabaProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 	// handles), Alibaba-styled (`alethia:...`). Set before mergeProviderConfig so a user's
 	// provider_config can't shadow it. Consumed by the classification_tags var (B1.3).
 	tfvars["classification_tags"] = classificationTags(config, alibabaTagStyle)
+
+	// Keyless provider authentication — written before any passthrough and reserved, so no
+	// provider_config can name the identity the provider assumes.
+	if id, ok := alibabaOIDCIdentityFromEnv(os.Getenv); ok {
+		tfvars["alibaba_oidc_token_file"] = id.tokenFile
+		tfvars["alibaba_oidc_role_arn"] = id.roleARN
+		tfvars["alibaba_oidc_provider_arn"] = id.providerARN
+	}
 
 	mergeProviderConfig(tfvars, config.Cluster.ProviderConfig, alibabaRootReserved...)
 	// `application_waf` stays RESERVED even though nothing consumes it any more. The offer is
@@ -620,4 +633,41 @@ func alibabaSpotStrategy(capacity types.NodeCapacityType, pc map[string]any) str
 		return "NoSpot"
 	}
 	return ""
+}
+
+// The environment ActivateAlibabaOIDC sets (apps/runner/internal/agent/alibaba_credentials.go).
+const (
+	envAlibabaOIDCTokenFile   = "ALIBABA_CLOUD_OIDC_TOKEN_FILE"
+	envAlibabaOIDCRoleARN     = "ALIBABA_CLOUD_ROLE_ARN"
+	envAlibabaOIDCProviderARN = "ALIBABA_CLOUD_OIDC_PROVIDER_ARN"
+)
+
+// alibabaOIDCIdentity is the keyless identity a managed runner activated: the OIDC token file it keeps
+// fresh and the two ARNs the provider's AssumeRoleWithOIDC names.
+type alibabaOIDCIdentity struct {
+	tokenFile, roleARN, providerARN string
+}
+
+// alibabaOIDCIdentityFromEnv reads the identity ActivateAlibabaOIDC set, for the template's three
+// keyless-auth variables.
+//
+// The alicloud provider reads ALIBABA_CLOUD_OIDC_* only as the defaults of an assume_role_with_oidc
+// block, so setting the environment alone authenticated nothing: ActivateAlibabaOIDC also clears the
+// ALICLOUD_* keys, and a managed runner's tofu then had no credential source at all. The template
+// declares that block only when alibaba_oidc_token_file is set (main.tf), because an unconditional
+// block is a configuration error on a self-operated runner with ambient keys.
+//
+// All three or none: a partial identity would render a block the provider completes from whatever
+// the environment holds, so it is reported as absent here and refused again by the template's
+// validation.
+func alibabaOIDCIdentityFromEnv(getenv func(string) string) (alibabaOIDCIdentity, bool) {
+	id := alibabaOIDCIdentity{
+		tokenFile:   getenv(envAlibabaOIDCTokenFile),
+		roleARN:     getenv(envAlibabaOIDCRoleARN),
+		providerARN: getenv(envAlibabaOIDCProviderARN),
+	}
+	if id.tokenFile == "" || id.roleARN == "" || id.providerARN == "" {
+		return alibabaOIDCIdentity{}, false
+	}
+	return id, true
 }

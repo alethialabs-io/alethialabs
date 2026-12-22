@@ -9,7 +9,7 @@
 	],
 	"counts": {
 		"alibaba": {
-			"declared": 63,
+			"declared": 66,
 			"reachable": 45,
 			"settable": 10,
 			"dead": 1
@@ -49,7 +49,7 @@
 			"required": false,
 			"description": "Whether to create OSS buckets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:353",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:398",
 			"readBy": [
 				"alibaba"
 			],
@@ -69,7 +69,7 @@
 			"required": false,
 			"description": "List of OSS buckets to create. Entry shape is declared by modules/oss's typed `buckets` variable.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:359",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:404",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/oss"
@@ -90,7 +90,7 @@
 			"required": false,
 			"description": "Whether to create a KVStore (Redis) instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:283",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:328",
 			"readBy": [
 				"alibaba"
 			],
@@ -110,7 +110,7 @@
 			"required": false,
 			"description": "Redis engine version for the KVStore instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:289",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:334",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -131,7 +131,7 @@
 			"required": false,
 			"description": "Instance class for the KVStore (Redis) instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:295",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:340",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -152,7 +152,7 @@
 			"required": false,
 			"description": "Whether to enable multi-availability-zone deployment for KVStore",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:301",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:346",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -173,7 +173,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted to reach the Redis instance. Empty (the default) leaves the instance's whitelist alone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:468",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:513",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -194,7 +194,7 @@
 			"required": false,
 			"description": "Number of cluster-mode shards for the Redis instance. 0 (the default) leaves the instance class's own topology alone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:459",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:504",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -215,7 +215,7 @@
 			"required": false,
 			"description": "RAM principals granted cluster-scoped admin on the ACK cluster. `uid` is the RAM role id (is_ram_role = true, the default — the keyless RRSA/AssumeRole model this template already deals in) or a RAM user UID (is_ram_role = false). ⚠️ ACK's permission API REPLACES the listed principal's entire ACK permission set on every apply (see cluster-admins.tf) — list only principals whose cluster grants this template is meant to own. Empty (the default) grants nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:510",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:555",
 			"readBy": [
 				"alibaba"
 			],
@@ -235,7 +235,7 @@
 			"required": false,
 			"description": "Kubernetes version for the ACK cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:97",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:142",
 			"readBy": [
 				"alibaba"
 			],
@@ -255,7 +255,7 @@
 			"required": false,
 			"description": "System disk category for each ACK node. cloud_essd takes a performance level (ack_disk_performance_level); cloud_auto takes provisioned IOPS (ack_disk_provisioned_iops); the others take neither.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:155",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:200",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -276,7 +276,7 @@
 			"required": false,
 			"description": "ESSD performance level for each ACK node's system disk (0-3, rendered as PL0-PL3). Requires ack_disk_category = cloud_essd. Null (the default) leaves Alibaba's own default in place.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:170",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:215",
 			"readBy": [
 				"alibaba"
 			],
@@ -296,7 +296,7 @@
 			"required": false,
 			"description": "Provisioned IOPS for each ACK node's system disk. Requires ack_disk_category = cloud_auto. Null (the default) leaves the disk on its category's baseline performance.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:184",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:229",
 			"readBy": [
 				"alibaba"
 			],
@@ -316,7 +316,7 @@
 			"required": false,
 			"description": "System disk size (GB) for each ACK node",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:141",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:186",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -337,7 +337,7 @@
 			"required": false,
 			"description": "ECS instance types for the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:105",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:150",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -360,7 +360,7 @@
 			"required": false,
 			"description": "Bidding strategy for the ACK node pool. NoSpot = on-demand (the default). SpotWithPriceLimit requires ack_spot_price_limit; SpotAsPriceGo bids the market rate.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:200",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:245",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -381,7 +381,7 @@
 			"required": false,
 			"description": "Initial/desired number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:135",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:180",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -402,7 +402,7 @@
 			"required": false,
 			"description": "Maximum number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:124",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:169",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -423,7 +423,7 @@
 			"required": false,
 			"description": "Minimum number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:118",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:163",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -444,7 +444,7 @@
 			"required": false,
 			"description": "Envelope-encrypt Kubernetes Secrets in etcd under a customer-managed KMS key. On by default (AWS parity).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:498",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:543",
 			"readBy": [
 				"alibaba"
 			],
@@ -464,7 +464,7 @@
 			"required": false,
 			"description": "Per-instance-type hourly bid ceilings, required when ack_node_capacity_type = SpotWithPriceLimit and meaningless otherwise. price_limit is a decimal string, e.g. \"0.35\".",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:211",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:256",
 			"readBy": [
 				"alibaba"
 			],
@@ -484,7 +484,7 @@
 			"required": false,
 			"description": "Per-secret rotation keepers, keyed by secret name. Changing any value under a name re-generates that secret's password; a name absent from the map keeps its value forever. Empty (the default) is behavior-preserving.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:391",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:436",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kms"
@@ -505,7 +505,7 @@
 			"required": false,
 			"description": "Whether to provision an ACK managed Kubernetes cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:91",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:136",
 			"readBy": [
 				"alibaba"
 			],
@@ -564,7 +564,7 @@
 			"required": false,
 			"description": "Whether to create an ApsaraDB RDS instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:401",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:446",
 			"readBy": [
 				"alibaba"
 			],
@@ -584,7 +584,7 @@
 			"required": false,
 			"description": "Number of days to retain automated RDS backups",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:431",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:476",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -605,7 +605,7 @@
 			"required": false,
 			"description": "RDS database engine (PostgreSQL or MySQL)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:407",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:452",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -626,7 +626,7 @@
 			"required": false,
 			"description": "RDS database engine version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:413",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:458",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -647,7 +647,7 @@
 			"required": false,
 			"description": "RDS instance class/type",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:419",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:464",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -668,7 +668,7 @@
 			"required": false,
 			"description": "Port the RDS instance listens on",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:425",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:470",
 			"readBy": [
 				"alibaba"
 			],
@@ -688,7 +688,7 @@
 			"required": false,
 			"description": "Maximum serverless capacity (RCUs). 0 (the default) provisions a fixed-size instance with no serverless range.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:489",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:534",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -709,7 +709,7 @@
 			"required": false,
 			"description": "Minimum serverless capacity (RCUs). 0 (the default) provisions a fixed-size instance with no serverless range.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:483",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:528",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -730,7 +730,7 @@
 			"required": false,
 			"description": "Domain name to manage in AliDNS",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:230",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:275",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/dns"
@@ -751,7 +751,7 @@
 			"required": false,
 			"description": "Whether to create an AliDNS domain",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:224",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:269",
 			"readBy": [
 				"alibaba"
 			],
@@ -771,7 +771,7 @@
 			"required": false,
 			"description": "Whether to request a managed certificate for the AliDNS domain",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:242",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:287",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": true,
@@ -789,7 +789,7 @@
 			"required": false,
 			"description": "Logical name/group for the AliDNS domain (defaults to a derived name if empty)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:236",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:281",
 			"readBy": [
 				"alibaba"
 			],
@@ -829,7 +829,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this VPC's cluster nodes. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:446",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:491",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -850,7 +850,7 @@
 			"required": false,
 			"description": "Id of an existing VPC to attach to (used when provision_network = false)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:75",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:120",
 			"readBy": [
 				"alibaba"
 			],
@@ -870,7 +870,7 @@
 			"required": false,
 			"description": "Whether to provision a new VPC network",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:52",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:97",
 			"readBy": [
 				"alibaba"
 			],
@@ -890,7 +890,7 @@
 			"required": false,
 			"description": "Whether to provision a single NAT gateway for outbound access (suitable for dev/test)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:69",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:114",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -911,7 +911,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:81",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:126",
 			"readBy": [
 				"alibaba"
 			],
@@ -931,7 +931,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:437",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:482",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -952,7 +952,7 @@
 			"required": false,
 			"description": "Whether to create a Tablestore (OTS) instance and tables",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:311",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:356",
 			"readBy": [
 				"alibaba"
 			],
@@ -972,7 +972,7 @@
 			"required": false,
 			"description": "List of Tablestore tables to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:317",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:362",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/ots"
@@ -999,6 +999,66 @@
 			"ceiling": false,
 			"reachable": false,
 			"ownedByProvider": true,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "alibaba",
+			"component": "platform",
+			"name": "alibaba_oidc_provider_arn",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "RAM OIDC identity provider the token is issued for. Required when alibaba_oidc_token_file is set. Set by the runner.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:82",
+			"readBy": [
+				"alibaba"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "alibaba",
+			"component": "platform",
+			"name": "alibaba_oidc_role_arn",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "RAM role the keyless provider assumes with the OIDC token. Required when alibaba_oidc_token_file is set. Set by the runner.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:71",
+			"readBy": [
+				"alibaba"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "alibaba",
+			"component": "platform",
+			"name": "alibaba_oidc_token_file",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Path of the OIDC token file the alicloud provider exchanges via AssumeRoleWithOIDC. Empty means ambient credentials. Set by the runner.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:53",
+			"readBy": [
+				"alibaba"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
 			"typed": true,
 			"default": ""
 		},
@@ -1050,7 +1110,7 @@
 			"required": false,
 			"description": "Primary CIDR range for the VPC",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:58",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:103",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore",
@@ -1108,7 +1168,7 @@
 			"required": false,
 			"description": "Whether to create MNS queues and topics",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:261",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:306",
 			"readBy": [
 				"alibaba"
 			],
@@ -1128,7 +1188,7 @@
 			"required": false,
 			"description": "Map of MNS queues to create, keyed by queue name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:267",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:312",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/mns"
@@ -1149,7 +1209,7 @@
 			"required": false,
 			"description": "Container Registry repositories to create, keyed by the registry component's name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:339",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cr"
@@ -1170,7 +1230,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:339",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1211,7 +1271,7 @@
 			"required": false,
 			"description": "Whether to provision a Container Registry (CR) instance and namespace",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:327",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:372",
 			"readBy": [
 				"alibaba"
 			],
@@ -1251,7 +1311,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:339",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1272,7 +1332,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:339",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1293,7 +1353,7 @@
 			"required": false,
 			"description": "List of secrets to create in KMS Secrets Manager",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:382",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:427",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kms"
@@ -1314,7 +1374,7 @@
 			"required": false,
 			"description": "Map of MNS topics to create, keyed by topic name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:273",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:318",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/mns"

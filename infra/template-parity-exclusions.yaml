@@ -1599,6 +1599,17 @@ uniform:
   - variable: kvstore_shard_count
     reason: ApsaraDB for Redis exposes shard_count as its own argument; azure's Managed Redis encodes topology in the SKU instead, so there is no equivalent knob to add there.
 
+  # ── Keyless provider authentication on Alibaba ────────────────────────────────────
+  # Single-cloud because the PROVIDER is: the alicloud provider reads ALIBABA_CLOUD_OIDC_* only as
+  # defaults of an assume_role_with_oidc block, which must be conditional, so the template has to be
+  # told the identity. Every other cloud's provider takes its keyless identity from the environment.
+  - variable: alibaba_oidc_token_file
+    reason: "Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable."
+  - variable: alibaba_oidc_role_arn
+    reason: "Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable."
+  - variable: alibaba_oidc_provider_arn
+    reason: "Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable."
+
   # ── external-dns identity adoption on GCP (#2811) ─────────────────────────────────
   # Single-cloud because the PERMISSION MODEL is, not because gcp is ahead — this variable exists
   # to work around a GCP-specific constraint the other four do not have.
