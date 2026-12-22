@@ -96,3 +96,41 @@ func TestPerpetualDiffBaselineLoads(t *testing.T) {
 		t.Error("a duplicate address must be refused")
 	}
 }
+
+func TestPlanResultChanges(t *testing.T) {
+	meta := []byte(`{"plan_result":{"resource_changes":[
+		{"address":"aws_iam_policy.p","mode":"managed","change":{"actions":["update"]}},
+		{"address":"aws_vpc.v","mode":"managed","change":{"actions":["no-op"]}},
+		{"address":"data.aws_caller_identity.c","mode":"data","change":{"actions":["read"]}},
+		{"address":"aws_eks_cluster.e","mode":"managed","change":{"actions":["delete","create"]}},
+		{"address":"aws_x.blank","mode":"managed","change":{"actions":[]}}]}}`)
+	got, err := planResultChanges(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SoakDriftResource{
+		{Address: "aws_eks_cluster.e", Kind: "planned:delete+create"},
+		{Address: "aws_iam_policy.p", Kind: "planned:update"},
+		{Address: "aws_x.blank", Kind: "planned:"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+	// Nothing to change: OpenTofu omits resource_changes and the runner keeps plan_result.
+	if got, err := planResultChanges([]byte(`{"plan_result":{"format_version":"1.2"}}`)); err != nil || len(got) != 0 {
+		t.Errorf("a no-change plan must read as zero changes, got %v, %v", got, err)
+	}
+	// No plan_result at all is NOT a clean plan.
+	if _, err := planResultChanges([]byte(`{"plan_completed":true}`)); err == nil {
+		t.Error("metadata without plan_result must be an error, never 'no changes'")
+	}
+}
+
+func TestMergeIdempotencyReadsDedupsByAddress(t *testing.T) {
+	got := mergeIdempotencyReads(
+		[]SoakDriftResource{{Address: "a", Kind: "modified"}},
+		[]SoakDriftResource{{Address: "a", Kind: "planned:update"}, {Address: "b", Kind: "planned:update"}})
+	if len(got) != 2 || got[0].Address != "a" || got[1].Address != "b" {
+		t.Errorf("got %+v", got)
+	}
+}

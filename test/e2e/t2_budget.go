@@ -65,6 +65,7 @@ const (
 	t2KeylessPostDwell   = 20 * time.Minute
 	t2RegistryPollBudget = 25 * time.Minute
 	t2SoakHeadroom       = 15 * time.Minute // drift wait (10m) + PVC bind (5m)
+	t2IdempotencyBudget  = 25 * time.Minute // drift wait (10m) + plan-after-apply wait (15m)
 	// cliDemoProvisionBudget bounds the BEATS, not the cluster: the apply's wait is already
 	// reserved as deploy-wait. It covers the ordered command sequence plus the console the job
 	// booted answering them — generous, because a beat that times out on a slow first request would
@@ -203,6 +204,14 @@ func ResolveT2Budget(provider, env string) (T2Budget, error) {
 	if soakOn {
 		add("soak", soakDur+t2SoakHeadroom)
 	}
+	// The post-apply idempotency reads (t2_idempotency_run_test.go): one DETECT_DRIFT (10m wait) and
+	// one PLAN (15m wait). They stand down when the soak runs, whose baseline read covers the drift
+	// half, so the term is reserved only when they actually run.
+	if idemMode, err := parseIdempotencyMode(os.Getenv("ALETHIA_E2E_IDEMPOTENCY")); err != nil {
+		return T2Budget{}, err
+	} else if idemMode != idempotencyOff && !soakOn {
+		add("idempotency", t2IdempotencyBudget)
+	}
 	if Day2AccessEnabled() {
 		add("day2-access", Day2AccessTimeout())
 		// The URL probe reservation MIRRORS ITS EMITTER rather than assuming the probe always runs.
@@ -311,6 +320,7 @@ func ceilMinutes(d time.Duration) time.Duration {
 func T2BudgetScenarioEnv() []string {
 	vars := []string{
 		"ALETHIA_E2E_SOAK",
+		"ALETHIA_E2E_IDEMPOTENCY",
 		"ALETHIA_E2E_DAY2_ACCESS",
 		envSecretsXacct,
 		envKeylessDB,
