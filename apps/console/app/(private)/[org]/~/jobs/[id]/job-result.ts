@@ -4,7 +4,8 @@
 import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import { z } from "zod";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
-import type { DriftDetail, DriftPosture, InfracostBreakdownTotals } from "@/types/jsonb.types";
+import { readPlanCostTotals } from "@/lib/plan/plan-cost";
+import type { DriftDetail, DriftPosture } from "@/types/jsonb.types";
 
 // WHAT A FINISHED JOB FOUND (#6134), read from the structured result the runner already stored on
 // the job row — `execution_metadata.drift_posture` for a DETECT_DRIFT job, `plan_result` (+
@@ -48,22 +49,6 @@ const driftPostureSchema: z.ZodType<DriftPosture> = z.object({
 	scanned_at: z.string().optional(),
 });
 
-// Infracost amounts are decimal strings; anything else is treated as not stated.
-const amountSchema = z.string().optional().catch(undefined);
-
-const costTotalsSchema: z.ZodType<InfracostBreakdownTotals> = z.object({
-	// An ISO 4217 code or nothing — `Intl` throws on a code it does not know, and a cost line is
-	// not worth an unrenderable page.
-	currency: z
-		.string()
-		.regex(/^[A-Z]{3}$/)
-		.optional()
-		.catch(undefined),
-	totalMonthlyCost: amountSchema,
-	pastTotalMonthlyCost: amountSchema,
-	diffTotalMonthlyCost: amountSchema,
-});
-
 /** A drift job's result, as the block renders it. */
 interface DriftOutcome {
 	kind: "drift";
@@ -87,28 +72,17 @@ interface UnreadableOutcome {
 /** What the result block shows for a job; null when the job carries no structured result. */
 export type JobResult = DriftOutcome | PlanOutcome | UnreadableOutcome | null;
 
-/** Parses a decimal amount string; null when absent or not a finite number. */
-function amount(value: string | undefined): number | null {
-	if (value === undefined || value.trim() === "") return null;
-	const n = Number(value);
-	return Number.isFinite(n) ? n : null;
-}
-
 /**
- * The plan's cost line from a stored Infracost breakdown: the monthly CHANGE (a signed delta) and
- * the monthly total after it (a level). Null when the breakdown is absent or states neither.
+ * The plan's cost line from a stored breakdown: the monthly CHANGE (a signed delta) and the monthly
+ * total after it (a level). Read through lib/plan/plan-cost.ts, the reader the board's review panel
+ * and MCP `get_plan_result` share. Null when the breakdown is absent or states neither.
  */
 function readPlanCost(raw: unknown): PlanOutcome["cost"] {
-	if (raw === undefined || raw === null) return null;
-	const parsed = costTotalsSchema.safeParse(raw);
-	if (!parsed.success) return null;
-	const currency = parsed.data.currency ?? "USD";
-	const diff = amount(parsed.data.diffTotalMonthlyCost);
-	const total = amount(parsed.data.totalMonthlyCost);
-	if (diff === null && total === null) return null;
+	const totals = readPlanCostTotals(raw);
+	if (!totals) return null;
 	return {
-		delta: diff === null ? null : formatMonthlyDelta(diff, "estimate", currency),
-		total: total === null ? null : formatMonthlyRate(total, "estimate", currency),
+		delta: totals.diffMonthly === null ? null : formatMonthlyDelta(totals.diffMonthly, "estimate", totals.currency),
+		total: totals.totalMonthly === null ? null : formatMonthlyRate(totals.totalMonthly, "estimate", totals.currency),
 	};
 }
 

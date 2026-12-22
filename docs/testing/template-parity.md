@@ -45,6 +45,9 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `aks_spot_node_max_size` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_spot_node_min_size` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `alibaba_account` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `alibaba_oidc_provider_arn` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable. |
+| `alibaba_oidc_role_arn` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable. |
+| `alibaba_oidc_token_file` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Alibaba-only. The alicloud provider reads a keyless OIDC identity only inside an assume_role_with_oidc block, so the runner must hand the template the token file and both ARNs to declare it. aws (web_identity_token_file profile), gcp (external_account credential_source), azure (ARM_OIDC_TOKEN_FILE_PATH / AZURE_FEDERATED_TOKEN_FILE) and hetzner (API token) authenticate from the environment alone and need no template variable. |
 | `alidns_domain` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `alidns_enabled` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `alidns_managed_certificate` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |

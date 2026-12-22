@@ -61,3 +61,41 @@ func TestExecPluginReentryNeverRunsTheSuite(t *testing.T) {
 		t.Errorf("forwarded %q %q, want /tmp/alethia-runner %q", gotBin, gotArgs, args)
 	}
 }
+
+// TestPointExecPluginAt pins that every exec user is pointed at the runner, and that a kubeconfig
+// with no exec user is reported as such rather than rewritten into something that claims one.
+func TestPointExecPluginAt(t *testing.T) {
+	raw := []byte(`apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster:
+    server: https://example.invalid
+current-context: c
+users:
+- name: c
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1beta1
+      command: /tmp/go-build1/b001/e2e.test
+      args: [kube-token, --provider, aws]
+`)
+	out, n, err := pointExecPluginAt(raw, "/tmp/alethia-runner")
+	if err != nil || n != 1 {
+		t.Fatalf("pointExecPluginAt = %d, %v; want 1, nil", n, err)
+	}
+	if !strings.Contains(string(out), "command: /tmp/alethia-runner") || strings.Contains(string(out), "e2e.test") {
+		t.Fatalf("plugin not rewritten:\n%s", out)
+	}
+	if !strings.Contains(string(out), "kube-token") || !strings.Contains(string(out), "https://example.invalid") {
+		t.Fatalf("rewrite lost the rest of the kubeconfig:\n%s", out)
+	}
+
+	_, n, err = pointExecPluginAt([]byte("users:\n- name: c\n  user:\n    token: x\n"), "/tmp/alethia-runner")
+	if err != nil || n != 0 {
+		t.Fatalf("static-token kubeconfig: got %d, %v; want 0, nil", n, err)
+	}
+	if _, _, err := pointExecPluginAt([]byte("users: [unclosed"), "/x"); err == nil {
+		t.Fatal("malformed kubeconfig: want an error")
+	}
+}

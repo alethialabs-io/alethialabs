@@ -45,6 +45,51 @@ variable "alibaba_account" {
   description = "Alibaba Cloud account (UID) the resources belong to. Informational only"
 }
 
+# ── Keyless provider authentication (main.tf, provider "alicloud"). Set by the runner from the OIDC
+#    identity it activated (packages/core/cloud/alibaba_provider.go, alibabaOIDCIdentityFromEnv) — never by a
+#    user: all three are reserved against provider_config passthrough. All empty ⇒ ambient credentials.
+#    None is a secret: the token itself stays in the file, and the file's path and the two ARNs name
+#    an identity, not a credential. ──
+variable "alibaba_oidc_token_file" {
+  type        = string
+  default     = ""
+  description = "Path of the OIDC token file the alicloud provider exchanges via AssumeRoleWithOIDC. Empty means ambient credentials. Set by the runner."
+
+  validation {
+    condition     = var.alibaba_oidc_token_file == "" || startswith(var.alibaba_oidc_token_file, "/")
+    error_message = "alibaba_oidc_token_file must be an absolute path (or empty for ambient credentials)."
+  }
+
+  # All or nothing: a token file without both ARNs would make the provider fall back to the block's
+  # environment defaults, which on a runner that cleared them is an AssumeRoleWithOIDC with no role.
+  validation {
+    condition     = var.alibaba_oidc_token_file == "" || (var.alibaba_oidc_role_arn != "" && var.alibaba_oidc_provider_arn != "")
+    error_message = "alibaba_oidc_token_file needs alibaba_oidc_role_arn and alibaba_oidc_provider_arn."
+  }
+}
+
+variable "alibaba_oidc_role_arn" {
+  type        = string
+  default     = ""
+  description = "RAM role the keyless provider assumes with the OIDC token. Required when alibaba_oidc_token_file is set. Set by the runner."
+
+  validation {
+    condition     = var.alibaba_oidc_role_arn == "" || startswith(var.alibaba_oidc_role_arn, "acs:ram::")
+    error_message = "alibaba_oidc_role_arn must be a RAM role ARN (acs:ram::<uid>:role/<name>)."
+  }
+}
+
+variable "alibaba_oidc_provider_arn" {
+  type        = string
+  default     = ""
+  description = "RAM OIDC identity provider the token is issued for. Required when alibaba_oidc_token_file is set. Set by the runner."
+
+  validation {
+    condition     = var.alibaba_oidc_provider_arn == "" || startswith(var.alibaba_oidc_provider_arn, "acs:ram::")
+    error_message = "alibaba_oidc_provider_arn must be a RAM OIDC provider ARN (acs:ram::<uid>:oidc-provider/<name>)."
+  }
+}
+
 #########################################################################
 ##                   Networking Variables                              ##
 #########################################################################

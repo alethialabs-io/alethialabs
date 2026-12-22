@@ -34,6 +34,7 @@ var allCredEnvVars = []string{
 	"GOOGLE_APPLICATION_CREDENTIALS",
 	"ARM_CLIENT_ID", "ARM_TENANT_ID", "ARM_SUBSCRIPTION_ID",
 	"ALICLOUD_ACCESS_KEY", "ALICLOUD_OIDC_TOKEN_FILE", "ALICLOUD_ROLE_ARN",
+	"ALIBABA_CLOUD_OIDC_TOKEN_FILE", "ALIBABA_CLOUD_ROLE_ARN", "ALIBABA_CLOUD_OIDC_PROVIDER_ARN",
 }
 
 // allResolutionEnvVars is every env knob the resolvers read, cleared before each test so
@@ -148,8 +149,10 @@ func TestT2CredsPresent(t *testing.T) {
 		{"azure absent", "azure", nil, false},
 
 		{"alibaba static key", "alibaba", map[string]string{"ALICLOUD_ACCESS_KEY": "LTAI"}, true},
-		{"alibaba oidc pair", "alibaba", map[string]string{"ALICLOUD_OIDC_TOKEN_FILE": "/tmp/tok", "ALICLOUD_ROLE_ARN": "acs:ram::1:role/x"}, true},
-		{"alibaba oidc file only", "alibaba", map[string]string{"ALICLOUD_OIDC_TOKEN_FILE": "/tmp/tok"}, false},
+		{"alibaba keyless identity", "alibaba", map[string]string{"ALIBABA_CLOUD_OIDC_TOKEN_FILE": "/tmp/tok", "ALIBABA_CLOUD_ROLE_ARN": "acs:ram::1:role/x", "ALIBABA_CLOUD_OIDC_PROVIDER_ARN": "acs:ram::1:oidc-provider/y"}, true},
+		{"alibaba keyless without the provider arn", "alibaba", map[string]string{"ALIBABA_CLOUD_OIDC_TOKEN_FILE": "/tmp/tok", "ALIBABA_CLOUD_ROLE_ARN": "acs:ram::1:role/x"}, false},
+		{"alibaba oidc file only", "alibaba", map[string]string{"ALIBABA_CLOUD_OIDC_TOKEN_FILE": "/tmp/tok"}, false},
+		{"alibaba legacy ALICLOUD_* oidc names no longer count", "alibaba", map[string]string{"ALICLOUD_OIDC_TOKEN_FILE": "/tmp/tok", "ALICLOUD_ROLE_ARN": "acs:ram::1:role/x"}, false},
 		{"alibaba absent", "alibaba", nil, false},
 	}
 	for _, tc := range cases {

@@ -149,6 +149,16 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		expect(recordEnvironmentCost).toHaveBeenCalled();
 	});
 
+	it("records the plan's cost from the STORED metadata when the SUCCESS post carries none (prod, 2026-12-22)", async () => {
+		// The runner's real order: plan metadata merged by a PROCESSING post, then a bare SUCCESS.
+		mockDb(planJob(null));
+		const res = await put({ status: "SUCCESS" });
+		expect(res.status).toBe(200);
+		expect(recordEnvironmentCost).toHaveBeenCalledWith(
+			expect.objectContaining({ planJobId: "job-1", costBreakdown: { totalMonthlyCost: "1" } }),
+		);
+	});
+
 	it("returns a DEPLOYED environment to ACTIVE after its plan, not to DRAFT (#9424)", async () => {
 		// The stub answers every SELECT with this one row, so the environment read sees the deploy stamp.
 		mockDb({ ...planJob(null), last_deployed_at: new Date("2026-12-01T00:00:00Z") });
