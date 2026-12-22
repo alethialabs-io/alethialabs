@@ -3605,3 +3605,48 @@ jobs:
           path: demos/proofs/provisioning-e2e-log.md
           if-no-files-found: error
           retention-days: 30
+
+      # ── LEAK REDS THE RUN (outcome class LEAK, management/research/2026-12-22-iac-e2e-testing-strategy.md §3.4). ──
+      #
+      #    The post-teardown re-list (#4398) MEASURES whether this run left anything billing, and the
+      #    rollup files a residual issue for it (#4620). What it did not do is turn the run red: the
+      #    rollup step exits 0 on an all-green night, so a night whose every leg provisioned and whose
+      #    teardown LEFT RESOURCES STANDING showed a green run. That is the one night the leak most
+      #    needs to be seen. HashiCorp's acceptance tests make the same call per resource —
+      #    `CheckDestroy` fails the test that left "dangling resources".
+      #
+      #    The two axes from #2330 are kept, not merged: the LEG's verdict and the parity ledger row
+      #    are untouched (provisioning worked), the issue is still the residual issue (a cleanup
+      #    defect is never filed as a provisioning one). Only the RUN's conclusion changes, so a leak
+      #    can no longer be green. Last in the job, so it can never stop the ledger upload above.
+      #
+      #    What reds: RESIDUAL — the cloud answered and something tagged with this run survives. Not
+      #    UNVERIFIABLE (the probe could not answer) nor UNMEASURED: those are INCONCLUSIVE, already
+      #    warned on above, and redding them would red every night a cloud API hiccups. A KMS key in
+      #    PendingDeletion is not RESIDUAL (aws-cleanup.sh classifies it TERMINATING): AWS enforces a
+      #    7–30 day wait and does not charge for a key scheduled for deletion.
+      - name: A measured leak reds the run (LEAK)
+        if: always()
+        env:
+          STATE_ENV: ${{ runner.temp }}/rollup/state.env
+        run: |
+          set -uo pipefail
+          if [ ! -f "$STATE_ENV" ]; then
+            echo "::notice::no rollup state.env — the rollup did not run to completion; its own step already reports why."
+            exit 0
+          fi
+          RESIDUAL=""
+          # shellcheck disable=SC1090
+          . "$STATE_ENV"
+          if [ -z "${RESIDUAL// /}" ]; then
+            echo "::notice::outcome LEAK: none — every measured teardown re-listed clean."
+            exit 0
+          fi
+          {
+            echo "### Outcome: LEAK"
+            echo
+            echo "The post-teardown re-list found resources from THIS run still standing on: \`${RESIDUAL}\`."
+            echo "Provisioning verdicts are unchanged; the residual issue names what is billing. e2e-orphan-reaper.yml reclaims out of band."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=LEAK::this run left resources standing on:${RESIDUAL:+ }${RESIDUAL}. The run is red until the account is clean; see the residual issue and the e2e-teardown-verify-<cloud>-${{ github.run_id }} artifact."
+          exit 1
