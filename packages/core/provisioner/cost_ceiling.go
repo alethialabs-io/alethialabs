@@ -34,9 +34,13 @@ const costCeilingCurrency = "USD"
 // runner; enabling it therefore requires a working INFRACOST_API_KEY (else the "no estimate"
 // branch fail-closes).
 //
+// region is where the plan was priced; it is named in the over-ceiling message, because the same plan
+// prices differently per region and a cheaper region is one of the ways under the ceiling. Empty
+// leaves it out.
+//
 // Returns (blocked, human-readable message). The caller returns the message as an error and
 // emits the gate-blocked metric. Pure + side-effect-free so it can be table-tested offline.
-func costCeilingBlock(cb *infracost.CostBreakdown, ceilingUSD float64) (bool, string) {
+func costCeilingBlock(cb *infracost.CostBreakdown, ceilingUSD float64, region string) (bool, string) {
 	if ceilingUSD <= 0 {
 		return false, "" // guard disabled (default)
 	}
@@ -61,11 +65,16 @@ func costCeilingBlock(cb *infracost.CostBreakdown, ceilingUSD float64) (bool, st
 		// ceiling as `<$1/mo exceeds the <$1/mo ceiling`. Both operands are strictly positive here
 		// (the guard returned above for ceilingUSD <= 0, and TotalMonthly is greater still), so
 		// MonthlyRate's negative-clamp gap cannot reach this line.
+		where, cheaper := "", ""
+		if region != "" {
+			where = " (priced in " + region + "; prices differ by region)"
+			cheaper = ", deploy to a region where it prices lower,"
+		}
 		return true, fmt.Sprintf(
-			"cost ceiling BLOCKED apply: estimated %s exceeds the %s ceiling — shrink the plan "+
-				"(cheaper node shape / single NAT / fewer resources) or raise the ceiling",
+			"cost ceiling BLOCKED apply: estimated %s exceeds the %s ceiling%s — shrink the plan "+
+				"(cheaper node shape / single NAT / fewer resources)%s or raise the ceiling",
 			format.MonthlyRate(cb.Summary.TotalMonthly, format.Exact, costCeilingCurrency),
-			format.MonthlyRate(ceilingUSD, format.Exact, costCeilingCurrency))
+			format.MonthlyRate(ceilingUSD, format.Exact, costCeilingCurrency), where, cheaper)
 	}
 	return false, ""
 }
