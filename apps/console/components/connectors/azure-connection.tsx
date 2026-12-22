@@ -10,7 +10,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
-	connectorSubjectAssignment,
+	connectorSetupCommand,
 	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
@@ -101,12 +101,14 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	// Only a valid name reaches a command; an invalid one shows its own field error instead.
 	const resourceGroup = azureResourceGroupProblem(resourceGroupValue) === null ? resourceGroupValue : "";
 
-	const { assetUrl } = useConnectorAssets();
-	const scriptUrl = assetUrl("alethia-azure-setup.sh");
+	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// No platform app id — the script creates a managed identity in the customer's subscription and
 	// prints its client id, which the form collects.
 	const cloudShellCmd = commandWith(
-		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}${resourceGroup ? `ALETHIA_AZURE_RESOURCE_GROUP=${shellWord(resourceGroup)} ` : ""}bash alethia-azure-setup.sh YOUR_SUBSCRIPTION_ID`,
+		connectorSetupCommand(setupScriptUrl("azure"), session.trustSubject, issuerUrl, [
+			"YOUR_SUBSCRIPTION_ID",
+			...(resourceGroup ? ["--rg", shellWord(resourceGroup)] : []),
+		]),
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,

@@ -6,7 +6,7 @@
 // CloudFormation template, in the canonical `infra/connector/` copy, the copy the console serves and
 // the copy the CLI embeds — must pin the trust it writes to the ORGANIZATION's connector subject,
 // supplied when it runs, and never to a literal subject that every organization would share. The
-// console renders that subject into the command it shows (`connectorSubjectAssignment`,
+// console renders that subject into the command it shows (`connectorSetupCommand`'s `--org`,
 // `connectorSubjectVar`); these tests pin the other end of that contract.
 
 import { readFileSync } from "node:fs";
