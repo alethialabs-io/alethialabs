@@ -360,13 +360,21 @@ func (p *hetznerProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 	return tfvars
 }
 
-// ConfigureKubeconfig writes the kubeconfig emitted by the Talos OpenTofu run to a
-// per-worker HOME path and points KUBECONFIG at it. There is no cloud API call: the
-// talos provider already produced a working kubeconfig as a (sensitive) output.
+// ConfigureKubeconfig writes outputs["kubeconfig"] to a per-worker HOME path and points KUBECONFIG
+// at it. There is no cloud API call.
+//
+// The managed hetzner template stores NO kubeconfig in state (infra/templates/project/hetzner/talos.tf,
+// the `removed` block): a stored one was a standing system:masters credential and a pending change on
+// every plan. Callers put a kubeconfig MINTED from the state's `talosconfig` output into the map first
+// (provisioner.talosAdminOutputs / configureFreshKubeconfig, the placement mint), so the key here is
+// that fresh credential. Only a module that is not the managed template — the e2e harness's kind
+// module, a BYO module — still supplies its own `kubeconfig` output.
 func (p *hetznerProvider) ConfigureKubeconfig(ctx context.Context, config *types.ProjectConfig, outputs map[string]interface{}, stdout io.Writer) error {
 	kubeconfig := outputString(outputs, "kubeconfig")
 	if kubeconfig == "" {
-		return fmt.Errorf("no kubeconfig in Talos outputs")
+		// The wording keeps "no kubeconfig in Talos outputs" (callers and tests match on it) and says
+		// what the caller should have done.
+		return fmt.Errorf("no kubeconfig in Talos outputs: mint one from the state's talosconfig before configuring (the managed template stores none)")
 	}
 	fmt.Fprintf(stdout, "Writing Talos kubeconfig for cluster %s...\n", ExtractClusterName(outputs))
 
