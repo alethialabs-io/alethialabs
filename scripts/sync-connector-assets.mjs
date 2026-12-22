@@ -8,7 +8,7 @@
 // Run: node scripts/sync-connector-assets.mjs
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const PAIRS = [
 	[
@@ -91,7 +91,10 @@ const PAIRS = [
  */
 const CHECKSUMS = "apps/console/public/connector-setup.sha256";
 function connectorChecksums() {
-	return ["aws", "azure", "gcp", "alibaba"]
+	// Every cloud directory under infra/connector that ships a setup script — derived, not listed.
+	return readdirSync("infra/connector")
+		.filter((cloud) => existsSync(`infra/connector/${cloud}/alethia-${cloud}-setup.sh`))
+		.sort()
 		.map((cloud) => {
 			const file = `alethia-${cloud}-setup.sh`;
 			const hex = createHash("sha256").update(readFileSync(`infra/connector/${cloud}/${file}`)).digest("hex");
