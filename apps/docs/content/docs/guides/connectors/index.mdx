@@ -33,6 +33,31 @@ Each cloud account you connect becomes a **cloud identity**: the account that pr
 into. A provider can hold several accounts. See
 [Manage connections](/guides/connectors/managing-connections).
 
+## The cloud setup command
+
+The connect sheet for AWS, GCP, Azure and Alibaba Cloud gives you one line to paste into the
+cloud's own shell. For Azure it looks like this:
+
+```bash
+curl -fsSL https://get.alethialabs.io/azure | bash -s -- 00000000-0000-0000-0000-000000000000 --org 0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10
+```
+
+- `--org` is your organization ID. The trust the script writes accepts this organization only.
+  It is not a secret, and the command holds no secret.
+- The script shows each step as it runs. It hides the cloud CLI's own messages unless a step
+  fails. Then it shows the command, its output and a hint.
+- The script runs nothing until it has downloaded completely, so a broken download changes
+  nothing. You can run the same command again at any time: each step checks what exists first.
+- Run the script with `--help` to see every option.
+
+To check a script before you run it, download it and compare it with the published checksum:
+
+```bash
+curl -fsSLO https://get.alethialabs.io/alethia-azure-setup.sh
+curl -fsSL https://get.alethialabs.io/connector-setup.sha256 | shasum -a 256 -c --ignore-missing
+bash alethia-azure-setup.sh 00000000-0000-0000-0000-000000000000 --org 0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10
+```
+
 ## Check that it worked
 
 The card shows its state:

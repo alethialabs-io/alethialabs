@@ -65,6 +65,7 @@ const (
 	t2KeylessPostDwell   = 20 * time.Minute
 	t2RegistryPollBudget = 25 * time.Minute
 	t2SoakHeadroom       = 15 * time.Minute // drift wait (10m) + PVC bind (5m)
+	t2IdempotencyBudget  = 25 * time.Minute // drift wait (10m) + plan-after-apply wait (15m)
 	// cliDemoProvisionBudget bounds the BEATS, not the cluster: the apply's wait is already
 	// reserved as deploy-wait. It covers the ordered command sequence plus the console the job
 	// booted answering them — generous, because a beat that times out on a slow first request would
@@ -107,11 +108,16 @@ const (
 	// the bound. The retry is given the full single-attempt wait, not "what is left", because it
 	// re-plans from the state the failed apply wrote and the gates run again in full.
 	t2CapacityFailureObserved = 19 * time.Minute
-	// t2CapacityRetryBackoff MIRRORS defaultCapacityRetry.Backoff in packages/core/provisioner/
-	// capacity.go, which is unexported (it is a field so the provisioner's own tests run without
-	// waiting). TestT2CapacityRetryMirrorsTheRunner reads that file and fails if the two disagree.
+	// t2CapacityRetryBackoff is the ONE wait the T2 runner is told to take (t2CapacityRetrySchedule).
+	// The product's default schedule retries a refusal that created nothing (AKS) further; the
+	// harness does not wait that out — the nightly re-runs the leg in another region instead.
+	// TestT2CapacityRetryMirrorsTheRunner holds the runner's reading of the schedule to this.
 	t2CapacityRetryBackoff = 2 * time.Minute
 )
+
+// t2CapacityRetrySchedule is the capacity-retry schedule the T2 runner is started with
+// (provisioner.CapacityRetryScheduleEnv): the single back-off the deploy wait prices, and no more.
+func t2CapacityRetrySchedule() string { return t2CapacityRetryBackoff.String() }
 
 // t2CapacityRetryClouds are the clouds whose deploy the runner retries once after a capacity error:
 // exactly the clouds with a capacityMarker marked Retryable in packages/core/provisioner/capacity.go
@@ -197,6 +203,14 @@ func ResolveT2Budget(provider, env string) (T2Budget, error) {
 	}
 	if soakOn {
 		add("soak", soakDur+t2SoakHeadroom)
+	}
+	// The post-apply idempotency reads (t2_idempotency_run_test.go): one DETECT_DRIFT (10m wait) and
+	// one PLAN (15m wait). They stand down when the soak runs, whose baseline read covers the drift
+	// half, so the term is reserved only when they actually run.
+	if idemMode, err := parseIdempotencyMode(os.Getenv("ALETHIA_E2E_IDEMPOTENCY")); err != nil {
+		return T2Budget{}, err
+	} else if idemMode != idempotencyOff && !soakOn {
+		add("idempotency", t2IdempotencyBudget)
 	}
 	if Day2AccessEnabled() {
 		add("day2-access", Day2AccessTimeout())
@@ -306,6 +320,7 @@ func ceilMinutes(d time.Duration) time.Duration {
 func T2BudgetScenarioEnv() []string {
 	vars := []string{
 		"ALETHIA_E2E_SOAK",
+		"ALETHIA_E2E_IDEMPOTENCY",
 		"ALETHIA_E2E_DAY2_ACCESS",
 		envSecretsXacct,
 		envKeylessDB,

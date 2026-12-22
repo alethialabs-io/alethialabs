@@ -72,7 +72,8 @@ With a resource group scope:
   registers the providers for you. The managed identity stays in its own group, `alethia-connector`.
 - A read-only **Alethia Catalog Reader** role on the subscription lists regions, VM sizes, quotas and
   versions. It cannot read any resource. Set `ALETHIA_AZURE_CATALOG_READER=0` to skip it.
-- A destroyed project's key vault stays soft-deleted for 7 days.
+- A destroyed project's key vault stays soft-deleted for 7 days. A redeploy does not wait for it:
+  each deployment's key vault gets a new name.
 
 A plan stops before it creates anything if the design uses a virtual network, identity or workspace
 in another resource group.

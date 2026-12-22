@@ -10,7 +10,7 @@ import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/co
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import {
-	connectorSubjectAssignment,
+	connectorSetupCommand,
 	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
@@ -39,12 +39,10 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	});
 	const { form } = flow.wizard;
 
-	const { assetUrl, issuerUrl } = useConnectorAssets();
-	const scriptUrl = assetUrl("alethia-aws-setup.sh");
-	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN
-	// issuer (the script also defaults it), and this organization's connector subject, which the
-	// role's trust pins. Creates the OIDC provider + role.
-	const cloudShellCmd = `curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-aws-setup.sh ${issuerUrl}`;
+	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
+	// This organization's id, which the role's trust pins, and — on a self-hosted console — its OWN
+	// issuer (the script defaults to the hosted one). Creates the OIDC provider + role.
+	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("aws"), session.trustSubject, issuerUrl);
 	const terraformCmd = `terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "issuer_url=${issuerUrl}"`;
 
 	/** A paste of the script's whole output keeps only the role ARN in it. */

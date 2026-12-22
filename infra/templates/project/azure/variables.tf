@@ -828,9 +828,10 @@ variable "key_vault_purge_protection_enabled" {
   # DEFAULT `true` IS DELIBERATE AND IS NOT AN ENDORSEMENT. Purge protection cannot be disabled
   # once applied, so any other default fails the next `tofu apply` on every environment that
   # already exists. The default preserves them bit-for-bit; the variable is what makes the setting
-  # reachable at all, for a new environment or an e2e-shaped one that should not leave a vault name
-  # reserved and unpurgeable for seven days after its own teardown.
-  description = "Block purging this project's soft-deleted Key Vault until the retention window expires. IRREVERSIBLE: Azure refuses to disable purge protection once it is on, so this can only be set to false BEFORE the vault is first created. Leaving it true means a destroyed environment cannot be rebuilt under the same project + environment name for 7 days."
+  # reachable at all, for a new environment or an e2e-shaped one that should not leave a vault
+  # unpurgeable for seven days after its own teardown. (A reserved NAME no longer blocks a rebuild:
+  # the vault name carries a per-deployment suffix, checks_naming.tf.)
+  description = "Block purging this project's soft-deleted Key Vault until the retention window expires. IRREVERSIBLE: Azure refuses to disable purge protection once it is on, so this can only be set to false BEFORE the vault is first created. Leaving it true does not block a rebuild: the vault name carries a per-deployment suffix, so a redeploy creates a new vault while the old one stays soft-deleted for 7 days."
 }
 
 #########################################################################

@@ -53,18 +53,25 @@ jobs:
       # (#3438): one build-push-action carrying both registries' tags meant the missing ECR
       # repository aborted the GHCR publish too. This workflow has never been dispatched, so it
       # has never shown the failure — it would have failed identically on the first attempt.
-      - name: Build and push the runner image to GHCR
+      #
+      # ONE arch, so ONE arch-named tag. This builds on an ARM runner with no `platforms:`, i.e. an
+      # arm64-only image. It used to push that onto `runner:latest` and `runner:<sha>`, the
+      # multi-arch tags deploy-console.yml's merge-runner owns, which would leave every amd64
+      # consumer (the box, CI, docker-compose) with "no matching manifest" until the next main push
+      # touching the runner. `:<sha>-arm64` follows deploy-console.yml's per-arch tag convention and
+      # moves nothing anyone else reads.
+      - name: Build and push the runner image to GHCR (arm64, arch-named tag)
         id: ghcr-push
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/runner/Dockerfile
+          platforms: linux/arm64
           push: true
           build-args: |
             VERSION=dev
           tags: |
-            ${{ env.GHCR_IMAGE }}:latest
-            ${{ env.GHCR_IMAGE }}:${{ github.sha }}
+            ${{ env.GHCR_IMAGE }}:${{ github.sha }}-arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -3300,6 +3300,13 @@ jobs:
       - name: Nightly dimension resolution (floor and full-bar never collide)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/resolve-dimension.sh --self-test
+      # The change gate decides which clouds the SCHEDULED nightly buys tonight (founder ruling
+      # 2026-12-22): a path→cloud attribution that runs too little hides a regression for up to a
+      # week, one that runs too much is the bill this exists to cut. Both directions are pinned, and
+      # the decision is driven end to end against a stub gh and a throwaway repo. Hermetic.
+      - name: Nightly change gate (which clouds a change reaches; run, canary or carry)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/change-gate.sh --self-test
       # The keyless recorder decides what a run PROVED, and the parity board flips a cell to ✅ only
       # on a PASS row it writes — so a misclassification here is the whole chain. It shipped reading
       # `rc == 0 && grep '^ok|^--- PASS|^PASS'` FIRST, and a Go test that SKIPS prints both markers
@@ -5864,37 +5871,55 @@ jobs:
   # NESTED RUNNER CONTAINER, AS THE HOSTED RUNNER RUNS (deploy/prod/docker-compose.prod.yml). The
   # hosted runner is a docker container that runs each job in a nested rootless podman container with
   # memory and pids limits, which needs a delegated cgroup v2 subtree (apps/runner/internal/cgroupinit).
-  # This starts the published runner image with the production flags and THIS commit's runner binary
-  # mounted over its own, runs `runner cgroup-init` and asks a nested container what limits it got.
-  # A control run without cgroup-init must fail the way production did (read-only cgroup), so the job
-  # cannot pass because the limits silently stopped being set.
+  # This builds THIS commit's runner-base image (the userland the runner image adds nothing to that
+  # this job reads: podman, crun, fuse-overlayfs, the `runner` user and its subuid range, and this
+  # commit's runner binary), starts it with the production flags, runs `runner cgroup-init` and asks
+  # a nested container what limits it got. A control run without cgroup-init must fail the way
+  # production did (read-only cgroup), so the job cannot pass because the limits silently stopped
+  # being set.
+  #
+  # It used to `docker pull ghcr.io/alethialabs-io/runner:latest`. That tag moves on every main push
+  # that touches the runner, and release-runner.yml used to re-point it at an arm64-ONLY image built on
+  # an arm runner until deploy-console.yml's merge-runner restored the multi-arch index minutes later.
+  # In that window this amd64 job's pull found no linux/amd64 manifest and `docker run` exited 125 on
+  # unrelated PRs and in the queue. Building from the commit under test removes the registry from the
+  # job: what it tests is what the PR changed, and nothing published elsewhere can redden it.
   runner-nested-cgroups:
     name: Nested runner container (cgroup delegation, job limits)
     needs: [detect-changes]
     if: ${{ !cancelled() && github.event.schedule != '0 3 * * *' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      # setup-buildx through the Docker Hub mirror: FROM golang/alpine and the `# syntax=` frontend
+      # are Docker Hub images (#9508).
+      - uses: ./.github/actions/dockerhub-mirror
         with:
-          go-version-file: go.work
-          cache: false
-      - name: Build this commit's runner binary
-        run: |
-          set -euo pipefail
-          cd apps/runner && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/runner" ./cmd/runner
+          setup-buildx: "true"
+      # Read-only on the cache deploy-console.yml's runner-base-amd64 job writes on main, as
+      # runner-image-arch does: an unchanged base is layer hits, a changed one rebuilds what changed.
+      - name: Build this commit's runner-base image (linux/amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/runner/Dockerfile.base
+          platforms: linux/amd64
+          load: true
+          tags: runner-base:nested-cgroups
+          build-args: |
+            VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=runner-base-amd64
       - name: Delegated cgroups give a nested job container its limits
         env:
-          IMAGE: ghcr.io/alethialabs-io/runner:latest
+          IMAGE: runner-base:nested-cgroups
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do docker pull --quiet "$IMAGE" && break; sleep $((attempt * 10)); done
           # shellcheck disable=SC2016 # $(id -u) expands inside the runner container, not here
           probe='for ref in public.ecr.aws/docker/library/alpine:3.20 mirror.gcr.io/library/alpine:3.20; do podman pull --quiet "$ref" >/dev/null 2>&1 && break; done; podman run --rm --network none --memory 2g --pids-limit 512 --userns keep-id --user "$(id -u):$(id -g)" alpine:3.20 sh -c "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max"'
           flags=(--rm --cgroupns private --cap-add SYS_ADMIN --user 0:0 --device /dev/fuse
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined
-            -v "$RUNNER_TEMP/runner:/usr/local/bin/runner:ro" --entrypoint runner "$IMAGE")
+            --entrypoint runner "$IMAGE")
           out=$(docker run "${flags[@]}" cgroup-init --user runner -- sh -c "$probe")
           echo "nested job container limits:"; echo "$out"
           [ "$(echo "$out" | sed -n 1p)" = 2147483648 ] || { echo "::error::memory.max is not 2g inside the nested job container"; exit 1; }

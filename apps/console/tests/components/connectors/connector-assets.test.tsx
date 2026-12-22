@@ -17,7 +17,8 @@ import {
 	alethiaIssuerUrl,
 	connectorAssetOrigin,
 	connectorAssetUrl,
-	connectorSubjectAssignment,
+	connectorSetupCommand,
+	connectorSetupScriptUrl,
 	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
@@ -110,8 +111,10 @@ describe("connector subject in setup commands", () => {
 	const SUBJECT = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
 	const SHAPE = /^alethia:connector:org:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-	it("runs a setup script with this organization's subject", () => {
-		expect(connectorSubjectAssignment(SUBJECT)).toBe(`ALETHIA_CONNECTOR_SUBJECT=${SUBJECT} `);
+	it("runs a setup script with this organization's id", () => {
+		expect(connectorSetupCommand("https://get.alethialabs.io/aws", SUBJECT, "https://alethialabs.io/api/oidc")).toBe(
+			"curl -fsSL https://get.alethialabs.io/aws | bash -s -- --org 0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10",
+		);
 	});
 
 	it("applies a module with this organization's subject", () => {
@@ -121,9 +124,44 @@ describe("connector subject in setup commands", () => {
 	it("never renders a usable subject before the organization's has loaded", () => {
 		// The scripts and modules refuse anything not shaped like a subject, so a command copied too
 		// early fails before it writes a trust.
-		const early = connectorSubjectAssignment(null).trim().split("=")[1] ?? "";
-		expect(early).not.toMatch(SHAPE);
+		// The scripts build the subject from `--org`, so the placeholder must not complete one either.
+		const early = /--org (\S+)/.exec(connectorSetupCommand("https://x/aws", null, "https://alethialabs.io/api/oidc"))?.[1] ?? "";
+		expect(`alethia:connector:org:${early}`).not.toMatch(SHAPE);
 		const earlyVar = /alethia_connector_subject=([^"]*)/.exec(connectorSubjectVar(null))?.[1] ?? "";
 		expect(earlyVar).not.toMatch(SHAPE);
+	});
+});
+
+describe("the one-line setup command", () => {
+	const SUBJECT = "alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
+
+	it("fetches from get.alethialabs.io on the hosted service", () => {
+		expect(connectorSetupScriptUrl("azure", HOSTED)).toBe("https://get.alethialabs.io/azure");
+	});
+
+	it("fetches from the instance's own origin everywhere else, and from a configured origin first", () => {
+		runtimeEnv.set("NEXT_PUBLIC_APP_URL", "https://alethia.example.com");
+		expect(connectorSetupScriptUrl("gcp", SELF_HOSTED)).toBe("https://alethia.example.com/alethia-gcp-setup.sh");
+		expect(connectorSetupScriptUrl("gcp", null)).toBe("https://alethia.example.com/alethia-gcp-setup.sh");
+		runtimeEnv.set("NEXT_PUBLIC_CONNECTOR_ASSETS_ORIGIN", "https://assets.example.com");
+		expect(connectorSetupScriptUrl("aws", HOSTED)).toBe("https://assets.example.com/alethia-aws-setup.sh");
+	});
+
+	it("puts positional arguments first and names a non-default issuer", () => {
+		expect(
+			connectorSetupCommand("https://alethia.example.com/alethia-azure-setup.sh", SUBJECT, "https://alethia.example.com/api/oidc", [
+				"SUB",
+				"--rg",
+				"team-payments",
+			]),
+		).toBe(
+			"curl -fsSL https://alethia.example.com/alethia-azure-setup.sh | bash -s -- SUB --rg team-payments --org 0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10 --issuer https://alethia.example.com/api/oidc",
+		);
+	});
+
+	it("fails on an HTTP error instead of piping an error page into bash", () => {
+		expect(connectorSetupCommand("https://get.alethialabs.io/gcp", SUBJECT, "https://alethialabs.io/api/oidc")).toMatch(
+			/^curl -fsSL /,
+		);
 	});
 });

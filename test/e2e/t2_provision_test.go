@@ -636,6 +636,10 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		"ALETHIA_RECEIPT_SIGNING_KEY="+base64.StdEncoding.EncodeToString(priv),
 		"ALETHIA_CLUSTER_READY_TIMEOUT="+resolveT2ClusterReadyTimeout(p),
 		"ALETHIA_ARGOCD_TEMPLATES_DIR="+filepath.Join(root, "infra", "templates", "argocd"),
+		// ONE in-region capacity retry, which is what the deploy wait prices
+		// (t2CapacityRetryAllowance). A region still refusing ends the leg as a capacity failure,
+		// and the nightly re-runs it in another pool entry instead of this job waiting it out.
+		provisioner.CapacityRetryScheduleEnv+"="+t2CapacityRetrySchedule(),
 	)
 	cmd.Env = append(cmd.Env, t2SandboxEnv(t)...)
 	// Keyless DB auth needs no runner switch: since #1513 an iam_auth binding is keyless
@@ -1014,6 +1018,22 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		jobID:        jobID,
 		templatesDir: stagedTemplate,
 		snapshot:     full,
+	})
+
+	// (7b) IDEMPOTENCY (management/research/2026-12-22-iac-e2e-testing-strategy.md §3.3). A real
+	//      DETECT_DRIFT re-plans the state this deploy just wrote; anything it would change is a
+	//      perpetual diff a customer would read as drift. Ratcheted against
+	//      demos/proofs/perpetual-diff-baseline.json; ALETHIA_E2E_IDEMPOTENCY picks off / measure /
+	//      enforce, and it stands down when the soak runs (its baseline read is this measurement).
+	remintBefore("the idempotency re-plan")
+	runT2Idempotency(t, ctx, cp, soakParams{
+		project:     project,
+		env:         env,
+		provider:    provider,
+		region:      region,
+		clusterName: clusterName,
+		deployJobID: jobID,
+		owner:       owner,
 	})
 
 	// (8) SOAK / day-2 window (BYOC A0.3). Opt-in via ALETHIA_E2E_SOAK — unset ⇒ a clean

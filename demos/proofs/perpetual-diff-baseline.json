@@ -1,0 +1,10 @@
+{
+  "$comment": "Perpetual diffs: resources that a real read right AFTER a clean apply reports as changing, per cloud — either a refresh-only DETECT_DRIFT delta or a normal PLAN change. Read by test/e2e/t2_idempotency.go as a ratchet: an address NOT listed here is a new non-idempotent resource (FAIL under ALETHIA_E2E_IDEMPOTENCY=enforce, recorded under measure); a listed address that comes back clean is logged as CLEARED, remove it. Every entry needs an issue or a note. EMPTY since 2026-12-22: the 26 addresses first seeded here (the August 2026 soak drift_baselines — aws 19, hetzner 5, azure 1, gcp 1) are all refresh-only back-references from attachment resources (aws_iam_role_policy_attachment, aws_security_group_rule, aws_route, aws_nat_gateway, aws_sqs_queue_policy, hcloud server firewall/primary-IP assignment, google_container_node_pool, azurerm_subnet, talos marks). ignore_changes cannot remove a refresh delta, and the drift engine already proves and dismisses each one: #5167/#5195 (hetzner), #5220/#9681 (aws), #5231 (gcp), #9697 (azure), each pinned by a captured-plan fixture test in packages/core/drift (TestHetznerFabricRefreshIsInSync, TestAWSNodeGroupSecurityGroupIsInSyncWithoutTheLoadBalancerRule, TestGCPFabricRefreshIsInSync, TestAzureRefreshNoiseFixture). Enforce per cloud once a real run's idempotency-summary.json reads no new address.",
+  "clouds": {
+    "aws": [],
+    "azure": [],
+    "gcp": [],
+    "hetzner": [],
+    "alibaba": []
+  }
+}
