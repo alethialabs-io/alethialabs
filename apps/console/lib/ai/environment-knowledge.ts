@@ -11,6 +11,7 @@
 // Same split as project-knowledge.ts: the formatting half is pure (and unit-tested); the DB half
 // is a thin scoped read that gates on the environment being visible before touching its children.
 
+import { liveDeployedHashSql } from "@/lib/db/env-status";
 import { formatDate, formatMonthlyRate } from "@repo/format";
 import { and, desc, eq } from "drizzle-orm";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
@@ -187,7 +188,8 @@ export async function readEnvironmentFacts(
 				status: projectEnvironments.status,
 				region: projectEnvironments.region,
 				isDefault: projectEnvironments.is_default,
-				deployedHash: projectEnvironments.deployed_config_hash,
+				// NULL once torn down: the assistant and MCP must not call a destroyed environment deployed.
+				deployedHash: liveDeployedHashSql(),
 				projectRegion: projects.region,
 				projectUserId: projects.user_id,
 				projectOrgId: projects.org_id,

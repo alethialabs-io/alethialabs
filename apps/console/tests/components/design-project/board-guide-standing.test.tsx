@@ -47,6 +47,10 @@ describe("boardStanding", () => {
 		expect(boardStanding({ ...EMPTY_ENVIRONMENT_STATUS, deployState: "in-sync" })).toEqual({ kind: "deployed" });
 		expect(boardStanding({ ...EMPTY_ENVIRONMENT_STATUS, deployState: "ahead" })).toEqual({ kind: "deployed" });
 		expect(boardStanding(EMPTY_ENVIRONMENT_STATUS)).toEqual({ kind: "none" });
+		// The environment's own jobs outrank a fingerprint: torn down is never "deployed" (beta-r3).
+		expect(boardStanding({ ...EMPTY_ENVIRONMENT_STATUS, deployState: "in-sync", destroyed: true })).toEqual({
+			kind: "destroyed",
+		});
 		// A status not read yet is not a deployment.
 		expect(boardStanding({})).toEqual({ kind: "none" });
 	});
@@ -86,6 +90,13 @@ describe("BoardGuideView standing", () => {
 		expect(screen.getByText(GUIDE.partial.title)).toBeInTheDocument();
 		expect(screen.getByText(/^The last deploy was cancelled part-way, so some of this environment already exists/)).toBeInTheDocument();
 		expect(screen.getByTestId("board-guide-cluster")).toHaveTextContent("EKS · Kubernetes 1.35 · eu-west-1");
+	});
+
+	it("destroyed: says so, and the cluster summary is gone", () => {
+		renderGuide({ kind: "destroyed" });
+		expect(screen.getByText(GUIDE.destroyed.title)).toBeInTheDocument();
+		expect(screen.queryByText(GUIDE.deployed.title)).toBeNull();
+		expect(screen.queryByTestId("board-guide-cluster")).toBeNull();
 	});
 
 	it("a failed partial deploy says it failed", () => {

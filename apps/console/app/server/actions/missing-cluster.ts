@@ -120,7 +120,7 @@ async function markDestroyed(projectId: string, environmentId: string): Promise<
 		const now = new Date();
 		await tx
 			.update(projectEnvironments)
-			.set({ last_deployed_at: null, updated_at: now })
+			.set({ last_deployed_at: null, deployed_config_hash: null, updated_at: now })
 			.where(eq(projectEnvironments.id, environmentId));
 		await tx
 			.update(projectCluster)

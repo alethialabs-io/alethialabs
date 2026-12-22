@@ -7,6 +7,7 @@ import {
 	kindTone,
 	receiptMark,
 	securityMark,
+	destroyedMark,
 	stageTextClass,
 	verifyMark,
 } from "@/components/evidence/evidence-status";
@@ -171,6 +172,13 @@ describe("securityMark", () => {
 		const empty: EvidenceSecurity = { ...base, reportCount: 0, critical: 0, high: 0, medium: 0, low: 0 };
 		expect(securityMark(empty)).toMatchObject({ label: "No reports yet", tone: "muted" });
 		expect(securityMark(empty)).not.toMatchObject({ label: "Clean" });
+	});
+});
+
+describe("destroyedMark", () => {
+	// Beta-r3, 2026-12-21: a destroyed environment's row kept "3 drifted" from before the destroy.
+	it("reads Destroyed, muted", () => {
+		expect(destroyedMark()).toMatchObject({ label: "Destroyed", tone: "muted" });
 	});
 });
 

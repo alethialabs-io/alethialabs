@@ -67,6 +67,7 @@ function bar(over: Partial<BarFacts> = {}): BarFacts {
 		activeJob: null,
 		recentJobs: [],
 		partialDeploy: null,
+		destroyed: false,
 		...over,
 	};
 }
@@ -128,6 +129,17 @@ describe("barState: the bar's states", () => {
 			reviewIsPrimary: true,
 		});
 		expect(state.label).not.toBe("Not deployed yet");
+	});
+
+	// Beta-r3, 2026-12-21: a destroyed environment read "Up to date". The deploy state the server
+	// answers for it is `never` (its fingerprint is NULL once torn down); `destroyed` says why.
+	it("a torn-down environment reads Destroyed — never Up to date and never Not deployed yet", () => {
+		const state = barState(bar({ deployState: "never", destroyed: true }));
+		expect(state).toMatchObject({ kind: "destroyed", label: "Destroyed", detail: "Nothing is running", reviewIsPrimary: true });
+		// Even if a stale fingerprint said in-sync, destroyed outranks it.
+		expect(barState(bar({ deployState: "in-sync", destroyed: true })).label).toBe("Destroyed");
+		// Edits and a job in flight still come first.
+		expect(barState(bar({ destroyed: true, changes: [change("new", "a")] })).kind).toBe("pending");
 	});
 
 	it("a failed partial deploy says it failed", () => {
