@@ -27,6 +27,10 @@
 # cannot register them from inside a group. Same behaviour as alethia-azure-setup.sh with
 # ALETHIA_AZURE_RESOURCE_GROUP.
 #
+# Switching an existing apply from the subscription scope to resource_group_scope replaces the role
+# assignment (its scope is ForceNew), so the subscription-wide assignment is destroyed in the same
+# apply: the connection is confined, not widened. The setup script removes it explicitly instead.
+#
 # The identity cannot change itself, in either scope: a ReadOnly management lock on it (lock_identity,
 # default true) inherits to its federated credentials and overrides every role, and the provisioner
 # holds no Microsoft.Authorization/locks action. Azure RBAC cannot express this any other way — the

@@ -7,7 +7,7 @@
 // script's, so every KMS-encrypted deploy through a script-made connection 403'd after the plan had
 // passed. Parity is read back out of each artifact here, not trusted from the generator.
 
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -27,6 +27,8 @@ import {
 	assignableRolesMissing,
 	azureActionsNotGranted,
 	AZURE_FEDERATED_CREDENTIAL_WRITE,
+	azureConfinementBreach,
+	azureConfinementRefusal,
 	AZURE_SELF_TRUST_FINDING,
 	azureConnectorRoleName,
 	azureIdentityCandidates,
@@ -288,7 +290,11 @@ describe("alethia-azure-setup.sh, executed against a recording az", () => {
 	const SUBJECT = "alethia:connector:org:12345678-1234-1234-1234-123456789012";
 
 	/** Runs the script with a stub az; returns the az call log and the script's output. */
-	function run(env: Record<string, string>, cases: string[] = []): { log: string; out: string } {
+	function run(
+		env: Record<string, string>,
+		cases: string[] = [],
+		onStderr?: (stderr: string) => void,
+	): { log: string; out: string } {
 		const dir = mkdtempSync(join(tmpdir(), "azstub-"));
 		const log = join(dir, "az.log");
 		writeFileSync(
@@ -311,7 +317,7 @@ describe("alethia-azure-setup.sh, executed against a recording az", () => {
 			].join("\n"),
 		);
 		chmodSync(join(dir, "az"), 0o755);
-		const out = execFileSync("bash", [repo("infra/connector/azure/alethia-azure-setup.sh"), SUB_ID], {
+		const r = spawnSync("bash", [repo("infra/connector/azure/alethia-azure-setup.sh"), SUB_ID], {
 			env: {
 				...process.env,
 				PATH: `${dir}:${process.env.PATH ?? ""}`,
@@ -322,7 +328,18 @@ describe("alethia-azure-setup.sh, executed against a recording az", () => {
 			},
 			encoding: "utf8",
 		});
-		return { log: readFileSync(log, "utf8"), out };
+		if (r.status !== 0) throw new Error(`the setup exited ${r.status}: ${r.stderr}`);
+		onStderr?.(r.stderr);
+		return { log: readFileSync(log, "utf8"), out: r.stdout };
+	}
+
+	/** run(), also returning what the script wrote to stderr (its warnings). */
+	function runWithStderr(env: Record<string, string>, cases: string[] = []): { log: string; err: string } {
+		let err = "";
+		const { log } = run(env, cases, (e) => {
+			err = e;
+		});
+		return { log, err };
 	}
 
 	/** The role definitions the script created, parsed. */
@@ -394,6 +411,26 @@ describe("alethia-azure-setup.sh, executed against a recording az", () => {
 		]);
 		expect(log).toContain("identity create --name alethia-provisioner --resource-group team-payments");
 		expect(log).toMatch(/lock create --name alethia-identity-readonly --lock-type ReadOnly --resource-group team-payments/);
+	});
+
+	// Switching an identity from the subscription scope to a group: its subscription-wide Provisioner
+	// assignment is removed (or the connection is not confined at all); a role this setup did not make
+	// is named with the command to remove it; the group's own role and the catalog reader are kept.
+	it("confines a re-used identity: removes its Provisioner assignments outside the group, names others", () => {
+		const sub = "/subscriptions/11111111-2222-3333-4444-555555555555";
+		const rows = [
+			[`${sub}/providers/Microsoft.Authorization/roleAssignments/old`, sub, "Alethia Provisioner"],
+			[`${sub}/providers/Microsoft.Authorization/roleAssignments/cat`, sub, "Alethia Catalog Reader (11111111)"],
+			[`${sub}/resourceGroups/team-payments/providers/Microsoft.Authorization/roleAssignments/rg`, `${sub}/resourceGroups/Team-Payments`, "Alethia Provisioner - team-payments (11111111)"],
+			[`${sub}/providers/Microsoft.Authorization/roleAssignments/contrib`, sub, "Contributor"],
+		];
+		const printf = rows.map((r) => r.join("\\t")).join("\\n");
+		const { log, err } = runWithStderr({ ALETHIA_AZURE_RESOURCE_GROUP: "team-payments" }, [
+			`  "role assignment list"*"--all"*) printf '${printf}\\n';;`,
+		]);
+		expect(log).toContain(`role assignment delete --ids ${sub}/providers/Microsoft.Authorization/roleAssignments/old`);
+		expect(log).not.toMatch(/role assignment delete --ids \S*\/(cat|rg|contrib)\b/);
+		expect(err).toContain(`az role assignment delete --ids ${sub}/providers/Microsoft.Authorization/roleAssignments/contrib`);
 	});
 
 	it("the catalog reader can be skipped", () => {
@@ -469,5 +506,47 @@ describe("the connector module locks its identity", () => {
 		expect(tofu).toMatch(/resource "azurerm_role_assignment" "identity_self_reader" \{\n\s+scope\s+= azurerm_user_assigned_identity\.alethia\.id/);
 		expect(script).toContain('LOCK_NAME="alethia-identity-readonly"');
 		expect(tofu).toContain('name       = "alethia-identity-readonly"');
+	});
+});
+
+// A connection scoped to one group must not be able to write outside it: that is the guarantee the
+// scope makes (beta run 2026-12-22: an identity re-used from a subscription-scoped setup kept its
+// subscription-wide role, and a deploy created a group of its own). Refused, not advisory.
+describe("azureConfinementBreach", () => {
+	const GROUP = { subscriptionId: SUB, resourceGroup: "team-payments" };
+	const catalog: AzurePermissionEntry = {
+		actions: ["Microsoft.Resources/subscriptions/locations/read", "Microsoft.Compute/skus/read"],
+		notActions: [],
+		dataActions: [],
+		notDataActions: [],
+	};
+
+	it("is confined with only reads above the group", async () => {
+		const port = fakePort({ permissions: vi.fn(async () => [catalog]) });
+		expect(await azureConfinementBreach(GROUP, port)).toEqual([]);
+		expect(port.permissions).toHaveBeenCalledWith(`/subscriptions/${SUB}`);
+	});
+
+	it("names every write above the group, an entry's subtractions applying to it alone", async () => {
+		const provisioner = currentRole();
+		const port = fakePort({ permissions: vi.fn(async () => [catalog, provisioner]) });
+		const writes = await azureConfinementBreach(GROUP, port);
+		expect(writes).toContain("Microsoft.ContainerService/managedClusters/*");
+		expect(writes).toContain("Microsoft.KeyVault/vaults/secrets/*");
+		expect(writes?.every((a) => !a.endsWith("/read"))).toBe(true);
+		const msg = azureConfinementRefusal("team-payments", "client-id", writes ?? []);
+		expect(msg).toContain("scoped to resource group team-payments");
+		expect(msg).toContain("refused");
+	});
+
+	it("does not apply to a subscription-scoped connection, and says nothing it cannot read", async () => {
+		const port = fakePort({ permissions: vi.fn(async () => [currentRole()]) });
+		expect(await azureConfinementBreach({ subscriptionId: SUB }, port)).toBeNull();
+		const failing = fakePort({
+			permissions: vi.fn(async () => {
+				throw new Error("HTTP 503");
+			}),
+		});
+		expect(await azureConfinementBreach(GROUP, failing)).toBeNull();
 	});
 });

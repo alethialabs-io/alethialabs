@@ -24,9 +24,11 @@ import (
 type stageClusterKeysPayload struct {
 	ProjectConfig  *types.ProjectConfig `json:"project_config"`
 	CloudAccountID string               `json:"cloud_account_id"`
-	Provider       string               `json:"provider"`
-	ClusterName    string               `json:"cluster_name"`
-	JobID          string               `json:"job_id"`
+	// CloudResourceGroup: see stageDeployPayload.
+	CloudResourceGroup string `json:"cloud_resource_group,omitempty"`
+	Provider           string `json:"provider"`
+	ClusterName        string `json:"cluster_name"`
+	JobID              string `json:"job_id"`
 }
 
 // stageClusterKeys is what the stage hands back in result.json.
@@ -42,11 +44,12 @@ func buildClusterKeysPayload(vc *types.ProjectConfig, provider, clusterName, job
 	cfg.GitAccessToken = ""
 	cfg.ConnectorCredentials = nil
 	return stageClusterKeysPayload{
-		ProjectConfig:  &cfg,
-		CloudAccountID: vc.CloudAccountID,
-		Provider:       provider,
-		ClusterName:    clusterName,
-		JobID:          jobID,
+		ProjectConfig:      &cfg,
+		CloudAccountID:     vc.CloudAccountID,
+		CloudResourceGroup: vc.CloudResourceGroup,
+		Provider:           provider,
+		ClusterName:        clusterName,
+		JobID:              jobID,
 	}
 }
 
@@ -62,6 +65,7 @@ func runClusterKeysStage(ctx context.Context, p stageClusterKeysPayload, workDir
 		vc = &types.ProjectConfig{}
 	}
 	vc.CloudAccountID = p.CloudAccountID
+	vc.CloudResourceGroup = p.CloudResourceGroup
 	issuer, jwks, err := readClusterKeysByName(ctx, provisioner.ClusterKeysParams{
 		ProjectConfig: vc,
 		Provider:      p.Provider,
