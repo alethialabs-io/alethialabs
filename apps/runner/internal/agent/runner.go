@@ -1724,14 +1724,18 @@ func snapshotToProjectConfig(snapshot map[string]any) (*types.ProjectConfig, err
 // bindCloudAccount sets the account a job deploys into from the connection: the account/project/
 // subscription id (or, for a runner with no stored identity, the ambient one), and for a
 // resource-group-scoped Azure connection the one resource group its role reaches. The resource group
-// comes from the connection only — a design cannot name it — and it is never read from the ambient
-// environment, so an ambient-credential runner keeps the subscription mode.
+// comes from the connection — a design cannot name it. A runner with NO stored identity authenticates
+// from its operator's own environment, and takes the group from there too
+// (ALETHIA_AZURE_RESOURCE_GROUP, beside ARM_SUBSCRIPTION_ID): the operator scoped that credential, so
+// the operator names its group. That is how the e2e leg runs as a group-scoped identity.
 func bindCloudAccount(vc *types.ProjectConfig, identity *CloudIdentity, provider string) {
 	if identity != nil {
 		vc.CloudAccountID = resolveAccountID(identity)
 		if identity.Provider == "azure" {
 			vc.CloudResourceGroup = strings.TrimSpace(identity.ResourceGroup)
 		}
+	} else if provider == "azure" {
+		vc.CloudResourceGroup = strings.TrimSpace(os.Getenv("ALETHIA_AZURE_RESOURCE_GROUP"))
 	}
 	if vc.CloudAccountID == "" {
 		vc.CloudAccountID = resolveAmbientAccountID(provider)

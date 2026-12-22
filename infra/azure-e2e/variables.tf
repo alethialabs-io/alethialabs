@@ -155,3 +155,9 @@ variable "spend_reporter_github_environment" {
     error_message = "spend_reporter_github_environment must be a plain environment name (no '*', ':' or spaces)."
   }
 }
+
+variable "rg_scope_enabled" {
+  type        = bool
+  description = "Create the resource-group-scoped e2e identity (rg-scope.tf): the connector's Provisioner role on ONE group and the read-only catalog role on the subscription, nothing else. Off by default."
+  default     = false
+}
