@@ -229,8 +229,11 @@ var t2ProviderTable = map[string]t2Provider{
 				"Azure credentials are incomplete — set ARM_CLIENT_ID, ARM_TENANT_ID and ARM_SUBSCRIPTION_ID"
 		},
 	},
-	// Alibaba Cloud ACK. Either a static AccessKey (ALICLOUD_ACCESS_KEY) OR the keyless
-	// OIDC/RAM-role pair (ALICLOUD_OIDC_TOKEN_FILE + ALICLOUD_ROLE_ARN) satisfies it.
+	// Alibaba Cloud ACK. Either a static AccessKey (ALICLOUD_ACCESS_KEY, a local run) OR the keyless
+	// identity the nightly exports — ALIBABA_CLOUD_OIDC_TOKEN_FILE + ALIBABA_CLOUD_ROLE_ARN +
+	// ALIBABA_CLOUD_OIDC_PROVIDER_ARN, the same three a managed runner's ActivateAlibabaOIDC sets,
+	// which the template turns into its assume_role_with_oidc block. A partial identity is ABSENT:
+	// the template would refuse it at plan time, hours later than this gate can.
 	"alibaba": {
 		name:                "alibaba",
 		defaultRegion:       "eu-central-1",
@@ -239,9 +242,9 @@ var t2ProviderTable = map[string]t2Provider{
 		teardownTimeout:     45 * time.Minute,
 		credsPresent: func() (bool, string) {
 			static := os.Getenv("ALICLOUD_ACCESS_KEY") != ""
-			oidc := os.Getenv("ALICLOUD_OIDC_TOKEN_FILE") != "" && os.Getenv("ALICLOUD_ROLE_ARN") != ""
+			oidc := t2AllEnvPresent([]string{"ALIBABA_CLOUD_OIDC_TOKEN_FILE", "ALIBABA_CLOUD_ROLE_ARN", "ALIBABA_CLOUD_OIDC_PROVIDER_ARN"})
 			return static || oidc,
-				"Alibaba credentials are unset — set ALICLOUD_ACCESS_KEY, or the keyless pair ALICLOUD_OIDC_TOKEN_FILE + ALICLOUD_ROLE_ARN"
+				"Alibaba credentials are unset — set ALICLOUD_ACCESS_KEY, or the keyless identity ALIBABA_CLOUD_OIDC_TOKEN_FILE + ALIBABA_CLOUD_ROLE_ARN + ALIBABA_CLOUD_OIDC_PROVIDER_ARN"
 		},
 	},
 }

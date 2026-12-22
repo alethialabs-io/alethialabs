@@ -21,8 +21,9 @@
 #
 # AWS no longer needs a re-sign-in here: the nightly switches it to a web-identity profile whose
 # token file stays fresh (e2e-nightly.yml, "Switch AWS to a self-renewing web-identity profile"), so
-# the SDK and the CLI re-assume by themselves. Alibaba renews its keys in-process before the destroy
-# (test/e2e/alibaba_sts_refresh.go) and its sweeper uses the CLI's OIDC mode. GCP does not have this
+# the SDK and the CLI re-assume by themselves. Alibaba is keyless the same way: the nightly exports
+# ALIBABA_CLOUD_OIDC_TOKEN_FILE and the two ARNs, which the aliyun CLI and the template's
+# assume_role_with_oidc block both exchange themselves. GCP does not have this
 # defect: google-github-actions/auth writes an `external_account` config
 # whose `credential_source` is the ACTIONS_ID_TOKEN_REQUEST_URL itself, so gcloud fetches a new
 # GitHub token on every exchange. Hetzner uses a static API token.

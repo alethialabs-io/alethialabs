@@ -12,11 +12,11 @@
 //	       run 50857767023 passed every product assertion and went red only because the BYO-IaC
 //	       out-of-band mutation, at 18:39, presented an assertion that had expired at 17:40
 //	       (AADSTS700024).
-//	alibaba the nightly exchanges once for STS keys of a 7200s session; refreshCloudCLI renews them
-//	       through refreshAlibabaSTS (alibaba_sts_refresh.go).
 //
-// aws needs nothing here: the nightly gives it a web-identity profile whose token file stays fresh,
-// so the SDK and the CLI re-assume by themselves (e2e-nightly.yml). gcp needs nothing either: google-github-actions/auth's external_account config names the
+// aws and alibaba need nothing here: the nightly gives each a token FILE it keeps fresh (aws through a
+// web_identity_token_file profile, alibaba through ALIBABA_CLOUD_OIDC_TOKEN_FILE, which the aliyun CLI
+// and the template's assume_role_with_oidc block both read), so they re-assume by themselves
+// (e2e-nightly.yml). gcp needs nothing either: google-github-actions/auth's external_account config names the
 // ACTIONS_ID_TOKEN_REQUEST_URL itself as its credential_source, so gcloud fetches a new GitHub token
 // on every exchange. hetzner uses a static API token.
 //
@@ -85,9 +85,6 @@ func firstArgs(args []string, n int) string {
 // refreshCloudCLI signs provider's CLI in again from a GitHub OIDC token minted now, using the real
 // environment. It returns what it did, for the log; an error means it applied and failed.
 func refreshCloudCLI(ctx context.Context, provider string) (string, error) {
-	if strings.EqualFold(strings.TrimSpace(provider), "alibaba") {
-		return refreshAlibabaSTS(ctx)
-	}
 	return defaultCloudCLIReauth().refresh(ctx, provider)
 }
 
