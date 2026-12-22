@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -153,7 +152,7 @@ func capacityErr(text string, receipt *verify.SignedReceipt) error {
 
 // testPolicy records its waits instead of sleeping.
 func testPolicy(waits *[]time.Duration, sleepErr error) capacityRetryPolicy {
-	return capacityRetryPolicy{Backoff: 2 * time.Minute, LongBackoffs: []time.Duration{5 * time.Minute, 10 * time.Minute}, Sleep: func(_ context.Context, d time.Duration) error {
+	return capacityRetryPolicy{Backoff: 2 * time.Minute, Sleep: func(_ context.Context, d time.Duration) error {
 		*waits = append(*waits, d)
 		return sleepErr
 	}}
@@ -373,16 +372,10 @@ func TestCapacityRetryAKSCapacityHeavyUsageIsCapacityTwice(t *testing.T) {
 	fd := &fakeDeploy{results: []fakeResult{
 		{nil, capacityErr(errAKSAndFlexibleServerCapacity, nil)},
 		{nil, capacityErr(errAKSCapacityHeavyUsage, nil)},
-		{nil, capacityErr(errAKSCapacityHeavyUsage, nil)},
-		{nil, capacityErr(errAKSCapacityHeavyUsage, nil)},
 	}}
 	_, err := testPolicy(&waits, nil).run(context.Background(), DeployParams{Provider: "azure", Stdout: &stdout, Stderr: &stderr}, fd.run)
-	// AKS refuses before creating anything, so the policy's longer schedule applies: 2, 5, 10 minutes.
-	if fd.calls != 4 {
-		t.Fatalf("deploy ran %d time(s), want 4", fd.calls)
-	}
-	if !reflect.DeepEqual(waits, []time.Duration{2 * time.Minute, 5 * time.Minute, 10 * time.Minute}) {
-		t.Errorf("waits = %v, want 2m, 5m, 10m", waits)
+	if fd.calls != 2 {
+		t.Fatalf("deploy ran %d time(s), want 2", fd.calls)
 	}
 	f, ok := CapacityFailureOf(err)
 	if !ok {
@@ -398,39 +391,8 @@ func TestCapacityRetryAKSCapacityHeavyUsageIsCapacityTwice(t *testing.T) {
 	if _, ok := CapacityFailureOf(errors.New(err.Error())); !ok {
 		t.Errorf("the text form is not a capacity failure: %s", firstLine(err.Error()))
 	}
-	want := CapacityVerdictBanner + " " + capacityHint + " (azure AKSCapacityHeavyUsage on " + capturedAKSAddr + ") (attempts: 4)"
+	want := CapacityVerdictBanner + " " + capacityHint + " (azure AKSCapacityHeavyUsage on " + capturedAKSAddr + ") (attempts: 2)"
 	if !strings.Contains(stderr.String(), want) {
 		t.Errorf("verdict banner missing; want %q in:\n%s", want, stderr.String())
-	}
-}
-
-// TestCapacityRetryAKSSucceedsOnALaterRetry pins that every refused attempt is recorded when a later
-// retry succeeds, and that a deadline too close for the next wait stops the schedule.
-func TestCapacityRetryAKSSucceedsOnALaterRetry(t *testing.T) {
-	var waits []time.Duration
-	var stdout, stderr bytes.Buffer
-	r1, r2 := &verify.SignedReceipt{Algorithm: "none", Signature: "1"}, &verify.SignedReceipt{Algorithm: "none", Signature: "2"}
-	fd := &fakeDeploy{results: []fakeResult{
-		{nil, capacityErr(errAKSCapacityHeavyUsage, r1)},
-		{nil, capacityErr(errAKSCapacityHeavyUsage, r2)},
-		{&PlanResult{ClusterName: "c"}, nil},
-	}}
-	res, err := testPolicy(&waits, nil).run(context.Background(), DeployParams{Provider: "azure", Stdout: &stdout, Stderr: &stderr}, fd.run)
-	if err != nil || fd.calls != 3 || len(waits) != 2 {
-		t.Fatalf("err=%v calls=%d waits=%v", err, fd.calls, waits)
-	}
-	if len(res.CapacityRetries) != 2 || res.CapacityRetries[0].VerifyReceipt != r1 || res.CapacityRetries[1].VerifyReceipt != r2 {
-		t.Errorf("capacity retries = %+v, want both refused attempts with their receipts", res.CapacityRetries)
-	}
-
-	// A job whose deadline leaves no room is not retried at all.
-	waits = nil
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	fd = &fakeDeploy{results: []fakeResult{{nil, capacityErr(errAKSCapacityHeavyUsage, nil)}}}
-	_, err = testPolicy(&waits, nil).run(ctx, DeployParams{Provider: "azure", Stdout: &stdout, Stderr: &stderr}, fd.run)
-	var ce *ApplyCapacityError
-	if !errors.As(err, &ce) || fd.calls != 1 || len(waits) != 0 || !strings.Contains(ce.NotRetried, "deadline") {
-		t.Errorf("near the deadline: calls=%d waits=%v err=%v", fd.calls, waits, err)
 	}
 }

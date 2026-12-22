@@ -98,10 +98,7 @@ type capacityMarker struct {
 	Cloud string
 	// Retryable: the code's retry semantics are verified (see the file comment). Only azurerm today.
 	Retryable bool
-	// NothingCreated: the cloud refuses this code synchronously, before any resource exists, so a
-	// retry costs only a re-plan and may be repeated on a longer schedule (capacityRetryPolicy).
-	NothingCreated bool
-	Source         string
+	Source    string
 }
 
 // capacityMarkers are matched as case-sensitive substrings of the apply error, in order — so a more
@@ -112,7 +109,7 @@ var capacityMarkers = []capacityMarker{
 	// CreateOrUpdate PUT — before any long-running operation exists, so nothing was created and the
 	// retry cannot double-create it (azurerm's kubernetes_cluster create also GETs first and refuses
 	// an existing cluster with tf.ImportAsExistsError, like the Flexible Server above).
-	{Code: "AKSCapacityHeavyUsage", Cloud: "azure", Retryable: true, NothingCreated: true,
+	{Code: "AKSCapacityHeavyUsage", Cloud: "azure", Retryable: true,
 		Source: "captured: azurerm_kubernetes_cluster, swedencentral, run 50366981533 attempts 1 and 2 (`unexpected status 400 … \"code\": \"AKSCapacityHeavyUsage\"`)"},
 	{Code: "RegionalAllocationFailed", Cloud: "azure", Retryable: true,
 		Source: "captured: Postgres Flexible Server, swedencentral, runs 47315731817 and 50018272929 attempt 1"},
@@ -150,8 +147,6 @@ type CapacityFinding struct {
 	Address string `json:"address,omitempty"`
 	// Retryable reports whether a retry of this code is known not to double-create the resource.
 	Retryable bool `json:"-"`
-	// NothingCreated reports that the cloud refused before creating anything (see capacityMarker).
-	NothingCreated bool `json:"-"`
 }
 
 // Hint is the user-facing advice plus what failed, e.g. "the cloud region is out of capacity for
@@ -170,11 +165,10 @@ func ClassifyCapacityError(text string) (CapacityFinding, bool) {
 	for _, m := range capacityMarkers {
 		if i := strings.Index(text, m.Code); i >= 0 {
 			return CapacityFinding{
-				Code:           m.Code,
-				Cloud:          m.Cloud,
-				Address:        withAddressAfter(text, i),
-				Retryable:      m.Retryable,
-				NothingCreated: m.NothingCreated,
+				Code:      m.Code,
+				Cloud:     m.Cloud,
+				Address:   withAddressAfter(text, i),
+				Retryable: m.Retryable,
 			}, true
 		}
 	}
@@ -200,7 +194,7 @@ func withAddressAfter(text string, i int) string {
 // still reaches the orphan finding) and puts the user's next step first in the message.
 type ApplyCapacityError struct {
 	Finding CapacityFinding
-	// Attempts is how many deploys ran: 1, or more after retries.
+	// Attempts is how many deploys ran: 1, or 2 after a retry.
 	Attempts int
 	// NotRetried says why a first failure was not retried, when it was not.
 	NotRetried string
@@ -268,36 +262,20 @@ type CapacityRetry struct {
 	VerifyReceipt *verify.SignedReceipt `json:"verify_receipt,omitempty"`
 }
 
-// capacityRetryPolicy is how a capacity failure is retried. Backoff is the wait before the first
-// retry. LongBackoffs are the waits before further retries, used only for a code the cloud refuses
-// before creating anything (CapacityFinding.NothingCreated): AKS's region-level
-// AKSCapacityHeavyUsage lasts for hours in a busy region, so one retry two minutes later rarely
-// outlives it, and repeating a refusal that created nothing costs only a re-plan. A retry is skipped
-// when the job's own deadline would not leave room for the wait and a deploy after it
-// (capacityRetryMinRemaining). Sleep is a field so tests run without waiting.
+// capacityRetryPolicy is how a capacity failure is retried. Backoff is the wait before the single
+// retry. Both are fields so tests run without waiting.
 type capacityRetryPolicy struct {
-	Backoff      time.Duration
-	LongBackoffs []time.Duration
-	Sleep        func(ctx context.Context, d time.Duration) error
+	Backoff time.Duration
+	Sleep   func(ctx context.Context, d time.Duration) error
 }
 
-// capacityRetryMinRemaining is how much of the job's time a retry needs after its wait: a re-plan
-// and an apply that gets at least as far as the refused create.
-const capacityRetryMinRemaining = 15 * time.Minute
-
-// defaultCapacityRetry waits two minutes, and for a code that created nothing, five and then ten
-// more. Azure's own message is "Please retry after some time" and publishes no interval; a capacity
-// shortage is not a sub-second blip, and each retry costs a re-plan, so a short back-off would only
-// spend the retry on the same shortage.
-var defaultCapacityRetry = capacityRetryPolicy{
-	Backoff:      2 * time.Minute,
-	LongBackoffs: []time.Duration{5 * time.Minute, 10 * time.Minute},
-	Sleep:        sleepCtx,
-}
+// defaultCapacityRetry waits two minutes. Azure's own message is "Please retry after some time" and
+// publishes no interval; a capacity shortage is not a sub-second blip, and the retry already costs a
+// re-plan, so a short back-off would only spend the retry on the same shortage.
+var defaultCapacityRetry = capacityRetryPolicy{Backoff: 2 * time.Minute, Sleep: sleepCtx}
 
 // RunDeployWithCapacityRetry runs RunDeployV2 and, when it fails on a retryable cloud-capacity code,
-// runs the WHOLE deploy again after a back-off (see the file comment for why that is safe, and
-// capacityRetryPolicy for how many times).
+// runs the WHOLE deploy once more after a back-off (see the file comment for why that is safe).
 func RunDeployWithCapacityRetry(ctx context.Context, params DeployParams) (*PlanResult, error) {
 	return defaultCapacityRetry.run(ctx, params, RunDeployV2)
 }
@@ -342,101 +320,54 @@ func (p capacityRetryPolicy) run(ctx context.Context, params DeployParams,
 		printCapacityVerdict(stderr, first)
 		return res, err
 	}
-	waits := []time.Duration{p.Backoff}
-	if first.Finding.NothingCreated {
-		waits = append(waits, p.LongBackoffs...)
-	}
-	last := first
-	failed := []*ApplyCapacityError{first}
-	attempts := 1
-	lastErr := err
-	lastRes := res
-	for i, wait := range waits {
-		if i > 0 {
-			if reason := capacityNotRetriedReason(ctx, params, last.Finding); reason != "" {
-				break
-			}
-		}
-		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait+capacityRetryMinRemaining {
-			if i == 0 {
-				first.NotRetried = "the job's deadline leaves no room for a retry"
-				printCapacityVerdict(stderr, first)
-				return res, err
-			}
-			break
-		}
-		fmt.Fprintf(stdout, "Cloud capacity: %s. Retrying the deploy in %s (retry %d of %d): a fresh plan from tofu state, through every gate again.\n",
-			last.Finding.Hint(), wait, i+1, len(waits))
-		if sleepErr := p.Sleep(ctx, wait); sleepErr != nil {
-			if i == 0 {
-				first.NotRetried = "the job was cancelled or ran out of time during the back-off"
-				printCapacityVerdict(stderr, first)
-				return res, err
-			}
-			break
-		}
-
-		res2, err2 := deploy(ctx, params)
-		attempts++
-		lastRes, lastErr = res2, err2
-		if err2 == nil {
-			if res2 != nil {
-				for _, f := range failed {
-					res2.CapacityRetries = append(res2.CapacityRetries, CapacityRetry{
-						Code: f.Finding.Code, Cloud: f.Finding.Cloud, Address: f.Finding.Address, VerifyReceipt: f.Receipt,
-					})
-				}
-			}
-			fmt.Fprintln(stdout, "Cloud capacity: the retried deploy succeeded.")
-			return res2, nil
-		}
-		var again *ApplyCapacityError
-		if errors.As(err2, &again) && again.Finding.NothingCreated && first.Finding.NothingCreated {
-			// The cloud refused again before creating anything: the next, longer wait may outlive it.
-			last = again
-			failed = append(failed, again)
-			continue
-		}
-		break
-	}
-	if attempts == 1 {
+	fmt.Fprintf(stdout, "Cloud capacity: %s. Retrying the deploy once in %s: a fresh plan from tofu state, through every gate again.\n",
+		first.Finding.Hint(), p.Backoff)
+	if sleepErr := p.Sleep(ctx, p.Backoff); sleepErr != nil {
+		first.NotRetried = "the job was cancelled or ran out of time during the back-off"
 		printCapacityVerdict(stderr, first)
 		return res, err
 	}
 
-	final := capacityRetryOutcome(first, lastErr, attempts)
+	res2, err2 := deploy(ctx, params)
+	if err2 == nil {
+		if res2 != nil {
+			res2.CapacityRetries = append(res2.CapacityRetries, CapacityRetry{
+				Code: first.Finding.Code, Cloud: first.Finding.Cloud, Address: first.Finding.Address, VerifyReceipt: first.Receipt,
+			})
+		}
+		fmt.Fprintln(stdout, "Cloud capacity: the retried deploy succeeded.")
+		return res2, nil
+	}
+
+	final := capacityRetryOutcome(first, err2)
 	var fc *ApplyCapacityError
 	if errors.As(final, &fc) {
 		printCapacityVerdict(stderr, fc)
 	}
-	return lastRes, final
+	return res2, final
 }
 
-// capacityRetryOutcome decides what a failed retry reports, after attempts deploys in all.
-//   - Out of capacity again → a capacity failure, with the attempts made.
+// capacityRetryOutcome decides what a failed retry reports.
+//   - Out of capacity again → a capacity failure, Attempts 2.
 //   - The retry was refused because the resource the first create failed on exists outside state
 //     (orphan.go's OrphanCertain on the SAME address) → still a capacity failure, because that is
 //     its cause, flagged LeftBehind so the message says it must be reconciled. The wrapped error
 //     keeps the *ApplyOrphanError, so the runner records the importable address and cloud id.
 //   - Anything else → that error, noting a retry happened. Not a capacity failure: the message must
 //     not carry the capacity prefix, or CapacityFailureOf would read it as one.
-func capacityRetryOutcome(first *ApplyCapacityError, err2 error, attempts int) error {
+func capacityRetryOutcome(first *ApplyCapacityError, err2 error) error {
 	var again *ApplyCapacityError
 	if errors.As(err2, &again) {
 		out := *again
-		out.Attempts = attempts
+		out.Attempts = 2
 		return &out
 	}
 	var oe *ApplyOrphanError
 	if errors.As(err2, &oe) && oe.Finding.Evidence == OrphanCertain &&
 		first.Finding.Address != "" && oe.Finding.Address == first.Finding.Address {
-		return &ApplyCapacityError{Finding: first.Finding, Attempts: attempts, LeftBehind: true, Err: err2}
+		return &ApplyCapacityError{Finding: first.Finding, Attempts: 2, LeftBehind: true, Err: err2}
 	}
-	retried := "once"
-	if attempts > 2 {
-		retried = fmt.Sprintf("%d times", attempts-1)
-	}
-	return fmt.Errorf("the deploy was retried %s after the cloud ran out of capacity, and the last retry failed for a different reason: %w", retried, err2)
+	return fmt.Errorf("the deploy was retried once after the cloud ran out of capacity, and the retry failed for a different reason: %w", err2)
 }
 
 // printCapacityVerdict writes the one line a log reader keys on for a final capacity failure.
