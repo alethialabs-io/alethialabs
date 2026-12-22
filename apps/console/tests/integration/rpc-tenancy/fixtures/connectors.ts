@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { inArray } from "drizzle-orm";
 import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
-import { type Org, type TenancyFeature, boardListsIdentity, hasElement } from "../kit";
+import { type Org, type TenancyFeature, boardListsIdentity, field, hasElement, identityOf } from "../kit";
 
 /** #8719's markers, written by `seed` below: each org's installation repository, by its row id. */
 const repoOf: Record<Org, string> = { x: "", y: "" };
@@ -32,6 +32,13 @@ export const feature: TenancyFeature = {
 		},
 		// #8719: the repositories the addressed org's active GitHub App installation can see. Each org
 		// has one installation with one repository; that repository's row is the marker.
+		// The create screen's region picker for one cloud account: by the identity's id, which the answer
+		// names; another org's identity is refused before any row is read.
+		"connectors.regionAvailability": {
+			kind: "by-id",
+			input: (s, org) => ({ identityId: identityOf(s, org) }),
+			reveals: (out, s, org) => field(out, "identityId") === identityOf(s, org),
+		},
 		"connectors.githubAppRepositories": {
 			kind: "org-scoped",
 			input: {},

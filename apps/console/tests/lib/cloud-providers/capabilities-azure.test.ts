@@ -12,6 +12,7 @@ import type { CapabilityIdentity } from "@/lib/cloud-providers/capabilities/type
 const h = vi.hoisted(() => ({
 	inserted: [] as unknown[],
 	softRemoves: [] as string[],
+	updated: [] as unknown[],
 }));
 
 vi.mock("@/lib/cloud-providers/session/azure", () => ({
@@ -39,11 +40,22 @@ vi.mock("@/lib/db", () => {
 		});
 		return c;
 	};
-	return { getServiceDb: () => ({ insert: () => chain() }) };
+	return {
+		getServiceDb: () => ({
+			insert: () => chain(),
+			update: () => ({
+				set: (v: unknown) => {
+					h.updated.push(v);
+					return { where: async () => undefined };
+				},
+			}),
+		}),
+	};
 });
 
 // ARM REST fixtures, matched by URL substring.
 function armResponse(url: string): unknown {
+	if (url.includes("/resourceGroups/team-payments?")) return { location: "SwedenCentral" };
 	if (url.includes("/locations?")) {
 		return {
 			value: [
@@ -129,6 +141,7 @@ const identity: CapabilityIdentity = {
 beforeEach(() => {
 	h.inserted = [];
 	h.softRemoves = [];
+	h.updated = [];
 	vi.clearAllMocks();
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input: unknown) => {
 		const url = String(input);
@@ -187,6 +200,22 @@ describe("syncAzureCapabilities", () => {
 		// Non-VM SKU filtered out.
 		expect(batch).not.toContainEqual(
 			expect.objectContaining({ native_id: "Premium_LRS" }),
+		);
+	});
+});
+
+// A connection scoped to one resource group records the group's location: a new project on it starts
+// there (the picker otherwise opened on West Europe for a group in Sweden Central — beta run 12-22).
+describe("syncAzureCapabilities — resource-group scope", () => {
+	it("records the scoped group's location, and a subscription-scoped connection records nothing", async () => {
+		await syncAzureCapabilities(identity);
+		expect(h.updated).toHaveLength(0);
+
+		await syncAzureCapabilities({ ...identity, credentials: { ...identity.credentials, resource_group: "team-payments" } });
+		expect(h.updated).toHaveLength(1);
+		const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+		expect(urls).toContain(
+			"https://management.azure.com/subscriptions/sub-1/resourceGroups/team-payments?api-version=2021-04-01",
 		);
 	});
 });

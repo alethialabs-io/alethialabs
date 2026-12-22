@@ -14,14 +14,17 @@ import "server-only";
 // own/share), and every query also filters `provider` (the cross-provider-leak rule). `launchable` /
 // `launchable_reason` are BOUNDED enums; render them as escaped text, never dangerouslySetInnerHTML.
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { authorize } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
 import {
 	cloudCapabilityInstanceTypes,
 	cloudCapabilityRegions,
 	cloudCapabilityServices,
+	cloudIdentities,
 } from "@/lib/db/schema";
+import { unavailableRegions } from "@/lib/cloud-providers/region-availability";
+import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import {
 	CACHE_NODE_TYPES,
 	type CloudProviderSlug,
@@ -91,6 +94,79 @@ export async function getRegionCapabilities(
 	if (rows.length > 0) return { codes: rows.map((r) => r.code), source: "account" };
 	// Fail-open: the static catalog's full region set for this provider.
 	return { codes: Object.keys(REGION_LABELS[provider] ?? {}), source: "catalog" };
+}
+
+/** What the create screen's region picker needs to know about one account. */
+export interface AccountRegionAvailability {
+	/** The account this answers for. */
+	identityId: string;
+	/** Its cloud, or null for one without a region catalog. */
+	provider: CloudProviderSlug | null;
+	/**
+	 * The account's own region: the location of the one resource group an Azure connection is scoped
+	 * to (recorded by the capability sync), or null.
+	 */
+	homeRegion: string | null;
+	/** Catalog regions the account is shown not to be able to use (see unavailableRegions). */
+	unavailable: string[];
+}
+
+/**
+ * The account's home region and the regions it cannot use. Both are GUIDANCE for the picker, never a
+ * gate: with nothing synced, nothing is unavailable.
+ */
+export async function getRegionAvailability(cloudIdentityId: string): Promise<AccountRegionAvailability> {
+	const actor = await authorize("view", {
+		type: "cloud_identity",
+		id: cloudIdentityId,
+	});
+	return withActorScope(actor, async (tx) => {
+		const [identity] = await tx
+			.select({ provider: cloudIdentities.provider, credentials: cloudIdentities.credentials })
+			.from(cloudIdentities)
+			.where(eq(cloudIdentities.id, cloudIdentityId))
+			.limit(1);
+		// Every query below also filters `provider` (the cross-provider-leak rule), the identity's own.
+		const provider = identity && isCloudProviderSlug(identity.provider) ? identity.provider : null;
+		if (!provider) return { identityId: cloudIdentityId, provider: null, homeRegion: null, unavailable: [] };
+		const regions = await tx
+			.select({ code: cloudCapabilityRegions.native_id })
+			.from(cloudCapabilityRegions)
+			.where(
+				and(
+					eq(cloudCapabilityRegions.cloud_identity_id, cloudIdentityId),
+					eq(cloudCapabilityRegions.provider, provider),
+					isNull(cloudCapabilityRegions.removed_at),
+				),
+			);
+		const counts = await tx
+			.select({
+				region: cloudCapabilityInstanceTypes.region,
+				total: count(),
+				launchable: sql<number>`count(*) filter (where ${cloudCapabilityInstanceTypes.launchable} = 'launchable')`.mapWith(Number),
+			})
+			.from(cloudCapabilityInstanceTypes)
+			.where(
+				and(
+					eq(cloudCapabilityInstanceTypes.cloud_identity_id, cloudIdentityId),
+					eq(cloudCapabilityInstanceTypes.provider, provider),
+					isNull(cloudCapabilityInstanceTypes.removed_at),
+				),
+			)
+			.groupBy(cloudCapabilityInstanceTypes.region);
+		const home = identity.credentials.resource_group_location ?? null;
+		return {
+			identityId: cloudIdentityId,
+			provider,
+			homeRegion: home && Object.hasOwn(REGION_LABELS[provider] ?? {}, home) ? home : null,
+			unavailable: unavailableRegions(
+				Object.keys(REGION_LABELS[provider] ?? {}),
+				regions.map((r) => r.code),
+				// A row with no region names no region to mark.
+				counts.flatMap((c) => (c.region ? [{ region: c.region, total: c.total, launchable: c.launchable }] : [])),
+			),
+		};
+	});
 }
 
 /**
