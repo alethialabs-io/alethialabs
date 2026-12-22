@@ -61,6 +61,10 @@
 			"title": "Cluster deployed",
 			"sentence": "This environment is this cluster. Add what runs on it, then review the plan."
 		},
+		"deploying": {
+			"title": "Deploying the cluster",
+			"sentence": "A deploy is running on this environment. The bar below links to its log."
+		},
 		"destroyed": {
 			"title": "Destroyed",
 			"sentence": "This environment was destroyed: nothing of it runs in your cloud account. Review the plan to deploy it again."

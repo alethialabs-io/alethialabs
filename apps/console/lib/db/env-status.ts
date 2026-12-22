@@ -142,10 +142,10 @@ export function envFootprint(deployed: boolean, partialDeploy: boolean): EnvFoot
 
 /**
  * SQL boolean: whether the environment `envId` may hold resources from a DEPLOY that began applying
- * and did not succeed (#9449), with no DEPLOY or DESTROY on it succeeding afterwards. "Began
- * applying" is the job's own record: the runner posts `apply_started_at` into `execution_metadata`
- * the moment its stage reaches `tofu apply` (#5162, runner.go watchApplyStart), and a cancel that tore
- * down a started apply sets `orphan_risk`. A later successful DEPLOY adopted whatever the failed one
+ * and ENDED without success — FAILED or CANCELLED; one still in flight is not partial — with no
+ * DEPLOY or DESTROY on it succeeding afterwards (#9449). "Began applying" is the job's own record:
+ * the runner posts `apply_started_at` into `execution_metadata` the moment its stage reaches
+ * `tofu apply` (#5162, runner.go watchApplyStart), and a cancel that tore down a started apply sets `orphan_risk`. A later successful DEPLOY adopted whatever the failed one
  * left (same state) and stamped `last_deployed_at`; a later successful DESTROY tore it down.
  *
  * Boundary, stated so nobody widens it by accident: the watcher polls once a second, so an apply that
@@ -158,7 +158,10 @@ export function partialDeploySql(envId: SQLWrapper): SQL<boolean> {
 		select 1 from public.jobs d
 		where d.environment_id = ${envId}
 		  and d.job_type = 'DEPLOY'
-		  and d.status <> 'SUCCESS'
+		  -- ENDED without success. A deploy still running carries apply_started_at from the moment
+		  -- its apply begins, and "<> 'SUCCESS'" counted it: a first deploy read "partially deployed,
+		  -- the last deploy failed part-way" while it was applying (beta-az, 2026-12-22).
+		  and d.status in ('FAILED', 'CANCELLED')
 		  and (d.execution_metadata->>'apply_started_at' is not null
 		       or d.execution_metadata->>'orphan_risk' = 'true')
 		  and not exists (
