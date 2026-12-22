@@ -167,12 +167,22 @@ const CATALOGLESS_AXES: ReadonlySet<CapabilityAxis> = new Set([
 
 // ── region ──────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The clouds whose catalog regions are the ONLY regions their template can deploy to, so an account
+ * region outside the catalog is not offered. Azure: the template names resources with a short code
+ * per location (`azure_locations_short` in infra/templates/project/azure/locals.tf), and that table and
+ * the catalog are one list, held equal by tests/lib/cloud-providers/azure-region-parity.test.ts.
+ */
+const CATALOG_BOUNDED_REGIONS: ReadonlySet<string> = new Set(["azure"]);
+
 /** Region CODES for the grouped region select. `groupRegions` handles unknown codes gracefully. */
 export function regionCodes(ctx: FieldCtx): string[] {
 	const { provider } = ctx;
 	if (!provider) return [];
-	const account = forThisNode(ctx) ? ctx.caps.regions : [];
-	return account.length > 0 ? account : Object.keys(REGION_LABELS[provider] ?? {});
+	const catalog = Object.keys(REGION_LABELS[provider] ?? {});
+	const synced = forThisNode(ctx) ? ctx.caps.regions : [];
+	const account = CATALOG_BOUNDED_REGIONS.has(provider) ? synced.filter((r) => catalog.includes(r)) : synced;
+	return account.length > 0 ? account : catalog;
 }
 
 // ── compute ─────────────────────────────────────────────────────────────────────────────────────

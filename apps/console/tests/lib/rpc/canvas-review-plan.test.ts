@@ -44,6 +44,9 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/billing/job-quota", () => ({ assertJobQuotaAllowed: vi.fn() }));
 vi.mock("@/lib/db/signed-job", () => ({ signedJob: vi.fn() }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
+// The region-move warning has its own reads and its own suite (tests/integration/region-move.test.ts);
+// here it answers "no move", so the select queue below stays the plan read's alone.
+vi.mock("@/lib/projects/region-move-write", () => ({ readPendingRegionMove: vi.fn(async () => null) }));
 
 import { type PlanCurrencyFacts, planStaleReason, resolveDeployState } from "@/lib/canvas/component-status";
 import { readReviewPlan } from "@/lib/rpc/procedures/canvas";
@@ -209,6 +212,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			digest: DIGEST,
 			current: true,
 			staleReason: null,
+			regionMove: null,
 		});
 		// Guard, plan, saved revision, plan revision, later run: nothing else is read.
 		expect(h.selects).toBe(5);
@@ -229,6 +233,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			digest: null,
 			current: false,
 			staleReason: "no-plan",
+			regionMove: null,
 		});
 		expect(h.selects).toBe(3);
 	});

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { projectOrgRefusal } from "@/lib/projects/project-org";
+import { applyRegionMove } from "@/lib/projects/region-move-write";
 import { createHash } from "node:crypto";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -986,8 +987,15 @@ export async function updateProjectDesign(
 		// webhook_ca_consumers is set at CREATE by the template and is not a canvas field: the canvas
 		// form round-trips it (getProjectAsFormData), but a save must not be able to clear or widen
 		// the marker that installs cert-manager, so it is dropped here and the stored value stands.
-		const { environment_stage, webhook_ca_consumers, ...projectFields } =
-			data.project;
+		// `region` is the region of THIS environment, not a project column to overwrite: a move is
+		// written by `applyRegionMove` below (lib/projects/region-move.ts), which refuses one that
+		// would strand resources and keeps the project's other environments where they are.
+		const {
+			environment_stage,
+			webhook_ca_consumers,
+			region: nextRegion,
+			...projectFields
+		} = data.project;
 		void environment_stage;
 		void webhook_ca_consumers;
 		// Before ANY write, and before the clear below deletes the rows a legacy value would be
@@ -1001,6 +1009,13 @@ export async function updateProjectDesign(
 			orgId: actor.orgId,
 			personalAuthorId: personalIdentityAuthor(actor),
 			existing: { projectId, environmentId },
+		});
+		// Before any other write, so a refused move leaves nothing half-saved.
+		const regionMove = await applyRegionMove(tx, {
+			projectId,
+			environmentId,
+			next: nextRegion,
+			identityId: projectFields.cloud_identity_id,
 		});
 		await tx
 			.update(projects)
@@ -1016,7 +1031,13 @@ export async function updateProjectDesign(
 			project_id: projectId,
 			user_id: owner,
 			action: "UPDATED",
-			changes: { project_name: data.project.project_name, ...designWriteKey(opts) },
+			changes: {
+				project_name: data.project.project_name,
+				...(regionMove
+					? { region: { from: regionMove.from, to: regionMove.to }, environment_id: environmentId }
+					: {}),
+				...designWriteKey(opts),
+			},
 		});
 
 		return { success: true };
@@ -1203,6 +1224,9 @@ export async function getProject(
 				// this IS the stage, and it lets getProjectAsFormData drop its narrowing helper.
 				environment_stage: activeEnv?.stage ?? "development",
 				status: activeEnv?.status ?? "DRAFT",
+				// The env's region when it has its own (NULL inherits the project's): the design of an
+				// environment reads and writes ITS region (lib/projects/region-move.ts).
+				region: activeEnv?.region ?? project.region,
 				default_environment_id: defaultEnv?.id ?? null,
 			},
 			environments,
@@ -1777,10 +1801,12 @@ async function buildConfigSnapshot(
 		// placement and enforce the provisioning gate (mirrors the Go
 		// ValidatePlacement): CORE resources must colocate on the primary cloud;
 		// PERIPHERY (dns/observability/secrets/registries/storage) may diverge.
+		// The ENVIRONMENT's region, as the snapshot's own `region` below: a component with no region of
+		// its own lands where its environment does, not where the project's default environment is.
 		const core = {
 			cloud_provider: identity.provider,
 			cloud_identity_id: identity.id,
-			region: project.region,
+			region: environment.region ?? project.region,
 		};
 
 		const foreignIds = Array.from(

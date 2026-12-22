@@ -443,6 +443,11 @@ export function JobDetail({
 								executionMetadata={job.execution_metadata}
 								cloudIdentityId={job.cloud_identity_id}
 								configSnapshot={job.config_snapshot}
+								moveTarget={
+									job.project_slug
+										? { org, projectSlug: job.project_slug, environmentId: job.environment_id }
+										: null
+								}
 							/>
 						</div>
 					)}

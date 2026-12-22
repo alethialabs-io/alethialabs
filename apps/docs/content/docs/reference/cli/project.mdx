@@ -514,6 +514,12 @@ next to what was predicted. With `--output json` the result's `object` carries t
 (`applied`, `dry-run` or `staged`) and the `changes`. The change edits the design. It reaches your
 cloud account on the next `alethia project deploy`.
 
+`project.region` in the document is the region of the environment you apply it to. Changing it
+moves that environment, and the next deploy recreates its regional resources in the new region.
+A move the console refuses (an environment on another environment's cluster, or an AWS or Alibaba
+Cloud environment that has resources) answers `409` and writes nothing. See
+[Move an environment to another region](/guides/design-project/move-region).
+
 `--dry-run` and `--stage` are mutually exclusive — one writes nothing, the other writes to the review
 tray — so passing both is refused rather than silently resolved to one.
 
