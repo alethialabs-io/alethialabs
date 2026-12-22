@@ -42,6 +42,13 @@ on:
   schedule:
     # 03:17 UTC nightly (off the hour to avoid the cron stampede) — the cheap GREEN-FLOOR smoke
     # (base provision + cluster_ready + ArgoCD Healthy, + A0.6 repos when wired).
+    #
+    # CHANGE-TRIGGERED (founder ruling 2026-12-22). The cron fires every night, but each cloud's leg
+    # buys a cluster only when a path that can affect THAT cloud changed since its last green run, or
+    # when that green run is ~a week old (the weekly canary). Otherwise the leg reads CARRIED and
+    # buys nothing. `resolve` decides it (scripts/e2e/change-gate.sh --decide; the paths and the
+    # "last green" marker are documented there), the provision gate applies it, and the last step of
+    # a green provision job records the marker. Dispatches are NOT gated, and they record a green too.
     - cron: "17 3 * * *"
     #
     # ── THERE IS DELIBERATELY NO FULL-BAR CRON. ──
@@ -185,7 +192,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # The change gate lists this repository's `e2e-green-<cloud>` artifacts (read-only). Granted
+      # here, on the job that holds no cloud credential, not on `provision`.
+      actions: read
     outputs:
+      # {cloud: {run, reason, green_sha, green_run_id}} on `schedule`; empty on a dispatch (ungated).
+      change_gate: ${{ steps.change.outputs.change_gate }}
       dimension: ${{ steps.d.outputs.dimension }}
       heavy: ${{ steps.d.outputs.heavy }}
       # Whether the runner-image job builds. `heavy` OR a rider whose render needs selfimage.Ref() —
@@ -268,6 +280,23 @@ jobs:
             echo "runner_image=$runner_image"
           } >> "$GITHUB_OUTPUT"
           echo "::notice::dimension=$dim heavy=$heavy runner_image=$runner_image"
+      # ── The change gate (founder ruling 2026-12-22), SCHEDULE ONLY: per cloud, run or carry. ──
+      #    Every failure falls toward RUNNING: a lookup that fails, an expired marker, a green commit
+      #    that cannot be fetched — each is "run". The decision is advisory to nothing else: the
+      #    provision gate reads it, after the cloud's own credential gate.
+      - id: change
+        name: Change gate — which clouds changed since their last green run (schedule only)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! gate="$(bash scripts/e2e/change-gate.sh --decide hetzner aws gcp azure alibaba)" || ! printf '%s' "$gate" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            echo "::warning::the change gate could not decide — every cloud runs tonight."
+            gate='{}'
+          fi
+          echo "change_gate=$gate" >> "$GITHUB_OUTPUT"
+          printf '%s' "$gate" | jq -r 'to_entries[] | "::notice::change gate — \(.key): \(if .value.run then "RUN" else "CARRY" end) — \(.value.reason)"'
 
   # ── The image the in-cluster bootstrap Jobs run, built FROM THE COMMIT UNDER TEST. ──
   #
@@ -634,6 +663,7 @@ jobs:
           PROVIDER: ${{ matrix.provider }}
           DIMENSION: ${{ needs.resolve.outputs.dimension }}
           EVENT_NAME: ${{ github.event_name }}
+          CHANGE_GATE: ${{ needs.resolve.outputs.change_gate }}
           # The cli-demo BROKER gate's inputs (#4227). Repo VARIABLES — an origin, an audience and a
           # pool name are identifiers, not credentials. The matching trust is #4226's to apply.
           E2E_ISSUER_URL: ${{ vars.E2E_ISSUER_URL }}
@@ -660,6 +690,24 @@ jobs:
             { echo "run=false"; echo "skip_kind=cloud"; } >> "$GITHUB_OUTPUT"
             echo "::warning::T2 real-cloud proof SKIPPED for $PROVIDER — repo secret $SECRET_NAME is not set. This nightly is a no-op (green) until a maintainer opts in. To enable it: docs/testing/e2e-nightly-enablement.md (apply the stack, set the companion vars FIRST, dispatch this cloud alone, kill-drill, then set the gate)."
             exit 0
+          fi
+          # ── THE CHANGE GATE (founder ruling 2026-12-22), schedule only, AFTER the credential gate so
+          #    an unwired cloud still reads as unwired. `resolve` decided it; a cloud missing from the
+          #    decision, or a decision that does not parse, RUNS. (`.run // true` would turn a real
+          #    `false` into true — jq's `//` treats false as absent — hence the explicit null test.) ──
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "${CHANGE_GATE:-}" ]; then
+            cg="$(printf '%s' "$CHANGE_GATE" | jq -c --arg p "$PROVIDER" 'if .[$p] == null then {run: true} else .[$p] end' 2>/dev/null || echo '{"run":true}')"
+            if [ "$(printf '%s' "$cg" | jq -r '.run')" = "false" ]; then
+              {
+                echo "run=false"
+                echo "skip_kind=unchanged"
+                echo "skip_reason=$(printf '%s' "$cg" | jq -r '.reason' | tr -d '\n')"
+                echo "green_sha=$(printf '%s' "$cg" | jq -r '.green_sha')"
+                echo "green_run_id=$(printf '%s' "$cg" | jq -r '.green_run_id')"
+              } >> "$GITHUB_OUTPUT"
+              echo "::notice::T2 real-cloud proof CARRIED for $PROVIDER — $(printf '%s' "$cg" | jq -r '.reason'). Nothing was built or bought."
+              exit 0
+            fi
           fi
           # ── THE CLI-DEMO BROKER GATE (#4227). On aws, gcp and azure the `connector` beat can only
           #    COMPLETE when the console under test gets its assertions from the E2E assertion broker
@@ -757,6 +805,31 @@ jobs:
             --arg run_tag "nightly-${RUN_ID}-${RUN_ATTEMPT}" \
             --arg verdict "${PROVIDER}: SKIPPED — ${SKIP_REASON}" \
             '{provider: $provider, run_tag: $run_tag, outcome: "skipped", emitted_by: "cli-demo-broker-gate", verdict: $verdict}' \
+            > "$OUT/provision-summary.json"
+
+      # The change gate's carry (founder ruling 2026-12-22) — the same run-scoped bundle contract as the
+      # two steps above, with its own outcome and provenance stamp. scripts/e2e/nightly-rollup.sh
+      # (change_gate_bundle) reads it as CARRIED only when every field below is present and names
+      # this run; anything short of that is a red, never a carry.
+      - name: Record change-gate skip proof
+        if: steps.gate.outputs.run == 'false' && steps.gate.outputs.skip_kind == 'unchanged'
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SKIP_REASON: ${{ steps.gate.outputs.skip_reason }}
+          GREEN_SHA: ${{ steps.gate.outputs.green_sha }}
+          GREEN_RUN_ID: ${{ steps.gate.outputs.green_run_id }}
+        run: |
+          OUT="demos/proofs/${PROVIDER}/gate-${RUN_ID}-${RUN_ATTEMPT}"
+          mkdir -p "$OUT"
+          jq -n \
+            --arg provider "$PROVIDER" \
+            --arg run_tag "nightly-${RUN_ID}-${RUN_ATTEMPT}" \
+            --arg verdict "${PROVIDER}: NOT RE-RUN — ${SKIP_REASON}" \
+            --arg green_sha "$GREEN_SHA" \
+            --arg green_run_id "$GREEN_RUN_ID" \
+            '{provider: $provider, run_tag: $run_tag, outcome: "unchanged", emitted_by: "change-gate", verdict: $verdict, green_sha: $green_sha, green_run_id: $green_run_id}' \
             > "$OUT/provision-summary.json"
 
       # ── Deterministic, unique-per-run cluster identity + region. `<project>-<env>` is the
@@ -3239,6 +3312,38 @@ jobs:
           echo "::notice::CLI-only demo bar for ${ALETHIA_E2E_PROVIDER} using $ALETHIA_E2E_CLI_BIN"
           GOWORK=off go test -C test/e2e -tags=e2e_t2 . \
             -run TestT2CLIDemoReachability -count=1 -timeout 10m -v
+
+      # ── THE CHANGE GATE'S "LAST GREEN" MARKER (founder ruling 2026-12-22). The LAST step, so
+      #    `success()` means the whole job went green: provisioned, verified, torn down. Only on a
+      #    dimension that runs the floor's assertions (floor or a superset); cli-demo, templates and
+      #    byo-iac prove other paths. On a schedule OR a dispatch: the marker is an artifact whose
+      #    `workflow_run.head_sha` (set by GitHub, not by this step) is the commit proven green, and
+      #    scripts/e2e/change-gate.sh compares the next scheduled run's tree with it by content.
+      #    `overwrite` because a re-run attempt of a green run re-uploads under the same name. ──
+      - name: Write the change gate's green marker
+        id: green_marker
+        if: success() && steps.gate.outputs.run == 'true' && contains(fromJSON('["floor","full","maxconfig","addons","gitops","byo","day2"]'), needs.resolve.outputs.dimension)
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          DIMENSION: ${{ needs.resolve.outputs.dimension }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-green"
+          jq -n --arg provider "$PROVIDER" --arg sha "$GITHUB_SHA" --arg dimension "$DIMENSION" \
+            --arg run_id "$RUN_ID" --arg attempt "$RUN_ATTEMPT" --arg event "$EVENT_NAME" \
+            '{provider: $provider, green_sha: $sha, dimension: $dimension, run_id: $run_id, run_attempt: $attempt, event: $event}' \
+            > "$RUNNER_TEMP/e2e-green/e2e-green.json"
+      - name: Upload the change gate's green marker
+        if: success() && steps.green_marker.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-green-${{ matrix.provider }}
+          path: ${{ runner.temp }}/e2e-green/e2e-green.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
 
       # ── Proof capture v2 (BYOC A0.4). Runs on ANY t2 outcome (always()) so a RED night is
       #    debuggable, not just a green one: it builds a structured, SCRUBBED proof bundle
