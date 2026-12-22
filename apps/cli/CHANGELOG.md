@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.20.1...cli-v0.21.0) (2026-12-22)
+
+
+### Features
+
+* **connectors:** connector identity: per-organization workload subject (tenant-scoped federation) ([#9659](https://github.com/alethialabs-io/alethialabs/issues/9659)) ([9998b5c](https://github.com/alethialabs-io/alethialabs/commit/9998b5c221c1c17b61bc2d437193274a30d78c3c))
+
+
+### Bug Fixes
+
+* **connector:** version the Alibaba permission set and refuse a stale RAM role before plan and deploy ([#9723](https://github.com/alethialabs-io/alethialabs/issues/9723)) ([8de36c1](https://github.com/alethialabs-io/alethialabs/commit/8de36c1722600f346027a782af31529f5f0c02d5))
+* **connector:** version the AWS permission set and refuse a stale role before plan and deploy ([#9663](https://github.com/alethialabs-io/alethialabs/issues/9663)) ([87d1856](https://github.com/alethialabs-io/alethialabs/commit/87d18564f363c88cd0703b701ce8790f1721a2c3))
+* **connector:** version the Azure permission set and refuse a stale managed identity before plan and deploy ([#9703](https://github.com/alethialabs-io/alethialabs/issues/9703)) ([8c2c7b5](https://github.com/alethialabs-io/alethialabs/commit/8c2c7b517c9fe5aaf16c9732856f6e0912a83cf2))
+* **connector:** version the GCP permission set and refuse a stale service account before plan and deploy ([#9688](https://github.com/alethialabs-io/alethialabs/issues/9688)) ([ca9e606](https://github.com/alethialabs-io/alethialabs/commit/ca9e6066784fe17aac1b8f2dedcaed8b41e28ec3))
+
 ## [0.20.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.20.0...cli-v0.20.1) (2026-12-21)
 
 
