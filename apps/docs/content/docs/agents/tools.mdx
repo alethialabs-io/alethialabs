@@ -46,7 +46,7 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
-| `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. `/project/region` is the environment's region: see [Move an environment to another region](/guides/design-project/move-region). |
+| `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. |
 | `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
 
 ## Proposals
