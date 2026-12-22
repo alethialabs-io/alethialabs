@@ -956,7 +956,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	// priced). A zero ceiling (the default) is a no-op, so every existing caller is unchanged;
 	// enabling it requires a working INFRACOST_API_KEY. Runs only on the real-apply path
 	// (dry-run/plan jobs already returned above and never block on cost).
-	if blocked, msg := costCeilingBlock(result.CostBreakdown, params.CostCeilingMonthlyUSD); blocked {
+	if blocked, msg := costCeilingBlock(result.CostBreakdown, params.CostCeilingMonthlyUSD, vc.Region); blocked {
 		telemetry.GateBlocked(ctx, provider.Name())
 		return nil, fmt.Errorf("%s", msg)
 	}
