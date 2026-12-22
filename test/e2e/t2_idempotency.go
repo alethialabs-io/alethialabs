@@ -46,7 +46,8 @@ func parseIdempotencyMode(raw string) (idempotencyMode, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "off", "none", "0", "false":
 		return idempotencyOff, nil
-	case "measure":
+	case "measure", "1", "true", "on", "yes":
+		// A bare "on" means the safe mode: record, never fail. enforce must be spelled out.
 		return idempotencyMeasure, nil
 	case "enforce":
 		return idempotencyEnforce, nil
@@ -106,6 +107,9 @@ type IdempotencySummary struct {
 	Mode     string              `json:"mode"`
 	Measured bool                `json:"measured"`
 	Drifted  []SoakDriftResource `json:"drifted"`
+	// Planned are resources a NORMAL plan over the just-written state would change (a PLAN job
+	// aliased onto the deploy's state slot): the config-vs-state half that refresh-only cannot see.
+	Planned []SoakDriftResource `json:"planned"`
 	// New are drifted addresses the ledger does not list: the template is not idempotent there.
 	New []string `json:"new"`
 	// Cleared are ledger addresses that came back clean: shrink the ledger.
@@ -158,4 +162,72 @@ func writeIdempotencySummary(path string, s IdempotencySummary) error {
 		return err
 	}
 	return os.WriteFile(path, append(raw, '\n'), 0o600)
+}
+
+// planResultChanges reads a PLAN job's execution_metadata and returns every resource the plan
+// would CHANGE — any action other than no-op or read — as a SoakDriftResource whose Kind is
+// "planned:<actions>". This is the half of idempotency a refresh-only drift read cannot see: the
+// CONFIG disagreeing with the state the apply just wrote (a normalised JSON policy, a default the
+// provider fills in, a computed value fed back into an argument). AVM's SNFR7 and blueprint-test's
+// `verify` stage both ask exactly this question.
+//
+// The runner persists `plan_result.resource_changes` with identity fields and actions only
+// (apps/runner/internal/agent/plan_metadata.go applyPlanChanges), and a plan with NOTHING to change
+// as `plan_result` without resource_changes. A metadata with no plan_result at all is an error, never
+// "no changes": a PLAN that did not record its result proves nothing.
+func planResultChanges(metaRaw []byte) ([]SoakDriftResource, error) {
+	var meta struct {
+		PlanResult *struct {
+			ResourceChanges []struct {
+				Address string `json:"address"`
+				Mode    string `json:"mode"`
+				Change  struct {
+					Actions []string `json:"actions"`
+				} `json:"change"`
+			} `json:"resource_changes"`
+		} `json:"plan_result"`
+	}
+	if err := json.Unmarshal(metaRaw, &meta); err != nil {
+		return nil, fmt.Errorf("decode plan execution_metadata: %w", err)
+	}
+	if meta.PlanResult == nil {
+		return nil, fmt.Errorf("the PLAN job recorded no plan_result — a plan that did not record its result proves nothing")
+	}
+	var out []SoakDriftResource
+	for _, rc := range meta.PlanResult.ResourceChanges {
+		if rc.Mode == "data" {
+			continue
+		}
+		changes := false
+		for _, a := range rc.Change.Actions {
+			if a != "no-op" && a != "read" {
+				changes = true
+			}
+		}
+		if len(rc.Change.Actions) == 0 {
+			changes = true // an entry with no actions is unreadable, so it is not a clean no-op
+		}
+		if changes {
+			out = append(out, SoakDriftResource{Address: rc.Address, Kind: "planned:" + strings.Join(rc.Change.Actions, "+")})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Address < out[j].Address })
+	return out, nil
+}
+
+// mergeIdempotencyReads unions the refresh-only drift read and the plan-after-apply read by
+// address, so one resource seen by both is ratcheted once.
+func mergeIdempotencyReads(drifted, planned []SoakDriftResource) []SoakDriftResource {
+	seen := map[string]bool{}
+	var out []SoakDriftResource
+	for _, list := range [][]SoakDriftResource{drifted, planned} {
+		for _, r := range list {
+			if seen[r.Address] {
+				continue
+			}
+			seen[r.Address] = true
+			out = append(out, r)
+		}
+	}
+	return out
 }

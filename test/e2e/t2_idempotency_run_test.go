@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
-// runT2Idempotency re-plans the deploy's own state right after apply (a real DETECT_DRIFT, the
-// same non-vacuous read the soak uses) and compares what drifted with the committed ledger
+// runT2Idempotency re-reads the deploy's own state right after apply, twice — a real DETECT_DRIFT
+// (refresh-only: what the cloud reports back) and a real PLAN (normal plan: what the config would
+// still change) — and compares both with the committed ledger
 // demos/proofs/perpetual-diff-baseline.json. See t2_idempotency.go for why.
 //
 // A no-op when ALETHIA_E2E_IDEMPOTENCY is off, and when the day-2 soak is on: the soak's own
@@ -68,9 +71,22 @@ func runT2Idempotency(t *testing.T, ctx context.Context, cp *ControlPlane, p soa
 			return
 		}
 	}
+	// The config-vs-state half: a NORMAL plan over the state the deploy just wrote.
+	var planned []SoakDriftResource
+	if mode == idempotencyEnforce {
+		planned = planAfterApplyRead(t, ctx, cp, p)
+	} else {
+		var abort error
+		planned, abort = measurePlanRead(t, ctx, cp, p)
+		if abort != nil {
+			t.Logf("idempotency: plan-after-apply NOT MEASURED (measure mode does not fail the leg): %v", abort)
+			return
+		}
+	}
 	summary.Measured = true
 	summary.Drifted = drifted
-	summary.New, summary.Cleared = idempotencyCompare(p.provider, drifted, ledger)
+	summary.Planned = planned
+	summary.New, summary.Cleared = idempotencyCompare(p.provider, mergeIdempotencyReads(drifted, planned), ledger)
 
 	for _, addr := range summary.Cleared {
 		t.Logf("idempotency: %s is in the perpetual-diff ledger but planned NO change this run — remove it from demos/proofs/perpetual-diff-baseline.json once it stays clean", addr)
@@ -105,4 +121,79 @@ func measureDriftRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soa
 		}
 	}()
 	return soakDriftRead(measureTB{t}, ctx, cp, p, s, "idempotency"), nil
+}
+
+// planAfterApplyRead seeds a PLAN job carrying the deploy's own config_snapshot, aliases its state
+// slot onto the deploy's (as the drift read does), waits for it, and returns what it would change.
+// Its failures are Fatal through t, so measure mode can recover them (measurePlanRead).
+func planAfterApplyRead(t driftTB, ctx context.Context, cp *ControlPlane, p soakParams) []SoakDriftResource {
+	t.Helper()
+	planJobID, err := seedT2PlanAfterApplyJob(ctx, cp, p.deployJobID, p.owner)
+	if err != nil {
+		t.Fatalf("idempotency plan: seed PLAN job: %v", err)
+	}
+	cp.AliasStateToJob(planJobID, p.deployJobID)
+	t.Logf("idempotency plan: seeded PLAN job %s (state aliased to deploy job %s)", planJobID, p.deployJobID)
+	status, err := cp.WaitTerminal(ctx, planJobID, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("idempotency plan: waiting for PLAN to finish: %v", err)
+	}
+	if status != "SUCCESS" {
+		_, meta, _ := cp.JobState(ctx, planJobID)
+		t.Fatalf("idempotency plan: PLAN terminal status = %q, want SUCCESS\nmetadata: %s", status, meta)
+	}
+	if cp.StateReadsNonEmpty(planJobID) == 0 {
+		t.Fatal("idempotency plan: the PLAN never read a non-empty state object — it planned against nothing, so a clean result would be vacuous")
+	}
+	_, metaRaw, err := cp.JobState(ctx, planJobID)
+	if err != nil {
+		t.Fatalf("idempotency plan: read PLAN metadata: %v", err)
+	}
+	planned, err := planResultChanges(metaRaw)
+	if err != nil {
+		t.Fatalf("idempotency plan: %v", err)
+	}
+	for _, r := range planned {
+		t.Logf("idempotency plan: %s would change (%s)", r.Address, r.Kind)
+	}
+	t.Logf("idempotency plan: %d resource(s) would change right after apply", len(planned))
+	return planned
+}
+
+// measurePlanRead runs planAfterApplyRead under measureTB and returns its abort as an error.
+func measurePlanRead(t *testing.T, ctx context.Context, cp *ControlPlane, p soakParams) (out []SoakDriftResource, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			a, ok := r.(measureAbort)
+			if !ok {
+				panic(r)
+			}
+			err = fmt.Errorf("%s", a.msg)
+		}
+	}()
+	return planAfterApplyRead(measureTB{t}, ctx, cp, p), nil
+}
+
+// seedT2PlanAfterApplyJob enqueues a QUEUED PLAN job whose config_snapshot is the deploy job's,
+// copied row to row for the same reason seedT2DriftJob copies it: the plan must evaluate the
+// environment's own configuration (its default_tags, its environment id) against its own state.
+func seedT2PlanAfterApplyJob(ctx context.Context, cp *ControlPlane, deployJobID, owner string) (string, error) {
+	if strings.TrimSpace(owner) == "" {
+		return "", fmt.Errorf("empty owner — the job would be unclaimable (the self-runner claim is org-scoped, #392)")
+	}
+	jobID := newUUID()
+	tag, err := cp.pool.Exec(ctx, `
+		INSERT INTO public.jobs
+		  (id, user_id, org_id, job_type, config_snapshot, status, provider)
+		SELECT $1, $2, $2, 'PLAN', d.config_snapshot, 'QUEUED', NULL
+		  FROM public.jobs d
+		 WHERE d.id = $3 AND d.config_snapshot IS NOT NULL`,
+		jobID, owner, deployJobID)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() != 1 {
+		return "", fmt.Errorf("deploy job %s has no stored config_snapshot to plan against (%d rows)", deployJobID, tag.RowsAffected())
+	}
+	return jobID, nil
 }
