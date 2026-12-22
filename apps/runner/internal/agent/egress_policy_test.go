@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
@@ -118,6 +119,48 @@ func TestConsoleLoopback(t *testing.T) {
 	} {
 		if got := consoleLoopback(u); got != want {
 			t.Errorf("consoleLoopback(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+// egressHostAllowed is the proxy's domain rule (sandbox/egress Server.domainAllowed): ".x" admits x and
+// every name under it, "x" admits x only.
+func egressHostAllowed(domains []string, h string) bool {
+	for _, d := range domains {
+		if strings.HasPrefix(d, ".") {
+			if h == d[1:] || strings.HasSuffix(h, d) {
+				return true
+			}
+		} else if h == d {
+			return true
+		}
+	}
+	return false
+}
+
+// TestBuildEgressPolicy_AzureEndpoints pins the Azure hosts an azure job reaches: every one the
+// azurerm, azuread and Kubernetes providers call during a deploy. A Key Vault's data plane was
+// missing, and the apply stopped waiting for the vault (run 51115700211).
+func TestBuildEgressPolicy_AzureEndpoints(t *testing.T) {
+	p := buildEgressPolicy(context.Background(), "https://alethialabs.io", egressInput{Provider: "azure", Config: &types.ProjectConfig{}}, nil)
+	for _, h := range []string{
+		"management.azure.com",
+		"login.microsoftonline.com",
+		"graph.microsoft.com",
+		"alethia-nl-51115-61e6481.vault.azure.net",
+		"acct.blob.core.windows.net",
+		"aks-1a2b3c.hcp.swedencentral.azmk8s.io",
+		"registry.azurecr.io",
+		"mcr.microsoft.com",
+		"westeurope.data.mcr.microsoft.com",
+	} {
+		if !egressHostAllowed(p.Domains, h) {
+			t.Errorf("an azure job's policy refuses %s", h)
+		}
+	}
+	for _, h := range []string{"microsoft.com", "evil.microsoft.com", "vault.azure.net.evil.io", "example.azure.net"} {
+		if egressHostAllowed(p.Domains, h) {
+			t.Errorf("an azure job's policy admits %s", h)
 		}
 	}
 }
