@@ -464,6 +464,7 @@ var runnerEnvNotFromDotEnv = map[string]string{
 	"ALETHIA_STORAGE_ACCESS_KEY_ID":     "a self-hosted install's instance secret; the hosted runner reaches state through the console",
 	"ALETHIA_STORAGE_SECRET_ACCESS_KEY": "a self-hosted install's instance secret; the hosted runner reaches state through the console",
 	"ALETHIA_DB_TLS_REASON":             "set on a database job in the tenant's cluster, not on the runner",
+	"ALETHIA_AZURE_RESOURCE_GROUP":      "an operator's own runner names its ambient credential's group; the hosted runner deploys with stored connections, which carry theirs",
 }
 
 // TestHostedRunnerEnvAllowlistCoversWhatTheRunnerReads reads the allowlist the production deploy

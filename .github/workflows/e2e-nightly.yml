@@ -144,6 +144,13 @@ on:
         description: "ALIBABA ONLY, THIS RUN ONLY. Let the apply buy a PREPAID (Subscription) resource. Off, the pre-apply spend policy refuses one — and alibaba maxconfig/full needs one, because ACR Enterprise Edition has no pay-as-you-go model (Basic is 150 USD/month, bought per run; a teardown may not refund it, #2333). Tick this only on a watched dispatch. Deliberately an INPUT and not a repo variable: a variable would wave the refusal through on every scheduled run."
         type: boolean
         default: false
+      azure_scope:
+        description: "AZURE ONLY. `resource_group` runs the leg as the connector's RESOURCE-GROUP-scoped identity (infra/azure-e2e/rg-scope.tf: the Alethia Provisioner role on ONE group and a read-only catalog role, nothing that writes above the group), so a green deploy + destroy PROVES a group-scoped connection deploys inside its group. Green-skips until vars.E2E_AZURE_RG_CLIENT_ID and vars.E2E_AZURE_RG_NAME are set. `subscription` (default) is the ordinary leg."
+        type: choice
+        options:
+          - subscription
+          - resource_group
+        default: subscription
       azure_redis_allow_known_bad:
         description: "AZURE ONLY, THIS RUN ONLY. Re-test an azure region whose Managed Redis capacity is a MEASURED failure. The pre-spend gate refuses westeurope/Balanced_B0 outright — run 33108860073 died ~1724s into a paid apply there with InsufficientCapacity, orphan risk likely (#3078) — and Azure publishes no capacity API to re-ask with, so the only way to learn whether capacity came back is to buy an apply. Tick this to buy it. Leave it off and the gate keeps refusing, which is the intended steady state. Deliberately an INPUT and not a repo variable: a variable would keep waving the refusal through on every nightly forever."
         type: boolean
@@ -568,7 +575,13 @@ jobs:
       # OIDC role. The gate var is the WIF provider / client id / role ARN respectively.
       E2E_GCP_WIF_PROVIDER: ${{ vars.E2E_GCP_WIF_PROVIDER }}
       E2E_GCP_SA_EMAIL: ${{ vars.E2E_GCP_SA_EMAIL }}
-      E2E_AZURE_CLIENT_ID: ${{ vars.E2E_AZURE_CLIENT_ID }}
+      # The resource-group scope (azure_scope = resource_group) swaps in the group-scoped identity. The
+      # expression falls back to the ordinary identity when the RG variable is empty, so the gate below
+      # refuses that case by name rather than silently proving nothing.
+      E2E_AZURE_SCOPE: ${{ github.event.inputs.azure_scope || 'subscription' }}
+      E2E_AZURE_RG_CLIENT_ID: ${{ vars.E2E_AZURE_RG_CLIENT_ID }}
+      E2E_AZURE_RG_NAME: ${{ vars.E2E_AZURE_RG_NAME }}
+      E2E_AZURE_CLIENT_ID: ${{ github.event.inputs.azure_scope == 'resource_group' && vars.E2E_AZURE_RG_CLIENT_ID || vars.E2E_AZURE_CLIENT_ID }}
       E2E_AZURE_TENANT_ID: ${{ vars.E2E_AZURE_TENANT_ID }}
       E2E_AZURE_SUBSCRIPTION_ID: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
       # AZURE SELF-ADMIN (BYOC A2.2) — the Entra group object id from infra/azure-e2e's
@@ -631,7 +644,10 @@ jobs:
             hetzner) TOKEN="$HCLOUD_TOKEN";              SECRET_NAME="HCLOUD_TOKEN (repo secret)" ;;
             aws)     TOKEN="$E2E_AWS_ROLE_ARN";          SECRET_NAME="E2E_AWS_ROLE_ARN (repo variable)" ;;
             gcp)     TOKEN="$E2E_GCP_WIF_PROVIDER";      SECRET_NAME="E2E_GCP_WIF_PROVIDER (repo variable)" ;;
-            azure)   TOKEN="$E2E_AZURE_CLIENT_ID";       SECRET_NAME="E2E_AZURE_CLIENT_ID (repo variable)" ;;
+            azure)   TOKEN="$E2E_AZURE_CLIENT_ID";       SECRET_NAME="E2E_AZURE_CLIENT_ID (repo variable)"
+              if [ "$E2E_AZURE_SCOPE" = "resource_group" ] && { [ -z "$E2E_AZURE_RG_CLIENT_ID" ] || [ -z "$E2E_AZURE_RG_NAME" ]; }; then
+                TOKEN=""; SECRET_NAME="E2E_AZURE_RG_CLIENT_ID + E2E_AZURE_RG_NAME (repo variables, from infra/azure-e2e with rg_scope_enabled = true)"
+              fi ;;
             alibaba)
               TOKEN="$E2E_ALIBABA_ROLE_ARN";      SECRET_NAME="E2E_ALIBABA_ROLE_ARN (repo variable)"
               # UNARMED on a timer (D7): no scheduled alibaba spend until the arm is exactly 1.
@@ -1345,7 +1361,7 @@ jobs:
         if: steps.gate.outputs.run == 'true' && matrix.provider == 'azure'
         uses: azure/login@v3
         with:
-          client-id: ${{ vars.E2E_AZURE_CLIENT_ID }}
+          client-id: ${{ env.E2E_AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.E2E_AZURE_TENANT_ID }}
           subscription-id: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
       - name: Export ARM_* for the azurerm OpenTofu provider (federated OIDC)
@@ -1353,10 +1369,36 @@ jobs:
         run: |
           {
             echo "ARM_USE_OIDC=true"
-            echo "ARM_CLIENT_ID=${{ vars.E2E_AZURE_CLIENT_ID }}"
+            echo "ARM_CLIENT_ID=${E2E_AZURE_CLIENT_ID}"
             echo "ARM_TENANT_ID=${{ vars.E2E_AZURE_TENANT_ID }}"
             echo "ARM_SUBSCRIPTION_ID=${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}"
+            # The resource-group scope: the runner (no stored identity here) deploys into this group
+            # (apps/runner bindCloudAccount), and the identity can write nowhere else.
+            if [ "$E2E_AZURE_SCOPE" = "resource_group" ]; then echo "ALETHIA_AZURE_RESOURCE_GROUP=${E2E_AZURE_RG_NAME}"; fi
           } >> "$GITHUB_ENV"
+
+      # The proof is only a proof if the identity really is confined: refuse the run when it holds any
+      # role assignment outside its group other than the read-only catalog role. (A deploy that then
+      # succeeds created nothing outside the group but the AKS node resource group, which AKS itself
+      # creates and owns.)
+      - name: Assert the resource-group-scoped identity is confined
+        if: steps.gate.outputs.run == 'true' && matrix.provider == 'azure' && env.E2E_AZURE_SCOPE == 'resource_group'
+        run: |
+          set -euo pipefail
+          RG_SCOPE="/subscriptions/${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}/resourceGroups/${E2E_AZURE_RG_NAME}"
+          rows=$(az role assignment list --assignee "$E2E_AZURE_CLIENT_ID" --all --query "[].[scope, roleDefinitionName]" -o tsv)
+          echo "$rows"
+          bad=0
+          while IFS=$'\t' read -r scope role; do
+            [ -z "$scope" ] && continue
+            lc_scope=$(printf '%s' "$scope" | tr '[:upper:]' '[:lower:]')
+            lc_rg=$(printf '%s' "$RG_SCOPE" | tr '[:upper:]' '[:lower:]')
+            case "$lc_scope" in "$lc_rg"|"$lc_rg"/*) continue ;; esac
+            case "$role" in "Alethia Catalog Reader"*) continue ;; esac
+            echo "::error::the resource-group-scoped e2e identity holds '$role' on $scope — outside its group, so this run would prove nothing"
+            bad=1
+          done <<< "$rows"
+          exit "$bad"
 
       # ── AZURE_* + a REFRESHED federated token file — what makes the RUNNER keyless on azure.
       #
@@ -1398,7 +1440,7 @@ jobs:
       - name: Export AZURE_* + start the federated-token refresher
         if: steps.gate.outputs.run == 'true' && matrix.provider == 'azure'
         env:
-          AZ_CLIENT_ID: ${{ vars.E2E_AZURE_CLIENT_ID }}
+          AZ_CLIENT_ID: ${{ env.E2E_AZURE_CLIENT_ID }}
           AZ_TENANT_ID: ${{ vars.E2E_AZURE_TENANT_ID }}
         run: |
           set -euo pipefail
