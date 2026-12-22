@@ -32,11 +32,16 @@ function hasBeforeFiles(value: unknown): value is { beforeFiles: HostRewrite[] }
 	return typeof value === "object" && value !== null && "beforeFiles" in value && Array.isArray(value.beforeFiles);
 }
 
+/** Resolves a config the way Next does: invoke it if it is a function, else use it as-is. */
+async function resolveLikeNext(input: NextConfigInput): Promise<unknown> {
+	return typeof input === "function"
+		? await input("phase-production-build", { defaultConfig: {} })
+		: input;
+}
+
 /** The console's beforeFiles rewrites, resolved the way Next resolves the config. */
 async function beforeFiles(): Promise<HostRewrite[]> {
-	const input: NextConfigInput = config;
-	const resolved: unknown =
-		typeof input === "function" ? await input("phase-production-build", { defaultConfig: {} }) : input;
+	const resolved = await resolveLikeNext(config);
 	if (!hasRewrites(resolved)) throw new Error("the console config declares no rewrites()");
 	const rewrites = await resolved.rewrites();
 	if (!hasBeforeFiles(rewrites)) throw new Error("rewrites() no longer returns the beforeFiles form");
