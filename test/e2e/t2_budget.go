@@ -107,11 +107,16 @@ const (
 	// the bound. The retry is given the full single-attempt wait, not "what is left", because it
 	// re-plans from the state the failed apply wrote and the gates run again in full.
 	t2CapacityFailureObserved = 19 * time.Minute
-	// t2CapacityRetryBackoff MIRRORS defaultCapacityRetry.Backoff in packages/core/provisioner/
-	// capacity.go, which is unexported (it is a field so the provisioner's own tests run without
-	// waiting). TestT2CapacityRetryMirrorsTheRunner reads that file and fails if the two disagree.
+	// t2CapacityRetryBackoff is the ONE wait the T2 runner is told to take (t2CapacityRetrySchedule).
+	// The product's default schedule retries a refusal that created nothing (AKS) further; the
+	// harness does not wait that out — the nightly re-runs the leg in another region instead.
+	// TestT2CapacityRetryMirrorsTheRunner holds the runner's reading of the schedule to this.
 	t2CapacityRetryBackoff = 2 * time.Minute
 )
+
+// t2CapacityRetrySchedule is the capacity-retry schedule the T2 runner is started with
+// (provisioner.CapacityRetryScheduleEnv): the single back-off the deploy wait prices, and no more.
+func t2CapacityRetrySchedule() string { return t2CapacityRetryBackoff.String() }
 
 // t2CapacityRetryClouds are the clouds whose deploy the runner retries once after a capacity error:
 // exactly the clouds with a capacityMarker marked Retryable in packages/core/provisioner/capacity.go
