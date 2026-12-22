@@ -3,8 +3,10 @@ terraform {
 
   required_providers {
     aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
+      source = "hashicorp/aws"
+      # 6.x proven by a real apply in the e2e account (.github/workflows/runner-template-proof.yml,
+      # #9726); every point of the range is validated in infra-connector-assets.yml.
+      version = ">= 5.0, < 7.0"
     }
   }
 
