@@ -4,7 +4,7 @@ variable "location" {
 }
 
 variable "vault_name" {
-  description = "Name of the key vault. Derived by the caller (local.azure_key_vault_name in checks_naming.tf), which falls back to a truncated-plus-digest form once the readable \"<project_name>-<environment>-kv\" would overflow Azure's 3-24 character cap. Derived at the template root, not here, so it stays reachable from `tofu test`."
+  description = "Name of the key vault. Derived by the caller (local.azure_key_vault_name in checks_naming.tf), which is a readable or truncated-plus-digest stem plus a per-deployment random suffix, so a redeploy never collides with the previous deployment's soft-deleted vault. Only used when the vault is CREATED: an existing vault keeps its name (lifecycle.ignore_changes). Derived at the template root, not here, so it stays reachable from `tofu test`."
   type        = string
 
   validation {
