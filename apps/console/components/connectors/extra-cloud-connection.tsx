@@ -19,6 +19,8 @@ import {
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
+import { useConnectorPairing } from "@/components/connectors/use-connector-pairing";
+import { PairingNote } from "@/components/connectors/pairing-note";
 import {
 	alibabaConnectWizard,
 	civoConnectWizard,
@@ -140,10 +142,17 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	});
 	const { form } = flow.wizard;
 
+	// The setup hands the RAM role ARN straight back to this sheet (auto-pairing; off unless enabled).
+	const pairing = useConnectorPairing("alibaba", method === "cli", (values) => {
+		if (values.cloud !== "alibaba") return false;
+		form.setValue("roleArn", values.roleArn, { shouldDirty: true, shouldValidate: true });
+		return true;
+	});
+
 	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN issuer,
 	// and this organization's connector subject, which the role's trust pins.
-	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("alibaba"), session.trustSubject, issuerUrl);
+	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("alibaba"), session.trustSubject, issuerUrl, pairing.args);
 	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
 	const cloudShellUrl = "https://shell.aliyun.com";
 
@@ -243,6 +252,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>
 								<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							<PairingNote pairing={pairing} />
 							<div className="flex flex-wrap gap-2">
 								<Button
 									onClick={() => window.open(cloudShellUrl, "_blank", "noopener,noreferrer")}

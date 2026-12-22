@@ -249,6 +249,9 @@ export function keysFor(notice: ChangeNotice): Route[] {
 			// ORG-bounded (`owner_all`: the row's org, or the caller's personal org), so their trigger
 			// never sends `u` and they take the org arm — the personal scope's stream subscribes
 			// `o:<its user>`, which is that scope's org.
+			// A connector PAIRING's redeem (connector_pairings, lib/connectors/pairing.ts) always sends
+			// both `o` and `u`: its policy is org AND user, so it takes the owner arm `ou:<org>:<user>` —
+			// the minter's streams in the org it was minted in, never a teammate's.
 			if (notice.u) {
 				return [{ key: notice.o ? orgUserKey(notice.o, notice.u) : userKey(notice.u), filterProject: null }];
 			}
