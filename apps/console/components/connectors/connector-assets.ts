@@ -54,12 +54,20 @@ export function connectorAssetUrl(file: string, edition: ShellEdition | null): s
 /**
  * The short host the hosted service serves the setup scripts from: `get.alethialabs.io/<cloud>` is
  * rewritten to this deploy's `public/alethia-<cloud>-setup.sh` (apps/console/next.config.ts), so a
- * command names our own domain and the bytes this release ships.
+ * command names our own domain and the bytes this release ships. Like HOSTED_ASSET_ORIGIN, it is
+ * used only when the edition contract says this instance IS the hosted service
+ * (scripts/lib/hosted-default-literals.ts allows it as this one constant's initializer).
  */
 const HOSTED_SETUP_HOST = "https://get.alethialabs.io";
 
-/** The issuer every setup script defaults to, so only a different one is named on a command line. */
-const HOSTED_ISSUER_URL = "https://alethialabs.io/api/oidc";
+/**
+ * The issuer the setup scripts default to: the hosted service's, on the apex of the setup host
+ * (the `ISSUER_URL` default in each script). Only an
+ * issuer that differs from it is named on a command line.
+ */
+function scriptDefaultIssuer(): string {
+	return `https://${new URL(HOSTED_SETUP_HOST).hostname.replace(/^get\./, "")}/api/oidc`;
+}
 
 /** A cloud with a keyless setup script. */
 export type ConnectorSetupCloud = "aws" | "azure" | "gcp" | "alibaba";
@@ -143,7 +151,7 @@ export function connectorSetupCommand(
 		? subject.slice(CONNECTOR_SUBJECT_PREFIX.length)
 		: (subject ?? SUBJECT_UNAVAILABLE);
 	const parts = [...args, "--org", org];
-	if (issuerUrl !== HOSTED_ISSUER_URL) parts.push("--issuer", issuerUrl);
+	if (issuerUrl !== scriptDefaultIssuer()) parts.push("--issuer", issuerUrl);
 	return `curl -fsSL ${scriptUrl} | bash -s -- ${parts.join(" ")}`;
 }
 
