@@ -11,7 +11,7 @@ import { Input } from "@repo/ui/input";
 import { Textarea } from "@repo/ui/textarea";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
-	connectorSubjectAssignment,
+	connectorSetupCommand,
 	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
@@ -61,10 +61,9 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 	const mode = useWatch({ control: form.control, name: "mode" });
 	const projectId = useWatch({ control: form.control, name: "projectId" }) ?? "";
 
-	const { assetUrl } = useConnectorAssets();
-	const scriptUrl = assetUrl("alethia-gcp-setup.sh");
+	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	const cloudShellCmd = commandWith(
-		`curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-gcp-setup.sh YOUR_PROJECT_ID`,
+		connectorSetupCommand(setupScriptUrl("gcp"), session.trustSubject, issuerUrl, ["YOUR_PROJECT_ID"]),
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,

@@ -52,6 +52,31 @@ export function connectorAssetUrl(file: string, edition: ShellEdition | null): s
 }
 
 /**
+ * The short host the hosted service serves the setup scripts from: `get.alethialabs.io/<cloud>` is
+ * rewritten to this deploy's `public/alethia-<cloud>-setup.sh` (apps/console/next.config.ts), so a
+ * command names our own domain and the bytes this release ships.
+ */
+const HOSTED_SETUP_HOST = "https://get.alethialabs.io";
+
+/** The issuer every setup script defaults to, so only a different one is named on a command line. */
+const HOSTED_ISSUER_URL = "https://alethialabs.io/api/oidc";
+
+/** A cloud with a keyless setup script. */
+export type ConnectorSetupCloud = "aws" | "azure" | "gcp" | "alibaba";
+
+/**
+ * Where the one-line command fetches a cloud's setup script from. The hosted service with no
+ * operator-configured origin uses the short `get.alethialabs.io/<cloud>`; every other instance uses
+ * the file on its own asset origin, exactly as `connectorAssetUrl` resolves it.
+ */
+export function connectorSetupScriptUrl(cloud: ConnectorSetupCloud, edition: ShellEdition | null): string {
+	if (!trimOrigin(env("NEXT_PUBLIC_CONNECTOR_ASSETS_ORIGIN")) && isHostedService(edition)) {
+		return `${HOSTED_SETUP_HOST}/${cloud}`;
+	}
+	return connectorAssetUrl(`alethia-${cloud}-setup.sh`, edition);
+}
+
+/**
  * The Alethia OIDC issuer URL the customer's cloud trusts (every managed cloud federates off it).
  * Derived from this instance's public app origin — `${NEXT_PUBLIC_APP_URL}/api/oidc` — so a
  * self-hosted console points its customers at its OWN issuer, and an instance with no origin set
@@ -68,6 +93,8 @@ export interface ConnectorAssets {
 	assetUrl: (file: string) => string;
 	/** The OIDC issuer URL the customer's cloud is told to trust. */
 	issuerUrl: string;
+	/** Where the one-line setup command fetches a cloud's script from. */
+	setupScriptUrl: (cloud: ConnectorSetupCloud) => string;
 }
 
 /**
@@ -80,11 +107,9 @@ export function useConnectorAssets(): ConnectorAssets {
 	return {
 		assetUrl: (file) => connectorAssetUrl(file, edition),
 		issuerUrl: alethiaIssuerUrl(),
+		setupScriptUrl: (cloud) => connectorSetupScriptUrl(cloud, edition),
 	};
 }
-
-/** The environment variable every connector setup script reads the connector subject from. */
-export const CONNECTOR_SUBJECT_ENV = "ALETHIA_CONNECTOR_SUBJECT";
 
 /** The OpenTofu/Terraform variable every connector module reads the connector subject from. */
 export const CONNECTOR_SUBJECT_VAR = "alethia_connector_subject";
@@ -96,13 +121,30 @@ export const CONNECTOR_SUBJECT_VAR = "alethia_connector_subject";
  */
 const SUBJECT_UNAVAILABLE = "RELOAD_THE_PAGE_TO_LOAD_THIS_ORGANIZATIONS_SUBJECT";
 
+/** The prefix of every connector subject; the setup scripts' `--org` takes what follows it. */
+const CONNECTOR_SUBJECT_PREFIX = "alethia:connector:org:";
+
 /**
- * The `ALETHIA_CONNECTOR_SUBJECT=… ` assignment a setup script is run with. The subject is the
- * organization's connector subject (`alethia:connector:org:<id>`), which the trust the script writes
- * pins — so a role set up from this sheet accepts this organization and no other.
+ * The one-line setup command the connect sheets show:
+ *   curl -fsSL <script url> | bash -s -- <args…> --org <organization id> [--issuer <url>]
+ * `-f` makes an HTTP error fail instead of piping an error page into bash, and every script runs
+ * nothing until its last line, so a download cut short changes nothing. The organization id is what
+ * the trust the script writes pins (it is not a secret); before it has loaded the command carries a
+ * placeholder the scripts refuse. The issuer is named only when it is not the scripts' default, so a
+ * self-hosted console's command points the cloud at its own issuer.
  */
-export function connectorSubjectAssignment(subject: string | null): string {
-	return `${CONNECTOR_SUBJECT_ENV}=${subject ?? SUBJECT_UNAVAILABLE} `;
+export function connectorSetupCommand(
+	scriptUrl: string,
+	subject: string | null,
+	issuerUrl: string,
+	args: readonly string[] = [],
+): string {
+	const org = subject?.startsWith(CONNECTOR_SUBJECT_PREFIX)
+		? subject.slice(CONNECTOR_SUBJECT_PREFIX.length)
+		: (subject ?? SUBJECT_UNAVAILABLE);
+	const parts = [...args, "--org", org];
+	if (issuerUrl !== HOSTED_ISSUER_URL) parts.push("--issuer", issuerUrl);
+	return `curl -fsSL ${scriptUrl} | bash -s -- ${parts.join(" ")}`;
 }
 
 /** The `-var "alethia_connector_subject=…"` argument a connector module is applied with. */
