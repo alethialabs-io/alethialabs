@@ -36,7 +36,7 @@ func TestCostCeilingBlock(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			blocked, msg := costCeilingBlock(tt.cb, tt.ceiling)
+			blocked, msg := costCeilingBlock(tt.cb, tt.ceiling, "")
 			if blocked != tt.wantBlocked {
 				t.Fatalf("costCeilingBlock() blocked = %v, want %v (msg=%q)", blocked, tt.wantBlocked, msg)
 			}
@@ -107,7 +107,7 @@ func TestCostCeilingBlockRendersMoneyTheWayTheConsoleDoes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			blocked, msg := costCeilingBlock(tt.cb, tt.ceiling)
+			blocked, msg := costCeilingBlock(tt.cb, tt.ceiling, "")
 			if !blocked {
 				t.Fatalf("costCeilingBlock(%v) did not block; message = %q", tt.ceiling, msg)
 			}
@@ -129,12 +129,30 @@ func TestCostCeilingBlockRendersMoneyTheWayTheConsoleDoes(t *testing.T) {
 // the numbers were the same unit: it refuses, even when the figure is below the ceiling.
 func TestCostCeilingBlockRefusesAnotherCurrency(t *testing.T) {
 	cb := &infracost.CostBreakdown{Currency: "EUR", Summary: &infracost.CostSummary{TotalMonthly: 10}}
-	blocked, msg := costCeilingBlock(cb, 100)
+	blocked, msg := costCeilingBlock(cb, 100, "")
 	if !blocked || !strings.Contains(msg, "EUR") {
 		t.Fatalf("blocked=%v msg=%q, want a refusal naming EUR", blocked, msg)
 	}
 	cb.Currency = "USD"
-	if blocked, _ := costCeilingBlock(cb, 100); blocked {
+	if blocked, _ := costCeilingBlock(cb, 100, ""); blocked {
 		t.Error("a USD figure under the ceiling must pass")
+	}
+}
+
+// TestCostCeilingBlockNamesTheRegion pins that an over-ceiling message names where the plan was
+// priced and offers a cheaper region as a way under, and that both are left out without a region.
+func TestCostCeilingBlockNamesTheRegion(t *testing.T) {
+	cb := &infracost.CostBreakdown{Summary: &infracost.CostSummary{TotalMonthly: 605.76}}
+	blocked, msg := costCeilingBlock(cb, 600, "denmarkeast")
+	if !blocked {
+		t.Fatal("over the ceiling must block")
+	}
+	for _, w := range []string{"estimated $605.76/mo exceeds the $600.00/mo ceiling", "priced in denmarkeast", "a region where it prices lower"} {
+		if !strings.Contains(msg, w) {
+			t.Errorf("message %q does not contain %q", msg, w)
+		}
+	}
+	if _, msg := costCeilingBlock(cb, 600, ""); strings.Contains(msg, "priced in") || strings.Contains(msg, "region") {
+		t.Errorf("without a region the message must not name one: %q", msg)
 	}
 }
