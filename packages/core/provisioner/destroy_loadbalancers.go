@@ -573,10 +573,17 @@ func releaseCloudLoadBalancers(ctx context.Context, out io.Writer) (releaseOutco
 		// because that is exactly what the wait below will then report.
 		fmt.Fprintln(out, "   Falling back to deleting the ArgoCD Applications first. That also removes any "+
 			"load-balancer controller ArgoCD installed, so an Ingress it owns may not be released.")
+		releaseKarpenterNodes(ctx, out)
 		stopArgoCDReconciling(ctx, out)
 		return deleteAndAwaitCloudBackedObjects(ctx, out)
 	}
 	rel, err := deleteAndAwaitCloudBackedObjects(ctx, out)
+	// Karpenter's nodes go while Karpenter is still installed, on every path that does not stop the
+	// teardown: the destroy that follows removes the cluster whether or not the Applications are
+	// marked, and an instance it never knew about outlives it (destroy_karpenter.go).
+	if ctx.Err() == nil {
+		releaseKarpenterNodes(ctx, out)
+	}
 	switch {
 	case rel.Clean:
 		// Marked BEFORE the controller comes back, so it returns to Applications that are already
