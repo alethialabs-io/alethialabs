@@ -1,0 +1,4 @@
+{
+  "$comment": "Quarantined e2e-nightly legs (Kubernetes' [Flaky] rule, management/research/2026-12-22-iac-e2e-testing-strategy.md §3.1). A FAIL whose cloud and dimension match an UNEXPIRED entry is reported QUARANTINED: it keeps its row and its FAIL in the parity ledger, but files no red issue and leaves REDS. Every entry needs cloud, dimension, owner, issue (the open issue tracking the fix) and expires (YYYY-MM-DD, inclusive, at most ~14 days out). An expired entry quarantines nothing. Read by scripts/e2e/nightly-rollup.sh (quarantine_entry); its self-test checks this file's shape.",
+  "entries": []
+}

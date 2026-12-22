@@ -26,6 +26,8 @@ import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
 import {
 	type AzureConnectorScope,
+	azureConfinementBreach,
+	azureConfinementRefusal,
 	azureIdentityCandidates,
 	azureSelfTrustFinding,
 	checkAzureConnectorPermissions,
@@ -136,6 +138,29 @@ export async function azureSelfTrustFindingFor(
 	}
 }
 
+/**
+ * The refusal for a resource-group-scoped Azure connection whose identity can write outside its group,
+ * or null (confined, subscription-scoped, or not readable). Bounded like the permission check.
+ */
+export async function azureConfinementFinding(
+	accessToken: string,
+	connection: AzureConnectorScope,
+	clientId: string,
+): Promise<string | null> {
+	if (!connection.resourceGroup) return null;
+	const group = connection.resourceGroup;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PREFLIGHT_BUDGET_MS);
+	});
+	try {
+		const writes = await Promise.race([azureConfinementBreach(connection, restAzurePort(accessToken)), timeout]);
+		return writes && writes.length > 0 ? azureConfinementRefusal(group, clientId, writes) : null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /** Checks an Alibaba RAM role with STS credentials already assumed into it. */
 export function alibabaConnectorPermissions(
 	credentials: AlibabaCredentials,
@@ -160,7 +185,7 @@ export function missingPermissionLabels(check: ConnectorPermissionCheck): string
 /** Authenticates as the connection and checks it, or null when it cannot be checked at all. */
 async function checkIdentity(
 	identity: Pick<CloudIdentity, "provider" | "credentials" | "org_id">,
-): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject } | null> {
+): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject; confinement?: string | null } | null> {
 	try {
 		if (identity.provider === "aws") {
 			const roleArn = identity.credentials.role_arn;
@@ -199,6 +224,7 @@ async function checkIdentity(
 			return {
 				check: await azureConnectorPermissions(token, { subscriptionId, resourceGroup }),
 				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
+				confinement: resourceGroup ? await azureConfinementFinding(token, { subscriptionId, resourceGroup }, clientId) : null,
 			};
 		}
 		if (identity.provider === "alibaba") {
@@ -230,7 +256,18 @@ export async function connectorPermissionRefusalFor(
 	if (!VERSIONED.has(identity.provider) || !workloadAssertionSourceConfigured()) return null;
 	const result = await checkIdentity(identity);
 	if (!result) return null;
-	const { check, subject } = result;
+	const { check, subject, confinement } = result;
+	// A resource-group-scoped connection that can write outside its group is not confined: that is a
+	// guarantee the connection makes, so it refuses ahead of everything else.
+	if (confinement) {
+		log.warn("connector confinement preflight refused", { identity_id: identity.id, provider: identity.provider });
+		await getServiceDb()
+			.update(cloudIdentities)
+			.set({ status: "degraded", missing_permissions: [confinement], last_tested_at: new Date(), updated_at: new Date() })
+			.where(eq(cloudIdentities.id, identity.id))
+			.catch(() => undefined);
+		return confinement;
+	}
 	const refusal = connectorPermissionRefusal(check, subject);
 	if (!refusal) return null;
 	log.warn("connector permission preflight refused", {
