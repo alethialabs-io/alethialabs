@@ -76,7 +76,7 @@ func TestDeploy_RequestsATokenPerRepoAndUsesEachForItsOwnRepo(t *testing.T) {
 	rec := &tokenRecorder{}
 	api := newCovRunAPI()
 	api.gitTokenFn = rec.fn
-	sb := &covRunSandbox{}
+	sb := &covRunSandbox{onRun: planStageReturnsAPlan(t)}
 	w := NewWithAPI(Config{Operator: "self", RunnerID: "r-tokens"}, api)
 	w.sandbox = sb
 
@@ -95,6 +95,11 @@ func TestDeploy_RequestsATokenPerRepoAndUsesEachForItsOwnRepo(t *testing.T) {
 	stderr.Close()
 	if err != nil {
 		t.Fatalf("deploy: %v", err)
+	}
+
+	// A bring-your-own module run out of process is planned first, then applied from that plan.
+	if kinds := sb.kinds(); len(kinds) != 2 || kinds[0] != "plan" || kinds[1] != "deploy" {
+		t.Errorf("stages run = %q, want a plan then a deploy", kinds)
 	}
 
 	asked := rec.asked()
@@ -313,7 +318,7 @@ func TestDeploy_CarriesEachRepoTokensProviderIntoTheStage(t *testing.T) {
 		tokIacRepo:   "bitbucket",
 		tokChartRepo: "gitlab",
 	}
-	sb := &covRunSandbox{}
+	sb := &covRunSandbox{onRun: planStageReturnsAPlan(t)}
 	w := NewWithAPI(Config{Operator: "self", RunnerID: "r-tokens"}, api)
 	w.sandbox = sb
 
