@@ -2690,8 +2690,11 @@ export const BETA_B9_NIGHTLY_MAX_READING_AGE_HOURS = 48;
  * (`verdicts`, `{cloud: "PASS"|"FAIL"|"SKIP"}`), or `verdicts: null` with `unreadable` saying why.
  * `nightly_observed_at` is when that list was read. Judged here, against T and the offered clouds:
  *
- *   · a run is GREEN when it was not cancelled and every offered cloud's leg is PASS. A SKIP is not
- *     green (an inert leg proves nothing), and a cloud the run does not carry is not green either;
+ *   · a run is GREEN when it was not cancelled and every offered cloud's leg is PASS or CARRIED. A
+ *     SKIP is not green (an inert leg proves nothing), and a cloud the run does not carry is not green
+ *     either. CARRIED is the change gate's (scripts/e2e/change-gate.sh): nothing that can reach the
+ *     cloud changed since a green run on it within the weekly canary window, so the code is the
+ *     proven code;
  *   · a run is NOT GREEN when it was cancelled, or its verdicts name an offered cloud that is not PASS;
  *   · a run with no readable verdicts is UNKNOWN. Nothing is assumed from it.
  *
@@ -2735,7 +2738,7 @@ export function deriveNightlyWindow(observations, observedAt, clouds, snapshotAt
 			unknown.push(`${label}: ${typeof r.unreadable === "string" && r.unreadable !== "" ? r.unreadable : "no verdicts"}`);
 			continue;
 		}
-		const bad = clouds.filter((c) => v[c] !== "PASS").map((c) => `${c} ${typeof v[c] === "string" ? v[c] : "absent"}`);
+		const bad = clouds.filter((c) => v[c] !== "PASS" && v[c] !== "CARRIED").map((c) => `${c} ${typeof v[c] === "string" ? v[c] : "absent"}`);
 		if (bad.length === 0) green.push(label);
 		else notGreen.push(`${label} ${bad.join(", ")}`);
 	}
@@ -5265,6 +5268,8 @@ function runSelfTest() {
 		const twoRed = nw(week((d) => nRun(d, d === 15 || d === 17 ? { north: "PASS", south: "FAIL" } : allPass)));
 		ok("B9 nightly: 2 not green of the last 7 is not met, and names them", twoRed.state === "unmet" && /117 \(2026-12-17\) south FAIL/.test(twoRed.why), twoRed.why);
 		ok("B9 nightly: a cancelled run is not green, whatever its verdicts", nw(week((d) => nRun(d, allPass, d === 18 || d === 19 ? { conclusion: "cancelled" } : {}))).state === "unmet");
+		ok("B9 nightly: a CARRIED leg (the change gate did not re-run unchanged code) is green", nw(week((d) => nRun(d, d === 18 || d === 19 ? { north: "PASS", south: "CARRIED" } : allPass))).state === "met");
+		ok("B9 nightly: the README says a CARRIED leg counts as green", readme.includes("reads `CARRIED` and counts as\n    green"));
 		ok("B9 nightly: a SKIP leg is not green", nw(week((d) => nRun(d, d === 18 || d === 19 ? { north: "PASS", south: "SKIP" } : allPass))).state === "unmet");
 		ok("B9 nightly: an offered cloud the run does not carry is not green", nw(week((d) => nRun(d, d === 18 || d === 19 ? { north: "PASS" } : allPass))).state === "unmet");
 		ok("B9 nightly: a cloud the run carries but the catalog does not offer is ignored", nw(week((d) => nRun(d, { ...allPass, west: "FAIL" }))).state === "met");

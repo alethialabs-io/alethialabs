@@ -3300,6 +3300,13 @@ jobs:
       - name: Nightly dimension resolution (floor and full-bar never collide)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/resolve-dimension.sh --self-test
+      # The change gate decides which clouds the SCHEDULED nightly buys tonight (founder ruling
+      # 2026-12-22): a path→cloud attribution that runs too little hides a regression for up to a
+      # week, one that runs too much is the bill this exists to cut. Both directions are pinned, and
+      # the decision is driven end to end against a stub gh and a throwaway repo. Hermetic.
+      - name: Nightly change gate (which clouds a change reaches; run, canary or carry)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/change-gate.sh --self-test
       # The keyless recorder decides what a run PROVED, and the parity board flips a cell to ✅ only
       # on a PASS row it writes — so a misclassification here is the whole chain. It shipped reading
       # `rc == 0 && grep '^ok|^--- PASS|^PASS'` FIRST, and a Go test that SKIPS prints both markers
