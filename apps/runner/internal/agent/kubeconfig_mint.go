@@ -329,12 +329,7 @@ func (w *Runner) mintCredential(ctx context.Context, job *Job, provider string, 
 	if provider == "" {
 		provider = string(vc.Provider)
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 
 	// A namespace/vcluster environment's cluster row names the SHARED Fabric cluster: minting it
 	// would hand a tenant of one namespace the whole cluster. Refused here whatever the console did.

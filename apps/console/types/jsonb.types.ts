@@ -87,6 +87,10 @@ export interface CloudCredentials {
 	tenant_id?: string | null;
 	client_id?: string | null;
 	subscription_id?: string | null;
+	// The one resource group the managed identity's role is assigned on (the resource-group scope);
+	// absent or null for the subscription scope. Recorded so the runner deploys into it and the
+	// preflight checks permissions at that scope.
+	resource_group?: string | null;
 	// Alibaba (RAM role via AssumeRoleWithOIDC) — keyless + account-free: the role_arn above plus the
 	// customer's RAM OIDC provider ARN. Zero stored credentials (the assertion is minted per-call).
 	oidc_provider_arn?: string | null;

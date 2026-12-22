@@ -45,12 +45,7 @@ func (w *Runner) executeProbeCluster(ctx context.Context, job *Job, provider str
 	if provider == "" {
 		provider = "aws"
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 
 	_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", map[string]any{
 		"phase": "probe", "progress": "Checking whether the cluster's API server answers...",

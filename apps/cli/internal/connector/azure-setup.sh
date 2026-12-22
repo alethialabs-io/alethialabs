@@ -12,11 +12,28 @@
 # `api://AzureADTokenExchange`).
 # You grant it a least-privilege role on the subscription and paste three public ids back —
 # parity with the GCP Workload Identity Federation model. You store no secret.
+#
+# RESOURCE-GROUP SCOPE (opt-in). Set ALETHIA_AZURE_RESOURCE_GROUP=<name> and the role is assigned on
+# that ONE resource group instead of the subscription — for a team that holds Owner or User Access
+# Administrator on a group and nothing above it, or a subscription shared with other teams. The group
+# is used if it exists and created if it does not (creating one needs rights on the subscription).
+# In that mode:
+#   - the managed identity lives in that group too (or in ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP, an
+#     existing group, if you would rather keep it out of the provisioner's reach);
+#   - the custom role's only assignable scope is the group, and it is named
+#     "Alethia Provisioner - <group> (<first 8 of the subscription id>)", because role names are
+#     unique across a tenant;
+#   - the role cannot change or delete the group itself, and holds nothing at subscription scope;
+#   - the resource providers the templates use are checked up front and registered if they are not
+#     (registration is a subscription action the provisioner cannot perform);
+#   - a separate, read-only "Alethia Catalog Reader" role is assigned on the subscription for the
+#     region, VM size, quota and version catalog only — no resource is readable through it. Skip it
+#     with ALETHIA_AZURE_CATALOG_READER=0; the console then offers only what it can see.
 
 set -euo pipefail
 
 if [ -z "${1:-}" ]; then
-  echo "Usage: $0 <SUBSCRIPTION_ID> [ISSUER_URL]"
+  echo "Usage: [ALETHIA_AZURE_RESOURCE_GROUP=<group>] $0 <SUBSCRIPTION_ID> [ISSUER_URL]"
   echo ""
   echo "Run this in Azure Cloud Shell or locally with the az CLI installed. It creates the"
   echo "keyless managed-identity federation Alethia needs to provision into your subscription."
@@ -53,10 +70,56 @@ LOCATION=""
 RG_NAME="alethia-connector"
 UAMI_NAME="alethia-provisioner"
 FIC_NAME="alethia-connector"
-ROLE_NAME="Alethia Provisioner"
+ROLE_BASE_NAME="Alethia Provisioner"
+ROLE_NAME="${ROLE_BASE_NAME}"
+# The resource-group scope (see the header). Empty — the default — is the subscription scope.
+SCOPE_RG="${ALETHIA_AZURE_RESOURCE_GROUP:-}"
+IDENTITY_RG="${ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP:-}"
+CATALOG_READER="${ALETHIA_AZURE_CATALOG_READER:-1}"
+# Azure's resource group rule: 1-90 letters, digits, underscores, parentheses, hyphens and periods,
+# not ending in a period. Checked here so a typo fails before anything is created.
+RG_RE='^[-A-Za-z0-9_.()]{1,90}$'
+for group in "${SCOPE_RG}" "${IDENTITY_RG}"; do
+  if [ -n "${group}" ] && { [[ ! "${group}" =~ ${RG_RE} ]] || [[ "${group}" == *. ]]; }; then
+    echo "ERROR: '${group}' is not a valid Azure resource group name (1-90 letters, digits, _ . ( ) -, not ending in a period)." >&2
+    exit 1
+  fi
+done
+if [ -n "${IDENTITY_RG}" ] && [ -z "${SCOPE_RG}" ]; then
+  echo "ERROR: ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP only applies with ALETHIA_AZURE_RESOURCE_GROUP." >&2
+  exit 1
+fi
 
 echo "==> Setting subscription to ${SUBSCRIPTION_ID}"
 az account set --subscription "${SUBSCRIPTION_ID}"
+
+# >>> generated:azure-scope — from infra/connector/azure/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+SUBSCRIPTION_NOT_ACTIONS=''
+RESOURCE_GROUP_NOT_ACTIONS='"Microsoft.Resources/subscriptions/resourceGroups/write","Microsoft.Resources/subscriptions/resourceGroups/delete","*/register/action","Microsoft.KeyVault/locations/deletedVaults/read","Microsoft.KeyVault/locations/deletedVaults/purge/action","Microsoft.KeyVault/locations/operationResults/read"'
+REQUIRED_RESOURCE_PROVIDERS=(Microsoft.ContainerService Microsoft.Compute Microsoft.Network Microsoft.Storage Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.DBforPostgreSQL Microsoft.DBforMySQL Microsoft.Cache Microsoft.ContainerRegistry Microsoft.ServiceBus Microsoft.DocumentDB Microsoft.OperationalInsights Microsoft.Insights)
+CATALOG_READER_BASE_NAME="Alethia Catalog Reader"
+CATALOG_READER_DESCRIPTION="Read-only Azure catalog for an Alethia connection scoped to one resource group: regions, VM sizes, quotas and service versions. No resource in the subscription is readable through it."
+# Microsoft.Resources/subscriptions/locations/read: The regions this subscription can deploy to (region picker, capability sync).
+# Microsoft.Resources/subscriptions/providers/read: Which resource providers are registered, so a design is refused before an apply that would fail with MissingSubscriptionRegistration.
+# Microsoft.Compute/skus/read: The VM sizes offered per region (node size picker).
+# Microsoft.Compute/locations/usages/read: Per-family vCPU quota, so a cluster larger than the quota is refused at design time.
+# Microsoft.Network/locations/usages/read: Network quotas (public IPs, load balancers) for the same reason.
+# Microsoft.ContainerService/locations/kubernetesversions/read: The AKS versions a region supports.
+# Microsoft.DBforPostgreSQL/locations/capabilities/read: The PostgreSQL flexible-server versions and SKUs a region supports.
+# Microsoft.DBforMySQL/locations/capabilities/read: The MySQL flexible-server versions and SKUs a region supports.
+CATALOG_READER_ACTIONS='"Microsoft.Resources/subscriptions/locations/read","Microsoft.Resources/subscriptions/providers/read","Microsoft.Compute/skus/read","Microsoft.Compute/locations/usages/read","Microsoft.Network/locations/usages/read","Microsoft.ContainerService/locations/kubernetesversions/read","Microsoft.DBforPostgreSQL/locations/capabilities/read","Microsoft.DBforMySQL/locations/capabilities/read"'
+# <<< generated:azure-scope
+if [ -n "${SCOPE_RG}" ]; then
+  RG_NAME="${IDENTITY_RG:-${SCOPE_RG}}"
+  ROLE_NAME="${ROLE_BASE_NAME} - ${SCOPE_RG} (${SUBSCRIPTION_ID:0:8})"
+  ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${SCOPE_RG}"
+  ROLE_NOT_ACTIONS="${RESOURCE_GROUP_NOT_ACTIONS}"
+  echo "    Scope: resource group ${SCOPE_RG} (the role reaches nothing outside it)"
+else
+  ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}"
+  ROLE_NOT_ACTIONS="${SUBSCRIPTION_NOT_ACTIONS}"
+  echo "    Scope: subscription"
+fi
 
 TENANT_ID=$(az account show --query tenantId -o tsv)
 echo "    Tenant ID: ${TENANT_ID}"
@@ -65,8 +128,9 @@ echo "    Tenant ID: ${TENANT_ID}"
 # existing RG's region on a re-run (region is fixed at creation), else try each candidate until one is
 # allowed — skipping RequestDisallowedByAzure and surfacing any other error (auth/quota) verbatim.
 create_rg_in_allowed_location() {
+	local name="${1:-${RG_NAME}}"
 	local existing
-	existing=$(az group show --name "${RG_NAME}" --query location -o tsv 2>/dev/null || true)
+	existing=$(az group show --name "${name}" --query location -o tsv 2>/dev/null || true)
 	if [ -n "${existing}" ]; then
 		LOCATION="${existing}"
 		echo "    Reusing existing resource group region: ${LOCATION}"
@@ -75,9 +139,9 @@ create_rg_in_allowed_location() {
 	local loc err
 	for loc in "${CANDIDATE_LOCATIONS[@]}"; do
 		[ -z "${loc}" ] && continue
-		if err=$(az group create --name "${RG_NAME}" --location "${loc}" -o none 2>&1); then
+		if err=$(az group create --name "${name}" --location "${loc}" -o none 2>&1); then
 			LOCATION="${loc}"
-			echo "    Resource group ${RG_NAME} created in ${LOCATION}"
+			echo "    Resource group ${name} created in ${LOCATION}"
 			return 0
 		fi
 		if printf '%s' "${err}" | grep -qiE 'RequestDisallowedByAzure|disallowed'; then
@@ -94,8 +158,44 @@ create_rg_in_allowed_location() {
 }
 
 echo ""
-echo "==> Creating resource group ${RG_NAME}..."
-create_rg_in_allowed_location
+if [ -n "${SCOPE_RG}" ]; then
+  echo "==> Using resource group ${SCOPE_RG} (created if it does not exist)..."
+  create_rg_in_allowed_location "${SCOPE_RG}"
+  if [ "${RG_NAME}" != "${SCOPE_RG}" ]; then
+    # The identity's own group must already exist: it is the customer's choice where it lives.
+    if ! az group show --name "${RG_NAME}" -o none 2>/dev/null; then
+      echo "ERROR: ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP=${RG_NAME} does not exist (or you cannot read it)." >&2
+      exit 1
+    fi
+  fi
+
+  echo ""
+  echo "==> Checking the resource providers the templates use are registered..."
+  # Registration is a subscription action (<namespace>/register/action). The provisioner is scoped to
+  # one group and cannot do it, so it is done here, as you — or named for an admin who can.
+  UNREGISTERED=()
+  for ns in "${REQUIRED_RESOURCE_PROVIDERS[@]}"; do
+    state=$(az provider show --namespace "${ns}" --query registrationState -o tsv 2>/dev/null || echo "Unknown")
+    if [ "${state}" = "Registered" ]; then continue; fi
+    if az provider register --namespace "${ns}" -o none 2>/dev/null; then
+      echo "    ${ns}: registration requested"
+    else
+      UNREGISTERED+=("${ns}")
+    fi
+  done
+  if [ "${#UNREGISTERED[@]}" -gt 0 ]; then
+    echo "WARNING: these resource providers are not registered and you cannot register them:" >&2
+    for ns in "${UNREGISTERED[@]}"; do
+      echo "    az provider register --subscription ${SUBSCRIPTION_ID} --namespace ${ns}" >&2
+    done
+    echo "  Ask a subscription Owner or Contributor to run those. A deploy that needs one fails until then." >&2
+  else
+    echo "    All registered (or registering)."
+  fi
+else
+  echo "==> Creating resource group ${RG_NAME}..."
+  create_rg_in_allowed_location
+fi
 
 echo ""
 echo "==> Creating the User-Assigned Managed Identity ${UAMI_NAME} (${LOCATION})..."
@@ -146,13 +246,13 @@ cat > "${ROLE_JSON}" <<JSON
     "Microsoft.Authorization/roleAssignments/read","Microsoft.Authorization/roleAssignments/write","Microsoft.Authorization/roleAssignments/delete","Microsoft.Authorization/roleDefinitions/read"
   ],
   "DataActions": ["Microsoft.KeyVault/vaults/secrets/*","Microsoft.KeyVault/vaults/keys/*"],
-  "NotActions": [],
+  "NotActions": [${ROLE_NOT_ACTIONS}],
   "NotDataActions": ["Microsoft.KeyVault/vaults/keys/decrypt/action","Microsoft.KeyVault/vaults/keys/unwrap/action","Microsoft.KeyVault/vaults/keys/sign/action","Microsoft.KeyVault/vaults/keys/release/action"],
-  "AssignableScopes": ["/subscriptions/${SUBSCRIPTION_ID}"]
+  "AssignableScopes": ["${ROLE_SCOPE}"]
 }
 JSON
 # <<< generated:azure-role
-if az role definition list --name "${ROLE_NAME}" --query "[0].roleName" -o tsv 2>/dev/null | grep -q .; then
+if az role definition list --name "${ROLE_NAME}" --scope "${ROLE_SCOPE}" --query "[0].roleName" -o tsv 2>/dev/null | grep -q .; then
   az role definition update --role-definition "${ROLE_JSON}" -o none
 else
   az role definition create --role-definition "${ROLE_JSON}" -o none
@@ -162,7 +262,7 @@ echo "    Custom role ready."
 
 echo ""
 echo "==> Waiting for the managed identity to propagate in Entra ID..."
-sleep 15
+sleep "${ALETHIA_AZURE_PROPAGATION_WAIT:-15}"
 
 echo ""
 echo "==> Assigning it (constrained: may only grant the templates' least-priv roles, no self-escalation)..."
@@ -198,7 +298,7 @@ CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) 
 EXISTING_ROLE=$(az role assignment list \
   --assignee "${PRINCIPAL_ID}" \
   --role "${ROLE_NAME}" \
-  --scope "/subscriptions/${SUBSCRIPTION_ID}" \
+  --scope "${ROLE_SCOPE}" \
   --query "[0].id" -o tsv 2>/dev/null || true)
 if [ -n "${EXISTING_ROLE}" ]; then
   # Re-apply idempotently: DELETE + recreate so an updated ABAC condition (e.g. the expanded
@@ -211,11 +311,46 @@ az role assignment create \
   --assignee-object-id "${PRINCIPAL_ID}" \
   --assignee-principal-type ServicePrincipal \
   --role "${ROLE_NAME}" \
-  --scope "/subscriptions/${SUBSCRIPTION_ID}" \
+  --scope "${ROLE_SCOPE}" \
   --condition "${CONDITION}" \
   --condition-version "2.0" \
   -o none
 echo "    Least-privilege role assigned (condition applied)."
+
+if [ -n "${SCOPE_RG}" ] && [ "${CATALOG_READER}" != "0" ]; then
+  echo ""
+  echo "==> Assigning the read-only catalog role on the subscription (regions, sizes, quotas, versions)..."
+  # Reads of Azure's CATALOG only — no action here lists, reads or changes a resource, so nothing
+  # another team created is visible through it. Optional: without it the console offers only what it
+  # can see. Needs rights on the subscription; a failure here is reported and the setup goes on.
+  CATALOG_NAME="${CATALOG_READER_BASE_NAME} (${SUBSCRIPTION_ID:0:8})"
+  CATALOG_JSON="$(mktemp)"
+  cat > "${CATALOG_JSON}" <<JSON
+{
+  "Name": "${CATALOG_NAME}",
+  "Description": "${CATALOG_READER_DESCRIPTION}",
+  "Actions": [${CATALOG_READER_ACTIONS}],
+  "DataActions": [],
+  "NotActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": ["/subscriptions/${SUBSCRIPTION_ID}"]
+}
+JSON
+  if { if az role definition list --name "${CATALOG_NAME}" --query "[0].roleName" -o tsv 2>/dev/null | grep -q .; then
+         az role definition update --role-definition "${CATALOG_JSON}" -o none
+       else
+         az role definition create --role-definition "${CATALOG_JSON}" -o none
+       fi; } 2>/dev/null \
+    && { az role assignment list --assignee "${PRINCIPAL_ID}" --role "${CATALOG_NAME}" --scope "/subscriptions/${SUBSCRIPTION_ID}" --query "[0].id" -o tsv 2>/dev/null | grep -q . \
+         || az role assignment create --assignee-object-id "${PRINCIPAL_ID}" --assignee-principal-type ServicePrincipal \
+              --role "${CATALOG_NAME}" --scope "/subscriptions/${SUBSCRIPTION_ID}" -o none 2>/dev/null; }; then
+    echo "    Catalog reader assigned."
+  else
+    echo "WARNING: could not create or assign '${CATALOG_NAME}' on the subscription (it needs Owner or User Access" >&2
+    echo "  Administrator there). The connection still works; the console offers only the regions and sizes it can see." >&2
+  fi
+  rm -f "${CATALOG_JSON}"
+fi
 
 echo ""
 echo "============================================================"
@@ -227,9 +362,15 @@ echo ""
 echo "  Tenant ID:       ${TENANT_ID}"
 echo "  Subscription ID: ${SUBSCRIPTION_ID}"
 echo "  Client ID:       ${CLIENT_ID}"
+if [ -n "${SCOPE_RG}" ]; then
+  echo "  Resource group:  ${SCOPE_RG}"
+fi
 echo ""
 echo "--- START CONFIG (machine-readable, parsed by the Alethia CLI) ---"
 echo "tenant_id=${TENANT_ID}"
 echo "client_id=${CLIENT_ID}"
 echo "subscription_id=${SUBSCRIPTION_ID}"
+if [ -n "${SCOPE_RG}" ]; then
+  echo "resource_group=${SCOPE_RG}"
+fi
 echo "--- END CONFIG ---"

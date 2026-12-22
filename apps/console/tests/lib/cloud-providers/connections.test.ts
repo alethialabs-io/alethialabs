@@ -706,6 +706,36 @@ describe("saveAzureIdentity", () => {
 		expect(db._values).toHaveLength(0);
 	});
 
+	// The resource-group scope: the one group the role is assigned on is recorded, so the runner deploys
+	// into it and the preflight checks that scope. The subscription scope stores none.
+	it("records the resource group of a resource-group-scoped connection", async () => {
+		queue([{ id: "ci-az", provider: "azure", status: "testing", credentials: {} }], []);
+		queueVerify("azure");
+		await saveAzureIdentity(SCOPE, "ci-az", TENANT, CLIENT, SUB, "  team-payments ");
+		expect(db._sets[0]).toMatchObject({
+			name: "Azure resource group team-payments (33333333...)",
+			credentials: { tenant_id: TENANT, client_id: CLIENT, subscription_id: SUB, resource_group: "team-payments" },
+		});
+	});
+
+	it("stores no resource group for the subscription scope", async () => {
+		queue([{ id: "ci-az", provider: "azure", status: "testing", credentials: {} }], []);
+		queueVerify("azure");
+		await saveAzureIdentity(SCOPE, "ci-az", TENANT, CLIENT, SUB, "");
+		expect(db._sets[0]).toMatchObject({ credentials: { resource_group: null } });
+	});
+
+	// It becomes a tfvar on the runner, so a malformed one must never be stored.
+	it("rejects a malformed resource group before any db write", async () => {
+		await expect(saveAzureIdentity(SCOPE, "ci-az", TENANT, CLIENT, SUB, "bad/group")).rejects.toThrow(
+			/resource group name/,
+		);
+		await expect(saveAzureIdentity(SCOPE, "ci-az", TENANT, CLIENT, SUB, "ends-in-a-period.")).rejects.toThrow(
+			/resource group name/,
+		);
+		expect(db._sets).toHaveLength(0);
+	});
+
 	it("rejects a bad tenant GUID before any db write", async () => {
 		await expect(
 			saveAzureIdentity(SCOPE, "ci-az", "nope", CLIENT, SUB),

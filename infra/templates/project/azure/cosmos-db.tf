@@ -41,7 +41,7 @@ module "cosmos_db" {
   location            = var.location
   environment         = var.environment
   project_name        = var.project_name
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   account_name        = local.azure_cosmos_account_name
   kind                = var.cosmos_db_kind
   consistency_level   = var.cosmos_db_consistency_level

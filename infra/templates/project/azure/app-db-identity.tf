@@ -94,7 +94,7 @@ locals {
 resource "azurerm_user_assigned_identity" "app_db" {
   count               = local.enable_app_db_identity ? 1 : 0
   name                = "${local.aks_name}-appdb"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
 }
 
@@ -115,7 +115,7 @@ resource "azurerm_federated_identity_credential" "app_db" {
 resource "azurerm_user_assigned_identity" "db_admin" {
   count               = local.enable_db_admin_identity ? 1 : 0
   name                = "${local.aks_name}-dbadmin"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
 }
 
@@ -146,7 +146,7 @@ resource "azurerm_federated_identity_credential" "db_admin_byo_users" {
 resource "azurerm_postgresql_flexible_server_active_directory_administrator" "db_admin" {
   count               = local.enable_app_db_aad ? 1 : 0
   server_name         = try(module.azure_db[0].server_name, null) != null ? module.azure_db[0].server_name : ""
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   tenant_id           = data.azurerm_client_config.current.tenant_id
   object_id           = one(azurerm_user_assigned_identity.db_admin[*].principal_id)
   principal_name      = one(azurerm_user_assigned_identity.db_admin[*].name)
