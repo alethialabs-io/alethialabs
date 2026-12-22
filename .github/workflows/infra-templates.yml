@@ -288,7 +288,9 @@ jobs:
         with:
           name: plan-shape-${{ matrix.cloud }}
           path: infra/templates/project/${{ matrix.cloud }}/testdata/plan-shape/
-          if-no-files-found: warn
+          # `error`: --update always writes a snapshot per manifest run, so an empty capture means
+          # the regeneration itself failed — that must not read as "nothing to commit".
+          if-no-files-found: error
       - name: Install conftest (pinned, checksum-verified)
         if: always() && steps.shape.outcome != 'skipped'
         run: |
