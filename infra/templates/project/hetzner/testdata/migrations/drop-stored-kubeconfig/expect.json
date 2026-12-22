@@ -1,0 +1,7 @@
+{
+  "template": "infra/templates/project/hetzner",
+  "removed_from": "talos.tf",
+  "changes": {
+    "talos_cluster_kubeconfig.this": ["forget"]
+  }
+}

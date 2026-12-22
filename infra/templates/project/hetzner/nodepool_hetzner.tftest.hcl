@@ -1011,15 +1011,3 @@ run "hetzner_subnets_add_c_at_the_end" {
     error_message = "Adding c after removing a must plan cleanly: b stays on 10.0.22.0/24 and c takes 10.0.74.0/24."
   }
 }
-
-# The stored admin kubeconfig must not be renewed while it is still valid: with the provider default
-# (720h) and our 1h certificate, every plan proposed an update to it, even straight after apply
-# (siderolabs/terraform-provider-talos#203; hetzner e2e run 51127014739). See talos.tf.
-run "the_admin_kubeconfig_renews_only_once_expired" {
-  command = plan
-
-  assert {
-    condition     = talos_cluster_kubeconfig.this.certificate_renewal_duration == "0s"
-    error_message = "talos_cluster_kubeconfig.certificate_renewal_duration must be 0s: any window longer than the certificate's lifetime makes every plan propose an update."
-  }
-}

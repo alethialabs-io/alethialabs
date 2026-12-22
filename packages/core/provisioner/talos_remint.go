@@ -18,10 +18,11 @@ import (
 
 // A dedicated hetzner cluster's admin kubeconfig is a client certificate whose lifetime is the
 // cluster's `.cluster.adminKubeconfig.certLifetime` (the template's admin_kubeconfig_cert_lifetime).
-// The `kubeconfig` tofu output holds ONE such certificate, minted by talos_cluster_kubeconfig during
-// the apply that last touched it, so anything reading it later than that lifetime gets a 401 (#5330):
-// the deploy's own post-apply stages, PROBE_CLUSTER, drift's cluster inspection and the destroy's
-// load-balancer release.
+// The template used to store ONE such certificate as a `kubeconfig` output (talos_cluster_kubeconfig),
+// so anything reading it later than that lifetime got a 401 (#5330): the deploy's own post-apply
+// stages, PROBE_CLUSTER, drift's cluster inspection and the destroy's load-balancer release. It now
+// stores none at all (infra/templates/project/hetzner/talos.tf, the `removed` block) — this mint is the
+// only source of a hetzner admin kubeconfig.
 //
 // The same state also holds the `talosconfig` output, the Talos client credential that can mint a
 // new kubeconfig on demand (`talosctl kubeconfig`). Every one of those paths now mints from it at
