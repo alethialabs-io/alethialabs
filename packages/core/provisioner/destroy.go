@@ -191,6 +191,16 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	// something is still billing.
 	rel := releaseLoadBalancersBeforeDestroy(ctx, provider, vc, params.Provider, params.TalosMint, wd, out)
 
+	// AWS: the network interfaces that outlive the release, and would hold the subnets the destroy
+	// deletes (destroy_aws_network.go). Read from the outputs BEFORE the destroy removes them.
+	awsScope := awsNetworkScope{}
+	if params.Provider == "aws" {
+		if outputs, oerr := wd.tf.Output(ctx); oerr == nil {
+			awsScope = awsNetworkScopeFromOutputs(params.Provider, vc.Region, outputs)
+		}
+	}
+	prepareAWSNetworkForDestroy(ctx, out, awsScope)
+
 	if params.PlanFile != "" {
 		// The reviewed teardown, and only it. No retry: tofu refuses to apply a saved plan twice once
 		// the state has moved, and the only other way to retry is a fresh `tofu destroy`, which is a
@@ -208,6 +218,7 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 
 	fmt.Fprintln(out, "   Destroying Cloud Resources (this may take 10-15 mins)...")
 	err = wd.tf.Destroy(ctx, wd.varFile)
+	err = retryDestroyAfterCNIReap(ctx, out, awsScope, err, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
 
 	// ONE RETRY, AND ONLY AFTER THE BLOCKER WAS ACTUALLY CLEARED.
 	//
