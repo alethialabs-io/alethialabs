@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.23.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.22.0...runner-v0.23.0) (2026-12-22)
+
+
+### Features
+
+* **azure:** resource-group-scoped connector mode — role on one group, nothing subscription-wide but a read-only catalog role ([#9802](https://github.com/alethialabs-io/alethialabs/issues/9802)) ([4033559](https://github.com/alethialabs-io/alethialabs/commit/403355908f116ac22286891b1b8860ac6c2d9ac6))
+* **runner:** sign a bring-your-own module's apply only after the reviewed plan's signed receipt verifies ([#9808](https://github.com/alethialabs-io/alethialabs/issues/9808)) ([1f272fa](https://github.com/alethialabs-io/alethialabs/commit/1f272faa033d75276493d35cecb1e59e36470cfe))
+* **sandbox:** per-job egress proxy for job containers, behind a setting ([#9702](https://github.com/alethialabs-io/alethialabs/issues/9702)) ([391f8ec](https://github.com/alethialabs-io/alethialabs/commit/391f8ec4982456dbdbdbcf214599cc0e9c27f7b6))
+
+
+### Bug Fixes
+
+* **alibaba:** authenticate tofu keylessly through an assume_role_with_oidc block ([#9792](https://github.com/alethialabs-io/alethialabs/issues/9792)) ([668ff00](https://github.com/alethialabs-io/alethialabs/commit/668ff00d40fc25f5e7f8aa73a1c3a2d83acd48ba))
+* aws full bar argocd-ready — git credential renewal in T2, durable Vault bootstrap, external-dns zone pin ([#9635](https://github.com/alethialabs-io/alethialabs/issues/9635)) ([67e3b1c](https://github.com/alethialabs-io/alethialabs/commit/67e3b1c690c45f3313c4c905ded57f64135eb8e0))
+* **console:** beta-run UX — address wrapping, failure summary, partial-deploy status, Destroy from the list, Security reason ([#9668](https://github.com/alethialabs-io/alethialabs/issues/9668)) ([ff49323](https://github.com/alethialabs-io/alethialabs/commit/ff49323cacb301baf3af7cb012da6e670f77afbb))
+* **cost:** price every plan or say why not — INFRACOST_API_KEY to the prod runner + cost_estimate ([#9657](https://github.com/alethialabs-io/alethialabs/issues/9657)) ([ffaa7ca](https://github.com/alethialabs-io/alethialabs/commit/ffaa7ca4080c760e7e7a50f95fe168ec9ef32fd4))
+* **deploy:** the hosted runner gets an allowlisted environment, not the box .env ([#9676](https://github.com/alethialabs-io/alethialabs/issues/9676)) ([8a3849a](https://github.com/alethialabs-io/alethialabs/commit/8a3849a981b9f6fdf2e27947146a98055726037d))
+* **deploy:** the hosted runner's job network carries no internal service ([#9677](https://github.com/alethialabs-io/alethialabs/issues/9677)) ([6e8fca2](https://github.com/alethialabs-io/alethialabs/commit/6e8fca2f4b158cf21b49776640585c67c42d9c81))
+* **infracost:** run the baked binary, never download in the runner image ([#9667](https://github.com/alethialabs-io/alethialabs/issues/9667)) ([02bd898](https://github.com/alethialabs-io/alethialabs/commit/02bd898135ad31df9270885c4b085bdd556060a6))
+* **runner:** delegate a cgroup v2 subtree so hosted job containers get their limits ([#9754](https://github.com/alethialabs-io/alethialabs/issues/9754)) ([7eb796c](https://github.com/alethialabs-io/alethialabs/commit/7eb796c6b26a3df9e222da51a10343d6d743cd9f))
+* **runner:** hosted runner isolates every job (defense in depth) ([#9658](https://github.com/alethialabs-io/alethialabs/issues/9658)) ([026a287](https://github.com/alethialabs-io/alethialabs/commit/026a287255ee06349a6fa38fa11d3a7e2ad37e0d))
+* **runner:** read environment outputs from the state document, not with tofu output ([#9701](https://github.com/alethialabs-io/alethialabs/issues/9701)) ([71dccb4](https://github.com/alethialabs-io/alethialabs/commit/71dccb4a4287a76136b36cddab70c2ef17e9f2ea))
+* **runner:** run every job type that reads tenant input through the sandbox ([#9674](https://github.com/alethialabs-io/alethialabs/issues/9674)) ([2c8eb10](https://github.com/alethialabs-io/alethialabs/commit/2c8eb109f5df5e6f92860c3ca41f81cb1d93db9d))
+* **runner:** sign a bring-your-own module's receipt only against a plan hash the runner computed ([#9789](https://github.com/alethialabs-io/alethialabs/issues/9789)) ([1862884](https://github.com/alethialabs-io/alethialabs/commit/18628848ff8800ea9ef80a4b2b0794c553c558ec))
+* **runner:** sign a trusted stage's receipt in the runner; carry the stage's AWS settings to every tool ([#9759](https://github.com/alethialabs-io/alethialabs/issues/9759)) ([8bc6120](https://github.com/alethialabs-io/alethialabs/commit/8bc612061c28d1b5cb676ffaac8a9b661f285582))
+* **sandbox:** a self-operated runner's AWS credentials reach its job containers ([#9733](https://github.com/alethialabs-io/alethialabs/issues/9733)) ([9dce6ae](https://github.com/alethialabs-io/alethialabs/commit/9dce6aed6dbee12d0178b160b7d6bd3280f70b50))
+
 ## [0.22.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.21.1...runner-v0.22.0) (2026-12-18)
 
 
