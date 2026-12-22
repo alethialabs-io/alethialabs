@@ -17,14 +17,22 @@
 #   terraform output            # tenant_id / subscription_id / client_id
 #
 # Resource-group scope (opt-in): add -var "resource_group_scope=<group>" and the role is assigned on
-# that ONE resource group instead of the subscription, the managed identity lives in it (or in
-# identity_resource_group), and the role can neither change nor delete the group. The group is read;
+# that ONE resource group instead of the subscription, the managed identity stays in its own group
+# (resource_group_name, or an existing identity_resource_group) that the role is never assigned on,
+# and the role can neither change nor delete the scoped group. The scoped group is read;
 # add -var "create_resource_group_scope=true" to create it (that needs rights on the subscription).
 # A separate read-only catalog role (regions, VM sizes, quotas, versions — no resources) is assigned
 # on the subscription unless -var "catalog_reader=false". The resource providers the templates use
 # must be registered in the subscription (`required_resource_providers` output); the provisioner
 # cannot register them from inside a group. Same behaviour as alethia-azure-setup.sh with
 # ALETHIA_AZURE_RESOURCE_GROUP.
+#
+# The identity cannot change itself, in either scope: a ReadOnly management lock on it (lock_identity,
+# default true) inherits to its federated credentials and overrides every role, and the provisioner
+# holds no Microsoft.Authorization/locks action. Azure RBAC cannot express this any other way — the
+# templates need federated-credential write on the identities THEY create, and ABAC conditions exist
+# only for Storage data actions. To change the trust later (a new issuer URL), apply once with
+# -var "lock_identity=false", then again with the default.
 
 terraform {
   required_providers {
@@ -86,8 +94,14 @@ variable "create_resource_group_scope" {
 
 variable "identity_resource_group" {
   type        = string
-  description = "Optional, with resource_group_scope: an EXISTING group to hold the managed identity, out of the provisioner's reach. Empty keeps it in resource_group_scope."
+  description = "Optional, with resource_group_scope: an EXISTING group to hold the managed identity instead of creating resource_group_name. Never resource_group_scope: the role there could rewrite the identity's trust."
   default     = ""
+}
+
+variable "lock_identity" {
+  type        = bool
+  description = "Put a ReadOnly lock on the managed identity so nothing — the provisioner included — can change its federated credentials. Set false for one apply to change the trust."
+  default     = true
 }
 
 variable "catalog_reader" {
@@ -117,24 +131,21 @@ locals {
   scope_group_id = local.resource_group_scoped ? (
     var.create_resource_group_scope ? one(azurerm_resource_group.scope[*].id) : one(data.azurerm_resource_group.scope[*].id)
   ) : null
-  scope_group_location = local.resource_group_scoped ? (
-    var.create_resource_group_scope ? one(azurerm_resource_group.scope[*].location) : one(data.azurerm_resource_group.scope[*].location)
-  ) : null
   provisioner_role_scope = local.resource_group_scoped ? local.scope_group_id : data.azurerm_subscription.current.id
   # Role names are unique across a TENANT, so a group-scoped role carries its group and subscription.
   provisioner_role_name = local.resource_group_scoped ? "${local.provisioner_base_role_name} - ${var.resource_group_scope} (${substr(var.subscription_id, 0, 8)})" : local.provisioner_base_role_name
 
   # Where the managed identity lives.
-  identity_group_name     = local.resource_group_scoped ? coalesce(var.identity_resource_group, var.resource_group_scope) : one(azurerm_resource_group.alethia[*].name)
-  identity_group_location = local.resource_group_scoped ? (var.identity_resource_group != "" ? one(data.azurerm_resource_group.identity[*].location) : local.scope_group_location) : one(azurerm_resource_group.alethia[*].location)
+  identity_group_name     = var.identity_resource_group != "" ? one(data.azurerm_resource_group.identity[*].name) : one(azurerm_resource_group.alethia[*].name)
+  identity_group_location = var.identity_resource_group != "" ? one(data.azurerm_resource_group.identity[*].location) : one(azurerm_resource_group.alethia[*].location)
 }
 
 data "azurerm_subscription" "current" {}
 
-# Resource group holding the connector identity, in the subscription scope. Metadata only — clusters
-# land in their own groups.
+# Resource group holding the connector identity — its own group in both scopes. Metadata only —
+# clusters land in their own groups.
 resource "azurerm_resource_group" "alethia" {
-  count    = local.resource_group_scoped ? 0 : 1
+  count    = var.identity_resource_group == "" ? 1 : 0
   name     = var.resource_group_name
   location = var.location
 }
@@ -159,8 +170,15 @@ data "azurerm_resource_group" "scope" {
 }
 
 data "azurerm_resource_group" "identity" {
-  count = local.resource_group_scoped && var.identity_resource_group != "" ? 1 : 0
+  count = var.identity_resource_group != "" ? 1 : 0
   name  = var.identity_resource_group
+
+  lifecycle {
+    precondition {
+      condition     = lower(var.identity_resource_group) != lower(var.resource_group_scope)
+      error_message = "identity_resource_group cannot be resource_group_scope: the role there could rewrite the identity's trust."
+    }
+  }
 }
 
 # The customer-owned identity Alethia authenticates AS. A User-Assigned Managed Identity — created
@@ -170,6 +188,15 @@ resource "azurerm_user_assigned_identity" "alethia" {
   name                = "alethia-provisioner"
   resource_group_name = local.identity_group_name
   location            = local.identity_group_location
+
+  lifecycle {
+    # Never in the group the provisioner is scoped to: the role there could rewrite this identity's
+    # trust. Refused at plan, before anything is created.
+    precondition {
+      condition     = !local.resource_group_scoped || lower(coalesce(var.identity_resource_group, var.resource_group_name)) != lower(var.resource_group_scope)
+      error_message = "The managed identity's group is the scoped group: set identity_resource_group (or resource_group_name) to another group."
+    }
+  }
 }
 
 # Federated-identity credential: trusts the Alethia issuer for this organization's connector subject +
@@ -377,6 +404,32 @@ resource "azurerm_role_assignment" "catalog_reader" {
   scope              = data.azurerm_subscription.current.id
   role_definition_id = one(azurerm_role_definition.catalog_reader[*].role_definition_resource_id)
   principal_id       = azurerm_user_assigned_identity.alethia.principal_id
+}
+
+# The identity reads itself — and so the lock on itself — which is how Alethia confirms it is locked.
+# Built-in Reader at the identity's own scope: nothing else becomes readable.
+resource "azurerm_role_assignment" "identity_self_reader" {
+  scope                = azurerm_user_assigned_identity.alethia.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.alethia.principal_id
+}
+
+# The identity cannot change itself: a ReadOnly lock inherits to its federated credentials and
+# overrides every role assignment, and the provisioner holds no Microsoft.Authorization/locks action.
+# Created after everything it would otherwise block (the trust, and the Reader assignment at this
+# scope), so a destroy also removes it first.
+resource "azurerm_management_lock" "identity" {
+  count      = var.lock_identity ? 1 : 0
+  name       = "alethia-identity-readonly"
+  scope      = azurerm_user_assigned_identity.alethia.id
+  lock_level = "ReadOnly"
+  notes      = "Alethia: the provisioner may not change its own trust. Apply with lock_identity=false to update it."
+
+  depends_on = [
+    azurerm_federated_identity_credential.alethia,
+    azurerm_role_assignment.identity_self_reader,
+    azurerm_role_assignment.alethia_provisioner,
+  ]
 }
 
 output "resource_group" {
