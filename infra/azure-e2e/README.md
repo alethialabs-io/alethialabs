@@ -170,3 +170,17 @@ AKS-managed node RG (`MC_…`). Deleting the RG cascades to everything inside it
 delete any group that neither carries the handle tag nor embeds this run's unique `-<env>`, and fails
 the step (`::error::`) on any billable survivor. `PREFLIGHT=1` sweeps prior-run orphans before
 provisioning. See the script header for the full safety contract.
+
+## Resource-group scope leg (opt-in)
+
+`rg_scope_enabled = true` adds `rg-scope.tf`: a second identity holding the connector's Alethia
+Provisioner role on ONE group (`<name_prefix>-rgscope`) and the read-only catalog role on the
+subscription — nothing that writes above the group. The role is built from
+`infra/connector/azure/permissions.json`, the source the customer setup is generated from.
+
+After the apply, set the repo variables `E2E_AZURE_RG_CLIENT_ID` (output `e2e_rg_scope_client_id`)
+and `E2E_AZURE_RG_NAME` (output `e2e_rg_scope_resource_group`), then dispatch `e2e-nightly` with
+`provider = azure` and `azure_scope = resource_group`. The run first refuses itself if the identity
+holds any assignment outside its group, then deploys and destroys: green means a group-scoped
+connection deploys inside its group (AKS's own node resource group aside, which AKS creates).
+
