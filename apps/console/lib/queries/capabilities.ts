@@ -98,8 +98,11 @@ export async function getRegionCapabilities(
 
 /** What the create screen's region picker needs to know about one account. */
 export interface AccountRegionAvailability {
-	/** The account this answers for. */
-	identityId: string;
+	/**
+	 * The account this answers for — null when the caller cannot read it (RLS hid the row), so an
+	 * answer never names an account its reader may not see.
+	 */
+	identityId: string | null;
 	/** Its cloud, or null for one without a region catalog. */
 	provider: CloudProviderSlug | null;
 	/**
@@ -128,6 +131,7 @@ export async function getRegionAvailability(cloudIdentityId: string): Promise<Ac
 			.limit(1);
 		// Every query below also filters `provider` (the cross-provider-leak rule), the identity's own.
 		const provider = identity && isCloudProviderSlug(identity.provider) ? identity.provider : null;
+		if (!identity) return { identityId: null, provider: null, homeRegion: null, unavailable: [] };
 		if (!provider) return { identityId: cloudIdentityId, provider: null, homeRegion: null, unavailable: [] };
 		const regions = await tx
 			.select({ code: cloudCapabilityRegions.native_id })
