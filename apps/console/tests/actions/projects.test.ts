@@ -4577,6 +4577,85 @@ describe("design writes name only cloud identities the caller may use", () => {
 // chains a deploy). Everything else stays open for such a project, so both halves are pinned here:
 // the refusals, and a drift check, a destroy and a destroy plan that still queue. The cloud is read
 // from the stored account row (`cloudIdentities` below), never from the caller.
+/**
+ * The default snapshot environment, deployed: what the drift enqueue's footprint read answers for it
+ * (`lastDeployedAt`, `tornDown`, `partial` are that read's columns; the snapshot read ignores them).
+ */
+const DEPLOYED_ENV = {
+	id: "env-1",
+	name: "production",
+	stage: "production",
+	status: "ACTIVE",
+	is_default: true,
+	region: null,
+	fabric_id: "fab-1",
+	placement_mode: "dedicated",
+	lastDeployedAt: new Date("2026-12-20T00:00:00Z"),
+	tornDown: false,
+	partial: false,
+};
+
+// Beta-r3, 2026-12-21: drift checks on a destroyed environment were queued and every one FAILED (a
+// refresh-only plan over the emptied state trips the template's own locals). A drift check with
+// nothing deployed is refused with the reason, and no job is queued.
+describe("queueDriftDetection on an environment with nothing deployed", () => {
+	/** The snapshot fixture, with the environment's footprint read answering `env`. */
+	const withEnv = (env: Record<string, unknown>) => {
+		const select = snapshotSelect();
+		select.set(projectEnvironments, [{ ...DEPLOYED_ENV, ...env }]);
+		return select;
+	};
+
+	it("queues a check on a deployed environment", async () => {
+		const { valuesSpy } = setupDb({ select: withEnv({}), insert: new Map([[jobs, [{ id: "job-d" }]]]) });
+		await expect(queueDriftDetection("p1")).resolves.toEqual({ jobId: "job-d" });
+		expect(valuesFor(valuesSpy, jobs)).toMatchObject({ job_type: "DETECT_DRIFT" });
+	});
+
+	it("refuses a destroyed environment, even after a plan moved it back to DRAFT", async () => {
+		const { insertSpy } = setupDb({
+			select: withEnv({ status: "DRAFT", lastDeployedAt: null, tornDown: true }),
+			insert: new Map([[jobs, [{ id: "job-d" }]]]),
+		});
+		await expect(tryQueueDriftDetection("p1")).resolves.toEqual({
+			ok: false,
+			error: expect.stringContaining("This environment was destroyed"),
+		});
+		expect(insertSpy).not.toHaveBeenCalledWith(jobs);
+	});
+
+	it("refuses one marked destroyed by hand (no DESTROY job)", async () => {
+		const { insertSpy } = setupDb({
+			select: withEnv({ status: "DESTROYED", lastDeployedAt: null }),
+			insert: new Map([[jobs, [{ id: "x" }]]]),
+		});
+		await expect(queueDriftDetection("p1")).rejects.toThrow("This environment was destroyed");
+		expect(insertSpy).not.toHaveBeenCalledWith(jobs);
+	});
+
+	it("refuses one never deployed, and one released", async () => {
+		setupDb({ select: withEnv({ status: "DRAFT", lastDeployedAt: null }), insert: new Map([[jobs, [{ id: "x" }]]]) });
+		await expect(tryQueueDriftDetection("p1")).resolves.toEqual({
+			ok: false,
+			error: expect.stringContaining("has not been deployed yet"),
+		});
+		setupDb({ select: withEnv({ status: "RELEASED" }), insert: new Map([[jobs, [{ id: "x" }]]]) });
+		await expect(tryQueueDriftDetection("p1")).resolves.toEqual({
+			ok: false,
+			error: expect.stringContaining("was released"),
+		});
+	});
+
+	it("still checks a deploy that stopped part-way: its resources may exist", async () => {
+		const { valuesSpy } = setupDb({
+			select: withEnv({ status: "FAILED", lastDeployedAt: null, partial: true }),
+			insert: new Map([[jobs, [{ id: "job-p" }]]]),
+		});
+		await expect(queueDriftDetection("p1")).resolves.toEqual({ jobId: "job-p" });
+		expect(valuesFor(valuesSpy, jobs)).toMatchObject({ job_type: "DETECT_DRIFT" });
+	});
+});
+
 describe("a project on a cloud this deployment does not offer (#6964)", () => {
 	// No provisionable cloud is hidden in the real catalog since the founder's ruling of 2026-12-10,
 	// so Alibaba is marked hidden for this block (tests/support/hidden-provisionable-cloud.ts).
@@ -4616,7 +4695,9 @@ describe("a project on a cloud this deployment does not offer (#6964)", () => {
 	});
 
 	it("still queues a drift check", async () => {
-		const { valuesSpy } = setupDb({ select: onAlibaba(), insert: new Map([[jobs, [{ id: "job-d" }]]]) });
+		const select = onAlibaba();
+		select.set(projectEnvironments, [{ ...DEPLOYED_ENV }]);
+		const { valuesSpy } = setupDb({ select, insert: new Map([[jobs, [{ id: "job-d" }]]]) });
 		await expect(queueDriftDetection("p1")).resolves.toEqual({ jobId: "job-d" });
 		expect(valuesFor(valuesSpy, jobs)).toMatchObject({ job_type: "DETECT_DRIFT" });
 	});

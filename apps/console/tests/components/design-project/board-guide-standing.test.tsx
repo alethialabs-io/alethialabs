@@ -51,6 +51,18 @@ describe("boardStanding", () => {
 		expect(boardStanding({ ...EMPTY_ENVIRONMENT_STATUS, deployState: "in-sync", destroyed: true })).toEqual({
 			kind: "destroyed",
 		});
+		// A deploy in flight comes first: it is neither partial nor destroyed until it ends (beta-az).
+		expect(
+			boardStanding({
+				...EMPTY_ENVIRONMENT_STATUS,
+				activeJob: { id: "j", type: "DEPLOY", status: "PROCESSING" },
+				partialDeploy: { jobId: "old", outcome: "failed" },
+			}),
+		).toEqual({ kind: "deploying" });
+		// A plan in flight is not a deploy.
+		expect(
+			boardStanding({ ...EMPTY_ENVIRONMENT_STATUS, activeJob: { id: "p", type: "PLAN", status: "PROCESSING" } }),
+		).toEqual({ kind: "none" });
 		// A status not read yet is not a deployment.
 		expect(boardStanding({})).toEqual({ kind: "none" });
 	});
@@ -89,6 +101,13 @@ describe("BoardGuideView standing", () => {
 		expect(screen.queryByText(GUIDE.title)).toBeNull();
 		expect(screen.getByText(GUIDE.partial.title)).toBeInTheDocument();
 		expect(screen.getByText(/^The last deploy was cancelled part-way, so some of this environment already exists/)).toBeInTheDocument();
+		expect(screen.getByTestId("board-guide-cluster")).toHaveTextContent("EKS · Kubernetes 1.35 · eu-west-1");
+	});
+
+	it("deploying: says a deploy is running, and names the cluster it is creating", () => {
+		renderGuide({ kind: "deploying" });
+		expect(screen.getByText(GUIDE.deploying.title)).toBeInTheDocument();
+		expect(screen.queryByText(GUIDE.partial.title)).toBeNull();
 		expect(screen.getByTestId("board-guide-cluster")).toHaveTextContent("EKS · Kubernetes 1.35 · eu-west-1");
 	});
 
