@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.1](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.0...runner-v0.23.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **azure:** resource-group-scoped deploys run in their group; setup confines a re-used identity; preflight refuses an unconfined one ([#9824](https://github.com/alethialabs-io/alethialabs/issues/9824)) ([23fbfb0](https://github.com/alethialabs-io/alethialabs/commit/23fbfb0e814e4f47137251d472aeb1032b871f0b))
+* **runner:** an Azure job's egress admits Key Vault's data plane, Graph and the Microsoft Container Registry ([#9861](https://github.com/alethialabs-io/alethialabs/issues/9861)) ([48842f8](https://github.com/alethialabs-io/alethialabs/commit/48842f86ad9de094da2af18fd94ee25e486e8178))
+
 ## [0.23.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.22.0...runner-v0.23.0) (2026-12-22)
 
 
