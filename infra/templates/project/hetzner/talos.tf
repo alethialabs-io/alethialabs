@@ -7,8 +7,8 @@
 #     -> data.talos_machine_configuration (controlplane + worker, with patches)
 #       -> talos_machine_configuration_apply (per node)
 #         -> talos_machine_bootstrap (once, depends on the CP apply)
-#           -> talos_cluster_kubeconfig (depends on bootstrap)
-#   + data.talos_client_configuration (talosconfig)
+#   + data.talos_client_configuration (talosconfig — the ONE stored client credential; every admin
+#     kubeconfig is minted from it at the point of use, none is kept in state)
 # ---------------------------------------------------------------------------
 
 resource "talos_machine_secrets" "this" {
@@ -80,8 +80,8 @@ locals {
       # admin cert on every `Kubeconfig` call, but the cert's TTL is a cluster-side setting whose
       # default is 1 YEAR. Pinned low (1h, #5326). The runner never holds one cert past a step: the
       # dedicated deploy re-mints from the talosconfig output before each post-apply step, and probe,
-      # drift, destroy and placements mint per use (#5330). The `kubeconfig` output's stored cert is
-      # stale an hour after the apply and is not read.
+      # drift, destroy and placements mint per use (#5330). No kubeconfig is stored in state (see the
+      # `removed` block below).
       adminKubeconfig = {
         certLifetime = var.admin_kubeconfig_cert_lifetime
       }
@@ -283,28 +283,29 @@ resource "talos_machine_bootstrap" "this" {
   depends_on = [talos_machine_configuration_apply.control_plane]
 }
 
-resource "talos_cluster_kubeconfig" "this" {
-  client_configuration = talos_machine_secrets.this.client_configuration
-  node                 = local.control_plane_public_ip
-  endpoint             = local.control_plane_public_ip
+# NO STORED ADMIN KUBECONFIG. This template used to keep one: `talos_cluster_kubeconfig.this` and a
+# `kubeconfig` output carrying a system:masters client certificate and key in state. Nothing read it —
+# every consumer (the deploy's post-apply steps, PROBE_CLUSTER, drift, destroy, the admin-kubeconfig
+# mint) mints a fresh one from the `talosconfig` output at the point of use
+# (packages/core/provisioner/talos_remint.go, apps/runner/internal/agent/kubeconfig_mint.go) — while
+# it cost two things:
+#   · a standing admin credential in every environment's state, which a 1h certificate lifetime only
+#     shortened (a system:masters certificate cannot be revoked short of a CA rotation);
+#   · a pending change on every plan: the talos provider re-plans the resource once its certificate is
+#     inside `certificate_renewal_duration` (siderolabs/terraform-provider-talos#203), which our 1h
+#     certificate always is — measured by the e2e plan-after-apply check on hetzner run 51127014739.
+#
+# MIGRATION. An environment applied before this change holds the resource in state. `removed` with
+# `destroy = false` (OpenTofu `removed` block) FORGETS it on the next apply: its Delete is never called
+# and nothing in the cloud or the cluster changes — the certificate simply expires, as it already did
+# an hour after every apply. Proven in CI by testdata/migrations/drop-stored-kubeconfig (plan action
+# `forget`, never `delete`). Remove this block once no state predating it can remain.
+removed {
+  from = talos_cluster_kubeconfig.this
 
-  # PLAN == STATE RIGHT AFTER APPLY. The provider's ModifyPlan marks this kubeconfig for
-  # regeneration whenever its client certificate's NotAfter falls inside
-  # `certificate_renewal_duration` (default 720h; siderolabs/terraform-provider-talos
-  # pkg/talos/talos_cluster_kubeconfig_resource.go, v0.12.0). Our certificate lives
-  # var.admin_kubeconfig_cert_lifetime (1h by default, deliberately), which is ALWAYS inside 720h —
-  # so every plan, including the one straight after a clean apply, proposed an update. Measured by
-  # the e2e plan-after-apply check on hetzner floor run 51127014739 (planned: update). This is the
-  # case upstream added the argument for: siderolabs/terraform-provider-talos#203 ("resource always
-  # gets recreated" with a short adminKubeconfig.certLifetime).
-  #
-  # "0s" renews only once the certificate has actually expired. Nothing in the platform reads the
-  # stored certificate — every consumer mints a fresh one from the talosconfig at the point of use
-  # (packages/core/provisioner/talos_remint.go) — so renewing early buys nothing, and an early
-  # window shorter than the lifetime would still put a pending update on every plan run inside it.
-  certificate_renewal_duration = "0s"
-
-  depends_on = [talos_machine_bootstrap.this]
+  lifecycle {
+    destroy = false
+  }
 }
 
 # ── The node-pool contract's render (#5533), copied UNCHANGED from

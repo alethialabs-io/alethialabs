@@ -11,12 +11,6 @@ output "talos_cluster_endpoint" {
   value       = local.cluster_endpoint
 }
 
-output "kubeconfig" {
-  description = "Raw kubeconfig for the cluster."
-  value       = talos_cluster_kubeconfig.this.kubeconfig_raw
-  sensitive   = true
-}
-
 output "talosconfig" {
   description = "Talos client configuration (talosconfig)."
   value       = data.talos_client_configuration.this.talos_config

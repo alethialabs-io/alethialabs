@@ -101,3 +101,27 @@ deny contains msg if {
 	not rc.change.after.labels["managed-by"]
 	msg := sprintf("%s: sets labels without managed-by (gcp_base_labels); the e2e sweep and cost reports cannot attribute it", [rc.address])
 }
+
+# ── 6. No admin kubeconfig stored in a Talos (hetzner) state. ─────────────────────────────────────
+# A system:masters certificate cannot be revoked short of a CA rotation, and every consumer mints a
+# fresh kubeconfig from the talosconfig at the point of use (packages/core/provisioner/
+# talos_remint.go). A stored one is a standing admin credential in state and — through the provider's
+# renewal window (siderolabs/terraform-provider-talos#203) — a pending change on every plan.
+talos_plan if {
+	some rc in managed
+	startswith(rc.type, "talos_")
+}
+
+deny contains msg if {
+	some rc in managed
+	rc.type == "talos_cluster_kubeconfig"
+	some a in rc.change.actions
+	a in {"create", "update"}
+	msg := sprintf("%s: a Talos state must not store an admin kubeconfig; mint it from the talosconfig at the point of use", [rc.address])
+}
+
+deny contains msg if {
+	talos_plan
+	input.output_changes.kubeconfig
+	msg := "a Talos template must not output a kubeconfig: it would put a system:masters credential in state"
+}

@@ -17,6 +17,7 @@ on:
       # The plan-shape + policy layer (job `plan-shape`).
       - 'infra/policy/**'
       - 'scripts/ci/plan-shape.mjs'
+      - 'scripts/ci/migration-plans.sh'
   push:
     branches: [main]
     paths:
@@ -26,6 +27,7 @@ on:
       - 'scripts/check-templates-single-owner.mjs'
       - 'infra/policy/**'
       - 'scripts/ci/plan-shape.mjs'
+      - 'scripts/ci/migration-plans.sh'
 
 # The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba}) are
 # applied at provision time by the runner, NOT by this repo's CI. So this workflow gates them with
@@ -314,3 +316,9 @@ jobs:
             exit 1
           fi
           conftest test -p infra/policy/plan "${plans[@]}"
+      # A template change that drops a resource from EXISTING environments is proven against a state
+      # written before it: the plan must change exactly what testdata/migrations/<name>/expect.json
+      # says (e.g. `forget`, never `delete`). See scripts/ci/migration-plans.sh.
+      - name: Migration plans (existing states)
+        if: always() && steps.shape.outcome != 'skipped'
+        run: bash scripts/ci/migration-plans.sh "${{ matrix.cloud }}"
