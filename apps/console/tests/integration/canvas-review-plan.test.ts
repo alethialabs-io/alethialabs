@@ -214,6 +214,38 @@ describeIfDb("canvas.reviewPlan over one environment's save, plan and deploy (#6
 		});
 	});
 
+	// Beta-az, 2026-12-22: seconds after Deploy was pressed on a first deploy, the plan read "OUT OF
+	// DATE — Something ran on this environment after this plan". The run applying THIS plan is not
+	// "something else" while it is in flight; once it ends, the plan is spent.
+	it("the deploy applying this plan leaves it current while it runs, and spends it when it ends", async () => {
+		const applying = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			environment_id: env,
+			job_type: "DEPLOY",
+			status: "PROCESSING",
+			plan_job_id: secondPlan,
+			created_at: at(45),
+		});
+		expect(await review()).toMatchObject({ planJobId: secondPlan, current: true, staleReason: null });
+
+		// A run in flight that is NOT this plan's (a destroy) still makes it stale.
+		const other = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			environment_id: env,
+			job_type: "DESTROY",
+			status: "QUEUED",
+			created_at: at(46),
+		});
+		expect(await review()).toMatchObject({ current: false, staleReason: "run-since-plan" });
+		await getServiceDb().delete(jobs).where(eq(jobs.id, other));
+
+		// The applying deploy ends (failed here): the state it changed is not the plan's any more.
+		await getServiceDb().update(jobs).set({ status: "FAILED" }).where(eq(jobs.id, applying));
+		expect(await review()).toMatchObject({ current: false, staleReason: "run-since-plan" });
+		await getServiceDb().delete(jobs).where(eq(jobs.id, applying));
+		expect(await review()).toMatchObject({ current: true });
+	});
+
 	it("a deploy queued after the plan makes it stale, and its audit row is not a design write", async () => {
 		await job("DEPLOY", 50);
 		await audit("PROVISIONED", 50);
