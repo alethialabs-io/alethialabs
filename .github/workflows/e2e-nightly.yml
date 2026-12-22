@@ -1431,9 +1431,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # ── Alibaba: keyless RAM OIDC. Install aliyun-cli (release tgz, like the hcloud step) for the
-      #    sweeper, keep a GitHub OIDC token (audience sts.aliyuncs.com) fresh in a file, exchange it
-      #    once for the STS keys the alicloud OpenTofu provider and the aliyun CLI read, and export the
-      #    file's coordinates (ALETHIA_E2E_ALIBABA_*) so late callers can exchange again. Only runs for the
+      #    sweeper, keep a GitHub OIDC token (audience sts.aliyuncs.com) fresh in a file, and export
+      #    the keyless identity (ALIBABA_CLOUD_OIDC_TOKEN_FILE + _ROLE_ARN + _OIDC_PROVIDER_ARN) that the
+      #    template's provider block and the aliyun CLI both exchange themselves. Only runs for the
       #    alibaba provider once a maintainer has applied infra/alibaba-e2e + set the two E2E_ALIBABA_*
       #    vars; otherwise the gate green-skipped. The OIDC token comes from the job's `id-token: write`
       #    (ACTIONS_ID_TOKEN_REQUEST_* are injected into the step) — schedule/dispatch-only (invariant 1). ──
@@ -1455,8 +1455,24 @@ jobs:
           tar -xzf "$tmp/$asset" -C "$tmp" aliyun
           sudo mv "$tmp/aliyun" /usr/local/bin/aliyun
           aliyun version
-          # The GitHub OIDC token (RAM audience), KEPT FRESH in a file for the whole job. The exchange
-          # below uses it once; the late callers re-exchange from it (see the export further down).
+          # ── KEYLESS, for the whole job: the same identity a managed runner's ActivateAlibabaOIDC sets
+          #    (apps/runner/internal/agent/alibaba_credentials.go), so this leg proves the product's
+          #    own path end to end. A GitHub OIDC token (RAM audience) is KEPT FRESH in a file, and the
+          #    three ALIBABA_CLOUD_* variables name it and the two ARNs. Every consumer exchanges it
+          #    itself, whenever its session runs out, for as long as the job lives:
+          #
+          #      tofu (runner + the test's in-process destroy)  packages/core/cloud/alibaba_provider.go
+          #                passes the three as tfvars and the template's assume_role_with_oidc block
+          #                exchanges the file (#9792) — the provider re-reads it before its session ends.
+          #      aliyun CLI (preflights, BYO-IaC mutation, sweepers)  OIDC mode, chosen automatically
+          #                when no AccessKey is set (aliyun-cli config/profile.go, AutoModeRecognition);
+          #                `aliyun oss` gets its STS keys through the same profile (oss/lib/cli_bridge.go).
+          #
+          #    NO STATIC KEY IS EXPORTED. This step used to run one anonymous AssumeRoleWithOIDC at
+          #    minute 0 and export the six key variables (#1875, #1582), which every consumer then held
+          #    until its session died — 1 hour, later 2 — while a T2 step may run 335 minutes. A key
+          #    alongside the identity would also WIN in the CLI's mode selection and sit next to the
+          #    provider block, so the absence is the point, not an omission. ──
           TOKEN_DIR="${RUNNER_TEMP}/alibaba-oidc"
           mkdir -p "$TOKEN_DIR" && chmod 700 "$TOKEN_DIR"
           TOKEN_FILE="${TOKEN_DIR}/oidc-token"
@@ -1464,118 +1480,28 @@ jobs:
             echo "::error::failed to mint the Alibaba RAM OIDC token — refusing to continue."
             exit 1
           fi
+          SESSION="e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export ALIBABA_CLOUD_OIDC_TOKEN_FILE="$TOKEN_FILE"
+          export ALIBABA_CLOUD_ROLE_ARN="$ROLE_ARN"
+          export ALIBABA_CLOUD_OIDC_PROVIDER_ARN="$OIDC_PROVIDER_ARN"
+          export ALIBABA_CLOUD_ROLE_SESSION_NAME="$SESSION"
 
-          # ── Perform the exchange. NOBODY USED TO (#1875). ──
-          # The step exported the token file + the two ARNs and stopped, so the workflow assumed the
-          # alicloud PROVIDER would call AssumeRoleWithOIDC, while the template
-          # (infra/templates/project/alibaba/main.tf:20) documents that it reads credentials the
-          # RUNNER already materialised. Neither half called it, and the deploy died at plan with
-          # "no valid credential sources for Terraform Alibaba Cloud Provider found" — accurately.
-          #
-          # AssumeRoleWithOIDC is an ANONYMOUS API: per Alibaba's reference it "allows anonymous
-          # access. Therefore, you do not need to specify the Signature, SignatureMethod,
-          # SignatureVersion, or AccessKeyId common request parameters." So a plain POST does it,
-          # with no chicken-and-egg profile to configure first — which is why this is curl and not
-          # `aliyun sts`, since the CLI has no credentials to run with at this point either.
-          #
-          # ANONYMITY WAIVES THE SIGNATURE PARAMETERS, NOT THE COMMON PARAMETERS (#1582).
-          # That sentence lists exactly four names, and it is exhaustive. Everything else in the
-          # RPC common-parameter set still applies — which is why Action, Format and Version are
-          # already here. Timestamp is one of them, and omitting it cost a whole nightly:
-          #   AssumeRoleWithOIDC failed (HTTP 400): MissingTimestamp: Timestamp is mandatory for
-          #   this action.
-          # So, for an anonymous AssumeRoleWithOIDC:
-          #   WAIVED   — Signature, SignatureMethod, SignatureVersion, AccessKeyId, and with them
-          #              SignatureNonce, which exists only to salt a signature that is not computed.
-          #   REQUIRED — Action, Version, Timestamp (+ Format, to get JSON instead of the XML default).
-          # Cross-checked against Alibaba's own credentials-go, which builds this same call with
-          # exactly Version/Action/Format/Timestamp and no nonce:
-          #   https://github.com/aliyun/credentials-go/blob/master/credentials/providers/oidc.go
-          #
-          # Timestamp must be ISO-8601 UTC, `yyyy-MM-ddTHH:mm:ssZ`, and is valid for 31 minutes —
-          # so it is generated HERE, at call time, never hoisted to a step env. `date -u
-          # +%Y-%m-%dT%H:%M:%SZ` yields that on GNU date (the ubuntu runner) and BSD date (macOS)
-          # alike; the literal Z is safe because -u already forces UTC.
-          # Docs: https://www.alibabacloud.com/help/en/ram/developer-reference/api-sts-2015-04-01-assumerolewithoidc
-          #       https://www.alibabacloud.com/help/en/sdk/product-overview/rpc-mechanism
-          RESP="${RUNNER_TEMP}/alibaba-sts-response.json"
-          HTTP_CODE=$(curl -sS -o "$RESP" -w '%{http_code}' -X POST "https://sts.aliyuncs.com/" \
-            --data-urlencode "Action=AssumeRoleWithOIDC" \
-            --data-urlencode "Format=JSON" \
-            --data-urlencode "Version=2015-04-01" \
-            --data-urlencode "Timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --data-urlencode "RoleArn=${ROLE_ARN}" \
-            --data-urlencode "OIDCProviderArn=${OIDC_PROVIDER_ARN}" \
-            --data-urlencode "OIDCToken=$(cat "$TOKEN_FILE")" \
-            --data-urlencode "RoleSessionName=e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            --data-urlencode "DurationSeconds=7200")
-          if [ "$HTTP_CODE" != "200" ]; then
-            # Only Code/Message/RequestId — never the raw body, which can echo the request back.
-            echo "::error::AssumeRoleWithOIDC failed (HTTP ${HTTP_CODE}): $(jq -r '"\(.Code // "?"): \(.Message // "?") [RequestId \(.RequestId // "?")]"' <"$RESP" 2>/dev/null || echo 'unparseable response')"
-            rm -f "$RESP"
-            exit 1
-          fi
-
-          ALICLOUD_AK=$(jq -r '.Credentials.AccessKeyId' <"$RESP")
-          ALICLOUD_SK=$(jq -r '.Credentials.AccessKeySecret' <"$RESP")
-          ALICLOUD_ST=$(jq -r '.Credentials.SecurityToken' <"$RESP")
-          rm -f "$RESP"
-          if [ -z "$ALICLOUD_AK" ] || [ "$ALICLOUD_AK" = "null" ]; then
-            echo "::error::AssumeRoleWithOIDC returned 200 with no credentials — refusing to continue."
-            exit 1
-          fi
-
-          # These three are REAL SECRETS, unlike every other cloud's handle on this leg. Mask them
-          # before they can reach a log line, and see scrub.sh for the artifact side (#1854).
-          echo "::add-mask::${ALICLOUD_AK}"
-          echo "::add-mask::${ALICLOUD_SK}"
-          echo "::add-mask::${ALICLOUD_ST}"
-
-          # SIX variables from one exchange, because the two consumers do not agree on names:
-          # the alicloud OpenTofu provider reads ALICLOUD_ACCESS_KEY / _SECRET_KEY / _SECURITY_TOKEN,
-          # and the aliyun CLI — which the always() sweeper (scripts/e2e/alibaba-cleanup.sh) runs —
-          # reads ALIBABA_CLOUD_ACCESS_KEY_ID / _ACCESS_KEY_SECRET / _SECURITY_TOKEN. Exporting only
-          # one set leaves the other half of the leg unauthenticated: the sweeper is the guarantee
-          # that a hard-killed run does not leak billable ACK clusters, so it must not be the half
-          # that silently has no credentials.
-          {
-            echo "ALICLOUD_ACCESS_KEY=${ALICLOUD_AK}"
-            echo "ALICLOUD_SECRET_KEY=${ALICLOUD_SK}"
-            echo "ALICLOUD_SECURITY_TOKEN=${ALICLOUD_ST}"
-            echo "ALIBABA_CLOUD_ACCESS_KEY_ID=${ALICLOUD_AK}"
-            echo "ALIBABA_CLOUD_ACCESS_KEY_SECRET=${ALICLOUD_SK}"
-            echo "ALIBABA_CLOUD_SECURITY_TOKEN=${ALICLOUD_ST}"
-          } >> "$GITHUB_ENV"
-
-          # ── What lets a LATE caller re-exchange, because the six keys above die with their session.
-          #    DurationSeconds=7200 above is the role's own max_session_duration
-          #    (infra/alibaba-e2e/roles.tf), but a T2 step may run 335 minutes, and its in-process
-          #    destroy, the BYO-IaC mutation and the always() sweeper all run at the end of it. So the
-          #    token file stays fresh (the refresher started above) and its coordinates are exported
-          #    under HARNESS names, not the ALIBABA_CLOUD_* ones: the alicloud provider reads
-          #    ALIBABA_CLOUD_ROLE_ARN as an assume_role fallback, and the aliyun CLI would prefer OIDC
-          #    mode only where we choose. The test re-exchanges before its destroy
-          #    (test/e2e/alibaba_sts_refresh.go); the sweeper switches its own aliyun CLI to OIDC mode
-          #    (scripts/e2e/alibaba-cleanup.sh). ──
-          {
-            echo "ALETHIA_E2E_ALIBABA_ROLE_ARN=${ROLE_ARN}"
-            echo "ALETHIA_E2E_ALIBABA_OIDC_PROVIDER_ARN=${OIDC_PROVIDER_ARN}"
-            echo "ALETHIA_E2E_ALIBABA_OIDC_TOKEN_FILE=${TOKEN_FILE}"
-          } >> "$GITHUB_ENV"
-
-          # ── Assert the exchange WORKS, not that a file is non-empty. ──
-          # The old step's only check was `[ -s "$TOKEN_FILE" ]`, which is why this survived until
-          # the gate opened: it went green on every run while proving nothing about federation. One
-          # GetCallerIdentity fails loudly HERE instead of three minutes later inside a deploy job,
-          # where a missing credential reads as a template problem.
-          export ALIBABA_CLOUD_ACCESS_KEY_ID="${ALICLOUD_AK}"
-          export ALIBABA_CLOUD_ACCESS_KEY_SECRET="${ALICLOUD_SK}"
-          export ALIBABA_CLOUD_SECURITY_TOKEN="${ALICLOUD_ST}"
+          # ── Assert the keyless path WORKS before anything is spent, not that a file is non-empty.
+          #    One GetCallerIdentity in OIDC mode fails loudly HERE instead of minutes later inside a
+          #    deploy job, where a missing credential reads as a template problem. It is the same
+          #    exchange every later consumer makes. ──
           if ! IDENTITY=$(aliyun sts GetCallerIdentity --region "${E2E_REGION:-eu-central-1}" 2>&1); then
-            echo "::error::the assumed Alibaba identity cannot call STS — federation is broken: ${IDENTITY}"
+            echo "::error::the keyless Alibaba identity cannot call STS — federation is broken: ${IDENTITY}"
             exit 1
           fi
-          echo "assumed $(jq -r '.Arn // "?"' <<<"$IDENTITY")"
+          echo "assumed $(jq -r '.Arn // "?"' <<<"$IDENTITY") from ${TOKEN_FILE} (renewed every 180s)"
+
+          {
+            echo "ALIBABA_CLOUD_OIDC_TOKEN_FILE=${TOKEN_FILE}"
+            echo "ALIBABA_CLOUD_ROLE_ARN=${ROLE_ARN}"
+            echo "ALIBABA_CLOUD_OIDC_PROVIDER_ARN=${OIDC_PROVIDER_ARN}"
+            echo "ALIBABA_CLOUD_ROLE_SESSION_NAME=${SESSION}"
+          } >> "$GITHUB_ENV"
 
       # ── Stale-cluster preflight (BYOC A1.4). BEFORE provisioning, sweep any leaked e2e
       #    orphans from PRIOR runs — a nightly hard-killed before both its graceful destroy AND
