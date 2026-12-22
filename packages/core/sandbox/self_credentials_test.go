@@ -122,3 +122,21 @@ func TestAllowlistedEnv_KeepsTheStageAWSSettings(t *testing.T) {
 		t.Errorf("AllowlistedEnv = %q", got)
 	}
 }
+
+// TestAzureOIDCTokenFileEnv pins when azurerm is given the federated token file by its own name.
+func TestAzureOIDCTokenFileEnv(t *testing.T) {
+	base := []string{"ARM_USE_OIDC=true", "AZURE_FEDERATED_TOKEN_FILE=/tmp/fed/token"}
+	if got := azureOIDCTokenFileEnv(base); len(got) != 1 || got[0] != "ARM_OIDC_TOKEN_FILE_PATH=/tmp/fed/token" {
+		t.Fatalf("got %q", got)
+	}
+	for name, env := range map[string][]string{
+		"oidc off":            {"AZURE_FEDERATED_TOKEN_FILE=/tmp/fed/token"},
+		"already named":       append([]string{"ARM_OIDC_TOKEN_FILE_PATH=/w/azure-token"}, base...),
+		"no federated file":   {"ARM_USE_OIDC=true"},
+		"relative token file": {"ARM_USE_OIDC=true", "AZURE_FEDERATED_TOKEN_FILE=token"},
+	} {
+		if got := azureOIDCTokenFileEnv(env); got != nil {
+			t.Errorf("%s: want nothing, got %q", name, got)
+		}
+	}
+}
