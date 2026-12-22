@@ -124,7 +124,11 @@ func TestT1RealRunnerKindProvisioning(t *testing.T) {
 	// that costs an investigation, not just a re-run.
 	//
 	// ci.yml's `-timeout 30m` on this test is the rung above and was raised in the same change.
-	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Minute+30*time.Second)
+	//
+	// The literal is now DERIVED (t1CtxBudget, t1_platform.go): the same 24m30s for the lean tier,
+	// and wide enough for a raised ALETHIA_E2E_T1_WAIT or the full add-on surface
+	// (platform-kind.yml), which a fixed number cancelled short.
+	ctx, cancel := context.WithTimeout(context.Background(), t1CtxBudget(t1WaitTimeout(), ArgoAssertTimeout()))
 	defer cancel()
 
 	// ── Build the REAL runner binary (this is what makes T1 more than T0). ──
@@ -332,11 +336,28 @@ func TestT1RealRunnerKindProvisioning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive expected ArgoCD apps: %v\nraw metadata: %s", err, metaRaw)
 	}
-	t.Logf("asserting ArgoCD Applications reach Healthy+Synced: %v", expectedApps)
-	if err := AssertArgoAppsHealthy(ctx, kc, expectedApps, ArgoAssertTimeout()); err != nil {
+	// THE FULL SURFACE (platform-kind.yml, ALETHIA_E2E_ALL_ADDONS=1): the platform layer the
+	// real-cloud full bar asserts, on kind. The derived set must still cover the whole catalog
+	// (checked BEFORE the partition, as PartitionExcludedAddOns requires), and the add-ons whose
+	// dependency is a cloud service kind cannot stand in for are withheld, reported and ratcheted
+	// (t1_platform.go). The lean tier is unchanged: it asserts everything it derived.
+	asserted := expectedApps
+	var withheld []string
+	if AllAddOnsEnabled() {
+		if err := RequireAllAddOnsExpected(expectedApps); err != nil {
+			t.Fatal(err)
+		}
+		asserted, withheld = PartitionKindPlatformAddOns("hetzner", expectedApps)
+		t.Log(DescribeKindWithheld("hetzner", withheld))
+	}
+	t.Logf("asserting ArgoCD Applications reach Healthy+Synced: %v", asserted)
+	if err := AssertArgoAppsHealthy(ctx, kc, asserted, ArgoAssertTimeout()); err != nil {
 		t.Fatalf("ArgoCD application health assertion failed: %v", err)
 	}
-	t.Logf("all %d expected ArgoCD Applications are Healthy+Synced", len(expectedApps))
+	t.Logf("all %d expected ArgoCD Applications are Healthy+Synced", len(asserted))
+	if err := AssertNoStaleKindWithheld(ctx, kc, "hetzner", withheld); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // assertKubeconfigNodesReady fetches the kind cluster's kubeconfig independently,
@@ -575,6 +596,12 @@ func dumpT1ArgoDiagnosis(ctx context.Context, clusterName, dir string) string {
 	get := t1ArgoGetArgv()
 	out, err := kubectlRead(ctx, 60*time.Second, kc, get...)
 	section(strings.Join(get, " "), out, err)
+	// Every Application and every namespace's events: on the full surface (platform-kind.yml) the
+	// loser is usually an add-on, not ArgoCD itself, and its namespace is not argocd.
+	for _, argv := range [][]string{t1AppsWideArgv(), t1EventsArgv()} {
+		out, err := kubectlRead(ctx, 60*time.Second, kc, argv...)
+		section(strings.Join(argv, " "), out, err)
+	}
 
 	podsJSON, err := kubectlRead(ctx, 60*time.Second, kc, t1ArgoPodsJSONArgv()...)
 	if err != nil {
