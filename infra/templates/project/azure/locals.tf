@@ -38,7 +38,31 @@ locals {
     "southafricanorth"   = "san"
     "uaenorth"           = "uan"
     "qatarcentral"       = "qtc"
+    "denmarkeast"        = "dke"
+    "spaincentral"       = "spc"
+    "austriaeast"        = "ate"
+    "belgiumcentral"     = "bec"
+    "israelcentral"      = "ilc"
+    "mexicocentral"      = "mxc"
+    "newzealandnorth"    = "nzn"
+    "indonesiacentral"   = "idc"
+    "malaysiawest"       = "myw"
+    "chilecentral"       = "clc"
+    "brazilsoutheast"    = "bse"
+    "germanynorth"       = "gno"
+    "norwaywest"         = "now"
+    "switzerlandwest"    = "szw"
+    "swedensouth"        = "ses"
+    "uaecentral"         = "uac"
+    "southafricawest"    = "saw"
+    "australiacentral"   = "auc"
+    "jioindiawest"       = "jiw"
   }
+
+  # A region Azure adds after this table was written must not fail every plan with "Invalid index":
+  # it gets a stable three-character form derived from its own name. The table above wins for every
+  # region it lists, so existing resource names do not change.
+  location_short = lookup(local.azure_locations_short, var.location, substr(sha1(var.location), 0, 3))
 
   # Platform base tags. Classification + sweep-handle tags (var.classification_tags) are merged in
   # UNDER these — base tags sit on the merge RHS so they always WIN a key collision, keeping the
@@ -53,7 +77,6 @@ locals {
   azure_default_tags = merge(var.classification_tags, local.azure_base_tags)
 
   # Naming conventions
-  location_short = local.azure_locations_short[var.location]
 
   aks_name = "aks-${local.location_short}-${var.environment}-${var.project_name}"
 
