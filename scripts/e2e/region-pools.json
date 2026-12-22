@@ -1,0 +1,30 @@
+{
+  "$comment": [
+    "Per-cloud capacity pools for e2e-nightly.yml, read by scripts/e2e/resolve-region.mjs. The CAPZ pattern (kubernetes-sigs/cluster-api-provider-azure hack/util.sh select_region): a region's weight is roughly the capacity we expect there, and the pick is deterministic on run id + attempt.",
+    "rotate=true: a scheduled run with no pinned region picks a weighted entry. rotate=false: it always takes entries[0]; the other entries are used only by the capacity retry. Set rotate=true only after every entry has one green run.",
+    "retry=true: when a leg ends CAPACITY (the runner's CAPACITY_VERDICT_BANNER), the rollup re-dispatches it ONCE in a different entry. Leave it false where a retry would bill a card (gcp, alibaba: no credits) or where no other entry exists.",
+    "sku: the node size the floor uses in that region (replaces the cheapest shape's instance type). Azure sizes come from `az vm list-skus` on subscription 13a20044 (2026-12-22): Standard_D2s_v5 has NO restriction in swedencentral and denmarkeast (both EU); westeurope/northeurope and most other EU regions are restricted for this subscription.",
+    "aws is ONE region on purpose: the alethia-e2e-nightly role is region-locked to us-east-1 (aws:RequestedRegion, infra/aws-e2e). Widening it is an IaC change to that guard, not an entry here.",
+    "gcp is not here: its zones rotate in the `Pick the gcp zone` step (vars.E2E_GCP_ZONES, test/e2e/cmd/gcpzone).",
+    "The orphan reaper discovers azure (subscription-wide) and hetzner (account-wide) without a region, so extra entries there need no reaper change. aws and alibaba discovery is REGIONAL: a second entry for them must come with the reaper sweeping it (e2e-orphan-reaper.yml `Resolve the region`) — the self-test refuses one until then."
+  ],
+  "aws": { "rotate": false, "retry": false, "entries": [{ "region": "us-east-1", "weight": 1 }] },
+  "azure": {
+    "rotate": false,
+    "retry": true,
+    "entries": [
+      { "region": "swedencentral", "sku": "Standard_D2s_v5", "weight": 3 },
+      { "region": "denmarkeast", "sku": "Standard_D2s_v5", "weight": 1 }
+    ]
+  },
+  "hetzner": {
+    "rotate": true,
+    "retry": true,
+    "entries": [
+      { "region": "nbg1", "weight": 4 },
+      { "region": "fsn1", "weight": 1 },
+      { "region": "hel1", "weight": 1 }
+    ]
+  },
+  "alibaba": { "rotate": false, "retry": false, "entries": [{ "region": "eu-central-1", "weight": 1 }] }
+}
