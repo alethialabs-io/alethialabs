@@ -19,11 +19,13 @@
  *   resolve-region.mjs --provider azure --seed 123-1                    the run's region
  *   resolve-region.mjs --provider azure --seed 123-1 --pinned denmarkeast   a dispatch's own region
  *   resolve-region.mjs --provider azure --seed 123-1 --exclude swedencentral   the retry's region
+ *   resolve-region.mjs --provider azure --seed 123-1 --dimension full   drop entries that skip `full`
  *   resolve-region.mjs --retry-allowed azure                            exit 0 when the pool retries
  *   resolve-region.mjs --self-test
  *
  * Exit codes: 0 ok (possibly nothing printed), 1 retry not allowed, 2 usage or pool error,
- * 3 --exclude left no other entry (the caller must not retry).
+ * 3 no entry is left (after --exclude and --dimension; the caller must not run or retry there),
+ * 4 the pinned region is a pool entry that skips this dimension (refused before any spend).
  */
 
 import { readFileSync } from "node:fs";
@@ -60,7 +62,14 @@ export function validatePools(pools) {
 			seen.add(e.region);
 			if (!Number.isInteger(e.weight) || e.weight < 1) throw new Error(`${cloud}/${e.region}: weight must be an integer >= 1`);
 			if (e.sku !== undefined && !SKU_RE.test(e.sku)) throw new Error(`${cloud}/${e.region}: bad sku '${e.sku}'`);
+			if (e.skip_dimensions !== undefined) {
+				if (!Array.isArray(e.skip_dimensions) || e.skip_dimensions.some((d) => typeof d !== "string" || !/^[a-z0-9-]+$/.test(d))) {
+					throw new Error(`${cloud}/${e.region}: skip_dimensions must be a list of dimension names`);
+				}
+				if (typeof e.skip_why !== "string" || e.skip_why.trim() === "") throw new Error(`${cloud}/${e.region}: skip_dimensions needs a skip_why`);
+			}
 		}
+		if (pool.entries.every((e) => (e.skip_dimensions ?? []).includes("floor"))) throw new Error(`${cloud}: every entry skips the floor`);
 		if (pool.retry && pool.entries.length < 2) throw new Error(`${cloud}: retry=true needs a second entry to retry in`);
 		if (REGIONAL_DISCOVERY.has(cloud) && pool.entries.length > 1) {
 			throw new Error(`${cloud}: orphan discovery is regional, and e2e-orphan-reaper.yml sweeps one region — a second entry would be a region no reaper looks at`);
@@ -84,20 +93,24 @@ export function weightedPick(entries, seed) {
  * Resolves one leg. Returns `{ region, sku }`, or null when the cloud has no pool (the caller keeps
  * its own default), or `{ none: true }` when --exclude leaves nothing.
  */
-export function resolve(pools, { provider, seed, pinned, exclude }) {
+export function resolve(pools, { provider, seed, pinned, exclude, dimension }) {
 	const pool = pools[provider];
 	if (!pool) return null;
+	const fits = (e) => !dimension || !(e.skip_dimensions ?? []).includes(dimension);
 	if (pinned) {
 		const hit = pool.entries.find((e) => e.region === pinned);
+		if (hit && !fits(hit)) return { refused: true, region: pinned, why: hit.skip_why };
 		return { region: pinned, sku: hit?.sku ?? "" };
 	}
+	const usable = pool.entries.filter(fits);
 	if (exclude) {
-		const rest = pool.entries.filter((e) => e.region !== exclude);
+		const rest = usable.filter((e) => e.region !== exclude);
 		if (rest.length === 0) return { none: true };
 		const e = weightedPick(rest, `${seed}/retry`);
 		return { region: e.region, sku: e.sku ?? "" };
 	}
-	const e = pool.rotate ? weightedPick(pool.entries, seed) : pool.entries[0];
+	if (usable.length === 0) return { none: true };
+	const e = pool.rotate ? weightedPick(usable, seed) : usable[0];
 	return { region: e.region, sku: e.sku ?? "" };
 }
 
@@ -137,6 +150,25 @@ function selfTest() {
 	ok("a pinned region is used verbatim, with its pool sku when it has one", resolve(p, { provider: "x", seed: "1", pinned: "b" }).sku === "S1");
 	ok("a pinned region outside the pool is still used (a dispatch decides)", resolve(p, { provider: "x", seed: "1", pinned: "elsewhere" }).region === "elsewhere");
 	ok("a cloud with no pool resolves to null (the caller keeps its default)", resolve(p, { provider: "gcp", seed: "1" }) === null);
+	const c = validatePools({
+		az: {
+			rotate: true,
+			retry: true,
+			entries: [
+				{ region: "se", weight: 3 },
+				{ region: "dk", weight: 1, skip_dimensions: ["full"], skip_why: "priced over the ceiling" },
+			],
+		},
+	});
+	ok("a skipped entry is never picked for that dimension", Array.from({ length: 300 }, (_, i) => resolve(c, { provider: "az", seed: `${i}`, dimension: "full" }).region).every((r) => r === "se"));
+	ok("...but still picked for another dimension", Array.from({ length: 300 }, (_, i) => resolve(c, { provider: "az", seed: `${i}`, dimension: "floor" }).region).includes("dk"));
+	ok("the retry never lands on an entry that skips the dimension", resolve(c, { provider: "az", seed: "1", dimension: "full", exclude: "se" }).none === true);
+	ok("the floor retry still goes there", resolve(c, { provider: "az", seed: "1", dimension: "floor", exclude: "se" }).region === "dk");
+	ok("a pin on a skipped entry is refused for that dimension", resolve(c, { provider: "az", seed: "1", dimension: "full", pinned: "dk" }).refused === true);
+	ok("...and allowed for another", resolve(c, { provider: "az", seed: "1", dimension: "floor", pinned: "dk" }).region === "dk");
+	ok("the committed azure pool never sends the full bar to denmarkeast", resolve(committed, { provider: "azure", seed: "1", dimension: "full", exclude: "swedencentral" }).none === true);
+	throws("refuses skip_dimensions without a skip_why", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["full"] }] } }));
+	throws("refuses a pool whose every entry skips the floor", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["floor"], skip_why: "x" }] } }));
 	throws("refuses retry=true with one entry", () => validatePools({ z: { rotate: false, retry: true, entries: [{ region: "a", weight: 1 }] } }));
 	throws("refuses a duplicate region", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1 }, { region: "a", weight: 1 }] } }));
 	throws("refuses a zero weight", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 0 }] } }));
@@ -177,8 +209,17 @@ function main() {
 			return 2;
 		}
 	}
-	const r = resolve(pools, { provider, seed, pinned, exclude });
+	const dimension = arg("--dimension");
+	if (dimension && !/^[a-z0-9-]+$/.test(dimension)) {
+		console.error(`::error::--dimension '${dimension}' is not a dimension name`);
+		return 2;
+	}
+	const r = resolve(pools, { provider, seed, pinned, exclude, dimension });
 	if (r === null) return 0;
+	if (r.refused) {
+		console.error(`::error::${provider} region ${r.region} is not used for dimension ${dimension}: ${r.why} (scripts/e2e/region-pools.json skip_dimensions)`);
+		return 4;
+	}
 	if (r.none) return 3;
 	console.log(`E2E_POOL_REGION=${r.region}`);
 	console.log(`E2E_POOL_SKU=${r.sku}`);
