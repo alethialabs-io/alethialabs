@@ -158,7 +158,7 @@ func TestBuildEgressPolicy_AzureEndpoints(t *testing.T) {
 			t.Errorf("an azure job's policy refuses %s", h)
 		}
 	}
-	for _, h := range []string{"microsoft.com", "evil.microsoft.com", "vault.azure.net.evil.io"} {
+	for _, h := range []string{"microsoft.com", "evil.microsoft.com", "vault.azure.net.evil.io", "example.azure.net"} {
 		if egressHostAllowed(p.Domains, h) {
 			t.Errorf("an azure job's policy admits %s", h)
 		}
