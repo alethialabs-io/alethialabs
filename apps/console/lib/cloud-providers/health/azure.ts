@@ -13,6 +13,7 @@ import type { CloudIdentity } from "@/lib/db/schema";
 import { azureScopePath } from "../permissions/azure";
 import {
 	azureConnectorPermissions,
+	azureConfinementFinding,
 	azureSelfTrustFindingFor,
 	missingPermissionLabels,
 } from "../permissions/preflight";
@@ -161,6 +162,9 @@ export async function probeAzureHealth(
 		// An identity that can rewrite its own trust is a finding on the connection (not a refusal).
 		const selfTrust = await azureSelfTrustFindingFor(token, { subscriptionId, resourceGroup }, clientId);
 		if (selfTrust) missingPermissions.push(selfTrust);
+		// A resource-group-scoped connection that can write outside its group (plans are refused on it).
+		const confinement = await azureConfinementFinding(token, { subscriptionId, resourceGroup }, clientId);
+		if (confinement) missingPermissions.push(confinement);
 
 		return {
 			status: missingPermissions.length > 0 ? "degraded" : "connected",

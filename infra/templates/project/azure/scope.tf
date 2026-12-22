@@ -23,7 +23,10 @@
 #   - AKS still gets its node resource group (`MC_…`, derived in checks_naming.tf from the group
 #     actually in use). The AKS resource provider creates that group with its own first-party
 #     identity when it creates the cluster, so the connection needs no right to create resource
-#     groups, and the group is the cluster's to manage, not ours.
+#     groups, and the group is the cluster's to manage, not ours. That is what the AKS FAQ documents
+#     (the node resource group is created by AKS, must be new, and cannot be pre-created or placed
+#     inside another group); no Microsoft page states the RG-only caller case outright, so it is
+#     proven by running a deploy with ONLY the group-scoped role, not assumed.
 #   - Anything the design names OUTSIDE the group — an existing VNet, an adopted identity, a Log
 #     Analytics workspace — is refused at plan, below, with what to do about it: the connection's
 #     role does not reach it, and the apply would otherwise fail on a 403 half way through.
