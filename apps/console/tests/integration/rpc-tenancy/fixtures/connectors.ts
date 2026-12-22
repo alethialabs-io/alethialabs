@@ -7,11 +7,15 @@
 
 import { randomUUID } from "node:crypto";
 import { inArray } from "drizzle-orm";
-import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
+import { hashPairingCode } from "@/lib/connectors/pairing-server";
+import { connectorPairings, gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
 import { type Org, type TenancyFeature, boardListsIdentity, field, hasElement, identityOf } from "../kit";
 
 /** #8719's markers, written by `seed` below: each org's installation repository, by its row id. */
 const repoOf: Record<Org, string> = { x: "", y: "" };
+
+/** Connector auto-pairing's markers, written by `seed` below: a pairing the CALLER U minted in each org. */
+const pairingOf: Record<Org, string> = { x: "", y: "" };
 
 /** The rows of a keyset page output, or undefined. */
 function rowsOf(out: unknown): unknown {
@@ -38,6 +42,14 @@ export const feature: TenancyFeature = {
 			kind: "by-id",
 			input: (s, org) => ({ identityId: identityOf(s, org) }),
 			reveals: (out, s, org) => field(out, "identityId") === identityOf(s, org),
+		},
+		// Connector auto-pairing: one pairing by its id. RLS is org AND user, so at an address on Y the
+		// caller reads Y's pairing (theirs, minted there) and never X's; in the community edition the
+		// actor is the personal scope and reads neither. An unreadable pairing answers null.
+		"connectors.pairing": {
+			kind: "by-id",
+			input: (_s, org) => ({ pairingId: pairingOf[org] }),
+			reveals: (out, _s, org) => field(out, "pairingId") === pairingOf[org],
 		},
 		"connectors.githubAppRepositories": {
 			kind: "org-scoped",
@@ -72,10 +84,22 @@ export const feature: TenancyFeature = {
 				})
 				.returning({ id: gitInstallationRepos.id });
 			repoOf[org] = repo.id;
+			const [pairing] = await db
+				.insert(connectorPairings)
+				.values({
+					org_id: orgs[org],
+					user_id: users.u,
+					provider: "aws",
+					code_hash: hashPairingCode(randomUUID()),
+					expires_at: new Date(Date.now() + 60 * 60_000),
+				})
+				.returning({ id: connectorPairings.id });
+			pairingOf[org] = pairing.id;
 		}
 	},
 	// Repositories cascade with their installation.
 	async cleanup({ db, orgs }) {
 		await db.delete(gitInstallations).where(inArray(gitInstallations.org_id, [orgs.x, orgs.y]));
+		await db.delete(connectorPairings).where(inArray(connectorPairings.org_id, [orgs.x, orgs.y]));
 	},
 };

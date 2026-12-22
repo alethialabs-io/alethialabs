@@ -62,12 +62,13 @@ each deployment actually uses.
 | Removed cloud inventory and capability observations | Cloud inventory tables and the launchable-service and quota capability tables (`removed_at` set) | 7 days after removal (default; `ALETHIA_INVENTORY_RETENTION_DAYS`) | `runConnectionSweep` in `apps/console/lib/cloud-providers/sweep.ts` (`gcRemovedInventory`, `gcRemovedServiceCapabilities`, `gcRemovedQuotaCapabilities`), every minute on every app instance | `removed-cloud-inventory` (after #7388) |
 | Sealed kubeconfig awaiting collection | `kubeconfig_mint_requests` (ciphertext column) | End of the 10-minute poll window, plus up to about one minute | `kubeconfig-mint-sweep` (`apps/console/lib/kubeconfig-mint/sweep.ts`), every minute: sets the row to `expired` and nulls the ciphertext | Not registered |
 | Rate-limit counters. A key can carry a client IP address or a user id (`apps/console/lib/rate-limit.ts`) | `rate_limit_buckets` | Until the counting window ends | `sweepExpiredRateLimitBuckets` in `apps/console/lib/rate-limit.ts`, every 5 minutes (`rate-limit-sweep`) | Not registered |
+| Connector pairing codes and the public cloud IDs a setup script sent back. The code itself is stored only as a hash | `connector_pairings` | One hour after the 15-minute redeem window ends | `sweepExpiredPairings` in `apps/console/lib/connectors/pairing-sweep.ts`, every 15 minutes (`connector-pairing-sweep`) | Not registered |
 | Analytics choice on the visitor's device | Cookie `alethia_consent_v2` | 183 days | The cookie's own lifetime (legal-set claim `cookies.consent-cookie.lifetime`) | Not applicable: on the device, not in Alethia's systems |
 
-The last three rows are not in the register. The register says that "nothing may be retained by
+The last four rows are not in the register. The register says that "nothing may be retained by
 this product without appearing here". Its test only checks the `gc_*` SQL functions, so a TypeScript
-sweep can be missing and nothing reports it. **Open: maintainer to confirm** whether the kubeconfig
-and rate-limit sweeps belong in the register.
+sweep can be missing and nothing reports it. **Open: maintainer to confirm** whether the kubeconfig,
+rate-limit and connector-pairing sweeps belong in the register.
 
 ## 2. Kept on purpose, with no deletion
 

@@ -2582,3 +2582,15 @@ export interface GitopsBindingJwk {
 export interface GitopsBindingJwks {
 	keys: GitopsBindingJwk[];
 }
+
+/**
+ * The public ids a connector setup script delivered through auto-pairing
+ * (`connector_pairings.result`, lib/connectors/pairing.ts). Exactly what each cloud's connect form
+ * collects, and nothing secret: a role ARN, a tenant/client/subscription id, a project id and number.
+ * The endpoint validates every field against the form's own shape before it is stored.
+ */
+export type ConnectorPairingValues =
+	| { cloud: "aws"; roleArn: string }
+	| { cloud: "azure"; subscriptionId: string; tenantId: string; clientId: string; resourceGroup?: string }
+	| { cloud: "gcp"; projectId: string; projectNumber: string }
+	| { cloud: "alibaba"; roleArn: string };

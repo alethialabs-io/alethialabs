@@ -15,6 +15,8 @@ import {
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
+import { useConnectorPairing } from "@/components/connectors/use-connector-pairing";
+import { PairingNote } from "@/components/connectors/pairing-note";
 import {
 	type AzureConnectValues,
 	azureConnectWizard,
@@ -101,6 +103,19 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	// Only a valid name reaches a command; an invalid one shows its own field error instead.
 	const resourceGroup = azureResourceGroupProblem(resourceGroupValue) === null ? resourceGroupValue : "";
 
+	// The setup hands the ids straight back to this sheet (auto-pairing; off unless enabled). Ids for
+	// another subscription than the one this command names are refused, not filled: the person typed
+	// the subscription, so a delivery for a different one did not come from their run of the command.
+	const pairing = useConnectorPairing("azure", method === "cli", (values) => {
+		if (values.cloud !== "azure") return false;
+		const typed = form.getValues("subscriptionId").trim().toLowerCase();
+		if (typed !== "" && typed !== values.subscriptionId.toLowerCase()) return false;
+		for (const key of AZURE_FIELDS) form.setValue(key, values[key], { shouldDirty: true, shouldValidate: true });
+		form.setValue("resourceGroup", values.resourceGroup ?? "", { shouldDirty: true, shouldValidate: true });
+		setPasteHint("none");
+		return true;
+	});
+
 	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// No platform app id — the script creates a managed identity in the customer's subscription and
 	// prints its client id, which the form collects.
@@ -108,6 +123,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 		connectorSetupCommand(setupScriptUrl("azure"), session.trustSubject, issuerUrl, [
 			"YOUR_SUBSCRIPTION_ID",
 			...(resourceGroup ? ["--rg", shellWord(resourceGroup)] : []),
+			...pairing.args,
 		]),
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
@@ -299,6 +315,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>
 								<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							{commandReady ? <PairingNote pairing={pairing} /> : null}
 							<div className="flex flex-wrap gap-2">
 								<Button
 									onClick={() => window.open(CLOUD_SHELL_URL, "_blank", "noopener,noreferrer")}

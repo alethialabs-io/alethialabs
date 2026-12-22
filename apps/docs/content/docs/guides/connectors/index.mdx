@@ -50,6 +50,19 @@ curl -fsSL https://get.alethialabs.io/azure | bash -s -- 00000000-0000-0000-0000
   nothing. You can run the same command again at any time: each step checks what exists first.
 - Run the script with `--help` to see every option.
 
+### Values that fill in by themselves
+
+When your console has automatic filling turned on, the command also carries
+`--pair <code>`. When the script finishes, it sends the IDs it printed to the open connect sheet,
+and the sheet fills its fields. You do not copy anything back.
+
+- The code works once and for 15 minutes. It can only send IDs to the sheet that showed it. It
+  cannot connect an account or sign anyone in.
+- The sheet shows which account the IDs belong to. Check that it is your account, then select
+  **Connect**. Alethia tests the connection as before.
+- If the code has expired, select **Get a new command**, or paste the output as before. A command
+  without `--pair` works the same way it always did.
+
 To check a script before you run it, download it and compare it with the published checksum:
 
 ```bash
