@@ -56,7 +56,8 @@
 		"unsigned": "Неподписано",
 		"notScannedNoScanner": "Несканирано · няма Trivy Operator",
 		"scanPending": "Сканирането предстои",
-		"noReports": "Още няма доклади"
+		"noReports": "Още няма доклади",
+		"destroyed": "Унищожена"
 	},
 	"table": {
 		"environment": "Среда",

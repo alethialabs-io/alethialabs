@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { authorize } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
+import { tornDownSql } from "@/lib/db/env-status";
 import { environmentDrift, fabricDrift, projects } from "@/lib/db/schema";
 import type { DriftDetail } from "@/types/jsonb.types";
 
@@ -51,6 +52,9 @@ export async function getLatestDriftPosture(
 				...(environmentId
 					? [eq(environmentDrift.environment_id, environmentId)]
 					: []),
+				// A posture recorded before the environment was torn down describes infrastructure that
+				// is gone (beta-r3, 2026-12-21): the assistant and MCP agents read "no data", not "3 drifted".
+				sql`not ${tornDownSql(sql.raw(`"environment_drift"."environment_id"`))}`,
 			),
 		)
 		.orderBy(desc(environmentDrift.scanned_at))

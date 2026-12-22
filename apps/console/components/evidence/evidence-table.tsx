@@ -61,6 +61,7 @@ import {
 	EVIDENCE_TABLE_MIN,
 } from "./evidence-layout";
 import {
+	destroyedMark,
 	driftMark,
 	EvIcon,
 	isKnownCloud,
@@ -208,10 +209,10 @@ function EnvRow({
 				<PostureCell mark={verifyMark(row.verify, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={driftMark(row.drift, mt)} />
+				<PostureCell mark={row.destroyed ? destroyedMark(mt) : driftMark(row.drift, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={securityMark(row.security, row.securityScanner, mt)} />
+				<PostureCell mark={row.destroyed ? destroyedMark(mt) : securityMark(row.security, row.securityScanner, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
 				<PostureCell mark={receiptMark(row.verify, mt)} />

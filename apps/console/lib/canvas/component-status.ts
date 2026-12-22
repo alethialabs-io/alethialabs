@@ -291,6 +291,12 @@ export interface EnvironmentStatus {
 	 * so resources may exist; null otherwise, including whenever a deploy has succeeded.
 	 */
 	partialDeploy: PartialDeploy | null;
+	/**
+	 * True when the environment was torn down — a DESTROY on it succeeded with no successful DEPLOY
+	 * since (`tornDownSql`), or it was marked destroyed — so nothing of its design runs. The deploy
+	 * state then reads `never`; this says why. False otherwise.
+	 */
+	destroyed: boolean;
 	/** Why this environment may not be planned or deployed; null when nothing refuses it. */
 	deployRefusal: DeployRefusal | null;
 	/** Cluster liveness (PROBE_CLUSTER). `reachable: null` = never probed. */
@@ -330,6 +336,7 @@ export const EMPTY_ENVIRONMENT_STATUS: EnvironmentStatus = {
 	updatePending: false,
 	deployState: "never",
 	partialDeploy: null,
+	destroyed: false,
 	deployRefusal: null,
 	probe: null,
 	unattributedDrift: [],

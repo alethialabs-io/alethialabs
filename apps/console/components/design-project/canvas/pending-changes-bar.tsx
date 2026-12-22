@@ -18,6 +18,7 @@
 //   the last deploy failed  Deploy failed                              View log | Review plan
 //   a deploy stopped        Partially deployed · Last deploy cancelled View log | Review plan
 //     part-way, none done
+//   torn down               Destroyed · Nothing is running                        Review plan
 //   issues in the draft     the "2 issues" button, in any of the states above
 //
 // The board's host draws this in its bottom-centre region. The review view is mounted from here,
@@ -144,6 +145,7 @@ function UiChangesBar({
 		activeJob: env.activeJob,
 		recentJobs: env.recentJobs,
 		partialDeploy: env.partialDeploy,
+		destroyed: env.destroyed,
 	});
 	const pendingCount = changes.length + operations.length;
 	const busy = Boolean(discarding || saving);
