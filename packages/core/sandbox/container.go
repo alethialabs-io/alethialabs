@@ -819,11 +819,11 @@ func assertNoSecrets(childEnv []string) error {
 
 // isDeniedEnvKey reports whether an env key is a theft-target that must never enter the
 // untrusted child. ALETHIA_* is denied wholesale (covers RUNNER_ID/TOKEN, BOOTSTRAP_TOKEN,
-// STORAGE_*, RECEIPT_SIGNING_KEY) EXCEPT the explicit stage keys and the operator's
-// ALETHIA_ENGINE_SOURCE (not a secret); static AWS keys are
+// STORAGE_*, RECEIPT_SIGNING_KEY) EXCEPT the explicit stage keys, the operator's
+// ALETHIA_ENGINE_SOURCE and the capacity-retry schedule (neither is a secret); static AWS keys are
 // denied so only the file-based OIDC profile is used.
 func isDeniedEnvKey(key string) bool {
-	if key == "ALETHIA_RUNNER_EXEC_STAGE" || key == engineSourceEnvKey || strings.HasPrefix(key, "ALETHIA_STAGE_") {
+	if key == "ALETHIA_RUNNER_EXEC_STAGE" || key == engineSourceEnvKey || key == CapacityRetryScheduleEnv || strings.HasPrefix(key, "ALETHIA_STAGE_") {
 		return false
 	}
 	if strings.HasPrefix(key, "ALETHIA_") {
