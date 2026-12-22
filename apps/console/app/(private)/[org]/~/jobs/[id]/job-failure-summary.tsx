@@ -3,11 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button } from "@repo/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
+import { REGION_LABELS } from "@/lib/cloud-providers";
+import { alternativeRegions } from "@/lib/cloud-providers/region-availability";
 import { type FailureGroup, groupAdvice, groupTitle, summarizeFailure } from "@/lib/jobs/failure-summary";
+import { orpc } from "@/lib/rpc/client";
 
 /** How many causes are listed before the rest are counted. */
 const CAUSES_SHOWN = 5;
@@ -43,6 +47,35 @@ function failureText(logs: readonly JobLogEntry[], errorMessage: string | null):
 	return /(?<![A-Za-z])Error: /.test(tail) ? tail : (errorMessage ?? "");
 }
 
+// The region a job ran in, from its frozen config. Read through a schema: the column is JSONB.
+const snapshotRegionSchema = z.object({ region: z.string().min(1) });
+
+/** The region a job's config snapshot names, or null. */
+function snapshotRegion(configSnapshot: unknown): string | null {
+	const parsed = snapshotRegionSchema.safeParse(configSnapshot);
+	return parsed.success ? parsed.data.region : null;
+}
+
+/**
+ * For a job that failed on capacity: up to three regions its account CAN use instead, nearest first.
+ * Read from the account's synced capabilities (the same answer the create screen's region picker
+ * uses), so a region the subscription cannot use is never suggested. Says nothing while unknown.
+ */
+function CapacityAlternatives({ cloudIdentityId, region }: { cloudIdentityId: string; region: string }) {
+	const t = useTranslations("jobs.failureSummary");
+	const read = useQuery(orpc.connectors.regionAvailability.queryOptions({ input: { identityId: cloudIdentityId } }));
+	const provider = read.data?.provider;
+	if (!provider || !read.data) return null;
+	const catalog = Object.entries(REGION_LABELS[provider] ?? {}).map(([code, meta]) => ({ code, group: meta.group }));
+	const alternatives = alternativeRegions(region, catalog, read.data.unavailable);
+	if (alternatives.length === 0) return null;
+	return (
+		<p data-testid="failure-alternatives" className="text-ui-sm text-text-secondary">
+			{t("tryRegions", { regions: alternatives.join(", ") })}
+		</p>
+	);
+}
+
 /** One cause: how many errors, what, and which resources. */
 function CauseRow({ group }: { group: FailureGroup }) {
 	const t = useTranslations("jobs.failureSummary");
@@ -76,10 +109,16 @@ export function JobFailureSummary({
 	logs,
 	errorMessage,
 	executionMetadata,
+	cloudIdentityId = null,
+	configSnapshot = null,
 }: {
 	logs: readonly JobLogEntry[];
 	errorMessage: string | null;
 	executionMetadata: unknown;
+	/** The job's cloud account, for the regions it can use instead when a region has no capacity. */
+	cloudIdentityId?: string | null;
+	/** The job's frozen config, for the region it ran in. */
+	configSnapshot?: unknown;
 }) {
 	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
@@ -87,6 +126,7 @@ export function JobFailureSummary({
 	const summary = useMemo(() => summarizeFailure(failureText(logs, errorMessage)), [logs, errorMessage]);
 	const hint = readFailureHint(executionMetadata);
 	const advice = hint ? sentence(hint) : summary.primary ? groupAdvice(summary.primary) : null;
+	const failedRegion = summary.primary?.cause === "capacity" ? snapshotRegion(configSnapshot) : null;
 	const causes = showAllCauses ? summary.groups : summary.groups.slice(0, CAUSES_SHOWN);
 	const hiddenCauses = summary.groups.length - causes.length;
 
@@ -103,6 +143,7 @@ export function JobFailureSummary({
 					{advice}
 				</p>
 			)}
+			{failedRegion && cloudIdentityId && <CapacityAlternatives cloudIdentityId={cloudIdentityId} region={failedRegion} />}
 			{summary.groups.length > 0 && (
 				<ul aria-label={t("byCause")} className="divide-y divide-border/40">
 					{causes.map((group) => (

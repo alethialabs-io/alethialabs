@@ -91,6 +91,9 @@ export interface CloudCredentials {
 	// absent or null for the subscription scope. Recorded so the runner deploys into it and the
 	// preflight checks permissions at that scope.
 	resource_group?: string | null;
+	// The location of that resource group, recorded by the capability sync — the region a new project
+	// on this connection starts on.
+	resource_group_location?: string | null;
 	// Alibaba (RAM role via AssumeRoleWithOIDC) — keyless + account-free: the role_arn above plus the
 	// customer's RAM OIDC provider ARN. Zero stored credentials (the assertion is minted per-call).
 	oidc_provider_arn?: string | null;
