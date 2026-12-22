@@ -56,6 +56,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "BRAND_WORDS: vendor names matched in an image FILE NAME to say it is a third-party logo; it names hidden and non-cloud vendors on purpose and offers nothing to a user"
+  - file: apps/console/next.config.ts
+    rule: cloud-list
+    lists: 1
+    reason: "class B: the clouds with a keyless setup script, each a get.alethialabs.io/<cloud> rewrite to its public/alethia-<cloud>-setup.sh; a route per script, offered to no picker"
   # ── Rule 1, class C: exhaustive over the stored enum ────────────────────────────────────────────
   - file: apps/console/lib/db/schema/enums.ts
     rule: cloud-list

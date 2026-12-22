@@ -27,7 +27,7 @@ The **AWS CLI / CloudShell** and **Terraform / IaC** tabs create the same resour
     ### Run the setup in AWS CloudShell
     Select **Open CloudShell** and paste the command from the sheet. The `aws` CLI in CloudShell is
     already signed in. To run it on your own machine, select **Download script**. A self-hosted
-    console passes its own issuer URL as the script's first argument.
+    console adds its own issuer URL to the command with `--issuer`.
 
     ### Paste the role ARN it prints
     Paste the ARN that the script prints into **IAM Role ARN**, then select **Connect**. You can
