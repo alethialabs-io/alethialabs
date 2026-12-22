@@ -1746,8 +1746,22 @@ func signReceipt(receipt verify.Receipt, stdout io.Writer) *verify.SignedReceipt
 		fmt.Fprintf(stdout, "Evidence receipt signed (key %s, plan sha256 %s)\n", keyID, shortHash(receipt.PlanSHA256))
 		return signed
 	}
-	fmt.Fprintf(stdout, "Evidence receipt built (unsigned — set %s to sign)\n", verify.SigningKeyEnv)
+	fmt.Fprintln(stdout, unsignedReceiptLine(os.Getenv))
 	return &verify.SignedReceipt{Receipt: receipt, Algorithm: "none"}
+}
+
+// execStageEnv marks a stage the runner re-executed inside a job container (packages/core/sandbox).
+const execStageEnv = "ALETHIA_RUNNER_EXEC_STAGE"
+
+// unsignedReceiptLine says why a receipt was built unsigned. Inside a job container the signing key
+// is deliberately absent: the runner signs the receipt when the stage returns, and logs that line
+// itself, so telling the reader to set the key there would send them after a misconfiguration that
+// does not exist. Anywhere else the key really is missing.
+func unsignedReceiptLine(getenv func(string) string) string {
+	if getenv(execStageEnv) == "1" {
+		return "Evidence receipt built in the job container; the runner signs it when the stage returns (the signing key never enters the container)"
+	}
+	return fmt.Sprintf("Evidence receipt built (unsigned — set %s to sign)", verify.SigningKeyEnv)
 }
 
 // appliedStateReader reads the state an apply wrote (tofu.TofuCLI.ShowStateJSON).
