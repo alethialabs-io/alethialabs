@@ -288,6 +288,22 @@ resource "talos_cluster_kubeconfig" "this" {
   node                 = local.control_plane_public_ip
   endpoint             = local.control_plane_public_ip
 
+  # PLAN == STATE RIGHT AFTER APPLY. The provider's ModifyPlan marks this kubeconfig for
+  # regeneration whenever its client certificate's NotAfter falls inside
+  # `certificate_renewal_duration` (default 720h; siderolabs/terraform-provider-talos
+  # pkg/talos/talos_cluster_kubeconfig_resource.go, v0.12.0). Our certificate lives
+  # var.admin_kubeconfig_cert_lifetime (1h by default, deliberately), which is ALWAYS inside 720h —
+  # so every plan, including the one straight after a clean apply, proposed an update. Measured by
+  # the e2e plan-after-apply check on hetzner floor run 51127014739 (planned: update). This is the
+  # case upstream added the argument for: siderolabs/terraform-provider-talos#203 ("resource always
+  # gets recreated" with a short adminKubeconfig.certLifetime).
+  #
+  # "0s" renews only once the certificate has actually expired. Nothing in the platform reads the
+  # stored certificate — every consumer mints a fresh one from the talosconfig at the point of use
+  # (packages/core/provisioner/talos_remint.go) — so renewing early buys nothing, and an early
+  # window shorter than the lifetime would still put a pending update on every plan run inside it.
+  certificate_renewal_duration = "0s"
+
   depends_on = [talos_machine_bootstrap.this]
 }
 
