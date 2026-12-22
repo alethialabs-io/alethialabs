@@ -58,7 +58,7 @@
 #
 # Writes into OUT_DIR:
 #   summary.md              the step-summary block (table + coverage)
-#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / CAPACITY / UNSWEPT /
+#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / CAPACITY / CARRIED / UNSWEPT /
 #                           RESIDUAL / TEARDOWN_UNVERIFIABLE / TEARDOWN_UNMEASURED /
 #                           ENABLED_N / SKIP_N / TOTAL / COV_TITLE / COV_LABEL / RESIDUAL_LABEL /
 #                           DIMENSION / DIMENSION_LABEL / IMAGER_LEAKS
@@ -73,12 +73,12 @@
 #                           (#5645; see imager_leak_rows)
 #   verdicts.json           {schema_version, run_id, run_attempt, dimension, scored, legs:[{cloud,
 #                           status, scored}]} — the per-cloud leg status of EVERY cloud this run
-#                           carries (PASS / FAIL / SKIP / CAPACITY — #9543), scored or not. Read by
+#                           carries (PASS / FAIL / SKIP / CAPACITY — #9543 / CARRIED — the change gate), scored or not. Read by
 #                           scripts/programme-fetch.sh for beta predicate B9 (#9249); keyed by cloud
 #                           slug, so a cloud the catalog adds or brings back needs no change here.
 #   ledger.tsv              provider<TAB>verdict<TAB>detail<TAB>bundle — one row per PASS/FAIL leg,
 #                           and a BLOCKED row per CAPACITY leg (#9543); only PROVABLY gate-off SKIPs
-#                           are omitted. The ledger step reuses this
+#                           and CARRIED legs (nothing ran, so there is no new proof) are omitted. The ledger step reuses this
 #                           discovery instead of repeating the join that just lost a whole run.
 set -uo pipefail
 
@@ -441,6 +441,20 @@ gate_off_bundle() {
 	return 0
 }
 
+# change_gate_bundle <summary-path> <run_id> — is this `outcome:unchanged` bundle PROVABLY the change
+# gate's own (scripts/e2e/change-gate.sh, the workflow's `Record change-gate skip proof`)? That step
+# writes exactly {provider, run_tag, outcome:"unchanged", emitted_by:"change-gate", verdict, green_sha,
+# green_run_id} — no deploy_stage, a run_tag naming THIS run, and the full sha of the commit whose
+# green run it carries. Anything short of all four is not provably a carry, and stays a FAIL.
+change_gate_bundle() {
+	local path="$1" run_id="$2"
+	jq -e --arg pre "nightly-${run_id}-" '
+		.emitted_by == "change-gate" and (has("deploy_stage") | not)
+		and ((.run_tag // "") | startswith($pre))
+		and ((.green_sha // "") | test("^[0-9a-f]{40}$"))
+		and ((.green_run_id // "") | tostring | test("^[0-9]+$"))' "$path" >/dev/null 2>&1
+}
+
 # job_exists <provider> — did Actions create this cloud's matrix job?
 # Echoes yes | no | unknown. `unknown` is deliberate and distinct from `no`: it means we could not
 # ask, and the caller must NOT infer whether the gate was enabled.
@@ -759,6 +773,10 @@ derive() {
 	# issue and an expiry. Kubernetes' `[Flaky]` rule — the leg still runs and is still reported,
 	# but files no red issue and does not count in REDS. An EXPIRED entry quarantines nothing.
 	local quarantined="" q_note
+	# Legs the change gate did not run (founder ruling 2026-12-22): nothing that can reach this cloud
+	# changed since a green run on it within the weekly canary window, so that green is CARRIED. Not
+	# a red, not an inert (unwired) leg; B9 counts it green because the code is the proven code.
+	local carried=""
 	# One `cloud<TAB>status<TAB>scored` row per leg, in table order, for verdicts.json (#9249).
 	local verdict_rows="" scored_flag
 
@@ -811,6 +829,10 @@ derive() {
 					status="PASS"
 					passes="$passes $p"
 				fi
+			elif [ "$outcome" = "unchanged" ] && change_gate_bundle "$path" "$run_id"; then
+				status="CARRIED"
+				detail="${verdict:-unchanged since a green run}"
+				carried="$carried $p"
 			elif [ "$outcome" = "skipped" ] && gate_off_bundle "$path" "$run_id"; then
 				# Provably the gate-off emitter's own bundle: correct, inert, nothing to report.
 				status="SKIP"
@@ -987,6 +1009,11 @@ derive() {
 			echo "> 🧪 QUARANTINED:${quarantined} — a FAIL under an unexpired entry in \`demos/proofs/quarantine.json\`"
 			echo "> (owner, issue, expiry). Still reported and still FAIL in the parity ledger; no red issue is"
 			echo "> filed. An entry stops quarantining the day it expires, so a flake cannot hide for good."
+		fi
+		if [ -n "${carried// /}" ]; then
+			echo
+			echo "> ♻️ Not re-run, green CARRIED:${carried} — nothing that can reach these clouds changed since their"
+			echo "> last green run (scripts/e2e/change-gate.sh), and the weekly canary re-proves each within 7 days."
 		fi
 		if [ -n "${post_capture// /}" ]; then
 			echo
@@ -1298,6 +1325,8 @@ derive() {
 		echo "CAPACITY_REGIONS='${capacity_regions# }'"
 		# FAILs under an unexpired quarantine entry. NOT a subset of REDS: no red issue is filed.
 		echo "QUARANTINED='${quarantined# }'"
+		# Legs the change gate carried rather than ran. NOT a subset of REDS or SKIPS.
+		echo "CARRIED='${carried# }'"
 		# Legs whose cloud sweep reached NO conclusion — resources may still be billing (#2330).
 		# Orthogonal to REDS on purpose: a green leg can be UNSWEPT (its teardown was killed) and a
 		# red one can be clean (it never provisioned). Exported so the notification step can say
@@ -2456,6 +2485,38 @@ run_self_test() {
 	_a "azure|hetzner aws gcp alibaba|1" "$(CASE_MATRIX=failure _derive "$c")" \
 		"(K2) a capacity code without the runner's verdict line stays a red — only the decision counts"
 	_a "" "$(_state "$c/out" CAPACITY)" "(K2) and is not listed as a capacity leg"
+
+	# ── The change gate CARRIES a green it did not re-run (founder ruling 2026-12-22) ───────────────
+	# (G1) The exact bundle e2e-nightly.yml's `Record change-gate skip proof` writes, as
+	#      download-artifact leaves it: CARRIED, not a red, not an inert leg, no new ledger row.
+	c="$tmp/g1-carried"
+	mkdir -p "$c/proofs/e2e-proof-aws-777"
+	printf '{ "provider": "aws", "run_tag": "nightly-777-1", "outcome": "unchanged", "emitted_by": "change-gate",\n  "verdict": "aws: NOT RE-RUN — nothing that affects aws changed since green run 4242", "green_sha": "%s", "green_run_id": "4242" }\n' \
+		"0123456789abcdef0123456789abcdef01234567" >"$c/proofs/e2e-proof-aws-777/provision-summary.json"
+	write_jobs "$c/jobs.json" aws
+	_a "|hetzner gcp azure alibaba|1" "$(CASE_MATRIX=success _derive "$c")" \
+		"(G1) a change-gate carry is neither a red nor an inert leg"
+	_a "aws" "$(_state "$c/out" CARRIED)" "(G1) state.env names it as carried"
+	_a "aws=CARRIED" "$(jq -r '[.legs[] | select(.cloud == "aws") | "\(.cloud)=\(.status)"] | join(" ")' "$c/out/verdicts.json")" \
+		"(G1) verdicts.json carries CARRIED, which B9 reads as green"
+	_a "0" "$(grep -c '^aws' "$c/out/ledger.tsv" 2>/dev/null || true)" "(G1) no parity-ledger row: nothing ran, so nothing new is proven"
+	_a "1" "$(grep -c 'Not re-run, green CARRIED: aws' "$c/out/summary.md")" "(G1) the summary says it was carried, not run"
+	# (G2) The same bundle without a full green sha is not provably the gate's: a red, never a carry.
+	c="$tmp/g2-carried-forged"
+	mkdir -p "$c/proofs/e2e-proof-aws-777"
+	printf '{ "provider": "aws", "run_tag": "nightly-777-1", "outcome": "unchanged", "emitted_by": "change-gate",\n  "verdict": "aws: x", "green_sha": "deadbeef", "green_run_id": "4242" }\n' \
+		>"$c/proofs/e2e-proof-aws-777/provision-summary.json"
+	write_jobs "$c/jobs.json" aws
+	_a "aws|hetzner gcp azure alibaba|1" "$(CASE_MATRIX=success _derive "$c")" \
+		"(G2) an unchanged bundle the gate did not provably write stays a red"
+	_a "" "$(_state "$c/out" CARRIED)" "(G2) and is not listed as carried"
+	# (G3) …and one naming ANOTHER run is not this run's carry either.
+	c="$tmp/g3-carried-other-run"
+	mkdir -p "$c/proofs/e2e-proof-aws-777"
+	printf '{ "provider": "aws", "run_tag": "nightly-776-1", "outcome": "unchanged", "emitted_by": "change-gate",\n  "verdict": "aws: x", "green_sha": "0123456789abcdef0123456789abcdef01234567", "green_run_id": "4242" }\n' \
+		>"$c/proofs/e2e-proof-aws-777/provision-summary.json"
+	write_jobs "$c/jobs.json" aws
+	_a "" "$(CASE_MATRIX=success _derive "$c" >/dev/null; _state "$c/out" CARRIED)" "(G3) a carry stamped for another run is not this run's"
 
 	# (K3) A capacity leg and an ordinary red on the same night: the red is still filed, alone.
 	c="$tmp/k3-capacity-and-red"

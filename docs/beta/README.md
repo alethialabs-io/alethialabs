@@ -214,6 +214,10 @@ B9 has two parts. Both must pass.
     per-cloud verdicts derived by `scripts/e2e/nightly-rollup.sh`.
   - **Pass:** of the last 7 scheduled runs before *T*, at least 6 are green on all five clouds. A
     cancelled run counts as not green. A manual dispatch is not one of the 7.
+  - **Carried legs:** a scheduled run provisions a cloud only when a path that can affect that cloud
+    changed since its last green run, or when that green run is about a week old (the weekly canary;
+    `scripts/e2e/change-gate.sh`). A leg the change gate did not run reads `CARRIED` and counts as
+    green: the code under test is the code that was proven green on that cloud within the week.
 
 ## The evidence record
 
