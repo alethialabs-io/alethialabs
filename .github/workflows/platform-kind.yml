@@ -1,0 +1,189 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The PLATFORM LAYER of the full bar, on kind — free (a GitHub-hosted runner on a public repo).
+#
+# The real-cloud full bar (e2e-nightly.yml, full_bar=true) proves the cloud apply AND, on top of it,
+# the platform layer: the runner installs ArgoCD at the pinned chart, renders the platform
+# Applications and every catalog add-on, and each reaches Healthy+Synced. The second half needs no
+# cloud. This runs it on a kind cluster whenever a PR touches what it is made of, so a chart bump, a
+# values change, a renderer change or an ArgoCD pin is caught here instead of on a paid run.
+#
+# WHAT RUNS. T1 (test/e2e/t1_provision_test.go) — the real runner binary claiming a real DEPLOY from
+# a real Postgres-backed control plane — with ALETHIA_E2E_ALL_ADDONS=1, so the job seeds the whole
+# generated catalog fixture, exactly the add-on surface the full bar seeds. Nothing is re-implemented:
+# ArgoCD is installed by the runner's own installArgoCD from packages/core/argocd/versions.go's pin,
+# and the convergence assertion is the one the cloud legs use (AssertArgoAppsHealthy).
+#
+# WHAT IS STUBBED (the cloud-specific bits), and where:
+#   · cloud LoadBalancers → cloud-provider-kind (scripts/e2e/kind-platform-stubs.sh `lb`), so the
+#     ingress controllers' LoadBalancer Services get an address as a cloud LB controller would give.
+#   · Docker Hub pulls inside the kind node → mirror.gcr.io (`mirror-watch`), the in-node half of
+#     .github/actions/dockerhub-mirror.
+#   · add-ons whose dependency is a cloud SERVICE (external-dns: a DNS provider API + token) are
+#     installed and observed but withheld from the assertion, with a ratchet that reds the run if one
+#     starts converging (kindStubbedAddOns in test/e2e/t1_platform.go).
+#
+# LANE: the PR's own run, path-filtered, OBSERVE-ONLY (in no required-check list). CONTRIBUTING.md
+# "Two CI lanes" / ci.yml's TWO LANES rule: a job may move to the queue-only (full) lane only if it is
+# a `needs:` of `CI required`, because "did not run on the PR" must mean "gates in the batch". This
+# job is not ready to gate — ~19 third-party charts converging on a shared-IP runner can flake on an
+# upstream outage, and a flaky required job wedges the Mergify queue for every PR — so it stays where
+# its author sees it: on the PR, red on failure, blocking nothing. Promotion to required follows the
+# measured route (scripts/merge-signal-health.sh). Path filters keep it off every other PR, and it is
+# its own workflow so ci.yml's runner slots and its `CI required` aggregate are untouched.
+name: Platform layer on kind (ArgoCD + full add-on surface)
+
+on:
+  pull_request:
+    paths:
+      - "packages/core/argocd/**"
+      - "packages/core/provisioner/deploy*.go"
+      - "packages/core/provisioner/addons*.go"
+      - "packages/core/compat/matrix.json"
+      - "infra/templates/argocd/**"
+      - "infra/templates/project/local/**"
+      - "apps/console/lib/addons/**"
+      - "test/e2e/fixtures/addon_catalog.hetzner.json"
+      - "test/e2e/t1_*.go"
+      - "test/e2e/argocd_assert.go"
+      - "test/e2e/addon_*.go"
+      - "test/e2e/controlplane.go"
+      - "scripts/e2e/kind-platform-stubs.sh"
+      - "scripts/e2e/t1-kind-images.sh"
+      - ".github/workflows/platform-kind.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "packages/core/argocd/**"
+      - "packages/core/provisioner/deploy*.go"
+      - "packages/core/provisioner/addons*.go"
+      - "packages/core/compat/matrix.json"
+      - "infra/templates/argocd/**"
+      - "infra/templates/project/local/**"
+      - "apps/console/lib/addons/**"
+      - "test/e2e/fixtures/addon_catalog.hetzner.json"
+      - "test/e2e/t1_*.go"
+      - "test/e2e/argocd_assert.go"
+      - "test/e2e/addon_*.go"
+      - "test/e2e/controlplane.go"
+      - "scripts/e2e/kind-platform-stubs.sh"
+      - "scripts/e2e/t1-kind-images.sh"
+      - ".github/workflows/platform-kind.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancellation is for SUPERSEDED PR runs only (the byo-admission-kind.yml rule).
+concurrency:
+  group: platform-kind-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The OpenTofu the runner image bakes. COUPLED to ci.yml's TOFU_VERSION (packages/core/compat/matrix.json
+  # `static_couplings[tofu].value` is the SSOT).
+  TOFU_VERSION: "1.13.11"
+
+jobs:
+  platform:
+    name: Platform layer on kind (real runner → ArgoCD → every catalog add-on Healthy+Synced)
+    runs-on: ubuntu-latest
+    # 40m job wait + the full surface's ArgoCD budget (argoBudgetFor(19), capped at 40m) + headroom,
+    # plus the install steps. The poll returns the moment everything is green.
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
+      ALETHIA_CLUSTER_READY_TIMEOUT: 3m
+      # A missing prerequisite is a HARD FAIL, never a green skip.
+      ALETHIA_E2E_T1_REQUIRE: "1"
+      # The full bar's add-on surface: every catalog add-on, from the generated fixture.
+      ALETHIA_E2E_ALL_ADDONS: "1"
+      # The job wait covers the runner's own post-ArgoCD work on 19 add-ons (CRD and webhook waits,
+      # bootstrap Jobs); the T1 context grows with it (t1CtxBudget).
+      ALETHIA_E2E_T1_WAIT: 40m
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/dockerhub-mirror
+      - name: Stub self-test
+        run: bash scripts/e2e/kind-platform-stubs.sh --self-test
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.4
+      - uses: azure/setup-kubectl@v5
+      - name: Install kind and cloud-provider-kind
+        id: kind
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/cloud-provider-kind@v0.12.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Pre-fetch test/e2e's Go modules (retrying a transient proxy error)
+        run: GOWORK=off bash scripts/ci/go-mod-download-retry.sh test/e2e
+      # ArgoCD's own images, pre-loaded into kind the way provision-e2e does it (#6044, #7698): the
+      # list rendered from the pinned chart, the archive restored from the cache t1-kind-images seeds.
+      - name: Render the image list the pinned ArgoCD chart names, and its cache key
+        id: t1img
+        working-directory: test/e2e
+        run: |
+          GOWORK=off go run ./cmd/argoimages > "$RUNNER_TEMP/argocd-images.txt"
+          key=$(bash "$GITHUB_WORKSPACE/scripts/e2e/t1-kind-images.sh" key "$RUNNER_TEMP/argocd-images.txt")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore the image archive (seeded from main by ci.yml's `t1-kind-images`)
+        id: t1cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/t1-kind-images.tar
+          key: ${{ steps.t1img.outputs.key }}
+      - name: Pull and archive the images (cache miss — mirror first, retrying a rate limit)
+        if: steps.t1cache.outputs.cache-hit != 'true'
+        run: bash scripts/e2e/t1-kind-images.sh archive "$RUNNER_TEMP/argocd-images.txt" "$RUNNER_TEMP/t1-kind-images.tar"
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the control-plane database (schema + programmables/RLS + app role)
+        run: pnpm -C apps/console run db:migrate
+      - name: Start the cloud stand-ins (LoadBalancer controller, in-node Docker Hub mirror)
+        run: |
+          bash scripts/e2e/kind-platform-stubs.sh lb "$RUNNER_TEMP/cloud-provider-kind.log"
+          bash scripts/e2e/kind-platform-stubs.sh mirror-watch 100 "$RUNNER_TEMP/kind-mirror.log"
+      - name: Platform layer — real runner provisions kind, every catalog add-on must converge
+        working-directory: test/e2e
+        env:
+          ALETHIA_E2E_T1_PRELOAD_IMAGES: ${{ runner.temp }}/argocd-images.txt
+          ALETHIA_E2E_T1_PRELOAD_ARCHIVE: ${{ runner.temp }}/t1-kind-images.tar
+        run: GOWORK=off go test -tags=e2e_t1 ./... -run TestT1RealRunnerKindProvisioning -count=1 -timeout 110m -v
+      - name: Stand-in logs
+        if: always() && steps.kind.outcome == 'success'
+        run: |
+          echo "── kind-mirror.log ──"; cat "$RUNNER_TEMP/kind-mirror.log" 2>/dev/null || true
+          echo "── cloud-provider-kind.log (tail) ──"; tail -n 200 "$RUNNER_TEMP/cloud-provider-kind.log" 2>/dev/null || true
+      - name: Teardown any leaked kind clusters (safety net)
+        if: always() && steps.kind.outcome == 'success'
+        run: kind delete clusters --all || true
