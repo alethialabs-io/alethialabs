@@ -20,6 +20,8 @@
 #     ingress controllers' LoadBalancer Services get an address as a cloud LB controller would give.
 #   · Docker Hub pulls inside the kind node → mirror.gcr.io (`mirror-watch`), the in-node half of
 #     .github/actions/dockerhub-mirror.
+#   · the runner image the add-on bootstrap Jobs run → built from this commit and imported into the
+#     node (ALETHIA_RUNNER_IMAGE), since T1's runner is a native binary with no published image.
 #   · add-ons whose dependency is a cloud SERVICE (external-dns: a DNS provider API + token) are
 #     installed and observed but withheld from the assertion, with a ratchet that reds the run if one
 #     starts converging (kindStubbedAddOns in test/e2e/t1_platform.go).
@@ -121,6 +123,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/dockerhub-mirror
+        with:
+          setup-buildx: "true"
       - name: Stub self-test
         run: bash scripts/e2e/kind-platform-stubs.sh --self-test
       - uses: pnpm/action-setup@v6
@@ -169,15 +173,37 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Migrate the control-plane database (schema + programmables/RLS + app role)
         run: pnpm -C apps/console run db:migrate
-      - name: Start the cloud stand-ins (LoadBalancer controller, in-node Docker Hub mirror)
+      # The add-on bootstrap Jobs (Vault's init/unseal) run the runner's own image, selfimage.Ref().
+      # T1 runs the runner as a native binary, so without one the Vault bootstrap is refused ("no
+      # runner image") and Vault stays sealed. Built FROM THIS COMMIT, as e2e-nightly's runner-image
+      # job does, so the Job runs the binary under test — but only the base layer (the binary + its
+      # CLIs), because the full image adds nothing but pre-initialised cloud templates the Job never
+      # reads. Written to an archive, not pushed: the stand-ins import it into the node the runner
+      # creates, and the tag is not `latest`, so the kubelet uses it without pulling.
+      - name: Build the runner image the bootstrap Jobs run (this commit, amd64, not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/runner/Dockerfile.base
+          platforms: linux/amd64
+          build-args: |
+            VERSION=${{ github.sha }}
+          tags: alethia.local/runner-base:platform-kind-${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/runner-image.tar
+          cache-from: |
+            type=gha,scope=e2e-runner-base-amd64
+            type=gha,scope=runner-base-amd64
+      - name: Start the cloud stand-ins (LoadBalancer controller, in-node Docker Hub mirror, runner image)
         run: |
           bash scripts/e2e/kind-platform-stubs.sh lb "$RUNNER_TEMP/cloud-provider-kind.log"
-          bash scripts/e2e/kind-platform-stubs.sh mirror-watch 100 "$RUNNER_TEMP/kind-mirror.log"
+          bash scripts/e2e/kind-platform-stubs.sh mirror-watch 100 "$RUNNER_TEMP/kind-mirror.log" "$RUNNER_TEMP/runner-image.tar"
       - name: Platform layer — real runner provisions kind, every catalog add-on must converge
         working-directory: test/e2e
         env:
           ALETHIA_E2E_T1_PRELOAD_IMAGES: ${{ runner.temp }}/argocd-images.txt
           ALETHIA_E2E_T1_PRELOAD_ARCHIVE: ${{ runner.temp }}/t1-kind-images.tar
+          # selfimage.Ref()'s override, read by the runner process T1 starts (it inherits this env).
+          ALETHIA_RUNNER_IMAGE: alethia.local/runner-base:platform-kind-${{ github.sha }}
         run: GOWORK=off go test -tags=e2e_t1 ./... -run TestT1RealRunnerKindProvisioning -count=1 -timeout 110m -v
       - name: Stand-in logs
         if: always() && steps.kind.outcome == 'success'

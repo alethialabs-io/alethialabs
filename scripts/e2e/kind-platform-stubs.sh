@@ -5,10 +5,10 @@
 # The cloud stand-ins the kind platform-layer run needs (platform-kind.yml, test/e2e/t1_platform.go).
 #
 # USAGE
-#   kind-platform-stubs.sh mirror-watch <minutes> <log>
+#   kind-platform-stubs.sh mirror-watch <minutes> <log> [<image-archive>]
 #       In the background: for <minutes>, every kind node container that appears gets a containerd
-#       hosts.toml sending docker.io pulls through mirror.gcr.io. Returns at once; the watcher logs
-#       to <log>.
+#       hosts.toml sending docker.io pulls through mirror.gcr.io, and, when <image-archive> is given,
+#       that archive imported into its containerd. Returns at once; the watcher logs to <log>.
 #   kind-platform-stubs.sh lb <log>
 #       In the background: run cloud-provider-kind (must be on PATH), which gives every
 #       LoadBalancer Service in every kind cluster an address. Returns at once; logs to <log>.
@@ -30,6 +30,11 @@
 #     kind node images set containerd's `config_path = "/etc/containerd/certs.d"`, which is read per
 #     pull, so writing the hosts file into a running node takes effect without a restart. A miss on
 #     the mirror falls back to Docker Hub itself (the `server` line), so it is never worse than before.
+#
+#   · The archive. The add-on bootstrap Jobs (Vault's init/unseal) run the runner's own image,
+#     selfimage.Ref(). T1 runs the runner as a native binary, so the workflow builds that image from
+#     the commit under test and this imports it into the node the runner creates, because it is
+#     pushed nowhere the node could pull it from.
 #
 # Neither changes what is installed: same charts, same values, same image references.
 
@@ -55,14 +60,23 @@ mirror_node() {
   fi
 }
 
+# import_archive <container> <archive> — import a docker-format image archive into the node's
+# containerd (namespace k8s.io, where the kubelet looks), as `kind load image-archive` does.
+import_archive() {
+  docker exec -i "$1" ctr -n k8s.io images import --all-platforms - <"$2" &&
+    echo "archive: $1 — imported $2"
+}
+
 mirror_watch() {
-  local minutes="$1" seen="" node deadline
+  local minutes="$1" archive="${2:-}" seen="" node deadline
   deadline=$(($(date +%s) + minutes * 60))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     for node in $(docker ps --filter label=io.x-k8s.kind.cluster --format '{{.Names}}' 2>/dev/null); do
       case " $seen " in *" $node "*) continue ;; esac
       # A node that is still starting may refuse exec; retry it on the next pass.
-      if mirror_node "$node"; then seen="$seen $node"; fi
+      if mirror_node "$node" && { [ -z "$archive" ] || import_archive "$node" "$archive"; }; then
+        seen="$seen $node"
+      fi
     done
     sleep 2
   done
@@ -70,11 +84,12 @@ mirror_watch() {
 
 case "${1:-}" in
   mirror-watch)
-    [ $# -eq 3 ] || { echo "usage: $0 mirror-watch <minutes> <log>" >&2; exit 2; }
-    nohup bash "$0" _mirror-watch "$2" >"$3" 2>&1 &
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: $0 mirror-watch <minutes> <log> [<image-archive>]" >&2; exit 2; }
+    if [ -n "${4:-}" ] && [ ! -s "$4" ]; then echo "::error::image archive $4 is missing or empty" >&2; exit 1; fi
+    nohup bash "$0" _mirror-watch "$2" "${4:-}" >"$3" 2>&1 &
     echo "mirror-watch started (pid $!, log $3)"
     ;;
-  _mirror-watch) mirror_watch "$2" ;;
+  _mirror-watch) mirror_watch "$2" "${3:-}" ;;
   lb)
     [ $# -eq 2 ] || { echo "usage: $0 lb <log>" >&2; exit 2; }
     command -v cloud-provider-kind >/dev/null || { echo "::error::cloud-provider-kind is not on PATH" >&2; exit 1; }
@@ -93,7 +108,7 @@ case "${1:-}" in
     echo "kind-platform-stubs self-test: ok"
     ;;
   *)
-    echo "usage: $0 mirror-watch <minutes> <log> | lb <log> | hosts-toml | --self-test" >&2
+    echo "usage: $0 mirror-watch <minutes> <log> [<image-archive>] | lb <log> | hosts-toml | --self-test" >&2
     exit 2
     ;;
 esac

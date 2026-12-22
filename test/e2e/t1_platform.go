@@ -51,9 +51,6 @@ func t1CtxBudget(wait, argo time.Duration) time.Duration {
 // supplies it; on kind nothing can.
 const NeedsCloud AddOnExclusionKind = "needs-cloud"
 
-// kindPlatformCloud names the kind run in the withheld report and the staleness ratchet.
-const kindPlatformCloud = "kind"
-
 // kindStubbedAddOns are the catalog add-ons the kind run INSTALLS and OBSERVES but does not require
 // to converge, because what they need is a cloud service, not a chart that works. Keyed on the
 // catalog ID, like addOnExclusions.
