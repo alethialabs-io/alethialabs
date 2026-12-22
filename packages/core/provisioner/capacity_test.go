@@ -464,3 +464,23 @@ func TestCapacityRetryFromEnv(t *testing.T) {
 		t.Errorf("CapacityRetryWaits(2m) = %v", got)
 	}
 }
+
+// TestRunDeployWithCapacityRetryReadsTheSchedule pins that the deploy entry point reads the schedule
+// and says so when the value is unusable.
+func TestRunDeployWithCapacityRetryReadsTheSchedule(t *testing.T) {
+	var stderr bytes.Buffer
+	fd := &fakeDeploy{results: []fakeResult{{&PlanResult{ClusterName: "c"}, nil}}}
+	getenv := func(k string) string {
+		if k == CapacityRetryScheduleEnv {
+			return "soon"
+		}
+		return ""
+	}
+	res, err := runDeployWithCapacityRetry(context.Background(), DeployParams{Provider: "azure", Stderr: &stderr}, getenv, fd.run)
+	if err != nil || res == nil || fd.calls != 1 {
+		t.Fatalf("res=%v err=%v calls=%d", res, err, fd.calls)
+	}
+	if !strings.Contains(stderr.String(), CapacityRetryScheduleEnv) {
+		t.Errorf("an unusable schedule must be named in the log: %q", stderr.String())
+	}
+}

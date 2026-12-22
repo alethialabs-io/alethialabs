@@ -300,11 +300,17 @@ var defaultCapacityRetry = capacityRetryPolicy{
 // runs the WHOLE deploy again after a back-off (see the file comment for why that is safe, and
 // capacityRetryPolicy for how many times).
 func RunDeployWithCapacityRetry(ctx context.Context, params DeployParams) (*PlanResult, error) {
-	policy, note := capacityRetryFromEnv(os.Getenv)
+	return runDeployWithCapacityRetry(ctx, params, os.Getenv, RunDeployV2)
+}
+
+// runDeployWithCapacityRetry is RunDeployWithCapacityRetry with the environment and the deploy injected.
+func runDeployWithCapacityRetry(ctx context.Context, params DeployParams, getenv func(string) string,
+	deploy func(context.Context, DeployParams) (*PlanResult, error)) (*PlanResult, error) {
+	policy, note := capacityRetryFromEnv(getenv)
 	if note != "" && params.Stderr != nil {
 		fmt.Fprintln(params.Stderr, note)
 	}
-	return policy.run(ctx, params, RunDeployV2)
+	return policy.run(ctx, params, deploy)
 }
 
 // CapacityRetryScheduleEnv overrides the capacity-retry waits: a comma-separated list of durations,
