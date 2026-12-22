@@ -66,14 +66,22 @@ variables {
   provision_aks = false
 }
 
+# The vault name's per-deployment suffix comes from `random_string.key_vault_suffix`, which the
+# random provider decides at apply. Pinned here so the composed name is a literal every run can
+# assert; the property that matters about the suffix — it lives in STATE, not in a function of the
+# inputs — is pinned in section 6 (last in the file).
+override_resource {
+  target = random_string.key_vault_suffix
+  values = { result = "x7k2p" }
+}
+
 ################################################################################
-# 1. A name that FITS is never touched
+# 1. A stem that FITS is kept readable
+#
+# The budget is 24 = stem (at most 18) + "-" + 5 random characters.
 ################################################################################
 
-# The backward-compatibility guarantee. Every vault that exists today has a name inside the cap, so
-# the derivation must leave those byte-identical — a rename would force REPLACEMENT of the store
-# holding the environment's secrets.
-run "a_short_name_is_kept_verbatim" {
+run "a_short_name_is_kept_readable_and_suffixed" {
   command = plan
 
   variables {
@@ -82,48 +90,79 @@ run "a_short_name_is_kept_verbatim" {
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-prod-kv"
-    error_message = "A 15-character vault name must be kept verbatim, got ${local.azure_key_vault_name}."
+    condition     = local.azure_key_vault_name_stem == "alethia-prod-kv"
+    error_message = "A 15-character stem must be kept verbatim, got ${local.azure_key_vault_name_stem}."
+  }
+
+  assert {
+    condition     = local.azure_key_vault_name == "alethia-prod-kv-x7k2p"
+    error_message = "The vault name must be the stem plus the per-deployment suffix, got ${local.azure_key_vault_name}."
+  }
+
+  # What the module is handed is the suffixed name, not the bare stem — the bare stem is exactly the
+  # name the previous deployment's soft-deleted vault is still holding.
+  assert {
+    condition     = startswith(module.key_vault.vault_name, "alethia-prod-kv-") && endswith(module.key_vault.vault_name, "-x7k2p") && length(module.key_vault.vault_name) == 21
+    error_message = "The vault must be created under the suffixed name, got ${module.key_vault.vault_name}."
   }
 }
 
-# The exact boundary. 24 is legal, so it must NOT fall back — an off-by-one here would rename every
-# vault sitting exactly on the cap.
-run "a_name_exactly_at_the_cap_is_kept_verbatim" {
+# The exact boundary. A stem of 18 is the most the suffix leaves room for, so it must NOT fall back.
+run "a_stem_exactly_at_its_budget_is_kept_verbatim" {
   command = plan
 
   variables {
     project_name = "alethia-nl"
+    environment  = "prod"
+  }
+
+  assert {
+    condition     = local.azure_key_vault_name == "alethia-nl-prod-kv-x7k2p" && local.azure_key_vault_name_len == 24
+    error_message = "An 18-character stem must be kept and land on exactly 24, got ${local.azure_key_vault_name} (${local.azure_key_vault_name_len} chars)."
+  }
+}
+
+################################################################################
+# 2. A stem that OVERFLOWS falls back, and the name lands inside the cap
+################################################################################
+
+run "a_stem_one_over_its_budget_falls_back" {
+  command = plan
+
+  variables {
+    project_name = "alethia-nl"
+    environment  = "prod1"
+  }
+
+  assert {
+    condition     = local.azure_key_vault_name == "alethia-nl-5081d6a-x7k2p"
+    error_message = "A 19-character stem must fall back to truncate-plus-digest, got ${local.azure_key_vault_name}."
+  }
+}
+
+# The deployment that found the redeploy defect on prod (2026-12-21): its first vault was
+# "beta-az-production-kv", which stayed soft-deleted after the destroy, and the redeploy asked for
+# the same name. The new name cannot equal it.
+run "the_prod_redeploy_case_gets_a_name_the_old_vault_does_not_hold" {
+  command = plan
+
+  variables {
+    project_name = "beta-az"
     environment  = "production"
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-nl-production-kv" && local.azure_key_vault_name_len == 24
-    error_message = "A name of exactly 24 characters must keep the readable form, got ${local.azure_key_vault_name} (${local.azure_key_vault_name_len} chars)."
-  }
-}
-
-################################################################################
-# 2. A name that OVERFLOWS falls back, and lands inside the cap
-################################################################################
-
-# One character over is the first case that must fall back.
-run "a_name_one_over_the_cap_falls_back" {
-  command = plan
-
-  variables {
-    project_name = "alethia-nl"
-    environment  = "production1"
+    condition     = local.azure_key_vault_name == "beta-az-pr-c6764f2-x7k2p"
+    error_message = "Expected the suffixed fallback name, got ${local.azure_key_vault_name}."
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-nl-produ-53089e7"
-    error_message = "A 25-character name must fall back to truncate-plus-digest, got ${local.azure_key_vault_name}."
+    condition     = local.azure_key_vault_name != "beta-az-production-kv"
+    error_message = "The new name must not be the suffix-less name the soft-deleted vault holds."
   }
 }
 
-# THE case from #1873 — the e2e nightly's own environment, "<run_id>-<attempt>". This is the name
-# that failed at plan on every azure nightly run.
+# THE case from #1873 — the e2e nightly's own environment, "<run_id>-<attempt>".
 run "the_e2e_nightly_environment_fits" {
   command = plan
 
@@ -133,29 +172,28 @@ run "the_e2e_nightly_environment_fits" {
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-nl-30829-b7eda1b"
+    condition     = local.azure_key_vault_name == "alethia-nl-b7eda1b-x7k2p"
     error_message = "The e2e nightly environment must render a 24-char vault name, got ${local.azure_key_vault_name}."
   }
 
   assert {
-    condition     = local.azure_key_vault_name_len <= 24
-    error_message = "NAMING-002 produced ${local.azure_key_vault_name_len} chars — Azure caps Key Vault names at 24."
+    condition     = local.azure_key_vault_name_len <= 24 && length(local.azure_key_vault_name) == local.azure_key_vault_name_len
+    error_message = "NAMING-002 produced ${length(local.azure_key_vault_name)} chars (budgeted ${local.azure_key_vault_name_len}) — Azure caps Key Vault names at 24."
   }
 }
 
-# Azure rejects a name ending in a dash, so a truncation landing on one must trim it. `trimsuffix`
-# would only remove a single trailing dash; the derivation uses a regex so a run of them cannot
-# survive.
+# Azure rejects a doubled or trailing dash, so a truncation landing on one must trim it before the
+# digest's own dash is added.
 run "a_truncation_landing_on_a_hyphen_trims_it" {
   command = plan
 
   variables {
-    project_name = "alethia-labs-nl"
+    project_name = "alethia-l"
     environment  = "production"
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-labs-nl-68b6cf6"
+    condition     = local.azure_key_vault_name == "alethia-l-8f9803f-x7k2p"
     error_message = "A truncation landing on a hyphen must trim it, got ${local.azure_key_vault_name}."
   }
 }
@@ -165,8 +203,8 @@ run "a_truncation_landing_on_a_hyphen_trims_it" {
 ################################################################################
 
 # The reason the digest is over the FULL name and not the truncated stem. These two environments
-# share the first 16 characters exactly — under plain truncation they would resolve to ONE vault and
-# silently share every secret in it. Two runs of the nightly are precisely this shape.
+# share their first 10 characters — under plain truncation (and an unlucky suffix) they would resolve
+# to ONE vault and silently share every secret in it. Two runs of the nightly are precisely this shape.
 run "two_environments_sharing_a_prefix_get_distinct_names_a" {
   command = plan
 
@@ -176,8 +214,8 @@ run "two_environments_sharing_a_prefix_get_distinct_names_a" {
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-nl-30829-b7eda1b"
-    error_message = "Expected the -1 environment's own digest, got ${local.azure_key_vault_name}."
+    condition     = local.azure_key_vault_name_stem == "alethia-nl-b7eda1b"
+    error_message = "Expected the -1 environment's own digest, got ${local.azure_key_vault_name_stem}."
   }
 }
 
@@ -190,8 +228,8 @@ run "two_environments_sharing_a_prefix_get_distinct_names_b" {
   }
 
   assert {
-    condition     = local.azure_key_vault_name == "alethia-nl-30829-bf7c970"
-    error_message = "Expected the -2 environment's own digest (distinct from -1's b7eda1b), got ${local.azure_key_vault_name}."
+    condition     = local.azure_key_vault_name_stem == "alethia-nl-bf7c970"
+    error_message = "Expected the -2 environment's own digest (distinct from -1's b7eda1b), got ${local.azure_key_vault_name_stem}."
   }
 }
 
@@ -587,5 +625,54 @@ run "node_rg_the_longest_realistic_input_lands_inside_the_cap" {
   assert {
     condition     = local.azure_aks_node_resource_group == "MC_rg-alethia-labs-northwest-region-group-extended-production-eu-west-1_cb46f00" && length(local.azure_aks_node_resource_group) <= 80
     error_message = "The longest realistic input must land inside 80, got ${local.azure_aks_node_resource_group} (${length(local.azure_aks_node_resource_group)} chars)."
+  }
+}
+
+################################################################################
+# 6. An existing vault keeps its name
+#
+# `name` is ForceNew. A vault created before the suffix existed carries the bare
+# "<project_name>-<environment>-kv"; the template now hands the module a different name, and without
+# lifecycle.ignore_changes that would REPLACE the vault — and the environment's secrets — on the
+# upgrade apply. Two applies stand in for "created under one name, then offered another": the second
+# changes the derived name, and the vault must keep the one it was created with.
+#
+# Both run in the resource-group-scoped mode (the prod case's), so the group does not change between
+# them and the vault sees only the name change. Kept LAST in the file: these are the only runs that
+# leave state behind, and every plan run above must start from none.
+################################################################################
+
+run "the_vault_is_created_under_the_derived_name" {
+  command = apply
+
+  variables {
+    project_name                 = "alethia"
+    environment                  = "prod"
+    existing_resource_group_name = "alethia-beta-az"
+  }
+
+  assert {
+    condition     = startswith(module.key_vault.vault_name, "alethia-prod-kv-") && endswith(module.key_vault.vault_name, "-x7k2p") && length(module.key_vault.vault_name) == 21
+    error_message = "Expected the vault to be created as alethia-prod-kv-x7k2p, got ${module.key_vault.vault_name}."
+  }
+}
+
+run "a_changed_derived_name_does_not_rename_the_existing_vault" {
+  command = apply
+
+  variables {
+    project_name                 = "alethia"
+    environment                  = "stage"
+    existing_resource_group_name = "alethia-beta-az"
+  }
+
+  assert {
+    condition     = local.azure_key_vault_name == "alethia-stage-kv-x7k2p"
+    error_message = "Precondition of this test: the derived name must have changed, got ${local.azure_key_vault_name}."
+  }
+
+  assert {
+    condition     = startswith(module.key_vault.vault_name, "alethia-prod-kv-") && endswith(module.key_vault.vault_name, "-x7k2p") && length(module.key_vault.vault_name) == 21
+    error_message = "An existing vault must keep the name it was created with (lifecycle.ignore_changes on name), got ${module.key_vault.vault_name}."
   }
 }
