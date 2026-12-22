@@ -255,6 +255,7 @@
 		"jumpToLatest": "Jump to latest"
 	},
 	"failureSummary": {
+		"tryRegions": "Regions this account can use instead: {regions}.",
 		"andMore": " and {count} more",
 		"byCause": "Errors by cause",
 		"showMoreCauses": "{count, plural, one {Show # more cause} other {Show # more causes}}",

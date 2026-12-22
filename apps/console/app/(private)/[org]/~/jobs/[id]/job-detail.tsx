@@ -441,6 +441,8 @@ export function JobDetail({
 								logs={log.logs}
 								errorMessage={jobError}
 								executionMetadata={job.execution_metadata}
+								cloudIdentityId={job.cloud_identity_id}
+								configSnapshot={job.config_snapshot}
 							/>
 						</div>
 					)}

@@ -46,6 +46,7 @@ import {
 	connectors as connectorsTable,
 } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
+import { getRegionAvailability } from "@/lib/queries/capabilities";
 import { keysetTextPageInput } from "@/lib/queries/keyset";
 import { queryGitHubAppRepositoriesPage } from "@/lib/queries/github-app-repositories";
 
@@ -525,6 +526,14 @@ export const connectorsRouter = {
 	board: query
 		.input(connectorsBoardInput)
 		.handler(({ context, input }) => readConnectorsBoard(context.actor, input)),
+	/**
+	 * What the create screen's region picker needs about one cloud account: its home region (the
+	 * location of the resource group an Azure connection is scoped to) and the regions its capability
+	 * sync shows it cannot use. Reading it needs `view` on the cloud identity, checked by the query.
+	 */
+	regionAvailability: query
+		.input(z.object({ identityId: z.string().uuid() }).strict())
+		.handler(({ input }) => getRegionAvailability(input.identityId)),
 	/**
 	 * "Repositories the app can see" in the installed GitHub connector sheet (#8719): one keyset page
 	 * of the org's active installations' repositories, alphabetical, each with the projects that use

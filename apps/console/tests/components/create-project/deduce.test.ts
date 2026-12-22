@@ -16,7 +16,7 @@ import {
 	regionGroupForTimeZone,
 	repoName,
 } from "@/components/create-project/deduce";
-import { DEFAULT_REGION } from "@/lib/cloud-providers";
+import { DEFAULT_REGION, REGION_LABELS } from "@/lib/cloud-providers";
 
 const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const;
 
@@ -136,6 +136,39 @@ describe("deduceRegion", () => {
 		const us = deduceRegion({ provider: "hetzner", scanRegion: null, projects: [], timeZone: "America/Chicago" });
 		expect(us.reason).toBe("location");
 		expect(["ash", "hil"]).toContain(us.region);
+	});
+
+	// An Azure connection scoped to one resource group deploys into it, so the group's location is the
+	// start — ahead of the org's other projects and the person's time zone (prod beta run 12-22: the
+	// picker opened on West Europe, which that subscription cannot use, for a group in Sweden Central).
+	it("starts on the account's own region, ahead of other projects and the time zone", () => {
+		const projects = [{ project_name: "a", region: "westeurope", cloud_provider: "azure" }];
+		expect(
+			deduceRegion({
+				provider: "azure",
+				scanRegion: null,
+				projects,
+				timeZone: "Europe/Rome",
+				account: { homeRegion: "swedencentral", unavailable: [] },
+			}),
+		).toEqual({ region: "swedencentral", reason: "account" });
+	});
+
+	it("never starts on a region the account cannot use", () => {
+		const nearest = deduceRegion({
+			provider: "azure",
+			scanRegion: null,
+			projects: [{ project_name: "a", region: "westeurope", cloud_provider: "azure" }],
+			timeZone: "Europe/Rome",
+			account: { homeRegion: null, unavailable: ["westeurope"] },
+		});
+		expect(nearest.region).not.toBe("westeurope");
+		expect(nearest.reason).toBe("location");
+		// Every region blocked but one: that one, whatever the time zone or default say.
+		const only = Object.keys(REGION_LABELS.azure).filter((r) => r !== "swedencentral");
+		expect(
+			deduceRegion({ provider: "azure", scanRegion: null, projects: [], timeZone: "", account: { homeRegion: null, unavailable: only } }),
+		).toEqual({ region: "swedencentral", reason: "default" });
 	});
 
 	it("falls back to the cloud's default when nothing else says", () => {

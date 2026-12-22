@@ -44,6 +44,7 @@ import {
 import { FieldRow } from "./create-project-skeletons";
 import {
 	type AccountOption,
+	type AccountRegions,
 	type ExistingProject,
 	type RegionReason,
 	cloudAccounts,
@@ -274,6 +275,20 @@ export function CreateProjectScreen({
 	const values = form.getValues();
 	const { errors } = form.formState;
 
+	// What the chosen account says about regions: its home region (the resource group an Azure
+	// connection is scoped to) and the regions it cannot use. Null until read, and for no account.
+	const regionRead = useQuery({
+		...orpc.connectors.regionAvailability.queryOptions({ input: { identityId: values.identityId } }),
+		enabled: values.identityId !== "",
+	});
+	const accountRegions: AccountRegions | null =
+		regionRead.data && regionRead.data.identityId === values.identityId
+			? { homeRegion: regionRead.data.homeRegion, unavailable: regionRead.data.unavailable }
+			: null;
+	const accountRegionsKey = accountRegions
+		? `${values.identityId}|${accountRegions.homeRegion ?? ""}|${accountRegions.unavailable.join(",")}`
+		: "";
+
 	// The import's repositories, each following its own scan; the ONE proposal for all of them once
 	// every scan has finished; and what it would cost on each account of the chosen cloud.
 	const repos = values.source === "import" ? values.repos : [];
@@ -396,12 +411,37 @@ export function CreateProjectScreen({
 	// draft, untouched — moves to the one nearest the browser, when that is where deduction now lands.
 	useEffect(() => {
 		if (!wizard.ready || wizard.restored || timeZone === "" || form.getFieldState("region").isDirty) return;
-		const deduced = deduceRegion({ provider: form.getValues("provider"), scanRegion: null, projects: existing, timeZone });
+		const deduced = deduceRegion({
+			provider: form.getValues("provider"),
+			scanRegion: null,
+			projects: existing,
+			timeZone,
+			account: accountRegions,
+		});
 		if (deduced.reason === "location" && deduced.region !== form.getValues("region")) {
 			form.setValue("region", deduced.region);
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the wizard boots knowing the time zone
 	}, [wizard.ready, timeZone]);
+
+	// Once the chosen account's regions are read: a region nobody chose starts where the account lives
+	// (an Azure resource group's location), and a region the account cannot use is never kept — even a
+	// restored or typed one, since deploying there would fail.
+	useEffect(() => {
+		if (!wizard.ready || accountRegions === null) return;
+		const current = form.getValues("region");
+		const blocked = accountRegions.unavailable.includes(current);
+		if (!blocked && (wizard.restored || form.getFieldState("region").isDirty)) return;
+		const deduced = deduceRegion({
+			provider: form.getValues("provider"),
+			scanRegion: null,
+			projects: existing,
+			timeZone,
+			account: accountRegions,
+		});
+		if (deduced.region !== current) form.setValue("region", deduced.region);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the account says
+	}, [wizard.ready, accountRegionsKey]);
 
 	const nameRuleOk = projectSchema.shape.project_name.safeParse(values.name.trim()).success;
 	const { availability, checking, failed: checkFailed } = useNameAvailability(values.name, nameRuleOk);
@@ -416,7 +456,7 @@ export function CreateProjectScreen({
 	const needsCloud = sourceNeedsCloud(source);
 	const provider = values.provider;
 	const cloudName = PROVIDERS[provider].shortName;
-	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone });
+	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone, account: accountRegions });
 	const slug = availability?.slug ?? slugify(values.name, "project");
 	const taken =
 		errors.name === undefined && availability?.available === false
@@ -545,6 +585,7 @@ export function CreateProjectScreen({
 								provider={provider}
 								value={values.region}
 								onChange={(region) => form.setValue("region", region, { shouldDirty: true })}
+								unavailable={accountRegions?.unavailable}
 							/>
 							{values.region === regionDeduced.region ? (
 								<span className="text-ui-xs text-muted-foreground">
