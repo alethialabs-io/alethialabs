@@ -25,14 +25,14 @@
 // Keep this module's import graph free of lib/auth and lib/authz/guard, and never add `"use server"`.
 // tests/lib/promotions/lifecycle-import.test.ts holds that line.
 
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { planDigestOf } from "@/lib/approvals/plan-binding";
 import { requireApplyAuthorization } from "@/lib/approvals/types";
 import { signedJob } from "@/lib/db/signed-job";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { getPreviousEnvironmentCost } from "@/lib/cost/previous-environment-cost";
 import { getServiceDb } from "@/lib/db";
-import { transitionEnv } from "@/lib/db/env-status";
+import { liveDeployedHashSql, tornDownSql, transitionEnv } from "@/lib/db/env-status";
 import {
 	environmentCost,
 	environmentDrift,
@@ -215,8 +215,16 @@ async function buildGateContext(
 	} = applyClassificationEnforcement(rawRules, rulesRow?.approvers ?? null, enforcing);
 
 	// Predecessor = the source env this promotion came from.
+	// The fingerprint is read through `liveDeployedHashSql`: NULL once the source was torn down (a
+	// DESTROY succeeded with no DEPLOY since), so a source destroyed before #9810 cleared the column
+	// on destroy cannot pass as having deployed this design.
 	const [src] = await db
-		.select()
+		.select({
+			id: projectEnvironments.id,
+			deployed_config_hash: liveDeployedHashSql(),
+			last_deployed_at: projectEnvironments.last_deployed_at,
+			torn_down: tornDownSql(sql`${promotion.source_environment_id}::uuid`),
+		})
 		.from(projectEnvironments)
 		.where(eq(projectEnvironments.id, promotion.source_environment_id))
 		.limit(1);
@@ -230,8 +238,9 @@ async function buildGateContext(
 		? {
 				exists: true,
 				deployedHash: src.deployed_config_hash,
-				// No drift record yet → no evidence of drift, treat as in-sync.
-				inSync: drift ? drift.in_sync : true,
+				// No drift record yet → no evidence of drift, treat as in-sync. A drift record from before
+				// a teardown describes infrastructure that is gone; the NULL fingerprint fails the gate.
+				inSync: drift && src.torn_down !== true ? drift.in_sync : true,
 				lastDeployedAt: src.last_deployed_at,
 			}
 		: null;
