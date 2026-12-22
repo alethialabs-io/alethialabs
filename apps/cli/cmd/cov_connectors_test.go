@@ -227,6 +227,8 @@ func connResetConnectorFlags(t *testing.T) {
 		connectorAzureTenantID = ""
 		connectorAzureClientID = ""
 		connectorAzureManual = false
+		connectorAzureResourceGroup = ""
+		connectorAzureIdentityResourceGroup = ""
 		connectorAlibabaRegion = ""
 		connectorAlibabaDir = ""
 		connectorAlibabaRoleArn = ""
@@ -931,6 +933,49 @@ func TestConn_AzureManualFlowSubmitsPastedIds(t *testing.T) {
 		" 33333333-3333-3333-3333-333333333333 ",
 	)
 	exited, code, err := connInvoke(t, run, "connector", "azure", "--subscription", "sub-1", "--manual")
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if exited {
+		t.Fatalf("unexpected fatal exit (code %d)", code)
+	}
+}
+
+// TestConn_AzureResourceGroupFlagsAreChecked pins that a malformed group, and an identity group given
+// with ready-made ids (no setup would place it), are usage errors before anything runs.
+func TestConn_AzureResourceGroupFlagsAreChecked(t *testing.T) {
+	for name, args := range map[string][]string{
+		"malformed group": {"connector", "azure", "--subscription", "sub-1", "--manual", "--resource-group", "no/slash"},
+		"identity group with ids": {"connector", "azure", "--subscription", "sub-1", "--tenant-id", "t1", "--client-id", "c1",
+			"--resource-group", "team-payments", "--identity-resource-group", "ids"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := connEnv(t, connFakeAPI{})
+			connNoCloudCLIs(t)
+			connStubForm(t, nil)
+			exited, code, err := connInvoke(t, run, args...)
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			if !exited || code != clierr.ExitUsage {
+				t.Fatalf("exited=%v code=%d, want a fatal exit(%d)", exited, code, clierr.ExitUsage)
+			}
+		})
+	}
+}
+
+// TestConn_AzureManualFlowWithAResourceGroupConnects pins the scoped --manual path: the group rides
+// into the command shown and the connection, and the pasted ids are submitted.
+func TestConn_AzureManualFlowWithAResourceGroupConnects(t *testing.T) {
+	run := connEnv(t, connFakeAPI{})
+	connNoCloudCLIs(t)
+	connStubFormTyping(t,
+		"11111111-1111-1111-1111-111111111111",
+		"22222222-2222-2222-2222-222222222222",
+		"33333333-3333-3333-3333-333333333333",
+	)
+	exited, code, err := connInvoke(t, run, "connector", "azure", "--subscription", "sub-1", "--manual",
+		"--resource-group", "team-payments", "--identity-resource-group", "ids")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
