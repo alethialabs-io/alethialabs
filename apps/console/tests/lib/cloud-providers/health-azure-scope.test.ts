@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ permissionsScope: [] as unknown[] }));
+const h = vi.hoisted(() => ({ permissionsScope: [] as unknown[], selfTrust: null as string | null }));
 
 vi.mock("@/lib/cloud-providers/session/azure", () => ({
 	assumeAzureIdentity: () => ({ getToken: async () => ({ token: "arm-token" }) }),
@@ -21,6 +21,7 @@ vi.mock("@/lib/cloud-providers/permissions/preflight", () => ({
 		return { status: "current", requiredVersion: 1, roleVersion: 1, evidence: "tag", missing: [] };
 	},
 	missingPermissionLabels: () => [],
+	azureSelfTrustFindingFor: async () => h.selfTrust,
 }));
 
 import { probeAzureHealth } from "@/lib/cloud-providers/health/azure";
@@ -39,6 +40,7 @@ let answer: (url: string) => number = () => 200;
 beforeEach(() => {
 	urls = [];
 	h.permissionsScope = [];
+	h.selfTrust = null;
 	answer = () => 200;
 	vi.stubGlobal(
 		"fetch",
@@ -72,5 +74,13 @@ describe("probeAzureHealth — scope", () => {
 		const r = await probeAzureHealth({ org_id: "org", credentials: credentials("team-payments") });
 		expect(r.status).toBe("disconnected");
 		expect(r.error).toContain("resource group team-payments");
+	});
+
+	// An identity that can rewrite its own trust marks the connection; it does not disconnect it.
+	it("an identity that can rewrite its own trust is a finding on a connected connection", async () => {
+		h.selfTrust = "Security: this managed identity can write its own federated credentials";
+		const r = await probeAzureHealth({ org_id: "org", credentials: credentials() });
+		expect(r.status).toBe("degraded");
+		expect(r.missingPermissions).toEqual([h.selfTrust]);
 	});
 });
