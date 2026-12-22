@@ -194,6 +194,10 @@ func (c Container) Run(ctx context.Context, spec Spec, _ Job) error {
 		childEnv = append(dropEnvKey(childEnv, "AWS_SHARED_CREDENTIALS_FILE"), awsEnv...)
 		sort.Strings(childEnv)
 	}
+	if azEnv := azureOIDCTokenFileEnv(childEnv); len(azEnv) > 0 {
+		childEnv = append(childEnv, azEnv...)
+		sort.Strings(childEnv)
+	}
 	if c.Engines != nil {
 		if err := c.Engines.validate(spec.WorkDir); err != nil {
 			return fmt.Errorf("container sandbox: %w", err)
