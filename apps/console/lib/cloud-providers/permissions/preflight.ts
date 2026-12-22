@@ -26,7 +26,10 @@ import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
 import {
 	type AzureConnectorScope,
+	azureIdentityCandidates,
+	azureSelfTrustFinding,
 	checkAzureConnectorPermissions,
+	identityIdFromToken,
 	principalIdFromToken,
 	restAzurePort,
 } from "./azure";
@@ -102,6 +105,35 @@ export function azureConnectorPermissions(
 	return bounded(AZURE_CONNECTOR_PERMISSIONS_VERSION, () =>
 		checkAzureConnectorPermissions(connection, principalIdFromToken(accessToken), restAzurePort(accessToken)),
 	);
+}
+
+/**
+ * The security finding for an Azure managed identity that can rewrite its own federated credentials, or
+ * null. A finding, not a refusal: it marks the connection and names the fix, and plans still run —
+ * every connection made before the setups locked the identity has it, and refusing them all would be
+ * an outage, not a control. Bounded like the permission check; past the budget there is no finding.
+ */
+export async function azureSelfTrustFindingFor(
+	accessToken: string,
+	connection: AzureConnectorScope,
+	clientId: string,
+): Promise<string | null> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PREFLIGHT_BUDGET_MS);
+	});
+	try {
+		return await Promise.race([
+			azureSelfTrustFinding(
+				azureIdentityCandidates(connection, identityIdFromToken(accessToken)),
+				clientId,
+				restAzurePort(accessToken),
+			),
+			timeout,
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** Checks an Alibaba RAM role with STS credentials already assumed into it. */

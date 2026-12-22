@@ -18,8 +18,8 @@
 # Administrator on a group and nothing above it, or a subscription shared with other teams. The group
 # is used if it exists and created if it does not (creating one needs rights on the subscription).
 # In that mode:
-#   - the managed identity lives in that group too (or in ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP, an
-#     existing group, if you would rather keep it out of the provisioner's reach);
+#   - the managed identity does NOT live in that group: it stays in its own group (alethia-connector,
+#     created here, or ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP), which the role is never assigned on;
 #   - the custom role's only assignable scope is the group, and it is named
 #     "Alethia Provisioner - <group> (<first 8 of the subscription id>)", because role names are
 #     unique across a tenant;
@@ -29,6 +29,15 @@
 #   - a separate, read-only "Alethia Catalog Reader" role is assigned on the subscription for the
 #     region, VM size, quota and version catalog only — no resource is readable through it. Skip it
 #     with ALETHIA_AZURE_CATALOG_READER=0; the console then offers only what it can see.
+#
+# THE IDENTITY CANNOT CHANGE ITSELF (both scopes). The provisioner must be able to write federated
+# credentials — the project templates create them for in-cluster workload identities — and Azure RBAC
+# cannot narrow that by resource (ABAC conditions exist only for Storage data actions). So the trust
+# on THIS identity is protected by a ReadOnly management lock on the identity, which inherits to its
+# federated credentials and overrides every role. The provisioner holds no Microsoft.Authorization/locks
+# action and cannot remove it; re-running this script, as an Owner, lifts and restores it. The identity
+# is also given Reader on itself, so Alethia can see that lock and say so if it is missing. Skip the
+# lock with ALETHIA_AZURE_LOCK_IDENTITY=0 (not recommended).
 
 set -euo pipefail
 
@@ -76,6 +85,12 @@ ROLE_NAME="${ROLE_BASE_NAME}"
 SCOPE_RG="${ALETHIA_AZURE_RESOURCE_GROUP:-}"
 IDENTITY_RG="${ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP:-}"
 CATALOG_READER="${ALETHIA_AZURE_CATALOG_READER:-1}"
+LOCK_IDENTITY="${ALETHIA_AZURE_LOCK_IDENTITY:-1}"
+# Re-create the identity in its own group when an earlier setup put it in the scoped group.
+MIGRATE_IDENTITY="${ALETHIA_AZURE_MIGRATE_IDENTITY:-0}"
+LOCK_NAME="alethia-identity-readonly"
+# Built-in Reader: the identity reads itself (and so the lock on itself), nothing else.
+READER_ROLE_ID="acdd72a7-3385-48ef-bd42-f606fba81ae7"
 # Azure's resource group rule: 1-90 letters, digits, underscores, parentheses, hyphens and periods,
 # not ending in a period. Checked here so a typo fails before anything is created.
 RG_RE='^[-A-Za-z0-9_.()]{1,90}$'
@@ -87,6 +102,12 @@ for group in "${SCOPE_RG}" "${IDENTITY_RG}"; do
 done
 if [ -n "${IDENTITY_RG}" ] && [ -z "${SCOPE_RG}" ]; then
   echo "ERROR: ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP only applies with ALETHIA_AZURE_RESOURCE_GROUP." >&2
+  exit 1
+fi
+# The identity's group must be one the provisioner role is NOT assigned on.
+if [ -n "${SCOPE_RG}" ] && [ "${IDENTITY_RG:-${RG_NAME}}" = "${SCOPE_RG}" ]; then
+  echo "ERROR: the managed identity cannot live in the group it provisions into (${SCOPE_RG}): the role there" >&2
+  echo "       could rewrite its own trust. Use a separate group (ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP)." >&2
   exit 1
 fi
 
@@ -110,7 +131,7 @@ CATALOG_READER_DESCRIPTION="Read-only Azure catalog for an Alethia connection sc
 CATALOG_READER_ACTIONS='"Microsoft.Resources/subscriptions/locations/read","Microsoft.Resources/subscriptions/providers/read","Microsoft.Compute/skus/read","Microsoft.Compute/locations/usages/read","Microsoft.Network/locations/usages/read","Microsoft.ContainerService/locations/kubernetesversions/read","Microsoft.DBforPostgreSQL/locations/capabilities/read","Microsoft.DBforMySQL/locations/capabilities/read"'
 # <<< generated:azure-scope
 if [ -n "${SCOPE_RG}" ]; then
-  RG_NAME="${IDENTITY_RG:-${SCOPE_RG}}"
+  RG_NAME="${IDENTITY_RG:-${RG_NAME}}"
   ROLE_NAME="${ROLE_BASE_NAME} - ${SCOPE_RG} (${SUBSCRIPTION_ID:0:8})"
   ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${SCOPE_RG}"
   ROLE_NOT_ACTIONS="${RESOURCE_GROUP_NOT_ACTIONS}"
@@ -161,13 +182,32 @@ echo ""
 if [ -n "${SCOPE_RG}" ]; then
   echo "==> Using resource group ${SCOPE_RG} (created if it does not exist)..."
   create_rg_in_allowed_location "${SCOPE_RG}"
-  if [ "${RG_NAME}" != "${SCOPE_RG}" ]; then
-    # The identity's own group must already exist: it is the customer's choice where it lives.
+  SCOPE_LOCATION="${LOCATION}"
+  # An earlier setup (before the identity had its own group) put it in the scoped group. Keep using it,
+  # so the connection keeps its client id and keeps working; it is locked below like any other. Moving it
+  # means a new identity (a new client id), so it is done only when asked.
+  if [ "${MIGRATE_IDENTITY}" != "1" ] && az identity show --name "${UAMI_NAME}" --resource-group "${SCOPE_RG}" -o none 2>/dev/null; then
+    echo "WARNING: the managed identity ${UAMI_NAME} is in ${SCOPE_RG}, the group it provisions into. It keeps working," >&2
+    echo "  and it is locked below, but the safe place for it is its own group. To move it, re-run with" >&2
+    echo "  ALETHIA_AZURE_MIGRATE_IDENTITY=1 (that creates a new identity in ${RG_NAME}: paste its Client ID into" >&2
+    echo "  Alethia with Re-run setup), then delete the old one:" >&2
+    echo "    az identity delete --name ${UAMI_NAME} --resource-group ${SCOPE_RG}" >&2
+    RG_NAME="${SCOPE_RG}"
+  elif [ -n "${IDENTITY_RG}" ]; then
+    # A group you named must already exist: it is your choice where the identity lives.
     if ! az group show --name "${RG_NAME}" -o none 2>/dev/null; then
       echo "ERROR: ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP=${RG_NAME} does not exist (or you cannot read it)." >&2
       exit 1
     fi
+  else
+    echo "==> Creating the identity's own resource group ${RG_NAME}..."
+    if ! create_rg_in_allowed_location "${RG_NAME}"; then
+      echo "ERROR: could not create ${RG_NAME} for the managed identity. Ask for an existing group the role will" >&2
+      echo "       NOT be assigned on, and pass it as ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP." >&2
+      exit 1
+    fi
   fi
+  LOCATION="${SCOPE_LOCATION}"
 
   echo ""
   echo "==> Checking the resource providers the templates use are registered..."
@@ -199,10 +239,15 @@ fi
 
 echo ""
 echo "==> Creating the User-Assigned Managed Identity ${UAMI_NAME} (${LOCATION})..."
+# A re-run first lifts the lock this script put on the identity, so the identity and its trust can be
+# updated; it is restored at the end.
+az lock delete --name "${LOCK_NAME}" --resource-group "${RG_NAME}" --resource-name "${UAMI_NAME}" \
+  --resource-type Microsoft.ManagedIdentity/userAssignedIdentities -o none 2>/dev/null || true
 # Idempotent — az identity create reconciles an existing identity.
 az identity create --name "${UAMI_NAME}" --resource-group "${RG_NAME}" --location "${LOCATION}" -o none
 CLIENT_ID=$(az identity show --name "${UAMI_NAME}" --resource-group "${RG_NAME}" --query clientId -o tsv)
 PRINCIPAL_ID=$(az identity show --name "${UAMI_NAME}" --resource-group "${RG_NAME}" --query principalId -o tsv)
+IDENTITY_ID="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${RG_NAME}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${UAMI_NAME}"
 echo "    Client ID:    ${CLIENT_ID}"
 
 echo ""
@@ -350,6 +395,23 @@ JSON
     echo "  Administrator there). The connection still works; the console offers only the regions and sizes it can see." >&2
   fi
   rm -f "${CATALOG_JSON}"
+fi
+
+echo ""
+echo "==> Locking the managed identity so nothing can change its trust..."
+# Reader on itself first (a lock would refuse the assignment), so Alethia can see the lock.
+az role assignment list --assignee "${PRINCIPAL_ID}" --role "${READER_ROLE_ID}" --scope "${IDENTITY_ID}" \
+  --query "[0].id" -o tsv 2>/dev/null | grep -q . \
+  || az role assignment create --assignee-object-id "${PRINCIPAL_ID}" --assignee-principal-type ServicePrincipal \
+       --role "${READER_ROLE_ID}" --scope "${IDENTITY_ID}" -o none
+if [ "${LOCK_IDENTITY}" != "0" ]; then
+  az lock create --name "${LOCK_NAME}" --lock-type ReadOnly --resource-group "${RG_NAME}" \
+    --resource-name "${UAMI_NAME}" --resource-type Microsoft.ManagedIdentity/userAssignedIdentities \
+    --notes "Alethia: the provisioner may not change its own trust. Re-run alethia-azure-setup.sh to update it." -o none
+  echo "    ReadOnly lock ${LOCK_NAME} on ${UAMI_NAME} (re-running this script lifts and restores it)."
+else
+  echo "WARNING: ALETHIA_AZURE_LOCK_IDENTITY=0 — the identity is not locked. Alethia reports it as able to" >&2
+  echo "  rewrite its own federated credentials." >&2
 fi
 
 echo ""

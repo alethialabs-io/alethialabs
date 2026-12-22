@@ -67,9 +67,9 @@ command. The setup uses the group, or creates it if you have rights on the subsc
 With a resource group scope:
 
 - Projects deploy into the group. Alethia never changes or deletes the group itself.
-- The managed identity and the role **Alethia Provisioner - &lt;group&gt; (&lt;subscription
-  prefix&gt;)** live in the group. The role cannot register resource providers or purge deleted
-  key vaults, so the setup registers the providers for you.
+- The role **Alethia Provisioner - &lt;group&gt; (&lt;subscription prefix&gt;)** is assigned on the
+  group only. It cannot register resource providers or purge deleted key vaults, so the setup
+  registers the providers for you. The managed identity stays in its own group, `alethia-connector`.
 - A read-only **Alethia Catalog Reader** role on the subscription lists regions, VM sizes, quotas and
   versions. It cannot read any resource. Set `ALETHIA_AZURE_CATALOG_READER=0` to skip it.
 - A destroyed project's key vault stays soft-deleted for 7 days.
@@ -84,6 +84,7 @@ in another resource group.
 | User-assigned managed identity | A plain ARM resource in your subscription. |
 | Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
+| `alethia-identity-readonly` lock | A read-only lock on the managed identity, so no role can change its trust. Running the setup again lifts and restores it. |
 
 ### Assign the least-privilege role
 

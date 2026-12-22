@@ -139,6 +139,38 @@ type AzureIDs struct {
 	TenantID       string
 	ClientID       string
 	SubscriptionID string
+	// ResourceGroup is the one group a resource-group-scoped setup assigned the role on, as the setup
+	// printed it (`resource_group=`); empty for the subscription scope.
+	ResourceGroup string
+}
+
+// The environment variables alethia-azure-setup.sh reads its scope from. Named once, here, so the CLI
+// sets exactly what the script reads (TestAzureSetupScopeEnvMatchesTheScript pins it).
+const (
+	AzureResourceGroupEnv         = "ALETHIA_AZURE_RESOURCE_GROUP"
+	AzureIdentityResourceGroupEnv = "ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP"
+)
+
+// AzureSetupScope is the scope the Azure setup creates the connection with. The zero value is the
+// subscription scope.
+type AzureSetupScope struct {
+	// ResourceGroup scopes the provisioner role to this one group.
+	ResourceGroup string
+	// IdentityResourceGroup is an existing group to hold the managed identity, instead of the
+	// setup's own; never ResourceGroup.
+	IdentityResourceGroup string
+}
+
+// Env is the scope as the environment assignments the setup script reads.
+func (s AzureSetupScope) Env() []string {
+	var env []string
+	if s.ResourceGroup != "" {
+		env = append(env, AzureResourceGroupEnv+"="+s.ResourceGroup)
+	}
+	if s.IdentityResourceGroup != "" {
+		env = append(env, AzureIdentityResourceGroupEnv+"="+s.IdentityResourceGroup)
+	}
+	return env
 }
 
 // RunAzureSetup writes the embedded installer to a temp file, runs it against
@@ -147,13 +179,20 @@ type AzureIDs struct {
 // in the subscription and prints its client id — no platform app id is injected.
 // subject is the organization's connector subject, which the federated credential pins.
 func RunAzureSetup(script, subscriptionID, subject string) (*AzureIDs, error) {
+	return RunAzureSetupScoped(script, subscriptionID, subject, AzureSetupScope{})
+}
+
+// RunAzureSetupScoped is RunAzureSetup with a scope: the resource group the role is assigned on, and
+// the group the identity lives in, passed as the environment the script reads.
+func RunAzureSetupScoped(script, subscriptionID, subject string, scope AzureSetupScope) (*AzureIDs, error) {
 	path, cleanup, err := writeTemp("alethia-azure-setup-*.sh", script)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
 
-	output, err := runStreamingEnv([]string{subjectEnv(subject)}, "bash", path, subscriptionID)
+	env := append([]string{subjectEnv(subject)}, scope.Env()...)
+	output, err := runStreamingEnv(env, "bash", path, subscriptionID)
 	if err != nil {
 		return nil, fmt.Errorf("azure setup failed: %w", err)
 	}
@@ -168,9 +207,15 @@ func RunAzureSetup(script, subscriptionID, subject string) (*AzureIDs, error) {
 		TenantID:       values["tenant_id"],
 		ClientID:       values["client_id"],
 		SubscriptionID: values["subscription_id"],
+		ResourceGroup:  values["resource_group"],
 	}
 	if ids.TenantID == "" || ids.ClientID == "" || ids.SubscriptionID == "" {
 		return nil, fmt.Errorf("azure setup did not return all required IDs")
+	}
+	// A scoped setup that printed no group (or another one) did not do what was asked: storing the
+	// connection without it would deploy as if subscription-scoped into a group-scoped role.
+	if scope.ResourceGroup != "" && !strings.EqualFold(ids.ResourceGroup, scope.ResourceGroup) {
+		return nil, fmt.Errorf("azure setup was asked for resource group %q but reported %q", scope.ResourceGroup, ids.ResourceGroup)
 	}
 	return ids, nil
 }
