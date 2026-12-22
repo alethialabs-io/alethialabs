@@ -636,6 +636,10 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 		"ALETHIA_RECEIPT_SIGNING_KEY="+base64.StdEncoding.EncodeToString(priv),
 		"ALETHIA_CLUSTER_READY_TIMEOUT="+resolveT2ClusterReadyTimeout(p),
 		"ALETHIA_ARGOCD_TEMPLATES_DIR="+filepath.Join(root, "infra", "templates", "argocd"),
+		// ONE in-region capacity retry, which is what the deploy wait prices
+		// (t2CapacityRetryAllowance). A region still refusing ends the leg as a capacity failure,
+		// and the nightly re-runs it in another pool entry instead of this job waiting it out.
+		provisioner.CapacityRetryScheduleEnv+"="+t2CapacityRetrySchedule(),
 	)
 	cmd.Env = append(cmd.Env, t2SandboxEnv(t)...)
 	// Keyless DB auth needs no runner switch: since #1513 an iam_auth binding is keyless
