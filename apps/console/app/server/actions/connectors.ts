@@ -75,6 +75,26 @@ export type CloudAccount = {
 	missingPermissions?: string[];
 	/** Why verification failed (set when `status === "failed"`). */
 	lastError?: string;
+	/**
+	 * True when this keyless account's trust still names the earlier shared subject and it is not
+	 * verifying (`needsTrustUpgrade`): its row offers "Re-run setup" as the primary action.
+	 */
+	needsResetup?: boolean;
+	/**
+	 * The public identifiers the account was set up with, so "Re-run setup" opens the connect sheet
+	 * filled in for THIS account. Identifiers only — never a token or a sealed credential.
+	 */
+	setup?: CloudAccountSetup;
+};
+
+/** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */
+export type CloudAccountSetup = {
+	roleArn?: string;
+	projectId?: string;
+	projectNumber?: string;
+	tenantId?: string;
+	clientId?: string;
+	subscriptionId?: string;
 };
 
 export type ConnectorWithConnection = Connector & {
