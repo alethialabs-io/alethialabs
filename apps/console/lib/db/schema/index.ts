@@ -75,3 +75,4 @@ export * from "./git-app";
 export * from "./gitops-credential-bindings";
 export * from "./cli-idempotency";
 export * from "./inspector";
+export * from "./connector-pairings";

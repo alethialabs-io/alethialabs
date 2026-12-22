@@ -15,6 +15,8 @@ import {
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
+import { useConnectorPairing } from "@/components/connectors/use-connector-pairing";
+import { PairingNote } from "@/components/connectors/pairing-note";
 import { awsConnectWizard, extractAwsRoleArn } from "@/components/cloud-connect/cloud-connect.wizard";
 import { type ConnectSession, useConnectWizard } from "@/components/cloud-connect/use-connect-wizard";
 import { downloadFile } from "@/components/cloud-connect/download-file";
@@ -39,10 +41,17 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	});
 	const { form } = flow.wizard;
 
+	// The setup hands the role ARN straight back to this sheet (auto-pairing; off unless enabled).
+	const pairing = useConnectorPairing("aws", method === "cli", (values) => {
+		if (values.cloud !== "aws") return false;
+		form.setValue("roleArn", values.roleArn, { shouldDirty: true, shouldValidate: true });
+		return true;
+	});
+
 	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// This organization's id, which the role's trust pins, and — on a self-hosted console — its OWN
 	// issuer (the script defaults to the hosted one). Creates the OIDC provider + role.
-	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("aws"), session.trustSubject, issuerUrl);
+	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("aws"), session.trustSubject, issuerUrl, pairing.args);
 	const terraformCmd = `terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "issuer_url=${issuerUrl}"`;
 
 	/** A paste of the script's whole output keeps only the role ARN in it. */
@@ -145,6 +154,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>
 								<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							<PairingNote pairing={pairing} />
 							<div className="flex flex-wrap gap-2">
 								<Button
 									onClick={() => window.open(CLOUD_SHELL_URL, "_blank", "noopener,noreferrer")}

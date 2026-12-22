@@ -61,6 +61,9 @@ vi.mock("@/lib/reconcile/ai-holds", () => ({ releaseStrandedAiHolds: vi.fn(async
 vi.mock("@/lib/kubeconfig-mint/sweep", () => ({
 	sweepExpiredKubeconfigMints: vi.fn(async () => ({ expired: 0, cancelledJobs: 0, deleted: 0 })),
 }));
+vi.mock("@/lib/connectors/pairing-sweep", () => ({
+	sweepExpiredPairings: vi.fn(async () => ({ deleted: 0 })),
+}));
 vi.mock("@/lib/rate-limit", () => ({
 	sweepExpiredRateLimitBuckets: vi.fn(async () => ({ deleted: 0 })),
 }));
@@ -277,6 +280,7 @@ describe("tick — fan-out", () => {
 		// Each ran under a heartbeat.
 		const tasks = getHeartbeats().map((h) => h.task).sort();
 		expect(tasks).toEqual([
+			"connector-pairing-sweep",
 			"credit-notice-send",
 			"credit-notice-sweep",
 			"drift-schedule",
