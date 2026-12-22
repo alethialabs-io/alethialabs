@@ -11,7 +11,11 @@
 
 import type { CloudIdentity } from "@/lib/db/schema";
 import { azureScopePath } from "../permissions/azure";
-import { azureConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
+import {
+	azureConnectorPermissions,
+	azureSelfTrustFindingFor,
+	missingPermissionLabels,
+} from "../permissions/preflight";
 import { assumeAzureIdentity } from "../session/azure";
 import { type HealthResult, errorMessage } from "./types";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -153,6 +157,10 @@ export async function probeAzureHealth(
 		// (lib/cloud-providers/permissions).
 		const check = await azureConnectorPermissions(token, { subscriptionId, resourceGroup });
 		missingPermissions.push(...missingPermissionLabels(check));
+
+		// An identity that can rewrite its own trust is a finding on the connection (not a refusal).
+		const selfTrust = await azureSelfTrustFindingFor(token, { subscriptionId, resourceGroup }, clientId);
+		if (selfTrust) missingPermissions.push(selfTrust);
 
 		return {
 			status: missingPermissions.length > 0 ? "degraded" : "connected",

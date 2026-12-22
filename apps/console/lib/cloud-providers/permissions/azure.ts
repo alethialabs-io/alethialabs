@@ -54,6 +54,10 @@ export interface AzureArmPort {
 	permissions(scope: string): Promise<AzurePermissionEntry[]>;
 	/** The ABAC conditions on the principal's role assignments at the scope (null = an unconditioned assignment). */
 	assignmentConditions(scope: string, principalId: string): Promise<(string | null)[]>;
+	/** The client id of the managed identity with this ARM id; throws when it cannot be read. */
+	identityClientId(identityId: string): Promise<string | null>;
+	/** The levels of the management locks on this resource (`ReadOnly`, `CanNotDelete`). */
+	lockLevels(resourceId: string): Promise<string[]>;
 }
 
 /** Where a connection's role is assigned: the subscription, or one resource group in it. */
@@ -107,16 +111,31 @@ function values(body: unknown): unknown[] {
 	return isRecord(body) && Array.isArray(body.value) ? body.value : [];
 }
 
-/** The object id (`oid`) of the principal an ARM access token was issued to, or null. */
-export function principalIdFromToken(token: string): string | null {
+/** One string claim of an ARM access token, or null. */
+function tokenClaim(token: string, name: string): string | null {
 	const payload = token.split(".")[1];
 	if (!payload) return null;
 	try {
 		const claims: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-		return isRecord(claims) && typeof claims.oid === "string" ? claims.oid : null;
+		const value = isRecord(claims) ? claims[name] : undefined;
+		return typeof value === "string" ? value : null;
 	} catch {
 		return null;
 	}
+}
+
+/** The object id (`oid`) of the principal an ARM access token was issued to, or null. */
+export function principalIdFromToken(token: string): string | null {
+	return tokenClaim(token, "oid");
+}
+
+/**
+ * The ARM resource id of the managed identity a token was issued to (`xms_mirid`), or null. Entra
+ * stamps it on managed-identity tokens; nothing here depends on it being present.
+ */
+export function identityIdFromToken(token: string): string | null {
+	const id = tokenClaim(token, "xms_mirid");
+	return id && /\/providers\/Microsoft\.ManagedIdentity\/userAssignedIdentities\/[^/]+$/i.test(id) ? id : null;
 }
 
 /** The fetch-backed {@link AzureArmPort}, authenticated with the managed identity's ARM token. */
@@ -153,6 +172,19 @@ export function restAzurePort(accessToken: string): AzureArmPort {
 				dataActions: strings(p.dataActions),
 				notDataActions: strings(p.notDataActions),
 			}));
+		},
+		async identityClientId(identityId) {
+			const body = await get(`${identityId}?api-version=2023-01-31`);
+			return isRecord(body) && isRecord(body.properties) && typeof body.properties.clientId === "string"
+				? body.properties.clientId
+				: null;
+		},
+		async lockLevels(resourceId) {
+			const body = await get(`${resourceId}/providers/Microsoft.Authorization/locks?api-version=2016-09-01`);
+			return values(body)
+				.filter(isRecord)
+				.map((l) => (isRecord(l.properties) && typeof l.properties.level === "string" ? l.properties.level : ""))
+				.filter((level) => level !== "");
 		},
 		async assignmentConditions(scope, principalId) {
 			const filter = encodeURIComponent(`principalId eq '${principalId}'`);
@@ -243,4 +275,55 @@ export async function checkAzureConnectorPermissions(
 		...azureActionsNotGranted(AZURE_CONNECTOR_REQUIRED_DATA_ACTIONS, entries, "data"),
 		...(conditions === null ? [] : assignableRolesMissing(conditions, AZURE_CONNECTOR_ASSIGNABLE_ROLES)),
 	]);
+}
+
+/** The action that would let an identity add a trust to itself. */
+export const AZURE_FEDERATED_CREDENTIAL_WRITE =
+	"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write";
+
+/** The name both setups give the connector's managed identity, and the group they put it in. */
+const CONNECTOR_IDENTITY_NAME = "alethia-provisioner";
+const CONNECTOR_IDENTITY_GROUP = "alethia-connector";
+
+/**
+ * Where the connection's managed identity may be, most certain first: the id the token names, then the
+ * setups' own default (its own group), then the scoped group an earlier setup used. Each candidate is
+ * confirmed by its client id before anything is concluded about it.
+ */
+export function azureIdentityCandidates(connection: AzureConnectorScope, tokenIdentityId: string | null): string[] {
+	const at = (group: string) =>
+		`/subscriptions/${connection.subscriptionId}/resourceGroups/${encodeURIComponent(group)}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${CONNECTOR_IDENTITY_NAME}`;
+	const candidates = [tokenIdentityId, at(CONNECTOR_IDENTITY_GROUP), connection.resourceGroup ? at(connection.resourceGroup) : null];
+	return [...new Set(candidates.filter((c): c is string => c !== null))];
+}
+
+/** The finding text, shown on the connection and stored with its missing permissions. */
+export const AZURE_SELF_TRUST_FINDING =
+	"Security: this managed identity can write its own federated credentials (nothing locks it), so the provisioner could add a trust to itself. Re-run the setup: it locks the identity.";
+
+/**
+ * Whether the connection's managed identity can rewrite its own trust: its effective permissions on
+ * ITSELF include federated-credential write, and no ReadOnly lock on it overrides that. RBAC cannot say
+ * the provisioner may write the trusts of the identities the templates create but not its own, so the
+ * setups lock the identity instead; this is the check that the lock is there.
+ *
+ * Returns the finding, or null — for a safe identity AND when the identity cannot be found or read
+ * (no evidence is not a finding). Never throws.
+ */
+export async function azureSelfTrustFinding(
+	candidates: readonly string[],
+	clientId: string,
+	port: AzureArmPort,
+): Promise<string | null> {
+	for (const identityId of candidates) {
+		const found = await orNull(() => port.identityClientId(identityId));
+		if (!found || found.toLowerCase() !== clientId.toLowerCase()) continue;
+		const entries = await orNull(() => port.permissions(identityId));
+		if (entries === null) return null;
+		if (azureActionsNotGranted([AZURE_FEDERATED_CREDENTIAL_WRITE], entries, "control").length > 0) return null;
+		const locks = await orNull(() => port.lockLevels(identityId));
+		if (locks?.some((level) => level.toLowerCase() === "readonly")) return null;
+		return AZURE_SELF_TRUST_FINDING;
+	}
+	return null;
 }
