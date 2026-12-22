@@ -14,7 +14,7 @@ import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
-	connectorSubjectAssignment,
+	connectorSetupCommand,
 	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
@@ -140,11 +140,10 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	});
 	const { form } = flow.wizard;
 
-	const { assetUrl, issuerUrl } = useConnectorAssets();
-	const scriptUrl = assetUrl("alethia-alibaba-setup.sh");
+	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	// Pass the issuer explicitly so a self-hosted console points the customer's trust at its OWN issuer,
 	// and this organization's connector subject, which the role's trust pins.
-	const cloudShellCmd = `curl -sO ${scriptUrl} && ${connectorSubjectAssignment(session.trustSubject)}bash alethia-alibaba-setup.sh ${issuerUrl}`;
+	const cloudShellCmd = connectorSetupCommand(setupScriptUrl("alibaba"), session.trustSubject, issuerUrl);
 	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
 	const cloudShellUrl = "https://shell.aliyun.com";
 

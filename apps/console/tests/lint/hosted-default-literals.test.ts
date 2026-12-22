@@ -32,6 +32,8 @@ describe("hosted-default literals under the EDN-H7 paths (#6904)", () => {
 			`const ASSET_ORIGIN = process.env.X ?? "https://alethia-connector-assets.s3.eu-west-1.amazonaws.com";`,
 			`const HOSTED_ASSET_ORIGIN = "https://alethia-connector-assets.s3.eu-west-1.amazonaws.com";`,
 			`const image = "ghcr.io/alethialabs-io/runner";`,
+			`const HOSTED_SETUP_HOST = "https://get.alethialabs.io";`,
+			`const SETUP = "https://get.alethialabs.io";`,
 		].join("\n");
 		const found = hostedDefaultViolations("fixture.ts", before);
 		expect(found.map((v) => v.split(" ")[0])).toEqual([
@@ -39,6 +41,7 @@ describe("hosted-default literals under the EDN-H7 paths (#6904)", () => {
 			"fixture.ts:3",
 			"fixture.ts:4",
 			"fixture.ts:5",
+			"fixture.ts:9",
 		]);
 	});
 

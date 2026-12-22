@@ -12,7 +12,10 @@
 //
 // THE RULE. Under `HOSTED_DEFAULT_GUARDED`, no STRING LITERAL (plain, or any piece of a template)
 // names the hosted domain. The hosted asset bucket may appear only as the initializer of the one
-// constant `connector-assets.ts` gates on the instance edition contract (`HOSTED_ASSET_ORIGIN`).
+// constant `connector-assets.ts` gates on the instance edition contract (`HOSTED_ASSET_ORIGIN`), and
+// the hosted domain only as the initializer of the short setup host gated the same way
+// (`HOSTED_SETUP_HOST`, get.alethialabs.io). Both are read only behind `isHostedService(edition)`;
+// what enforces THAT is review of connector-assets.ts and its edition tests, not this detector.
 // Literals are found with the TypeScript parser, not a regex over the file, so a comment (the SPDX
 // header carries the domain in an email address) is not read, and a literal is not missed because
 // the `//` in `https://` looks like a comment to a line-based strip.
@@ -42,6 +45,8 @@ const HOSTED_BUCKET = /alethia-connector-assets\.s3\./i;
 
 /** The one constant allowed to hold the hosted bucket. */
 const GATED_BUCKET_CONSTANT = "HOSTED_ASSET_ORIGIN";
+/** The one constant allowed to hold the hosted domain: the edition-gated short setup host. */
+const GATED_SETUP_HOST_CONSTANT = "HOSTED_SETUP_HOST";
 
 /** One string literal found in a file: its text, line, and the constant it initializes, if any. */
 interface FoundLiteral {
@@ -85,7 +90,7 @@ function stringLiterals(fileName: string, source: string): FoundLiteral[] {
 export function hostedDefaultViolations(fileName: string, source: string): string[] {
 	const out: string[] = [];
 	for (const lit of stringLiterals(fileName, source)) {
-		const hostedDomain = HOSTED_DOMAIN.test(lit.text);
+		const hostedDomain = HOSTED_DOMAIN.test(lit.text) && lit.initializes !== GATED_SETUP_HOST_CONSTANT;
 		const ungatedBucket = HOSTED_BUCKET.test(lit.text) && lit.initializes !== GATED_BUCKET_CONSTANT;
 		if (hostedDomain || ungatedBucket) out.push(`${fileName}:${lit.line} ${JSON.stringify(lit.text)}`);
 	}

@@ -221,9 +221,9 @@ describe("GCP is a form with a message per field (B-04)", () => {
 	it("writes the typed project ID into the command to copy", async () => {
 		renderHost();
 		const projectId = await openGcp();
-		expect(screen.getByText(/alethia-gcp-setup\.sh YOUR_PROJECT_ID/)).toBeInTheDocument();
+		expect(screen.getByText(/bash -s -- YOUR_PROJECT_ID --org /)).toBeInTheDocument();
 		fireEvent.change(projectId, { target: { value: "acme-prod-1" } });
-		expect(await screen.findByText(/alethia-gcp-setup\.sh acme-prod-1/)).toBeInTheDocument();
+		expect(await screen.findByText(/bash -s -- acme-prod-1 --org /)).toBeInTheDocument();
 	});
 
 	it("fills both ids from the script's pasted output", async () => {
