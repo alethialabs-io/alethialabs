@@ -349,7 +349,7 @@ func (p capacityRetryPolicy) run(ctx context.Context, params DeployParams,
 	last := first
 	failed := []*ApplyCapacityError{first}
 	attempts := 1
-	var lastErr error = err
+	lastErr := err
 	lastRes := res
 	for i, wait := range waits {
 		if i > 0 {
