@@ -47,7 +47,7 @@ env:
 #
 # What each stage is allowed to assume is spelled out in its own `if:`:
 #
-#   GHCR publish    depends on nothing. It is the public artifact — the image the console's
+#   GHCR publish    depends on the two per-arch builds only. It is the public artifact — the image the console's
 #                   runner templates, the AWS connector CFN and docker-compose all name — and
 #                   it needs only `packages: write`, so no AWS state can reach it. It goes first.
 #   ECR push        needs the OIDC assume AND `amazon-ecr-login`: without the login,
@@ -62,7 +62,81 @@ env:
 #   release report  always. It names what published, what did not, and the maintainer action.
 
 jobs:
+  # ── `:latest` and `:<version>` are each ONE atomic multi-arch index (2026-12-22) ─────────────
+  #
+  # This job used to `build-push-action` on an ARM runner with no `platforms:`, i.e. an arm64-ONLY
+  # image, straight onto `runner:latest`. deploy-console.yml's merge-runner (same main push) then
+  # restored the multi-arch index minutes later. In between, `:latest` had no linux/amd64 manifest:
+  # nine windows in 2026-12-08..22 of 4 to 10 minutes each, and only because merge-runner happened
+  # to finish second every time. Every amd64 consumer pulling it then (the box, the CI nested-runner
+  # job, docker-compose) failed with "no matching manifest".
+  #
+  # Now each arch is built natively (the per-cloud layer runs `tofu init`, and amd64 tofu crashes
+  # under QEMU — deploy-console.yml's build-runner comment) and pushed by digest with no tag. Only
+  # once BOTH digests exist does the release job write `:<version>` with `imagetools create`, verify
+  # that index carries linux/amd64 and linux/arm64, and only then copy it to `:latest`. A tag is
+  # written by one registry PUT of a complete index, so no reader can see half of one.
+  # amd64 half, built NATIVELY (x86 runner) and pushed BY DIGEST: no tag moves here.
+  build-amd64:
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the runner image (linux/amd64) by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/runner/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            VERSION=${{ inputs.version }}
+            # The FINAL multi-arch tag, never a per-arch digest: it is rendered as a sidecar on the
+            # customer's nodes (#1787), so it must name an image every arch can pull.
+            SELF_IMAGE=${{ env.GHCR_IMAGE }}:${{ inputs.version }}
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=runner-release-amd64
+          cache-to: type=gha,mode=max,scope=runner-release-amd64
+
+  # arm64 half, built NATIVELY (arm runner) and pushed BY DIGEST: no tag moves here.
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the runner image (linux/arm64) by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/runner/Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            VERSION=${{ inputs.version }}
+            # The FINAL multi-arch tag, never a per-arch digest: it is rendered as a sidecar on the
+            # customer's nodes (#1787), so it must name an image every arch can pull.
+            SELF_IMAGE=${{ env.GHCR_IMAGE }}:${{ inputs.version }}
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=runner-release-arm64
+          cache-to: type=gha,mode=max,scope=runner-release-arm64
+
   release:
+    needs: [build-amd64, build-arm64]
+    # ARM because the ECR mirror below is still built here, natively for the arm64 Fargate fleet.
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
@@ -91,21 +165,24 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # The public artifact. This is the one that has to publish even when everything downstream
-      # of it is broken, so it is first and unconditional.
-      - name: Build and push the runner image to GHCR
+      # of it is broken, so it is first and unconditional. `:<version>` first, checked, then
+      # `:latest` copied from it: a broken index never reaches the tag everyone pulls.
+      - name: Publish the multi-arch runner index to GHCR
         id: ghcr-push
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/runner/Dockerfile
-          push: true
-          build-args: |
-            VERSION=${{ steps.meta.outputs.VERSION }}
-          tags: |
-            ${{ env.GHCR_IMAGE }}:latest
-            ${{ env.GHCR_IMAGE }}:${{ steps.meta.outputs.VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        env:
+          VERSION: ${{ steps.meta.outputs.VERSION }}
+          AMD64: ${{ needs.build-amd64.outputs.digest }}
+          ARM64: ${{ needs.build-arm64.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [ -n "$AMD64" ] && [ -n "$ARM64" ] || { echo "::error::a per-arch build reported no digest (amd64='$AMD64' arm64='$ARM64')"; exit 1; }
+          docker buildx imagetools create -t "${GHCR_IMAGE}:${VERSION}" \
+            "${GHCR_IMAGE}@${AMD64}" "${GHCR_IMAGE}@${ARM64}"
+          platforms=$(docker buildx imagetools inspect "${GHCR_IMAGE}:${VERSION}" --format '{{json .Manifest}}' \
+            | jq -r '[.manifests[]?.platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")')
+          echo "${GHCR_IMAGE}:${VERSION} platforms: ${platforms}"
+          [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "::error::${GHCR_IMAGE}:${VERSION} carries '${platforms}', not linux/amd64+linux/arm64 — :latest left where it was"; exit 1; }
+          docker buildx imagetools create -t "${GHCR_IMAGE}:latest" "${GHCR_IMAGE}:${VERSION}"
 
       # Least-privilege OIDC role (infra/aws-oidc → alethia-runner-release-deployer):
       # ECR push to the runner repo + ecs:UpdateService on the one service + GetSecretValue on
@@ -124,9 +201,10 @@ jobs:
         if: ${{ !cancelled() && steps.aws-creds.outcome == 'success' }}
         uses: aws-actions/amazon-ecr-login@v2
 
-      # The private mirror the Fargate fleet pulls from. Buildx resolves every layer from the
-      # cache the GHCR step just wrote, so this re-pushes the image already built rather than
-      # building a second one — which is why it reads the gha cache but does not write it back.
+      # The private mirror the Fargate fleet pulls from: arm64 only, a single-platform image for an
+      # arm64 fleet, never an index missing an arch. Buildx resolves every layer from the cache the
+      # arm64 build wrote, so this re-pushes that image rather than building a second one — which is
+      # why it reads the gha cache but does not write it back.
       - name: Push the runner image to ECR
         id: ecr-push
         if: ${{ !cancelled() && steps.ecr-login.outcome == 'success' }}
@@ -140,7 +218,7 @@ jobs:
           tags: |
             ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
             ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.VERSION }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=runner-release-arm64
 
       - name: Publish release metadata to Alethia
         id: notify
