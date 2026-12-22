@@ -3,6 +3,11 @@ output "vault_id" {
   value       = azurerm_key_vault.this.id
 }
 
+output "vault_name" {
+  description = "The name the vault actually carries. Read this, not the caller's vault_name: a vault created before the per-deployment suffix keeps its original name (lifecycle.ignore_changes)."
+  value       = azurerm_key_vault.this.name
+}
+
 output "vault_uri" {
   description = "The URI of the key vault"
   value       = azurerm_key_vault.this.vault_uri

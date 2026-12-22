@@ -25,6 +25,7 @@ create module.vnet[0].azurerm_subnet.private
 create module.vnet[0].azurerm_subnet.public
 create module.vnet[0].azurerm_subnet_network_security_group_association.private
 create module.vnet[0].azurerm_virtual_network.this
+create random_string.key_vault_suffix
 create terraform_data.aks_kms_purge_protection_guard[0]
 create terraform_data.aks_spot_guard
 create terraform_data.application_gateway_subnet_guard

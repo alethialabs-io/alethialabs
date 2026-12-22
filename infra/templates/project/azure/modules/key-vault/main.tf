@@ -22,11 +22,13 @@ resource "azurerm_key_vault" "this" {
   #
   # What that costs, concretely. Deleting the resource group SOFT-deletes this vault; the vault's
   # name is then reserved for the full retention window and CANNOT be released, because purging is
-  # exactly what purge protection forbids. So a customer who destroys an environment and rebuilds
-  # the same project + environment inside the window is refused — the vault name is derived from
-  # `<project_name>-<environment>` (checks_naming.tf) and is therefore the same name again — and
-  # there is no console path out of it. That is the same shape as the DynamoDB deletion-protection
-  # trap: a protective default with no control to turn it off.
+  # exactly what purge protection forbids. When the vault name was a pure function of
+  # `<project_name>-<environment>`, a customer who destroyed an environment and rebuilt it inside
+  # the window was refused ("Error: creating Key Vault"), with no console path out of it — and a
+  # resource-group-scoped connection could not have purged even WITHOUT purge protection, because
+  # purge is a subscription-scope action its role does not hold. The name now carries a
+  # per-deployment suffix (checks_naming.tf), so a rebuild creates a NEW vault and the old one just
+  # expires; the reserved name costs nothing. That is why purge protection can stay on by default.
   #
   # WHY THE DEFAULT IS STILL `true`. Flipping it is not a free fix. Because the setting cannot be
   # disabled, changing the default to `false` makes the very next `tofu apply` on every EXISTING
@@ -44,6 +46,16 @@ resource "azurerm_key_vault" "this" {
   rbac_authorization_enabled = true
 
   tags = var.tags
+
+  lifecycle {
+    # A vault keeps the name it was CREATED with. The caller's name now carries a per-deployment
+    # suffix (checks_naming.tf), so that a redeploy after a destroy never asks for the name of the
+    # previous deployment's soft-deleted vault. `name` is ForceNew: without this, every vault
+    # created before the suffix existed would be REPLACED on its next apply, taking the
+    # environment's secrets with it. With it, the upgrade is a no-op for an existing vault and
+    # only a vault being created takes the new name. The real name is the `vault_name` output.
+    ignore_changes = [name]
+  }
 }
 
 locals {

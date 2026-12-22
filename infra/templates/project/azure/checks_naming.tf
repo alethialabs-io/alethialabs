@@ -29,30 +29,61 @@ locals {
   # another cloud: a name with no headroom has to be solved by CONSTRUCTION, not by assertion.
   #
   # So derive it defensively, the same way gcp/checks_naming.tf derives gke_node_pool_name: keep the
-  # readable form whenever it fits, and otherwise fall back to a deterministic truncate-plus-digest
-  # of at most 24 characters (16 + "-" + 7). Digesting the FULL name rather than the truncated stem
-  # is what stops two environments sharing a 16-character prefix from colliding on one vault —
-  # silent truncation without a digest would be worse than the bug, because two environments would
-  # race for the same vault and quietly share secrets.
+  # readable form whenever it fits, and otherwise fall back to a deterministic truncate-plus-digest.
+  # Digesting the FULL name rather than the truncated stem is what stops two environments sharing a
+  # prefix from colliding on one vault — silent truncation without a digest would be worse than the
+  # bug, because two environments would race for the same vault and quietly share secrets.
   #
-  # Backward-compatible by construction: the fallback only triggers above 24 characters, which is
-  # exactly where Azure refuses to create the vault at all. No vault that exists today can change
-  # name — and a rename would force replacement of the store holding the environment's secrets.
+  # ── …and a name must not be REUSED across a destroy and a redeploy (the second defect) ──
+  #
+  # Key Vault names are GLOBALLY unique, and deleting a vault only SOFT-deletes it: the name stays
+  # reserved for the retention window (7 days here, the minimum; modules/key-vault/main.tf). The
+  # name used to be a pure function of project_name + environment, so destroying an environment and
+  # deploying it again inside that window asked Azure for the very name it was still holding, and
+  # the deploy failed at `module.key_vault.azurerm_key_vault.this` — "Error: creating Key Vault".
+  # Found live on prod 2026-12-21 (an RG-scoped Azure connection, job 2e36b4ce).
+  #
+  # Neither way out of the soft-deleted state is open in general:
+  #   * PURGE needs Microsoft.KeyVault/locations/deletedVaults/purge/action, a SUBSCRIPTION-scope
+  #     action. A resource-group-scoped connection does not hold it and must not (its role is
+  #     infra/connector/azure/permissions.json, "the role reaches nothing outside the group"), and
+  #     purge protection — on by default — forbids it even for an identity that does.
+  #   * RECOVER (azurerm's recover_soft_deleted_key_vaults, used in the subscription mode) brings
+  #     the OLD vault back with its old secrets, and the next step then fails creating secrets that
+  #     already exist. A redeploy must start from a fresh vault, not resurrect the previous one.
+  #
+  # So the name carries a suffix that lives exactly as long as the deployment: `random_string.
+  # key_vault_suffix` (key-vault.tf) is kept in state, so every apply of one deployment renders the
+  # same name, and a destroy removes it from state with everything else, so the next deploy draws a
+  # new one and never asks for a name Azure is still holding.
+  #
+  # The budget is 24 = stem (at most 18) + "-" + 5 random characters. The stem is the readable
+  # "<project_name>-<environment>-kv" when that fits 18, else 10 + "-" + a 7-hex digest of the
+  # full name. 36^5 ≈ 6e7 suffixes on top of a digest that already separates environments.
+  #
+  # EXISTING VAULTS KEEP THEIR NAMES. A vault's name is ForceNew, and replacing the store holding
+  # an environment's secrets on upgrade is not acceptable, so modules/key-vault ignores changes to
+  # `name`: a vault already in state keeps the name it was created with (the old suffix-less form),
+  # and only a vault being CREATED takes this one. The upgrade plan adds the random_string and
+  # changes nothing else.
   #
   # Trailing dashes are stripped with a regex rather than `trimsuffix` so a truncation landing on
   # "--" cannot leave one behind: Azure also rejects a name ending in a dash.
-  azure_key_vault_name_max  = 24
-  azure_key_vault_name_full = "${var.project_name}-${var.environment}-kv"
-  azure_key_vault_name = (
-    length(local.azure_key_vault_name_full) <= local.azure_key_vault_name_max
+  azure_key_vault_name_max        = 24
+  azure_key_vault_name_suffix_len = 5
+  azure_key_vault_name_stem_max   = local.azure_key_vault_name_max - 1 - local.azure_key_vault_name_suffix_len
+  azure_key_vault_name_full       = "${var.project_name}-${var.environment}-kv"
+  azure_key_vault_name_stem = (
+    length(local.azure_key_vault_name_full) <= local.azure_key_vault_name_stem_max
     ? local.azure_key_vault_name_full
     : format(
       "%s-%s",
-      replace(substr(local.azure_key_vault_name_full, 0, 16), "/-+$/", ""),
+      replace(substr(local.azure_key_vault_name_full, 0, 10), "/-+$/", ""),
       substr(sha256(local.azure_key_vault_name_full), 0, 7),
     )
   )
-  azure_key_vault_name_len = length(local.azure_key_vault_name)
+  azure_key_vault_name     = "${local.azure_key_vault_name_stem}-${random_string.key_vault_suffix.result}"
+  azure_key_vault_name_len = length(local.azure_key_vault_name_stem) + 1 + local.azure_key_vault_name_suffix_len
 
   ##############################################################################
   # The rest of the Azure surface (#1886)
@@ -358,7 +389,7 @@ check "app_gateway_name_within_limit" {
 check "key_vault_name_within_limit" {
   assert {
     condition     = local.azure_key_vault_name_len >= 3 && local.azure_key_vault_name_len <= local.azure_key_vault_name_max
-    error_message = "NAMING-002: the derived Key Vault name '${local.azure_key_vault_name}' is ${local.azure_key_vault_name_len} chars, outside Azure's 3-${local.azure_key_vault_name_max} range. The truncate-plus-digest fallback in checks_naming.tf is wrong."
+    error_message = "NAMING-002: the derived Key Vault name '${local.azure_key_vault_name_stem}-<suffix>' is ${local.azure_key_vault_name_len} chars, outside Azure's 3-${local.azure_key_vault_name_max} range. The stem budget or the truncate-plus-digest fallback in checks_naming.tf is wrong."
   }
 }
 

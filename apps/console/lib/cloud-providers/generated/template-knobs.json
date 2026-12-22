@@ -5202,7 +5202,7 @@
 			"required": false,
 			"description": "Exact Azure Managed Redis sku (Balanced_B*/MemoryOptimized_M*/ComputeOptimized_X*/FlashOptimized_A*). Null = map from azure_cache_sku. Normally emitted from the project's MemoryGB.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:846",
+			"declaredAt": "infra/templates/project/azure/variables.tf:847",
 			"readBy": [
 				"azure"
 			],
@@ -5474,7 +5474,7 @@
 			"required": false,
 			"description": "Envelope-encrypt Kubernetes Secrets in etcd under a key in this project's Key Vault. On by default (AWS parity). Requires key_vault_purge_protection_enabled.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:889",
+			"declaredAt": "infra/templates/project/azure/variables.tf:890",
 			"readBy": [
 				"azure"
 			],
@@ -5599,7 +5599,7 @@
 			"required": false,
 			"description": "OPTIONAL. Name of a pre-existing user-assigned managed identity for the external-secrets operator. Requires external_secrets_identity_resource_group.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:874",
+			"declaredAt": "infra/templates/project/azure/variables.tf:875",
 			"readBy": [
 				"azure"
 			],
@@ -5619,7 +5619,7 @@
 			"required": false,
 			"description": "OPTIONAL. Resource group holding external_secrets_identity_name. Requires external_secrets_identity_name.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:880",
+			"declaredAt": "infra/templates/project/azure/variables.tf:881",
 			"readBy": [
 				"azure"
 			],
@@ -5639,7 +5639,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:959",
+			"declaredAt": "infra/templates/project/azure/variables.tf:960",
 			"readBy": [
 				"azure"
 			],
@@ -5659,7 +5659,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:906",
+			"declaredAt": "infra/templates/project/azure/variables.tf:907",
 			"readBy": [
 				"azure"
 			],
@@ -5679,7 +5679,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:928",
+			"declaredAt": "infra/templates/project/azure/variables.tf:929",
 			"readBy": [
 				"azure"
 			],
@@ -6521,7 +6521,7 @@
 			"required": false,
 			"description": "Object of custom values that can be used for extra terraform files outside of the template",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:840",
+			"declaredAt": "infra/templates/project/azure/variables.tf:841",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -6894,7 +6894,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Block purging this project's soft-deleted Key Vault until the retention window expires. IRREVERSIBLE: Azure refuses to disable purge protection once it is on, so this can only be set to false BEFORE the vault is first created. Leaving it true means a destroyed environment cannot be rebuilt under the same project + environment name for 7 days.",
+			"description": "Block purging this project's soft-deleted Key Vault until the retention window expires. IRREVERSIBLE: Azure refuses to disable purge protection once it is on, so this can only be set to false BEFORE the vault is first created. Leaving it true does not block a rebuild: the vault name carries a per-deployment suffix, so a redeploy creates a new vault while the old one stays soft-deleted for 7 days.",
 			"sensitive": false,
 			"declaredAt": "infra/templates/project/azure/variables.tf:825",
 			"readBy": [
