@@ -24,6 +24,9 @@ const alibabaRefreshInterval = 5 * time.Minute
 // ActivateAlibabaOIDC authenticates the runner to Alibaba KEYLESSLY for a `tofu apply`. Alibaba retired the
 // platform RAM AccessKey: the alicloud provider does an anonymous **AssumeRoleWithOIDC** itself, reading a
 // short-lived assertion from a FILE (ALIBABA_CLOUD_OIDC_TOKEN_FILE) plus the role + OIDC-provider ARNs.
+// The provider reads those three only inside an assume_role_with_oidc block, so the env alone is not
+// enough: packages/core/cloud/alibaba_provider.go (alibabaOIDCIdentityFromEnv) passes them to the project
+// template as tfvars, and the template declares the block when they are set.
 // The runner fetches the assertion from the console (the issuer key holder), writes it to the file, and
 // sets the env the provider reads — no AccessKey anywhere. Because the provider re-reads the file, a
 // background refresher re-mints the assertion every few minutes so applies past the 1h session survive
@@ -53,8 +56,9 @@ func ActivateAlibabaOIDC(ctx context.Context, fetcher alibabaTokenFetcher, roleA
 		return nil, fmt.Errorf("failed to write Alibaba token file: %w", err)
 	}
 
-	// The alicloud provider / aliyun CLI resolve AssumeRoleWithOIDC from these (the darabonba default
-	// credential chain). No ALICLOUD_ACCESS_KEY — clear any stale AK so the OIDC chain is authoritative.
+	// The aliyun CLI resolves AssumeRoleWithOIDC from these (its default credential chain); the alicloud
+	// provider receives them as tfvars for its assume_role_with_oidc block (see the doc comment
+	// above). No ALICLOUD_ACCESS_KEY — clear any stale AK so the OIDC chain is authoritative.
 	os.Setenv("ALIBABA_CLOUD_ROLE_ARN", roleArn)
 	os.Setenv("ALIBABA_CLOUD_OIDC_PROVIDER_ARN", oidcProviderArn)
 	os.Setenv("ALIBABA_CLOUD_OIDC_TOKEN_FILE", tokenPath)
