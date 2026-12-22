@@ -277,6 +277,8 @@ export async function POST(req: Request) {
 					tenant_id: c.tenant_id ?? "",
 					client_id: c.client_id ?? "",
 					subscription_id: c.subscription_id ?? "",
+					// The resource-group scope: the runner deploys into this group (empty = subscription).
+					resource_group: c.resource_group ?? "",
 					api_token: apiToken,
 					// Hetzner Object Storage S3 keys (empty for non-Hetzner or token-only Hetzner).
 					s3_access_key: s3AccessKey,

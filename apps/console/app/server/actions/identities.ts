@@ -10,7 +10,7 @@ import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { isEnumMember } from "@/lib/coerce";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
-import { azureIdConflict, AZURE_GUID_REGEX } from "@/lib/cloud-providers/azure-ids";
+import { azureIdConflict, azureResourceGroupProblem, AZURE_GUID_REGEX } from "@/lib/cloud-providers/azure-ids";
 import * as conn from "@/lib/cloud-providers/connections";
 import { CONNECTABLE_CLOUDS } from "@/lib/cloud-providers/generated/catalog";
 import { GCP_PROJECT_ID_REGEX } from "@/lib/cloud-providers/gcp-wif";
@@ -250,6 +250,17 @@ const ALIBABA_ROLE_ARN = /^acs:ram::\d+:role\/[\w+=,.@-]+$/;
 const azureGuid = (label: string) =>
 	z.string().trim().regex(AZURE_GUID_REGEX, `Invalid ${label} format. Expected a UUID.`);
 
+/** The optional resource group of a resource-group-scoped Azure connection; empty means the subscription scope. */
+const azureResourceGroupInput = z
+	.string()
+	.trim()
+	.optional()
+	.superRefine((v, ctx) => {
+		const problem = azureResourceGroupProblem(v ?? "");
+		if (problem) ctx.addIssue({ code: "custom", message: problem });
+	})
+	.transform((v) => v || undefined);
+
 /**
  * What each connect form submits. Every check the connection library would refuse with is made
  * here first, so a mistyped value comes back as a field error on the form rather than as a failed
@@ -297,6 +308,7 @@ const connectInput = z.discriminatedUnion("method", [
 			tenantId: azureGuid("Tenant ID"),
 			clientId: azureGuid("Client ID (Application ID)"),
 			subscriptionId: azureGuid("Subscription ID"),
+			resourceGroup: azureResourceGroupInput,
 		})
 		.superRefine((ids, ctx) => {
 			const conflict = azureIdConflict(ids);
@@ -385,7 +397,7 @@ function saveConnection(
 		case "gcp-ids":
 			return conn.saveGcpIdentityFromIds(actor, id, input.projectId, input.projectNumber);
 		case "azure":
-			return conn.saveAzureIdentity(actor, id, input.tenantId, input.clientId, input.subscriptionId);
+			return conn.saveAzureIdentity(actor, id, input.tenantId, input.clientId, input.subscriptionId, input.resourceGroup);
 		case "alibaba":
 			return conn.saveAlibabaIdentity(actor, id, input.roleArn);
 		case "token":

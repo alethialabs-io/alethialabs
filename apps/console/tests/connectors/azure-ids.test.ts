@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { azureIdConflict, parseAzureIds } from "@/lib/cloud-providers/azure-ids";
+import {
+	azureIdConflict,
+	azureResourceGroupProblem,
+	parseAzureIds,
+	parseAzureResourceGroup,
+} from "@/lib/cloud-providers/azure-ids";
 
 // Distinguishable, so a swap is unmissable.
 const TENANT = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -118,5 +123,33 @@ describe("azureIdConflict", () => {
 				subscriptionId: SUB,
 			})?.field,
 		).toBe("clientId");
+	});
+});
+
+// The resource-group scope: the setup prints the group it scoped the identity to, in both blocks.
+describe("parseAzureResourceGroup", () => {
+	const SCOPED = `${WHOLE_OUTPUT.replace(
+		`  Client ID:       ${CLIENT}\n`,
+		`  Client ID:       ${CLIENT}\n  Resource group:  team-payments\n`,
+	).replace(`subscription_id=${SUB}\n`, `subscription_id=${SUB}\nresource_group=team-payments\n`)}
+==> Using resource group other-group (created if it does not exist)...`;
+
+	it("reads the group from a resource-group-scoped setup's output, not from a progress line", () => {
+		expect(parseAzureResourceGroup(SCOPED)).toBe("team-payments");
+		expect(parseAzureResourceGroup("resource_group=team-payments")).toBe("team-payments");
+	});
+
+	it("finds none in a subscription-scoped setup's output", () => {
+		expect(parseAzureResourceGroup(WHOLE_OUTPUT)).toBeUndefined();
+	});
+
+	// The setup script, the module and the template accept the same ASCII rule.
+	it("accepts Azure's group names and refuses what Azure or the setup would", () => {
+		expect(azureResourceGroupProblem("")).toBeNull();
+		expect(azureResourceGroupProblem("rg-app_1.(prod)")).toBeNull();
+		expect(azureResourceGroupProblem("a".repeat(91))).not.toBeNull();
+		expect(azureResourceGroupProblem("ends.")).not.toBeNull();
+		expect(azureResourceGroupProblem("has space")).not.toBeNull();
+		expect(azureResourceGroupProblem("quote'd")).not.toBeNull();
 	});
 });

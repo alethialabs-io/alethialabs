@@ -1766,3 +1766,11 @@ uniform:
     reason: Shapes the Karpenter NodePool, which only the aws template installs (enable_karpenter). The other clouds autoscale through their managed node pools and have no NodePool to configure.
   - variable: karpenter_arm64_nodepool
     reason: Adds the arm64 Karpenter NodePool beside the default one (#5534), which only the aws template installs (enable_karpenter). The other clouds put arm64 on an extra node pool through extra_node_pools.
+
+  # ── Resource-group-scoped Azure connection ─────────────────────────────────────────
+  # Single-cloud because the SCOPE MODEL is: an Azure role can be assigned on one resource group
+  # inside a subscription, and a resource group is the container every Azure resource must live in.
+  # aws, gcp and alibaba scope an identity by account/project and policy, and hetzner by project
+  # token; none has a container the template must be told to deploy into instead of creating.
+  - variable: existing_resource_group_name
+    reason: "Azure-only. A resource-group-scoped connection (infra/templates/project/azure/scope.tf) deploys into the customer's existing resource group instead of creating one. No other cloud has a mandatory per-resource container that a connection can be scoped to."

@@ -15,6 +15,16 @@
 #     -var "alethia_connector_subject=alethia:connector:org:<organization id>" \
 #     -var "issuer_url=https://alethialabs.io/api/oidc"   # your Alethia console's issuer
 #   terraform output            # tenant_id / subscription_id / client_id
+#
+# Resource-group scope (opt-in): add -var "resource_group_scope=<group>" and the role is assigned on
+# that ONE resource group instead of the subscription, the managed identity lives in it (or in
+# identity_resource_group), and the role can neither change nor delete the group. The group is read;
+# add -var "create_resource_group_scope=true" to create it (that needs rights on the subscription).
+# A separate read-only catalog role (regions, VM sizes, quotas, versions — no resources) is assigned
+# on the subscription unless -var "catalog_reader=false". The resource providers the templates use
+# must be registered in the subscription (`required_resource_providers` output); the provisioner
+# cannot register them from inside a group. Same behaviour as alethia-azure-setup.sh with
+# ALETHIA_AZURE_RESOURCE_GROUP.
 
 terraform {
   required_providers {
@@ -57,6 +67,35 @@ variable "resource_group_name" {
   default     = "alethia-connector"
 }
 
+variable "resource_group_scope" {
+  type        = string
+  description = "Optional. Scope the provisioner to this ONE resource group instead of the subscription. Empty (the default) is the subscription scope."
+  default     = ""
+
+  validation {
+    condition     = var.resource_group_scope == "" || (can(regex("^[-A-Za-z0-9_.()]{1,90}$", var.resource_group_scope)) && !endswith(var.resource_group_scope, "."))
+    error_message = "resource_group_scope must be an Azure resource group name: 1-90 letters, digits, _ . ( ) -, not ending in a period."
+  }
+}
+
+variable "create_resource_group_scope" {
+  type        = bool
+  description = "Create resource_group_scope in var.location instead of reading an existing group. Needs rights on the subscription."
+  default     = false
+}
+
+variable "identity_resource_group" {
+  type        = string
+  description = "Optional, with resource_group_scope: an EXISTING group to hold the managed identity, out of the provisioner's reach. Empty keeps it in resource_group_scope."
+  default     = ""
+}
+
+variable "catalog_reader" {
+  type        = bool
+  description = "With resource_group_scope: also assign the read-only catalog role (regions, VM sizes, quotas, versions) on the subscription. No resource is readable through it."
+  default     = true
+}
+
 variable "alethia_connector_subject" {
   type        = string
   description = "Your Alethia organization's connector subject (alethia:connector:org:<organization id>), shown in the Alethia connect sheet. The trust accepts this subject and no other."
@@ -71,14 +110,57 @@ variable "alethia_connector_subject" {
 # (lib/cloud-providers/session/azure.ts).
 locals {
   token_audience = "api://AzureADTokenExchange"
+
+  # The resource-group scope. Every value below resolves, in the subscription scope, to exactly what
+  # this module created before the mode existed, so an existing apply plans no change.
+  resource_group_scoped = var.resource_group_scope != ""
+  scope_group_id = local.resource_group_scoped ? (
+    var.create_resource_group_scope ? one(azurerm_resource_group.scope[*].id) : one(data.azurerm_resource_group.scope[*].id)
+  ) : null
+  scope_group_location = local.resource_group_scoped ? (
+    var.create_resource_group_scope ? one(azurerm_resource_group.scope[*].location) : one(data.azurerm_resource_group.scope[*].location)
+  ) : null
+  provisioner_role_scope = local.resource_group_scoped ? local.scope_group_id : data.azurerm_subscription.current.id
+  # Role names are unique across a TENANT, so a group-scoped role carries its group and subscription.
+  provisioner_role_name = local.resource_group_scoped ? "${local.provisioner_base_role_name} - ${var.resource_group_scope} (${substr(var.subscription_id, 0, 8)})" : local.provisioner_base_role_name
+
+  # Where the managed identity lives.
+  identity_group_name     = local.resource_group_scoped ? coalesce(var.identity_resource_group, var.resource_group_scope) : one(azurerm_resource_group.alethia[*].name)
+  identity_group_location = local.resource_group_scoped ? (var.identity_resource_group != "" ? one(data.azurerm_resource_group.identity[*].location) : local.scope_group_location) : one(azurerm_resource_group.alethia[*].location)
 }
 
 data "azurerm_subscription" "current" {}
 
-# Resource group holding the connector identity. Metadata only — clusters land in their own groups.
+# Resource group holding the connector identity, in the subscription scope. Metadata only — clusters
+# land in their own groups.
 resource "azurerm_resource_group" "alethia" {
+  count    = local.resource_group_scoped ? 0 : 1
   name     = var.resource_group_name
   location = var.location
+}
+
+# It was a single resource before the resource-group scope existed; without this every existing apply
+# would plan to destroy the group holding the identity.
+moved {
+  from = azurerm_resource_group.alethia
+  to   = azurerm_resource_group.alethia[0]
+}
+
+# The one group the provisioner reaches in the resource-group scope: created or read.
+resource "azurerm_resource_group" "scope" {
+  count    = local.resource_group_scoped && var.create_resource_group_scope ? 1 : 0
+  name     = var.resource_group_scope
+  location = var.location
+}
+
+data "azurerm_resource_group" "scope" {
+  count = local.resource_group_scoped && !var.create_resource_group_scope ? 1 : 0
+  name  = var.resource_group_scope
+}
+
+data "azurerm_resource_group" "identity" {
+  count = local.resource_group_scoped && var.identity_resource_group != "" ? 1 : 0
+  name  = var.identity_resource_group
 }
 
 # The customer-owned identity Alethia authenticates AS. A User-Assigned Managed Identity — created
@@ -86,8 +168,8 @@ resource "azurerm_resource_group" "alethia" {
 # (returned below), NOT a shared platform app id.
 resource "azurerm_user_assigned_identity" "alethia" {
   name                = "alethia-provisioner"
-  resource_group_name = azurerm_resource_group.alethia.name
-  location            = azurerm_resource_group.alethia.location
+  resource_group_name = local.identity_group_name
+  location            = local.identity_group_location
 }
 
 # Federated-identity credential: trusts the Alethia issuer for this organization's connector subject +
@@ -111,8 +193,8 @@ resource "azurerm_federated_identity_credential" "alethia" {
 # add that write but CONSTRAIN it (below) to a single role.
 # >>> generated:azure-role — from infra/connector/azure/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
 resource "azurerm_role_definition" "alethia_provisioner" {
-  name        = "Alethia Provisioner"
-  scope       = data.azurerm_subscription.current.id
+  name        = local.provisioner_role_name
+  scope       = local.provisioner_role_scope
   description = local.connector_role_description
 
   permissions {
@@ -166,7 +248,9 @@ resource "azurerm_role_definition" "alethia_provisioner" {
       "Microsoft.KeyVault/vaults/secrets/*",
       "Microsoft.KeyVault/vaults/keys/*",
     ]
-    not_actions = []
+    # The resource-group scope subtracts what would reach the customer's group itself or the
+    # subscription (local.resource_group_scope_not_actions); the subscription mode adds nothing.
+    not_actions = concat([], local.resource_group_scoped ? local.resource_group_scope_not_actions : [])
     # The provisioner MANAGES the KMS key it creates; it never USES it (AKS wraps with its own
     # identity). The role is assigned at subscription scope, so without these subtractions it could
     # decrypt with any key in any RBAC-authorized vault in the subscription. purge/action is
@@ -179,7 +263,7 @@ resource "azurerm_role_definition" "alethia_provisioner" {
     ]
   }
 
-  assignable_scopes = [data.azurerm_subscription.current.id]
+  assignable_scopes = [local.provisioner_role_scope]
 }
 # <<< generated:azure-role
 
@@ -199,6 +283,43 @@ locals {
     "14b46e9e-c2b7-41b4-b07b-48a6ebf60603", # Key Vault Crypto Officer (provisioner creates the KMS key)
     "12338af0-0e69-4776-bea7-57ae8d297424", # Key Vault Crypto User (AKS identity wraps/unwraps)
   ])
+  provisioner_base_role_name = "Alethia Provisioner"
+  resource_group_scope_not_actions = [
+    "Microsoft.Resources/subscriptions/resourceGroups/write",
+    "Microsoft.Resources/subscriptions/resourceGroups/delete",
+    "*/register/action",
+    "Microsoft.KeyVault/locations/deletedVaults/read",
+    "Microsoft.KeyVault/locations/deletedVaults/purge/action",
+    "Microsoft.KeyVault/locations/operationResults/read",
+  ]
+  required_resource_providers = [
+    "Microsoft.ContainerService",
+    "Microsoft.Compute",
+    "Microsoft.Network",
+    "Microsoft.Storage",
+    "Microsoft.KeyVault",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.DBforPostgreSQL",
+    "Microsoft.DBforMySQL",
+    "Microsoft.Cache",
+    "Microsoft.ContainerRegistry",
+    "Microsoft.ServiceBus",
+    "Microsoft.DocumentDB",
+    "Microsoft.OperationalInsights",
+    "Microsoft.Insights",
+  ]
+  catalog_reader_base_name   = "Alethia Catalog Reader"
+  catalog_reader_description = "Read-only Azure catalog for an Alethia connection scoped to one resource group: regions, VM sizes, quotas and service versions. No resource in the subscription is readable through it."
+  catalog_reader_actions = [
+    "Microsoft.Resources/subscriptions/locations/read",             # The regions this subscription can deploy to (region picker, capability sync).
+    "Microsoft.Resources/subscriptions/providers/read",             # Which resource providers are registered, so a design is refused before an apply that would fail with MissingSubscriptionRegistration.
+    "Microsoft.Compute/skus/read",                                  # The VM sizes offered per region (node size picker).
+    "Microsoft.Compute/locations/usages/read",                      # Per-family vCPU quota, so a cluster larger than the quota is refused at design time.
+    "Microsoft.Network/locations/usages/read",                      # Network quotas (public IPs, load balancers) for the same reason.
+    "Microsoft.ContainerService/locations/kubernetesversions/read", # The AKS versions a region supports.
+    "Microsoft.DBforPostgreSQL/locations/capabilities/read",        # The PostgreSQL flexible-server versions and SKUs a region supports.
+    "Microsoft.DBforMySQL/locations/capabilities/read",             # The MySQL flexible-server versions and SKUs a region supports.
+  ]
 }
 # <<< generated:azure-locals
 
@@ -206,7 +327,7 @@ locals {
 # write/delete to ONLY the least-privilege role set above. The connector can create the assignments the
 # templates need — and nothing else (no self-grant of Owner). This is the escalation control.
 resource "azurerm_role_assignment" "alethia_provisioner" {
-  scope              = data.azurerm_subscription.current.id
+  scope              = local.provisioner_role_scope
   role_definition_id = azurerm_role_definition.alethia_provisioner.role_definition_resource_id
   principal_id       = azurerm_user_assigned_identity.alethia.principal_id
 
@@ -232,6 +353,40 @@ resource "azurerm_role_assignment" "alethia_provisioner" {
      )
     )
   EOT
+}
+
+# The read-only catalog role, resource-group scope only: Azure's catalog of regions, VM sizes, quotas
+# and service versions is read under /subscriptions/<id>/..., which a group-scoped role cannot reach
+# (RBAC inherits downward only). Nothing in it lists, reads or changes a resource. Each action's reason
+# is beside it in local.catalog_reader_actions (permissions.json).
+resource "azurerm_role_definition" "catalog_reader" {
+  count       = local.resource_group_scoped && var.catalog_reader ? 1 : 0
+  name        = "${local.catalog_reader_base_name} (${substr(var.subscription_id, 0, 8)})"
+  scope       = data.azurerm_subscription.current.id
+  description = local.catalog_reader_description
+
+  permissions {
+    actions = local.catalog_reader_actions
+  }
+
+  assignable_scopes = [data.azurerm_subscription.current.id]
+}
+
+resource "azurerm_role_assignment" "catalog_reader" {
+  count              = local.resource_group_scoped && var.catalog_reader ? 1 : 0
+  scope              = data.azurerm_subscription.current.id
+  role_definition_id = one(azurerm_role_definition.catalog_reader[*].role_definition_resource_id)
+  principal_id       = azurerm_user_assigned_identity.alethia.principal_id
+}
+
+output "resource_group" {
+  value       = var.resource_group_scope
+  description = "Paste this into the Alethia connect sheet as Resource group (empty for the subscription scope)."
+}
+
+output "required_resource_providers" {
+  value       = local.required_resource_providers
+  description = "Resource providers the templates use. In the resource-group scope they must already be registered in the subscription (az provider register --namespace <ns>)."
 }
 
 output "tenant_id" {

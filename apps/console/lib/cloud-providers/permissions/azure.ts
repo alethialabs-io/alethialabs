@@ -12,12 +12,19 @@
 //      built-in role the templates assign. That condition is what drifted before (#2262: the two Key
 //      Vault crypto roles were in main.tf and missing from the script, so every KMS deploy 403'd).
 // Every failure degrades to "unknown", never to a throw and never to a refusal.
+//
+// A resource-group-scoped connection (the setup's ALETHIA_AZURE_RESOURCE_GROUP) is checked at THAT
+// scope: its role is named for the group (role names are unique per tenant), it is assignable only
+// there, and it subtracts AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS — so those are not required of it.
+// Every read below is made at the scope the role was assigned on, which a group-scoped identity can
+// make; the same reads at the subscription would 403 and leave the verdict "unknown".
 
 import {
 	AZURE_CONNECTOR_ASSIGNABLE_ROLES,
 	AZURE_CONNECTOR_PERMISSIONS_VERSION,
 	AZURE_CONNECTOR_REQUIRED_ACTIONS,
 	AZURE_CONNECTOR_REQUIRED_DATA_ACTIONS,
+	AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS,
 	AZURE_CONNECTOR_ROLE_NAME,
 	AZURE_CONNECTOR_VERSION_MARKER,
 } from "../generated/azure-connector-permissions";
@@ -36,14 +43,49 @@ export interface AzurePermissionEntry {
 	notDataActions: string[];
 }
 
-/** The ARM reads the preflight needs, as a seam so tests can answer them without Azure. */
+/**
+ * The ARM reads the preflight needs, as a seam so tests can answer them without Azure. `scope` is the
+ * ARM scope the role is assigned on: `/subscriptions/<id>` or `/subscriptions/<id>/resourceGroups/<rg>`.
+ */
 export interface AzureArmPort {
-	/** The description of the custom role with this name at the subscription, or null. */
-	roleDescription(subscriptionId: string, roleName: string): Promise<string | null>;
-	/** The caller's effective permissions on the subscription. */
-	permissions(subscriptionId: string): Promise<AzurePermissionEntry[]>;
-	/** The ABAC conditions on the principal's role assignments (null = an unconditioned assignment). */
-	assignmentConditions(subscriptionId: string, principalId: string): Promise<(string | null)[]>;
+	/** The description of the custom role with this name visible at the scope, or null. */
+	roleDescription(scope: string, roleName: string): Promise<string | null>;
+	/** The caller's effective permissions at the scope. */
+	permissions(scope: string): Promise<AzurePermissionEntry[]>;
+	/** The ABAC conditions on the principal's role assignments at the scope (null = an unconditioned assignment). */
+	assignmentConditions(scope: string, principalId: string): Promise<(string | null)[]>;
+}
+
+/** Where a connection's role is assigned: the subscription, or one resource group in it. */
+export interface AzureConnectorScope {
+	subscriptionId: string;
+	/** The resource group of a resource-group-scoped connection; null or "" for the subscription scope. */
+	resourceGroup?: string | null;
+}
+
+/** The ARM scope path of a connection's role assignment. */
+export function azureScopePath({ subscriptionId, resourceGroup }: AzureConnectorScope): string {
+	return resourceGroup
+		? `/subscriptions/${subscriptionId}/resourceGroups/${encodeURIComponent(resourceGroup)}`
+		: `/subscriptions/${subscriptionId}`;
+}
+
+/**
+ * The custom role's name as the setups create it. Role names are unique across a tenant, so the
+ * resource-group scope's carries its group and the first 8 characters of its subscription — the same
+ * string alethia-azure-setup.sh (`ROLE_NAME=`) and main.tf (`provisioner_role_name`) build.
+ */
+export function azureConnectorRoleName({ subscriptionId, resourceGroup }: AzureConnectorScope): string {
+	return resourceGroup
+		? `${AZURE_CONNECTOR_ROLE_NAME} - ${resourceGroup} (${subscriptionId.slice(0, 8)})`
+		: AZURE_CONNECTOR_ROLE_NAME;
+}
+
+/** The control-plane actions a connection at this scope must hold. */
+export function azureRequiredActions({ resourceGroup }: AzureConnectorScope): readonly string[] {
+	if (!resourceGroup) return AZURE_CONNECTOR_REQUIRED_ACTIONS;
+	const subtracted = new Set(AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS);
+	return AZURE_CONNECTOR_REQUIRED_ACTIONS.filter((a) => !subtracted.has(a));
 }
 
 const ARM = "https://management.azure.com";
@@ -89,10 +131,12 @@ export function restAzurePort(accessToken: string): AzureArmPort {
 		return res.json();
 	}
 	return {
-		async roleDescription(subscriptionId, roleName) {
-			const filter = encodeURIComponent(`roleName eq '${roleName}'`);
+		async roleDescription(scope, roleName) {
+			// OData string literal: a quote is escaped by doubling it (a group name may not contain one,
+			// but the filter must not be the thing that decides that).
+			const filter = encodeURIComponent(`roleName eq '${roleName.replaceAll("'", "''")}'`);
 			const body = await get(
-				`/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleDefinitions?$filter=${filter}&api-version=2022-04-01`,
+				`${scope}/providers/Microsoft.Authorization/roleDefinitions?$filter=${filter}&api-version=2022-04-01`,
 			);
 			for (const def of values(body)) {
 				if (isRecord(def) && isRecord(def.properties) && typeof def.properties.description === "string") {
@@ -101,10 +145,8 @@ export function restAzurePort(accessToken: string): AzureArmPort {
 			}
 			return null;
 		},
-		async permissions(subscriptionId) {
-			const body = await get(
-				`/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01`,
-			);
+		async permissions(scope) {
+			const body = await get(`${scope}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01`);
 			return values(body).filter(isRecord).map((p) => ({
 				actions: strings(p.actions),
 				notActions: strings(p.notActions),
@@ -112,10 +154,10 @@ export function restAzurePort(accessToken: string): AzureArmPort {
 				notDataActions: strings(p.notDataActions),
 			}));
 		},
-		async assignmentConditions(subscriptionId, principalId) {
+		async assignmentConditions(scope, principalId) {
 			const filter = encodeURIComponent(`principalId eq '${principalId}'`);
 			const body = await get(
-				`/subscriptions/${subscriptionId}/providers/Microsoft.Authorization/roleAssignments?$filter=${filter}&api-version=2022-04-01`,
+				`${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=${filter}&api-version=2022-04-01`,
 			);
 			return values(body)
 				.filter(isRecord)
@@ -170,15 +212,17 @@ async function orNull<T>(run: () => Promise<T>): Promise<T | null> {
 }
 
 /**
- * Checks a connected Azure managed identity against the current connector permission set. Never
+ * Checks a connected Azure managed identity against the current connector permission set, at the
+ * scope its role is assigned on (the subscription, or one resource group). Never
  * throws: with no evidence the verdict is "unknown", which does not refuse.
  */
 export async function checkAzureConnectorPermissions(
-	subscriptionId: string,
+	connection: AzureConnectorScope,
 	principalId: string | null,
 	port: AzureArmPort,
 ): Promise<ConnectorPermissionCheck> {
-	const description = await orNull(() => port.roleDescription(subscriptionId, AZURE_CONNECTOR_ROLE_NAME));
+	const scope = azureScopePath(connection);
+	const description = await orNull(() => port.roleDescription(scope, azureConnectorRoleName(connection)));
 	const roleVersion = versionFromDescription(description, AZURE_CONNECTOR_VERSION_MARKER);
 	const decide = (simulatedMissing: string[] | null) =>
 		decideConnectorPermissions({
@@ -189,13 +233,13 @@ export async function checkAzureConnectorPermissions(
 		});
 	if (roleVersion !== null && roleVersion >= AZURE_CONNECTOR_PERMISSIONS_VERSION) return decide(null);
 
-	const entries = await orNull(() => port.permissions(subscriptionId));
+	const entries = await orNull(() => port.permissions(scope));
 	if (entries === null) return decide(null);
 	const conditions = principalId
-		? await orNull(() => port.assignmentConditions(subscriptionId, principalId))
+		? await orNull(() => port.assignmentConditions(scope, principalId))
 		: null;
 	return decide([
-		...azureActionsNotGranted(AZURE_CONNECTOR_REQUIRED_ACTIONS, entries, "control"),
+		...azureActionsNotGranted(azureRequiredActions(connection), entries, "control"),
 		...azureActionsNotGranted(AZURE_CONNECTOR_REQUIRED_DATA_ACTIONS, entries, "data"),
 		...(conditions === null ? [] : assignableRolesMissing(conditions, AZURE_CONNECTOR_ASSIGNABLE_ROLES)),
 	]);

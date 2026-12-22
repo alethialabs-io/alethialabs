@@ -24,7 +24,12 @@ import { assumeAzureIdentity } from "../session/azure";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
-import { checkAzureConnectorPermissions, principalIdFromToken, restAzurePort } from "./azure";
+import {
+	type AzureConnectorScope,
+	checkAzureConnectorPermissions,
+	principalIdFromToken,
+	restAzurePort,
+} from "./azure";
 import {
 	type ConnectorPermissionCheck,
 	type RefusalSubject,
@@ -86,13 +91,16 @@ export function gcpConnectorPermissions(
 	);
 }
 
-/** Checks an Azure managed identity with an ARM token already acquired as it. */
+/**
+ * Checks an Azure managed identity with an ARM token already acquired as it, at the scope its role is
+ * assigned on (the subscription, or the connection's one resource group).
+ */
 export function azureConnectorPermissions(
 	accessToken: string,
-	subscriptionId: string,
+	connection: AzureConnectorScope,
 ): Promise<ConnectorPermissionCheck> {
 	return bounded(AZURE_CONNECTOR_PERMISSIONS_VERSION, () =>
-		checkAzureConnectorPermissions(subscriptionId, principalIdFromToken(accessToken), restAzurePort(accessToken)),
+		checkAzureConnectorPermissions(connection, principalIdFromToken(accessToken), restAzurePort(accessToken)),
 	);
 }
 
@@ -146,14 +154,18 @@ async function checkIdentity(
 			};
 		}
 		if (identity.provider === "azure") {
-			const { subscription_id: subscriptionId, tenant_id: tenantId, client_id: clientId } =
-				identity.credentials;
+			const {
+				subscription_id: subscriptionId,
+				tenant_id: tenantId,
+				client_id: clientId,
+				resource_group: resourceGroup,
+			} = identity.credentials;
 			if (!subscriptionId || !tenantId || !clientId) return null;
 			const token = (await assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity.org_id)).getToken("https://management.azure.com/.default"))
 				?.token;
 			if (!token) return null;
 			return {
-				check: await azureConnectorPermissions(token, subscriptionId),
+				check: await azureConnectorPermissions(token, { subscriptionId, resourceGroup }),
 				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
 			};
 		}

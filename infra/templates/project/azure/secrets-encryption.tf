@@ -64,7 +64,7 @@ resource "azurerm_user_assigned_identity" "aks" {
 
   name                = "${local.aks_name}-identity"
   location            = var.location
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   tags = local.azure_default_tags
 }

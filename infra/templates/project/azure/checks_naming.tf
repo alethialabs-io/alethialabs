@@ -316,8 +316,13 @@ locals {
   # The strip before the digest covers `-`, `_` and `.`: the separator here is `_`, so a truncation
   # landing on one would otherwise produce a doubled `__`, and Azure rejects a resource group name
   # ending in a period.
+  #
+  # In the resource-group mode (scope.tf) the cluster sits in the customer's group, so the readable
+  # form names THAT group — still Azure's own derivation, so it is what Azure would have picked. It is
+  # read from the variable, not the data source, so it stays known at plan.
   azure_aks_node_resource_group_max  = 80
-  azure_aks_node_resource_group_full = "MC_${local.azure_resource_group_name}_${local.aks_name}_${var.location}"
+  azure_aks_parent_resource_group    = local.resource_group_scoped ? var.existing_resource_group_name : local.azure_resource_group_name
+  azure_aks_node_resource_group_full = "MC_${local.azure_aks_parent_resource_group}_${local.aks_name}_${var.location}"
   azure_aks_node_resource_group = (
     length(local.azure_aks_node_resource_group_full) <= local.azure_aks_node_resource_group_max
     ? local.azure_aks_node_resource_group_full

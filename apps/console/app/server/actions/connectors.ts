@@ -36,6 +36,7 @@ export type ConnectorConnectionDetails = {
 	service_account_email?: string;
 	tenant_id?: string;
 	subscription_id?: string;
+	resource_group?: string;
 	cloud_identity_id?: string;
 };
 
@@ -95,6 +96,7 @@ export type CloudAccountSetup = {
 	tenantId?: string;
 	clientId?: string;
 	subscriptionId?: string;
+	resourceGroup?: string;
 };
 
 export type ConnectorWithConnection = Connector & {

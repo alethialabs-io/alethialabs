@@ -18,6 +18,8 @@ type ConnectBody = {
 		tenant_id?: string;
 		client_id?: string;
 		subscription_id?: string;
+		/** Azure resource-group scope: the one group the identity's role is assigned on. */
+		resource_group?: string;
 		api_token?: string;
 		self_managed?: boolean;
 		/** Hetzner Object Storage (S3-compatible) key pair. Optional — a project with no buckets never
@@ -35,7 +37,7 @@ type ConnectBody = {
  * Credentials shape depends on the provider:
  *  - aws:   { role_arn }
  *  - gcp:   { wif_config }  (the WIF credential config object or JSON string)
- *  - azure: { tenant_id, client_id, subscription_id }
+ *  - azure: { tenant_id, client_id, subscription_id, resource_group? }
  *  - alibaba: { role_arn }
  *  - hetzner / digitalocean / civo: { api_token } (+ hetzner's optional s3_access_key/s3_secret_key)
  *
@@ -121,6 +123,7 @@ async function handlePost(
 					creds.tenant_id,
 					creds.client_id,
 					creds.subscription_id,
+					creds.resource_group,
 				);
 				break;
 			case "alibaba":
