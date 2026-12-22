@@ -26,6 +26,7 @@ import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
+import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
 import { sweepExpiredRateLimitBuckets } from "@/lib/rate-limit";
 import { registerLoop, superviseLoop } from "@/lib/observability/heartbeats";
@@ -74,6 +75,10 @@ const INTERVALS = {
 	// 5m — a finished window is dead weight, never a wrong answer (a later hit lands in a new row), so
 	// the cadence only bounds how many dead rows sit in rate_limit_buckets (lib/rate-limit.ts).
 	"rate-limit-sweep": 5 * 60_000,
+	// 15m — a connector pairing is dead an hour after its 15-minute window, and nothing in it is secret
+	// (the code is stored hashed, the ids are public), so the cadence only bounds the dead rows
+	// (lib/connectors/pairing-sweep.ts).
+	"connector-pairing-sweep": 15 * 60_000,
 	// 24h — draft retention is counted in days (discarded 24h, everything else 30 days), so a daily
 	// pass keeps a discarded draft at most about two days. The silent claims it settles are a
 	// backstop: every draft action settles its own row or scope first (lib/elench/drafts-sweep.ts).
@@ -197,6 +202,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// Rate-limit bucket expiry (#5309): delete every lib/rate-limit.ts window that has ended.
 		if (isDue("rate-limit-sweep", INTERVALS["rate-limit-sweep"], now)) {
 			await runTask("rate-limit-sweep", () => sweepExpiredRateLimitBuckets(db));
+		}
+		// Connector pairing expiry: delete pairings an hour past their redeem window.
+		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {
+			await runTask("connector-pairing-sweep", () => sweepExpiredPairings(db));
 		}
 		// Elench drafts retention (ADR 0001 §9): settle silent claims, then delete discarded drafts
 		// past 24h and drafts unwritten for 30 days. Never deletes a `sending` row.

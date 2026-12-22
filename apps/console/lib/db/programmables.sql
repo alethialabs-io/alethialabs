@@ -5458,6 +5458,43 @@ CREATE TRIGGER connector_credentials_notify_change_insdel
   AFTER INSERT OR DELETE ON public.connector_credentials
   FOR EACH ROW EXECUTE FUNCTION public.notify_credential_change('connectors');
 
+-- ── connectors: auto-pairing (connector_pairings, lib/connectors/pairing.ts) ────────────────────────
+-- A pairing is its MINTER's alone, in the org it was minted in: org- AND user-scoped, the
+-- kubeconfig_mint_requests shape (unlike owner_all's OR). A teammate in the same org cannot read the
+-- ids another person is about to connect, and the same person's sessions in another org cannot either.
+-- Personal scope: org_id == user_id == current_owner, the same row set. NULL GUCs deny. The
+-- unauthenticated redeem (`POST /api/connectors/pair`) and the sweep run on the service role and
+-- filter on the code hash, the org and the cloud explicitly.
+DO $$
+BEGIN
+  ALTER TABLE public.connector_pairings ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS owner_only ON public.connector_pairings;
+  CREATE POLICY owner_only ON public.connector_pairings FOR ALL
+    USING (org_id = current_setting('app.current_org', true)::uuid
+           AND user_id = current_setting('app.current_owner', true)::uuid)
+    WITH CHECK (org_id = current_setting('app.current_org', true)::uuid
+           AND user_id = current_setting('app.current_owner', true)::uuid);
+END $$;
+
+-- The redeem is the one write the open sheet must hear about: it re-reads `connectors.pairing` and
+-- fills its fields. The notice carries the org AND the minter, so lib/realtime/routing.ts
+-- (`connectors`) sends it to `ou:<org>:<user>` alone — the minter's streams in that org, never the
+-- org key. The id is the pairing's (the sheet's read handle); never the code, which no row holds.
+-- Only the redeem emits: a mint (INSERT) changes nothing any page shows, and the sweep's DELETE
+-- removes rows no sheet is reading any more.
+CREATE OR REPLACE FUNCTION public.notify_connector_pairing_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM public.emit_change('connectors', NEW.id, NEW.org_id, NEW.user_id, NULL);
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS connector_pairings_notify_change_upd ON public.connector_pairings;
+CREATE TRIGGER connector_pairings_notify_change_upd
+  AFTER UPDATE ON public.connector_pairings
+  FOR EACH ROW WHEN (OLD.submitted_at IS DISTINCT FROM NEW.submitted_at)
+  EXECUTE FUNCTION public.notify_connector_pairing_change();
+
 -- ── connectors: the GitHub App installation (GIT-G3 follow-up, #8688) ────────────────────────────
 -- The GitHub connector's card and sheet (lib/git/github-app/connector-state.ts), the repository
 -- picker and Settings › General "Where the design lives" all read the org's installations, the
