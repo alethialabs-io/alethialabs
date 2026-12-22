@@ -10,7 +10,7 @@
 // canonical infra/connector sources. Run: node scripts/check-connector-assets.mjs (exit 1 on drift).
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 // canonical source (infra/connector) → served copy (apps/console/public)
 const PAIRS = [
@@ -100,7 +100,10 @@ function sha256(path) {
  */
 const CHECKSUMS = "apps/console/public/connector-setup.sha256";
 function connectorChecksums() {
-	return ["aws", "azure", "gcp", "alibaba"]
+	// Every cloud directory under infra/connector that ships a setup script — derived, not listed.
+	return readdirSync("infra/connector")
+		.filter((cloud) => existsSync(`infra/connector/${cloud}/alethia-${cloud}-setup.sh`))
+		.sort()
 		.map((cloud) => {
 			const file = `alethia-${cloud}-setup.sh`;
 			const hex = createHash("sha256").update(readFileSync(`infra/connector/${cloud}/${file}`)).digest("hex");
