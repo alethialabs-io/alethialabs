@@ -20,6 +20,7 @@ const h = vi.hoisted<{
 	envStatus: string;
 	lastDeployedAt: Date | null;
 	partial: boolean;
+	tornDown: boolean;
 	lastFailedDeploy: { id: string; status: string } | null;
 	tables: { projects: unknown; cloudIdentities: unknown; jobs: unknown };
 }>(() => ({
@@ -31,6 +32,7 @@ const h = vi.hoisted<{
 	lastDeployedAt: null,
 	partial: false,
 	lastFailedDeploy: null,
+	tornDown: false,
 	tables: { projects: null, cloudIdentities: null, jobs: null },
 }));
 
@@ -96,6 +98,7 @@ vi.mock("@/lib/db", () => {
 									deployed_config_hash: h.deployedHash,
 									last_deployed_at: h.lastDeployedAt,
 									partial_deploy: h.partial,
+									torn_down: h.tornDown,
 								},
 							]
 						: [],
@@ -131,6 +134,7 @@ beforeEach(() => {
 	h.lastDeployedAt = null;
 	h.partial = false;
 	h.lastFailedDeploy = null;
+	h.tornDown = false;
 	h.tables = { projects, cloudIdentities, jobs };
 });
 
@@ -231,5 +235,49 @@ describe("readEnvironmentStatus — partialDeploy", () => {
 		h.deployedHash = "design-1";
 		h.lastFailedDeploy = { id: "job-8", status: "FAILED" };
 		expect((await readEnvironmentStatus("p1", null)).partialDeploy).toBeNull();
+	});
+});
+
+// Beta-r3, 2026-12-21: a destroyed environment read "Cluster deployed · Up to date". Whether it was torn
+// down comes from its own jobs (`tornDownSql`, asserted against Postgres in
+// tests/integration/env-torn-down.test.ts); the database then answers its fingerprint as NULL
+// (`liveDeployedHashSql`), which is what this stub returns for it.
+describe("readEnvironmentStatus — destroyed", () => {
+	it("deploy → destroy: destroyed, never deployed, and not partial", async () => {
+		h.tornDown = true;
+		h.deployedHash = null;
+		h.envStatus = "DESTROYED";
+		const status = await readEnvironmentStatus("p1", null);
+		expect(status.destroyed).toBe(true);
+		expect(status.deployState).toBe("never");
+		expect(status.updatePending).toBe(false);
+		expect(status.partialDeploy).toBeNull();
+	});
+
+	it("still destroyed after a later plan moved the environment back to DRAFT", async () => {
+		h.tornDown = true;
+		h.envStatus = "DRAFT";
+		expect((await readEnvironmentStatus("p1", null)).destroyed).toBe(true);
+	});
+
+	it("partial → destroy: the footprint is none, so destroyed and not partial", async () => {
+		// partialDeploySql is false once a DESTROY succeeded after the failed apply.
+		h.partial = false;
+		h.tornDown = true;
+		h.lastFailedDeploy = { id: "job-7", status: "CANCELLED" };
+		const status = await readEnvironmentStatus("p1", null);
+		expect(status.partialDeploy).toBeNull();
+		expect(status.destroyed).toBe(true);
+	});
+
+	it("marked destroyed by hand (no job): destroyed", async () => {
+		h.envStatus = "DESTROYED";
+		expect((await readEnvironmentStatus("p1", null)).destroyed).toBe(true);
+	});
+
+	it("a deployed environment is not destroyed", async () => {
+		h.deployedHash = "design-1";
+		h.lastDeployedAt = new Date("2026-12-20T00:00:00Z");
+		expect((await readEnvironmentStatus("p1", null)).destroyed).toBe(false);
 	});
 });

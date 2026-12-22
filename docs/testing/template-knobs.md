@@ -19,7 +19,7 @@ provisioned.
 |---|---:|---:|---:|---:|
 | alibaba | 66 | 45 | 10 | 1 |
 | aws | 170 | 134 | 63 | 0 |
-| azure | 100 | 74 | 33 | 1 |
+| azure | 101 | 74 | 33 | 1 |
 | gcp | 110 | 90 | 38 | 0 |
 | hetzner | 40 | 30 | 8 | 1 |
 
@@ -41,7 +41,7 @@ by no resource or module argument — the shape a raw variable count cannot tell
 | dns | 1 / 5 | 7 / 16 | 4 / 8 | 3 / 7 | 2 / 5 |
 | network | 1 / 6 | 3 / 6 | 0 / 5 | 2 / 7 | 0 / 6 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | 2 / 4 | — |
-| platform | 0 / 9 | 0 / 21 | 0 / 9 | 0 / 10 | 0 / 5 |
+| platform | 0 / 9 | 0 / 21 | 0 / 10 | 0 / 10 | 0 / 5 |
 | queue | 0 / 2 | 0 / 4 | 0 / 3 | 0 / 2 | — |
 | registry | 0 / 7 | 10 / 15 | 2 / 3 | 0 / 6 | — |
 | secret | 0 / 1 | 3 / 11 | 0 / 8 | 0 / 7 | — |
@@ -64,7 +64,7 @@ Each cell is **settable / declared**. A `—` means the cloud declares nothing t
 | Cloud | Component | Knob | Declared at |
 |---|---|---|---|
 | alibaba | dns | `alidns_managed_certificate` | infra/templates/project/alibaba/variables.tf:287 |
-| azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf:627 |
+| azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf:645 |
 | hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf:247 |
 
 ## Provider ceilings

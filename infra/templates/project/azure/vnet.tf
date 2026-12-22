@@ -7,7 +7,7 @@ module "vnet" {
   project_name        = var.project_name
   vnet_cidr           = var.vnet_cidr
   single_nat_gateway  = var.single_nat_gateway
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   allowed_cidr_blocks = var.vnet_allowed_cidr_blocks
   database_engine     = var.azure_db_engine
 

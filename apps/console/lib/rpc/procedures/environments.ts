@@ -47,6 +47,7 @@ import "server-only";
 // PDP alone would answer for a project this org does not own. Another organization's id is a typed
 // NOT_FOUND, exactly like an id that does not exist.
 
+import { liveDeployedHashSql } from "@/lib/db/env-status";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
@@ -258,7 +259,9 @@ const selectProjectEnvironments = cache(async (userId: string, orgId: string, pr
 				byo_admission_enforce: projectEnvironments.byo_admission_enforce,
 				// The reconcile badges' columns (`getEnvReconcileStates`, #7895): it reads this list too.
 				auto_heal: projectEnvironments.auto_heal,
-				deployed_config_hash: projectEnvironments.deployed_config_hash,
+				// NULL once torn down (`liveDeployedHashSql`): the reconcile badges read "deployed, and is
+				// the design ahead" from it, and a destroyed environment is neither (beta-r3, 2026-12-21).
+				deployed_config_hash: liveDeployedHashSql(),
 				last_deployed_at: projectEnvironments.last_deployed_at,
 				created_at: projectEnvironments.created_at,
 				updated_at: projectEnvironments.updated_at,

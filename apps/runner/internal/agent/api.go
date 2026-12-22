@@ -80,6 +80,9 @@ type CloudIdentity struct {
 	TenantID            string `json:"tenant_id"`
 	ClientID            string `json:"client_id"`
 	SubscriptionID      string `json:"subscription_id"`
+	// ResourceGroup is the one resource group a resource-group-scoped Azure connection's role is
+	// assigned on; "" for the subscription scope.
+	ResourceGroup string `json:"resource_group"`
 	// DigitalOcean / Hetzner / Civo — scoped API token (decrypted at claim time).
 	APIToken string `json:"api_token"`
 	// Hetzner Object Storage (S3-compatible) access/secret key pair — DISTINCT from the

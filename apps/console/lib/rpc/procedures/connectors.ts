@@ -231,6 +231,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 					tenantId: pick(creds?.tenant_id),
 					clientId: pick(creds?.client_id),
 					subscriptionId: pick(creds?.subscription_id),
+					resourceGroup: pick(creds?.resource_group),
 				};
 			default:
 				return undefined;
@@ -325,6 +326,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 							service_account_email: creds?.service_account_email ?? undefined,
 							tenant_id: creds?.tenant_id ?? undefined,
 							subscription_id: creds?.subscription_id ?? undefined,
+							resource_group: creds?.resource_group ?? undefined,
 							cloud_identity_id: primary.id,
 						}
 					: null,

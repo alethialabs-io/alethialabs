@@ -58,6 +58,25 @@ To connect from a terminal, run `alethia connector azure --subscription <id>`. T
 you already made, add `--tenant-id` and `--client-id`. See
 [`alethia connector azure`](/reference/cli/connector#alethia-connector-azure).
 
+## Scope the connection to one resource group
+
+By default the role covers the whole subscription. If you share the subscription, or you are Owner
+of a resource group only, enter the group in **Resource group (optional)** before you copy the
+command. The setup uses the group, or creates it if you have rights on the subscription.
+
+With a resource group scope:
+
+- Projects deploy into the group. Alethia never changes or deletes the group itself.
+- The role **Alethia Provisioner - &lt;group&gt; (&lt;subscription prefix&gt;)** is assigned on the
+  group only. It cannot register resource providers or purge deleted key vaults, so the setup
+  registers the providers for you. The managed identity stays in its own group, `alethia-connector`.
+- A read-only **Alethia Catalog Reader** role on the subscription lists regions, VM sizes, quotas and
+  versions. It cannot read any resource. Set `ALETHIA_AZURE_CATALOG_READER=0` to skip it.
+- A destroyed project's key vault stays soft-deleted for 7 days.
+
+A plan stops before it creates anything if the design uses a virtual network, identity or workspace
+in another resource group.
+
 ## What the setup creates
 
 | Resource | Detail |
@@ -65,6 +84,7 @@ you already made, add `--tenant-id` and `--client-id`. See
 | User-assigned managed identity | A plain ARM resource in your subscription. |
 | Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
+| `alethia-identity-readonly` lock | A read-only lock on the managed identity, so no role can change its trust. Running the setup again lifts and restores it. |
 
 ### Assign the least-privilege role
 
@@ -104,7 +124,8 @@ Then select **Re-verify** on the account, or start the plan again.
 ## Stop Alethia's access
 
 Delete the managed identity or its role assignment. Alethia stores only the tenant ID, the
-subscription ID and the identity's client ID, which are all public identifiers.
+subscription ID, the identity's client ID and, for a resource group scope, the group name. All of
+them are public identifiers.
 
 ## Related
 

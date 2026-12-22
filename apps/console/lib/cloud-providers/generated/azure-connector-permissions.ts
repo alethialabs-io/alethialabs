@@ -56,6 +56,19 @@ export const AZURE_CONNECTOR_REQUIRED_DATA_ACTIONS: readonly string[] = [
 	"Microsoft.KeyVault/vaults/keys/*",
 ];
 
+/**
+ * Subtracted from the role when it is assigned on one resource group (the resource-group scope): they
+ * would reach the customer's group itself or the subscription, and the templates do not use them there.
+ */
+export const AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS: readonly string[] = [
+	"Microsoft.Resources/subscriptions/resourceGroups/write",
+	"Microsoft.Resources/subscriptions/resourceGroups/delete",
+	"*/register/action",
+	"Microsoft.KeyVault/locations/deletedVaults/read",
+	"Microsoft.KeyVault/locations/deletedVaults/purge/action",
+	"Microsoft.KeyVault/locations/operationResults/read",
+];
+
 /** The built-in roles the assignment's ABAC condition must let the provisioner assign. */
 export const AZURE_CONNECTOR_ASSIGNABLE_ROLES: readonly { id: string; name: string }[] = [
 	{ id: "befefa01-2a29-4197-83a8-272ff33ce314", name: "DNS Zone Contributor (external-dns)" },

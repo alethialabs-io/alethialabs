@@ -4,6 +4,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
+import { ENV_ID_COLUMN, tornDownSql } from "@/lib/db/env-status";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import {
 	cloudIdentities,
@@ -109,6 +110,12 @@ export interface EvidenceEnvRow {
 	drift: EvidenceDrift | null;
 	/** Null when the env has never had a security scan recorded. */
 	security: EvidenceSecurity | null;
+	/**
+	 * True when the environment was torn down — a DESTROY succeeded with no DEPLOY since, or it was
+	 * marked destroyed. Its drift and security postures are then not read: they describe
+	 * infrastructure that no longer exists (beta-r3, 2026-12-21). Absent when it was not read.
+	 */
+	destroyed?: boolean;
 	/**
 	 * Whether the environment has the scanner its Security posture comes from — the Trivy Operator
 	 * add-on (`lib/addons/catalog.ts`). Scanning is opt-in on every plan, so "Not scanned" over an
@@ -321,6 +328,9 @@ export async function queryOrgEvidence(
 				projectSlug: projects.slug,
 				projectRegion: projects.region,
 				provider: cloudIdentities.provider,
+				// Torn down by a DESTROY with no DEPLOY since, or marked destroyed (`tornDownSql`).
+				tornDown: tornDownSql(ENV_ID_COLUMN),
+				envStatus: projectEnvironments.status,
 			})
 			.from(projectEnvironments)
 			.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
@@ -425,7 +435,8 @@ export async function queryOrgEvidence(
 						receipt: meta?.verify_receipt ?? null,
 					}
 				: null;
-		const d = driftByEnv.get(env.environmentId);
+		const destroyed = env.tornDown === true || env.envStatus === "DESTROYED";
+		const d = destroyed ? undefined : driftByEnv.get(env.environmentId);
 		const drift: EvidenceDrift | null = d
 			? {
 					inSync: d.inSync,
@@ -434,7 +445,7 @@ export async function queryOrgEvidence(
 					scannedAt: d.scannedAt.toISOString(),
 				}
 			: null;
-		const sec = securityByEnv.get(env.environmentId);
+		const sec = destroyed ? undefined : securityByEnv.get(env.environmentId);
 		const security: EvidenceSecurity | null = sec
 			? {
 					critical: sec.critical,
@@ -460,6 +471,7 @@ export async function queryOrgEvidence(
 			drift,
 			security,
 			securityScanner: scannerEnvs.has(env.environmentId) ? "installed" : "absent",
+			destroyed,
 		};
 	});
 

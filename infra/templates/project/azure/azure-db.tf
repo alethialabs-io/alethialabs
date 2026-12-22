@@ -7,7 +7,7 @@ module "azure_db" {
   location            = var.location
   environment         = var.environment
   project_name        = var.project_name
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
 
   engine                = var.azure_db_engine
   engine_version        = var.azure_db_engine_version
@@ -108,7 +108,7 @@ resource "azurerm_mysql_flexible_server_configuration" "azure_db" {
   for_each = var.create_azure_db && !local.azure_db_is_postgres ? var.azure_db_database_flags : {}
 
   name                = each.key
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   server_name         = try(module.azure_db[0].server_name, null) != null ? module.azure_db[0].server_name : ""
   value               = each.value
 }

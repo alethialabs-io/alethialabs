@@ -27,6 +27,7 @@
 import { eq, and } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
+import { azureScopePath } from "@/lib/cloud-providers/permissions/azure";
 import { assumeAzureIdentity } from "@/lib/cloud-providers/session/azure";
 import type { CloudResourceRef, LabelSelector, ReclaimAdapter } from "../types";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -149,6 +150,11 @@ function isNodeResourceGroup(armId: string): boolean {
 interface AzureContext {
 	token: string;
 	subscriptionId: string;
+	/**
+	 * Where the connection's role reaches: `/subscriptions/<id>`, or `/subscriptions/<id>/resourceGroups/<rg>`
+	 * for a resource-group-scoped connection, whose role cannot list anything above its group.
+	 */
+	scopePath: string;
 }
 
 /**
@@ -181,7 +187,11 @@ async function azureContext(identityId: string): Promise<AzureContext> {
 	if (!accessToken?.token) {
 		throw new Error("azure reclaim: ARM token acquisition returned no token");
 	}
-	return { token: accessToken.token, subscriptionId };
+	return {
+		token: accessToken.token,
+		subscriptionId,
+		scopePath: azureScopePath({ subscriptionId, resourceGroup: identity?.credentials?.resource_group }),
+	};
 }
 
 /**
@@ -303,7 +313,7 @@ async function listViaResourceManager(
 ): Promise<CloudResourceRef[]> {
 	const filter = `tagName eq ${odataLiteral(selector.key)} and tagValue eq ${odataLiteral(selector.value)}`;
 	let url: string | null =
-		`${ARM}/subscriptions/${ctx.subscriptionId}/resources` +
+		`${ARM}${ctx.scopePath}/resources` +
 		`?api-version=${RESOURCES_API_VERSION}` +
 		`&$expand=createdTime` +
 		`&$filter=${encodeURIComponent(filter)}`;

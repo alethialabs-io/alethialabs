@@ -45,7 +45,7 @@ const DEFINITIONS = Object.values(EXPORTS).filter(isWizardDefinition);
 const EXPECTED_DRAFT_KEYS: Record<string, readonly string[] | null> = {
 	aws: ["roleArn"],
 	gcp: ["mode", "projectId", "projectNumber"],
-	azure: ["subscriptionId", "tenantId", "clientId"],
+	azure: ["subscriptionId", "resourceGroup", "tenantId", "clientId"],
 	hetzner: null,
 	alibaba: ["roleArn"],
 	digitalocean: null,
@@ -161,6 +161,20 @@ describe("cloud connect field messages", () => {
 			clientId: id,
 		});
 		expect(Object.keys(found)).toEqual(["clientId"]);
+	});
+
+	// The resource-group scope is optional; a name Azure (or the setup) would refuse is caught here.
+	it("an Azure resource group is optional, and a malformed one is named", () => {
+		const ids = {
+			subscriptionId: "11111111-2222-3333-4444-555555555555",
+			tenantId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+			clientId: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+		};
+		expect(messages(azureConnectWizard.schema, ids)).toEqual({});
+		expect(messages(azureConnectWizard.schema, { ...ids, resourceGroup: "team-payments" })).toEqual({});
+		expect(Object.keys(messages(azureConnectWizard.schema, { ...ids, resourceGroup: "no/slash" }))).toEqual([
+			"resourceGroup",
+		]);
 	});
 
 	it("Hetzner wants both Object Storage keys or neither", () => {

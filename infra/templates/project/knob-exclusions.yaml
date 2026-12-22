@@ -114,6 +114,10 @@ variables:
     variable: subscription_id
     component: platform
     reason: "Platform context — the Azure subscription the whole environment is built in."
+  - cloud: azure
+    variable: existing_resource_group_name
+    component: platform
+    reason: "Platform context — the one resource group a resource-group-scoped Azure connection reaches (scope.tf). Set by the runner from the connection, never by a design."
 
   # ── Provider-alias configuration. A `provider` block's credentials are not a component's knob: no
   #    resource reads these, the provider that reads a cross-account secret or pulls from a registry

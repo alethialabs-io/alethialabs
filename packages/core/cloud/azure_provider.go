@@ -88,7 +88,7 @@ var (
 		"azure_dns_domain", "azure_dns_enabled", "azure_dns_zone_name", "azure_waf_enabled",
 		"classification_tags", "cosmos_db_collections", "create_azure_cache", "create_azure_db",
 		"create_cosmos_db", "create_service_bus", "create_storage_account", "custom_secret_keepers", "custom_secrets",
-		"environment", "location", "project_name", "provision_acr", "provision_aks", "provision_vnet",
+		"environment", "existing_resource_group_name", "location", "project_name", "provision_acr", "provision_aks", "provision_vnet",
 		"service_bus_queues", "service_bus_topics", "single_nat_gateway", "storage_containers",
 		"subnet_ids", "subscription_id", "vnet_allowed_cidr_blocks", "vnet_cidr", "vnet_id",
 	}
@@ -338,6 +338,14 @@ func (p *azureProvider) ProviderTfvars(config *types.ProjectConfig) map[string]i
 	// from the cluster, DNS and network provider_config, in that order, instead.
 	if keepers, ok := customSecretKeepers(config, keepersPassthroughSources(config)); ok {
 		tfvars["custom_secret_keepers"] = keepers
+	}
+
+	// A resource-group-scoped connection (infra/templates/project/azure/scope.tf) deploys into the
+	// customer's group. Written only when set, so every subscription-scoped project renders the same
+	// tfvars as before; it comes from the connection, never the design, and is in azureTypedTfvars so a
+	// design's passthrough cannot set it.
+	if config.CloudResourceGroup != "" {
+		tfvars["existing_resource_group_name"] = config.CloudResourceGroup
 	}
 
 	return tfvars

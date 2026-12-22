@@ -21,7 +21,7 @@
 // script printed and the form takes the values it needs from it.
 
 import { z } from "zod";
-import { AZURE_GUID_REGEX, azureIdConflict } from "@/lib/cloud-providers/azure-ids";
+import { AZURE_GUID_REGEX, azureIdConflict, azureResourceGroupProblem } from "@/lib/cloud-providers/azure-ids";
 import { GCP_PROJECT_ID_REGEX } from "@/lib/cloud-providers/gcp-wif";
 import type { ConnectableCloudSlug } from "@/lib/cloud-providers/generated/catalog";
 import { defineWizard } from "@/lib/wizard/define";
@@ -221,6 +221,16 @@ function azureId(label: string) {
 const azureFields = z
 	.object({
 		subscriptionId: azureId("subscription ID"),
+		// Optional: the one resource group the setup scoped the identity to. Empty is the subscription
+		// scope; the server re-checks it (saveAzureIdentity).
+		resourceGroup: z
+			.string()
+			.trim()
+			.optional()
+			.superRefine((value, ctx) => {
+				const problem = azureResourceGroupProblem(value ?? "");
+				if (problem) ctx.addIssue({ code: "custom", message: problem });
+			}),
 		tenantId: azureId("tenant ID"),
 		clientId: azureId("client ID"),
 	})
@@ -236,7 +246,7 @@ export type AzureConnectValues = z.input<typeof azureFields>;
 /** The Azure form as submitted. */
 export type AzureConnectInput = z.output<typeof azureFields>;
 
-/** Connect an Azure subscription: three public ids. The draft keeps all three. */
+/** Connect an Azure subscription: three public ids, and optionally the one resource group it is scoped to. */
 export const azureConnectWizard = defineWizard<AzureConnectValues, AzureConnectInput>({
 	id: CLOUD_CONNECT_WIZARD_ID,
 	presentation: "overlay",
@@ -245,13 +255,19 @@ export const azureConnectWizard = defineWizard<AzureConnectValues, AzureConnectI
 		{
 			id: "azure",
 			label: "Azure",
-			fields: ["subscriptionId", "tenantId", "clientId"],
+			fields: ["subscriptionId", "resourceGroup", "tenantId", "clientId"],
 			schema: azureFields,
 		},
 	],
 	draft: {
 		version: 1,
-		schema: z.object({ subscriptionId: z.string(), tenantId: z.string(), clientId: z.string() }),
+		// resourceGroup is optional so a draft saved before the field existed still restores.
+		schema: z.object({
+			subscriptionId: z.string(),
+			resourceGroup: z.string().optional(),
+			tenantId: z.string(),
+			clientId: z.string(),
+		}),
 		ttlMinutes: DRAFT_TTL_MINUTES,
 	},
 });

@@ -19,7 +19,7 @@ locals {
 resource "azurerm_user_assigned_identity" "acr_pull" {
   count               = local.enable_acr_pull ? 1 : 0
   name                = "${local.aks_name}-acrpull"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
 }
 

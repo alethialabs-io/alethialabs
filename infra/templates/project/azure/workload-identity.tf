@@ -11,7 +11,7 @@
 resource "azurerm_user_assigned_identity" "external_dns" {
   count               = var.provision_aks ? 1 : 0
   name                = "${local.aks_name}-extdns"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
   tags                = local.azure_default_tags
 }
@@ -64,7 +64,7 @@ resource "azurerm_federated_identity_credential" "external_dns_addon" {
 # solver, which shares the identity above) can manage records.
 resource "azurerm_role_assignment" "external_dns_dns" {
   count                = var.provision_aks ? 1 : 0
-  scope                = azurerm_resource_group.main.id
+  scope                = local.resource_group_id
   role_definition_name = "DNS Zone Contributor"
   principal_id         = one(azurerm_user_assigned_identity.external_dns[*].principal_id)
 }
@@ -85,7 +85,7 @@ resource "azurerm_role_assignment" "external_dns_dns" {
 resource "azurerm_user_assigned_identity" "external_secrets" {
   count               = var.provision_aks && !local.external_secrets_adopted ? 1 : 0
   name                = "${local.aks_name}-extsecrets"
-  resource_group_name = azurerm_resource_group.main.name
+  resource_group_name = local.resource_group_name
   location            = var.location
   tags                = local.azure_default_tags
 }

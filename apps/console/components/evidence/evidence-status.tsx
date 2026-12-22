@@ -150,6 +150,7 @@ export type MarkWord =
 	| "notScannedNoScanner"
 	| "scanPending"
 	| "noReports"
+	| "destroyed"
 	| "inSync"
 	| "drifted"
 	| "critical"
@@ -173,6 +174,7 @@ const ENGLISH_MARKS: Record<MarkWord, string> = {
 	notScannedNoScanner: "Not scanned · no Trivy Operator",
 	scanPending: "Scan pending",
 	noReports: "No reports yet",
+	destroyed: "Destroyed",
 	inSync: "In sync",
 	drifted: "{count} drifted",
 	critical: "{count} critical",
@@ -205,6 +207,14 @@ export function verifyMark(verify: EvidenceVerify | null, t: MarkTranslator = en
 				tone: "unknown",
 			};
 	}
+}
+
+/**
+ * The mark a torn-down environment's drift and security cells show (beta-r3, 2026-12-21): there is
+ * nothing left to scan, and a posture recorded before the destroy describes infrastructure that is gone.
+ */
+export function destroyedMark(t: MarkTranslator = englishMark): Mark {
+	return { iconKey: "minus", label: t("destroyed", { count: 0 }), tone: "muted" };
 }
 
 /** Drift posture → mark. Null drift (never scanned) is an honest muted "Not scanned". */

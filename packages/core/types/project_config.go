@@ -137,6 +137,11 @@ type ProjectConfig struct {
 	// Populated at runtime from CloudIdentity, not from snapshot
 	CloudAccountID string `json:"-"`
 
+	// CloudResourceGroup is the one resource group an Azure connection's role is scoped to, or "" for
+	// a subscription-scoped connection. Populated at runtime from CloudIdentity, never from the
+	// snapshot, so a design cannot choose it.
+	CloudResourceGroup string `json:"-"`
+
 	// Populated at runtime from the claim response (decrypted), not from snapshot.
 	// Keyed lookups happen via ConnectorCredentialFor.
 	ConnectorCredentials []ConnectorCredential `json:"-"`

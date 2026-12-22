@@ -189,6 +189,14 @@ describe("PendingChangesBar: one render per state", () => {
 		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
 	});
 
+	it("a destroyed environment: says Destroyed, not Up to date", () => {
+		renderBar({ deployState: "never", destroyed: true });
+		expect(bar()).toHaveAttribute("data-state", "destroyed");
+		expect(within(bar()).getByText("Destroyed")).toBeInTheDocument();
+		expect(within(bar()).queryByText("Up to date")).toBeNull();
+		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
+	});
+
 	it("issues in the draft: a button says how many and opens the review", async () => {
 		// An unconfigured project has issues of its own (no name, no cloud account).
 		renderBar();

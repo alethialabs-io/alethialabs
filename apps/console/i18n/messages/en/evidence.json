@@ -56,7 +56,8 @@
 		"unsigned": "Unsigned",
 		"notScannedNoScanner": "Not scanned · no Trivy Operator",
 		"scanPending": "Scan pending",
-		"noReports": "No reports yet"
+		"noReports": "No reports yet",
+		"destroyed": "Destroyed"
 	},
 	"table": {
 		"environment": "Environment",

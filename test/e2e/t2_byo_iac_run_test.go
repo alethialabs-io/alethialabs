@@ -178,6 +178,17 @@ func runT2ByoIac(t *testing.T, ctx context.Context, cp *ControlPlane, p byoIacPa
 	if !summary.GatePassedLogged {
 		t.Fatalf("byo-iac: the shipped logs never record the static gate passing — the fail-closed gate may have been bypassed:\n%s", t2Truncate(logContent, 4000))
 	}
+	// Under the job sandbox the module runs in a container, which cannot sign: the runner plans it
+	// first, hashes that plan itself and applies exactly that file, and only then signs the receipt
+	// (apps/runner/internal/agent/deploy_plan_first.go). The receipt check below then proves the
+	// runner-side signing; these lines prove the module took that path rather than running in-process.
+	if os.Getenv("ALETHIA_E2E_SANDBOX_EGRESS") == "1" {
+		for _, line := range []string{"Planning the module first", "Applying the plan just made"} {
+			if !strings.Contains(logContent, line) {
+				t.Fatalf("byo-iac: under the job sandbox the shipped logs never say %q — the customer module did not run through the container's plan-first path:\n%s", line, t2Truncate(logContent, 4000))
+			}
+		}
+	}
 
 	// (2b) The BYO post-apply contract: NO cluster, and a signed receipt that is real evidence.
 	_, metaRaw, err := cp.JobState(ctx, deployJobID)

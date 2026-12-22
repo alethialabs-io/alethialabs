@@ -24,7 +24,15 @@ import { assumeAzureIdentity } from "../session/azure";
 import { externalAccountClientFromWif } from "../session/gcp";
 import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
-import { checkAzureConnectorPermissions, principalIdFromToken, restAzurePort } from "./azure";
+import {
+	type AzureConnectorScope,
+	azureIdentityCandidates,
+	azureSelfTrustFinding,
+	checkAzureConnectorPermissions,
+	identityIdFromToken,
+	principalIdFromToken,
+	restAzurePort,
+} from "./azure";
 import {
 	type ConnectorPermissionCheck,
 	type RefusalSubject,
@@ -86,14 +94,46 @@ export function gcpConnectorPermissions(
 	);
 }
 
-/** Checks an Azure managed identity with an ARM token already acquired as it. */
+/**
+ * Checks an Azure managed identity with an ARM token already acquired as it, at the scope its role is
+ * assigned on (the subscription, or the connection's one resource group).
+ */
 export function azureConnectorPermissions(
 	accessToken: string,
-	subscriptionId: string,
+	connection: AzureConnectorScope,
 ): Promise<ConnectorPermissionCheck> {
 	return bounded(AZURE_CONNECTOR_PERMISSIONS_VERSION, () =>
-		checkAzureConnectorPermissions(subscriptionId, principalIdFromToken(accessToken), restAzurePort(accessToken)),
+		checkAzureConnectorPermissions(connection, principalIdFromToken(accessToken), restAzurePort(accessToken)),
 	);
+}
+
+/**
+ * The security finding for an Azure managed identity that can rewrite its own federated credentials, or
+ * null. A finding, not a refusal: it marks the connection and names the fix, and plans still run —
+ * every connection made before the setups locked the identity has it, and refusing them all would be
+ * an outage, not a control. Bounded like the permission check; past the budget there is no finding.
+ */
+export async function azureSelfTrustFindingFor(
+	accessToken: string,
+	connection: AzureConnectorScope,
+	clientId: string,
+): Promise<string | null> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PREFLIGHT_BUDGET_MS);
+	});
+	try {
+		return await Promise.race([
+			azureSelfTrustFinding(
+				azureIdentityCandidates(connection, identityIdFromToken(accessToken)),
+				clientId,
+				restAzurePort(accessToken),
+			),
+			timeout,
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** Checks an Alibaba RAM role with STS credentials already assumed into it. */
@@ -146,14 +186,18 @@ async function checkIdentity(
 			};
 		}
 		if (identity.provider === "azure") {
-			const { subscription_id: subscriptionId, tenant_id: tenantId, client_id: clientId } =
-				identity.credentials;
+			const {
+				subscription_id: subscriptionId,
+				tenant_id: tenantId,
+				client_id: clientId,
+				resource_group: resourceGroup,
+			} = identity.credentials;
 			if (!subscriptionId || !tenantId || !clientId) return null;
 			const token = (await assumeAzureIdentity(tenantId, clientId, workloadSubjectFor(identity.org_id)).getToken("https://management.azure.com/.default"))
 				?.token;
 			if (!token) return null;
 			return {
-				check: await azureConnectorPermissions(token, subscriptionId),
+				check: await azureConnectorPermissions(token, { subscriptionId, resourceGroup }),
 				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
 			};
 		}

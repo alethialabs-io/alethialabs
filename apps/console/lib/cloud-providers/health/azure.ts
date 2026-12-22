@@ -10,7 +10,12 @@
 // than a timeout.
 
 import type { CloudIdentity } from "@/lib/db/schema";
-import { azureConnectorPermissions, missingPermissionLabels } from "../permissions/preflight";
+import { azureScopePath } from "../permissions/azure";
+import {
+	azureConnectorPermissions,
+	azureSelfTrustFindingFor,
+	missingPermissionLabels,
+} from "../permissions/preflight";
 import { assumeAzureIdentity } from "../session/azure";
 import { type HealthResult, errorMessage } from "./types";
 import { workloadSubjectFor } from "@/lib/oidc/assertion-source";
@@ -57,25 +62,25 @@ function isDenied(status: number): boolean {
 /**
  * Representative ARM reads that prove the managed identity can actually see what we provision into.
  * Read-only and cheap — this is a health check, not an audit; write permissions are only truly proven
- * by a real provision.
+ * by a real provision. `scope` is where the connection's role is assigned: the subscription, or the
+ * resource group of a resource-group-scoped connection, whose role cannot list anything above it.
  */
 const CAPABILITY_PROBES: {
 	permission: string;
-	path: (sub: string) => string;
+	path: (scope: string) => string;
 }[] = [
 	{
 		permission: "Microsoft.Resources/subscriptions/resourceGroups/read",
-		path: (sub) => `/subscriptions/${sub}/resourcegroups?api-version=2021-04-01`,
+		path: (scope) =>
+			scope.includes("/resourceGroups/") ? `${scope}?api-version=2021-04-01` : `${scope}/resourcegroups?api-version=2021-04-01`,
 	},
 	{
 		permission: "Microsoft.Network/virtualNetworks/read",
-		path: (sub) =>
-			`/subscriptions/${sub}/providers/Microsoft.Network/virtualNetworks?api-version=2023-05-01`,
+		path: (scope) => `${scope}/providers/Microsoft.Network/virtualNetworks?api-version=2023-05-01`,
 	},
 	{
 		permission: "Microsoft.ContainerService/managedClusters/read",
-		path: (sub) =>
-			`/subscriptions/${sub}/providers/Microsoft.ContainerService/managedClusters?api-version=2024-05-01`,
+		path: (scope) => `${scope}/providers/Microsoft.ContainerService/managedClusters?api-version=2024-05-01`,
 	},
 ];
 
@@ -114,16 +119,22 @@ export async function probeAzureHealth(
 		});
 
 	try {
-		// 1) Subscription access — the authoritative proof we can see the customer's subscription.
+		// 1) Access proof at the scope the role is assigned on. The subscription scope lists the
+		// subscription's locations; a resource-group-scoped role cannot (RBAC inherits downward only), so
+		// it reads its own group instead — which is also the proof that the group exists.
+		const resourceGroup = identity.credentials.resource_group || null;
+		const scope = azureScopePath({ subscriptionId, resourceGroup });
 		const res = await armGet(
-			`/subscriptions/${subscriptionId}/locations?api-version=2022-12-01`,
+			resourceGroup ? `${scope}?api-version=2021-04-01` : `${scope}/locations?api-version=2022-12-01`,
 		);
 		if (!res.ok) {
-			if (isDenied(res.status)) {
+			if (isDenied(res.status) || (resourceGroup && res.status === 404)) {
 				return {
 					status: "disconnected",
 					accountId: subscriptionId,
-					error: `Access to subscription ${subscriptionId} was denied (HTTP ${res.status}). Check the managed identity has a role assignment on the subscription.`,
+					error: resourceGroup
+						? `Access to resource group ${resourceGroup} in subscription ${subscriptionId} was denied or it does not exist (HTTP ${res.status}). Check the group exists and the managed identity has a role assignment on it.`
+						: `Access to subscription ${subscriptionId} was denied (HTTP ${res.status}). Check the managed identity has a role assignment on the subscription.`,
 					missingPermissions: [],
 				};
 			}
@@ -135,7 +146,7 @@ export async function probeAzureHealth(
 		const missingPermissions: string[] = [];
 		for (const probe of CAPABILITY_PROBES) {
 			try {
-				const probeRes = await armGet(probe.path(subscriptionId));
+				const probeRes = await armGet(probe.path(scope));
 				if (isDenied(probeRes.status)) missingPermissions.push(probe.permission);
 			} catch {
 				// Transient/aborted — ignore rather than flap the connection to DEGRADED.
@@ -144,8 +155,12 @@ export async function probeAzureHealth(
 
 		// Permission set → DEGRADED, naming what is missing, when the identity is shown to be stale
 		// (lib/cloud-providers/permissions).
-		const check = await azureConnectorPermissions(token, subscriptionId);
+		const check = await azureConnectorPermissions(token, { subscriptionId, resourceGroup });
 		missingPermissions.push(...missingPermissionLabels(check));
+
+		// An identity that can rewrite its own trust is a finding on the connection (not a refusal).
+		const selfTrust = await azureSelfTrustFindingFor(token, { subscriptionId, resourceGroup }, clientId);
+		if (selfTrust) missingPermissions.push(selfTrust);
 
 		return {
 			status: missingPermissions.length > 0 ? "degraded" : "connected",

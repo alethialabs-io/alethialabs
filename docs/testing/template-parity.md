@@ -183,6 +183,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `eks_volume_iops` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `eks_volume_type` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `enable_karpenter` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `existing_resource_group_name` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | uniform | Azure-only. A resource-group-scoped connection (infra/templates/project/azure/scope.tf) deploys into the customer's existing resource group instead of creating one. No other cloud has a mandatory per-resource container that a connection can be scoped to. |
 | `external_dns_service_account_email` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP-only. external-dns needs project-level dns.managedZones.list, which cannot be granted at zone scope, so the identity must be adopted rather than created per deploy (#2811). aws (IRSA role), azure (federated identity + azure.json) and hetzner (API token) have no equivalent constraint and nothing to adopt. |
 | `external_secrets_identity_name` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `external_secrets_identity_resource_group` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |

@@ -420,6 +420,9 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 			}
 		case types.CloudProviderAzure:
 			fmt.Fprintf(stdoutLogger, "Activating Azure federated identity for tenant %s (subscription: %s)...\n", claim.CloudIdentity.TenantID, claim.CloudIdentity.SubscriptionID)
+			if rg := strings.TrimSpace(claim.CloudIdentity.ResourceGroup); rg != "" {
+				fmt.Fprintf(stdoutLogger, "The connection is scoped to resource group %s: the project deploys into it and creates nothing outside it.\n", rg)
+			}
 			cleanup, err := ActivateAzureFederated(ctx, w.api, claim.CloudIdentity.TenantID, claim.CloudIdentity.ClientID, claim.CloudIdentity.SubscriptionID, job.ID)
 			if err != nil {
 				errMsg := fmt.Sprintf("Failed to activate Azure federated identity: %v", err)
@@ -693,12 +696,7 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	if provider == "" {
 		provider = "aws"
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 	vc.ConnectorCredentials = toCoreConnectorCreds(connectorCreds)
 
 	// E0 boundary: BYO IaC executes untrusted customer tofu — refuse on a managed runner
@@ -799,7 +797,13 @@ func (w *Runner) executeDeploy(ctx context.Context, job *Job, provider string, i
 	// this hash (signStageReceipt).
 	recordedPlanSHA := ""
 	if planBound {
-		recordedPlanSHA = binding.digest
+		if bundledTemplatesOnly(vc) {
+			recordedPlanSHA = binding.digest
+		} else {
+			// An untrusted apply is signed only against a reviewed plan whose own receipt this runner's
+			// key signed over the same digest (plan_receipt.go).
+			recordedPlanSHA = w.verifiedReviewedPlanDigest(binding.planJobID, binding.digest, stdout)
+		}
 	} else if !bundledTemplatesOnly(vc) && stageRunsOutOfProcess(w.sandbox) {
 		planFile, recordedPlanSHA, err = w.planBeforeApply(ctx, job.ID, vc, provider, workDir,
 			stageSecrets{GitTokens: gitTokens, StateToken: stateBackend.Token}, stateBackend,
@@ -1150,12 +1154,7 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 	if provider == "" {
 		provider = "aws"
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 	vc.ConnectorCredentials = toCoreConnectorCreds(connectorCreds)
 
 	// E0 boundary: BYO IaC executes untrusted customer tofu — refuse on a managed runner
@@ -1303,12 +1302,7 @@ func (w *Runner) executeDestroy(ctx context.Context, job *Job, provider string, 
 	if provider == "" {
 		provider = "aws"
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 	vc.ConnectorCredentials = toCoreConnectorCreds(connectorCreds)
 
 	// E0 boundary: BYO IaC executes untrusted customer tofu — refuse on a managed runner
@@ -1413,12 +1407,7 @@ func (w *Runner) executeDestroyPlan(ctx context.Context, job *Job, provider stri
 	if provider == "" {
 		provider = "aws"
 	}
-	if identity != nil {
-		vc.CloudAccountID = resolveAccountID(identity)
-	}
-	if vc.CloudAccountID == "" {
-		vc.CloudAccountID = resolveAmbientAccountID(provider)
-	}
+	bindCloudAccount(vc, identity, provider)
 	vc.ConnectorCredentials = toCoreConnectorCreds(connectorCreds)
 
 	// E0 boundary, as for every plan: BYO IaC is untrusted customer tofu.
@@ -1730,6 +1719,23 @@ func snapshotToProjectConfig(snapshot map[string]any) (*types.ProjectConfig, err
 	}
 
 	return &vc, nil
+}
+
+// bindCloudAccount sets the account a job deploys into from the connection: the account/project/
+// subscription id (or, for a runner with no stored identity, the ambient one), and for a
+// resource-group-scoped Azure connection the one resource group its role reaches. The resource group
+// comes from the connection only — a design cannot name it — and it is never read from the ambient
+// environment, so an ambient-credential runner keeps the subscription mode.
+func bindCloudAccount(vc *types.ProjectConfig, identity *CloudIdentity, provider string) {
+	if identity != nil {
+		vc.CloudAccountID = resolveAccountID(identity)
+		if identity.Provider == "azure" {
+			vc.CloudResourceGroup = strings.TrimSpace(identity.ResourceGroup)
+		}
+	}
+	if vc.CloudAccountID == "" {
+		vc.CloudAccountID = resolveAmbientAccountID(provider)
+	}
 }
 
 // resolveAccountID returns the provider-specific account identifier for an identity, or "" when

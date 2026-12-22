@@ -124,5 +124,70 @@
 			"id": "12338af0-0e69-4776-bea7-57ae8d297424",
 			"name": "Key Vault Crypto User (AKS identity wraps/unwraps)"
 		}
-	]
+	],
+	"resourceGroupScope": {
+		"note": "The opt-in resource-group scope (ALETHIA_AZURE_RESOURCE_GROUP / var.resource_group_scope): the same role, assigned on ONE resource group with that group as its only assignable scope. These actions are subtracted (NotActions) there: at a resource group's scope they would let the provisioner change or delete the customer's group itself, and the rest act on the subscription, which that scope cannot reach anyway. The templates do not need them in that mode — they read the group instead of creating it, register no resource provider and leave a deleted Key Vault soft-deleted (infra/templates/project/azure/scope.tf).",
+		"notActions": [
+			"Microsoft.Resources/subscriptions/resourceGroups/write",
+			"Microsoft.Resources/subscriptions/resourceGroups/delete",
+			"*/register/action",
+			"Microsoft.KeyVault/locations/deletedVaults/read",
+			"Microsoft.KeyVault/locations/deletedVaults/purge/action",
+			"Microsoft.KeyVault/locations/operationResults/read"
+		],
+		"resourceProviders": [
+			"Microsoft.ContainerService",
+			"Microsoft.Compute",
+			"Microsoft.Network",
+			"Microsoft.Storage",
+			"Microsoft.KeyVault",
+			"Microsoft.ManagedIdentity",
+			"Microsoft.DBforPostgreSQL",
+			"Microsoft.DBforMySQL",
+			"Microsoft.Cache",
+			"Microsoft.ContainerRegistry",
+			"Microsoft.ServiceBus",
+			"Microsoft.DocumentDB",
+			"Microsoft.OperationalInsights",
+			"Microsoft.Insights"
+		],
+		"resourceProvidersNote": "Registration is a subscription action (<namespace>/register/action), so a resource-group-scoped identity cannot do it and the templates turn it off in that mode. The setup checks these namespaces up front and registers any that are not, as the person running it — or names the command a subscription admin must run.",
+		"catalogReaderName": "Alethia Catalog Reader",
+		"catalogReaderDescription": "Read-only Azure catalog for an Alethia connection scoped to one resource group: regions, VM sizes, quotas and service versions. No resource in the subscription is readable through it.",
+		"catalogReads": [
+			{
+				"action": "Microsoft.Resources/subscriptions/locations/read",
+				"reason": "The regions this subscription can deploy to (region picker, capability sync)."
+			},
+			{
+				"action": "Microsoft.Resources/subscriptions/providers/read",
+				"reason": "Which resource providers are registered, so a design is refused before an apply that would fail with MissingSubscriptionRegistration."
+			},
+			{
+				"action": "Microsoft.Compute/skus/read",
+				"reason": "The VM sizes offered per region (node size picker)."
+			},
+			{
+				"action": "Microsoft.Compute/locations/usages/read",
+				"reason": "Per-family vCPU quota, so a cluster larger than the quota is refused at design time."
+			},
+			{
+				"action": "Microsoft.Network/locations/usages/read",
+				"reason": "Network quotas (public IPs, load balancers) for the same reason."
+			},
+			{
+				"action": "Microsoft.ContainerService/locations/kubernetesversions/read",
+				"reason": "The AKS versions a region supports."
+			},
+			{
+				"action": "Microsoft.DBforPostgreSQL/locations/capabilities/read",
+				"reason": "The PostgreSQL flexible-server versions and SKUs a region supports."
+			},
+			{
+				"action": "Microsoft.DBforMySQL/locations/capabilities/read",
+				"reason": "The MySQL flexible-server versions and SKUs a region supports."
+			}
+		],
+		"catalogReadsNote": "Subscription-scope reads of the Azure CATALOG, not of any resource: none of them lists, reads or changes anything another team created. Each is a GET under /subscriptions/<id>/... that a resource-group role cannot authorize (Azure RBAC inherits downward only). The console degrades without them — a region or size it cannot list is not offered — so the setup asks for them as a separate, optional role, and skips it with ALETHIA_AZURE_CATALOG_READER=0."
+	}
 }

@@ -356,6 +356,8 @@ alethia connector azure
 | `--tenant-id` | No | Tenant ID of a managed identity you already created. Requires `--client-id`. |
 | `--client-id` | No | Client (application) ID of that managed identity. Requires `--tenant-id`. |
 | `--manual` | No | Run setup in Azure Cloud Shell and paste the result instead of using local `az`. |
+| `--resource-group` | No | Scope the connection to this one resource group instead of the whole subscription. |
+| `--identity-resource-group` | No | An existing group for the managed identity. Requires `--resource-group`, and cannot be the same group. |
 | `--dry-run` | No | Check the command line and report what would be connected. Nothing is created. |
 
 <Tabs items={["Local az CLI (default)", "Manual (Cloud Shell)"]}>

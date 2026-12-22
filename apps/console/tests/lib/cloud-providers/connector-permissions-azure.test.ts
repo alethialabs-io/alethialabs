@@ -7,14 +7,17 @@
 // script's, so every KMS-encrypted deploy through a script-made connection 403'd after the plan had
 // passed. Parity is read back out of each artifact here, not trusted from the generator.
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
 	AZURE_CONNECTOR_ASSIGNABLE_ROLES,
 	AZURE_CONNECTOR_PERMISSIONS_VERSION,
 	AZURE_CONNECTOR_REQUIRED_ACTIONS,
 	AZURE_CONNECTOR_REQUIRED_DATA_ACTIONS,
+	AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS,
 	AZURE_CONNECTOR_ROLE_NAME,
 	AZURE_CONNECTOR_VERSION_MARKER,
 } from "@/lib/cloud-providers/generated/azure-connector-permissions";
@@ -23,6 +26,13 @@ import {
 	type AzurePermissionEntry,
 	assignableRolesMissing,
 	azureActionsNotGranted,
+	AZURE_FEDERATED_CREDENTIAL_WRITE,
+	AZURE_SELF_TRUST_FINDING,
+	azureConnectorRoleName,
+	azureIdentityCandidates,
+	azureRequiredActions,
+	azureSelfTrustFinding,
+	identityIdFromToken,
 	checkAzureConnectorPermissions,
 	principalIdFromToken,
 } from "@/lib/cloud-providers/permissions/azure";
@@ -76,6 +86,8 @@ function fakePort(over: Partial<AzureArmPort> = {}): AzureArmPort {
 		roleDescription: vi.fn(async () => SOURCE.description),
 		permissions: vi.fn(async () => [currentRole()]),
 		assignmentConditions: vi.fn(async () => [preCryptoCondition()]),
+		identityClientId: vi.fn(async () => null),
+		lockLevels: vi.fn(async () => []),
 		...over,
 	};
 }
@@ -126,16 +138,16 @@ describe("checkAzureConnectorPermissions", () => {
 		const port = fakePort({
 			roleDescription: vi.fn(async () => `${SOURCE.description} (${AZURE_CONNECTOR_VERSION_MARKER}=${AZURE_CONNECTOR_PERMISSIONS_VERSION})`),
 		});
-		const v = await checkAzureConnectorPermissions(SUB, OID, port);
+		const v = await checkAzureConnectorPermissions({ subscriptionId: SUB }, OID, port);
 		expect(v).toMatchObject({ status: "current", evidence: "tag" });
 		expect(port.permissions).not.toHaveBeenCalled();
-		expect(port.roleDescription).toHaveBeenCalledWith(SUB, AZURE_CONNECTOR_ROLE_NAME);
+		expect(port.roleDescription).toHaveBeenCalledWith(`/subscriptions/${SUB}`, AZURE_CONNECTOR_ROLE_NAME);
 	});
 
 	it("refuses a pre-#2262 script-made connection: the role is right, the condition lacks the crypto roles", async () => {
 		const port = fakePort();
-		const v = await checkAzureConnectorPermissions(SUB, OID, port);
-		expect(port.assignmentConditions).toHaveBeenCalledWith(SUB, OID);
+		const v = await checkAzureConnectorPermissions({ subscriptionId: SUB }, OID, port);
+		expect(port.assignmentConditions).toHaveBeenCalledWith(`/subscriptions/${SUB}`, OID);
 		expect(v.status).toBe("stale");
 		expect(v.missing).toHaveLength(2);
 		expect(v.missing.join(" ")).toContain("Key Vault Crypto Officer");
@@ -149,15 +161,81 @@ describe("checkAzureConnectorPermissions", () => {
 				`{${AZURE_CONNECTOR_ASSIGNABLE_ROLES.map((r) => r.id).join(", ")}}`,
 			]),
 		});
-		expect((await checkAzureConnectorPermissions(SUB, OID, port)).status).toBe("current");
+		expect((await checkAzureConnectorPermissions({ subscriptionId: SUB }, OID, port)).status).toBe("current");
 	});
 
 	it("answers unknown — never a refusal — when ARM cannot be read", async () => {
 		const fail = vi.fn(async () => {
 			throw new Error("HTTP 403");
 		});
-		const v = await checkAzureConnectorPermissions(SUB, OID, fakePort({ roleDescription: fail, permissions: fail }));
+		const v = await checkAzureConnectorPermissions({ subscriptionId: SUB }, OID, fakePort({ roleDescription: fail, permissions: fail }));
 		expect(v.status).toBe("unknown");
+	});
+});
+
+// The resource-group scope: the role is assigned on one group, named for it, and subtracts the actions
+// that would reach the group itself or the subscription. The checks are made at the group, which a
+// group-scoped identity can read; at the subscription they would 403 and prove nothing.
+describe("checkAzureConnectorPermissions — resource-group scope", () => {
+	const GROUP = { subscriptionId: SUB, resourceGroup: "team-payments" };
+	const SCOPE = `/subscriptions/${SUB}/resourceGroups/team-payments`;
+	const ROLE = `${AZURE_CONNECTOR_ROLE_NAME} - team-payments (00000000)`;
+
+	/** The effective permissions of the group-scoped role: the full set minus the group subtractions. */
+	function groupRole(): AzurePermissionEntry {
+		return { ...currentRole(), notActions: [...AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS] };
+	}
+
+	it("reads the group-named role at the group", async () => {
+		const port = fakePort({
+			roleDescription: vi.fn(async () => `${SOURCE.description} (${AZURE_CONNECTOR_VERSION_MARKER}=${AZURE_CONNECTOR_PERMISSIONS_VERSION})`),
+		});
+		expect((await checkAzureConnectorPermissions(GROUP, OID, port)).status).toBe("current");
+		expect(port.roleDescription).toHaveBeenCalledWith(SCOPE, ROLE);
+		expect(azureConnectorRoleName(GROUP)).toBe(ROLE);
+	});
+
+	it("does not require the actions the group scope subtracts", async () => {
+		const port = fakePort({
+			roleDescription: vi.fn(async () => null),
+			permissions: vi.fn(async () => [groupRole()]),
+			assignmentConditions: vi.fn(async () => [`{${AZURE_CONNECTOR_ASSIGNABLE_ROLES.map((r) => r.id).join(", ")}}`]),
+		});
+		const v = await checkAzureConnectorPermissions(GROUP, OID, port);
+		expect(v.status).toBe("current");
+		expect(port.permissions).toHaveBeenCalledWith(SCOPE);
+		expect(port.assignmentConditions).toHaveBeenCalledWith(SCOPE, OID);
+		expect(azureRequiredActions(GROUP)).not.toContain("Microsoft.Resources/subscriptions/resourceGroups/delete");
+		expect(azureRequiredActions({ subscriptionId: SUB })).toContain("Microsoft.Resources/subscriptions/resourceGroups/delete");
+	});
+
+	it("the same role at the subscription is stale: the subscription scope needs what the group scope subtracts", async () => {
+		const port = fakePort({
+			roleDescription: vi.fn(async () => null),
+			permissions: vi.fn(async () => [groupRole()]),
+			assignmentConditions: vi.fn(async () => [`{${AZURE_CONNECTOR_ASSIGNABLE_ROLES.map((r) => r.id).join(", ")}}`]),
+		});
+		const v = await checkAzureConnectorPermissions({ subscriptionId: SUB }, OID, port);
+		expect(v.status).toBe("stale");
+		expect(v.missing).toContain("Microsoft.Resources/subscriptions/resourceGroups/delete");
+	});
+
+	it("the script and the module build the same group-scoped role name and scope", () => {
+		expect(script).toContain('ROLE_NAME="${ROLE_BASE_NAME} - ${SCOPE_RG} (${SUBSCRIPTION_ID:0:8})"');
+		expect(script).toContain('ROLE_SCOPE="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${SCOPE_RG}"');
+		expect(tofu).toContain(
+			'"${local.provisioner_base_role_name} - ${var.resource_group_scope} (${substr(var.subscription_id, 0, 8)})"',
+		);
+		expect(tofu).toContain("assignable_scopes = [local.provisioner_role_scope]");
+		expect(tofu).toMatch(/resource "azurerm_role_assignment" "alethia_provisioner" \{\n\s+scope\s+= local\.provisioner_role_scope/);
+	});
+
+	it("the script and the module subtract the same actions in the group scope", () => {
+		const fromScript = [...(script.match(/^RESOURCE_GROUP_NOT_ACTIONS='([^']*)'$/m)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+		const block = tofu.match(/resource_group_scope_not_actions = \[([\s\S]*?)\]/)?.[1] ?? "";
+		const fromModule = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+		expect(fromScript).toEqual([...AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS]);
+		expect(fromModule).toEqual([...AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS]);
 	});
 });
 
@@ -200,5 +278,196 @@ describe("Azure connector permission set parity", () => {
 		expect(script).toContain('az role assignment delete --ids "${EXISTING_ROLE}"');
 		expect(AZURE_CONNECTOR_PERMISSIONS_VERSION).toBe(SOURCE.version);
 		expect([...AZURE_CONNECTOR_REQUIRED_ACTIONS]).toEqual(allActions);
+	});
+});
+
+// The script RUN, not read: a stub `az` records every call and the role JSON the script writes, so
+// the two scopes are proven by what the script actually asks Azure for.
+describe("alethia-azure-setup.sh, executed against a recording az", () => {
+	const SUB_ID = "11111111-2222-3333-4444-555555555555";
+	const SUBJECT = "alethia:connector:org:12345678-1234-1234-1234-123456789012";
+
+	/** Runs the script with a stub az; returns the az call log and the script's output. */
+	function run(env: Record<string, string>, cases: string[] = []): { log: string; out: string } {
+		const dir = mkdtempSync(join(tmpdir(), "azstub-"));
+		const log = join(dir, "az.log");
+		writeFileSync(
+			join(dir, "az"),
+			[
+				"#!/usr/bin/env bash",
+				'echo "az $*" >> "$AZLOG"',
+				'case "$*" in',
+				...cases,
+				'  "account show"*) echo "aaaaaaaa-0000-0000-0000-000000000000";;',
+				'  "group show"*"--query location"*) echo "westeurope";;',
+				'  "identity show"*"--resource-group team-payments -o none"*) exit 3;;',
+				'  "identity show"*clientId*) echo "cccccccc-0000-0000-0000-000000000000";;',
+				'  "identity show"*principalId*) echo "dddddddd-0000-0000-0000-000000000000";;',
+				'  "identity federated-credential show"*) exit 1;;',
+				'  "provider show"*) echo "Registered";;',
+				'  "role definition create"*) f=$(echo "$*" | sed "s/.*--role-definition \\([^ ]*\\).*/\\1/"); { echo "ROLE-JSON-BEGIN"; cat "$f"; echo "ROLE-JSON-END"; } >> "$AZLOG";;',
+				"esac",
+				"exit 0",
+			].join("\n"),
+		);
+		chmodSync(join(dir, "az"), 0o755);
+		const out = execFileSync("bash", [repo("infra/connector/azure/alethia-azure-setup.sh"), SUB_ID], {
+			env: {
+				...process.env,
+				PATH: `${dir}:${process.env.PATH ?? ""}`,
+				AZLOG: log,
+				ALETHIA_CONNECTOR_SUBJECT: SUBJECT,
+				ALETHIA_AZURE_PROPAGATION_WAIT: "0",
+				...env,
+			},
+			encoding: "utf8",
+		});
+		return { log: readFileSync(log, "utf8"), out };
+	}
+
+	/** The role definitions the script created, parsed. */
+	function roles(log: string): { Name: string; Actions: string[]; NotActions: string[]; AssignableScopes: string[] }[] {
+		return [...log.matchAll(/ROLE-JSON-BEGIN\n([\s\S]*?)\nROLE-JSON-END/g)].map((m) => JSON.parse(m[1]));
+	}
+
+	it("the subscription scope creates and assigns the role on the subscription, as before", () => {
+		const { log, out } = run({});
+		const [role, ...rest] = roles(log);
+		expect(rest).toHaveLength(0);
+		expect(role.Name).toBe(AZURE_CONNECTOR_ROLE_NAME);
+		expect(role.Actions).toEqual(SOURCE.actions.flatMap((g) => g.actions));
+		expect(role.NotActions).toEqual([]);
+		expect(role.AssignableScopes).toEqual([`/subscriptions/${SUB_ID}`]);
+		expect(log).toMatch(new RegExp(`role assignment create .*--scope /subscriptions/${SUB_ID} --condition`));
+		expect(log).toContain("identity create --name alethia-provisioner --resource-group alethia-connector");
+		expect(out).not.toContain("resource_group=");
+	});
+
+	it("the resource-group scope creates and assigns a group-named role on the group only", () => {
+		const { log, out } = run({ ALETHIA_AZURE_RESOURCE_GROUP: "team-payments" });
+		const [role, catalog] = roles(log);
+		const group = `/subscriptions/${SUB_ID}/resourceGroups/team-payments`;
+		expect(role.Name).toBe(azureConnectorRoleName({ subscriptionId: SUB_ID, resourceGroup: "team-payments" }));
+		expect(role.NotActions).toEqual([...AZURE_CONNECTOR_RESOURCE_GROUP_NOT_ACTIONS]);
+		expect(role.AssignableScopes).toEqual([group]);
+		expect(log).toMatch(new RegExp(`role assignment create .*--scope ${group} --condition`));
+		// The identity lives in its own group, which the role is never assigned on.
+		expect(log).toContain("identity create --name alethia-provisioner --resource-group alethia-connector");
+		expect(log).not.toMatch(/role assignment create .*--role Alethia Provisioner.*--scope \/subscriptions\/[^ ]+\/resourceGroups\/alethia-connector/);
+		// Nothing but the read-only catalog role reaches the subscription.
+		expect(catalog.AssignableScopes).toEqual([`/subscriptions/${SUB_ID}`]);
+		expect(catalog.Actions.every((a) => a.endsWith("/read"))).toBe(true);
+		expect(out).toContain("resource_group=team-payments");
+	});
+
+	// The identity cannot change itself: a ReadOnly lock on it, after its trust and its Reader-on-self
+	// are written, and lifted first on a re-run so the update is not refused by it.
+	it.each([
+		["subscription", {}],
+		["resource group", { ALETHIA_AZURE_RESOURCE_GROUP: "team-payments" }],
+	])("the %s scope locks the identity after writing its trust", (_scope, env) => {
+		const { log } = run(env);
+		const lines = log.split("\n");
+		const at = (re: RegExp) => lines.findIndex((l) => re.test(l));
+		const lift = at(/^az lock delete --name alethia-identity-readonly .*--resource-name alethia-provisioner/);
+		const create = at(/^az identity create /);
+		const trust = at(/^az identity federated-credential create /);
+		const reader = at(/^az role assignment create .*--role acdd72a7-3385-48ef-bd42-f606fba81ae7 --scope \/subscriptions\/[^ ]+\/resourceGroups\/alethia-connector\/providers\/Microsoft\.ManagedIdentity\/userAssignedIdentities\/alethia-provisioner/);
+		const lock = at(/^az lock create --name alethia-identity-readonly --lock-type ReadOnly .*--resource-name alethia-provisioner/);
+		expect([lift, create, trust, reader, lock].every((i) => i >= 0)).toBe(true);
+		expect(lift).toBeLessThan(create);
+		expect(trust).toBeLessThan(lock);
+		expect(reader).toBeLessThan(lock);
+	});
+
+	it("refuses an identity group that is the scoped group", () => {
+		expect(() =>
+			run({ ALETHIA_AZURE_RESOURCE_GROUP: "team-payments", ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP: "team-payments" }),
+		).toThrow();
+	});
+
+	// An identity an earlier setup put in the scoped group keeps working (same client id), is locked, and
+	// the output says how to move it.
+	it("keeps an earlier identity in the scoped group, locks it, and says how to move it", () => {
+		const { log } = run({ ALETHIA_AZURE_RESOURCE_GROUP: "team-payments" }, [
+			`  "identity show"*"--resource-group team-payments -o none"*) exit 0;;`,
+		]);
+		expect(log).toContain("identity create --name alethia-provisioner --resource-group team-payments");
+		expect(log).toMatch(/lock create --name alethia-identity-readonly --lock-type ReadOnly --resource-group team-payments/);
+	});
+
+	it("the catalog reader can be skipped", () => {
+		const { log } = run({ ALETHIA_AZURE_RESOURCE_GROUP: "team-payments", ALETHIA_AZURE_CATALOG_READER: "0" });
+		expect(roles(log)).toHaveLength(1);
+	});
+});
+
+// The identity must not be able to add a trust to itself. RBAC cannot say "the templates' identities
+// but not this one", so the setups lock it; this finding is what says when the lock is missing.
+describe("azureSelfTrustFinding", () => {
+	const CLIENT = "cccccccc-0000-0000-0000-000000000000";
+	const ID = `/subscriptions/${SUB}/resourceGroups/alethia-connector/providers/Microsoft.ManagedIdentity/userAssignedIdentities/alethia-provisioner`;
+	const canWrite: AzurePermissionEntry = { actions: ["Microsoft.ManagedIdentity/userAssignedIdentities/*"], notActions: [], dataActions: [], notDataActions: [] };
+	const reader: AzurePermissionEntry = { actions: ["*/read"], notActions: [], dataActions: [], notDataActions: [] };
+
+	it("flags an identity whose role covers its own trust and that nothing locks (every pre-lock connection)", async () => {
+		const port = fakePort({ identityClientId: vi.fn(async () => CLIENT), permissions: vi.fn(async () => [canWrite]) });
+		expect(await azureSelfTrustFinding([ID], CLIENT, port)).toBe(AZURE_SELF_TRUST_FINDING);
+		expect(port.permissions).toHaveBeenCalledWith(ID);
+	});
+
+	it("an unreadable lock is no evidence of a lock", async () => {
+		const port = fakePort({
+			identityClientId: vi.fn(async () => CLIENT),
+			permissions: vi.fn(async () => [canWrite]),
+			lockLevels: vi.fn(async () => {
+				throw new Error("HTTP 403");
+			}),
+		});
+		expect(await azureSelfTrustFinding([ID], CLIENT, port)).toBe(AZURE_SELF_TRUST_FINDING);
+	});
+
+	it("a ReadOnly lock on the identity clears it, whatever the role says", async () => {
+		const port = fakePort({
+			identityClientId: vi.fn(async () => CLIENT),
+			permissions: vi.fn(async () => [canWrite]),
+			lockLevels: vi.fn(async () => ["ReadOnly"]),
+		});
+		expect(await azureSelfTrustFinding([ID], CLIENT, port)).toBeNull();
+	});
+
+	it("an identity in a group the role does not reach is clean", async () => {
+		const port = fakePort({ identityClientId: vi.fn(async () => CLIENT), permissions: vi.fn(async () => [reader]) });
+		expect(await azureSelfTrustFinding([ID], CLIENT, port)).toBeNull();
+		expect(azureActionsNotGranted([AZURE_FEDERATED_CREDENTIAL_WRITE], [reader], "control")).toHaveLength(1);
+	});
+
+	// Nothing is concluded about an identity that is not this connection's.
+	it("skips a candidate whose client id is another identity's, and finds nothing without one", async () => {
+		const port = fakePort({ identityClientId: vi.fn(async () => "another-client"), permissions: vi.fn(async () => [canWrite]) });
+		expect(await azureSelfTrustFinding([ID], CLIENT, port)).toBeNull();
+		expect(port.permissions).not.toHaveBeenCalled();
+	});
+
+	it("looks first where the token says, then the setups' own group, then the scoped group", () => {
+		const fromToken = `/subscriptions/${SUB}/resourceGroups/elsewhere/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mine`;
+		expect(azureIdentityCandidates({ subscriptionId: SUB, resourceGroup: "team-payments" }, fromToken)).toEqual([
+			fromToken,
+			ID,
+			`/subscriptions/${SUB}/resourceGroups/team-payments/providers/Microsoft.ManagedIdentity/userAssignedIdentities/alethia-provisioner`,
+		]);
+		const payload = Buffer.from(JSON.stringify({ xms_mirid: fromToken })).toString("base64url");
+		expect(identityIdFromToken(`h.${payload}.s`)).toBe(fromToken);
+		expect(identityIdFromToken("not-a-jwt")).toBeNull();
+	});
+});
+
+// The module protects the identity the same way the script does.
+describe("the connector module locks its identity", () => {
+	it("locks the identity ReadOnly after its trust, and gives it Reader on itself", () => {
+		expect(tofu).toMatch(/resource "azurerm_management_lock" "identity" \{[\s\S]*?lock_level = "ReadOnly"[\s\S]*?azurerm_federated_identity_credential\.alethia/);
+		expect(tofu).toMatch(/resource "azurerm_role_assignment" "identity_self_reader" \{\n\s+scope\s+= azurerm_user_assigned_identity\.alethia\.id/);
+		expect(script).toContain('LOCK_NAME="alethia-identity-readonly"');
+		expect(tofu).toContain('name       = "alethia-identity-readonly"');
 	});
 });

@@ -171,6 +171,49 @@ export function partialDeploySql(envId: SQLWrapper): SQL<boolean> {
 	)`;
 }
 
+/**
+ * SQL boolean: whether the environment `envId` was TORN DOWN — a DESTROY on it succeeded and no
+ * DEPLOY on it succeeded afterwards. The environment's own job history decides, not a column a
+ * deploy once wrote: `deployed_config_hash` used to survive a successful destroy, and the board read
+ * a destroyed environment as "Cluster deployed · Up to date" (beta run 2026-12-21, beta-r3).
+ *
+ * What depends on it: a torn-down environment has no deployed design (its fingerprint is stale), and
+ * the drift and security postures recorded before the teardown describe infrastructure that no
+ * longer exists. "Mark as destroyed" writes no job; it clears the stamp and the fingerprint itself.
+ *
+ * `envId` must be an expression that names the environment unambiguously inside this subquery: a
+ * bound parameter, or a TABLE-QUALIFIED column (`sql.raw('"environment_drift"."environment_id"')`) —
+ * drizzle renders a bare column unqualified, and here a bare `environment_id` is `jobs`'s own.
+ */
+export function tornDownSql(envId: SQLWrapper): SQL<boolean> {
+	return sql<boolean>`exists (
+		select 1 from public.jobs t
+		where t.environment_id = ${envId}
+		  and t.job_type = 'DESTROY'
+		  and t.status = 'SUCCESS'
+		  and not exists (
+		    select 1 from public.jobs s
+		    where s.environment_id = ${envId}
+		      and s.job_type = 'DEPLOY'
+		      and s.status = 'SUCCESS'
+		      and s.created_at > t.created_at
+		  )
+	)`;
+}
+
+/** `project_environments.id`, table-qualified, for a correlated `tornDownSql` over that table. */
+export const ENV_ID_COLUMN = sql.raw(`"project_environments"."id"`);
+
+/**
+ * SQL text: the environment's deployed-design fingerprint, or NULL once it was torn down. Every
+ * reader that asks "is it deployed, and is the design ahead of it" reads this instead of the raw
+ * `deployed_config_hash`, so a row written before the destroy path cleared the column still answers
+ * "not deployed". For a select over `project_environments` (unaliased).
+ */
+export function liveDeployedHashSql(): SQL<string | null> {
+	return sql<string | null>`case when ${tornDownSql(ENV_ID_COLUMN)} then null else "project_environments"."deployed_config_hash" end`;
+}
+
 /** Reads an environment's footprint (see `EnvFootprint`); a missing environment reads `none`. */
 export async function readEnvFootprint(db: Pick<Db, "select">, envId: string): Promise<EnvFootprint> {
 	const [row] = await db
