@@ -99,6 +99,30 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
 
+	it("when the email is submitted with Enter, and still after the router remounts the form", async () => {
+		h.search = "step=email";
+		const { unmount } = render(<AuthForm mode={mode} />);
+		await booted();
+		const field = await screen.findByLabelText("Work email");
+		fireEvent.change(field, { target: { value: "borislav+beta@example.com" } });
+		// Enter in the field submits its form (implicit submission); jsdom does not do that for a key
+		// press, so the submit is fired on the form itself, which is what the browser does.
+		const form = field.closest("form");
+		if (form === null) throw new Error("the email field is not inside a form");
+		fireEvent.submit(form);
+
+		expect(await sentToSentence()).toMatch(/code to borislav\+beta@example\.com\./);
+		expect(window.location.search).toBe("?step=code");
+
+		// The router remounting the page between steps: a fresh form, no state, the same tab.
+		unmount();
+		render(<AuthForm mode={mode} />);
+		await booted();
+
+		expect(await sentToSentence()).toMatch(/code to borislav\+beta@example\.com\./);
+		expect(h.sendVerificationOtp).toHaveBeenCalledTimes(1);
+	});
+
 	it("verifies the address it names", async () => {
 		writeSentCode(mode, "ada@example.com", "code");
 		h.search = "step=code";
