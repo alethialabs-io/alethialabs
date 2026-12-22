@@ -54,6 +54,16 @@ async function armGet<T>(url: string, token: string): Promise<T> {
 	}
 }
 
+/**
+ * The ARM list of the virtual networks a connection can see. A resource-group-scoped connection lists
+ * its own group: its role cannot list the subscription, and a network outside the group is one its
+ * deploys could not use anyway.
+ */
+export function azureVnetListUrl(subscriptionId: string, resourceGroup?: string | null): string {
+	const scope = azureScopePath({ subscriptionId, resourceGroup });
+	return `${ARM}${scope}/providers/Microsoft.Network/virtualNetworks?api-version=2023-09-01`;
+}
+
 /** Syncs one Azure identity's virtual networks + subnets into the typed tables. */
 export async function syncAzureInventory(
 	identity: Pick<CloudIdentity, "id" | "credentials" | "org_id">,
@@ -68,11 +78,8 @@ export async function syncAzureInventory(
 	const db = getServiceDb();
 	const identityId = identity.id;
 
-	// A resource-group-scoped connection lists its own group: its role cannot list the subscription,
-	// and a network outside the group is one its deploys could not use anyway.
-	const scope = azureScopePath({ subscriptionId, resourceGroup: identity.credentials.resource_group });
 	const vnets = await armGet<{ value?: AzureVnet[] }>(
-		`${ARM}${scope}/providers/Microsoft.Network/virtualNetworks?api-version=2023-09-01`,
+		azureVnetListUrl(subscriptionId, identity.credentials.resource_group),
 		token,
 	);
 
