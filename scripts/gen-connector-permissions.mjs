@@ -24,9 +24,13 @@ import { generateAlibaba } from "./connector-permissions/alibaba.mjs";
 import { generateAws } from "./connector-permissions/aws.mjs";
 import { generateAzure } from "./connector-permissions/azure.mjs";
 import { generateGcp } from "./connector-permissions/gcp.mjs";
+import { generateUi } from "./connector-permissions/ui.mjs";
 
 const check = process.argv.includes("--check");
 const results = [generateAws(), generateGcp(), generateAzure(), generateAlibaba()];
+// The setup scripts' shared terminal output (infra/connector/lib/setup-ui.sh), spliced into the same
+// outputs the permission renderers produced for those files.
+results.push(generateUi(results));
 
 const problems = results.flatMap((r) => r.ctx.problems);
 if (problems.length) {

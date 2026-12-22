@@ -241,6 +241,16 @@ const nextConfig: NextConfig = withNextIntl({
 				has: [{ type: "host" as const, value: "get.alethialabs.io" }],
 				destination: "https://raw.githubusercontent.com/alethialabs-io/alethialabs/main/deploy/install.sh",
 			},
+			// The cloud-connector setup scripts, short: `curl -fsSL https://get.alethialabs.io/azure |
+			// bash -s -- <subscription-id> --org <id>` (and /aws, /gcp, /alibaba). Served from this
+			// deploy's public/ copies, which scripts/check-connector-assets.mjs holds byte-identical to
+			// infra/connector/ — so the bytes are the ones this release ships, and their sha256 is in
+			// /connector-setup.sha256 beside them. Every script runs nothing until its last line.
+			...["aws", "azure", "gcp", "alibaba"].map((cloud) => ({
+				source: `/${cloud}`,
+				has: [{ type: "host" as const, value: "get.alethialabs.io" }],
+				destination: `/alethia-${cloud}-setup.sh`,
+			})),
 		];
 		const docsUrl = process.env.DOCS_URL;
 		const docs = docsUrl

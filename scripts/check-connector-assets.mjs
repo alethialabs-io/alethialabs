@@ -10,7 +10,7 @@
 // canonical infra/connector sources. Run: node scripts/check-connector-assets.mjs (exit 1 on drift).
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 // canonical source (infra/connector) → served copy (apps/console/public)
 const PAIRS = [
@@ -93,7 +93,33 @@ function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/**
+ * The sha256 of each setup script, in `sha256sum`/`shasum -a 256 -c` format, served beside the scripts
+ * as /connector-setup.sha256 (and at https://get.alethialabs.io/connector-setup.sha256), so a person
+ * can verify a download before running it. Computed from the canonical sources in infra/connector/.
+ */
+const CHECKSUMS = "apps/console/public/connector-setup.sha256";
+function connectorChecksums() {
+	// Every cloud directory under infra/connector that ships a setup script — derived, not listed.
+	return readdirSync("infra/connector")
+		.filter((cloud) => existsSync(`infra/connector/${cloud}/alethia-${cloud}-setup.sh`))
+		.sort()
+		.map((cloud) => {
+			const file = `alethia-${cloud}-setup.sh`;
+			const hex = createHash("sha256").update(readFileSync(`infra/connector/${cloud}/${file}`)).digest("hex");
+			return `${hex}  ${file}\n`;
+		})
+		.join("");
+}
+
 const failures = [];
+{
+	let served = null;
+	try {
+		served = readFileSync(CHECKSUMS, "utf8");
+	} catch {}
+	if (served !== connectorChecksums()) failures.push(`${CHECKSUMS} does not list the current setup scripts' sha256`);
+}
 for (const [src, copy] of PAIRS) {
 	const a = sha256(src);
 	const b = sha256(copy);
