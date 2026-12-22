@@ -162,7 +162,8 @@ export async function getRegionAvailability(cloudIdentityId: string): Promise<Ac
 			unavailable: unavailableRegions(
 				Object.keys(REGION_LABELS[provider] ?? {}),
 				regions.map((r) => r.code),
-				counts,
+				// A row with no region names no region to mark.
+				counts.flatMap((c) => (c.region ? [{ region: c.region, total: c.total, launchable: c.launchable }] : [])),
 			),
 		};
 	});
