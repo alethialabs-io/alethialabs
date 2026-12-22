@@ -108,6 +108,7 @@ const { resetTestPage } = await import("@/tests/components/support/submit-wizard
 
 const HZ = "11111111-1111-4111-8111-111111111111";
 const NEW_AWS = "22222222-2222-4222-8222-222222222222";
+const AZ = "33333333-3333-4333-8333-333333333333";
 const JOB = "00000000-0000-4000-8000-0000000000aa";
 const JOB_WEB = "00000000-0000-4000-8000-0000000000bb";
 const JOB_AGAIN = "00000000-0000-4000-8000-0000000000cc";
@@ -145,12 +146,19 @@ function renderScreen(
 		client?: QueryClient;
 		/** What the refusal's re-check of the name answers. */
 		nameTaken?: boolean;
+		/** What each account's region read answers; an account not named here reports nothing. */
+		regions?: Record<string, { homeRegion: string | null; unavailable: string[] }>;
 	} = {},
 ) {
 	const client =
 		options.client ??
 		new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
 	client.setQueryData([...orpc.workspace.projects.queryKey()], []);
+	// Each account's region read, answered here rather than over the network.
+	for (const identityId of [HZ, NEW_AWS, AZ, ...Object.keys(options.regions ?? {})]) {
+		const answer = options.regions?.[identityId] ?? { homeRegion: null, unavailable: [] };
+		client.setQueryData(orpc.connectors.regionAvailability.queryKey({ input: { identityId } }), { identityId, provider: null, ...answer });
+	}
 	// The re-check a refusal makes of the name, answered here rather than over the network.
 	if (!vi.isMockFunction(client.fetchQuery)) {
 		vi.spyOn(client, "fetchQuery").mockResolvedValue({ available: !options.nameTaken, slug: "my-first-project" });
@@ -194,6 +202,25 @@ beforeEach(() => {
 });
 
 describe("CreateProjectScreen — what it works out", () => {
+	// Beta run 12-22: an Azure connection scoped to a resource group in Sweden Central opened on West
+	// Europe ("nearest to you"), which that subscription cannot use. The account's own region wins, and
+	// a region it cannot use is never the start.
+	it("starts an Azure account on its resource group's region, never on one it cannot use", async () => {
+		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "my-first-project" } });
+		const user = userEvent.setup();
+		renderScreen({
+			integrations: [cloud("azure", "Microsoft Azure", [{ identityId: AZ, name: "az-beta", status: "connected" }])],
+			regions: { [AZ]: { homeRegion: "swedencentral", unavailable: ["westeurope"] } },
+		});
+		await createButton();
+		await waitFor(() => expect(screen.getByText("Where this account's resource group is")).toBeInTheDocument());
+		await user.click(screen.getByRole("button", { name: "Create project" }));
+		await waitFor(() => expect(tryCreateProject).toHaveBeenCalledTimes(1));
+		const [input] = tryCreateProject.mock.calls[0] ?? [];
+		expect(input.project.cloud_identity_id).toBe(AZ);
+		expect(input.project.region).toBe("swedencentral");
+	});
+
 	it("selects the connected account without a click and fills in the name", async () => {
 		renderScreen();
 		await createButton();

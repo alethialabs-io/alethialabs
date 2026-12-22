@@ -167,40 +167,59 @@ export function regionGroupForTimeZone(timeZone: string): RegionGroup | null {
 	return null;
 }
 
-/** The cloud's region in `group`: its default region when that is in the group, else the group's first. */
-function regionInGroup(provider: CloudProviderSlug, group: RegionGroup): string | null {
+/**
+ * The cloud's region in `group`: its default region when that is in the group, else the group's first
+ * — skipping the regions in `blocked` (ones the account cannot use).
+ */
+function regionInGroup(provider: CloudProviderSlug, group: RegionGroup, blocked: ReadonlySet<string> = new Set()): string | null {
 	const labels = REGION_LABELS[provider] ?? {};
 	const fallback = DEFAULT_REGION[provider];
-	if (labels[fallback]?.group === group) return fallback;
-	return Object.entries(labels).find(([, meta]) => meta.group === group)?.[0] ?? null;
+	if (labels[fallback]?.group === group && !blocked.has(fallback)) return fallback;
+	return Object.entries(labels).find(([code, meta]) => meta.group === group && !blocked.has(code))?.[0] ?? null;
 }
 
 /** Where a deduced region came from. */
-export type RegionReason = "scan" | "projects" | "location" | "default";
+export type RegionReason = "scan" | "account" | "projects" | "location" | "default";
 
 /**
- * The region to start on, for `provider`: the scan's, else the region most of the org's projects
- * on that cloud use, else the cloud's region nearest the person's time zone, else its default.
+ * What the chosen account says about regions: where it lives (an Azure connection scoped to one
+ * resource group deploys into that group, so the group's location is the natural start), and the
+ * regions its subscription cannot use. Absent until the account's capabilities are read.
+ */
+export interface AccountRegions {
+	readonly homeRegion: string | null;
+	readonly unavailable: readonly string[];
+}
+
+/**
+ * The region to start on, for `provider`: the scan's, else the account's own (an Azure resource
+ * group's location), else the region most of the org's projects on that cloud use, else the cloud's
+ * region nearest the person's time zone, else its default. A region the account cannot use is never
+ * the start: each step skips one, and the last resort is the first region the account can use.
  */
 export function deduceRegion(args: {
 	readonly provider: CloudProviderSlug;
 	readonly scanRegion: string | null;
 	readonly projects: readonly ExistingProject[];
 	readonly timeZone: string;
+	readonly account?: AccountRegions | null;
 }): { region: string; reason: RegionReason } {
-	const { provider, scanRegion, projects, timeZone } = args;
+	const { provider, scanRegion, projects, timeZone, account } = args;
 	const known = REGION_LABELS[provider] ?? {};
-	if (scanRegion && Object.hasOwn(known, scanRegion)) return { region: scanRegion, reason: "scan" };
+	const blocked = new Set(account?.unavailable ?? []);
+	const usable = (r: string | null | undefined): r is string => !!r && Object.hasOwn(known, r) && !blocked.has(r);
+	if (usable(scanRegion)) return { region: scanRegion, reason: "scan" };
+	if (usable(account?.homeRegion)) return { region: account.homeRegion, reason: "account" };
 	const used = mostCommon(
-		projects
-			.filter((p) => p.cloud_provider === provider && Object.hasOwn(known, p.region))
-			.map((p) => p.region),
+		projects.filter((p) => p.cloud_provider === provider && usable(p.region)).map((p) => p.region),
 	);
 	if (used !== null) return { region: used, reason: "projects" };
 	const group = regionGroupForTimeZone(timeZone);
-	const near = group === null ? null : regionInGroup(provider, group);
-	if (near !== null) return { region: near, reason: "location" };
-	return { region: DEFAULT_REGION[provider], reason: "default" };
+	const near = group === null ? null : regionInGroup(provider, group, blocked);
+	if (usable(near)) return { region: near, reason: "location" };
+	if (usable(DEFAULT_REGION[provider])) return { region: DEFAULT_REGION[provider], reason: "default" };
+	const first = Object.keys(known).find((r) => !blocked.has(r));
+	return { region: first ?? DEFAULT_REGION[provider], reason: "default" };
 }
 
 /** The repository's name from its URL (`github.com/acme/api.git` → `api`), or `null`. */
