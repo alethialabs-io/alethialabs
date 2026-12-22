@@ -32,3 +32,7 @@ e2e_broker_issuer_url = "https://e2e-issuer.alethialabs.io"
 # can finish and later maintain the one-click application and service principal only if it owns them.
 # Applies to those two objects only; every other owner list here stays entra_owner_object_ids.
 oneclick_extra_owner_object_ids = ["affa5ba7-8b65-4767-99a4-66fb67137546"]
+
+# The resource-group-scoped e2e identity (rg-scope.tf). Off until the leg is wanted: flip to true,
+# plan, read, apply, then set E2E_AZURE_RG_CLIENT_ID and E2E_AZURE_RG_NAME from the outputs.
+rg_scope_enabled = false
