@@ -60,6 +60,14 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "class B: the clouds with a keyless setup script, each a get.alethialabs.io/<cloud> rewrite to its public/alethia-<cloud>-setup.sh; a route per script, offered to no picker"
+  - file: apps/console/lib/connectors/pairing.ts
+    rule: cloud-list
+    lists: 1
+    reason: "class B: the clouds whose keyless setup script can pair (--pair); what may be minted is refused by isCloudOffered in startConnectorPairing, offered to no picker"
+  - file: apps/console/lib/db/schema/connector-pairings.ts
+    rule: cloud-list
+    lists: 1
+    reason: "class B: the CHECK on connector_pairings.provider, the same capability set as lib/connectors/pairing.ts PAIRING_CLOUDS; a stored constraint, offered to no picker"
   # ── Rule 1, class C: exhaustive over the stored enum ────────────────────────────────────────────
   - file: apps/console/lib/db/schema/enums.ts
     rule: cloud-list

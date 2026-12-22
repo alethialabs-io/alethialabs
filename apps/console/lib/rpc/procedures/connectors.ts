@@ -31,6 +31,7 @@ import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup"
 import { keylessReadiness, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { asGitProvider } from "@/lib/connectors/git-providers";
+import { readPairing } from "@/lib/connectors/pairing-server";
 import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import {
 	deriveGitHubAppState,
@@ -545,4 +546,14 @@ export const connectorsRouter = {
 			await authorizeRead("view", { type: "connector" });
 			return queryGitHubAppRepositoriesPage(context.actor, input);
 		}),
+	/**
+	 * One connector pairing the caller minted in this org (lib/connectors/pairing.ts): whether its
+	 * setup script has delivered the ids yet, and the ids once it has. The open connect sheet reads it
+	 * under the `connectors` topic, so the redeem's hint (`ou:<org>:<user>`, the minter's streams only)
+	 * refetches it — no poll. RLS is the gate (org AND user): another person's or another org's pairing
+	 * reads as null, exactly like an unknown id.
+	 */
+	pairing: query
+		.input(z.object({ pairingId: z.string().uuid() }).strict())
+		.handler(({ context, input }) => readPairing(context.actor, input.pairingId)),
 };

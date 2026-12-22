@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// `POST /api/connectors/pair` (lib/connectors/pairing-redeem.ts): the unauthenticated redeem a setup
+// script calls. The database half (single use, expiry, org and cloud binding, RLS) is
+// tests/integration/connector-pairings.test.ts; this pins the transport: the flag, the limits, the
+// one generic refusal, and that the code never reaches a log line or a rate-limit key.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const redeemPairing = vi.fn(async (_submission: unknown) => true);
+const checkRateLimit = vi.fn(async (_key: string, _limit: number, _windowMs: number) => ({ ok: true, remaining: 1 }));
+const logged: unknown[] = [];
+
+vi.mock("@/lib/connectors/pairing-server", async () => {
+	const { createHash } = await import("node:crypto");
+	return {
+		isConnectorPairingEnabled: () => process.env.ALETHIA_CONNECTOR_PAIRING_ENABLED === "true",
+		hashPairingCode: (code: string) => createHash("sha256").update(code).digest("hex"),
+		redeemPairing: (submission: unknown) => redeemPairing(submission),
+	};
+});
+vi.mock("@/lib/rate-limit", () => ({
+	checkRateLimit: (key: string, limit: number, windowMs: number) => checkRateLimit(key, limit, windowMs),
+}));
+vi.mock("@/lib/auth/trusted-ip", () => ({
+	trustedClientIp: (headers: Headers) => headers.get("x-test-ip"),
+}));
+vi.mock("@/lib/observability/log", () => {
+	const record = (...args: unknown[]) => {
+		logged.push(args);
+	};
+	const child = { info: record, warn: record, error: record };
+	return { log: { child: () => child } };
+});
+
+const { handlePairingRedeem, PAIR_REFUSED_MESSAGE, PAIR_MAX_BODY_BYTES } = await import("@/lib/connectors/pairing-redeem");
+
+const CODE = `alethia_pair_${"Q".repeat(32)}`;
+const ORG = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+const BODY = { code: CODE, org: ORG, values: { cloud: "aws", roleArn: "arn:aws:iam::123456789012:role/AlethiaProvisionerRole" } };
+
+/** A redeem request with `body` as JSON. */
+function post(body: unknown, ip = "203.0.113.7"): Request {
+	return new Request("https://console.test/api/connectors/pair", {
+		method: "POST",
+		headers: { "content-type": "application/json", "x-test-ip": ip },
+		body: typeof body === "string" ? body : JSON.stringify(body),
+	});
+}
+
+beforeEach(() => {
+	process.env.ALETHIA_CONNECTOR_PAIRING_ENABLED = "true";
+	redeemPairing.mockClear();
+	redeemPairing.mockResolvedValue(true);
+	checkRateLimit.mockClear();
+	checkRateLimit.mockResolvedValue({ ok: true, remaining: 1 });
+	logged.length = 0;
+});
+
+afterEach(() => {
+	delete process.env.ALETHIA_CONNECTOR_PAIRING_ENABLED;
+});
+
+describe("POST /api/connectors/pair", () => {
+	it("is not there while pairing is off", async () => {
+		delete process.env.ALETHIA_CONNECTOR_PAIRING_ENABLED;
+		const res = await handlePairingRedeem(post(BODY));
+		expect(res.status).toBe(404);
+		expect(redeemPairing).not.toHaveBeenCalled();
+		expect(checkRateLimit).not.toHaveBeenCalled();
+	});
+
+	it("hands a well-formed submission to the redeem and answers ok", async () => {
+		const res = await handlePairingRedeem(post(BODY));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ ok: true });
+		expect(redeemPairing).toHaveBeenCalledWith(BODY);
+		expect(res.headers.get("cache-control")).toBe("no-store");
+	});
+
+	it("gives every refused code the same answer, whatever the reason", async () => {
+		redeemPairing.mockResolvedValue(false);
+		const unknown = await handlePairingRedeem(post(BODY));
+		const malformed = await handlePairingRedeem(post({ ...BODY, code: "alethia_pair_short" }));
+		const badIds = await handlePairingRedeem(post({ ...BODY, values: { cloud: "aws", roleArn: "nope" } }));
+		const notJson = await handlePairingRedeem(post("{"));
+		for (const res of [unknown, malformed, badIds, notJson]) {
+			expect(res.status).toBe(400);
+			expect(await res.json()).toEqual({ error: PAIR_REFUSED_MESSAGE });
+		}
+	});
+
+	it("stops one source at its limit before reading the body", async () => {
+		checkRateLimit.mockResolvedValueOnce({ ok: false, remaining: 0 });
+		const res = await handlePairingRedeem(post(BODY));
+		expect(res.status).toBe(429);
+		expect(res.headers.get("retry-after")).toBe("600");
+		expect(redeemPairing).not.toHaveBeenCalled();
+		expect(checkRateLimit.mock.calls[0]?.[0]).toBe("connector-pair:ip:203.0.113.7");
+	});
+
+	it("stops one code at its limit, keyed on the code's hash", async () => {
+		checkRateLimit.mockResolvedValueOnce({ ok: true, remaining: 1 }).mockResolvedValueOnce({ ok: false, remaining: 0 });
+		const res = await handlePairingRedeem(post(BODY));
+		expect(res.status).toBe(429);
+		expect(redeemPairing).not.toHaveBeenCalled();
+		const codeKey = checkRateLimit.mock.calls[1]?.[0] ?? "";
+		expect(codeKey).toMatch(/^connector-pair:code:[0-9a-f]{64}$/);
+		expect(codeKey).not.toContain(CODE);
+	});
+
+	it("refuses an oversized body", async () => {
+		const res = await handlePairingRedeem(post({ ...BODY, pad: "x".repeat(PAIR_MAX_BODY_BYTES) }));
+		expect(res.status).toBe(413);
+		expect(redeemPairing).not.toHaveBeenCalled();
+	});
+
+	it("never logs the code, whatever happens", async () => {
+		await handlePairingRedeem(post(BODY));
+		redeemPairing.mockResolvedValue(false);
+		await handlePairingRedeem(post(BODY));
+		redeemPairing.mockRejectedValue(new Error(`boom ${CODE}`));
+		const failed = await handlePairingRedeem(post(BODY));
+		expect(failed.status).toBe(500);
+		expect(JSON.stringify(logged)).not.toContain(CODE);
+		expect(JSON.stringify(logged)).not.toContain(CODE.slice(13));
+	});
+
+	it("shares one larger bucket when the proxy gives no client IP", async () => {
+		const res = await handlePairingRedeem(
+			new Request("https://console.test/api/connectors/pair", { method: "POST", body: JSON.stringify(BODY) }),
+		);
+		expect(res.status).toBe(200);
+		expect(checkRateLimit.mock.calls[0]?.[0]).toBe("connector-pair:ip:unknown");
+	});
+});

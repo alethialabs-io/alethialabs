@@ -16,6 +16,8 @@ import {
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
+import { useConnectorPairing } from "@/components/connectors/use-connector-pairing";
+import { PairingNote } from "@/components/connectors/pairing-note";
 import {
 	commandWith,
 	type GcpConnectValues,
@@ -61,9 +63,22 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 	const mode = useWatch({ control: form.control, name: "mode" });
 	const projectId = useWatch({ control: form.control, name: "projectId" }) ?? "";
 
+	// The setup hands the project id and number straight back to this sheet (auto-pairing; off unless
+	// enabled). The ids mode is the one the script's values fill. Ids for another project than the one
+	// this command names are refused, not filled: the person typed the project.
+	const pairing = useConnectorPairing("gcp", mode !== "config" && method === "gcloud", (values) => {
+		if (values.cloud !== "gcp") return false;
+		const typed = form.getValues("projectId").trim();
+		if (typed !== "" && typed !== values.projectId) return false;
+		form.setValue("mode", "ids", { shouldDirty: true });
+		form.setValue("projectId", values.projectId, { shouldDirty: true, shouldValidate: true });
+		form.setValue("projectNumber", values.projectNumber, { shouldDirty: true, shouldValidate: true });
+		return true;
+	});
+
 	const { setupScriptUrl, issuerUrl } = useConnectorAssets();
 	const cloudShellCmd = commandWith(
-		connectorSetupCommand(setupScriptUrl("gcp"), session.trustSubject, issuerUrl, ["YOUR_PROJECT_ID"]),
+		connectorSetupCommand(setupScriptUrl("gcp"), session.trustSubject, issuerUrl, ["YOUR_PROJECT_ID", ...pairing.args]),
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,
@@ -254,6 +269,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 										<span className="min-w-0 break-all">{cloudShellCmd}</span>
 										<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 									</div>
+									{commandReady ? <PairingNote pairing={pairing} /> : null}
 									<div className="flex flex-wrap gap-2">
 										<Button
 											onClick={() => window.open(CLOUD_SHELL_URL, "_blank", "noopener,noreferrer")}
