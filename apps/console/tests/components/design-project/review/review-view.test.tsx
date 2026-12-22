@@ -622,3 +622,26 @@ describe("the change stream reaches the review's plan read", () => {
 		expect(TOPIC_KEYS.environments()).toContainEqual([["canvas", "reviewPlan"]]);
 	});
 });
+
+// Beta run 2026-12-22: an environment a capacity failure left part-built in swedencentral is moved to
+// northeurope. The review says, before Deploy, that the move recreates what is there and moves no data.
+describe("ReviewView: a region move", () => {
+	it("warns with the plan's own count of what it replaces or destroys", async () => {
+		answer = serverPlan({
+			summary: { create: 3, update: 0, delete: 1, replace: 4 },
+			regionMove: { from: "swedencentral", to: "northeurope" },
+		});
+		renderView({ deployState: "ahead" });
+		const alert = await screen.findByTestId("region-move-alert");
+		expect(alert).toHaveTextContent("Moving this environment from swedencentral to northeurope");
+		expect(alert).toHaveTextContent("The plan recreates 5 resources in northeurope");
+		expect(alert).toHaveTextContent("Data in them is not moved.");
+	});
+
+	it("says nothing when the environment is where its design puts it", async () => {
+		answer = serverPlan({ regionMove: null });
+		renderView({ deployState: "in-sync" });
+		await planButton("Run plan again");
+		expect(screen.queryByTestId("region-move-alert")).toBeNull();
+	});
+});

@@ -83,6 +83,7 @@ import {
 } from "@/lib/queries/destroy-tree";
 import { serviceBindingsByOwner } from "@/lib/db/normalized-reads";
 import { readUnpricedReason } from "@/lib/plan/cost-estimate";
+import { readPendingRegionMove } from "@/lib/projects/region-move-write";
 import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { queryEnvironmentJobsPage } from "@/lib/queries/environment-jobs";
@@ -1116,6 +1117,9 @@ export async function readReviewPlan(
 		.limit(1);
 
 	const savedRevision = await readDesignRevision(projectId, actor.orgId, null);
+	// Where the environment's resources are against where its saved design puts it: a move the review
+	// warns about, whichever surface saved it (the board, the CLI or apply_design_patch).
+	const regionMove = await readPendingRegionMove(db, envId);
 	if (!plan) {
 		const staleReason = planStaleReason({
 			status: null,
@@ -1136,6 +1140,7 @@ export async function readReviewPlan(
 			digest: null,
 			current: staleReason === null,
 			staleReason,
+			regionMove,
 		};
 	}
 
@@ -1176,6 +1181,7 @@ export async function readReviewPlan(
 		digest: receiptDigest && SHA256_HEX.test(receiptDigest) ? receiptDigest : null,
 		current: staleReason === null,
 		staleReason,
+		regionMove,
 	};
 }
 

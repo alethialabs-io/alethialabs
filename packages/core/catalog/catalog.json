@@ -1481,6 +1481,154 @@
 				"brazilsouth": {
 					"label": "Brazil South",
 					"group": "South America"
+				},
+				"canadacentral": {
+					"label": "Canada Central",
+					"group": "North America"
+				},
+				"canadaeast": {
+					"label": "Canada East",
+					"group": "North America"
+				},
+				"mexicocentral": {
+					"label": "Mexico Central",
+					"group": "North America"
+				},
+				"northcentralus": {
+					"label": "North Central US",
+					"group": "United States"
+				},
+				"southcentralus": {
+					"label": "South Central US",
+					"group": "United States"
+				},
+				"westcentralus": {
+					"label": "West Central US",
+					"group": "United States"
+				},
+				"brazilsoutheast": {
+					"label": "Brazil Southeast",
+					"group": "South America"
+				},
+				"chilecentral": {
+					"label": "Chile Central",
+					"group": "South America"
+				},
+				"francesouth": {
+					"label": "France South",
+					"group": "Europe"
+				},
+				"germanynorth": {
+					"label": "Germany North",
+					"group": "Europe"
+				},
+				"switzerlandwest": {
+					"label": "Switzerland West",
+					"group": "Europe"
+				},
+				"norwayeast": {
+					"label": "Norway East",
+					"group": "Europe"
+				},
+				"norwaywest": {
+					"label": "Norway West",
+					"group": "Europe"
+				},
+				"swedensouth": {
+					"label": "Sweden South",
+					"group": "Europe"
+				},
+				"polandcentral": {
+					"label": "Poland Central",
+					"group": "Europe"
+				},
+				"italynorth": {
+					"label": "Italy North",
+					"group": "Europe"
+				},
+				"denmarkeast": {
+					"label": "Denmark East",
+					"group": "Europe"
+				},
+				"spaincentral": {
+					"label": "Spain Central",
+					"group": "Europe"
+				},
+				"austriaeast": {
+					"label": "Austria East",
+					"group": "Europe"
+				},
+				"belgiumcentral": {
+					"label": "Belgium Central",
+					"group": "Europe"
+				},
+				"japanwest": {
+					"label": "Japan West",
+					"group": "Asia Pacific"
+				},
+				"koreasouth": {
+					"label": "Korea South",
+					"group": "Asia Pacific"
+				},
+				"southindia": {
+					"label": "South India",
+					"group": "Asia Pacific"
+				},
+				"westindia": {
+					"label": "West India",
+					"group": "Asia Pacific"
+				},
+				"jioindiawest": {
+					"label": "Jio India West",
+					"group": "Asia Pacific"
+				},
+				"australiaeast": {
+					"label": "Australia East",
+					"group": "Asia Pacific"
+				},
+				"australiasoutheast": {
+					"label": "Australia Southeast",
+					"group": "Asia Pacific"
+				},
+				"australiacentral": {
+					"label": "Australia Central",
+					"group": "Asia Pacific"
+				},
+				"newzealandnorth": {
+					"label": "New Zealand North",
+					"group": "Asia Pacific"
+				},
+				"indonesiacentral": {
+					"label": "Indonesia Central",
+					"group": "Asia Pacific"
+				},
+				"malaysiawest": {
+					"label": "Malaysia West",
+					"group": "Asia Pacific"
+				},
+				"uaenorth": {
+					"label": "UAE North",
+					"group": "Middle East"
+				},
+				"uaecentral": {
+					"label": "UAE Central",
+					"group": "Middle East"
+				},
+				"qatarcentral": {
+					"label": "Qatar Central",
+					"group": "Middle East"
+				},
+				"israelcentral": {
+					"label": "Israel Central",
+					"group": "Middle East"
+				},
+				"southafricanorth": {
+					"label": "South Africa North",
+					"group": "Africa"
+				},
+				"southafricawest": {
+					"label": "South Africa West",
+					"group": "Africa"
 				}
 			},
 			"hetzner": {
