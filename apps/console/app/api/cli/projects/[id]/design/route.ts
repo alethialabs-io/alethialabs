@@ -20,6 +20,7 @@
 // cross-field refinements (the node min/max/desired ordering, the VPC rule). So a document the form
 // would reject cannot be smuggled in through the CLI, and there is one definition of a valid design.
 
+import { RegionMoveRefusedError } from "@/lib/projects/region-move";
 import { NextResponse } from "next/server";
 import { stageChanges } from "@/app/server/actions/staged-changes";
 // The differ comes from lib/config-diff, NOT from the actions module: `"use server"` requires every
@@ -134,6 +135,11 @@ async function handlePost(
 		}
 		// A cloud identity this credential may not use: a 404 like the component routes answer for
 		// the same case, with the sentence that says where in the document and what to use instead.
+		// A region move that would leave the old region's resources running (lib/projects/region-move.ts):
+		// a conflict with the environment's state, with the sentence that says what to do first.
+		if (err instanceof RegionMoveRefusedError) {
+			return NextResponse.json({ error: err.message }, { status: 409 });
+		}
 		if (err instanceof CloudIdentityRefusedError) {
 			return NextResponse.json({ error: err.message }, { status: 404 });
 		}

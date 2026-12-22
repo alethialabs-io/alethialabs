@@ -6,6 +6,7 @@
 // app/server/actions/component-status.ts; the resolver that merges this with the client-side
 // design readiness lives in lib/canvas/node-status.ts.
 
+import type { RegionMove } from "@/lib/projects/region-move";
 import type {
 	ComponentStatus,
 	EnvironmentStage,
@@ -271,6 +272,12 @@ export interface ReviewPlan {
 	current: boolean;
 	/** Why the plan is not current; null when it is. */
 	staleReason: PlanStaleReason | null;
+	/**
+	 * The region the environment's resources are in against the region its saved design names, when
+	 * they differ (lib/projects/region-move.ts): the plan recreates them in `to`, and their data is not
+	 * moved. Null when nothing was applied or the regions agree.
+	 */
+	regionMove?: RegionMove | null;
 }
 
 /**

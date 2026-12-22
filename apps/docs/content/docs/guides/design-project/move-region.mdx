@@ -1,0 +1,66 @@
+---
+title: Move an environment to another region
+description: Change the region an environment deploys to, from the cluster settings, the CLI or an AI agent, and read what the move recreates before anything changes.
+---
+
+Change the region of an environment when its region has no capacity for your cluster, or when you
+need it closer to your users. The region is part of the environment's design. Changing it changes
+nothing in your cloud account until you run a plan and deploy it.
+
+## What a move does
+
+- The region belongs to one environment. Other environments of the project stay where they are.
+  An environment placed on another environment's cluster (a `namespace` or `vcluster` placement)
+  moves with that cluster.
+- If the environment has nothing deployed, the next deploy creates everything in the new region.
+- If the environment has resources, a deploy in the new region **destroys each regional resource
+  where it is and creates it again in the new region**. Data in those resources is not moved. Back
+  up a database or a bucket before you deploy the move.
+- On AWS and Alibaba Cloud, an environment that has resources cannot move. A plan in the new region
+  cannot see the resources in the old one, so they would stay and bill. Destroy the environment
+  first, then change its region.
+
+## Change the region in the console
+
+1. Open the project's **Architecture** view and select the environment.
+2. Open the cluster settings. **Region** is the first setting.
+3. Choose a region. A region your cloud account cannot use is shown and cannot be chosen.
+4. Open the review. When the environment has resources, the review says which region they are in
+   and that the plan recreates them in the new region.
+5. Select **Run plan**. The plan lists each resource it replaces or destroys. Read it, then deploy.
+
+When a deploy fails because a region has no capacity, the job page names up to three regions your
+account can use. **Move to** a region puts that region in the environment's design and opens the
+review. It does not plan or deploy by itself.
+
+## Change the region from the CLI
+
+The region is `project.region` in the design document. It is the region of the environment you
+apply the document to.
+
+```bash
+alethia export shop --env production --format console-json --out shop.json
+# Set "region" in the "project" object, then:
+alethia project design apply -p shop -e production -f shop.json
+alethia project preview --project shop --env production --wait
+```
+
+A move that is refused (a `namespace` environment, or an AWS or Alibaba Cloud environment with
+resources) returns `409` with the reason, and writes nothing.
+
+## Change the region from an AI agent
+
+`apply_design_patch` changes the same field:
+
+```json
+{
+  "project_id": "…",
+  "environment_id": "…",
+  "base_revision": 12,
+  "patch": [{ "op": "replace", "path": "/project/region", "value": "northeurope" }],
+  "idempotency_key": "move-production-northeurope"
+}
+```
+
+A refused move comes back as `status: "invalid"` with the reason in `errors`. Then call `plan` and
+read the result with `get_plan_result` before `request_apply`.

@@ -164,6 +164,7 @@ describeIfDb("canvas.reviewPlan over one environment's save, plan and deploy (#6
 			digest: null,
 			current: false,
 			staleReason: "no-plan",
+			regionMove: null,
 		});
 	});
 
@@ -184,6 +185,7 @@ describeIfDb("canvas.reviewPlan over one environment's save, plan and deploy (#6
 			digest: DIGEST,
 			current: true,
 			staleReason: null,
+			regionMove: null,
 		});
 	});
 
