@@ -48,11 +48,11 @@ async function seedJob(
 	projectId: string,
 	envId: string,
 	jobType: "DEPLOY" | "DESTROY" | "PLAN",
-	status: "SUCCESS" | "FAILED" | "CANCELLED",
+	status: "SUCCESS" | "FAILED" | "CANCELLED" | "PROCESSING",
 	createdAt: Date,
 	metadata: ExecutionMetadata = {},
-): Promise<void> {
-	await db.insert(jobs).values({
+): Promise<string> {
+	const [row] = await db.insert(jobs).values({
 		user_id: USER,
 		project_id: projectId,
 		environment_id: envId,
@@ -61,8 +61,9 @@ async function seedJob(
 		config_snapshot: { seed: true },
 		execution_metadata: metadata,
 		created_at: createdAt,
-		completed_at: createdAt,
-	});
+		completed_at: status === "PROCESSING" ? null : createdAt,
+	}).returning({ id: jobs.id });
+	return row.id;
 }
 
 /** What the readers see for `envId`: torn down, and the live fingerprint. */
@@ -124,6 +125,27 @@ describeIfDb("an environment's torn-down state comes from its own jobs", () => {
 		await seedJob(projectId, env, "DESTROY", "SUCCESS", min(2));
 		await seedJob(projectId, env, "DEPLOY", "SUCCESS", min(3));
 		expect(await read(env)).toEqual({ tornDown: false, hash: "fingerprint-1" });
+	});
+
+	// Beta-az, 2026-12-22: a first deploy read "partially deployed — the last deploy failed part-way"
+	// seconds after Deploy, while it was applying. A deploy in flight is not partial; one that ENDED
+	// failed or cancelled after its apply began is.
+	it("a first deploy still applying is not partial; once it fails, it is", async () => {
+		const env = await seedEnv(projectId, "first-deploy", false);
+		const deploy = await seedJob(projectId, env, "DEPLOY", "PROCESSING", min(1), {
+			apply_started_at: min(1).toISOString(),
+		});
+		expect(await readEnvFootprint(db, env)).toBe("none");
+		await db.update(jobs).set({ status: "FAILED", completed_at: min(2) }).where(eq(jobs.id, deploy));
+		expect(await readEnvFootprint(db, env)).toBe("partial");
+	});
+
+	it("a destroy still running tears nothing down yet", async () => {
+		const env = await seedEnv(projectId, "destroying");
+		await seedJob(projectId, env, "DEPLOY", "SUCCESS", min(1));
+		await seedJob(projectId, env, "DESTROY", "PROCESSING", min(2));
+		expect(await read(env)).toEqual({ tornDown: false, hash: "fingerprint-1" });
+		expect(await readEnvFootprint(db, env)).toBe("deployed");
 	});
 
 	it("a destroy that failed tears nothing down", async () => {
