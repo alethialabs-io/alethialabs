@@ -271,3 +271,55 @@ ui_flag_value() {
   fi
   printf '%s' "$2"
 }
+
+# Connector auto-pairing: the one-time code the Alethia connect sheet put in the command
+# (`--pair <code>`, or ALETHIA_PAIR_CODE). Shape only — whether it is still live is the console's call.
+# Refused before anything changes, so a mangled command stops at once.
+ui_pair_check() {
+  PAIR_CODE="${PAIR_CODE:-${ALETHIA_PAIR_CODE:-}}"
+  if [ -z "${PAIR_CODE}" ]; then return 0; fi
+  if [[ ! "${PAIR_CODE}" =~ ^alethia_pair_[A-Za-z0-9_-]{32}$ ]]; then
+    ui_die "The --pair code is not one the Alethia connect sheet makes." \
+      "Copy the setup command from the connect sheet again, or leave out --pair and paste the values."
+  fi
+}
+
+# A JSON string: the value quoted, with any backslash or double quote escaped. The values are ids the
+# setup created (an ARN, a GUID, a project id, a resource group name), so nothing else needs escaping.
+ui_json_str() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '"%s"' "${s}"
+}
+
+# Sends the ids this setup created to the Alethia connect sheet that showed the command, when the
+# command carried --pair. Public ids only, in the request BODY (read from stdin, so neither the code
+# nor the ids are in a URL or on a process list), to the issuer's own console. Best effort: on any
+# failure the person copies the values as before. Sets UI_PAIRED=1 when the sheet took them.
+#   ui_pair_send "${ISSUER_URL}" "${ORG_ID}" '"cloud":"aws","roleArn":"arn:…"'
+ui_pair_send() {
+  UI_PAIRED=0
+  if [ -z "${PAIR_CODE:-}" ]; then return 0; fi
+  local issuer="$1" org="$2" values="$3" url status log rc=0
+  url="${issuer%/}"
+  url="${url%/api/oidc}/api/connectors/pair"
+  log="$(ui_log)"
+  ui_spin_start "Sending the values to the Alethia connect sheet"
+  status="$(printf '{"code":%s,"org":%s,"values":{%s}}' "$(ui_json_str "${PAIR_CODE}")" "$(ui_json_str "${org}")" "${values}" \
+    | curl -sS -o "${log}" -w '%{http_code}' --max-time 20 \
+        -X POST -H 'Content-Type: application/json' --data-binary @- "${url}" 2>/dev/null)" || rc=$?
+  ui_spin_stop
+  if [ "${rc}" -eq 0 ] && [ "${status}" = 200 ]; then
+    UI_PAIRED=1
+    ui_ok "Sent the values to the Alethia connect sheet"
+    return 0
+  fi
+  case "${status}" in
+    400) ui_warn "The connect sheet did not take the values: its one-time code is used or expired." \
+      "Copy the values below into the sheet instead." ;;
+    429) ui_warn "The connect sheet is busy (too many attempts). Copy the values below into it instead." ;;
+    *) ui_warn "Could not reach the Alethia console to send the values. Copy them below into the sheet instead." ;;
+  esac
+  return 0
+}
