@@ -13,8 +13,6 @@ package e2e
 
 import (
 	"os"
-	"path/filepath"
-	"regexp"
 	"testing"
 	"time"
 
@@ -437,17 +435,15 @@ func TestT2CapacityRetryMirrorsTheRunner(t *testing.T) {
 		}
 	}
 
-	// The back-off, read from the source because the policy value is unexported.
-	src, err := os.ReadFile(filepath.Join(e2ePackageDir(t), "..", "..", "packages", "core", "provisioner", "capacity.go"))
-	if err != nil {
-		t.Fatalf("read capacity.go: %v", err)
-	}
-	m := regexp.MustCompile(`defaultCapacityRetry = capacityRetryPolicy\{Backoff: (\d+) \* time\.Minute`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no `defaultCapacityRetry = capacityRetryPolicy{Backoff: N * time.Minute` in capacity.go — " +
-			"the runner's back-off moved shape; re-derive t2CapacityRetryBackoff from it")
-	}
-	if got := string(m[1]); got+"m0s" != t2CapacityRetryBackoff.String() {
-		t.Errorf("the runner backs off %sm but t2CapacityRetryBackoff is %s", got, t2CapacityRetryBackoff)
+	// The schedule the harness starts the runner with is exactly the one wait the deploy wait prices.
+	waits := provisioner.CapacityRetryWaits(func(k string) string {
+		if k == provisioner.CapacityRetryScheduleEnv {
+			return t2CapacityRetrySchedule()
+		}
+		return ""
+	})
+	if len(waits) != 1 || waits[0] != t2CapacityRetryBackoff {
+		t.Errorf("the runner reads the harness's schedule %q as %v, want the one wait %s the deploy wait prices",
+			t2CapacityRetrySchedule(), waits, t2CapacityRetryBackoff)
 	}
 }

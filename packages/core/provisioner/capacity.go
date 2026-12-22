@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/verify"
 )
 
@@ -299,7 +300,42 @@ var defaultCapacityRetry = capacityRetryPolicy{
 // runs the WHOLE deploy again after a back-off (see the file comment for why that is safe, and
 // capacityRetryPolicy for how many times).
 func RunDeployWithCapacityRetry(ctx context.Context, params DeployParams) (*PlanResult, error) {
-	return defaultCapacityRetry.run(ctx, params, RunDeployV2)
+	policy, note := capacityRetryFromEnv(os.Getenv)
+	if note != "" && params.Stderr != nil {
+		fmt.Fprintln(params.Stderr, note)
+	}
+	return policy.run(ctx, params, RunDeployV2)
+}
+
+// CapacityRetryScheduleEnv overrides the capacity-retry waits: a comma-separated list of durations,
+// the first before the first retry and the rest before the further retries a refusal that created
+// nothing gets (e.g. "2m,5m,10m", the default; "2m" for one retry). The e2e harness sets one entry,
+// so a region still refusing ends the leg as a capacity failure that it re-runs elsewhere.
+const CapacityRetryScheduleEnv = sandbox.CapacityRetryScheduleEnv
+
+// CapacityRetryWaits returns every wait the deploy would take under getenv's schedule, in order: the
+// first before the first retry, the rest only for a refusal that created nothing.
+func CapacityRetryWaits(getenv func(string) string) []time.Duration {
+	p, _ := capacityRetryFromEnv(getenv)
+	return append([]time.Duration{p.Backoff}, p.LongBackoffs...)
+}
+
+// capacityRetryFromEnv returns the policy the deploy uses, and a line to log when the setting was
+// present but unusable (then the default applies).
+func capacityRetryFromEnv(getenv func(string) string) (capacityRetryPolicy, string) {
+	raw := strings.TrimSpace(getenv(CapacityRetryScheduleEnv))
+	if raw == "" {
+		return defaultCapacityRetry, ""
+	}
+	var waits []time.Duration
+	for _, part := range strings.Split(raw, ",") {
+		d, err := time.ParseDuration(strings.TrimSpace(part))
+		if err != nil || d <= 0 {
+			return defaultCapacityRetry, fmt.Sprintf("Warning: %s=%q is not a list of positive durations; using the default capacity-retry schedule", CapacityRetryScheduleEnv, raw)
+		}
+		waits = append(waits, d)
+	}
+	return capacityRetryPolicy{Backoff: waits[0], LongBackoffs: waits[1:], Sleep: defaultCapacityRetry.Sleep}, ""
 }
 
 // capacityNotRetriedReason returns why a capacity failure must not be retried, or "" when it may be.

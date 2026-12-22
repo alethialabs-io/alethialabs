@@ -673,6 +673,11 @@ var credFilePathKeys = []string{
 // come ONLY from `secrets` — never from parentEnv, which is the runner's process-wide env:
 // nothing sets them there, and anything that did would hand one job's secret to every
 // other job the process runs (#5151).
+// CapacityRetryScheduleEnv names the capacity-retry schedule the deploy stage reads
+// (packages/core/provisioner/capacity.go, which takes the name from here). It is the one ALETHIA_*
+// setting that crosses into the child: a schedule, not a secret.
+const CapacityRetryScheduleEnv = "ALETHIA_CAPACITY_RETRY_SCHEDULE"
+
 func buildChildEnv(parentEnv []string, workDir string, secrets map[string]string) []string {
 	get := func(key string) (string, bool) {
 		p := key + "="
@@ -696,6 +701,11 @@ func buildChildEnv(parentEnv []string, workDir string, secrets map[string]string
 		out = append(out, "TF_HTTP_USERNAME="+v)
 	}
 
+	// The operator's capacity-retry schedule (provisioner.CapacityRetryScheduleEnv) is a setting of
+	// the deploy that runs in the child, not a secret, so it crosses when the runner has one.
+	if v, ok := get(CapacityRetryScheduleEnv); ok && v != "" {
+		out = append(out, CapacityRetryScheduleEnv+"="+v)
+	}
 	out = append(out,
 		"ALETHIA_RUNNER_EXEC_STAGE=1",
 		"ALETHIA_STAGE_WORKDIR="+workDir,

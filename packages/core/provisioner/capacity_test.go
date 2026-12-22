@@ -434,3 +434,33 @@ func TestCapacityRetryAKSSucceedsOnALaterRetry(t *testing.T) {
 		t.Errorf("near the deadline: calls=%d waits=%v err=%v", fd.calls, waits, err)
 	}
 }
+
+// TestCapacityRetryFromEnv pins the schedule setting: unset keeps the default, one entry means one
+// retry, and an unusable value falls back to the default with a warning.
+func TestCapacityRetryFromEnv(t *testing.T) {
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == CapacityRetryScheduleEnv {
+				return v
+			}
+			return ""
+		}
+	}
+	if p, note := capacityRetryFromEnv(env("")); p.Backoff != defaultCapacityRetry.Backoff || !reflect.DeepEqual(p.LongBackoffs, defaultCapacityRetry.LongBackoffs) || note != "" {
+		t.Errorf("unset: %+v %q", p, note)
+	}
+	if p, note := capacityRetryFromEnv(env("2m")); p.Backoff != 2*time.Minute || len(p.LongBackoffs) != 0 || note != "" || p.Sleep == nil {
+		t.Errorf("one entry: %+v %q", p, note)
+	}
+	if p, _ := capacityRetryFromEnv(env(" 1m, 3m ")); p.Backoff != time.Minute || !reflect.DeepEqual(p.LongBackoffs, []time.Duration{3 * time.Minute}) {
+		t.Errorf("two entries: %+v", p)
+	}
+	for _, bad := range []string{"soon", "2m,-1m", "0s"} {
+		if p, note := capacityRetryFromEnv(env(bad)); p.Backoff != defaultCapacityRetry.Backoff || !strings.Contains(note, CapacityRetryScheduleEnv) {
+			t.Errorf("%q: %+v %q", bad, p, note)
+		}
+	}
+	if got := CapacityRetryWaits(env("2m")); !reflect.DeepEqual(got, []time.Duration{2 * time.Minute}) {
+		t.Errorf("CapacityRetryWaits(2m) = %v", got)
+	}
+}
