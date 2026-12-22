@@ -174,3 +174,52 @@ describe("plan-artifact route for the runner applying the plan", () => {
 		expect((await call("POST")).status).toBe(403);
 	});
 });
+
+describe("GET /api/jobs/[id]/plan-receipt for the runner applying the plan", () => {
+	/** Calls the route as RUNNER. */
+	async function get() {
+		const { GET } = await import("@/app/api/jobs/[id]/plan-receipt/route");
+		return GET(new Request(`https://console.local/api/jobs/${PLAN}/plan-receipt`), {
+			params: Promise.resolve({ id: PLAN }),
+		});
+	}
+
+	const receipt = { receipt: { plan_sha256: "d".repeat(64) }, algorithm: "ed25519", signature: "c2ln" };
+
+	it("returns the plan's digest and signed receipt, and nothing else", async () => {
+		mockDb(
+			[{ runner_id: "runner-plan", job_type: "PLAN", org_id: "org-1" }],
+			[{ id: "deploy-1" }],
+			[{ job_type: "PLAN", plan_sha256: "d".repeat(64), verify_receipt: receipt }],
+		);
+		const res = await get();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ plan_sha256: "d".repeat(64), verify_receipt: receipt });
+	});
+
+	it("answers a plan with no receipt with null, not an absent field", async () => {
+		mockDb([{ runner_id: RUNNER, job_type: "PLAN", org_id: "org-1" }], [{ job_type: "PLAN", plan_sha256: null, verify_receipt: null }]);
+		expect(await (await get()).json()).toEqual({ plan_sha256: null, verify_receipt: null });
+	});
+
+	it("refuses a job that is not a plan", async () => {
+		mockDb([{ runner_id: RUNNER, job_type: "DEPLOY", org_id: "org-1" }], [{ job_type: "DEPLOY", plan_sha256: null, verify_receipt: null }]);
+		expect((await get()).status).toBe(409);
+	});
+
+	it("403s a runner with no in-flight DEPLOY of the plan, before reading the receipt", async () => {
+		mockDb([{ runner_id: "runner-plan", job_type: "PLAN", org_id: "org-1" }], []);
+		expect((await get()).status).toBe(403);
+		expect(db.wheres).toHaveLength(2);
+	});
+
+	it("propagates the 401 from runner auth", async () => {
+		verifyRunnerToken.mockResolvedValue({
+			runnerId: "",
+			tokenHash: "",
+			operator: "",
+			error: NextResponse.json({ error: "unauth" }, { status: 401 }),
+		});
+		expect((await get()).status).toBe(401);
+	});
+});

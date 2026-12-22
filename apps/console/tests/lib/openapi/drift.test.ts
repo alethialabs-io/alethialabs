@@ -58,6 +58,7 @@ const RUNNER_ROUTES: Readonly<Record<string, readonly string[]>> = {
 	"app/api/jobs/[id]/kubeconfig-mint/route.ts": ["get", "post"],
 	"app/api/jobs/[id]/logs/route.ts": ["get", "post"],
 	"app/api/jobs/[id]/plan-artifact/route.ts": ["get", "post"],
+	"app/api/jobs/[id]/plan-receipt/route.ts": ["get"],
 	"app/api/jobs/[id]/state-token/route.ts": ["post"],
 	"app/api/jobs/[id]/state/route.ts": ["delete", "get", "post"],
 	"app/api/jobs/[id]/state/lock/route.ts": ["delete", "post"],
