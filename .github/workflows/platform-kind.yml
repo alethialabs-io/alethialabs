@@ -22,9 +22,9 @@
 #     .github/actions/dockerhub-mirror.
 #   · the runner image the add-on bootstrap Jobs run → built from this commit and imported into the
 #     node (ALETHIA_RUNNER_IMAGE), since T1's runner is a native binary with no published image.
-#   · add-ons whose dependency is a cloud SERVICE (external-dns: a DNS provider API + token) are
-#     installed and observed but withheld from the assertion, with a ratchet that reds the run if one
-#     starts converging (kindStubbedAddOns in test/e2e/t1_platform.go).
+#   · add-ons whose dependency is a cloud SERVICE kind cannot stand in for would be withheld, with a
+#     ratchet (kindStubbedAddOns in test/e2e/t1_platform.go). Measured on the first run: none needed —
+#     external-dns (hetzner's webhook shape) reached Healthy+Synced on kind too, so all 19 are asserted.
 #
 # LANE: the PR's own run, path-filtered, OBSERVE-ONLY (in no required-check list). CONTRIBUTING.md
 # "Two CI lanes" / ci.yml's TWO LANES rule: a job may move to the queue-only (full) lane only if it is
@@ -189,10 +189,21 @@ jobs:
           build-args: |
             VERSION=${{ github.sha }}
           tags: alethia.local/runner-base:platform-kind-${{ github.sha }}
-          outputs: type=docker,dest=${{ runner.temp }}/runner-image.tar
+          load: true
           cache-from: |
             type=gha,scope=e2e-runner-base-amd64
             type=gha,scope=runner-base-amd64
+      # The base layer has no ENTRYPOINT; apps/runner/Dockerfile adds `ENTRYPOINT ["runner"]` (plus
+      # five pre-initialised cloud templates this Job never reads). The bootstrap Job passes only
+      # args (`vault-bootstrap …`), so without the entrypoint runc tries to exec `vault-bootstrap`
+      # itself — measured on this workflow's first run. Add exactly that one line, then archive.
+      - name: Add the runner entrypoint and archive the image for the kind node
+        env:
+          BASE: alethia.local/runner-base:platform-kind-${{ github.sha }}
+          IMAGE: alethia.local/runner:platform-kind-${{ github.sha }}
+        run: |
+          printf 'FROM %s\nENTRYPOINT ["runner"]\n' "$BASE" | docker build -t "$IMAGE" -
+          docker save "$IMAGE" -o "$RUNNER_TEMP/runner-image.tar"
       - name: Start the cloud stand-ins (LoadBalancer controller, in-node Docker Hub mirror, runner image)
         run: |
           bash scripts/e2e/kind-platform-stubs.sh lb "$RUNNER_TEMP/cloud-provider-kind.log"
@@ -203,7 +214,7 @@ jobs:
           ALETHIA_E2E_T1_PRELOAD_IMAGES: ${{ runner.temp }}/argocd-images.txt
           ALETHIA_E2E_T1_PRELOAD_ARCHIVE: ${{ runner.temp }}/t1-kind-images.tar
           # selfimage.Ref()'s override, read by the runner process T1 starts (it inherits this env).
-          ALETHIA_RUNNER_IMAGE: alethia.local/runner-base:platform-kind-${{ github.sha }}
+          ALETHIA_RUNNER_IMAGE: alethia.local/runner:platform-kind-${{ github.sha }}
         run: GOWORK=off go test -tags=e2e_t1 ./... -run TestT1RealRunnerKindProvisioning -count=1 -timeout 110m -v
       - name: Stand-in logs
         if: always() && steps.kind.outcome == 'success'

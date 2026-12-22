@@ -45,9 +45,19 @@ func TestKindStubbedAddOnsAreCatalogAddOns(t *testing.T) {
 	}
 }
 
-// TestPartitionKindPlatformAddOns: the stubbed add-on is withheld, everything else asserted, and the
-// withheld report names it with its reason.
+// withStub installs a synthetic kind stub for one test: the real map is empty (measured), and a
+// mechanism whose firing arm cannot be exercised is a mechanism that reports green.
+func withStub(t *testing.T, id string) {
+	t.Helper()
+	saved := kindStubbedAddOns
+	kindStubbedAddOns = map[string]AddOnExclusion{id: {Kind: NeedsCloud, Why: "synthetic", Issue: "#0"}}
+	t.Cleanup(func() { kindStubbedAddOns = saved })
+}
+
+// TestPartitionKindPlatformAddOns: a stubbed add-on is withheld, everything else asserted, and the
+// withheld report names it with its kind.
 func TestPartitionKindPlatformAddOns(t *testing.T) {
+	withStub(t, "external-dns")
 	dns := argocd.AddOnAppName("external-dns")
 	reloader := argocd.AddOnAppName("reloader")
 	asserted, withheld := PartitionKindPlatformAddOns("hetzner", []string{reloader, dns, "external-secrets-operator"})
@@ -65,6 +75,7 @@ func TestPartitionKindPlatformAddOns(t *testing.T) {
 // TestKindWithheldRatchetFires: a withheld add-on observed Healthy+Synced is STALE — the check that
 // keeps the list from outliving its reason has a firing arm.
 func TestKindWithheldRatchetFires(t *testing.T) {
+	withStub(t, "external-dns")
 	dns := argocd.AddOnAppName("external-dns")
 	observed := map[string]argoAppState{dns: {Health: "Healthy", Sync: "Synced"}}
 	stale, _ := staleExclusions(observed, kindWithheldByAppName("hetzner"), "hetzner", []string{dns})
@@ -84,5 +95,16 @@ func TestT1DumpArgv(t *testing.T) {
 	}
 	if got := strings.Join(t1EventsArgv(), " "); got != "get events -A --sort-by=.lastTimestamp" {
 		t.Fatalf("events argv = %q", got)
+	}
+}
+
+// TestKindPlatformAssertsEveryAddOnToday pins the measured state: nothing is withheld on kind, so a
+// green run asserts the whole catalog. Adding an entry must update this test and say why.
+func TestKindPlatformAssertsEveryAddOnToday(t *testing.T) {
+	if n := len(kindStubbedAddOns); n != 0 {
+		t.Fatalf("kindStubbedAddOns has %d entries; the measured kind run converged every add-on but vault (a harness gap, fixed in the workflow)", n)
+	}
+	if _, withheld := PartitionKindPlatformAddOns("hetzner", []string{argocd.AddOnAppName("external-dns")}); len(withheld) != 0 {
+		t.Fatalf("external-dns withheld on kind: %v", withheld)
 	}
 }

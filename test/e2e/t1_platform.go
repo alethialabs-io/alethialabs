@@ -67,16 +67,14 @@ const NeedsCloud AddOnExclusionKind = "needs-cloud"
 //
 // Same ratchet as addOnExclusions: an entry that reaches Healthy+Synced reds the run, so the list
 // can only shrink by being true.
-var kindStubbedAddOns = map[string]AddOnExclusion{
-	"external-dns": {
-		Kind: NeedsCloud,
-		Why: "the hetzner fixture resolves external-dns to the Hetzner DNS webhook, which needs a " +
-			"Hetzner API token and a zone to write into. A kind cluster has neither, and inventing " +
-			"them would prove the fixture, not the product. The real-cloud full bar asserts it.",
-		Issue:     "#3524",
-		Permanent: true,
-	},
-}
+//
+// EMPTY, and measured so. external-dns was the one expected entry (the hetzner fixture resolves it
+// to the Hetzner DNS webhook, and kind has no token or zone), but the first run (platform-kind.yml
+// on #9830) saw it reach Healthy+Synced, so withholding it would have been stale on arrival — the
+// same per-cloud fact addOnExclusions records for hetzner. That run converged 18 of 19 catalog
+// add-ons; the 19th, vault, failed on a harness gap (no runner image for its bootstrap Job), which
+// the workflow fixes rather than excuses here.
+var kindStubbedAddOns = map[string]AddOnExclusion{}
 
 // kindWithheldByAppName is the kind run's whole withheld set, keyed by Application name: the
 // fixture cloud's own exclusions (addOnExclusions for fixtureCloud) plus kindStubbedAddOns. The
