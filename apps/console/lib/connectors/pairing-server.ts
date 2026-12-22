@@ -81,14 +81,21 @@ export async function mintPairing(actor: Actor, cloud: PairingCloud, now: number
 	return { pairingId: row.id, code, expiresAt: row.expires_at.toISOString() };
 }
 
+/** The pairing a redeem landed on: whose it is, for the Activity record. */
+export interface RedeemedPairing {
+	pairingId: string;
+	orgId: string;
+	userId: string;
+}
+
 /**
  * Redeems a code: stores the delivered ids on the one live, unredeemed pairing of that code, org and
- * cloud. Returns whether a pairing took them. One statement on the service role — the row is located
+ * cloud. Returns the pairing that took them (its id, org and minter, for the audit record), or null. One statement on the service role — the row is located
  * by the code's HASH through a unique index, so the lookup compares digests, never the secret, and
  * the database's comparison time says nothing about the code. Everything that can be wrong with a
- * code (unknown, used, expired, another org's, another cloud's) is the same `false`.
+ * code (unknown, used, expired, another org's, another cloud's) is the same `null`.
  */
-export async function redeemPairing(submission: PairingSubmission): Promise<boolean> {
+export async function redeemPairing(submission: PairingSubmission): Promise<RedeemedPairing | null> {
 	const values = asPairingValues(submission.values);
 	const rows = await getServiceDb()
 		.update(connectorPairings)
@@ -102,8 +109,9 @@ export async function redeemPairing(submission: PairingSubmission): Promise<bool
 				gt(connectorPairings.expires_at, sql`now()`),
 			),
 		)
-		.returning({ id: connectorPairings.id });
-	return rows.length === 1;
+		.returning({ id: connectorPairings.id, org_id: connectorPairings.org_id, user_id: connectorPairings.user_id });
+	const row = rows[0];
+	return rows.length === 1 && row ? { pairingId: row.id, orgId: row.org_id, userId: row.user_id } : null;
 }
 
 /**

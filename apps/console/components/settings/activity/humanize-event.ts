@@ -45,6 +45,8 @@ const NOUNS: Record<string, string> = {
 	idp_claim_group: "SSO group",
 	scim_connection: "SCIM connection",
 	audit_stream_destination: "audit-log stream",
+	// Connector auto-pairing (lib/connectors/pairing-audit.ts).
+	connector_pairing: "connector pairing",
 };
 
 /** Past-tense verb for the resource-scoped actions (allows). */
@@ -92,6 +94,16 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 	// ee/src/audit-stream/worker.ts: the stream's own events, written as the system actor.
 	"audit_stream.state_changed": (row, ctx) => ({ lead: "changed the state of", target: resourcePhrase(row, ctx) }),
 	"audit_stream.gap": (row, ctx) => ({ lead: "recorded a possible gap in", target: resourcePhrase(row, ctx) }),
+	// lib/connectors/pairing-audit.ts: a connect sheet's one-time pairing code, minted and redeemed. The
+	// redeem is written as the person whose code it was; its detail line names the account delivered.
+	"connector_pairing.minted": (row) => ({
+		lead: "started automatic filling on the",
+		target: row.resourceName ?? "connect sheet",
+	}),
+	"connector_pairing.redeemed": (row) => ({
+		lead: "received cloud IDs from a setup script on the",
+		target: row.resourceName ?? "connect sheet",
+	}),
 };
 
 /**
@@ -129,6 +141,7 @@ const EVIDENCE_ACTIONS = new Set([
 	"sso_group_claim_missing",
 	"audit_stream.state_changed",
 	"audit_stream.gap",
+	"connector_pairing.redeemed",
 ]);
 
 /**
