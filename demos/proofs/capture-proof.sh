@@ -701,6 +701,17 @@ if [ -n "$soak_summary" ] && [ -f "$soak_summary" ]; then
 	[ -n "$soak_verdict" ] && echo "  · soak: $soak_verdict"
 fi
 
+# ── Post-apply idempotency re-plan (test/e2e/t2_idempotency.go). Addresses, kinds and attribute
+#    paths only — no values. Folded in scrubbed, with its one-line verdict. Absent ⇒ off or skipped. ──
+idem_summary="${ALETHIA_E2E_IDEMPOTENCY_SUMMARY:-}"
+if [ -n "$idem_summary" ] && [ -f "$idem_summary" ]; then
+	scrub_stream <"$idem_summary" >"$out/idempotency-summary.json" || true
+	if command -v jq >/dev/null 2>&1 && [ -f "$out/idempotency-summary.json" ]; then
+		idem_verdict="$(jq -r '.verdict // empty' "$out/idempotency-summary.json" 2>/dev/null || true)"
+		[ -n "$idem_verdict" ] && echo "  · $idem_verdict"
+	fi
+fi
+
 # ── Cross-account keyless secrets summary (#1268). The T2 layer writes verdicts + a digest to
 #    ALETHIA_E2E_SECRETS_XACCT_SUMMARY — names, booleans and a SHA-256, never the canary value
 #    (the whole point of comparing digests). Fold it in (scrubbed as a backstop) and surface a
