@@ -2597,7 +2597,7 @@ jobs:
           #    secret — without it the guard fail-closes (a ceiling with no estimate refuses).
           #
           #    GCP AND AZURE ARE PRICED THE SAME WAY (#2385), with their own vars and the same
-          #    defaults (E2E_{GCP,AZURE}_COST_CEILING_USD / _FULL_USD, $300 / $600). This is also what
+          #    defaults (E2E_{GCP,AZURE}_COST_CEILING_USD / _FULL_USD, $300 / $600, azure full $650). This is also what
           #    makes an estimate EXIST on those clouds: apps/runner/internal/agent/runner.go hands the
           #    apply its INFRACOST_API_KEY only when this ceiling is > 0, so before this line no gcp or
           #    azure apply was ever priced. The first dispatch after it is therefore the first time
@@ -2610,6 +2610,10 @@ jobs:
           #    On a HEAVY-SHAPE run (P2-F, #1068) the 11-kind / 18-add-on surface bills more (extra
           #    managed resources + add-on scale-up, on a bigger node pool), so the ceiling is raised
           #    to the full-bar var (default $600/mo).
+          #    AZURE's full-bar default is $650/mo (founder ruling 2026-12-22), every other cloud keeps
+          #    $600: the same max-config estimate is $605.76/mo in denmarkeast (run 51149000774), the
+          #    second EU region this subscription can run AKS in, and above $600 the capacity pool
+          #    could not fall back to it. Azure runs on credits.
           #
           #    KEYED ON E2E_HEAVY_SHAPE, NOT E2E_FULL_BAR. The ceiling has to follow the SHAPE it is
           #    pricing: `maxconfig` and `addons` now provision the heavy pool too, and pricing them
@@ -2620,7 +2624,7 @@ jobs:
           #    $300 it would be refused on every gcp/azure/aws leg (PR #4977 review). `!= ''` is the
           #    same test the job/step caps use. ──
           INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
-          ALETHIA_COST_CEILING_MONTHLY_USD: ${{ matrix.provider == 'aws' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AWS_COST_CEILING_FULL_USD || '600') || (vars.E2E_AWS_COST_CEILING_USD || '300')) || matrix.provider == 'gcp' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_GCP_COST_CEILING_FULL_USD || '600') || (vars.E2E_GCP_COST_CEILING_USD || '300')) || matrix.provider == 'azure' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AZURE_COST_CEILING_FULL_USD || '600') || (vars.E2E_AZURE_COST_CEILING_USD || '300')) || '' }}
+          ALETHIA_COST_CEILING_MONTHLY_USD: ${{ matrix.provider == 'aws' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AWS_COST_CEILING_FULL_USD || '600') || (vars.E2E_AWS_COST_CEILING_USD || '300')) || matrix.provider == 'gcp' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_GCP_COST_CEILING_FULL_USD || '600') || (vars.E2E_GCP_COST_CEILING_USD || '300')) || matrix.provider == 'azure' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AZURE_COST_CEILING_FULL_USD || '650') || (vars.E2E_AZURE_COST_CEILING_USD || '300')) || '' }}
           # ── Pre-apply SHAPE controls for the clouds Infracost cannot price (#2385). Read by the
           #    runner (stage.go spendPolicyFromEnv) and enforced after the plan, before the apply.
           #
