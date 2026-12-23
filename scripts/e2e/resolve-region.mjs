@@ -166,7 +166,9 @@ function selfTest() {
 	ok("the floor retry still goes there", resolve(c, { provider: "az", seed: "1", dimension: "floor", exclude: "se" }).region === "dk");
 	ok("a pin on a skipped entry is refused for that dimension", resolve(c, { provider: "az", seed: "1", dimension: "full", pinned: "dk" }).refused === true);
 	ok("...and allowed for another", resolve(c, { provider: "az", seed: "1", dimension: "floor", pinned: "dk" }).region === "dk");
-	ok("the committed azure pool never sends the full bar to denmarkeast", resolve(committed, { provider: "azure", seed: "1", dimension: "full", exclude: "swedencentral" }).none === true);
+	// Azure's full-bar ceiling is $650/mo (#9888), above denmarkeast's $605.76 max-config estimate, so
+	// the full bar's capacity retry may land there when swedencentral is out of AKS capacity.
+	ok("the committed azure pool retries the full bar in denmarkeast", resolve(committed, { provider: "azure", seed: "1", dimension: "full", exclude: "swedencentral" }).region === "denmarkeast");
 	throws("refuses skip_dimensions without a skip_why", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["full"] }] } }));
 	throws("refuses a pool whose every entry skips the floor", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["floor"], skip_why: "x" }] } }));
 	throws("refuses retry=true with one entry", () => validatePools({ z: { rotate: false, retry: true, entries: [{ region: "a", weight: 1 }] } }));

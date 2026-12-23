@@ -18,9 +18,7 @@
       {
         "region": "denmarkeast",
         "sku": "Standard_D2s_v5",
-        "weight": 1,
-        "skip_dimensions": ["full", "maxconfig", "addons"],
-        "skip_why": "Azure full bar priced $605.76/mo here against the $600.00/mo e2e cost ceiling (run 51149000774); the same max-config fits in swedencentral. The floor fits in both."
+        "weight": 1
       }
     ]
   },
