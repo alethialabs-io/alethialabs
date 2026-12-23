@@ -321,6 +321,58 @@ ui_flag_value() {
   fi
   printf '%s' "$2"
 }
+
+# Connector auto-pairing: the one-time code the Alethia connect sheet put in the command
+# (`--pair <code>`, or ALETHIA_PAIR_CODE). Shape only — whether it is still live is the console's call.
+# Refused before anything changes, so a mangled command stops at once.
+ui_pair_check() {
+  PAIR_CODE="${PAIR_CODE:-${ALETHIA_PAIR_CODE:-}}"
+  if [ -z "${PAIR_CODE}" ]; then return 0; fi
+  if [[ ! "${PAIR_CODE}" =~ ^alethia_pair_[A-Za-z0-9_-]{32}$ ]]; then
+    ui_die "The --pair code is not one the Alethia connect sheet makes." \
+      "Copy the setup command from the connect sheet again, or leave out --pair and paste the values."
+  fi
+}
+
+# A JSON string: the value quoted, with any backslash or double quote escaped. The values are ids the
+# setup created (an ARN, a GUID, a project id, a resource group name), so nothing else needs escaping.
+ui_json_str() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '"%s"' "${s}"
+}
+
+# Sends the ids this setup created to the Alethia connect sheet that showed the command, when the
+# command carried --pair. Public ids only, in the request BODY (read from stdin, so neither the code
+# nor the ids are in a URL or on a process list), to the issuer's own console. Best effort: on any
+# failure the person copies the values as before. Sets UI_PAIRED=1 when the sheet took them.
+#   ui_pair_send "${ISSUER_URL}" "${ORG_ID}" '"cloud":"aws","roleArn":"arn:…"'
+ui_pair_send() {
+  UI_PAIRED=0
+  if [ -z "${PAIR_CODE:-}" ]; then return 0; fi
+  local issuer="$1" org="$2" values="$3" url status log rc=0
+  url="${issuer%/}"
+  url="${url%/api/oidc}/api/connectors/pair"
+  log="$(ui_log)"
+  ui_spin_start "Sending the values to the Alethia connect sheet"
+  status="$(printf '{"code":%s,"org":%s,"values":{%s}}' "$(ui_json_str "${PAIR_CODE}")" "$(ui_json_str "${org}")" "${values}" \
+    | curl -sS -o "${log}" -w '%{http_code}' --max-time 20 \
+        -X POST -H 'Content-Type: application/json' --data-binary @- "${url}" 2>/dev/null)" || rc=$?
+  ui_spin_stop
+  if [ "${rc}" -eq 0 ] && [ "${status}" = 200 ]; then
+    UI_PAIRED=1
+    ui_ok "Sent the values to the Alethia connect sheet"
+    return 0
+  fi
+  case "${status}" in
+    400) ui_warn "The connect sheet did not take the values: its one-time code is used or expired." \
+      "Copy the values below into the sheet instead." ;;
+    429) ui_warn "The connect sheet is busy (too many attempts). Copy the values below into it instead." ;;
+    *) ui_warn "Could not reach the Alethia console to send the values. Copy them below into the sheet instead." ;;
+  esac
+  return 0
+}
 # <<< generated:connector-ui
 
 # The usage text, for --help and a missing subscription id.
@@ -336,6 +388,7 @@ Options:
   --identity-rg <group>   With --rg: the group the managed identity lives in (default alethia-connector).
   --location <region>     Region for the identity's resource group (default: the first your policy allows).
   --issuer <url>          A self-hosted Alethia's OIDC issuer (default https://alethialabs.io/api/oidc).
+  --pair <code>           The one-time code the connect sheet adds: the values go back to the sheet.
   --no-color              Plain output (so does NO_COLOR=1, or a pipe).
   -h, --help              This text.
 
@@ -519,6 +572,7 @@ while [ $# -gt 0 ]; do
     --identity-rg | --identity-resource-group) ALETHIA_AZURE_IDENTITY_RESOURCE_GROUP="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
     --location) ALETHIA_AZURE_LOCATION="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
     --issuer) ALETHIA_ISSUER_URL="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
+    --pair) PAIR_CODE="$(ui_flag_value "$1" "${2:-}")"; shift 2 ;;
     --no-color) shift ;;
     -*) ui_die "Unknown option $1." "Run with --help to see every option." ;;
     *)
@@ -554,6 +608,7 @@ if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
     "(The long form sets ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id> instead.)"
   exit 1
 fi
+ui_pair_check
 # Region + names for the connector resource group + identity (metadata only; clusters land elsewhere).
 # The region is functionally irrelevant — a UAMI is just an identity, federation doesn't care where it
 # lives — but the subscription's Allowed-Locations Azure Policy still gates WHERE it can be created, and
@@ -846,6 +901,10 @@ else
     "rewrite its own federated credentials."
 fi
 
+AZURE_PAIR_VALUES="$(printf '"cloud":"azure","subscriptionId":%s,"tenantId":%s,"clientId":%s' "$(ui_json_str "${SUBSCRIPTION_ID}")" "$(ui_json_str "${TENANT_ID}")" "$(ui_json_str "${CLIENT_ID}")")"
+if [ -n "${SCOPE_RG}" ]; then AZURE_PAIR_VALUES="${AZURE_PAIR_VALUES},\"resourceGroup\":$(ui_json_str "${SCOPE_RG}")"; fi
+ui_pair_send "${ISSUER_URL}" "${SUBJECT#alethia:connector:org:}" "${AZURE_PAIR_VALUES}"
+
 ui_done "Azure is ready for Alethia"
 echo "Copy these values into the Alethia dashboard:"
 echo ""
@@ -856,8 +915,13 @@ if [ -n "${SCOPE_RG}" ]; then
   echo "  Resource group:  ${SCOPE_RG}"
 fi
 echo ""
-printf '%sNext:%s in the Alethia connect sheet, select %sPaste all%s (or paste this whole output into any\n' "${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
-printf 'field), then Connect. Nothing secret was created: these are public ids.\n'
+if [ "${UI_PAIRED:-0}" = 1 ]; then
+  printf '%sNext:%s the Alethia connect sheet has these values. Check the subscription it names, then\n' "${C_BOLD}" "${C_RESET}"
+  printf 'Connect. Nothing secret was created: these are public ids.\n'
+else
+  printf '%sNext:%s in the Alethia connect sheet, select %sPaste all%s (or paste this whole output into any\n' "${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
+  printf 'field), then Connect. Nothing secret was created: these are public ids.\n'
+fi
 echo ""
 echo "--- START CONFIG (machine-readable, parsed by the Alethia CLI) ---"
 echo "tenant_id=${TENANT_ID}"

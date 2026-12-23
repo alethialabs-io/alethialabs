@@ -4,6 +4,7 @@
 
 import { Button } from "@repo/ui/button";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { REGION_LABELS } from "@/lib/cloud-providers";
 import { alternativeRegions } from "@/lib/cloud-providers/region-availability";
 import { type FailureGroup, groupAdvice, groupTitle, summarizeFailure } from "@/lib/jobs/failure-summary";
+import { moveRegionHref } from "@/lib/projects/region-move";
 import { orpc } from "@/lib/rpc/client";
 
 /** How many causes are listed before the rest are counted. */
@@ -61,7 +63,15 @@ function snapshotRegion(configSnapshot: unknown): string | null {
  * Read from the account's synced capabilities (the same answer the create screen's region picker
  * uses), so a region the subscription cannot use is never suggested. Says nothing while unknown.
  */
-function CapacityAlternatives({ cloudIdentityId, region }: { cloudIdentityId: string; region: string }) {
+function CapacityAlternatives({
+	cloudIdentityId,
+	region,
+	moveTarget,
+}: {
+	cloudIdentityId: string;
+	region: string;
+	moveTarget: MoveTarget | null;
+}) {
 	const t = useTranslations("jobs.failureSummary");
 	const read = useQuery(orpc.connectors.regionAvailability.queryOptions({ input: { identityId: cloudIdentityId } }));
 	const provider = read.data?.provider;
@@ -70,10 +80,36 @@ function CapacityAlternatives({ cloudIdentityId, region }: { cloudIdentityId: st
 	const alternatives = alternativeRegions(region, catalog, read.data.unavailable);
 	if (alternatives.length === 0) return null;
 	return (
-		<p data-testid="failure-alternatives" className="text-ui-sm text-text-secondary">
-			{t("tryRegions", { regions: alternatives.join(", ") })}
-		</p>
+		<div className="space-y-1">
+			<p data-testid="failure-alternatives" className="text-ui-sm text-text-secondary">
+				{t("tryRegions", { regions: alternatives.join(", ") })}
+			</p>
+			{/* One click puts the region in the environment's draft and opens the review on it; nothing
+			    is saved, planned or deployed until the person does it (lib/projects/region-move.ts). */}
+			{moveTarget && (
+				<div className="flex flex-wrap gap-2" data-testid="failure-move-region">
+					{alternatives.map((code) => (
+						<Button
+							key={code}
+							variant="outline"
+							size="sm"
+							nativeButton={false}
+							render={<Link href={moveRegionHref({ ...moveTarget, region: code })} />}
+						>
+							{t("moveTo", { region: code })}
+						</Button>
+					))}
+				</div>
+			)}
+		</div>
 	);
+}
+
+/** Where "Move to <region>" opens the board: the job's project and environment. */
+interface MoveTarget {
+	org: string;
+	projectSlug: string;
+	environmentId: string | null;
 }
 
 /** One cause: how many errors, what, and which resources. */
@@ -111,6 +147,7 @@ export function JobFailureSummary({
 	executionMetadata,
 	cloudIdentityId = null,
 	configSnapshot = null,
+	moveTarget = null,
 }: {
 	logs: readonly JobLogEntry[];
 	errorMessage: string | null;
@@ -119,6 +156,8 @@ export function JobFailureSummary({
 	cloudIdentityId?: string | null;
 	/** The job's frozen config, for the region it ran in. */
 	configSnapshot?: unknown;
+	/** The job's project and environment, for "Move to <region>"; null offers no move. */
+	moveTarget?: MoveTarget | null;
 }) {
 	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
@@ -143,7 +182,7 @@ export function JobFailureSummary({
 					{advice}
 				</p>
 			)}
-			{failedRegion && cloudIdentityId && <CapacityAlternatives cloudIdentityId={cloudIdentityId} region={failedRegion} />}
+			{failedRegion && cloudIdentityId && <CapacityAlternatives cloudIdentityId={cloudIdentityId} region={failedRegion} moveTarget={moveTarget} />}
 			{summary.groups.length > 0 && (
 				<ul aria-label={t("byCause")} className="divide-y divide-border/40">
 					{causes.map((group) => (

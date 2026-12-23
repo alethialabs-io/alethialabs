@@ -355,6 +355,11 @@
 			"no_pricing_key": "not priced. The runner that ran this plan has no pricing key (INFRACOST_API_KEY), so the plan was never sent for a cost estimate. Check the cloud's prices before you deploy.",
 			"estimate_failed": "not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
 			"no_result": "not priced. The cost estimator returned no estimate for this plan. Check the cloud's prices before you deploy."
+		},
+		"regionMove": {
+			"title": "Moving this environment from {from} to {to}",
+			"counted": "{count, plural, one {The plan recreates # resource} other {The plan recreates # resources}} in {to}: each is destroyed in {from} and created again in {to}. Data in them is not moved.",
+			"uncounted": "The resources this environment has in {from} are recreated in {to}: each is destroyed where it is and created again. Data in them is not moved. Run the plan to see each one."
 		}
 	},
 	"reviewDeploy": {
@@ -485,5 +490,11 @@
 	"gitBanner": {
 		"synced": "Synced {sha}",
 		"syncedAt": "Synced {sha} · {when}"
+	},
+	"environmentRegion": {
+		"title": "Region",
+		"description": "Where this environment's cluster and resources run.",
+		"destroyFirst": "This environment may have resources in {region}. On this cloud a plan in another region cannot see them, so they would be left running. Destroy the environment first, then change its region.",
+		"recreates": "Changing the region recreates this environment's resources in the new region. Data in them is not moved. The review lists each resource before anything changes."
 	}
 }

@@ -176,3 +176,31 @@ func TestContainerRun_NamesTheAzureFederatedTokenForAzurerm(t *testing.T) {
 		t.Errorf("want the token's directory mounted and the token itself absent from argv: %s", b)
 	}
 }
+
+// TestContainerRun_CarriesTheCapacityRetrySchedule pins that the capacity-retry schedule, the one
+// ALETHIA_* setting the stage reads, reaches the child, and that the fail-closed secret check does not
+// refuse the run over it (run 51153100544 did, every sandboxed job of the T2 runner).
+func TestContainerRun_CarriesTheCapacityRetrySchedule(t *testing.T) {
+	t.Setenv(CapacityRetryScheduleEnv, "2m0s")
+	if isDeniedEnvKey(CapacityRetryScheduleEnv) {
+		t.Fatalf("%s is treated as a secret", CapacityRetryScheduleEnv)
+	}
+	bin := t.TempDir()
+	argv := filepath.Join(bin, "argv")
+	runtime := filepath.Join(bin, "rt.sh")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + shellQuote(argv) + "\n" +
+		"for a in \"$@\"; do case \"$a\" in ALETHIA_STAGE_WORKDIR=*) wd=${a#ALETHIA_STAGE_WORKDIR=} ;; esac; done\n" +
+		"printf '{}' > \"$wd/result.json\"\n"
+	if err := os.WriteFile(runtime, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := Container{Runtime: runtime, Image: "img", Operator: "self"}
+	spec := Spec{Kind: "deploy", JobID: "j", WorkDir: t.TempDir(), Stage: &Stage{Kind: StageDeploy, Payload: []byte("{}")}}
+	if err := c.Run(t.Context(), spec, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	b, _ := os.ReadFile(argv)
+	if !strings.Contains(string(b), CapacityRetryScheduleEnv+"=2m0s") {
+		t.Errorf("the schedule did not reach the stage: %s", b)
+	}
+}

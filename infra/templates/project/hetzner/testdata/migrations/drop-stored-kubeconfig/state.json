@@ -1,0 +1,41 @@
+{
+  "version": 4,
+  "terraform_version": "1.13.11",
+  "serial": 7,
+  "lineage": "6f0c1e4a-0000-4000-8000-000000000001",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "talos_cluster_kubeconfig",
+      "name": "this",
+      "provider": "provider[\"registry.opentofu.org/siderolabs/talos\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "id": "fixture-cluster",
+            "node": "203.0.113.10",
+            "endpoint": "203.0.113.10",
+            "client_configuration": {
+              "ca_certificate": "Zml4dHVyZQ==",
+              "client_certificate": "Zml4dHVyZQ==",
+              "client_key": "Zml4dHVyZQ=="
+            },
+            "kubeconfig_raw": "fixture: not a credential",
+            "kubernetes_client_configuration": {
+              "host": "https://203.0.113.10:6443",
+              "ca_certificate": "Zml4dHVyZQ==",
+              "client_certificate": "Zml4dHVyZQ==",
+              "client_key": "Zml4dHVyZQ=="
+            },
+            "certificate_renewal_duration": "720h",
+            "timeouts": null
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

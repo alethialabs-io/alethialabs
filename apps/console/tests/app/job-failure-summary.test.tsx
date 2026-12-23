@@ -110,5 +110,40 @@ describe("JobFailureSummary — a region with no capacity", () => {
 		const line = screen.getByTestId("failure-alternatives");
 		expect(line).toHaveTextContent(/^Regions this account can use instead: [a-z0-9]+(, [a-z0-9]+)*\.$/);
 		expect(line.textContent).not.toMatch(/swedencentral|westeurope/);
+		// No project to open, so no move is offered.
+		expect(screen.queryByTestId("failure-move-region")).toBeNull();
+	});
+
+	it("offers one Move to <region> link per alternative, which opens the board's review and moves nothing", () => {
+		const client = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
+		client.setQueryData(orpc.connectors.regionAvailability.queryKey({ input: { identityId: AZ } }), {
+			identityId: AZ,
+			provider: "azure",
+			homeRegion: "swedencentral",
+			unavailable: ["westeurope"],
+		});
+		const env = "44444444-4444-4444-8444-444444444444";
+		render(
+			<QueryClientProvider client={client}>
+				<JobFailureSummary
+					logs={logOf(aks)}
+					errorMessage={`tofu apply failed: ${aks}`}
+					executionMetadata={{}}
+					cloudIdentityId={AZ}
+					configSnapshot={{ region: "swedencentral" }}
+					moveTarget={{ org: "beta-r3", projectSlug: "beta-az", environmentId: env }}
+				/>
+			</QueryClientProvider>,
+		);
+		const links = within(screen.getByTestId("failure-move-region")).getAllByRole("link");
+		const suggested = screen.getByTestId("failure-alternatives").textContent?.match(/: (.*)\.$/)?.[1]?.split(", ") ?? [];
+		expect(links).toHaveLength(suggested.length);
+		links.forEach((link, i) => {
+			expect(link).toHaveTextContent(`Move to ${suggested[i]}`);
+			expect(link).toHaveAttribute(
+				"href",
+				`/beta-r3/beta-az/architecture?environment_id=${env}&move_region=${suggested[i]}`,
+			);
+		});
 	});
 });

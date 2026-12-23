@@ -1520,6 +1520,13 @@
       "when": 1797422974197,
       "tag": "0216_glorious_masked_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1797970973184,
+      "tag": "0217_bizarre_living_lightning",
+      "breakpoints": true
     }
   ]
 }

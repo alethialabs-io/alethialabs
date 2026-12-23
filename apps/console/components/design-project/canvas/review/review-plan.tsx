@@ -4,7 +4,7 @@
 
 import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -14,6 +14,8 @@ import { RegionError } from "@repo/ui/region-error";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { PlanResource } from "@/lib/plan/parse-plan";
+import { footprintOfStatus, type RegionMove, reviewRegionMove } from "@/lib/projects/region-move";
+import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { planCountsSentence } from "./changeset-status";
 import { JobLink } from "./job-link";
 import type { ReviewController } from "./use-review";
@@ -51,10 +53,30 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 	// The primary button of the view is whichever step the person is on: Run plan until there is a
 	// current plan, Deploy after.
 	const planIsNext = phase !== "current" || pendingCount > 0;
+	// A region change still in the draft is warned about before Run plan saves it; a saved one is
+	// the server's answer (`regionMove`), whichever surface saved it.
+	const env = useEnvironmentStatus();
+	const draftMove = review.fieldChanges.find((c) => c.kind === "project" && c.field === "region") ?? null;
+	const regionMove = reviewRegionMove({
+		saved: server?.regionMove,
+		draft: draftMove ? { from: draftMove.before, to: draftMove.after } : null,
+		footprint: footprintOfStatus(env),
+	});
 
 	return (
 		<div className="space-y-3">
 			<PlanStatus review={review} />
+
+			{regionMove && (
+				<RegionMoveAlert
+					move={regionMove}
+					recreated={
+						!draftMove && phase === "current" && server?.summary
+							? server.summary.replace + server.summary.delete
+							: null
+					}
+				/>
+			)}
 
 			{review.planRefusal && (
 				<Alert variant="destructive">
@@ -104,6 +126,26 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 				</JobLink>
 			)}
 		</div>
+	);
+}
+
+/**
+ * The environment is moving regions (lib/projects/region-move.ts): its resources are in `from` and
+ * its saved design puts it in `to`, so the plan recreates them, and nothing in them moves with them.
+ * Said before Deploy, never discovered after it. `recreated` is what a plan of the saved design
+ * replaces or destroys; null while there is no such plan.
+ */
+function RegionMoveAlert({ move, recreated }: { move: RegionMove; recreated: number | null }) {
+	const t = useTranslations("design.reviewPlan.regionMove");
+	return (
+		<Alert variant="destructive" data-testid="region-move-alert">
+			<AlertTitle>{t("title", { from: move.from, to: move.to })}</AlertTitle>
+			<AlertDescription>
+				{recreated === null
+					? t("uncounted", { from: move.from, to: move.to })
+					: t("counted", { count: recreated, from: move.from, to: move.to })}
+			</AlertDescription>
+		</Alert>
 	);
 }
 

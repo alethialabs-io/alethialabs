@@ -25,6 +25,7 @@
     "enforce-chart-admission",
     "bring-your-own-iac",
     "migrate-from-ingress-nginx",
+    "move-region",
     "cost"
   ]
 }
