@@ -56,9 +56,9 @@ func ActivateAlibabaOIDC(ctx context.Context, fetcher alibabaTokenFetcher, roleA
 		return nil, fmt.Errorf("failed to write Alibaba token file: %w", err)
 	}
 
-	// The aliyun CLI resolves AssumeRoleWithOIDC from these (its default credential chain); the alicloud
-	// provider receives them as tfvars for its assume_role_with_oidc block (see the doc comment
-	// above). No ALICLOUD_ACCESS_KEY — clear any stale AK so the OIDC chain is authoritative.
+	// The alicloud provider receives these as tfvars for its assume_role_with_oidc block (see the doc
+	// comment above). The runner never runs the aliyun CLI, which could not use them alone anyway: it
+	// does not read ALIBABA_CLOUD_ROLE_SESSION_NAME (aliyun-cli v3.0.263 config/profile.go:213-223). No ALICLOUD_ACCESS_KEY — clear any stale AK so the OIDC chain is authoritative.
 	os.Setenv("ALIBABA_CLOUD_ROLE_ARN", roleArn)
 	os.Setenv("ALIBABA_CLOUD_OIDC_PROVIDER_ARN", oidcProviderArn)
 	os.Setenv("ALIBABA_CLOUD_OIDC_TOKEN_FILE", tokenPath)
