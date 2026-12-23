@@ -237,6 +237,10 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit BREAKGLASS_OPERATORS
   emit BREAKGLASS_ACCESS_PROXY_SECRET
   emit ALETHIA_BREAKGLASS_ORPHAN_CLEAN_ENABLED
+  # Connector auto-pairing (#9876) — DEFAULT-OFF: the redeem endpoint answers 404 and the connect
+  # sheet omits `--pair` unless this is exactly "true" (lib/connectors/pairing-server.ts). Without
+  # this line the vault value never reached the box, so prod stayed off after it was set (12-23).
+  emit ALETHIA_CONNECTOR_PAIRING_ENABLED
   # Reconcile/GC tunables — safe code defaults (converge 5m; log 30d; fleet_actions 90d), set
   # only to override.
   emit ALETHIA_CONVERGE_MIN_AGE_MINUTES
