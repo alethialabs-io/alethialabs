@@ -1153,6 +1153,12 @@ export async function readReviewPlan(
 				inEnvironment,
 				inArray(jobs.job_type, [...RUN_JOB_TYPES]),
 				createdAfterPlan(plan.id),
+				// Not the run that is applying THIS plan while it is still in flight: a first deploy read
+				// "OUT OF DATE — Something ran on this environment after this plan" seconds after Deploy
+				// was pressed (beta-r3/beta-az, 2026-12-22). Once that run ends the plan is spent — the
+				// state it was computed against has moved — so an ended run still counts. Null-safe: a
+				// run with no plan id is never this plan's.
+				sql`not coalesce(${jobs.plan_job_id} = ${plan.id} and ${jobs.status} in ('QUEUED', 'CLAIMED', 'PROCESSING'), false)`,
 			),
 		)
 		.limit(1);

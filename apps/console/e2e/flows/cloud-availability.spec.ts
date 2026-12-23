@@ -29,7 +29,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/qa";
 import { db } from "../helpers/db";
-import { seedCloudIdentity, seedProject, type Owner, type SeededProject } from "../helpers/seed";
+import { seedCloudIdentity, seedFinishedDeploy, seedProject, type Owner, type SeededProject } from "../helpers/seed";
 
 /** The sentence `CloudNotOfferedError` carries for Civo (lib/cloud-providers/availability.ts). */
 const NOT_OFFERED = "Civo is not available in this release.";
@@ -88,6 +88,10 @@ test.describe("Cloud availability — a project on a cloud this release does not
 
 	test("a drift check is still queued", async ({ owner }) => {
 		const { page } = owner;
+		// A drift check compares the cloud against what was deployed, so one with nothing deployed is
+		// refused (#9818). The project is deployed here, as one held on a cloud this release stopped
+		// offering would be: what this test pins is that the CLOUD does not refuse the check.
+		await seedFinishedDeploy(project);
 		await openCanvas(page, owner.orgSlug, project);
 
 		await runFromMenu(page, "Detect drift");

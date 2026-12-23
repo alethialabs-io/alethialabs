@@ -7,12 +7,16 @@ import { getServiceDb } from "@/lib/db";
 import { dbNow } from "@/lib/db/now";
 import { jobs } from "@/lib/db/schema/jobs";
 import { projectEnvironments } from "@/lib/db/schema/project-environments";
+import { ENV_ID_COLUMN, tornDownSql } from "@/lib/db/env-status";
 import { notifyScaler } from "@/lib/scaler";
 import {
 	type DriftCandidate,
 	selectDueForDrift,
 	tierForStage,
 } from "@/lib/drift/schedule";
+
+/** Environment statuses the drift sweep never checks: nothing of theirs is Alethia's to compare. */
+const NOT_CHECKED: ReadonlySet<string> = new Set(["DESTROYED", "DESTROYING", "RELEASED"]);
 
 /**
  * Enqueue DETECT_DRIFT jobs for every environment whose last drift check is older
@@ -91,14 +95,28 @@ export async function sweepDriftSchedule(now?: Date): Promise<{ enqueued: number
 		inFlightDriftRows.map((r) => r.environment_id).filter((id): id is string => id !== null),
 	);
 
+	// Only an environment whose infrastructure exists is checked. "Had a successful DEPLOY once" is
+	// not that: a torn-down environment (a successful DESTROY with no DEPLOY since, `tornDownSql`) kept
+	// its old DEPLOY row, so it was re-checked every cadence and every check FAILED — a refresh-only
+	// plan over the emptied state trips the template's own locals (`control_plane_public_ips[0]` on an
+	// empty tuple, a null `network_id`), beta-r3 2026-12-21. Released and destroyed environments are
+	// not Alethia's to check either, and one mid-teardown is about to be gone.
 	const stageRows = await db
-		.select({ id: projectEnvironments.id, stage: projectEnvironments.stage })
+		.select({
+			id: projectEnvironments.id,
+			stage: projectEnvironments.stage,
+			status: projectEnvironments.status,
+			tornDown: tornDownSql(ENV_ID_COLUMN),
+		})
 		.from(projectEnvironments)
 		.where(inArray(projectEnvironments.id, envIds));
 	const stageById = new Map(stageRows.map((e) => [e.id, e.stage]));
+	const live = new Set(
+		stageRows.filter((e) => e.tornDown !== true && !NOT_CHECKED.has(e.status)).map((e) => e.id),
+	);
 
 	const candidates: DriftCandidate[] = envIds
-		.filter((id) => !inFlightDriftEnvs.has(id))
+		.filter((id) => live.has(id) && !inFlightDriftEnvs.has(id))
 		.map((id) => ({
 			environmentId: id,
 			projectId: latestDeployByEnv.get(id)?.project_id ?? "",

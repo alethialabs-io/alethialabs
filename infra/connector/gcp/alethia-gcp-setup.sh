@@ -343,6 +343,18 @@ ui_pair_send() {
   esac
   return 0
 }
+
+# The account the connect sheet says this setup is for (`--account <id>`, public; the sheet adds it with
+# --pair). Checked against the account the cloud CLI is signed in to, BEFORE anything is created in it,
+# so the ids that go back to the sheet can only be the account the person named.
+#   ui_expect_account "${ACCOUNT_ID}"
+ui_expect_account() {
+  if [ -z "${EXPECTED_ACCOUNT:-}" ]; then return 0; fi
+  if [ "$1" != "${EXPECTED_ACCOUNT}" ]; then
+    ui_die "This shell is signed in to account $1, but the connect sheet names account ${EXPECTED_ACCOUNT}." \
+      "Sign in to account ${EXPECTED_ACCOUNT} (or correct the account in the connect sheet), then run the command again."
+  fi
+}
 # <<< generated:connector-ui
 
 # The usage text, for --help and a missing project id.
