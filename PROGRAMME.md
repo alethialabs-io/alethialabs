@@ -295,7 +295,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-22T16:14:43Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-23T16:02:02Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **10**.
 
@@ -353,26 +353,26 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261222T023736Z` finished 2026-12-22T02:37:40Z, 13.6 h before 2026-12-22T16:14:43Z (backup-status.yml run 51034751078 at 2026-12-22T10:31:48Z)
+  - off-box backup: ✅ met — newest complete copy `20261223T023536Z` finished 2026-12-23T02:35:40Z, 13.4 h before 2026-12-23T16:02:02Z (backup-status.yml run 51309857907 at 2026-12-23T10:30:38Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-21-restore-drill.md` (2026-12-21T16:09:50Z) · 187s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-22T14:49:53.835Z, 0 d before 2026-12-22T16:14:43Z (deploy-console.yml run 51081582168 at 2026-12-22T14:49:59Z, 470bf05)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-23T11:05:27.767Z, 0.2 d before 2026-12-23T16:02:02Z (deploy-console.yml run 51312595592 at 2026-12-23T11:05:31Z, 1122e4b)
 - **B8** ❌ not met
   - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet, alibaba unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
   - self-hosted: ✅ met — `docs/beta/evidence/b8/2026-12-16-self-hosted.md` (2026-12-16T13:12:00Z)
 - **B9** ❌ not met
-  - aws reaper: ✅ met — run 51089234668 at 2026-12-22T15:25:19Z reclaimed 3 orphan run(s) / 3 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean
-  - hetzner reaper: ✅ met — run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean
-  - alibaba reaper: ? not measured — run 51089234668 at 2026-12-22T15:25:19Z could not verify 1 check(s)
-  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 51030224147 (2026-12-22) azure CAPACITY, alibaba SKIP; 50780661737 (2026-12-21) alibaba SKIP; 50606701810 (2026-12-20) alibaba SKIP; 50469067008 (2026-12-19) azure FAIL, alibaba SKIP; 50266995216 (2026-12-18) alibaba SKIP; 50023776254 (2026-12-17) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP; 49817960773 (2026-12-16) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP
+  - aws reaper: ✅ met — run 51361248033 at 2026-12-23T15:05:02Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
+  - gcp reaper: ✅ met — run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean
+  - hetzner reaper: ✅ met — run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean
+  - alibaba reaper: ✅ met — run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean
+  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 51303136609 (2026-12-23) gcp FAIL, azure CAPACITY, hetzner FAIL, alibaba SKIP; 51030224147 (2026-12-22) azure CAPACITY, alibaba SKIP; 50780661737 (2026-12-21) alibaba SKIP; 50606701810 (2026-12-20) alibaba SKIP; 50469067008 (2026-12-19) azure FAIL, alibaba SKIP; 50266995216 (2026-12-18) alibaba SKIP; 50023776254 (2026-12-17) aws FAIL, gcp FAIL, azure FAIL, hetzner FAIL, alibaba SKIP
 
 </details>
 
 ## Where the programme actually is
 
-**27 of 36 proof cells are proven.** 0 failing · 2 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 7 never run.
+**25 of 36 proof cells are proven.** 0 failing · 4 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 7 never run.
 
 A cell is `proven` only when the proof ledger's surviving claim is PASS **and** its bundle is a committed path that exists. A PASS carrying an expiring CI run tag is not a proof — that is why every 2026-07-22 row was retracted, and the rule is enforced here rather than remembered.
 
@@ -381,9 +381,9 @@ A cell is `proven` only when the proof ledger's surviving claim is PASS **and** 
 | cloud | floor | all kinds | 18 add-ons | GitOps repos | BYO-IaC | day-2 | Starter templates | CLI-driven |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | **aws** | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **gcp** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
+| **gcp** | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | **azure** | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **hetzner** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **hetzner** | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **alibaba** | · | · | · | · | · | · | — | · |
 
 Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale · ⚠️ contested · — ceiling · 🔶 deferred · 💰 cost
@@ -398,7 +398,7 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `aws/day2` **proven** — ledger 2026-08-28, bundle `demos/proofs/aws/20260828T190408Z`
 - `aws/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
 - `aws/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/aws/20260930T061330Z`
-- `gcp/floor` **proven** — ledger 2026-09-30, bundle `demos/proofs/gcp/20260930T190822Z`
+- `gcp/floor` **contested** — ledger 2026-09-30, bundle `demos/proofs/gcp/20260930T190822Z` — but #9896 is OPEN and was filed 2026-12-23, AFTER the 2026-09-30 run that proved it
 - `gcp/maxconfig` **proven** — ledger 2026-08-28, bundle `demos/proofs/gcp/20260828T124233Z`
 - `gcp/addons` **proven** — ledger 2026-08-29, bundle `demos/proofs/gcp/20260829T093816Z` (⚠️ argocd counts unmeasured: pre-#3281 binary (A0.6's convergence loop wrote no summary); the assertion DID run and pass — run 33243600150 logs `all 20 asserted ArgoCD Applications are Healthy+Synced (1 withheld)`)
 - `gcp/gitops` **proven** — ledger 2026-08-25, bundle `demos/proofs/gcp/20260825T200519Z`
@@ -414,7 +414,7 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `azure/day2` **proven** — ledger 2026-08-26, bundle `demos/proofs/azure/20260825T235236Z`
 - `azure/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
 - `azure/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/azure/20260930T095658Z`
-- `hetzner/floor` **proven** — ledger 2026-09-30, bundle `demos/proofs/hetzner/20260930T124805Z`
+- `hetzner/floor` **contested** — ledger 2026-09-30, bundle `demos/proofs/hetzner/20260930T124805Z` — but #9897 is OPEN and was filed 2026-12-23, AFTER the 2026-09-30 run that proved it
 - `hetzner/maxconfig` **proven** — ledger 2026-08-29, bundle `demos/proofs/hetzner/20260829T105705Z`
 - `hetzner/addons` **proven** — ledger 2026-08-29, bundle `demos/proofs/hetzner/20260829T085104Z`
 - `hetzner/gitops` **proven** — ledger 2026-08-25, bundle `demos/proofs/hetzner/2026-08-25T175213Z`
@@ -435,14 +435,15 @@ Failing cells rank above never-run ones: a red cell already has a diagnosed caus
 <details><summary>The next 10</summary>
 
 1. `aws/floor` — contested
+1. `gcp/floor` — contested
 1. `azure/floor` — contested
+1. `hetzner/floor` — contested
 1. `alibaba/floor` — never_run
 1. `alibaba/maxconfig` — never_run
 1. `alibaba/addons` — never_run
 1. `alibaba/gitops` — never_run
 1. `alibaba/byo-iac` — never_run
 1. `alibaba/day2` — never_run
-1. `alibaba/cli-demo` — never_run
 
 </details>
 
@@ -479,11 +480,11 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 51035518116 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 51030224147 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 51079708010 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 51030224147 |
-| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 51030224147 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 51303136609 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 51303136609 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 51321031017 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 51303136609 |
+| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ✅ wired | a leg reached the gate — run 51312831852 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -509,6 +510,8 @@ A nightly that goes red files an **issue** and writes **no ledger row**. So from
 
 | cell | proven by a run dated | red | filed | red's state |
 |---|:---:|---|:---:|---|
+| `hetzner/floor` | 2026-09-30 | #9897 | 2026-12-23 | open |
+| `gcp/floor` | 2026-09-30 | #9896 | 2026-12-23 | open |
 | `azure/floor` | 2026-09-29 | #9823 | 2026-12-22 | open |
 | `aws/floor` | 2026-09-30 | #9730 | 2026-12-21 | open |
 
@@ -521,21 +524,20 @@ A row marked **closed … inside this refresh window** is a red that was filed a
 
 ### Orphan reaper — nothing standing
 
-**4 of 5 clouds are verified clean.** A real reclaim result stays current for 48 hours.
+**5 of 5 clouds are verified clean.** A real reclaim result stays current for 48 hours.
 
 A run that reclaimed an orphan may still finish clean; the incident counts remain visible. Dry runs, skipped gates, failed or missing logs, unverifiable checks and unattributable resources never count as clean.
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 51089234668 at 2026-12-22T15:25:19Z reclaimed 3 orphan run(s) / 3 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean |
-| **hetzner** | ✅ clean | run 51089234668 at 2026-12-22T15:25:19Z found no orphan runs and verified clean |
-| **alibaba** | ? indeterminate | run 51089234668 at 2026-12-22T15:25:19Z could not verify 1 check(s) |
+| **aws** | ✅ clean | run 51361248033 at 2026-12-23T15:05:02Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
+| **gcp** | ✅ clean | run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean |
+| **hetzner** | ✅ clean | run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean |
+| **alibaba** | ✅ clean | run 51361248033 at 2026-12-23T15:05:02Z found no orphan runs and verified clean |
 
 ### Blocked on a human
 
-- **`alibaba` cannot provision** — `E2E_ALIBABA_NIGHTLY_ARMED` is not set, so the leg green-skips.
 - #9403 — e2e nightly: 1 of 5 clouds are not enabled
 - #9114 — EDN-H10 follow-up: S3-hosted AWS Launch Stack button; release-please bumps the one-click page's tag
 - #9059 — First plan on OpenTofu 1.13 for every live environment shows no changes (IAC-P1d, coordinator-run)
@@ -591,7 +593,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-22T16:14:43Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-23T16:02:02Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
