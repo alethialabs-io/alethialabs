@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.12](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.11...v1.0.0-alpha.12) (2026-12-23)
+
+
+### Features
+
+* **connectors:** auto-pairing — the setup script hands its ids back to the open connect sheet ([#9876](https://github.com/alethialabs-io/alethialabs/issues/9876)) ([59f8dcc](https://github.com/alethialabs-io/alethialabs/commit/59f8dcc4eb5560a6cb7c7429f5901dc8e91eaa10))
+
 ## [1.0.0-alpha.11](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.10...v1.0.0-alpha.11) (2026-12-22)
 
 
