@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.22.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.21.0...cli-v0.22.0) (2026-12-23)
+
+
+### Features
+
+* **azure:** resource-group-scoped connector mode — role on one group, nothing subscription-wide but a read-only catalog role ([#9802](https://github.com/alethialabs-io/alethialabs/issues/9802)) ([4033559](https://github.com/alethialabs-io/alethialabs/commit/403355908f116ac22286891b1b8860ac6c2d9ac6))
+* **azure:** the connector identity cannot change its own trust (own group + ReadOnly lock + finding); CLI --resource-group ([#9809](https://github.com/alethialabs-io/alethialabs/issues/9809)) ([6a4e176](https://github.com/alethialabs-io/alethialabs/commit/6a4e1763e919c6298d1bf24e862a60bffe349e4b))
+* **connector scripts:** --pair sends the created ids back to the open connect sheet ([#9877](https://github.com/alethialabs-io/alethialabs/issues/9877)) ([5a8ea0f](https://github.com/alethialabs-io/alethialabs/commit/5a8ea0fc5f098f306a5448a6c6b77480386604fc))
+* **connector:** short get.alethialabs.io setup command and modern setup-script output ([#9819](https://github.com/alethialabs-io/alethialabs/issues/9819)) ([6f32ec9](https://github.com/alethialabs-io/alethialabs/commit/6f32ec9ddd0ae4a8f5bfd7eae4569c84d08fb1d5))
+* **connectors:** pairing is on the Activity log; AWS and Alibaba refuse ids from another account ([#9883](https://github.com/alethialabs-io/alethialabs/issues/9883)) ([d8c1873](https://github.com/alethialabs-io/alethialabs/commit/d8c1873bdf1cff6b0715f07affae07fa786cd543))
+* **console:** connect sheets show the one-line get.alethialabs.io setup command ([#9820](https://github.com/alethialabs-io/alethialabs/issues/9820)) ([2b27034](https://github.com/alethialabs-io/alethialabs/commit/2b2703492b779cd4eb1a3e2e52a80e6be25f5279))
+
+
+### Bug Fixes
+
+* **azure:** resource-group-scoped deploys run in their group; setup confines a re-used identity; preflight refuses an unconfined one ([#9824](https://github.com/alethialabs-io/alethialabs/issues/9824)) ([23fbfb0](https://github.com/alethialabs-io/alethialabs/commit/23fbfb0e814e4f47137251d472aeb1032b871f0b))
+
 ## [0.21.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.20.1...cli-v0.21.0) (2026-12-22)
 
 
