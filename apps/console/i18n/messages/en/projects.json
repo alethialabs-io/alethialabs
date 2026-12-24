@@ -161,7 +161,7 @@
 			"addAnother": "Add a repository…",
 			"adding": "Adding {repo} and starting its scan.",
 			"addingUnnamed": "Adding the repository and starting its scan.",
-			"pickHint": "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers.",
+			"pickHint": "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers. Each scan uses AI credits.",
 			"scanCost": "Adding one scans it. Each scan uses AI credits.",
 			"createWithoutScans": "Create without the scans",
 			"badge": {
