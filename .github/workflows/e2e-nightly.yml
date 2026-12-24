@@ -1015,6 +1015,13 @@ jobs:
           # Read here, not only in the T2 step, because the fabric demo needs a BIGGER POOL and the
           # shape is decided here. See the demo branch below.
           E2E_FABRIC_DEMO: ${{ inputs.fabric_demo && '1' || vars.E2E_FABRIC_DEMO }}
+          # ALIBABA ONLY: a long-lived KMS key id (not a secret — an id) to encrypt ACK Secrets under.
+          # Alibaba allows ONE default KMS key per region per account and a destroyed key holds the
+          # slot for its 7-day pending window, so a template-created key makes every alibaba apply
+          # after the first one in a week fail at CreateKey with Rejected.LimitExceeded (run
+          # 51312831852). Naming the account's default key here keeps the leg proving Secrets
+          # encryption without creating — or, on teardown, scheduling for deletion — a key.
+          E2E_ALIBABA_ACK_KMS_KEY_ID: ${{ vars.E2E_ALIBABA_ACK_KMS_KEY_ID }}
         run: |
           # NET = per-provider network-block override (t2MergeNetworkJSON → snapshot `network`).
           # AWS folds single_nat_gateway=true into the FULL snapshot (one NAT vs one-per-AZ ≈ halves
@@ -1176,6 +1183,18 @@ jobs:
               SHAPE="$(jq -c --arg s "$E2E_POOL_SKU" '.instance_types = [$s]' <<<"$SHAPE")"
             fi
             echo "::notice::T2 cheapest shape for $PROVIDER: $SHAPE"
+          fi
+          # Every alibaba shape (floor, heavy, demo) encrypts under the named key when one is set
+          # (see E2E_ALIBABA_ACK_KMS_KEY_ID above). Unset, the template creates its own key, which
+          # succeeds once per region per 7 days — the notice says so rather than leaving it to the
+          # CreateKey error to explain.
+          if [ "$PROVIDER" = "alibaba" ] && [ -n "$SHAPE" ]; then
+            if [ -n "${E2E_ALIBABA_ACK_KMS_KEY_ID:-}" ]; then
+              SHAPE="$(jq -c --arg k "$E2E_ALIBABA_ACK_KMS_KEY_ID" '.provider_config = ((.provider_config // {}) + {ack_secrets_encryption_kms_key_id: $k})' <<<"$SHAPE")"
+              echo "::notice::alibaba: ACK Secrets encrypted under the long-lived key in vars.E2E_ALIBABA_ACK_KMS_KEY_ID (none created)."
+            else
+              echo "::warning::alibaba: vars.E2E_ALIBABA_ACK_KMS_KEY_ID is unset, so the template creates its own KMS key — Alibaba allows one default key per region and a destroyed one holds the slot for 7 days, so a second alibaba apply in this region within a week fails at CreateKey (Rejected.LimitExceeded)."
+            fi
           fi
           if [ -n "$SHAPE" ]; then
             echo "ALETHIA_E2E_CLUSTER_JSON=$SHAPE" >> "$GITHUB_ENV"

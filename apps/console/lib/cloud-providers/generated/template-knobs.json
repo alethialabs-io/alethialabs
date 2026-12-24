@@ -9,9 +9,9 @@
 	],
 	"counts": {
 		"alibaba": {
-			"declared": 66,
-			"reachable": 45,
-			"settable": 10,
+			"declared": 67,
+			"reachable": 46,
+			"settable": 11,
 			"dead": 1
 		},
 		"aws": {
@@ -215,7 +215,7 @@
 			"required": false,
 			"description": "RAM principals granted cluster-scoped admin on the ACK cluster. `uid` is the RAM role id (is_ram_role = true, the default — the keyless RRSA/AssumeRole model this template already deals in) or a RAM user UID (is_ram_role = false). ⚠️ ACK's permission API REPLACES the listed principal's entire ACK permission set on every apply (see cluster-admins.tf) — list only principals whose cluster grants this template is meant to own. Empty (the default) grants nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:555",
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:572",
 			"readBy": [
 				"alibaba"
 			],
@@ -454,6 +454,26 @@
 			"ownedByProvider": false,
 			"typed": false,
 			"default": true
+		},
+		{
+			"cloud": "alibaba",
+			"component": "cluster",
+			"name": "ack_secrets_encryption_kms_key_id",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Id of an EXISTING KMS key (the account's default key, or a key in a KMS instance; Aliyun_AES_256, ENCRYPT/DECRYPT) to envelope-encrypt Kubernetes Secrets under. Empty (the default) creates a key for this project — which Alibaba allows only once per region per account (one default key per region; a destroyed key holds the slot for 7 days). A key named here is never created, destroyed or scheduled for deletion by this template. Ignored when ack_secrets_encryption_enabled is false.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/alibaba/variables.tf:553",
+			"readBy": [
+				"alibaba"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": ""
 		},
 		{
 			"cloud": "alibaba",

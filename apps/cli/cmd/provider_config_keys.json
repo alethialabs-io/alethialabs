@@ -8,6 +8,7 @@
         "ack_disk_performance_level",
         "ack_disk_provisioned_iops",
         "ack_secrets_encryption_enabled",
+        "ack_secrets_encryption_kms_key_id",
         "ack_spot_price_limit",
         "custom_secret_keepers",
         "secrets_provider"
