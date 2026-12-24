@@ -7,7 +7,7 @@
 # "alethia", fixed, so the console can reconstruct it).
 #
 # Usage:
-#   terraform init && terraform apply -var "region=cn-hangzhou"
+#   terraform init && terraform apply -var "region=eu-central-1"
 #   terraform output            # role_arn / oidc_provider_arn
 
 terraform {
@@ -41,7 +41,7 @@ provider "alicloud" {
 
 variable "region" {
   type        = string
-  default     = "cn-hangzhou"
+  default     = "eu-central-1"
   description = "The Alibaba Cloud region to create the RAM resources in (RAM is global; region is for the provider)."
 }
 
