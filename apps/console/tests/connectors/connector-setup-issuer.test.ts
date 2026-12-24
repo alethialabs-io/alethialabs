@@ -42,7 +42,9 @@ afterAll(() => {
 function runSetup(script: string, args: string[], env: Record<string, string> = {}) {
 	const log = join(STUBS, `calls-${Math.random().toString(36).slice(2)}.log`);
 	const result = spawnSync("bash", [join(REPO, script), "--org", ORG, "--pair", PAIR, ...args, "target-123"], {
-		env: { PATH: `${STUBS}:/usr/bin:/bin`, STUB_LOG: log, ...env },
+		// A minimal env on purpose (no inherited PATH, so only the stubs answer). NODE_ENV is there
+		// because the console's ProcessEnv declares it required.
+		env: { NODE_ENV: "test", PATH: `${STUBS}:/usr/bin:/bin`, STUB_LOG: log, ...env },
 		encoding: "utf8",
 		input: "",
 		timeout: 30_000,
