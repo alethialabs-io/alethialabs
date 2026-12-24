@@ -129,7 +129,7 @@ test.describe("Projects — the create front door (/~/new)", () => {
 			timeout: 30_000,
 		});
 		// "Connect", not "Link" (#6816): the selector and the connectors board start the same OAuth
-		// link and share one verb (`GIT_CONNECT_VERB`, components/connectors/connectors-link-error.ts).
+		// link and share one verb (the selector's is `connectors.repositorySelector.connectProvider`).
 		for (const provider of ["GitLab", "Bitbucket"]) {
 			await expect(
 				owner.page.getByRole("button", { name: `Connect ${provider}` }),
