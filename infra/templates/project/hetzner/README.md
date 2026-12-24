@@ -90,6 +90,31 @@ in the sweeper was weakened to allow it, and the per-cluster image built under
 `talos_image_cache = "disabled"` is still reclaimed exactly as before. The sweeper
 reports the cache entries it is skipping on every run.
 
+### Who owns an entry: no environment does
+
+The first cluster in a Hetzner project that misses builds the entry; every other
+cluster then boots from it. So the builder's state must not be able to delete it.
+The cache-stamped `imager_image` carries `lifecycle { destroy = false }`: when the
+builder is destroyed — or a newer entry from another cluster starts answering its
+lookup — OpenTofu **forgets** the snapshot instead of deleting it, and it stays a
+valid cache entry for the rest of the project. This is the golden-image pattern
+(build once, consume read-only through a data source); the builder is not the
+lifecycle owner. While the builder lives it still holds its build in state, so the
+plan after a cache-miss apply stays empty.
+
+A teardown that forgets something makes OpenTofu exit 1 by default. The runner
+passes `-suppress-forget-errors` (OpenTofu 1.12+) to `destroy` and to the `apply`
+of a saved destroy plan; the job log still lists what was forgotten.
+
+`talos_image_cache = "disabled"` builds a different resource,
+`imager_image.<arch>_cluster`: a private, `cluster`-labelled image that nothing
+else can hit, deleted with its cluster as before.
+
+The trade-off is that destroying the last environment of a project leaves its
+cache entries in the Hetzner project (about EUR 0.02/month each, one per Talos
+version × architecture × location × extension set). Reclaim them with the pruner
+below; it never deletes an image a server in the project was created from.
+
 ### A miss is a miss, not a blip
 
 The lookup uses `data "hcloud_images"` (plural), not `hcloud_image` (singular).
@@ -128,10 +153,14 @@ scripts/e2e/hcloud-image-cache.sh --prune-version v1.12.4 --yes-delete
 `--prune-superseded` never removes the newest entry of a key, so it cannot delete
 an image the current configuration would hit; every delete re-describes the image
 first and refuses it if it has acquired a `cluster` label. Neither prune mode
-deletes anything without `--yes-delete`.
+deletes an image any server in the project was created from (read from the
+server list before deciding; an unanswered listing refuses the prune), and
+neither deletes anything without `--yes-delete`.
 
 `scripts/check-hetzner-image-cache.mjs` (CI) fails if the label, the `count` gate,
-the key dimensions or the sweeper's skip-list ever stop agreeing.
+the key dimensions or the sweeper's skip-list ever stop agreeing, or if the
+shared build loses its literal `destroy = false`. The plan policy
+(`infra/policy/plan`) denies any plan that deletes a cache-labelled image.
 
 ## Verification
 

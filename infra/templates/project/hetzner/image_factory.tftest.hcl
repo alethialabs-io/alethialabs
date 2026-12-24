@@ -86,6 +86,18 @@ run "schematic_is_the_requested_extension_list" {
     condition     = length(data.talos_image_factory_urls.amd64) == 1 && length(data.talos_image_factory_urls.arm64) == 0
     error_message = "With defaults, only the amd64 factory URL may be looked up on a build."
   }
+
+  # `disabled` builds a PRIVATE image, destroyed with its cluster — a different resource from the
+  # shared cache entry, whose `lifecycle { destroy = false }` must not apply to it.
+  assert {
+    condition     = length(imager_image.amd64_cluster) == 1 && length(imager_image.amd64) == 0
+    error_message = "A cache-disabled build must be the per-cluster imager_image.amd64_cluster, never the shared (forget-on-destroy) imager_image.amd64."
+  }
+
+  assert {
+    condition     = imager_image.amd64_cluster[0].labels["cluster"] == "acme-dev" && !contains(keys(imager_image.amd64_cluster[0].labels), "alethia.io/cache")
+    error_message = "The per-cluster image must carry `cluster=<name>` (so a run's teardown sweeps it) and no cache label (so no other cluster can hit it)."
+  }
 }
 
 # ── 2. A cache HIT: nothing factory-backed is planned. ────────────────────────────────────────────

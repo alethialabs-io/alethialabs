@@ -50,6 +50,16 @@
 #      listing and the delete — the window in which a concurrent apply could have stamped a cluster
 #      onto something — and it is a REFUSAL that fails the script, never a skip that passes it.
 #
+#   3. NOTHING A SERVER WAS CREATED FROM IS EVER DELETED. A cache entry is shared by every cluster in
+#      the project, and no cluster's state owns it (image.tf hands it off with
+#      `lifecycle { destroy = false }`), so "which entry is still needed" is answered from the
+#      account itself: Hetzner records on every server the image it was created from. Before any
+#      prune decides, the server list is read, and every id on it is removed from the candidates —
+#      in BOTH prune modes, dry run included, so the listing shows what would be kept and why. A
+#      server listing that does not answer REFUSES the prune: an unknown in-use set is not an empty
+#      one. This is a reference check the API maintains, not a "last used" label some apply has to
+#      remember to stamp, and it cannot go stale.
+#
 # And the destructive modes are named for what they do rather than for a mood:
 #
 #   (default)                       LIST. Read-only. Touches nothing.
@@ -296,6 +306,29 @@ print_table() {
 	printf '%s\n' "$rows" | awk -F'\t' 'NF >= 6 { printf "  %-12s %-24s %-10s %-5s %-8s %s\n", $1, $2, $3, $4, $5, $6 }'
 }
 
+# ── in_use_ids — every image id some server in this project was created from, one per line.
+#
+# Through probe_run, so a failed listing is UNVERIFIABLE and returns non-zero — the caller must
+# refuse rather than read "no servers" into it. A server whose image was already deleted reports
+# `image: null` and contributes nothing.
+in_use_ids() {
+	local raw rc=0
+	raw="$(probe_run image-cache-in-use hcloud server list -o json)" || rc=$?
+	[ "$rc" -eq 0 ] || return "$rc"
+	printf '%s' "$raw" | jq -r '.[]? | (.image // {}) | .id // empty | tostring' | sort -un
+}
+
+# ── without_in_use <targets> <in-use> — the targets minus every id a server was created from.
+without_in_use() {
+	local targets="$1" in_use="$2"
+	[ -n "$targets" ] || return 0
+	if [ -z "$in_use" ]; then
+		printf '%s\n' "$targets"
+		return 0
+	fi
+	printf '%s\n' "$targets" | grep -vxF -f <(printf '%s\n' "$in_use") || true
+}
+
 # ── apply_prune <targets> <label> — the ONE place a prune decides to delete or not.
 #
 # A function, and not inline in the main flow, so the self-test can drive THE REAL CODE rather than
@@ -305,9 +338,23 @@ print_table() {
 # prune completed (including "nothing to do" and "not confirmed"), 1 when a delete failed or was
 # refused.
 apply_prune() {
-	local targets="$1" label="$2" target_count failed=0 id
+	local targets="$1" label="$2" target_count failed=0 id in_use kept rc=0
 
 	echo
+	if [ -n "$targets" ]; then
+		in_use="$(in_use_ids)" || rc=$?
+		if [ "$rc" -ne 0 ]; then
+			echo "::error::hcloud image cache prune REFUSED — the server listing did not answer, so which cache entries live servers were created from is unknown. Nothing was deleted." >&2
+			return 1
+		fi
+		kept="$(printf '%s\n' "$targets" | grep -xF -f <(printf '%s\n' "${in_use:-}") || true)"
+		if [ -n "$kept" ] && [ -n "$in_use" ]; then
+			echo "  KEPT — a server in this project was created from each of these, so they stay:"
+			# shellcheck disable=SC2086 # word splitting is the intent: one id per line
+			printf '      %s\n' $kept
+		fi
+		targets="$(without_in_use "$targets" "${in_use:-}")"
+	fi
 	if [ -z "$targets" ]; then
 		echo "  · nothing matches ${label} — nothing to prune."
 		return 0
@@ -397,9 +444,15 @@ if [ "$SELF_TEST" = "1" ]; then
 	ST_DESCRIBE="$ST_DESCRIBE_OK"
 	ST_DESCRIBE_RC=0
 	ST_DELETE_RC=0
+	ST_SERVERS='[]'
+	ST_SERVERS_RC=0
 
 	hcloud() {
 		case "$1 ${2:-}" in
+		"server list")
+			printf '%s\n' "$ST_SERVERS"
+			return "$ST_SERVERS_RC"
+			;;
 		"image list")
 			printf '%s\n' "$ST_LIST"
 			return "$ST_LIST_RC"
@@ -501,6 +554,46 @@ if [ "$SELF_TEST" = "1" ]; then
 	apply_prune "$sup" "superseded" >/dev/null 2>&1 || rc=$?
 	assert_eq "a REFUSED candidate makes the whole prune fail" "$rc" "1"
 	assert_eq "...and nothing was deleted" "$(grep -c . "$ST_DELETES" || true)" "0"
+
+	# ── 3b. An entry a SERVER WAS CREATED FROM is never deleted, superseded or not. No cluster's
+	#    state owns a cache entry (image.tf: `destroy = false`), so this is the in-use check.
+	: >"$ST_DELETES"
+	ST_DESCRIBE="$ST_DESCRIBE_OK"
+	ST_SERVERS='[{"id":1,"name":"acme-prod-cp-1","image":{"id":163001,"type":"snapshot"}},{"id":2,"name":"other","image":null}]'
+	rc=0
+	out="$(apply_prune "$sup" "superseded" 2>&1)" || rc=$?
+	assert_eq "a superseded entry a server was created from is NOT deleted" "$(grep -c . "$ST_DELETES" || true)" "0"
+	assert_eq "...and the prune still succeeds" "$rc" "0"
+	case "$out" in
+	*"KEPT"*163001*) ok "...and it says it KEPT that id" ;;
+	*) bad "an in-use entry must be reported as kept" "output: $out" ;;
+	esac
+
+	: >"$ST_DELETES"
+	ST_SERVERS='[{"id":1,"name":"acme-prod-cp-1","image":{"id":163002,"type":"snapshot"}}]'
+	rc=0
+	apply_prune "$sup" "superseded" >/dev/null 2>&1 || rc=$?
+	assert_eq "a server on a DIFFERENT image does not protect the candidate" "$(tr -d '\n' <"$ST_DELETES")" "163001"
+
+	# --prune-version goes through the same gate: a retirement never takes a live cluster's image.
+	: >"$ST_DELETES"
+	ST_SERVERS='[{"id":1,"name":"old","image":{"id":163003,"type":"snapshot"}}]'
+	rc=0
+	apply_prune "163003" "Talos version v1.12.4" >/dev/null 2>&1 || rc=$?
+	assert_eq "--prune-version never deletes an image a server was created from" "$(grep -c . "$ST_DELETES" || true)" "0"
+
+	# An unanswered server listing is an UNKNOWN in-use set: refuse, never read it as "none".
+	probe_reset
+	: >"$ST_DELETES"
+	ST_SERVERS=''
+	ST_SERVERS_RC=1
+	rc=0
+	apply_prune "$sup" "superseded" >/dev/null 2>&1 || rc=$?
+	assert_eq "an UNANSWERED server listing REFUSES the prune" "$rc" "1"
+	assert_eq "...and issues no delete call" "$(grep -c . "$ST_DELETES" || true)" "0"
+	ST_SERVERS='[]'
+	ST_SERVERS_RC=0
+	probe_reset
 
 	CONFIRM_DELETE=0
 	ST_DESCRIBE="$ST_DESCRIBE_OK"

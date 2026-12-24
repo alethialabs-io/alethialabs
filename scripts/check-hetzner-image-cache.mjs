@@ -26,7 +26,10 @@
 //     unconditional, with a green plan and a green apply;
 //   · a NEW key dimension is added to the stamp but not to hcloud-image-cache.sh → its
 //     `--prune-superseded` groups on a key that is no longer the key, and deletes an image that is
-//     not superseded at all. That one is a DELETE, in a shared account.
+//     not superseded at all. That one is a DELETE, in a shared account;
+//   · `lifecycle { destroy = false }` is dropped from the shared build → `tofu destroy` of the
+//     cluster that BUILT an entry deletes the image every other environment in the project booted
+//     from and resolves as its hit. Also a DELETE, and the plan says only "destroy 1".
 //
 // None of those is visible to `tofu validate` (which evaluates neither `count` nor `check`), to a
 // unit test, or to a reviewer reading one file. So they are asserted here, statically, on shapes.
@@ -136,6 +139,11 @@ export function analyse({ tf, sweeper, cacheTool }) {
 	const blocks = Object.fromEntries(
 		ARCHES.map((a) => [a, extractBlock(hcl, new RegExp(`resource\\s+"imager_image"\\s+"${a}"\\s*\\{`))]),
 	);
+	// The `disabled`-mode, per-cluster build: a separate resource, destroyed with its cluster.
+	const clusterBlocks = Object.fromEntries(
+		ARCHES.map((a) => [a, extractBlock(hcl, new RegExp(`resource\\s+"imager_image"\\s+"${a}_cluster"\\s*\\{`))]),
+	);
+	const forgetsOnDestroy = (b) => b !== null && /lifecycle\s*\{[^}]*\bdestroy\s*=\s*false\b/.test(b);
 
 	return {
 		// ── The label, in all three places. ──
@@ -183,6 +191,17 @@ export function analyse({ tf, sweeper, cacheTool }) {
 					? false
 					: /ignore_changes\s*=\s*\[[^\]]*\blabels\b[^\]]*\bdescription\b[^\]]*\]/.test(blocks[a]),
 			]),
+		),
+
+		// ── A shared cache entry is HANDED OFF on destroy, never deleted with its builder. A LITERAL
+		//    `false` is required: OpenTofu crashes evaluating an expression there, and a variable
+		//    would let one environment's input decide whether other environments keep their image.
+		handedOff: Object.fromEntries(ARCHES.map((a) => [a, forgetsOnDestroy(blocks[a])])),
+		// ── ...and the private, per-cluster build is NOT: it would leak one image per cluster.
+		clusterBlocks,
+		clusterForgets: Object.fromEntries(ARCHES.map((a) => [a, forgetsOnDestroy(clusterBlocks[a])])),
+		clusterStampsCache: Object.fromEntries(
+			ARCHES.map((a) => [a, clusterBlocks[a] !== null && /local\.talos_image_cache_dims\b/.test(clusterBlocks[a])]),
 		),
 
 		// ── The sweeper REPORTS the type it skips, and the report is actually CALLED. Defining a
@@ -284,6 +303,31 @@ export function findings(a) {
 		}
 	}
 
+	// Ownership: the shared entry is forgotten on destroy; the private one is destroyed.
+	for (const arch of ARCHES) {
+		if (a.blocks[arch] !== null && !a.handedOff[arch]) {
+			out.push(
+				`\`imager_image.${arch}\` has no literal \`lifecycle { destroy = false }\`. It is a SHARED cache entry: ` +
+					`every other cluster in the Hetzner project resolves it as its hit and boots from it. Without the ` +
+					`hand-off, \`tofu destroy\` of the cluster that happened to build it (or its count dropping to 0 when ` +
+					`a newer entry answers its lookup) DELETES the image other live environments depend on.`,
+			);
+		}
+		if (a.clusterForgets[arch]) {
+			out.push(
+				`\`imager_image.${arch}_cluster\` sets \`destroy = false\`. It is the PRIVATE, \`cluster\`-labelled image ` +
+					`of \`talos_image_cache = "disabled"\`, which nothing else can look up; forgetting it on destroy leaks ` +
+					`one snapshot per cluster ever built.`,
+			);
+		}
+		if (a.clusterStampsCache[arch]) {
+			out.push(
+				`\`imager_image.${arch}_cluster\` references \`local.talos_image_cache_dims\`. The private image must not ` +
+					`carry the cache labels: other clusters would hit it, and it is DESTROYED with the cluster that built it.`,
+			);
+		}
+	}
+
 	// The report.
 	if (!a.reportDefined) {
 		out.push(
@@ -330,7 +374,7 @@ function main() {
 		`✓ check-hetzner-image-cache: label ${a.templateKey}=${a.templateValue} agrees across ${TEMPLATE}, ` +
 			`${SWEEPER} and ${CACHE_TOOL}; ${a.templateDims.length} cache-key dimension(s) ` +
 			`[${a.templateDims.join(", ")}] agree with the pruner; ${ARCHES.length} imager_image block(s) are ` +
-			`cache-gated, cache-stamped and label-frozen; the sweeper reports what it skips.`,
+			`cache-gated, cache-stamped, label-frozen and forgotten (not deleted) on destroy; the sweeper reports what it skips.`,
 	);
 }
 
@@ -357,15 +401,29 @@ locals {
   }
   talos_image_cache_dims = { for a, h in local.talos_hcloud_arch : a => merge(local.talos_image_cache_labels, { "alethia.io/talos-arch" = h }) }
 }
+resource "imager_image" "arm64_cluster" {
+  count  = local.talos_image_build.arm64 && !local.talos_image_cache_stamp ? 1 : 0
+  labels = merge(local.default_labels, { os = "talos" })
+}
+resource "imager_image" "amd64_cluster" {
+  count  = local.talos_image_build.amd64 && !local.talos_image_cache_stamp ? 1 : 0
+  labels = merge(local.default_labels, { os = "talos" })
+}
 resource "imager_image" "arm64" {
   count  = local.talos_image_build.arm64 ? 1 : 0
-  labels = local.talos_image_cache_stamp ? local.talos_image_cache_dims.arm64 : merge(local.default_labels, { os = "talos" })
-  lifecycle { ignore_changes = [labels, description] }
+  labels = merge(local.talos_image_cache_dims.arm64, local.talos_image_builder_labels)
+  lifecycle {
+    destroy        = false
+    ignore_changes = [labels, description]
+  }
 }
 resource "imager_image" "amd64" {
   count  = local.talos_image_build.amd64 ? 1 : 0
-  labels = local.talos_image_cache_stamp ? local.talos_image_cache_dims.amd64 : merge(local.default_labels, { os = "talos" })
-  lifecycle { ignore_changes = [labels, description] }
+  labels = merge(local.talos_image_cache_dims.amd64, local.talos_image_builder_labels)
+  lifecycle {
+    destroy        = false
+    ignore_changes = [labels, description]
+  }
 }`;
 	const goodSweeper = `
 IMAGE_CACHE_LABEL_KEY="alethia.io/cache"
@@ -398,14 +456,41 @@ LABEL_SCHEMATIC="alethia.io/talos-schematic"
 
 	// The cluster label coming back — the sweeper then deletes the cache after every run.
 	const clustered = goodTf.replace(
-		'labels = local.talos_image_cache_stamp ? local.talos_image_cache_dims.amd64 : merge(local.default_labels, { os = "talos" })',
+		"labels = merge(local.talos_image_cache_dims.amd64, local.talos_image_builder_labels)",
 		'labels = merge(local.default_labels, { os = "talos" })',
 	);
 	ok("re-adding the cluster-bearing default labels fails", run({ tf: clustered }).some((f) => f.includes("talos_image_cache_dims")));
 
 	// The freeze, removed — every pre-existing cluster pays a rebuild.
-	const thawed = goodTf.replace(/lifecycle \{ ignore_changes = \[labels, description\] \}\n\}\s*$/, "}");
+	const thawed = goodTf.replace(/\n    ignore_changes = \[labels, description\]\n  \}\n\}\s*$/, "\n  }\n}");
 	ok("dropping ignore_changes fails", run({ tf: thawed }).some((f) => f.includes("ignore_changes")));
+
+	// ── THE DESTROY CASE. Without the hand-off, destroying the cluster that built a shared entry
+	//    deletes the image every other environment in the project boots from.
+	const owned = goodTf.replace(/(resource "imager_image" "amd64" \{[\s\S]*?)\n    destroy        = false/, "$1");
+	ok("the real fixture is what the mutation changed", owned !== goodTf);
+	ok("dropping `destroy = false` from the shared build fails", run({ tf: owned }).some((f) => f.includes("imager_image.amd64` has no literal")));
+	ok("...and the other architecture is not blamed", !run({ tf: owned }).some((f) => f.includes("imager_image.arm64` has no literal")));
+	const conditional = goodTf.replace(
+		/(resource "imager_image" "amd64" \{[\s\S]*?)destroy        = false/,
+		"$1destroy        = var.keep_image",
+	);
+	ok("a NON-literal destroy is not a hand-off", run({ tf: conditional }).some((f) => f.includes("imager_image.amd64` has no literal")));
+	const proseOnly = goodTf.replace(
+		/(resource "imager_image" "amd64" \{[\s\S]*?)destroy        = false/,
+		"$1# destroy = false",
+	);
+	ok("`destroy = false` named only in a comment does not satisfy it", run({ tf: proseOnly }).some((f) => f.includes("imager_image.amd64` has no literal")));
+	const leaky = goodTf.replace(
+		'count  = local.talos_image_build.amd64 && !local.talos_image_cache_stamp ? 1 : 0\n  labels = merge(local.default_labels, { os = "talos" })\n}',
+		'count  = local.talos_image_build.amd64 && !local.talos_image_cache_stamp ? 1 : 0\n  labels = merge(local.default_labels, { os = "talos" })\n  lifecycle { destroy = false }\n}',
+	);
+	ok("the per-cluster image forgetting on destroy (a leak) fails", leaky !== goodTf && run({ tf: leaky }).some((f) => f.includes("amd64_cluster` sets `destroy = false`")));
+	const leakyLabels = goodTf.replace(
+		'count  = local.talos_image_build.arm64 && !local.talos_image_cache_stamp ? 1 : 0\n  labels = merge(local.default_labels, { os = "talos" })',
+		'count  = local.talos_image_build.arm64 && !local.talos_image_cache_stamp ? 1 : 0\n  labels = local.talos_image_cache_dims.arm64',
+	);
+	ok("the per-cluster image carrying cache labels fails", leakyLabels !== goodTf && run({ tf: leakyLabels }).some((f) => f.includes("arm64_cluster` references")));
 
 	// ── The label, drifted in each direction independently. ──
 	ok(
