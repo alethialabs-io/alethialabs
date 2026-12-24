@@ -22,6 +22,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
 vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
+// The org's GitLab/Bitbucket bot credentials (#9434) are read through their own store; none here.
+vi.mock("@/lib/git/bot-token/store", () => ({ listGitBotCredentials: vi.fn(async () => []) }));
 // The org's GitHub App (GIT-G3): no App on this console and no installation, unless a test says so.
 vi.mock("@/lib/git/github-app/credentials", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/git/github-app/credentials")>()),

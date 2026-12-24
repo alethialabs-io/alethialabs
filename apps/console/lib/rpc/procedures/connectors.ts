@@ -30,6 +30,7 @@ import { needsTrustUpgrade } from "@/lib/cloud-providers/trust-upgrade";
 import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup";
 import { keylessReadiness, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
+import { type GitBotCredentialSummary, listGitBotCredentials } from "@/lib/git/bot-token/store";
 import { asGitProvider } from "@/lib/connectors/git-providers";
 import { readPairing } from "@/lib/connectors/pairing-server";
 import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
@@ -441,6 +442,18 @@ function withGitHubApp(integrations: ConnectorWithConnection[], githubApp: GitHu
 	return integrations.map((i) => (i.category === "git" && i.slug === "github" ? { ...i, github_app: githubApp } : i));
 }
 
+/** Puts the org's bot credentials on the GitLab and Bitbucket connectors (#9434). */
+function withGitBots(
+	integrations: ConnectorWithConnection[],
+	bots: GitBotCredentialSummary[],
+): ConnectorWithConnection[] {
+	return integrations.map((i) =>
+		i.category === "git" && (i.slug === "gitlab" || i.slug === "bitbucket")
+			? { ...i, git_bots: bots.filter((b) => b.provider === i.slug) }
+			: i,
+	);
+}
+
 /** The organization's connector subject for the board, or null when the org id cannot name one. */
 function boardConnectorSubject(orgId: string): string | null {
 	try {
@@ -469,12 +482,13 @@ export async function readConnectorsBoard(
 	actor: Actor,
 	filter: NormalizedConnectorQuery = {},
 ): Promise<ConnectorsBoard> {
-	const [first, canManage, githubAppInstallRequest, installations, appConfigured] = await Promise.all([
+	const [first, canManage, githubAppInstallRequest, installations, appConfigured, gitBots] = await Promise.all([
 		readConnectorsFor(actor),
 		readCanManage(actor),
 		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
 		readLiveInstallations(actor),
 		githubAppConfigured(),
+		listGitBotCredentials(actor.orgId),
 	]);
 	let integrations = first;
 	const expired = integrations.filter((i) => i.category === "git" && i.token_health === "expired");
@@ -490,7 +504,7 @@ export async function readConnectorsBoard(
 		pendingRequest: githubAppInstallRequest,
 		viewerUserId: actor.userId,
 	});
-	integrations = withGitHubApp(integrations, githubApp);
+	integrations = withGitBots(withGitHubApp(integrations, githubApp), gitBots);
 	const platformConfigured = computePlatformConfigured();
 	return {
 		view: buildConnectorsView(integrations, filter, platformConfigured),

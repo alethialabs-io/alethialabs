@@ -396,3 +396,7 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/git-bot-credential-section.tsx
+    phrase: "workspace"
+    count: 5
+    reason: "a Bitbucket workspace, Bitbucket's own name for the account that owns repositories (bitbucket.org/<workspace>), not an Alethia organization"
