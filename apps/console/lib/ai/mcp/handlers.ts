@@ -426,8 +426,9 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 			const result = await deps.cancelJob(input.job_id);
 			// A finished or already cancelled job is not an error: cancelling it changes nothing.
 			if (!result.ok && result.error.kind !== "conflict") {
+				// The action's kinds are kebab-case (`not-found`); every code this surface answers is snake_case.
 				throw new McpToolRefusal(
-					result.error.kind,
+					result.error.kind.replace(/-/g, "_"),
 					"message" in result.error ? result.error.message : "The job could not be cancelled.",
 				);
 			}

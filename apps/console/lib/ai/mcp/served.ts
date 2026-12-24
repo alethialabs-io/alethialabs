@@ -30,6 +30,19 @@ export class McpToolRefusal extends Error {
 	}
 }
 
+/**
+ * A tool's result that its own output schema refused: a defect in the handler, never in the caller's
+ * arguments. Kept apart from a validation of the arguments, which the caller can fix, so the answer
+ * can say "invalid arguments" for one and nothing internal for the other (tool-error.ts).
+ */
+export class McpOutputContractError extends Error {
+	/** Builds the error; the schema's issues stay in `cause` for the log, never in the answer. */
+	constructor(cause: unknown) {
+		super("A tool result did not match its output schema.", { cause });
+		this.name = "McpOutputContractError";
+	}
+}
+
 /** The schemas of one declared tool. */
 interface ToolSchemas<I extends z.ZodObject, O extends z.ZodObject> {
 	scope: AgentScope | null;
@@ -46,7 +59,7 @@ export interface HandledTool {
 /**
  * Pairs a declared tool's schemas with its handler. The input is parsed by the tool's own schema and
  * the result by its own output schema, so a handler can return neither more nor other than the
- * contract says.
+ * contract says. A result the output schema refuses throws {@link McpOutputContractError}.
  */
 export function served<I extends z.ZodObject, O extends z.ZodObject>(
 	contract: ToolSchemas<I, O>,
@@ -55,6 +68,10 @@ export function served<I extends z.ZodObject, O extends z.ZodObject>(
 	const output: z.ZodObject = contract.outputSchema;
 	return {
 		scope: contract.scope,
-		call: async (rawInput, ctx) => output.parse(await run(contract.inputSchema.parse(rawInput), ctx)),
+		call: async (rawInput, ctx) => {
+			const parsed = output.safeParse(await run(contract.inputSchema.parse(rawInput), ctx));
+			if (!parsed.success) throw new McpOutputContractError(parsed.error);
+			return parsed.data;
+		},
 	};
 }

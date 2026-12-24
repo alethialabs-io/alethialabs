@@ -32,6 +32,7 @@ import { createProposalHandlers } from "./proposals";
 import { defaultReadDeps } from "./read-deps";
 import { advertisedSchema } from "./portable-schema";
 import { createReadHandlers } from "./reads";
+import { toolErrorAnswer } from "./tool-error";
 import { type HandledTool, McpToolRefusal } from "./served";
 import { ACCESS_GROUP } from "./identity/contract";
 import { listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
@@ -158,15 +159,6 @@ function errorClassOf(err: unknown): string {
 	return err instanceof Error ? err.name : "unknown";
 }
 
-/** Error classes whose message can carry database internals: shown as a generic sentence instead. */
-const OPAQUE_ERROR_NAMES: ReadonlySet<string> = new Set(["PostgresError", "DrizzleQueryError", "DrizzleError"]);
-
-/** The sentence a failed call is answered with. */
-function messageOf(err: unknown): string {
-	if (!(err instanceof Error) || OPAQUE_ERROR_NAMES.has(err.name)) return "The call failed.";
-	return err.message;
-}
-
 /** A string field of a tool result, or null. */
 function stringField(result: Record<string, unknown>, key: string): string | null {
 	const value = result[key];
@@ -263,10 +255,8 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 						content: [
 							{
 								type: "text" as const,
-								text: JSON.stringify({
-									error: errorClass,
-									message: messageOf(err),
-								}),
+								// A stable code and a sentence; never an internal message (tool-error.ts).
+								text: JSON.stringify(toolErrorAnswer(err)),
 							},
 						],
 					};
