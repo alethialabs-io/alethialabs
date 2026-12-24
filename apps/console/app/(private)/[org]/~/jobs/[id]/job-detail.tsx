@@ -412,6 +412,12 @@ export function JobDetail({
 					{jobState === "SUCCESS" && (
 						<JobOutcome
 							job={{ job_type: job.job_type, status: jobState, execution_metadata: job.execution_metadata }}
+							target={{
+								org,
+								projectSlug: job.project_slug,
+								environmentId: job.environment_id,
+								clusterId: job.cluster_id,
+							}}
 						/>
 					)}
 					{/* A plan somebody has asked to deploy or destroy from: the request waits on a

@@ -215,6 +215,15 @@
 		"planCounts": "+{create} за създаване · ~{update} за обновяване · −{destroy} за destroy · ±{replace} за замяна",
 		"costDelta": "Промяна в месечната цена <value></value>",
 		"costTotal": "Очаквано общо <value></value>",
+		"deploy": {
+			"finding": "Deploy-нато",
+			"label": "Резултат от deploy-я",
+			"applied": "Plan-ът е приложен към тази среда. Какво създаде:",
+			"linksLabel": "Къде отиде deploy-ят",
+			"cluster": "Отворете cluster-а",
+			"receipt": "Вижте разписката в Доказателства",
+			"canvas": "Отворете дизайна на проекта"
+		},
 		"warningsLabel": "Предупреждения от deploy",
 		"warnings": "{count, plural, one {# предупреждение от deploy} other {# предупреждения от deploy}}",
 		"warningsIntro": "Runner-ът продължи без тях, докато генерираше манифестите. Deploy може да мине успешно, дори ако част от поисканото липсва, така че проверете всяко.",

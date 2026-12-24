@@ -13,7 +13,7 @@ import { authorize } from "@/lib/authz/guard";
 import type { Actor, BulkCheck } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
 import { getServiceDb, withScope } from "@/lib/db";
-import { applyApprovals, jobLogs, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
+import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -214,6 +214,7 @@ async function readJobRunner(runnerId: string | null, ownName: string | null): P
 /**
  * One job as its own PAGE reads it: {@link readJob}'s row, plus the things only the page needs.
  *
+ * - `cluster_id` — the job's environment's cluster (`project_cluster.id`), or null when it has none.
  * - `runner` — who ran it ({@link JobRunner}), or null.
  * - `can` — what this reader may do to the job ({@link JobControls}).
  * - `approval` — for a succeeded PLAN, the newest request to deploy or destroy from it, or null
@@ -236,10 +237,17 @@ export async function readJobDetail(jobId: string) {
 				project_slug: projects.slug,
 				environment_name: projectEnvironments.name,
 				runner_name: runners.name,
+				cluster_id: projectCluster.id,
 			})
 			.from(jobs)
 			.leftJoin(projects, eq(jobs.project_id, projects.id))
 			.leftJoin(projectEnvironments, eq(jobs.environment_id, projectEnvironments.id))
+			// The environment's cluster, for a deploy's "Open the cluster" link: one per environment
+			// (`project_cluster` is unique on project and environment).
+			.leftJoin(
+				projectCluster,
+				and(eq(projectCluster.project_id, jobs.project_id), eq(projectCluster.environment_id, jobs.environment_id)),
+			)
 			// The org's OWN runner only. RLS already hides another org's; the predicate says so here
 			// too, so the join cannot name a foreign runner even on a path that bypasses RLS.
 			.leftJoin(
@@ -291,6 +299,7 @@ export async function readJobDetail(jobId: string) {
 		project_name: found.row.project_name ?? null,
 		project_slug: found.row.project_slug ?? null,
 		environment_name: found.row.environment_name ?? null,
+		cluster_id: found.row.cluster_id ?? null,
 		runner,
 		approval: found.approval,
 		can,

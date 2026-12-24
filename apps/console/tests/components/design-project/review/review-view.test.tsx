@@ -645,3 +645,57 @@ describe("ReviewView: a region move", () => {
 		expect(screen.queryByTestId("region-move-alert")).toBeNull();
 	});
 });
+
+// 2026-12-23: right after a successful deploy the board said "Out of date — Something ran on this
+// environment after this plan … Run the plan again", about the plan's OWN deploy. It now says the
+// plan was deployed and where the result is.
+describe("ReviewView: a plan that has been deployed", () => {
+	const DEPLOYED = serverPlan({
+		current: false,
+		staleReason: "run-since-plan",
+		deployed: { jobId: "job-deploy", completedAt: "2026-11-20T10:20:00.000Z", clusterId: "cluster-1" },
+	});
+
+	it("says Deployed, not Out of date, and links the deploy job, the cluster and the Evidence receipt", async () => {
+		answer = DEPLOYED;
+		renderView();
+		const links = await screen.findByTestId("plan-deployed-links");
+		expect(screen.getByText("Deployed")).toBeInTheDocument();
+		expect(screen.queryByText("Out of date")).not.toBeInTheDocument();
+		expect(screen.getByText(/This plan was deployed/)).toBeInTheDocument();
+		expect(screen.queryByText(/Something ran on this environment/)).not.toBeInTheDocument();
+		expect(within(links).getByRole("link", { name: "View the deploy job" })).toHaveAttribute(
+			"href",
+			expect.stringContaining("job-deploy"),
+		);
+		expect(within(links).getByRole("link", { name: "Open the cluster" })).toHaveAttribute(
+			"href",
+			"/acme/~/clusters?selected=cluster-1",
+		);
+		expect(within(links).getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
+			"href",
+			`/acme/~/evidence?selected=${ENVIRONMENT}&tab=receipt`,
+		);
+	});
+
+	it("leaves the cluster link out when the environment has no cluster", async () => {
+		answer = serverPlan({
+			current: false,
+			staleReason: "run-since-plan",
+			deployed: { jobId: "job-deploy", completedAt: null, clusterId: null },
+		});
+		renderView();
+		const links = await screen.findByTestId("plan-deployed-links");
+		expect(within(links).queryByRole("link", { name: "Open the cluster" })).not.toBeInTheDocument();
+		expect(screen.getByText(/^This plan was deployed\. It ran/)).toBeInTheDocument();
+	});
+
+	it("Deploy stays disabled, and says the plan is deployed rather than that something else ran", async () => {
+		board.document.getState().recordReviewedPlan(PLAN);
+		answer = DEPLOYED;
+		renderView();
+		await untilBlock("plan-deployed");
+		expect(reason()).toHaveTextContent(/This plan is deployed/);
+		expect(deployButton()).toBeDisabled();
+	});
+});
