@@ -433,7 +433,7 @@ describe("cancel_job", () => {
 			cancelJob: vi.fn(async () => ({ ok: false as const, error: { kind: "not-found" as const, message: "Job not found." } })),
 		});
 		await expect(createHandlers(d).cancel_job.call({ job_id: "job-1" }, CTX)).rejects.toMatchObject({
-			code: "not-found",
+			code: "not_found",
 		});
 	});
 });
