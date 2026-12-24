@@ -27,7 +27,8 @@
 // `inert.spec.ts` runs after this file in the same project and org, and counts the controls each
 // list renders; `afterAll` removes exactly what `seedFilterFixtures()` wrote. The two activity events
 // are the exception: `authz_activity_log` refuses a DELETE outside its retention GC, so they stay in
-// the run's org. `seed-filters.ts` says why they are written anyway.
+// the run's org. `seed-filters.ts` says why they are written anyway. (In the release gate the two
+// files run in separate slots with separate databases, so there the question does not arise.)
 
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
