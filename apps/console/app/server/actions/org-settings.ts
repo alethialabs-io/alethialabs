@@ -256,7 +256,9 @@ async function removeOrganization(): Promise<{ deleted: true }> {
 	// better-auth removed what has a foreign key to the organization; its projects and runners have
 	// none, so they and the state objects they named are removed here (lib/deletion/organization-purge.ts).
 	// After the delete, never before: better-auth holds deletion to the owner and may still refuse it.
-	await purgeDeletedOrganization(getServiceDb(), actor.orgId);
+	// The purge cancels the org's queued jobs, keeps any project a running job still holds, and writes
+	// its own Activity record (counts only) as this person, in the same transaction as the rows.
+	await purgeDeletedOrganization(getServiceDb(), actor.orgId, undefined, actor.userId);
 	// Named for what happened, and only once it has: the Activity log reads "destroy org", not the
 	// "edit org" the permission check is spelled as.
 	recordActivity(actor, "destroy", { type: "org", id: actor.orgId });
