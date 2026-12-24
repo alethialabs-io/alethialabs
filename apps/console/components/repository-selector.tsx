@@ -3,10 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { coerceEnum } from "@/lib/coerce";
-import {
-  GIT_CONNECT_VERB,
-  gitLinkFailureMessage,
-} from "@/components/connectors/connectors-link-error";
+import { gitLinkFailureMessage } from "@/components/connectors/connectors-link-error";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -33,10 +30,7 @@ import {
 import { authClient } from "@/lib/auth/client";
 import { cn } from "@repo/ui/utils";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
-import {
-  GIT_PROVIDER_NOT_ENABLED,
-  type GitProviderAvailability,
-} from "@/lib/connectors/git-providers";
+import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
 import type { GitHubPickerState, Repository } from "@/app/server/actions/git/types";
@@ -51,9 +45,13 @@ import { useRepositoryContext } from "@/components/design-project/repository-con
 import { useInvalidationWatchAtLocation } from "@/lib/query/invalidation-watch";
 import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
 import { resolveGitProvider } from "@/lib/git/provider-host";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ExternalLink, PencilLine, Plus, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useEffect, useEffectEvent, useState } from "react";
+import { z } from "zod";
 
 interface RepositorySelectorProps {
   value: string | undefined;
@@ -86,7 +84,17 @@ interface RepositorySelectorProps {
    * only decides which provider the selector OPENS on; no token is chosen from it.
    */
   gitlabBaseUrl?: string;
+  /**
+   * Adds a repository typed into the manual-entry field. Given, the field gets an Add button and
+   * Enter adds too; the URL is checked (a full https:// URL) before this is called, and the field is
+   * cleared after. Omitted, the manual field is a plain value field that reports each keystroke
+   * through `onChange`, for callers whose own form saves the value.
+   */
+  onManualAdd?: (url: string) => void;
 }
+
+/** The selector's catalogue namespace, as a translator. */
+type SelectorT = ReturnType<typeof useTranslations<"connectors.repositorySelector">>;
 
 /** The order the Link buttons are offered in. */
 const LINK_ORDER = [
@@ -135,7 +143,7 @@ const GITHUB_APP_RETURN_TOAST = "github-app-return";
  * so the toast carries one id and the second call replaces the first. The address is rewritten with
  * the History API rather than the router, so the selector needs no Next.js router to render.
  */
-function sayGitHubAppReturn(): void {
+function sayGitHubAppReturn(tryAgain: string): void {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get(GITHUB_APP_PARAM);
   if (raw === null) return;
@@ -147,7 +155,7 @@ function sayGitHubAppReturn(): void {
   const notice = githubAppNotice(outcome, { orgName: org });
   const options = {
     id: GITHUB_APP_RETURN_TOAST,
-    ...(notice.retry ? { action: { label: "Try again", onClick: startGitHubAppInstall } } : {}),
+    ...(notice.retry ? { action: { label: tryAgain, onClick: startGitHubAppInstall } } : {}),
   };
   if (notice.tone === "success") toast.success(notice.sentence, options);
   else if (notice.tone === "info") toast.info(notice.sentence, options);
@@ -159,28 +167,29 @@ function sayGitHubAppReturn(): void {
  * through the App yet, and the one action it offers there. Null when the list itself is the answer.
  */
 function githubAppPrompt(
+  t: SelectorT,
   state: GitHubPickerState | null,
 ): { text: string; action: { label: string; href: string | null } | null } | null {
   if (!state) return null;
   switch (state.kind) {
     case "not_installed":
       return {
-        text: "Install the Alethia app to list GitHub repositories",
-        action: { label: "Install on GitHub", href: null },
+        text: t("github.notInstalled"),
+        action: { label: t("github.install"), href: null },
       };
     case "pending_owner":
       return {
         text: state.accountLogin
-          ? `Waiting for an owner of ${state.accountLogin} to approve the Alethia app`
-          : "Waiting for a GitHub owner to approve the Alethia app",
+          ? t("github.pendingOwner", { account: state.accountLogin })
+          : t("github.pendingAnyOwner"),
         action: null,
       };
     case "suspended":
       return {
         text: state.accountLogin
-          ? `The Alethia app is suspended on GitHub for ${state.accountLogin}`
-          : "The Alethia app is suspended on GitHub",
-        action: state.manageUrl ? { label: "Open on GitHub", href: state.manageUrl } : null,
+          ? t("github.suspendedFor", { account: state.accountLogin })
+          : t("github.suspended"),
+        action: state.manageUrl ? { label: t("github.open"), href: state.manageUrl } : null,
       };
     case "installed":
     case "no_access":
@@ -284,7 +293,9 @@ export function RepositorySelector({
   providerAvailability,
   linkedProviders: seededProviders,
   gitlabBaseUrl = "https://gitlab.com",
+  onManualAdd,
 }: RepositorySelectorProps) {
+  const t = useTranslations("connectors.repositorySelector");
   const sharedCtx = useRepositoryContext();
   // THE FIRST RENDER IS THE SETTLED LAYOUT WHEN ANYTHING ALREADY KNOWS THE ANSWER (F034). This used
   // to start at `loading: false` with no providers, so the first frame — the server render
@@ -333,7 +344,7 @@ export function RepositorySelector({
   // for an instance with no App, and while nothing has been fetched.
   const [githubApp, setGitHubApp] = useState<GitHubPickerState | null>(null);
   const githubState = selectedProvider === "github" ? githubApp : null;
-  const githubPrompt = githubAppPrompt(githubState);
+  const githubPrompt = githubAppPrompt(t, githubState);
   const [authRecoveryProvider, setAuthRecoveryProvider] =
     useState<PublicGitProvider | null>(null);
   const [showLinkOptions, setShowLinkOptions] = useState(false);
@@ -389,10 +400,10 @@ export function RepositorySelector({
         console.error(`Error fetching ${providerName} repositories:`, err);
         setError(
           recoveryProvider
-            ? `Authentication with ${PROVIDER_LABEL[recoveryProvider]} failed or expired. Reconnect your account and try again.`
+            ? t("authFailed", { provider: PROVIDER_LABEL[recoveryProvider] })
             : err instanceof Error
               ? err.message
-              : "Failed to fetch repositories",
+              : t("fetchFailed"),
         );
         setRepositories([]);
       })
@@ -427,7 +438,7 @@ export function RepositorySelector({
       })
       .catch((err: unknown) => {
         console.error("Error loading linked providers:", err);
-        setError("Failed to load linked accounts");
+        setError(t("linkedFailed"));
       })
       .finally(() => setLoading(false));
   });
@@ -472,8 +483,9 @@ export function RepositorySelector({
   useInvalidationWatchAtLocation(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !sharedCtx && !loading);
 
   // The GitHub App install's return, when it started from this selector on the create flow.
+  const sayInstallReturn = useEffectEvent(() => sayGitHubAppReturn(t("tryAgain")));
   useEffect(() => {
-    sayGitHubAppReturn();
+    sayInstallReturn();
   }, []);
 
   const handleProviderChange = async (provider: PublicGitProvider) => {
@@ -508,7 +520,6 @@ export function RepositorySelector({
   /** A provider's Link button: live when this instance can link it, disabled with the reason when not. */
   const linkButton = (
     provider: PublicGitProvider,
-    text: string,
     className: string | undefined,
     iconClassName: string,
   ) => {
@@ -516,7 +527,7 @@ export function RepositorySelector({
     return (
       <DisabledReason
         key={provider}
-        reason={enabled ? null : GIT_PROVIDER_NOT_ENABLED}
+        reason={enabled ? null : t("notEnabled")}
       >
         <Button
           type="button"
@@ -526,7 +537,9 @@ export function RepositorySelector({
           onClick={() => (provider === "github" ? startGitHubAppInstall() : handleLinkAccount(provider))}
         >
           <GitProviderIcon provider={provider} className={iconClassName} />{" "}
-          {provider === "github" ? "Install the GitHub app" : text}
+          {provider === "github"
+            ? t("github.installApp")
+            : t("connectProvider", { provider: PROVIDER_LABEL[provider] })}
         </Button>
       </DisabledReason>
     );
@@ -556,21 +569,16 @@ export function RepositorySelector({
       >
         <div className="flex items-center gap-2 text-sm font-medium">
           <AlertCircle className="h-4 w-4 text-muted-foreground" />
-          <span>No Git accounts linked</span>
+          <span>{t("noAccounts.title")}</span>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Connect an account to select repositories automatically, or enter the
-          URL manually.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("noAccounts.body")}</p>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          {LINK_ORDER.map((p) =>
-            linkButton(p, `${GIT_CONNECT_VERB} ${PROVIDER_LABEL[p]}`, undefined, "mr-2"),
-          )}
+          {LINK_ORDER.map((p) => linkButton(p, undefined, "mr-2"))}
           <div className="w-full mt-2">
             <Button
               type="button"
@@ -579,7 +587,7 @@ export function RepositorySelector({
               className="text-xs px-0 text-muted-foreground hover:text-foreground"
               onClick={() => setIsManual(true)}
             >
-              Or enter repository URL manually
+              {t("noAccounts.manual")}
             </Button>
           </div>
         </div>
@@ -606,23 +614,27 @@ export function RepositorySelector({
             onClick={() => setIsManual(false)}
             className="text-ui-xs text-muted-foreground h-auto py-0.5 px-1.5"
           >
-            Use provider select
+            {t("manual.useProvider")}
           </Button>
         </div>
-        <Input
-          aria-label="Repository URL"
-          value={value || ""}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="https://github.com/organization/repository"
-          className={cn(
-            "font-mono text-sm",
-            variant === "settings" &&
-              "h-[38px] rounded-sm border-border-strong bg-surface-sunken",
-          )}
-        />
-        <p className="text-xs text-muted-foreground">
-          Enter the full HTTP URL to your Git repository.
-        </p>
+        {onManualAdd ? (
+          <ManualRepositoryAdd variant={variant} onAdd={onManualAdd} />
+        ) : (
+          <>
+            <Input
+              aria-label={t("manual.label")}
+              value={value || ""}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={t("manual.placeholder")}
+              className={cn(
+                "font-mono text-sm",
+                variant === "settings" &&
+                  "h-[38px] rounded-sm border-border-strong bg-surface-sunken",
+              )}
+            />
+            <p className="text-xs text-muted-foreground">{t("manual.hint")}</p>
+          </>
+        )}
       </div>
     );
   }
@@ -663,7 +675,9 @@ export function RepositorySelector({
                 unnamed on every route reaching it and that nothing has reached yet. */}
             <SelectTrigger
               aria-label={
-                selectedProvider ? `Git provider: ${selectedProvider}` : "Git provider"
+                selectedProvider
+                  ? t("providerNamed", { provider: selectedProvider })
+                  : t("provider")
               }
               className={cn(
                 "w-[50px] shrink-0 justify-center rounded-none border-0 border-r bg-muted/20 px-0 focus:ring-0 focus:ring-offset-0",
@@ -695,7 +709,7 @@ export function RepositorySelector({
                   setShowLinkOptions(!showLinkOptions);
                 }}
               >
-                <Plus className="w-3 h-3 mr-2" /> {GIT_CONNECT_VERB} another
+                <Plus className="w-3 h-3 mr-2" /> {t("connectAnother")}
               </Button>
             </SelectContent>
           </Select>
@@ -750,7 +764,7 @@ export function RepositorySelector({
                 )}
               >
                 {authRecoveryProvider
-                  ? "Session expired — reconnect to continue"
+                  ? t("sessionExpired")
                   : error}
               </span>
             </div>
@@ -774,10 +788,11 @@ export function RepositorySelector({
                     variant="ghost"
                     aria-label={
                       value
-                        ? `Select repository: ${
-                            repositories.find((r) => r.url === value)?.full_name ??
-                            value
-                          }`
+                        ? t("selectNamed", {
+                            repo:
+                              repositories.find((r) => r.url === value)?.full_name ??
+                              value,
+                          })
                         : undefined
                     }
                     className={cn(
@@ -798,7 +813,7 @@ export function RepositorySelector({
                         </span>
                         {repositories.find((r) => r.url === value)?.private && (
                           <span className="text-ui-2xs bg-muted text-muted-foreground px-1 py-0 rounded shrink-0">
-                            Private
+                            {t("private")}
                           </span>
                         )}
                       </div>
@@ -813,42 +828,43 @@ export function RepositorySelector({
                           bracketStroke={INLINE_STROKE}
                           aria-hidden="true"
                         />
-                        Fetching repositories...
+                        {t("fetching")}
                       </span>
                     ) : repositories.length === 0 && githubState?.kind !== "no_access" ? (
-                      "No repositories found"
+                      t("noneFound")
                     ) : (
-                      placeholder || "Select repository..."
+                      placeholder || t("selectPlaceholder")
                     )}
                   </Button>
                 }
               />
               <PopoverContent className="w-[400px] p-0" align="start">
                 <Command
-                  label="Search repositories"
+                  label={t("searchLabel")}
                   search={repoSearch.search}
                   onSearchChange={repoSearch.onSearchChange}
                   filteredItems={repoSearch.results}
                 >
-                  <CommandInput placeholder="Search repositories..." />
+                  <CommandInput placeholder={t("searchPlaceholder")} />
                   <CommandList>
                     {githubState?.kind === "no_access" ? (
                       <CommandEmpty className="space-y-2 px-4 py-5 text-left">
                         <p className="text-sm font-medium text-foreground">
-                          The Alethia app can&apos;t see any repositories in {githubState.accountLogin ?? "this account"} yet
+                          {githubState.accountLogin
+                            ? t("github.noAccessTitle", { account: githubState.accountLogin })
+                            : t("github.noAccessTitleAny")}
                         </p>
                         <p className="text-xs leading-relaxed text-muted-foreground">
-                          It was installed with no repositories selected. Choose the ones Alethia may read on
-                          GitHub; this list updates when you come back.
+                          {t("github.noAccessBody")}
                         </p>
                       </CommandEmpty>
                     ) : (
-                      <CommandEmpty>No repository found.</CommandEmpty>
+                      <CommandEmpty>{t("noMatch")}</CommandEmpty>
                     )}
                     <CommandGroup
                       heading={
                         githubState?.kind === "installed" && githubState.accountLogin
-                          ? `${githubState.accountLogin} · through the Alethia app`
+                          ? t("github.throughApp", { account: githubState.accountLogin })
                           : undefined
                       }
                     >
@@ -867,7 +883,7 @@ export function RepositorySelector({
                             </span>
                             {repo.private && (
                               <span className="text-ui-2xs bg-muted text-muted-foreground px-1 py-0 rounded shrink-0 ml-2">
-                                Private
+                                {t("private")}
                               </span>
                             )}
                           </div>
@@ -879,14 +895,14 @@ export function RepositorySelector({
                 {githubState?.manageUrl &&
                   (githubState.kind === "installed" || githubState.kind === "no_access") && (
                     <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
-                      <span>{githubState.kind === "installed" ? "Missing a repository?" : ""}</span>
+                      <span>{githubState.kind === "installed" ? t("github.missing") : ""}</span>
                       <a
                         href={githubState.manageUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline"
                       >
-                        Grant access on GitHub
+                        {t("github.grantAccess")}
                         <ExternalLink className="size-3" aria-hidden />
                       </a>
                     </div>
@@ -909,8 +925,8 @@ export function RepositorySelector({
                 ? "text-text-tertiary hover:text-text-primary"
                 : "text-destructive hover:text-destructive",
             )}
-            title="Reconnect account"
-            aria-label={`Reconnect ${PROVIDER_LABEL[authRecoveryProvider]} account`}
+            title={t("reconnectTitle")}
+            aria-label={t("reconnectLabel", { provider: PROVIDER_LABEL[authRecoveryProvider] })}
           >
             <GitProviderIcon provider={authRecoveryProvider} size={14} />
           </Button>
@@ -925,8 +941,8 @@ export function RepositorySelector({
             disabled={!selectedProvider}
             pending={fetchingRepos}
             className="h-9 w-9 shrink-0"
-            title="Refresh repositories"
-            aria-label={fetchingRepos ? "Refreshing repositories…" : "Refresh repositories"}
+            title={t("refresh")}
+            aria-label={fetchingRepos ? t("refreshing") : t("refresh")}
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </Button>
@@ -941,8 +957,8 @@ export function RepositorySelector({
           size="icon"
           onClick={() => setIsManual(true)}
           className="h-9 w-9 shrink-0"
-          title="Enter repository URL manually"
-          aria-label="Enter repository URL manually"
+          title={t("enterManually")}
+          aria-label={t("enterManually")}
         >
           <PencilLine className="w-3.5 h-3.5" />
         </Button>
@@ -951,15 +967,10 @@ export function RepositorySelector({
       {showLinkOptions && (
         <div className="flex flex-wrap gap-2 p-2 border rounded-md bg-muted/20 animate-in fade-in slide-in-from-top-1">
           <p className="text-ui-2xs uppercase font-bold text-muted-foreground w-full mb-1">
-            {GIT_CONNECT_VERB} a provider
+            {t("connectAProvider")}
           </p>
           {LINK_ORDER.filter((p) => !linkedProviders.includes(p)).map((p) =>
-            linkButton(
-              p,
-              `${GIT_CONNECT_VERB} ${PROVIDER_LABEL[p]}`,
-              "h-7 text-xs",
-              "mr-1",
-            ),
+            linkButton(p, "h-7 text-xs", "mr-1"),
           )}
         </div>
       )}
@@ -970,9 +981,81 @@ export function RepositorySelector({
         !githubState &&
         selectedProvider && (
           <p className="text-xs text-muted-foreground italic px-1">
-            No repositories found for this account.
+            {t("noneForAccount")}
           </p>
         )}
     </div>
+  );
+}
+
+/** The manual-entry field's one value: a repository URL. */
+type ManualRepositoryValues = { url: string };
+
+/**
+ * The manual-entry field when the caller ADDS what is typed (`onManualAdd`): an Add button, and Enter
+ * adds too. The URL is checked here first — a full https:// URL, the only kind the scanner takes — so
+ * a typo is said under the field rather than sent. Enter is caught on the field, so a form this sits
+ * inside is not submitted by it; there is no `<form>` here, because this is often inside one.
+ */
+function ManualRepositoryAdd({
+  variant,
+  onAdd,
+}: {
+  variant: "default" | "settings";
+  onAdd: (url: string) => void;
+}) {
+  const t = useTranslations("connectors.repositorySelector");
+  const schema = z.object({
+    url: z
+      .string()
+      .trim()
+      .min(1, t("manual.required"))
+      .url(t("manual.invalid"))
+      .refine((url) => url.startsWith("https://"), t("manual.httpsOnly")),
+  });
+  const form = useForm<ManualRepositoryValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { url: "" },
+  });
+  const error = form.formState.errors.url?.message;
+  /** Checks the URL and, when it is one, hands it on and clears the field. */
+  const add = form.handleSubmit(({ url }) => {
+    onAdd(url);
+    form.reset({ url: "" });
+  });
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <Input
+          aria-label={t("manual.label")}
+          placeholder={t("manual.placeholder")}
+          autoComplete="off"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "manual-repository-url-error" : undefined}
+          className={cn(
+            "min-w-0 flex-1 font-mono text-sm",
+            variant === "settings" &&
+              "h-[38px] rounded-sm border-border-strong bg-surface-sunken",
+          )}
+          {...form.register("url")}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            void add();
+          }}
+        />
+        <Button type="button" variant="outline" onClick={() => void add()}>
+          <Plus aria-hidden="true" />
+          {t("manual.add")}
+        </Button>
+      </div>
+      {error ? (
+        <p id="manual-repository-url-error" role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("manual.addHint")}</p>
+      )}
+    </>
   );
 }

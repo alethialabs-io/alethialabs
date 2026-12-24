@@ -57,6 +57,29 @@ describe("useRepoScans — each row's scan", () => {
 		expect(over(c, () => useRepoScans([JOB])).result.current.scans.get(JOB)).toEqual({ status: "FAILED", jobStatus });
 	});
 
+	it("a scan job that SUCCEEDED without a digest is FAILED too: it has no result to come, so never scanning forever", () => {
+		const c = client();
+		seedStatus(c, JOB, { status: "PENDING", jobStatus: "SUCCESS", repoUrl: null, ref: null });
+		expect(over(c, () => useRepoScans([JOB])).result.current.scans.get(JOB)).toEqual({
+			status: "FAILED",
+			jobStatus: "SUCCESS",
+		});
+	});
+
+	it("a running or failed scan carries the repository its job names, so a linked row can be named and scanned again", () => {
+		const c = client();
+		seedStatus(c, JOB, { status: "PENDING", jobStatus: "FAILED", repoUrl: "https://github.com/acme/shop-api", ref: "main" });
+		seedStatus(c, JOB_WEB, { status: "PENDING", jobStatus: "QUEUED", repoUrl: "https://github.com/acme/shop-web", ref: null });
+		const { scans } = over(c, () => useRepoScans([JOB, JOB_WEB])).result.current;
+		expect(scans.get(JOB)).toEqual({
+			status: "FAILED",
+			jobStatus: "FAILED",
+			repoUrl: "https://github.com/acme/shop-api",
+			ref: "main",
+		});
+		expect(scans.get(JOB_WEB)).toEqual({ status: "SCANNING", jobStatus: "QUEUED", repoUrl: "https://github.com/acme/shop-web" });
+	});
+
 	it("a scan the reader cannot see is NOT_FOUND, and a value that cannot be a job id is too, without a read", () => {
 		const c = client();
 		seedStatus(c, JOB, { status: "NOT_FOUND" });

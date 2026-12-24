@@ -30,11 +30,28 @@ export function repoLabel(url: string): string {
 }
 
 /**
- * A row's repository in words: its `owner/repo`, or `unnamed` (the caller's "a scanned repository",
- * in the interface language) when only its scan is known.
+ * A row's repository URL: the one it was added with, else the one its scan names. A row a `?scan=`
+ * link handed the screen starts with no URL; its status read says which repository the scan is of, so
+ * a failed one can still be named and scanned again. Empty when neither knows.
  */
-export function rowLabel(repo: ImportedRepo, unnamed: string): string {
-	return repo.repoUrl ? repoLabel(repo.repoUrl) : unnamed;
+export function rowRepoUrl(repo: ImportedRepo, scan: RepoScan | undefined): string {
+	if (repo.repoUrl) return repo.repoUrl;
+	return scan && "repoUrl" in scan && scan.repoUrl ? scan.repoUrl : "";
+}
+
+/** A row's branch: the one it was added with, else the one its scan names; empty for the default. */
+export function rowRef(repo: ImportedRepo, scan: RepoScan | undefined): string {
+	if (repo.repoUrl) return repo.ref;
+	return scan && "ref" in scan && scan.ref ? scan.ref : "";
+}
+
+/**
+ * A row's repository in words: its `owner/repo`, or `unnamed` (the caller's "a scanned repository",
+ * in the interface language) when neither the row nor its scan names it.
+ */
+export function rowLabel(repo: ImportedRepo, unnamed: string, scan?: RepoScan): string {
+	const url = rowRepoUrl(repo, scan);
+	return url ? repoLabel(url) : unnamed;
 }
 
 /** The reads a new scan changes: the shell's job feed and the jobs lists. */
@@ -73,7 +90,11 @@ function rowDetail(t: ReposT, scan: RepoScan): string {
 		case "SCANNED":
 			return t("detail.scanned");
 		case "FAILED":
-			return t("detail.failed", { status: scan.jobStatus.toLowerCase() });
+			// A job that SUCCEEDED but left no result is a failed scan too; "did not finish (success)"
+			// would contradict itself.
+			return scan.jobStatus === "SUCCESS"
+				? t("detail.noResult")
+				: t("detail.failed", { status: scan.jobStatus.toLowerCase() });
 		case "NOT_FOUND":
 			return t("detail.notFound");
 		case "ERROR":
@@ -100,8 +121,11 @@ interface RepoListProps {
 	onAdd: (repo: ImportedRepo) => void;
 	/** Drops a row. Its scan is not cancelled; this project just stops reading it. */
 	onRemove: (scanJobId: string) => void;
-	/** A failed row was scanned again: the job that replaces its old one. */
-	onRescanned: (previousJobId: string, nextJobId: string) => void;
+	/**
+	 * A failed row was scanned again: the job that replaces its old one, and the repository it scans
+	 * (which a row from a `?scan=` link learns only from its scan).
+	 */
+	onRescanned: (previousJobId: string, nextJobId: string, repo: { repoUrl: string; ref: string }) => void;
 	/** Re-asks a status read that failed. */
 	onRetryRead: (scanJobId: string) => void;
 	/** Creates an empty project instead (offered only when every row failed). */
@@ -166,24 +190,29 @@ export function RepoList({
 		invalidates: scanChangedKeys(),
 		form: refusalTarget,
 		onEntitlement: (_feature, message) => setRefusal(message),
-		onSuccess: ({ jobId }, { repo }) => onRescanned(repo.scanJobId, jobId),
+		onSuccess: ({ jobId }, { repo }) => onRescanned(repo.scanJobId, jobId, { repoUrl: repo.repoUrl, ref: repo.ref }),
 	});
 
-	/** A repository was picked: refused here when it is already in the list, else added and scanned. */
-	const onRepositorySelect = (repository: Repository) => {
+	/** Adds a repository and starts its scan; refused here when it is already in the list. */
+	const addRepository = (url: string, ref: string) => {
 		if (add.isPending) return;
-		const ref = repository.default_branch || "";
 		setRefusal(null);
-		if (repos.some((r) => r.repoUrl === repository.url && r.ref === ref)) {
+		if (repos.some((r) => r.repoUrl === url && r.ref === ref)) {
 			setRefusal(
 				ref
-					? t("alreadyAddedOnRef", { repo: repoLabel(repository.url), ref })
-					: t("alreadyAdded", { repo: repoLabel(repository.url) }),
+					? t("alreadyAddedOnRef", { repo: repoLabel(url), ref })
+					: t("alreadyAdded", { repo: repoLabel(url) }),
 			);
 			return;
 		}
-		add.mutate({ repoUrl: repository.url, ...(ref ? { ref } : {}) });
+		add.mutate({ repoUrl: url, ...(ref ? { ref } : {}) });
 	};
+
+	/** A repository was picked from the list: added on its default branch. */
+	const onRepositorySelect = (repository: Repository) => addRepository(repository.url, repository.default_branch || "");
+
+	/** A repository URL was typed and added: scanned on its default branch, which the runner resolves. */
+	const onManualAdd = (url: string) => addRepository(url, "");
 
 	const everyFailed =
 		repos.length > 0 &&
@@ -204,7 +233,9 @@ export function RepoList({
 				<ul aria-label={t("heading")} className="border-t border-border">
 					{repos.map((repo) => {
 						const scan: RepoScan = scans.get(repo.scanJobId) ?? { status: "SCANNING", jobStatus: null };
-						const label = rowLabel(repo, t("unnamed"));
+						const label = rowLabel(repo, t("unnamed"), scan);
+						const repoUrl = rowRepoUrl(repo, scan);
+						const ref = rowRef(repo, scan);
 						const failed = scan.status === "FAILED";
 						return (
 							<li
@@ -216,7 +247,7 @@ export function RepoList({
 									<RowState scan={scan} />
 								</span>
 								<span className="min-w-0 truncate font-mono text-ui-md text-foreground">{label}</span>
-								<span className="font-mono text-ui-xs text-muted-foreground">{repo.ref || t("defaultBranch")}</span>
+								<span className="font-mono text-ui-xs text-muted-foreground">{ref || t("defaultBranch")}</span>
 								<span
 									role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
 									className="min-w-0 basis-full text-ui-xs text-muted-foreground sm:flex-1 sm:basis-auto"
@@ -224,7 +255,7 @@ export function RepoList({
 									{rowDetail(t, scan)}
 								</span>
 								<span className="ml-auto flex items-center gap-1">
-									{failed && repo.repoUrl ? (
+									{failed && repoUrl ? (
 										<Button
 											type="button"
 											variant="outline"
@@ -233,7 +264,7 @@ export function RepoList({
 											pending={rescan.isPending && rescan.variables?.repo.scanJobId === repo.scanJobId}
 											onClick={() => {
 												setRefusal(null);
-												rescan.mutate({ repo });
+												rescan.mutate({ repo: { ...repo, repoUrl, ref } });
 											}}
 										>
 											{t("scanAgain")}
@@ -281,6 +312,7 @@ export function RepoList({
 					value={picked}
 					onChange={(value) => setPicked(value || undefined)}
 					onRepositorySelect={onRepositorySelect}
+					onManualAdd={onManualAdd}
 					label=""
 					placeholder={repos.length === 0 ? t("selectToImport") : t("addAnother")}
 					providerAvailability={providerAvailability}
