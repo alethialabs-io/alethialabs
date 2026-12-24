@@ -506,7 +506,7 @@ describe("external tool contract — schemas", () => {
 		expect(Object.keys(samples).sort()).toEqual(Object.keys(LIST_ITEM_SCHEMAS).sort());
 		const output = EXTERNAL_TOOLS.list_resources.outputSchema;
 		for (const [kind, item] of Object.entries(samples)) {
-			const result = { kind, items: [item], truncated: false };
+			const result = { kind, items: [item], truncated: false, next_cursor: null };
 			expect(output.parse(result)).toEqual(result);
 		}
 		// A field that belongs to no kind is refused rather than dropped.
@@ -515,6 +515,7 @@ describe("external tool contract — schemas", () => {
 				kind: "runner",
 				items: [{ ...samples.runner, token: "secret" }],
 				truncated: false,
+				next_cursor: null,
 			}).success,
 		).toBe(false);
 	});
@@ -886,7 +887,7 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 
 // Agent-path QA, 2026-12-24: a model reads only the schema and the description. A job status typed as
 // a bare string gave it nothing to branch on, `stage` promised a step it never reported, and
-// list_resources said "truncated" without saying how to see the rest.
+// list_resources said "truncated" without saying how to see the rest; it now pages by cursor.
 describe("the descriptions a model decides from", () => {
 	/** The enum's values every description of a job status must name. */
 	const JOB_STATUSES = provisionJobStatus.enumValues;
@@ -913,9 +914,9 @@ describe("the descriptions a model decides from", () => {
 		expect(EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage.description).toContain("always null");
 	});
 
-	it("tells a model how to reach items past a truncated list", () => {
-		expect(EXTERNAL_TOOLS.list_resources.description).toContain("when truncated is true");
-		expect(EXTERNAL_TOOLS.list_resources.description).toContain("filter.project_id");
+	it("tells a model how to reach items past a truncated list: the next page's cursor", () => {
+		expect(EXTERNAL_TOOLS.list_resources.description).toContain("when next_cursor is not null, pass it as cursor");
+		expect(EXTERNAL_TOOLS.list_resources.outputSchema.shape.next_cursor.description).toContain("Pass it as cursor");
 	});
 
 	it("says how to change a region, and that AWS and Alibaba refuse a move over resources", () => {

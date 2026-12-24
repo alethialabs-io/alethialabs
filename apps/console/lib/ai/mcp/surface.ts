@@ -595,13 +595,19 @@ export const EXTERNAL_TOOLS = {
 	list_resources: {
 		title: "List resources",
 		description:
-			"List the account's projects, jobs, runners, clusters, connectors or verified cloud identities. Returns ids and summaries; use get_resource for one item in full. Jobs come newest first. There is no next page: when truncated is true, narrow the list with filter.project_id or filter.environment_id, or raise filter.limit (at most 50). Never returns credentials.",
+			"List the account's projects, jobs, runners, clusters, connectors or verified cloud identities. Returns ids and summaries; use get_resource for one item in full. Jobs come newest first. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
 		kind: "read",
 		scope: "read",
 		group: "resources",
 		annotations: READ_ONLY,
 		inputSchema: z.object({
 			kind: z.enum(LIST_KINDS),
+			cursor: z
+				.string()
+				.min(1)
+				.max(1024)
+				.optional()
+				.describe("The next_cursor a previous call returned for the same kind and filter. Leave it out for the first page."),
 			filter: z
 				.object({
 					project_id: z.string().min(1).optional().describe("Only items of this project."),
@@ -626,7 +632,8 @@ export const EXTERNAL_TOOLS = {
 					LIST_ITEM_SCHEMAS.cloud_identity,
 				]),
 			),
-			truncated: z.boolean().describe("True when more items matched than were returned."),
+			truncated: z.boolean().describe("True when more items matched than were returned: next_cursor reads them."),
+			next_cursor: nullableString.describe("Pass it as cursor to read the next page. Null on the last page."),
 		}),
 		replaces: [
 			"list_projects",

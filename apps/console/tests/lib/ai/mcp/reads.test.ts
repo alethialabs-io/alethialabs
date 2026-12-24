@@ -26,6 +26,7 @@ import { capVerifyReport, createReadHandlers, isoOrNull, type ReadDeps, toJsonOb
 import { jsonBytes, RESULT_FIELD_BYTES } from "@/lib/ai/mcp/result-cap";
 import { ActionRefusal } from "@/lib/actions/result";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { encodeKeysetCursor } from "@/lib/queries/keyset";
 import { type HandlerContext, McpToolRefusal } from "@/lib/ai/mcp/served";
 
 const CTX: HandlerContext = {
@@ -44,7 +45,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		});
 	return {
 		listProjects: unexpected("listProjects"),
-		listJobs: unexpected("listJobs"),
+		listJobsPage: unexpected("listJobsPage"),
 		listRunners: unexpected("listRunners"),
 		listClusters: unexpected("listClusters"),
 		listConnectors: unexpected("listConnectors"),
@@ -90,42 +91,88 @@ const PROJECT = {
 };
 
 describe("list_resources", () => {
-	it("lists projects, narrowed to one project and cut at the limit", async () => {
+	it("lists projects, narrowed to one project, a page at a time", async () => {
 		const listProjects = vi.fn(async () => ({ projects: [PROJECT, { ...PROJECT, id: "p2", name: "web" }] }));
 		expect(await call(deps({ listProjects }), "list_resources", { kind: "project" })).toEqual({
 			kind: "project",
 			items: [PROJECT, { ...PROJECT, id: "p2", name: "web" }],
 			truncated: false,
+			next_cursor: null,
 		});
 		expect(await call(deps({ listProjects }), "list_resources", { kind: "project", filter: { project_id: "p2" } })).toMatchObject({
 			items: [{ id: "p2" }],
 		});
-		expect(await call(deps({ listProjects }), "list_resources", { kind: "project", filter: { limit: 1 } })).toMatchObject({
-			items: [{ id: "p1" }],
-			truncated: true,
-		});
+		const first = await call(deps({ listProjects }), "list_resources", { kind: "project", filter: { limit: 1 } });
+		expect(first).toMatchObject({ items: [{ id: "p1" }], truncated: true });
+		expect(typeof first.next_cursor).toBe("string");
+		// The cursor reads on from the last item, and the last page says so.
+		expect(
+			await call(deps({ listProjects }), "list_resources", { kind: "project", cursor: first.next_cursor, filter: { limit: 1 } }),
+		).toMatchObject({ items: [{ id: "p2" }], truncated: false, next_cursor: null });
 	});
 
-	it("lists jobs by project and environment, without the project id the contract does not carry", async () => {
+	it("refuses a cursor of another kind, a forged one, and one whose item has left the list", async () => {
+		const listProjects = vi.fn(async () => ({ projects: [PROJECT, { ...PROJECT, id: "p2", name: "web" }] }));
+		const listRunners = vi.fn(async () => ({ runners: [] }));
+		const first = await call(deps({ listProjects, listRunners }), "list_resources", { kind: "project", filter: { limit: 1 } });
+		await expect(
+			call(deps({ listProjects, listRunners }), "list_resources", { kind: "runner", cursor: first.next_cursor }),
+		).rejects.toMatchObject({ code: "invalid_input" });
+		await expect(call(deps({ listProjects }), "list_resources", { kind: "project", cursor: "not-a-cursor" })).rejects.toMatchObject({
+			code: "invalid_input",
+		});
+		const gone = vi.fn(async () => ({ projects: [{ ...PROJECT, id: "p2", name: "web" }] }));
+		await expect(
+			call(deps({ listProjects: gone }), "list_resources", { kind: "project", cursor: first.next_cursor }),
+		).rejects.toMatchObject({ code: "invalid_input" });
+	});
+
+	it("pages jobs in the database, narrowed by project and environment, without the project id the contract does not carry", async () => {
+		const P1 = "4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04";
+		const E1 = "5f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04";
 		const job = {
 			id: "j1",
 			type: "PLAN",
 			status: "SUCCESS",
 			project: "api",
-			project_id: "p1",
-			environment_id: "e1",
+			project_id: P1,
+			environment_id: E1,
 			provider: "aws",
 			created_at: "2026-11-24T10:00:00.000Z",
 			completed_at: null,
 		};
-		const listJobs = vi.fn(async () => [job, { ...job, id: "j2", project_id: "p2" }, { ...job, id: "j3", environment_id: "e2" }]);
-		const result = await call(deps({ listJobs }), "list_resources", {
+		const keyset = encodeKeysetCursor({ at: "2026-11-24T10:00:00.000Z", id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04" });
+		const listJobsPage = vi.fn<ReadDeps["listJobsPage"]>(async () => ({ items: [job], nextCursor: keyset }));
+		const result = await call(deps({ listJobsPage }), "list_resources", {
 			kind: "job",
-			filter: { project_id: "p1", environment_id: "e1" },
+			filter: { project_id: P1, environment_id: E1, limit: 1 },
 		});
 		const { project_id: _dropped, ...item } = job;
-		expect(result).toEqual({ kind: "job", items: [item], truncated: false });
-		expect((await call(deps({ listJobs }), "list_resources", { kind: "job" })).items).toHaveLength(3);
+		expect(result).toMatchObject({ kind: "job", items: [item], truncated: true });
+		expect(listJobsPage).toHaveBeenLastCalledWith({ projectId: P1, environmentId: E1, cursor: undefined, limit: 1 });
+
+		// The next call hands the database read the keyset position the first page ended at.
+		listJobsPage.mockResolvedValueOnce({ items: [], nextCursor: null });
+		expect(
+			await call(deps({ listJobsPage }), "list_resources", { kind: "job", cursor: result.next_cursor, filter: { limit: 1 } }),
+		).toEqual({ kind: "job", items: [], truncated: false, next_cursor: null });
+		expect(listJobsPage).toHaveBeenLastCalledWith({
+			projectId: undefined,
+			environmentId: undefined,
+			cursor: { at: "2026-11-24T10:00:00.000Z", id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04" },
+			limit: 1,
+		});
+	});
+
+	it("answers a job filter that is not a UUID with no jobs, without reading any", async () => {
+		const d = deps();
+		expect(await call(d, "list_resources", { kind: "job", filter: { project_id: "api" } })).toEqual({
+			kind: "job",
+			items: [],
+			truncated: false,
+			next_cursor: null,
+		});
+		expect(d.listJobsPage).not.toHaveBeenCalled();
 	});
 
 	it("lists runners, clusters by project, connectors and cloud identities in the contract's names", async () => {

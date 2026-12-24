@@ -28,6 +28,8 @@ import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
+import { decodeListCursor, encodeListCursor, seekPage } from "./list-cursor";
 import { capList, capObjectLists, jsonBytes, RESULT_FIELD_BYTES } from "./result-cap";
 import { type HandledTool, type HandlerContext, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
@@ -63,7 +65,7 @@ export interface PlanFacts {
 }
 
 /** One job, as `list_resources` lists it. */
-interface JobSummary {
+export interface JobSummary {
 	id: string;
 	type: string;
 	status: string;
@@ -91,7 +93,17 @@ export type DeleteBlockersTarget = z.output<typeof deleteBlockersInput>;
 /** Everything the reads reach outside themselves: the in-app tools and four direct reads. */
 export interface ReadDeps {
 	listProjects(): Promise<ReadOut<"list_projects">>;
-	listJobs(): Promise<JobSummary[]>;
+	/**
+	 * One page of the caller's visible jobs, newest first, read in the database with a limit: the jobs
+	 * page's own keyset read (`readJobsPage`), narrowed to a project and an environment (both UUIDs).
+	 * `nextCursor` is the console keyset cursor of the page after, or null on the last.
+	 */
+	listJobsPage(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		cursor: KeysetPosition | undefined;
+		limit: number;
+	}): Promise<{ items: JobSummary[]; nextCursor: string | null }>;
 	listRunners(): Promise<ReadOut<"list_runners">>;
 	listClusters(): Promise<ReadOut<"list_clusters">>;
 	listConnectors(): Promise<ReadOut<"list_connectors">>;
@@ -193,10 +205,17 @@ function usdMinor(major: number): Money {
 	return { amount_minor: Math.round(major * 100), currency: "USD" };
 }
 
-/** The first `limit` of `items`, and whether there were more. */
-function page<T>(items: T[], limit: number | undefined): { items: T[]; truncated: boolean } {
-	const max = limit ?? DEFAULT_LIST_LIMIT;
-	return { items: items.slice(0, max), truncated: items.length > max };
+/** The refusal a cursor that was not minted for this list answers with. */
+function badCursor(): McpToolRefusal {
+	return new McpToolRefusal("invalid_input", "cursor must be the next_cursor a previous call returned for the same kind.");
+}
+
+/** The refusal a cursor whose item has left the list answers with. */
+function staleCursor(): McpToolRefusal {
+	return new McpToolRefusal(
+		"invalid_input",
+		"That cursor names an item that is no longer in this list. Read the list again from the first page.",
+	);
 }
 
 /** How a verify report's controls are ordered before a cut: failing first, then warning, then the rest. */
@@ -272,53 +291,73 @@ function deleteBlockersTarget(input: z.output<(typeof EXTERNAL_TOOLS)["list_dele
 /** The declared read handlers, over `deps`. */
 export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, HandledTool> {
 	return {
-		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, filter }) => {
+		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, cursor, filter }) => {
 			const projectId = filter?.project_id;
-			const limit = filter?.limit;
+			const limit = filter?.limit ?? DEFAULT_LIST_LIMIT;
+			const position = cursor === undefined ? undefined : (decodeListCursor(cursor, kind) ?? undefined);
+			if (cursor !== undefined && position === undefined) throw badCursor();
+			/** One page of a list read whole, in its own order, keyed by `keyOf`. */
+			const pageOf = <T>(items: readonly T[], keyOf: (item: T) => string) => {
+				const cut = seekPage(kind, items, keyOf, position, limit);
+				if ("stale" in cut) throw staleCursor();
+				return { items: cut.items, truncated: cut.next !== null, next_cursor: cut.next };
+			};
 			switch (kind) {
 				case "project": {
 					const { projects } = await deps.listProjects();
-					return { kind, ...page(projects.filter((p) => !projectId || p.id === projectId), limit) };
+					return { kind, ...pageOf(projects.filter((p) => !projectId || p.id === projectId), (p) => p.id) };
 				}
 				case "job": {
 					const environmentId = filter?.environment_id;
-					const jobs = (await deps.listJobs()).filter(
-						(j) =>
-							(!projectId || j.project_id === projectId) &&
-							(!environmentId || j.environment_id === environmentId),
-					);
+					// An id that is not a UUID names no project or environment: no job matches it.
+					if ((projectId && !uuid.safeParse(projectId).success) || (environmentId && !uuid.safeParse(environmentId).success)) {
+						return { kind, items: [], truncated: false, next_cursor: null };
+					}
+					let after: KeysetPosition | undefined;
+					if (position !== undefined) {
+						after = decodeKeysetCursor(position, "uuid") ?? undefined;
+						if (after === undefined) throw badCursor();
+					}
+					// Paged in the database, newest first: only this page's rows are read.
+					const page = await deps.listJobsPage({ projectId, environmentId, cursor: after, limit });
+					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
 					return {
 						kind,
-						...page(
-							jobs.map(({ project_id: _projectId, ...job }) => job),
-							limit,
-						),
+						items: page.items.map(({ project_id: _projectId, ...job }) => job),
+						truncated: next !== null,
+						next_cursor: next,
 					};
 				}
 				case "runner": {
 					const { runners } = await deps.listRunners();
-					return { kind, ...page(runners, limit) };
+					return { kind, ...pageOf(runners, (r) => r.id) };
 				}
 				case "cluster": {
 					const { clusters } = await deps.listClusters();
-					return { kind, ...page(clusters.filter((c) => !projectId || c.project_id === projectId), limit) };
+					return { kind, ...pageOf(clusters.filter((c) => !projectId || c.project_id === projectId), (c) => c.id) };
 				}
 				case "connector": {
 					const { connectors } = await deps.listConnectors();
-					return { kind, ...page(connectors.map((c) => ({ ...c, token_health: c.token_health ?? null })), limit) };
+					return {
+						kind,
+						...pageOf(
+							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null })),
+							(c) => c.slug,
+						),
+					};
 				}
 				case "cloud_identity": {
 					const { identities } = await deps.listCloudIdentities();
 					return {
 						kind,
-						...page(
+						...pageOf(
 							identities.map((i) => ({
 								id: i.id,
 								name: i.name,
 								display_id: i.displayId ?? null,
 								provider: i.provider,
 							})),
-							limit,
+							(i) => i.id,
 						),
 					};
 				}
