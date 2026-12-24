@@ -552,12 +552,11 @@ func TestProcessPrinter_FollowsTheLiveStreams(t *testing.T) {
 }
 
 // TestShellModeFlags_AreRegisteredFromTheirSpec holds --agent and --debug to the table that
-// describes them, the way hyg_cli_shellform_test.go holds the four flags in shellFields.
+// describes them: their shellFields entries, which hyg_cli_shellform_test.go also holds the docs
+// tables to.
 func TestShellModeFlags_AreRegisteredFromTheirSpec(t *testing.T) {
-	if len(shellModeFields) != 2 {
-		t.Fatalf("shellModeFields has %d entries; registerShellGlobalFlags reads exactly two", len(shellModeFields))
-	}
-	for _, f := range shellModeFields {
+	for _, key := range []string{shellFlagAgent, shellFlagDebug} {
+		f := mustShellField("alethia", key)
 		flag := rootCmd.PersistentFlags().Lookup(f.Flag)
 		if flag == nil {
 			t.Errorf("--%s is not a persistent flag of the root", f.Flag)
@@ -569,10 +568,8 @@ func TestShellModeFlags_AreRegisteredFromTheirSpec(t *testing.T) {
 		if f.Docs == "" {
 			t.Errorf("--%s has no Docs sentence for the row it is owed", f.Flag)
 		}
-		for _, in := range shellFields {
-			if in.Command == f.Command && in.Flag == f.Flag {
-				t.Errorf("--%s is in both shellFields and shellModeFields", f.Flag)
-			}
+		if len(f.Pages) == 0 {
+			t.Errorf("--%s names no docs page for its row", f.Flag)
 		}
 	}
 	if def := rootCmd.PersistentFlags().Lookup(shellFlagAgent).DefValue; def != agentAuto {
