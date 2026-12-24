@@ -14,10 +14,8 @@
 // cost of refusing to silently create an account on the login path, not an oversight — but it
 // does mean this action wants a rate limit before it wants anything else.
 
-import { eq, sql } from "drizzle-orm";
+import { addressHasAccount } from "@/lib/auth/address-has-account";
 import { getAuthConfig } from "@/lib/config/auth";
-import { getServiceDb } from "@/lib/db";
-import { user } from "@/lib/db/schema";
 import { sendNoAccountEmail } from "@/lib/email/auth-email";
 import { log } from "@/lib/observability/log";
 
@@ -27,16 +25,6 @@ export interface RequestEmailCodeResult {
 	/** "send-otp": caller should send the verification code. "no-account": a
 	 *  sign-up email was sent instead — do not send a code. */
 	outcome: "send-otp" | "no-account";
-}
-
-/** Whether an account exists for the given (already-normalized) email. */
-async function emailHasAccount(email: string): Promise<boolean> {
-	const [row] = await getServiceDb()
-		.select({ id: user.id })
-		.from(user)
-		.where(eq(sql`lower(${user.email})`, email))
-		.limit(1);
-	return Boolean(row);
 }
 
 /**
@@ -55,7 +43,7 @@ export async function requestEmailCode({
 }): Promise<RequestEmailCodeResult> {
 	const normalized = email.trim().toLowerCase();
 
-	if (mode === "login" && !(await emailHasAccount(normalized))) {
+	if (mode === "login" && !(await addressHasAccount(normalized))) {
 		await sendNoAccountEmail(
 			normalized,
 			`${getAuthConfig().baseURL}/signup`,

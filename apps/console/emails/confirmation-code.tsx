@@ -8,32 +8,62 @@ import { colors, fonts, radii, text } from "@repo/email/components/theme";
 
 export const subject = "Your Alethia verification code";
 
+/**
+ * What the code is for. One Better Auth route sends both, so the sender decides from the address:
+ * `sign-up` when no account has it yet, `sign-in` otherwise.
+ */
+export type CodePurpose = "sign-in" | "sign-up";
+
 interface ConfirmationCodeEmailProps {
 	code?: string;
 	expiryMinutes?: number;
+	purpose?: CodePurpose;
+	/** The support inbox the footer names: the deployment's, from `supportAddress()`. Required, so no
+	 * sender can fall back to an address written into the template. */
+	supportEmail: string;
 }
 
-/** Sign-in verification code (replaces the magic link). */
+/** The words that differ between a sign-in code and a sign-up code. */
+const COPY: Record<CodePurpose, { heading: string; body: string; why: string; ignore: string }> = {
+	"sign-in": {
+		heading: "Confirm your email address",
+		body: "Enter this code to finish signing in to Alethia. Codes are single-use and tied to this request.",
+		why: "Sent by Alethia Labs because a sign-in to Alethia was requested with this address.",
+		ignore:
+			"Didn't request this? You can safely ignore this email — no one can sign in without the code, and nothing was changed on your account.",
+	},
+	"sign-up": {
+		heading: "Confirm your email to create your account",
+		body: "Enter this code to finish creating your Alethia account. Codes are single-use and tied to this request.",
+		why: "Sent by Alethia Labs because an Alethia account was requested with this address.",
+		ignore:
+			"Didn't request this? You can safely ignore this email — no account is created without the code.",
+	},
+};
+
+/** The sign-in or sign-up verification code (replaces the magic link). */
 export function ConfirmationCodeEmail({
 	code = "418902",
 	expiryMinutes = 10,
+	purpose = "sign-in",
+	supportEmail,
 }: ConfirmationCodeEmailProps) {
 	const grouped =
 		code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+	const copy = COPY[purpose];
 
 	return (
 		<EmailLayout
 			preview={`Your Alethia verification code: ${code}`}
 			legal={
 				<>
-					Sent by Alethia Labs because a sign-in to Alethia was requested
-					with this address. Questions?{" "}
+					{copy.why} Questions?{" "}
 					<Link
-						href="mailto:support@alethialabs.io"
+						href={`mailto:${supportEmail}`}
 						className="a-text-2"
 						style={footerLegalLink}
 					>
-						support@alethialabs.io
+						{supportEmail}
 					</Link>{" "}
 					·{" "}
 					<Link
@@ -58,11 +88,10 @@ export function ConfirmationCodeEmail({
 				Verify your email
 			</Text>
 			<Heading as="h2" className="a-text" style={text.heading}>
-				Confirm your email address
+				{copy.heading}
 			</Heading>
 			<Text className="a-text-2" style={text.body}>
-				Enter this code to finish signing in to Alethia. Codes are
-				single-use and tied to this request.
+				{copy.body}
 			</Text>
 
 			<Section
@@ -112,9 +141,7 @@ export function ConfirmationCodeEmail({
 					margin: 0,
 				}}
 			>
-				Didn&apos;t request this? You can safely ignore this email — no one
-				can sign in without the code, and nothing was changed on your
-				account.
+				{copy.ignore}
 			</Text>
 		</EmailLayout>
 	);
@@ -123,6 +150,8 @@ export function ConfirmationCodeEmail({
 ConfirmationCodeEmail.PreviewProps = {
 	code: "418902",
 	expiryMinutes: 10,
+	purpose: "sign-in",
+	supportEmail: "support@alethialabs.io",
 } satisfies ConfirmationCodeEmailProps;
 
 export default ConfirmationCodeEmail;
