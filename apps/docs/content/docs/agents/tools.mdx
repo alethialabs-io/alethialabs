@@ -22,7 +22,7 @@ Every tool:
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, jobs newest first, and whether more matched. There is no next page: narrow the filter instead. |
+| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
 | `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
 | `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
@@ -46,7 +46,7 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
-| `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid`, `conflict`, or `pull_request_opened` in a git-managed project) and the new `revision`. Replacing `/project/region` moves that environment to another region. |
+| `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid`, `conflict` or `pull_request_opened`) and new `revision`. |
 | `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
 
 ## Proposals
