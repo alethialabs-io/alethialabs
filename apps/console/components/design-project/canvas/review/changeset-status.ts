@@ -81,13 +81,6 @@ export function isJobWaiting(status: string): boolean {
 	return status === "QUEUED";
 }
 
-/**
- * Where a queued deploy is waiting, said once so the bar and the view use the same words. An
- * approval, where the organization asks for one, is valid for 60 minutes.
- */
-export const DEPLOY_WAITING_EXPLANATION =
-	"It starts when a runner picks it up. If your organization asks for an approval first, it waits for that: an approval can take up to 60 minutes. The job page shows what it is waiting on.";
-
 /** The line for a job in flight: "Deploying", or "Deploy queued, waiting to start". */
 export function activeJobLabel(job: Pick<ActiveJob, "type" | "status">): string {
 	if (isJobWaiting(job.status)) {
@@ -328,11 +321,31 @@ export interface DeployBlock {
 		| "design-changed"
 		| "run-since-plan"
 		| "not-reviewed";
-	/** The sentence shown beside the disabled button, and read out as its description. */
+	/**
+	 * The sentence, in English: what tests and logs read. The screen says it in the interface
+	 * language from `code` and `values` (`design.deployBlock` in the catalogues, through
+	 * `deployBlockReason` in review-deploy.tsx).
+	 */
 	reason: string;
+	/** What the translated sentence needs beyond `code`; absent when it needs nothing. */
+	values?: DeployBlockValues;
 	fix: BlockFix;
 	/** The job `view-job` opens; null for every other fix. */
 	jobId: string | null;
+}
+
+/** The values a {@link DeployBlock}'s translated sentence is built from. */
+export interface DeployBlockValues {
+	/** The server's own refusal sentence, said first (`released`, `cloud-not-offered`). */
+	message?: string;
+	/** The job type in flight (`job-running`): DEPLOY, DESTROY, AUDIT, DETECT_DRIFT, PROBE_CLUSTER. */
+	operation?: string;
+	/** True when that job is queued and not started (`job-running`). */
+	waiting?: boolean;
+	/** How many issues, unsaved changes or staged add-on changes. */
+	count?: number;
+	/** True when the design was just saved and the plan is being read again (`plan-loading`). */
+	justSaved?: boolean;
 }
 
 /** What {@link deployBlock} decides from. */
@@ -366,12 +379,19 @@ export interface DeployFacts {
 export function deployBlock(facts: DeployFacts): DeployBlock | null {
 	if (facts.refusal?.reason === "released") {
 		// Terminal (#6927): nothing removes it, so the sentence names no way out.
-		return { code: "released", reason: facts.refusal.message, fix: null, jobId: null };
+		return {
+			code: "released",
+			reason: facts.refusal.message,
+			values: { message: facts.refusal.message },
+			fix: null,
+			jobId: null,
+		};
 	}
 	if (facts.refusal) {
 		return {
 			code: "cloud-not-offered",
 			reason: `${facts.refusal.message} This environment cannot be planned or deployed until its cloud account is on an available cloud.`,
+			values: { message: facts.refusal.message },
 			fix: null,
 			jobId: null,
 		};
@@ -383,6 +403,7 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 			reason: isJobWaiting(facts.activeJob.status)
 				? `A ${noun} is queued for this environment and has not started. Deploy again when it has finished.`
 				: `A ${noun} is running on this environment. Deploy again when it has finished.`,
+			values: { operation: facts.activeJob.type, waiting: isJobWaiting(facts.activeJob.status) },
 			fix: "view-job",
 			jobId: facts.activeJob.id,
 		};
@@ -391,6 +412,7 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 		return {
 			code: "issues",
 			reason: `The design has ${countOf(facts.issues, "issue")}. Fix ${facts.issues === 1 ? "it" : "them"} before planning.`,
+			values: { count: facts.issues },
 			fix: "show-issues",
 			jobId: null,
 		};
@@ -399,6 +421,7 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 		return {
 			code: "unsaved-edits",
 			reason: `The design changed since the plan: ${countOf(facts.pendingDesign, "change")} not saved. Run plan saves the design and plans it.`,
+			values: { count: facts.pendingDesign },
 			fix: "run-plan",
 			jobId: null,
 		};
@@ -407,6 +430,7 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 		return {
 			code: "staged-operations",
 			reason: `${countOf(facts.pendingOperations, "add-on change")} staged outside the design. Apply ${facts.pendingOperations === 1 ? "it" : "them"} (that writes to this environment now; the cluster changes on the next deploy) or discard ${facts.pendingOperations === 1 ? "it" : "them"} in step 1, then deploy.`,
+			values: { count: facts.pendingOperations },
 			fix: "apply-operations",
 			jobId: null,
 		};
@@ -415,6 +439,7 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 		return {
 			code: "plan-loading",
 			reason: "The design was just saved. Checking whether the plan is still the one to deploy.",
+			values: { justSaved: true },
 			fix: null,
 			jobId: null,
 		};
