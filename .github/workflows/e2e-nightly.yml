@@ -1602,8 +1602,8 @@ jobs:
           #      tofu (runner + the test's in-process destroy)  packages/core/cloud/alibaba_provider.go
           #                passes the three as tfvars and the template's assume_role_with_oidc block
           #                exchanges the file (#9792) — the provider re-reads it before its session ends.
-          #      aliyun CLI (preflights, BYO-IaC mutation, sweepers)  OIDC mode, chosen automatically
-          #                when no AccessKey is set (aliyun-cli config/profile.go, AutoModeRecognition);
+          #      aliyun CLI (preflights, BYO-IaC mutation, sweepers)  OIDC mode, from the default
+          #                profile written below (the env alone lacks the session name it requires);
           #                `aliyun oss` gets its STS keys through the same profile (oss/lib/cli_bridge.go).
           #
           #    NO STATIC KEY IS EXPORTED. This step used to run one anonymous AssumeRoleWithOIDC at
@@ -1623,6 +1623,20 @@ jobs:
           export ALIBABA_CLOUD_ROLE_ARN="$ROLE_ARN"
           export ALIBABA_CLOUD_OIDC_PROVIDER_ARN="$OIDC_PROVIDER_ARN"
           export ALIBABA_CLOUD_ROLE_SESSION_NAME="$SESSION"
+
+          # ── The aliyun CLI never reads ALIBABA_CLOUD_ROLE_SESSION_NAME. Its env overlay fills the
+          #    token file and both ARNs only (aliyun-cli v3.0.263 config/profile.go:213-223), yet OIDC
+          #    mode requires a session name (profile.go:149-151, "invalid role_session_name"); it
+          #    comes only from a profile or --role-session-name. So write the whole keyless identity
+          #    into the default profile (configure_set.go:107-112). It persists in ~/.aliyun for every
+          #    later CLI call in this job, the sweepers included. Still no key: the profile names a
+          #    token file, which the refresher above keeps current. ──
+          aliyun configure set --profile default --mode OIDC \
+            --region "${E2E_REGION:-eu-central-1}" \
+            --ram-role-arn "$ROLE_ARN" \
+            --oidc-provider-arn "$OIDC_PROVIDER_ARN" \
+            --oidc-token-file "$TOKEN_FILE" \
+            --role-session-name "$SESSION"
 
           # ── Assert the keyless path WORKS before anything is spent, not that a file is non-empty.
           #    One GetCallerIdentity in OIDC mode fails loudly HERE instead of minutes later inside a
@@ -2597,7 +2611,7 @@ jobs:
           #    secret — without it the guard fail-closes (a ceiling with no estimate refuses).
           #
           #    GCP AND AZURE ARE PRICED THE SAME WAY (#2385), with their own vars and the same
-          #    defaults (E2E_{GCP,AZURE}_COST_CEILING_USD / _FULL_USD, $300 / $600). This is also what
+          #    defaults (E2E_{GCP,AZURE}_COST_CEILING_USD / _FULL_USD, $300 / $600, azure full $650). This is also what
           #    makes an estimate EXIST on those clouds: apps/runner/internal/agent/runner.go hands the
           #    apply its INFRACOST_API_KEY only when this ceiling is > 0, so before this line no gcp or
           #    azure apply was ever priced. The first dispatch after it is therefore the first time
@@ -2610,6 +2624,10 @@ jobs:
           #    On a HEAVY-SHAPE run (P2-F, #1068) the 11-kind / 18-add-on surface bills more (extra
           #    managed resources + add-on scale-up, on a bigger node pool), so the ceiling is raised
           #    to the full-bar var (default $600/mo).
+          #    AZURE's full-bar default is $650/mo (founder ruling 2026-12-22), every other cloud keeps
+          #    $600: the same max-config estimate is $605.76/mo in denmarkeast (run 51149000774), the
+          #    second EU region this subscription can run AKS in, and above $600 the capacity pool
+          #    could not fall back to it. Azure runs on credits.
           #
           #    KEYED ON E2E_HEAVY_SHAPE, NOT E2E_FULL_BAR. The ceiling has to follow the SHAPE it is
           #    pricing: `maxconfig` and `addons` now provision the heavy pool too, and pricing them
@@ -2620,7 +2638,7 @@ jobs:
           #    $300 it would be refused on every gcp/azure/aws leg (PR #4977 review). `!= ''` is the
           #    same test the job/step caps use. ──
           INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
-          ALETHIA_COST_CEILING_MONTHLY_USD: ${{ matrix.provider == 'aws' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AWS_COST_CEILING_FULL_USD || '600') || (vars.E2E_AWS_COST_CEILING_USD || '300')) || matrix.provider == 'gcp' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_GCP_COST_CEILING_FULL_USD || '600') || (vars.E2E_GCP_COST_CEILING_USD || '300')) || matrix.provider == 'azure' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AZURE_COST_CEILING_FULL_USD || '600') || (vars.E2E_AZURE_COST_CEILING_USD || '300')) || '' }}
+          ALETHIA_COST_CEILING_MONTHLY_USD: ${{ matrix.provider == 'aws' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AWS_COST_CEILING_FULL_USD || '600') || (vars.E2E_AWS_COST_CEILING_USD || '300')) || matrix.provider == 'gcp' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_GCP_COST_CEILING_FULL_USD || '600') || (vars.E2E_GCP_COST_CEILING_USD || '300')) || matrix.provider == 'azure' && ((env.E2E_HEAVY_SHAPE == 'true' || (inputs.fabric_demo || vars.E2E_FABRIC_DEMO != '')) && (vars.E2E_AZURE_COST_CEILING_FULL_USD || '650') || (vars.E2E_AZURE_COST_CEILING_USD || '300')) || '' }}
           # ── Pre-apply SHAPE controls for the clouds Infracost cannot price (#2385). Read by the
           #    runner (stage.go spendPolicyFromEnv) and enforced after the plan, before the apply.
           #
