@@ -143,11 +143,43 @@ locals {
     arch => merge(local.talos_image_cache_labels, { "alethia.io/talos-arch" = hcloud_arch })
   }
 
+  # ── WHO BUILT IT — and why a state must never see its OWN build as a cache hit.
+  #
+  # The stamp is written by the same `imager_image` whose `count` the lookup decides. Without this,
+  # a MISS is not a fixed point: the apply builds and stamps an entry, the very next plan's lookup
+  # finds that entry, reads it as a HIT, drops `count` to 0 — and plans to DESTROY the snapshot it
+  # just built (the cache entry itself, and the image the servers booted from), along with the
+  # schematic and an update to the gate below. The apply after that misses again and rebuilds, so a
+  # project whose first apply missed flip-flops forever. Measured: the scheduled nightly
+  # 51303136609 (2026-12-23, fsn1 — no fsn1 entry yet) failed its idempotency re-plan on exactly
+  # `imager_image.amd64[0]` (delete), `talos_image_factory_schematic.this[0]` (delete) and
+  # `terraform_data.talos_image_cache` (update), while the dev floor 51161269596 (nbg1, an existing
+  # entry, so a hit on the FIRST apply) passed.
+  #
+  # The decision must be a function of inputs that do not change when this state's own apply lands.
+  # So every build records the cluster that built it, and the lookup excludes this cluster's own
+  # builds — server-side through the selector (`!=`, Hetzner label-selector grammar) and again
+  # client-side in `talos_cache_matches`, so a selector the API stopped honouring degrades to a
+  # rebuild-free no-op rather than to the delete. A cluster keeps the image it built; every OTHER
+  # cluster still hits it. Comparing against `imager_image.*.image_id` instead is impossible: that
+  # resource's `count` is what this decides, so it would be a cycle.
+  #
+  # Deliberately NOT in `talos_image_cache_dims`: the builder is provenance, not identity. Two
+  # entries built by different clusters are the SAME image, `hcloud-image-cache.sh
+  # --prune-superseded` must still group them as duplicates, and the hit precondition must not
+  # demand it of an entry stamped before this label existed.
+  talos_image_builder_label_key = "alethia.io/talos-built-by"
+  talos_image_builder_labels    = { (local.talos_image_builder_label_key) = local.cluster_name }
+
   talos_image_cache_selector = {
     for arch, labels in local.talos_image_cache_dims :
     # `k==v` pairs, comma-separated = AND (Hetzner label-selector grammar). `sort(keys(...))` keeps
-    # the string stable across plans so it never shows as a spurious diff.
-    arch => join(",", [for k in sort(keys(labels)) : "${k}==${labels[k]}"])
+    # the string stable across plans so it never shows as a spurious diff. The trailing `!=` clause
+    # is the own-build exclusion above; `!=` also matches an entry that carries no builder label.
+    arch => join(",", concat(
+      [for k in sort(keys(labels)) : "${k}==${labels[k]}"],
+      ["${local.talos_image_builder_label_key}!=${local.cluster_name}"],
+    ))
   }
 
   # The label grammar hcloud enforces server-side, mirrored here so a bad value fails at PLAN with a
@@ -155,7 +187,7 @@ locals {
   # (hcloud-go hcloud/labels.go valueRegexp: <=63 chars, alphanumeric at both ends.)
   talos_image_cache_bad_values = {
     for arch, labels in local.talos_image_cache_dims :
-    arch => [for k, v in labels : "${k}=${v}" if !can(regex("^[a-zA-Z0-9]([-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$", v))]
+    arch => [for k, v in merge(labels, local.talos_image_builder_labels) : "${k}=${v}" if !can(regex("^[a-zA-Z0-9]([-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$", v))]
   }
 }
 
@@ -215,7 +247,12 @@ data "hcloud_images" "cache_lookup_probe" {
 locals {
   talos_cache_matches = {
     for arch in keys(local.talos_hcloud_arch) :
-    arch => contains(keys(data.hcloud_images.talos_cache), arch) ? data.hcloud_images.talos_cache[arch].images : []
+    # The own-build exclusion again, client-side (see `talos_image_builder_label_key`): an entry this
+    # cluster built is never a hit for it, whatever the selector returned.
+    arch => contains(keys(data.hcloud_images.talos_cache), arch) ? [
+      for img in data.hcloud_images.talos_cache[arch].images : img
+      if lookup(img.labels, local.talos_image_builder_label_key, "") != local.cluster_name
+    ] : []
   }
 
   talos_image_cache_hit = {
@@ -348,7 +385,7 @@ resource "imager_image" "arm64" {
   ) : "${local.cluster_name}-talos-${var.talos_version}-arm64"
   # A cache entry carries the identity labels and NO `cluster` label — that absence is what makes it
   # un-sweepable. `disabled` restores the pre-#3027 labels exactly, including `cluster`.
-  labels = local.talos_image_cache_stamp ? local.talos_image_cache_dims.arm64 : merge(local.default_labels, { os = "talos" })
+  labels = local.talos_image_cache_stamp ? merge(local.talos_image_cache_dims.arm64, local.talos_image_builder_labels) : merge(local.default_labels, { os = "talos" })
 
   timeouts {
     create = "25m"
@@ -368,7 +405,7 @@ resource "imager_image" "amd64" {
   description = local.talos_image_cache_stamp ? (
     "alethia-talos-${var.talos_version}-amd64-${local.talos_schematic_key}"
   ) : "${local.cluster_name}-talos-${var.talos_version}-amd64"
-  labels = local.talos_image_cache_stamp ? local.talos_image_cache_dims.amd64 : merge(local.default_labels, { os = "talos" })
+  labels = local.talos_image_cache_stamp ? merge(local.talos_image_cache_dims.amd64, local.talos_image_builder_labels) : merge(local.default_labels, { os = "talos" })
 
   timeouts {
     create = "25m"
