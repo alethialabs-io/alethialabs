@@ -413,7 +413,13 @@ describe("deployBlock: why Deploy is disabled", () => {
 
 	it("a released environment is refused even with an open gate, in the server's sentence and nothing after it (#6927)", () => {
 		const block = deployBlock(deploy({ refusal: RELEASED_REFUSAL, gate: ALLOWED }));
-		expect(block).toEqual({ code: "released", reason: RELEASED_REFUSAL.message, fix: null, jobId: null });
+		expect(block).toEqual({
+			code: "released",
+			reason: RELEASED_REFUSAL.message,
+			values: { message: RELEASED_REFUSAL.message },
+			fix: null,
+			jobId: null,
+		});
 		expect(planBlock({ refusal: RELEASED_REFUSAL, activeJob: null, issues: 0 })?.reason).toBe(
 			RELEASED_REFUSAL.message,
 		);

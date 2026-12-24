@@ -22,7 +22,11 @@
 // `tests/lib/wizard/definitions.test.ts` holds this file to the engine's rules.
 
 import type { FieldPath } from "react-hook-form";
-import { orgSlugShapeRefusal } from "@repo/org-slug";
+import {
+	ORG_SLUG_INVALID_FORMAT_MESSAGE,
+	ORG_SLUG_TOO_LONG_MESSAGE,
+	orgSlugShapeRefusal,
+} from "@repo/org-slug";
 import { z } from "zod";
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 import { isUsStateCode } from "@/lib/billing/tax-ids";
@@ -39,7 +43,8 @@ export const TERMS_REQUIRED_FALLBACK = "Tick the box to accept the Terms of Serv
  * The English sentences the submit schema refuses with, keyed by their catalogue key under
  * `onboarding.form.errors`. The schema stays English (it is the contract the tests and the server
  * share); the form shows each one translated (`FieldError` in `components/auth/onboarding-form.tsx`).
- * A sentence not listed here — the slug rules from `@repo/org-slug`, a server refusal — is shown as given.
+ * The two slug rules are `@repo/org-slug`'s own sentences, listed so they are translated too. A
+ * server refusal arrives already in the request's language and is shown as given.
  */
 export const ONBOARDING_SCHEMA_MESSAGES = {
 	nameRequired: "Give your organization a name.",
@@ -50,6 +55,8 @@ export const ONBOARDING_SCHEMA_MESSAGES = {
 	vatStatusRequired: "Say whether the organization has a VAT number.",
 	vatIdRequired: "Enter the VAT number.",
 	stateRequired: "Select the US state this organization is billed in.",
+	slugTooLong: ORG_SLUG_TOO_LONG_MESSAGE,
+	slugInvalidFormat: ORG_SLUG_INVALID_FORMAT_MESSAGE,
 } as const;
 
 /** The form's values as typed. */

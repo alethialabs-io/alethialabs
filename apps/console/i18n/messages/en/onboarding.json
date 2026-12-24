@@ -50,7 +50,9 @@
 			"roleRequired": "Say what your role is — a purchase for a company needs someone who can act for it.",
 			"vatStatusRequired": "Say whether the organization has a VAT number.",
 			"vatIdRequired": "Enter the VAT number.",
-			"stateRequired": "Select the US state this organization is billed in."
+			"stateRequired": "Select the US state this organization is billed in.",
+			"slugTooLong": "Use at most 63 characters.",
+			"slugInvalidFormat": "Use lowercase letters, numbers and hyphens."
 		}
 	},
 	"trial": {
