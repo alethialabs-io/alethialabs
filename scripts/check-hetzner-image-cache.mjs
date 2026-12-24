@@ -147,8 +147,17 @@ export function analyse({ tf, sweeper, cacheTool }) {
 		toolValue: shellConst(sh2, "IMAGE_CACHE_LABEL_VALUE"),
 
 		// ── The cache-key dimensions, in the emitter and in the pruner. ──
-		// The emitter's set is every `alethia.io/*` key it writes, minus the cache marker itself.
-		templateDims: alethiaLabelKeys(hcl).filter((k) => k !== hclStringLocal(hcl, "talos_image_cache_label_key")),
+		// The emitter's set is every `alethia.io/*` key it writes, minus the cache marker itself and
+		// minus the ONE provenance key, `talos_image_builder_label_key` (which cluster built an entry,
+		// so that cluster never reads its own build as a hit). Provenance is not identity: two entries
+		// built by different clusters are the same image, and `--prune-superseded` must still group
+		// them as duplicates. It is exempted only through that named local, so a new identity key
+		// written anywhere else is still a dimension the pruner must learn.
+		templateDims: alethiaLabelKeys(hcl).filter(
+			(k) =>
+				k !== hclStringLocal(hcl, "talos_image_cache_label_key") &&
+				k !== hclStringLocal(hcl, "talos_image_builder_label_key"),
+		),
 		toolDims: ["LABEL_VERSION", "LABEL_ARCH", "LABEL_LOCATION", "LABEL_SCHEMATIC"]
 			.map((n) => shellConst(sh2, n))
 			.filter((v) => v !== null)
@@ -440,6 +449,21 @@ LABEL_SCHEMATIC="alethia.io/talos-schematic"
 		run({ cacheTool: goodTool.replace('LABEL_LOCATION="alethia.io/talos-location"\n', "") }).some((f) =>
 			f.includes("dimensions have drifted"),
 		),
+	);
+
+	// ── The provenance key is exempt ONLY through its named local. ──
+	const withBuilder = goodTf.replace(
+		'  talos_image_cache_label_value = "talos-image"',
+		'  talos_image_cache_label_value = "talos-image"\n  talos_image_builder_label_key = "alethia.io/talos-built-by"',
+	);
+	ok("the builder provenance key, declared through its local, is not a key dimension", run({ tf: withBuilder }).length === 0);
+	const inlineBuilder = goodTf.replace(
+		'"alethia.io/talos-schematic"        = local.talos_schematic_key',
+		'"alethia.io/talos-schematic"        = local.talos_schematic_key\n    "alethia.io/talos-built-by"         = local.cluster_name',
+	);
+	ok(
+		"...but the same key written inline, without that local, is still a dimension and fails",
+		run({ tf: inlineBuilder }).some((f) => f.includes("dimensions have drifted")),
 	);
 
 	// ── An absent step is not an absent action. ──
