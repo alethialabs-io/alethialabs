@@ -47,12 +47,15 @@ variable "talos_version" {
 #
 #   "enabled"  (default) look the cache up; a hit skips the build entirely; a miss builds and stamps
 #              a persistent cache entry so the next apply hits. The entry carries NO `cluster` label,
-#              which is what makes it invisible to the per-run teardown sweep — see image.tf.
+#              which is what makes it invisible to the per-run teardown sweep — see image.tf. The
+#              cluster that built it does not own it: destroying that cluster FORGETS the entry
+#              (`lifecycle { destroy = false }`), because other clusters boot from it.
 #   "refresh"  skip the lookup; always build; stamp a NEWER entry, which wins the `most_recent`
 #              lookup from then on. THE INVALIDATION LEVER: it supersedes a poisoned or suspect
 #              cached snapshot without deleting anything, so a rollback is one more `refresh` away.
 #   "disabled" skip the lookup; always build; stamp NO cache entry. Exactly the pre-#3027 behaviour:
-#              a per-cluster image labelled `cluster=<name>`, reclaimed by the run's own teardown.
+#              a per-cluster image (`imager_image.<arch>_cluster`) labelled `cluster=<name>`, deleted
+#              with its cluster and reclaimed by the run's own teardown.
 #              This is also the escape hatch from the lookup's trustworthiness gate — see image.tf.
 #
 # Cache entries are RETAINED INDEFINITELY and nothing deletes them on a timer. Reclaiming is a

@@ -32,14 +32,15 @@ mock_provider "imager" {}
 
 # Each architecture's Talos snapshot gets its OWN id, so a pool that boots the wrong architecture's
 # image is told apart from one that boots the right one. (Left to mock_provider, both ids are the
-# same generated value, and the per-arch image assertion below could not fail.)
+# same generated value, and the per-arch image assertion below could not fail.) This file runs with
+# `talos_image_cache = "disabled"`, whose build is the per-cluster `imager_image.<arch>_cluster`.
 override_resource {
-  target = imager_image.arm64
+  target = imager_image.arm64_cluster
   values = { image_id = "talos-arm64-snapshot" }
 }
 
 override_resource {
-  target = imager_image.amd64
+  target = imager_image.amd64_cluster
   values = { image_id = "talos-amd64-snapshot" }
 }
 

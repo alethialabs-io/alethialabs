@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	goversion "github.com/hashicorp/go-version"
 	"github.com/hashicorp/terraform-exec/tfexec"
 	tfjson "github.com/hashicorp/terraform-json"
 
@@ -357,9 +358,48 @@ func (t *TofuCLI) PlanDestroy(ctx context.Context, varFile, planOutFile string) 
 func (t *TofuCLI) Apply(ctx context.Context, planFile string) error {
 	fmt.Println("Applying OpenTofu plan...")
 	// The argv terraform-exec's Apply(DirOrPlan) builds with its defaults (apply.go
-	// buildApplyArgs), kept identical so moving off it changes nothing tofu sees.
-	return t.runStateWriting(ctx, "apply", "-no-color", "-auto-approve", "-input=false",
-		"-lock=true", "-parallelism=10", "-refresh=true", planFile)
+	// buildApplyArgs), kept identical so moving off it changes nothing tofu sees — plus
+	// forgetTolerantArgs, which only a destroy-mode plan reacts to.
+	args := []string{"apply", "-no-color", "-auto-approve", "-input=false",
+		"-lock=true", "-parallelism=10", "-refresh=true"}
+	args = append(args, t.forgetTolerantArgs()...)
+	args = append(args, planFile)
+	return t.runStateWriting(ctx, args...)
+}
+
+// forgetTolerantMinVersion is the first OpenTofu release with both `lifecycle { destroy = false }`
+// and the `-suppress-forget-errors` flag on `destroy` and `apply` (OpenTofu 1.12.0 CHANGELOG).
+const forgetTolerantMinVersion = "1.12.0"
+
+// supportsSuppressForgetErrors reports whether OpenTofu version v accepts `-suppress-forget-errors`.
+// An unparseable version answers false: passing an unknown flag fails the whole command, so the
+// safe direction for an engine we cannot read is to leave the flag off.
+func supportsSuppressForgetErrors(v string) bool {
+	got, err := goversion.NewVersion(normalizeVersion(v))
+	if err != nil {
+		return false
+	}
+	return got.GreaterThanOrEqual(goversion.Must(goversion.NewVersion(forgetTolerantMinVersion)))
+}
+
+// forgetTolerantArgs returns the flags that let a teardown succeed when the configuration hands an
+// object OUT of state instead of deleting it (`lifecycle { destroy = false }`).
+//
+// Without the flag, `tofu destroy` — and `tofu apply` of a saved `plan -destroy` — forgets such an
+// object correctly and then EXITS 1 ("Destroy was successful but left behind forgotten
+// instances"). The Hetzner template declares exactly that on its shared Talos image cache entry
+// (infra/templates/project/hetzner/image.tf): the snapshot one environment built is the image
+// every other environment in the project boots from, so destroying the builder must forget it,
+// not delete it. Reading that designed outcome as a failed destroy would leave the job red with
+// every resource gone. The objects are still listed as forgotten in the job log, which is what the
+// error existed to say.
+//
+// Only on an engine that has the flag (OpenTofu >= 1.12.0). On a non-destroy apply it is inert.
+func (t *TofuCLI) forgetTolerantArgs() []string {
+	if supportsSuppressForgetErrors(t.version) {
+		return []string{"-suppress-forget-errors"}
+	}
+	return nil
 }
 
 // Destroy runs `tofu destroy`. A cancelled ctx interrupts it gracefully and waits for it to exit
@@ -372,6 +412,7 @@ func (t *TofuCLI) Destroy(ctx context.Context, varFile string) error {
 		args = append(args, "-var-file="+varFile)
 	}
 	args = append(args, "-lock=true", "-parallelism=10", "-refresh=true")
+	args = append(args, t.forgetTolerantArgs()...)
 	return t.runStateWriting(ctx, args...)
 }
 

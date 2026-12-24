@@ -29,9 +29,20 @@ known(rc, attr) if {
 # Every snapshotted run plans against an empty state, so any other action (delete, replace, update)
 # means the config itself is incoherent — e.g. a resource keyed on a value that changes within the
 # same plan. It would show up for a customer as a replace on their FIRST apply.
+#
+# The rule judges only plans that ARE from an empty state — none of its changes had a prior object
+# (`change.before` is null throughout). A snapshotted run that plans over state an earlier `apply`
+# run left (hetzner's image_cache_ownership.tftest.hcl, which pins a `forget`) is judged by the
+# other rules, never mistaken for an incoherent fresh plan.
 allowed_fresh_actions := {"create", "no-op", "read"}
 
+stateful_plan if {
+	some rc in managed
+	rc.change.before != null
+}
+
 deny contains msg if {
+	not stateful_plan
 	some rc in managed
 	some a in rc.change.actions
 	not allowed_fresh_actions[a]
@@ -124,4 +135,20 @@ deny contains msg if {
 	talos_plan
 	input.output_changes.kubeconfig
 	msg := "a Talos template must not output a kubeconfig: it would put a system:masters credential in state"
+}
+
+# ── 7. A shared Talos image-cache entry is never DELETED by a cluster's plan. ─────────────────────
+# A cache entry (`alethia.io/cache=talos-image`, hetzner image.tf) is built by one cluster and booted
+# from by every other cluster in the Hetzner project. The builder hands it off with
+# `lifecycle { destroy = false }`, so leaving its config — `count` to 0, or a teardown — is a
+# `forget`. A `delete` would take down the image other live environments depend on. The private
+# per-cluster image (`talos_image_cache = "disabled"`, `cluster`-labelled, no cache label) is
+# deleted with its cluster and is not this rule. The label string mirrors image.tf's
+# `talos_image_cache_label_key` / `_value`.
+deny contains msg if {
+	some rc in managed
+	rc.type == "imager_image"
+	"delete" in rc.change.actions
+	rc.change.before.labels["alethia.io/cache"] == "talos-image"
+	msg := sprintf("%s: deletes a SHARED Talos image-cache entry other clusters boot from; it must be forgotten (lifecycle { destroy = false }), never deleted", [rc.address])
 }

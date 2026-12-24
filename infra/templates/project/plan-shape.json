@@ -3,6 +3,9 @@
   "aws": [{ "file": "nodepool_contract.tftest.hcl", "run": "nodepool_defaults_plan" }],
   "azure": [{ "file": "nodepool_contract.tftest.hcl", "run": "nodepool_defaults_plan" }],
   "gcp": [{ "file": "nodepool_contract.tftest.hcl", "run": "nodepool_defaults_plan" }],
-  "hetzner": [{ "file": "nodepool_contract.tftest.hcl", "run": "nodepool_defaults_plan" }],
+  "hetzner": [
+    { "file": "nodepool_contract.tftest.hcl", "run": "nodepool_defaults_plan" },
+    { "file": "image_cache_ownership.tftest.hcl", "run": "a_newer_entry_from_another_cluster_forgets_the_builders_image" }
+  ],
   "alibaba": [{ "file": "checks_cluster.tftest.hcl", "run": "a_project_that_sets_nothing_gets_the_node_pool_it_had" }]
 }
