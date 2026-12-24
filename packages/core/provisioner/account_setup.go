@@ -61,6 +61,11 @@ type AccountSetupFinding struct {
 	Missing []string `json:"missing"`
 	// Address is the tofu address of the first resource refused for this cause, when tofu named one.
 	Address string `json:"address,omitempty"`
+	// Class is the execution_metadata.failure_class: AccountSetupFailureClass, or, for an account-level
+	// block (account_block.go), AccountRestrictedFailureClass or QuotaFailureClass.
+	Class string `json:"class"`
+	// what and fix are an account-level block's two clauses (account_block.go); empty for ACK set-up.
+	what, fix string
 }
 
 // Hint is the user-facing advice: what the account lacks and the two ways to set it up.
@@ -68,6 +73,9 @@ func (f AccountSetupFinding) Hint() string {
 	where := ""
 	if f.Address != "" {
 		where = ", at " + f.Address
+	}
+	if f.what != "" {
+		return f.what + "; " + f.fix + " (" + f.Cloud + " " + f.Code + where + ")"
 	}
 	fix := "re-run the Alibaba connection setup (it activates ACK and creates its service roles), or open " +
 		"https://cs.console.aliyun.com once as the account owner and accept its prompts, then deploy again"
@@ -103,7 +111,7 @@ func ackRolesNamedIn(text string) []string {
 // accountSetupBlockOf reads one error block; ok is false when it is not an account set-up failure.
 func accountSetupBlockOf(block string) (AccountSetupFinding, bool) {
 	code := firstSubmatch(reAlibabaCode, block)
-	f := AccountSetupFinding{Cloud: "alibaba", Code: code, Address: firstSubmatch(reWithAddr, block)}
+	f := AccountSetupFinding{Cloud: "alibaba", Code: code, Class: AccountSetupFailureClass, Address: firstSubmatch(reWithAddr, block)}
 	switch code {
 	case "ErrorNotEnabled":
 		// ACK's own code for a service that was never activated. Other products may reuse the code, so
@@ -125,12 +133,13 @@ func accountSetupBlockOf(block string) (AccountSetupFinding, bool) {
 			return f, true
 		}
 	}
-	return AccountSetupFinding{}, false
+	return accountBlockOf(block)
 }
 
 // ClassifyAccountSetupError reports whether text is a failure on a cloud account that was not set up
-// for a service, and which: the FIRST such cause, with every missing ACK role the same code named
-// across the blocks. PURE: no cloud calls.
+// for a service, or that an account-level block refused (account_block.go: a restriction or a quota),
+// and which: the FIRST such cause, with every missing ACK role the same code named across the blocks.
+// The finding's Class says which failure_class it is. PURE: no cloud calls.
 func ClassifyAccountSetupError(text string) (AccountSetupFinding, bool) {
 	var first AccountSetupFinding
 	found := false
@@ -143,7 +152,7 @@ func ClassifyAccountSetupError(text string) (AccountSetupFinding, bool) {
 			first, found = f, true
 			continue
 		}
-		if f.Code != first.Code {
+		if f.Code != first.Code || f.what != "" {
 			continue
 		}
 		for _, m := range f.Missing {
