@@ -82,7 +82,8 @@ in another resource group.
 
 | Resource | Detail |
 | --- | --- |
-| User-assigned managed identity | A plain ARM resource in your subscription. |
+| Resource group `alethia-connector` | Holds the managed identity. The setup creates it in the first region that your subscription's policy allows, or in `--location <region>`. |
+| User-assigned managed identity | `alethia-provisioner`, a plain ARM resource in that group. |
 | Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
 | `alethia-identity-readonly` lock | A read-only lock on the managed identity, so no role can change its trust. Running the setup again lifts and restores it. |
@@ -95,8 +96,19 @@ Registry, Key Vault, Storage, Service Bus, Cosmos DB, WAF policies, and the mana
 in-cluster workloads.
 
 Its one escalation-grade permission, `roleAssignments/write`, has an ABAC condition. It can assign
-only the **DNS Zone Contributor** role, so the identity cannot make itself Owner. Details are in
-[Security](/concepts/security#per-cloud).
+only six built-in roles that the templates use:
+
+- **DNS Zone Contributor**, for external-dns.
+- **Key Vault Secrets User**, for the external-secrets workload identity.
+- **Key Vault Secrets Officer**, so that the provisioner can seed secrets.
+- **Azure Kubernetes Service RBAC Cluster Admin**, so that the runner can install ArgoCD in the
+  cluster.
+- **Key Vault Crypto Officer**, so that the provisioner can create the key that encrypts Kubernetes
+  Secrets.
+- **Key Vault Crypto User**, so that the AKS identity can use that key.
+
+Owner, Contributor and User Access Administrator are not in the list, so the identity cannot make
+itself Owner. Details are in [Security](/concepts/security#per-cloud).
 
 ## Check that it worked
 

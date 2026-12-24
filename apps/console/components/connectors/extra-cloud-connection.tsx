@@ -66,7 +66,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 	return (
 		<ConnectSheetShell
 			badgeLabel="Encrypted"
-			intro={`${meta.name} has no role federation, so Alethia connects with a scoped API token you create. It's encrypted at rest and only decrypted on the runner at provision time — never in a project snapshot.`}
+			intro={`${meta.name} has no role federation, so Alethia connects with a scoped API token you create. It's encrypted at rest, decrypted only to check the connection and on the runner at provision time, and never written into a project snapshot.`}
 			howItWorks={
 				<>
 					<p>1. Create an API token in {meta.name}, scoped to just what provisioning needs.</p>
@@ -84,7 +84,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 				verifyingText={`Testing your ${meta.name} token against the ${meta.name} API.`}
 				stored={
 					<StoredNote
-						stored={`your ${meta.name} API token, encrypted at rest (AES-GCM) — decrypted only on the runner at provision time.`}
+						stored={`your ${meta.name} API token, encrypted at rest (AES-GCM) — decrypted only to check the connection and on the runner at provision time.`}
 						revoke={`delete the token in ${meta.name} at any time to cut Alethia's access.`}
 					/>
 				}
