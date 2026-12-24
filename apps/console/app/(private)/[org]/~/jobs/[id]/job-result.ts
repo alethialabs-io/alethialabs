@@ -63,6 +63,14 @@ interface PlanOutcome {
 	cost: { delta: string | null; total: string | null } | null;
 }
 
+/**
+ * A deploy's result: it applied its plan. There is no count to state — the plan job has those — so
+ * the block says where the result is: the cluster, the Evidence receipt, the project's board.
+ */
+interface DeployOutcome {
+	kind: "deploy";
+}
+
 /** A result exists on the job and could not be read. */
 interface UnreadableOutcome {
 	kind: "unreadable";
@@ -70,7 +78,7 @@ interface UnreadableOutcome {
 }
 
 /** What the result block shows for a job; null when the job carries no structured result. */
-export type JobResult = DriftOutcome | PlanOutcome | UnreadableOutcome | null;
+export type JobResult = DriftOutcome | PlanOutcome | DeployOutcome | UnreadableOutcome | null;
 
 /**
  * The plan's cost line from a stored breakdown: the monthly CHANGE (a signed delta) and the monthly
@@ -125,12 +133,14 @@ const resultKeysSchema = z.object({
 
 /**
  * Reads the structured result of a FINISHED, SUCCESSFUL job. Anything other than a successful
- * DETECT_DRIFT or PLAN has no block (a failure keeps its own error panel), and so does a job whose
+ * DETECT_DRIFT, PLAN or DEPLOY has no block (a failure keeps its own error panel), and so does a job whose
  * metadata carries no result at all. `execution_metadata` is taken as `unknown` on purpose: the
  * column is typed `ExecutionMetadata`, and that type is a promise this function does not rely on.
  */
 export function readJobResult(job: { job_type: string; status: string; execution_metadata: unknown }): JobResult {
 	if (job.status !== "SUCCESS") return null;
+	// A successful deploy's result is that it happened; nothing on the row is read for it.
+	if (job.job_type === "DEPLOY") return { kind: "deploy" };
 	const meta = resultKeysSchema.safeParse(job.execution_metadata);
 	if (!meta.success) return null;
 	const { drift_posture, plan_result, cost_breakdown } = meta.data;
