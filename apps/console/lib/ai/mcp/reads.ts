@@ -26,7 +26,8 @@ import { blockerWire } from "@/lib/deletion/describe";
 import type { PlanIacEngine } from "@/lib/iac-engine/metadata";
 import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
-import { type HandledTool, McpToolRefusal, served } from "./served";
+import { capList, capObjectLists, jsonBytes, RESULT_FIELD_BYTES } from "./result-cap";
+import { type HandledTool, type HandlerContext, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
 
 type ReadToolSet = ReturnType<typeof readTools>;
@@ -72,6 +73,9 @@ interface JobSummary {
 	completed_at: string | null;
 }
 
+/** A console page a capped document points to for the whole of it. */
+export type ConsolePage = { kind: "job"; id: string } | { kind: "evidence" } | { kind: "connectors" };
+
 /** A delete `list_delete_blockers` asks about, as the console dialog's read takes it. */
 export type DeleteBlockersTarget = z.output<typeof deleteBlockersInput>;
 
@@ -113,6 +117,11 @@ export interface ReadDeps {
 	 * delete dialog opens on (`readDeleteBlockers`), which authorizes the target itself.
 	 */
 	deleteBlockers(target: DeleteBlockersTarget): Promise<DeleteBlockersView>;
+	/**
+	 * The console path of `page` in organization `orgId`, or null when the organization has no slug
+	 * to address it by. Read only when a document was cut, so an answer that fits costs no lookup.
+	 */
+	consolePath(orgId: string, page: ConsolePage): Promise<string | null>;
 }
 
 /** The declared reads this module serves. */
@@ -168,6 +177,35 @@ function usdMinor(major: number): Money {
 function page<T>(items: T[], limit: number | undefined): { items: T[]; truncated: boolean } {
 	const max = limit ?? DEFAULT_LIST_LIMIT;
 	return { items: items.slice(0, max), truncated: items.length > max };
+}
+
+/** How a verify report's controls are ordered before a cut: failing first, then warning, then the rest. */
+const CONTROL_RANK: Readonly<Record<string, number>> = { fail: 0, warn: 1 };
+
+/** True for a JSON object. */
+function isJsonRecord(value: unknown): value is Record<string, z.output<ReturnType<typeof z.json>>> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A verify report cut to {@link RESULT_FIELD_BYTES}. Only when it is over the cap are its controls
+ * reordered, failing first, so the controls a cut keeps are the ones a reader needs before an apply;
+ * a report that fits is answered exactly as stored. The summary is kept whole either way.
+ */
+export function capVerifyReport(report: z.output<typeof jsonObject>): { doc: z.output<typeof jsonObject>; omitted: number } {
+	if (jsonBytes(report) <= RESULT_FIELD_BYTES) return { doc: report, omitted: 0 };
+	const controls = report.controls;
+	if (!Array.isArray(controls)) return capObjectLists(report);
+	const rank = (control: unknown) =>
+		isJsonRecord(control) && typeof control.status === "string" ? (CONTROL_RANK[control.status] ?? 2) : 2;
+	const ordered = controls.map((control, i) => ({ control, i })).sort((a, b) => rank(a.control) - rank(b.control) || a.i - b.i);
+	return capObjectLists({ ...report, controls: ordered.map(({ control }) => control) });
+}
+
+/** The absolute console URL of `page`, or null. */
+async function consoleUrl(deps: ReadDeps, ctx: HandlerContext, page: ConsolePage): Promise<string | null> {
+	const path = await deps.consolePath(ctx.actor.orgId, page);
+	return path === null ? null : new URL(path, ctx.appOrigin).toString();
 }
 
 /** The refusal an id that does not resolve answers with. */
@@ -267,7 +305,7 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 			}
 		}),
 
-		get_resource: served(EXTERNAL_TOOLS.get_resource, async ({ kind, id, environment_id: environmentId }) => {
+		get_resource: served(EXTERNAL_TOOLS.get_resource, async ({ kind, id, environment_id: environmentId }, ctx) => {
 			switch (kind) {
 				case "project": {
 					const project = await deps.getProject(id);
@@ -303,21 +341,45 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 				case "drift": {
 					const drift = await deps.getDrift(id, environmentId);
 					if (drift.status === "no_data") {
-						return { kind, resource: { has_data: false, in_sync: null, drifted: [], scanned_at: null } };
+						return {
+							kind,
+							resource: {
+								has_data: false,
+								in_sync: null,
+								drifted: [],
+								scanned_at: null,
+								truncated: false,
+								omitted: 0,
+								console_url: null,
+							},
+						};
 					}
+					const drifted = capList(toJsonArray(drift.drifted));
 					return {
 						kind,
 						resource: {
 							has_data: true,
 							in_sync: drift.in_sync ?? null,
-							drifted: toJsonArray(drift.drifted),
+							drifted: drifted.items,
 							scanned_at: isoOrNull(drift.scanned_at),
+							truncated: drifted.omitted > 0,
+							omitted: drifted.omitted,
+							console_url: drifted.omitted > 0 ? await consoleUrl(deps, ctx, { kind: "evidence" }) : null,
 						},
 					};
 				}
 				case "cloud_inventory": {
-					const inventory = await deps.getCloudInventory(id);
-					return { kind, resource: { cloud_identity_id: id, inventory: toJsonObject(inventory) } };
+					const inventory = capObjectLists(toJsonObject(await deps.getCloudInventory(id)));
+					return {
+						kind,
+						resource: {
+							cloud_identity_id: id,
+							inventory: inventory.doc,
+							truncated: inventory.omitted > 0,
+							omitted: inventory.omitted,
+							console_url: inventory.omitted > 0 ? await consoleUrl(deps, ctx, { kind: "connectors" }) : null,
+						},
+					};
 				}
 				case "scan": {
 					const scan = await deps.getScan(id);
@@ -337,17 +399,22 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 			}
 		}),
 
-		get_plan_result: served(EXTERNAL_TOOLS.get_plan_result, async ({ job_id: jobId }) => {
+		get_plan_result: served(EXTERNAL_TOOLS.get_plan_result, async ({ job_id: jobId }, ctx) => {
 			// The in-app read authorizes the caller for the job; the facts are read only after it.
 			const result = await deps.getPlanResult(jobId);
 			const facts = await deps.planFacts(jobId);
+			const report = result.verify_result ? capVerifyReport(toJsonObject(result.verify_result)) : null;
+			const omitted = report?.omitted ?? 0;
 			return {
 				job_id: jobId,
 				status: result.status,
 				error: result.error,
 				...facts,
 				verify_verdict: result.verify_verdict,
-				verify_result: result.verify_result ? toJsonObject(result.verify_result) : null,
+				verify_result: report?.doc ?? null,
+				verify_result_truncated: omitted > 0,
+				verify_result_omitted: omitted,
+				console_url: omitted > 0 ? await consoleUrl(deps, ctx, { kind: "job", id: jobId }) : null,
 				output_keys: result.output_keys,
 			};
 		}),
