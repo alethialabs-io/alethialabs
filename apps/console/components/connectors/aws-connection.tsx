@@ -6,7 +6,7 @@ import { coerceEnum } from "@/lib/coerce";
 import { Button } from "@repo/ui/button";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
+import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import {
@@ -34,7 +34,7 @@ const CLOUD_SHELL_URL = "https://console.aws.amazon.com/cloudshell/home";
  */
 export function AwsConnection({ session }: { session: ConnectSession }) {
 	// OIDC-only + cloud-shell, at GCP parity: the browser CloudShell script is the default path,
-	// Terraform for IaC teams.
+	// OpenTofu for IaC teams.
 	const [method, setMethod] = useState<"terraform" | "cli">("cli");
 	// A re-run of an existing account's setup names that account up front.
 	const prefillArn = session.prefill?.roleArn ?? "";
@@ -68,7 +68,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 		...pairing.args,
 		...accountArgs,
 	]);
-	const terraformCmd = connectorModuleCommand("aws", "terraform", session.trustSubject, issuerUrl);
+	const tofuCmd = connectorModuleCommand("aws", session.trustSubject, issuerUrl);
 
 	/** A paste of the script's whole output keeps only the role ARN in it. */
 	const onArnPaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -148,7 +148,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 			howItWorks={
 				<>
 					<p>
-						1. Run the setup script in AWS CloudShell (or apply the Terraform module) — it
+						1. Run the setup script in AWS CloudShell (or apply the OpenTofu module) — it
 						creates an IAM OIDC provider trusting Alethia&apos;s issuer and a role that trusts it.
 					</p>
 					<p>
@@ -182,13 +182,13 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 						<>
 							<b className="text-foreground">AWS CLI / CloudShell</b> runs a script from the
 							browser (nothing to install).{" "}
-							<b className="text-foreground">Terraform</b> is for teams that manage
+							<b className="text-foreground">OpenTofu</b> is for teams that manage
 							infrastructure as code. Both create the same keyless role.
 						</>
 					}
 					tabs={[
 						{ id: "cli", label: "AWS CLI / CloudShell", sub: "Run a script in the browser", icon: <Terminal className="h-3.5 w-3.5" /> },
-						{ id: "terraform", label: "Terraform / IaC", sub: "Infrastructure as Code", icon: <Terminal className="h-3.5 w-3.5" /> },
+						{ id: "terraform", label: "OpenTofu / IaC", sub: "Infrastructure as Code", icon: <Terminal className="h-3.5 w-3.5" /> },
 					]}
 				/>
 
@@ -232,15 +232,16 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 					</div>
 				) : (
 					<div className="space-y-6">
-						<Step n={1} title="Apply the Terraform module">
+						<Step n={1} title="Apply the OpenTofu module">
 							<p className="max-w-sm text-muted-foreground text-xs">
 								Creates the IAM OIDC provider + role that trust the Alethia issuer, pinned to this
 								organization. Run the command below — it names this organization&apos;s subject.
 							</p>
 							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
-								<span className="min-w-0 break-all">{terraformCmd}</span>
-								<CopyButton text={terraformCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
+								<span className="min-w-0 break-all">{tofuCmd}</span>
+								<CopyButton text={tofuCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							<TofuOrTerraformNote />
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
 									type="button"

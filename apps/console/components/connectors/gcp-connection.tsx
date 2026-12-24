@@ -9,7 +9,7 @@ import { FieldHelp } from "@repo/ui/field-help";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { Textarea } from "@repo/ui/textarea";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
+import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -41,7 +41,7 @@ const DEFAULTS: GcpConnectValues = { mode: "ids", projectId: "", projectNumber: 
  * Connect a GCP project. The project ID is asked FIRST, because the setup command needs it: typed
  * once here, it is written into the command to copy, so the person never types it twice. The
  * project number is the one value only the script can tell them; pasting the script's whole output
- * into either field fills both. A Terraform or custom setup can paste the credential config instead.
+ * into either field fills both. An OpenTofu or custom setup can paste the credential config instead.
  * Every field says what is wrong with it — nothing is a disabled button with no reason (B-04).
  */
 export function GcpConnection({ session }: { session: ConnectSession }) {
@@ -83,8 +83,8 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 		projectId,
 		GCP_PROJECT_ID_REGEX,
 	);
-	const terraformCmd = commandWith(
-		connectorModuleCommand("gcp", "terraform", session.trustSubject, issuerUrl, ['-var "project_id=YOUR_PROJECT_ID"']),
+	const tofuCmd = commandWith(
+		connectorModuleCommand("gcp", session.trustSubject, issuerUrl, ['-var "project_id=YOUR_PROJECT_ID"']),
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,
@@ -145,7 +145,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 					<div className="flex items-center gap-1.5">
 						<FormLabel className="font-medium text-xs">Project number</FormLabel>
 						<FieldHelp title="Project number">
-							The setup prints it as <code className="text-foreground">Project Number</code> (Terraform:
+							The setup prints it as <code className="text-foreground">Project Number</code> (OpenTofu:
 							the <code className="text-foreground">project_number</code> output). Paste the whole output
 							here and both fields fill in.
 						</FieldHelp>
@@ -176,7 +176,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 						<FormLabel className="font-medium text-xs">Credential config JSON</FormLabel>
 						<FieldHelp title="Credential config JSON">
 							The full config from{" "}
-							<code className="text-foreground">terraform output credential_config</code>, or what the script
+							<code className="text-foreground">tofu output credential_config</code>, or what the script
 							prints between START and END CONFIG. It holds no secret.
 						</FieldHelp>
 					</div>
@@ -201,7 +201,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 			howItWorks={
 				<>
 					<p>
-						1. Run the setup script (or apply the Terraform module) — it creates a Workload Identity
+						1. Run the setup script (or apply the OpenTofu module) — it creates a Workload Identity
 						Pool + OIDC provider trusting Alethia&apos;s issuer and a provisioner service account.
 					</p>
 					<p>
@@ -228,7 +228,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 			>
 				{mode === "config" ? (
 					<div className="space-y-6">
-						<Step n={1} title="Run the setup or apply the Terraform module">
+						<Step n={1} title="Run the setup or apply the OpenTofu module">
 							<p className="text-muted-foreground text-xs">
 								Then paste the credential config it produces. Alethia stores only that trust
 								configuration.
@@ -248,13 +248,13 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 								<>
 									<b className="text-foreground">gcloud CLI</b> runs a script in Google Cloud Shell —
 									nothing to install, works from the browser.{" "}
-									<b className="text-foreground">Terraform</b> is for teams that manage infrastructure
+									<b className="text-foreground">OpenTofu</b> is for teams that manage infrastructure
 									as code. Both create the same resources.
 								</>
 							}
 							tabs={[
 								{ id: "gcloud", label: "gcloud CLI", sub: "Cloud Shell", icon: <Terminal className="h-3.5 w-3.5" /> },
-								{ id: "terraform", label: "Terraform", sub: "IaC", icon: <Terminal className="h-3.5 w-3.5" /> },
+								{ id: "terraform", label: "OpenTofu", sub: "IaC", icon: <Terminal className="h-3.5 w-3.5" /> },
 							]}
 						/>
 						{method === "gcloud" ? (
@@ -298,11 +298,12 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 							</div>
 						) : (
 							<div className="space-y-6">
-								<Step n={1} title="Apply the Terraform module">
+								<Step n={1} title="Apply the OpenTofu module">
 									<div className="flex items-start gap-2 overflow-x-auto rounded-md border border-border/50 bg-muted/20 p-2.5 font-mono text-ui-xs text-foreground">
-										<span className="min-w-0 break-all">{terraformCmd}</span>
-										<CopyButton text={terraformCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
+										<span className="min-w-0 break-all">{tofuCmd}</span>
+										<CopyButton text={tofuCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 									</div>
+									<TofuOrTerraformNote />
 									<div className="flex flex-wrap items-center gap-3">
 										<Button
 											type="button"
