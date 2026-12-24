@@ -106,6 +106,8 @@ export async function readJob(jobId: string) {
  * note is deliberately not here — it is untrusted text and this page has no use for it.
  */
 export interface JobApproval {
+	/** The request's id: the approvals page opens its decision sheet from it (`approvalsPath`). */
+	id: string;
 	operation: (typeof applyApprovals.$inferSelect)["operation"];
 	status: (typeof applyApprovals.$inferSelect)["status"];
 	requested_at: string;
@@ -258,6 +260,7 @@ export async function readJobDetail(jobId: string) {
 			// Reached only for a job the reader may see; the approval rows follow their plan (RLS).
 			const [request] = await tx
 				.select({
+					id: applyApprovals.id,
 					operation: applyApprovals.operation,
 					status: applyApprovals.status,
 					created_at: applyApprovals.created_at,
@@ -271,6 +274,7 @@ export async function readJobDetail(jobId: string) {
 				.limit(1);
 			if (request) {
 				approval = {
+					id: request.id,
 					operation: request.operation,
 					status: request.status,
 					requested_at: request.created_at.toISOString(),
