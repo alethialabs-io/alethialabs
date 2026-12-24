@@ -304,7 +304,8 @@
 		"steps": {
 			"changes": "Design changes",
 			"plan": "Plan"
-		}
+		},
+		"deployStep": "Deploy"
 	},
 	"reviewPlan": {
 		"notQueued": "The plan was not queued. {reason}",
@@ -398,7 +399,10 @@
 			"deploying": "Deploying…",
 			"deployNow": "Deploy now",
 			"retry": "Try again"
-		}
+		},
+		"deploy": "Deploy",
+		"queued": "Deploy queued",
+		"waitingExplanation": "It starts when a runner picks it up. If your organization asks for an approval first, it waits for that: an approval can take up to 60 minutes. The job page shows what it is waiting on."
 	},
 	"proposalReview": {
 		"sourceRepository": "Source repository",
@@ -500,5 +504,40 @@
 		"description": "Where this environment's cluster and resources run.",
 		"destroyFirst": "This environment may have resources in {region}. On this cloud a plan in another region cannot see them, so they would be left running. Destroy the environment first, then change its region.",
 		"recreates": "Changing the region recreates this environment's resources in the new region. Data in them is not moved. The review lists each resource before anything changes."
+	},
+	"runMenu": {
+		"trigger": "Run",
+		"heading": "Run on this environment",
+		"rescansElsewhere": "Chart and IaC rescans live on their own cards.",
+		"job": {
+			"plan": "Plan",
+			"audit": "Audit",
+			"drift": "Detect drift",
+			"probe": "Probe cluster"
+		},
+		"queued": {
+			"plan": "Plan queued",
+			"audit": "Audit queued",
+			"drift": "Drift detection queued",
+			"probe": "Cluster probe queued"
+		}
+	},
+	"deployBlock": {
+		"cloudNotOffered": "{message} This environment cannot be planned or deployed until its cloud account is on an available cloud.",
+		"jobRunning": "{operation, select, DEPLOY {A deploy} DESTROY {A destroy} AUDIT {An audit} DETECT_DRIFT {A drift check} PROBE_CLUSTER {A cluster probe} other {A job}} {waiting, select, yes {is queued for this environment and has not started} other {is running on this environment}}. Deploy again when it has finished.",
+		"issues": "The design has {count, plural, one {# issue. Fix it} other {# issues. Fix them}} before planning.",
+		"unsavedEdits": "The design changed since the plan: {count, plural, one {# change} other {# changes}} not saved. Run plan saves the design and plans it.",
+		"stagedOperations": "{count, plural, one {# add-on change staged outside the design. Apply it} other {# add-on changes staged outside the design. Apply them}} (that writes to this environment now; the cluster changes on the next deploy) or discard {count, plural, one {it in step 1} other {them in step 1}}, then deploy.",
+		"justSaved": "The design was just saved. Checking whether the plan is still the one to deploy.",
+		"planLoading": "Checking for this environment's latest plan.",
+		"planUnknown": "The latest plan could not be read, so there is nothing to deploy from.",
+		"noPlan": "No plan yet. A deploy applies a plan you have seen, so run one first.",
+		"planWaiting": "The plan is queued and has not started. Deploy is available when it has finished.",
+		"planRunning": "The plan is running. Deploy is available when it has finished.",
+		"planFailed": "The plan failed, so there is nothing to deploy. Fix what it reports and run it again.",
+		"planCancelled": "The plan was cancelled before it finished. Run it again.",
+		"designChanged": "The design changed since the plan: it was saved after the plan ran. Run the plan again.",
+		"runSincePlan": "Something ran on this environment since the plan, so the plan no longer describes it. Run the plan again.",
+		"notReviewed": "This plan is current for the saved design, but it has not been confirmed in this session. Check what it lists, then choose Use this plan."
 	}
 }

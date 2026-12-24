@@ -225,6 +225,10 @@ entries:
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/i18n/messages/en/design.json
+    phrase: "Apply"
+    count: 2
+    reason: "applying staged add-on changes to the environment record (deployBlock.stagedOperations, moved from changeset-status.ts), not queueing a job"
+  - file: apps/console/i18n/messages/en/design.json
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
