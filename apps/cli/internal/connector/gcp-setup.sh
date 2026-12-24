@@ -292,6 +292,23 @@ ui_flag_value() {
   printf '%s' "$2"
 }
 
+# The Alethia OIDC issuer (`--issuer <url>`, ALETHIA_ISSUER_URL or the positional form) must be an
+# https:// URL with a plain host: the cloud is about to trust tokens it signs, the TLS certificate of
+# that host is what AWS and Alibaba pin, and the one-time --pair code is posted to it. A plain-http
+# issuer would hand both to anyone on the path, so it is refused before any cloud call and before the
+# code leaves the shell. There is no override: every cloud fetches the issuer's discovery document
+# over the public internet, so a local http issuer could not work anyway.
+#   ui_issuer_check "${ISSUER_URL}"
+ui_issuer_check() {
+  local issuer="$1"
+  local re='^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$'
+  if [[ ! "${issuer}" =~ ${re} ]]; then
+    ui_die "The issuer must be an https:// URL, like https://alethialabs.io/api/oidc (got: ${issuer})." \
+      "The cloud trusts tokens this issuer signs, and the --pair code is sent to it, so plain http is refused." \
+      "Copy the setup command from the Alethia connect sheet again, or pass your console's https issuer with --issuer."
+  fi
+}
+
 # Connector auto-pairing: the one-time code the Alethia connect sheet put in the command
 # (`--pair <code>`, or ALETHIA_PAIR_CODE). Shape only — whether it is still live is the console's call.
 # Refused before anything changes, so a mangled command stops at once.
@@ -324,6 +341,11 @@ ui_pair_send() {
   local issuer="$1" org="$2" values="$3" url status log rc=0
   url="${issuer%/}"
   url="${url%/api/oidc}/api/connectors/pair"
+  # ui_issuer_check already refused anything else; this keeps the code off plain http regardless.
+  case "${url}" in
+    https://*) ;;
+    *) ui_warn "Not sending the values: the issuer is not https. Copy them below into the sheet instead."; return 0 ;;
+  esac
   log="$(ui_log)"
   ui_spin_start "Sending the values to the Alethia connect sheet"
   status="$(printf '{"code":%s,"org":%s,"values":{%s}}' "$(ui_json_str "${PAIR_CODE}")" "$(ui_json_str "${org}")" "${values}" \
@@ -564,6 +586,7 @@ if [[ ! "${SUBJECT}" =~ ${SUBJECT_RE} ]]; then
     "(The long form sets ALETHIA_CONNECTOR_SUBJECT=alethia:connector:org:<organization id> instead.)"
   exit 1
 fi
+ui_issuer_check "${ISSUER_URL}"
 ui_pair_check
 if ! command -v gcloud >/dev/null 2>&1; then
   ui_die "The Google Cloud CLI (gcloud) is not installed here." "Run this in Google Cloud Shell (https://shell.cloud.google.com), where it is ready and signed in."
