@@ -12,7 +12,7 @@ import { ListFooter } from "@/components/list/list-footer";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
-import { orgHref } from "@/lib/routing";
+import { jobDetailHref } from "@/lib/routing";
 import { useBoard } from "@/lib/canvas/store/canvas-store-provider";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { JobList } from "./job-list";
@@ -85,7 +85,7 @@ export function ActivityCard({
 				/>
 			) : (
 				<div className="space-y-3">
-					<JobList jobs={jobs} jobHref={(id) => `${orgHref(orgSlug)}/~/jobs?job=${id}`} />
+					<JobList jobs={jobs} jobHref={(id) => jobDetailHref(orgSlug, id)} />
 					<ListFooter list={list} />
 				</div>
 			)}

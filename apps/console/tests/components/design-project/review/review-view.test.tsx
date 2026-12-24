@@ -387,7 +387,7 @@ describe("ReviewView: Deploy is enabled only for a reviewed, current plan", () =
 		expect(await screen.findByText("Error: quota exceeded for vCPUs")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "View the plan log" })).toHaveAttribute(
 			"href",
-			`/acme/~/jobs?job=${PLAN}`,
+			`/acme/~/jobs/${PLAN}`,
 		);
 	});
 
@@ -460,7 +460,7 @@ describe("ReviewView: a deploy in flight", () => {
 		expect(waiting).toHaveTextContent(/approval can take up to 60 minutes/);
 		expect(within(waiting).getByRole("link", { name: "Open the job" })).toHaveAttribute(
 			"href",
-			"/acme/~/jobs?job=job-deploy",
+			"/acme/~/jobs/job-deploy",
 		);
 		expect(deployButton()).toBeDisabled();
 	});
