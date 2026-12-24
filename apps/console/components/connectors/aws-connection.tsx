@@ -10,8 +10,8 @@ import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/co
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import {
+	connectorModuleCommand,
 	connectorSetupCommand,
-	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
@@ -68,7 +68,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 		...pairing.args,
 		...accountArgs,
 	]);
-	const terraformCmd = `terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "issuer_url=${issuerUrl}"`;
+	const terraformCmd = connectorModuleCommand("aws", "terraform", session.trustSubject, issuerUrl);
 
 	/** A paste of the script's whole output keeps only the role ARN in it. */
 	const onArnPaste = (event: ClipboardEvent<HTMLInputElement>) => {

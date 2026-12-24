@@ -160,6 +160,36 @@ export function connectorSubjectVar(subject: string | null): string {
 	return `-var "${CONNECTOR_SUBJECT_VAR}=${subject ?? SUBJECT_UNAVAILABLE}"`;
 }
 
+/**
+ * The variable each cloud's connector module (`apps/console/public/connector-terraform/<cloud>.tf`)
+ * reads the issuer from. The modules default it to the hosted issuer, so a command that leaves it out
+ * makes a self-hosted console's customer trust the hosted service's issuer instead of this instance's,
+ * and the connection then fails to verify. The names differ per module; a test reads them from the
+ * module files.
+ */
+export const CONNECTOR_MODULE_ISSUER_VAR: Record<ConnectorSetupCloud, string> = {
+	aws: "issuer_url",
+	azure: "issuer_url",
+	gcp: "alethia_issuer_url",
+	alibaba: "alethia_issuer_url",
+};
+
+/**
+ * The `init && apply` command a connect sheet shows for a cloud's connector module: the
+ * organization's subject, this instance's issuer, then any cloud-specific `-var` arguments.
+ *   connectorModuleCommand("gcp", "terraform", subject, issuer, ['-var "project_id=…"'])
+ */
+export function connectorModuleCommand(
+	cloud: ConnectorSetupCloud,
+	tool: "terraform" | "tofu",
+	subject: string | null,
+	issuerUrl: string,
+	vars: readonly string[] = [],
+): string {
+	const issuerVar = `-var "${CONNECTOR_MODULE_ISSUER_VAR[cloud]}=${issuerUrl}"`;
+	return [`${tool} init && ${tool} apply`, connectorSubjectVar(subject), issuerVar, ...vars].join(" ");
+}
+
 // Azure needs NO platform app id: the customer's setup script creates a User-Assigned Managed
 // Identity in their own subscription and returns its client id, which the connect form collects
 // alongside the tenant + subscription ids. Azure federates off the same issuer
