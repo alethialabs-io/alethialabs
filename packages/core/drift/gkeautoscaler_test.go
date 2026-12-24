@@ -96,7 +96,7 @@ func TestTableG_AutoscalerNarrowings(t *testing.T) {
 		"the pool's id differs between the views (another pool)": {n: 4, drift: true, mutate: func(t *testing.T, plan *tfjson.Plan) {
 			after(t, plan, gkePool)["id"] = "projects/example-project/locations/europe-west3-a/clusters/c/nodePools/other"
 		}},
-		"the pool is under google-beta":{n: 4, drift: true, mutate: func(t *testing.T, plan *tfjson.Plan) {
+		"the pool is under google-beta": {n: 4, drift: true, mutate: func(t *testing.T, plan *tfjson.Plan) {
 			driftEntry(t, plan, gkePool).ProviderName = "registry.opentofu.org/hashicorp/google-beta"
 		}},
 		"another attribute changed too": {n: 4, drift: true, mutate: func(t *testing.T, plan *tfjson.Plan) {
