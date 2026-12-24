@@ -28,7 +28,8 @@
 #   C  Every ALB call that carries a `--Tag.` flag carries `--force`. B pins the two sites known
 #      today; C catches a third one added later without it.
 #   D  End to end through the EXIT CODE: a VERIFY_ONLY run over an empty account exits 0. With the
-#      refused flags the stub (like the real CLI) fails the ALB probe, the sweeper records it as
+#      refused flags (or a PageSize above 50 on the VPC-network listers) the stub, like the real CLI
+#      or API, fails that probe, the sweeper records it as
 #      UNVERIFIABLE, and it exits 4 — so D fails on the #2545 defect without reading any text.
 #
 # ⚠️ WHAT THIS DOES NOT PROVE. The stub's refusal rule is a fixture captured from the pinned CLI, not
@@ -77,6 +78,22 @@ if [ "$1" = "alb" ]; then
 		printf "ERROR: '%s' is not a valid parameter or flag. See \`aliyun help alb %s\`.\n" "$tagged" "$2" >&2
 		exit 1
 	fi
+fi
+# The VPC-network listers cap PageSize at 50 and the real API refuses more with InvalidParameter
+# (the error the nightly logged for runs 51312831852 and 51498102183); the stub refuses the same.
+if [ "$1" = "vpc" ]; then
+	case "$2" in
+	DescribeVpcs | DescribeVSwitches | DescribeNatGateways)
+		prev=""
+		for a in "$@"; do
+			if [ "$prev" = "--PageSize" ] && [ "$a" -gt 50 ] 2>/dev/null; then
+				echo "ERROR: SDK.ServerError ErrorCode: InvalidParameter Recommend: https://api.aliyun.com/troubleshoot?q=InvalidParameter&product=Vpc" >&2
+				exit 1
+			fi
+			prev="$a"
+		done
+		;;
+	esac
 fi
 case " $* " in
 *" GET /api/v1/clusters "*) printf '%s\n' "$ST_CLUSTERS" ;;
@@ -157,6 +174,9 @@ expect_call "$b_log" "B: ALB project-tag lister" \
 expect_call "$b_log" "B: ALB cluster-tag lister" \
 	alb ListLoadBalancers --force --Tag.1.Key ack.aliyun.com --Tag.1.Value "$CLUSTER_UNDER_TEST" --region "$REGION_UNDER_TEST"
 
+expect_call "$b_log" "B: NAT gateway lister (PageSize within its max of 50)" \
+	vpc DescribeNatGateways --PageSize 50 --Tag.1.Key alethia:project-id --Tag.1.Value "$TAG_VALUE" --region "$REGION_UNDER_TEST"
+
 alb_tagged="$(grep -c "^alb${SEP}.*${SEP}--Tag\." "$b_log" || true)"
 alb_unforced="$(grep "^alb${SEP}.*${SEP}--Tag\." "$b_log" | grep -vc "${SEP}--force${SEP}" || true)"
 if [ "${alb_tagged:-0}" -gt 0 ] && [ "${alb_unforced:-0}" = 0 ]; then
@@ -173,6 +193,12 @@ if [ "$d_rc" = 0 ]; then
 else
 	bad "D: VERIFY_ONLY over an empty account" "exit ${d_rc}, expected 0 (4 means a probe was refused); output: $(tr '\n' ' ' <"$d_log.out" | cut -c1-400)"
 fi
+
+# The residue listers run only on the no-leak path, so they are pinned on D's log, not B's.
+expect_call "$d_log" "D: VPC lister (PageSize within its max of 50)" \
+	vpc DescribeVpcs --PageSize 50 --Tag.1.Key alethia:project-id --Tag.1.Value "$TAG_VALUE" --region "$REGION_UNDER_TEST"
+expect_call "$d_log" "D: VSwitch lister (PageSize within its max of 50)" \
+	vpc DescribeVSwitches --PageSize 50 --Tag.1.Key alethia:project-id --Tag.1.Value "$TAG_VALUE" --region "$REGION_UNDER_TEST"
 
 if [ "$FAILS" -ne 0 ]; then
 	echo "✗ alibaba-cleanup-argv-test.sh: ${FAILS} failure(s)" >&2
