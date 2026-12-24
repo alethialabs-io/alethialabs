@@ -18,7 +18,7 @@
 # on Alethia's side, no AccessKey, nothing stored but the role ARN you paste back. Parity with
 # infra/connector/alibaba/main.tf (the aliyun-CLI equivalent of that Terraform module).
 #
-# Run in the Alibaba Cloud Shell (https://shell.aliyun.com) — the aliyun CLI + openssl are
+# Run in the Alibaba Cloud Shell (https://shell.alibabacloud.com) — the aliyun CLI + openssl are
 # preinstalled and already authenticated — or locally with `aliyun` configured.
 #
 # The whole script is function definitions until its LAST line, which calls main: a download cut
@@ -381,8 +381,9 @@ Options:
 It also activates Container Service for Kubernetes (ACK) in the account and creates ACK's default
 service roles, which ACK needs before its first cluster. Activating ACK is free; ACK bills per cluster.
 
-Run it in Alibaba Cloud Shell (https://shell.aliyun.com) or anywhere the aliyun CLI is configured, as the
+Run it in Alibaba Cloud Shell (https://shell.alibabacloud.com) or anywhere the aliyun CLI is configured, as the
 account owner or a RAM user with AdministratorAccess (activating ACK needs one of those).
+An account on the China site (aliyun.com) uses https://shell.aliyun.com and https://cs.console.aliyun.com.
 USAGE
 }
 
@@ -539,7 +540,7 @@ ensure_ack_roles() {
     name="${entry%%:*}"
     service="${entry#*:}"
     ACK_ROLE_OUTCOME=""
-    UI_HINT="Creating ACK's service roles needs AliyunRAMFullAccess (or the account owner). The ACK console's authorization prompt (https://cs.console.aliyun.com) creates the same roles."
+    UI_HINT="Creating ACK's service roles needs AliyunRAMFullAccess (or the account owner). The ACK console's authorization prompt (https://cs.console.alibabacloud.com) creates the same roles."
     ui_run "${name}" ensure_ack_role "${name}" "${service}" || return $?
     if [ "${ACK_ROLE_OUTCOME}" = created ]; then ACK_ROLES_CREATED=$((ACK_ROLES_CREATED + 1)); fi
   done
@@ -618,7 +619,7 @@ ACK_SERVICE_ROLES="AliyunCSDefaultRole:cs.aliyuncs.com AliyunCSManagedKubernetes
 
 for bin in aliyun openssl; do
   if ! command -v "$bin" >/dev/null 2>&1; then
-    ui_die "'$bin' is required here." "Both are preinstalled in Alibaba Cloud Shell (https://shell.aliyun.com)."
+    ui_die "'$bin' is required here." "Both are preinstalled in Alibaba Cloud Shell (https://shell.alibabacloud.com)."
   fi
 done
 UI_HINT_DEFAULT="Check that the aliyun CLI is signed in to the account you meant, with AliyunRAMFullAccess (or the account owner)."
@@ -703,7 +704,7 @@ ui_step "Container Service for Kubernetes (ACK) in this account"
 # was already built. Neither step costs anything; a cluster is what ACK bills.
 ACK_OUTCOME=""
 ACK_READY=1
-UI_HINT="Activating ACK needs the account owner or a RAM user with AdministratorAccess. Or activate it once at https://cs.console.aliyun.com, then run this again."
+UI_HINT="Activating ACK needs the account owner or a RAM user with AdministratorAccess. Or activate it once at https://cs.console.alibabacloud.com, then run this again."
 if ui_run "Activate ACK (${ACK_SERVICE_TYPE}; free, billed per cluster only)" ensure_ack_service; then
   ui_detail "${ACK_OUTCOME}"
 else
@@ -717,7 +718,7 @@ fi
 if [ "${ACK_READY}" != 1 ]; then
   ui_warn "ACK is not ready in this account yet, so Alethia cannot create a cluster here." \
     "The connection itself works. Fix the cause above and run this command again, or open" \
-    "https://cs.console.aliyun.com once as the account owner and accept its activation and authorization prompts."
+    "https://cs.console.alibabacloud.com once as the account owner and accept its activation and authorization prompts."
 fi
 
 ROLE_ARN="acs:ram::${ACCOUNT_ID}:role/${ROLE_NAME}"

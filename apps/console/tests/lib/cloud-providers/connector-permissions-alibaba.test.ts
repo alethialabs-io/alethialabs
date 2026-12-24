@@ -122,7 +122,7 @@ describe("ACK account set-up before a deploy", () => {
 		const refusal = await alibabaAckRolesFinding(port);
 		expect(refusal).toContain("2 ACK service roles (AliyunCSDefaultRole, AliyunCSManagedSecurityRole)");
 		expect(refusal).toContain("Run the Alibaba connection setup again");
-		expect(refusal).toContain("https://cs.console.aliyun.com");
+		expect(refusal).toContain("https://cs.console.alibabacloud.com");
 	});
 
 	it("counts only a definite 'does not exist': an unreadable role refuses nothing", async () => {
