@@ -547,8 +547,16 @@ describe("external tool contract — schemas", () => {
 				created_at: "2026-11-17T10:00:00Z",
 				completed_at: "2026-11-17T10:02:00Z",
 			},
-			drift: { has_data: true, in_sync: false, drifted: [{ address: "x" }], scanned_at: null },
-			cloud_inventory: { cloud_identity_id: "ci1", inventory: { networks: [] } },
+			drift: {
+				has_data: true,
+				in_sync: false,
+				drifted: [{ address: "x" }],
+				scanned_at: null,
+				truncated: true,
+				omitted: 3,
+				console_url: "https://console.example/acme/~/evidence",
+			},
+			cloud_inventory: { cloud_identity_id: "ci1", inventory: { networks: [] }, truncated: false, omitted: 0, console_url: null },
 			scan: { scan_status: "PENDING", stack: null, proposed: null },
 		} satisfies Record<keyof typeof RESOURCE_SCHEMAS, object>;
 
