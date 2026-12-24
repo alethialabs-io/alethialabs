@@ -20,7 +20,12 @@ and swaps for a ~1-hour credential. The only thing stored is the **RAM role ARN*
 
 The connect dialog gives you two equivalent options — a one-line `aliyun` command for the
 **Alibaba Cloud Shell** (nothing to install), or the **OpenTofu module** for teams that manage
-infrastructure as code. Both create everything in **your** Alibaba account:
+infrastructure as code. Both create everything in **your** Alibaba account.
+
+The links in this guide and in Alethia go to the international site, `alibabacloud.com`
+([Cloud Shell](https://shell.alibabacloud.com), [ACK console](https://cs.console.alibabacloud.com)).
+An account on the China site signs in at `aliyun.com` instead: use
+[shell.aliyun.com](https://shell.aliyun.com) and [cs.console.aliyun.com](https://cs.console.aliyun.com).
 
 <Steps>
 
@@ -58,8 +63,9 @@ both. You must run it as the account owner or as a RAM user with `AdministratorA
 
 The OpenTofu module activates ACK too. It does not create the service roles. It shows a warning that
 names each missing role. To create them, run the script, or open the
-[ACK console](https://cs.console.aliyun.com) once as the account owner and accept its authorization
-prompt.
+[ACK console](https://cs.console.alibabacloud.com) once as the account owner and accept its authorization
+prompt. If the script already created the roles, the ACK console shows no prompt, because there is
+nothing left to authorize.
 
 The role that Alethia uses cannot do these steps. It does not have `cs:OpenAckService` or
 `ram:CreateRole`. Before each deploy, Alethia checks that the service roles exist. If a role is missing,
@@ -67,8 +73,9 @@ Alethia stops the deploy before it creates anything, and the message names the r
 active, the deploy fails at the cluster. The job page then tells you to run the setup again.
 
 ### Paste the role ARN into Alethia
-Run `tofu output` and paste `role_arn` — it looks like `acs:ram::<account>:role/<name>`. That's the
-only value Alethia needs (the OIDC-provider ARN is derived from it).
+The script prints the role ARN at the end; with OpenTofu, run `tofu output role_arn`. It looks like
+`acs:ram::<account>:role/AlethiaProvisioner`. That's the only value Alethia needs (the OIDC-provider ARN
+is derived from it). You can paste the script's whole output: the field keeps only the ARN.
 
 </Steps>
 

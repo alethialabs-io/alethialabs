@@ -25,7 +25,7 @@ var (
 
 const (
 	defaultAlibabaRegion = "cn-hangzhou"
-	alibabaCloudShellURL = "https://shell.aliyun.com"
+	alibabaCloudShellURL = "https://shell.alibabacloud.com"
 )
 
 // alibabaConnector is the Alibaba entry of the parent command's help. Whether it is read follows the

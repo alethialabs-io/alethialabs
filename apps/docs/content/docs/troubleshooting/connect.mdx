@@ -142,6 +142,53 @@ happens after the console's URL changes.
 **Fix:** paste the IDs that the setup script prints. To fill both ID fields at once, select
 **Paste all** and paste the whole output.
 
+## Alibaba Cloud
+
+### Cloud Shell or the ACK console asks you to sign in to a different site
+
+**Cause:** Alibaba Cloud has two sites with separate accounts. Alethia links to the international
+site, `alibabacloud.com`. An account made on the China site, `aliyun.com`, cannot sign in there.
+
+**Fix:** for a China-site account, use [shell.aliyun.com](https://shell.aliyun.com) and
+[cs.console.aliyun.com](https://cs.console.aliyun.com). The setup command is the same on both sites.
+
+### "That is not a RAM role ARN."
+
+**Cause:** **RAM Role ARN** does not hold a role ARN.
+
+**Fix:** paste the ARN that the setup script prints. It looks like
+`acs:ram::<account id>:role/AlethiaProvisioner`. You can paste the whole output: the field keeps only
+the ARN.
+
+### Verification failed after the role ARN is pasted
+
+**Cause:** Alibaba STS refused `AssumeRoleWithOIDC`. Usually the role or the OIDC provider named
+`alethia` does not exist, the role trusts another Alethia organization, or the provider's pinned
+certificate fingerprints no longer match the issuer because its certificate authority changed.
+
+**Fix:** run the setup command from the connect sheet again. It updates the role's trust and adds the
+issuer's current fingerprints to the provider, and it is safe to run more than once. Then select
+**Re-verify**.
+
+### The setup stops at "Activate ACK"
+
+**Cause:** activating Container Service for Kubernetes (ACK) needs the account owner or a RAM user
+with `AdministratorAccess`.
+
+**Fix:** run the setup as one of those. Or open the
+[ACK console](https://cs.console.alibabacloud.com) once as the account owner, accept its activation
+and authorization prompts, and run the setup again. The connection itself already works: only
+clusters need ACK.
+
+### "This Alibaba Cloud account is not set up for ACK yet"
+
+**Cause:** a deploy found that one or more of ACK's default service roles do not exist. The message
+names them. Alethia stopped the deploy before it created anything.
+
+**Fix:** run the Alibaba setup command again. It creates the missing roles. Or open the ACK console
+once as the account owner and accept its authorization prompt. Then deploy again. See
+[Set up Container Service for Kubernetes](/guides/connectors/alibaba#set-up-container-service-for-kubernetes-ack).
+
 ## Hetzner
 
 ### "Token rejected by hetzner"
