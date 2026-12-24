@@ -11,13 +11,16 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+	ALIBABA_ACK_REQUIRED_SERVICE_ROLES,
 	ALIBABA_CONNECTOR_PERMISSIONS_VERSION,
 	ALIBABA_CONNECTOR_REQUIRED_ACTIONS,
 	ALIBABA_CONNECTOR_VERSION_MARKER,
 } from "@/lib/cloud-providers/generated/alibaba-connector-permissions";
 import {
 	type AlibabaRamPort,
+	alibabaAckRolesFinding,
 	checkAlibabaConnectorPermissions,
+	missingAckServiceRoles,
 	ramRoleNameFromArn,
 } from "@/lib/cloud-providers/permissions/alibaba";
 import { connectorPermissionRefusal } from "@/lib/cloud-providers/permissions/evaluate";
@@ -32,11 +35,12 @@ interface Source {
 	roleDescription: string;
 	policies: { key: string; actions: string[] }[];
 	serviceLinkedRoles: { statements: { Effect: string; Action: string[]; Resource: string }[] };
+	ackAccountSetup: { serviceType: string; serviceRoles: { name: string; service: string; requiredBeforeDeploy: boolean }[] };
 }
 
 /** Narrows the parsed source to what these assertions read. */
 function isSource(v: unknown): v is Source {
-	return typeof v === "object" && v !== null && "policies" in v && "serviceLinkedRoles" in v;
+	return typeof v === "object" && v !== null && "policies" in v && "serviceLinkedRoles" in v && "ackAccountSetup" in v;
 }
 const parsed: unknown = JSON.parse(readFileSync(repo("infra/connector/alibaba/permissions.json"), "utf8"));
 if (!isSource(parsed)) throw new Error("alibaba permissions.json lost its shape");
@@ -61,6 +65,7 @@ function fakePort(over: Partial<AlibabaRamPort> = {}): AlibabaRamPort {
 	return {
 		roleDescription: vi.fn(async () => SOURCE.roleDescription),
 		policyDocuments: vi.fn(async () => documents()),
+		roleExists: vi.fn(async () => true),
 		...over,
 	};
 }
@@ -103,7 +108,61 @@ describe("checkAlibabaConnectorPermissions", () => {
 	});
 });
 
+describe("ACK account set-up before a deploy", () => {
+	it("refuses nothing when every required ACK service role exists", async () => {
+		const port = fakePort();
+		expect(await alibabaAckRolesFinding(port)).toBeNull();
+		expect(port.roleExists).toHaveBeenCalledTimes(ALIBABA_ACK_REQUIRED_SERVICE_ROLES.length);
+	});
+
+	it("names the roles RAM says do not exist, and the two ways to fix it", async () => {
+		const absent = new Set(["AliyunCSDefaultRole", "AliyunCSManagedSecurityRole"]);
+		const port = fakePort({ roleExists: vi.fn(async (name: string) => !absent.has(name)) });
+		expect(await missingAckServiceRoles(port)).toEqual(["AliyunCSDefaultRole", "AliyunCSManagedSecurityRole"]);
+		const refusal = await alibabaAckRolesFinding(port);
+		expect(refusal).toContain("2 ACK service roles (AliyunCSDefaultRole, AliyunCSManagedSecurityRole)");
+		expect(refusal).toContain("Run the Alibaba connection setup again");
+		expect(refusal).toContain("https://cs.console.aliyun.com");
+	});
+
+	it("counts only a definite 'does not exist': an unreadable role refuses nothing", async () => {
+		const port = fakePort({
+			roleExists: vi.fn(async (name: string) => {
+				if (name === "AliyunCSDefaultRole") throw new Error("Throttling");
+				return null;
+			}),
+		});
+		expect(await alibabaAckRolesFinding(port)).toBeNull();
+	});
+
+	it("requires the KMS role the template's default secrets encryption needs", () => {
+		expect(ALIBABA_ACK_REQUIRED_SERVICE_ROLES).toContain("AliyunCSManagedSecurityRole");
+		expect(ALIBABA_ACK_REQUIRED_SERVICE_ROLES).toContain("AliyunCSDefaultRole");
+		expect([...ALIBABA_ACK_REQUIRED_SERVICE_ROLES]).toEqual(
+			SOURCE.ackAccountSetup.serviceRoles.filter((r) => r.requiredBeforeDeploy).map((r) => r.name),
+		);
+	});
+});
+
 describe("Alibaba connector permission set parity", () => {
+	it("the script activates ACK and creates every ACK service role the source lists, each trusting its service", () => {
+		expect(script).toContain(`ACK_SERVICE_TYPE="${SOURCE.ackAccountSetup.serviceType}"`);
+		expect(script).toContain('aliyun cs POST /service/open --type "${ACK_SERVICE_TYPE}"');
+		expect(script).toContain("*ORDER.OPEND*");
+		const words = script.match(/^ACK_SERVICE_ROLES="([^"]*)"$/m)?.[1]?.split(" ") ?? [];
+		expect(words).toEqual(SOURCE.ackAccountSetup.serviceRoles.map((r) => `${r.name}:${r.service}`));
+		expect(script).toContain('--PolicyType System --PolicyName "${name}Policy"');
+	});
+
+	it("the module activates ACK and checks for the same ACK service roles", () => {
+		expect(tofu).toContain(`ack_service_type = "${SOURCE.ackAccountSetup.serviceType}"`);
+		expect(tofu).toContain('data "alicloud_ack_service" "ack"');
+		const block = tofu.split("  ack_service_roles = {\n")[1]?.split("\n  }")[0] ?? "";
+		const pairs = [...block.matchAll(/^\s+(\S+)\s+=\s+"([^"]+)"$/gm)].map((m) => `${m[1]}:${m[2]}`);
+		expect(pairs).toEqual(SOURCE.ackAccountSetup.serviceRoles.map((r) => `${r.name}:${r.service}`));
+		expect(tofu).toContain('check "ack_service_roles"');
+	});
+
 	it("the script writes every policy document, KMS key verbs included", () => {
 		for (const p of SOURCE.policies) {
 			const doc: unknown = JSON.parse(script.match(new RegExp(`^POLICY_${p.key.toUpperCase()}='([^']*)'$`, "m"))?.[1] ?? "null");

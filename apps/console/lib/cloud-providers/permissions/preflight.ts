@@ -22,7 +22,7 @@ import { type AlibabaCredentials, assumeAlibabaRole } from "../session/alibaba";
 import { assumeAwsRole, type AwsSession } from "../session/aws";
 import { assumeAzureIdentity } from "../session/azure";
 import { externalAccountClientFromWif } from "../session/gcp";
-import { checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
+import { alibabaAckRolesFinding, checkAlibabaConnectorPermissions, ramPort } from "./alibaba";
 import { checkAwsConnectorPermissions, sdkIamPort } from "./aws";
 import {
 	type AzureConnectorScope,
@@ -161,6 +161,24 @@ export async function azureConfinementFinding(
 	}
 }
 
+/**
+ * The refusal for a deploy into an Alibaba account that lacks ACK's default service roles, or null (all
+ * there, or not readable). Bounded like the permission check; past the budget there is no finding.
+ */
+export async function alibabaAckSetupFinding(credentials: AlibabaCredentials): Promise<string | null> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PREFLIGHT_BUDGET_MS);
+	});
+	try {
+		return await Promise.race([alibabaAckRolesFinding(ramPort(credentials)), timeout]);
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /** Checks an Alibaba RAM role with STS credentials already assumed into it. */
 export function alibabaConnectorPermissions(
 	credentials: AlibabaCredentials,
@@ -182,10 +200,20 @@ export function missingPermissionLabels(check: ConnectorPermissionCheck): string
 	return [`connector permission set v${check.requiredVersion} (this connection: ${current})`];
 }
 
-/** Authenticates as the connection and checks it, or null when it cannot be checked at all. */
+/** What the job about to start is: a deploy also checks what the cloud account needs set up for it. */
+export interface PreflightOptions {
+	kind?: "plan" | "deploy";
+}
+
+/**
+ * Authenticates as the connection and checks it, or null when it cannot be checked at all. `blocking` is
+ * a refusal that comes before the permission verdict: an Azure connection that is not confined to its
+ * resource group, or — for a deploy — an Alibaba account without ACK's service roles.
+ */
 async function checkIdentity(
 	identity: Pick<CloudIdentity, "provider" | "credentials" | "org_id">,
-): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject; confinement?: string | null } | null> {
+	options: PreflightOptions,
+): Promise<{ check: ConnectorPermissionCheck; subject: RefusalSubject; blocking?: string | null } | null> {
 	try {
 		if (identity.provider === "aws") {
 			const roleArn = identity.credentials.role_arn;
@@ -224,7 +252,7 @@ async function checkIdentity(
 			return {
 				check: await azureConnectorPermissions(token, { subscriptionId, resourceGroup }),
 				subject: { cloud: "Azure", principal: clientId, noun: "managed identity" },
-				confinement: resourceGroup ? await azureConfinementFinding(token, { subscriptionId, resourceGroup }, clientId) : null,
+				blocking: resourceGroup ? await azureConfinementFinding(token, { subscriptionId, resourceGroup }, clientId) : null,
 			};
 		}
 		if (identity.provider === "alibaba") {
@@ -235,6 +263,7 @@ async function checkIdentity(
 			return {
 				check: await alibabaConnectorPermissions(session.credentials, roleArn),
 				subject: { cloud: "Alibaba", principal: roleArn, noun: "RAM role" },
+				blocking: options.kind === "deploy" ? await alibabaAckSetupFinding(session.credentials) : null,
 			};
 		}
 	} catch {
@@ -252,21 +281,23 @@ async function checkIdentity(
  */
 export async function connectorPermissionRefusalFor(
 	identity: Pick<CloudIdentity, "id" | "provider" | "credentials" | "org_id">,
+	options: PreflightOptions = {},
 ): Promise<string | null> {
 	if (!VERSIONED.has(identity.provider) || !workloadAssertionSourceConfigured()) return null;
-	const result = await checkIdentity(identity);
+	const result = await checkIdentity(identity, options);
 	if (!result) return null;
-	const { check, subject, confinement } = result;
+	const { check, subject, blocking } = result;
 	// A resource-group-scoped connection that can write outside its group is not confined: that is a
-	// guarantee the connection makes, so it refuses ahead of everything else.
-	if (confinement) {
-		log.warn("connector confinement preflight refused", { identity_id: identity.id, provider: identity.provider });
+	// guarantee the connection makes, so it refuses ahead of everything else. An Alibaba account that
+	// ACK cannot create a cluster in refuses a deploy the same way, before anything is spent.
+	if (blocking) {
+		log.warn("connector account preflight refused", { identity_id: identity.id, provider: identity.provider });
 		await getServiceDb()
 			.update(cloudIdentities)
-			.set({ status: "degraded", missing_permissions: [confinement], last_tested_at: new Date(), updated_at: new Date() })
+			.set({ status: "degraded", missing_permissions: [blocking], last_tested_at: new Date(), updated_at: new Date() })
 			.where(eq(cloudIdentities.id, identity.id))
 			.catch(() => undefined);
-		return confinement;
+		return blocking;
 	}
 	const refusal = connectorPermissionRefusal(check, subject);
 	if (!refusal) return null;
@@ -299,6 +330,7 @@ export async function connectorPermissionRefusalFor(
 export async function connectorPermissionRefusalForIdentityId(
 	identityId: string,
 	provider: CloudIdentity["provider"],
+	options: PreflightOptions = {},
 ): Promise<string | null> {
 	// Nothing to check for a cloud without a versioned set, or on an instance that cannot federate —
 	// decided before the identity is read, so neither case costs a query.
@@ -314,5 +346,5 @@ export async function connectorPermissionRefusalForIdentityId(
 		.where(eq(cloudIdentities.id, identityId))
 		.limit(1);
 	if (!identity) return null;
-	return connectorPermissionRefusalFor(identity);
+	return connectorPermissionRefusalFor(identity, options);
 }

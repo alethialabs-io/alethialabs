@@ -243,3 +243,25 @@ export const ALIBABA_CONNECTOR_REQUIRED_ACTIONS: readonly string[] = [
 	"vpc:UnTagResources",
 	"vpc:UnassociateEipAddress",
 ];
+
+/**
+ * The ACK default service roles an account must hold before ACK creates a cluster in it, which the
+ * preflight checks with ram:GetRole (the connector role may read roles; it may not create them). The
+ * setup script creates these and a few optional ones; ACK's first-use authorization prompt creates them
+ * too. Account set-up, not a permission of the role, so not part of the versioned set.
+ */
+export const ALIBABA_ACK_REQUIRED_SERVICE_ROLES: readonly string[] = [
+	"AliyunCSDefaultRole",
+	"AliyunCSManagedKubernetesRole",
+	"AliyunCSServerlessKubernetesRole",
+	"AliyunCSManagedNetworkRole",
+	"AliyunCSManagedCsiRole",
+	"AliyunCSManagedCsiPluginRole",
+	"AliyunCSManagedCsiProvisionerRole",
+	"AliyunCSKubernetesAuditRole",
+	"AliyunCSManagedCmsRole",
+	"AliyunCSManagedLogRole",
+	"AliyunCSManagedArmsRole",
+	"AliyunCISDefaultRole",
+	"AliyunCSManagedSecurityRole",
+];
