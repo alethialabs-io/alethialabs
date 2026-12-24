@@ -18,7 +18,7 @@ a job or an organization that its person cannot reach, and cannot read across or
 | Control | What it does |
 | --- | --- |
 | Scopes | The token carries the scopes you granted: `read`, `design`, `plan`, `apply`, `destroy`. A scope only narrows your own permissions. A tool that needs a scope the token lacks is not listed and refuses a call. |
-| Approval by a person | `request_apply` and `request_destroy` start nothing on their own. The job starts only after a person signed in to the console approves the request, and only for the plan that was approved, once. No tool approves. See [how an apply runs](/agents/tools#how-an-apply-or-a-destroy-runs). |
+| Approval by a person | `request_apply` and `request_destroy` start nothing on their own. The job starts only after a person signed in to the console approves the request, and only for the plan that was approved, once. No tool approves. See [how an apply runs](/agents/approval-tools#how-an-apply-or-a-destroy-runs). |
 | Organization switch | An owner can turn agent access off for the organization. Off means off: the server refuses every request, including reads, designs and plans. An approval granted before the switch was turned off can no longer start a job. The server checks the switch on every request, so a client that kept its tool list is refused at its next call. An owner can also refuse agents any apply or destroy in a production environment. |
 | OAuth sign-in | A client gets a token only after you sign in to Alethia in the browser. There is no API key to paste or leak. |
 | Client registration | A client registers itself, so you never copy a client ID or a secret. It either identifies itself by the URL of a metadata document that it publishes, or registers through dynamic client registration. A dynamically registered client is a public client: it gets no secret, it must use PKCE, and its redirect address must use HTTPS or be on your own computer (`localhost`). Registering gives a client no access. You still sign in and choose its scopes on the consent page, which shows the client's name as unverified and the address it sends you back to. |
@@ -76,6 +76,6 @@ named `untrusted_output` to say so.
 
 ## Related
 
-- [MCP tool reference](/agents/tools#how-an-apply-or-a-destroy-runs): how an approval works.
+- [MCP approval tools](/agents/approval-tools#how-an-apply-or-a-destroy-runs): how an approval works.
 - [The CLI for agents](/agents/cli)
 - [Access control](/concepts/access-control)
