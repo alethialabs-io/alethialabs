@@ -1,0 +1,98 @@
+---
+title: Detect and resolve drift
+description: Check an environment for changes made outside Alethia, read which resources drifted, and bring the environment back to its design.
+---
+
+Drift is a managed resource whose live configuration no longer matches the OpenTofu state, for
+example a setting someone changed in the cloud provider's console. Alethia checks for drift on a
+schedule. This guide runs a check now, reads the result, and resolves it. How the check works is in
+[Drift detection](/concepts/drift).
+
+## Before you begin
+
+- The environment has had a successful deploy and is not destroyed. A check compares the cloud
+  with what was deployed, so an environment with nothing deployed is refused with the reason.
+- A runner is online for your organization. See [Runners](/guides/runners).
+- Your role can deploy the project. A check changes nothing, but it needs the same permission.
+
+## Detect drift
+
+<Steps>
+
+### Start a check
+On the project's **Architecture** canvas, pick the environment. Open the **Run** menu in the
+toolbar and select **Detect drift**. Alethia queues a `DETECT_DRIFT` job and says "Drift detection
+queued".
+
+### Wait for the job
+The runner runs `tofu plan -refresh-only`. It reads the live cloud and changes nothing. The job
+appears on the project's **Jobs** page while it runs.
+
+</Steps>
+
+You do not have to start a check. Alethia also checks each environment on a schedule: production
+every 6 hours, staging every day, development every 7 days.
+
+## Read the result
+
+The latest result of each environment is in three places:
+
+| Where | What it shows |
+| --- | --- |
+| The job's page | **In sync — no managed resource has drifted.**, or the number of drifted resources and a **Drifted resources** list |
+| **Evidence** in the sidebar | The **Drift** column: **In sync**, **N drifted**, or **Not scanned**. Open a row and select the **Drift** tab for the list |
+| The project's **Environments** page | Under each environment's status: **In sync**, **Diverged from provisioned state**, or **Not scanned for drift**. A drifted environment also has a **Drifted** badge |
+
+**Not scanned** means that no check has run yet. It is not a pass.
+
+Each drifted resource has its OpenTofu address, its type, and one of these kinds:
+
+| Kind | Meaning |
+| --- | --- |
+| `modified` | The resource exists, but its live configuration differs from the state. |
+| `deleted` | The resource was deleted outside OpenTofu. |
+| `other` | Any other change. |
+
+From a terminal, `alethia drift show --project shop --env production` prints the same result. See
+[Drift commands](/reference/cli/drift).
+
+## Resolve drift
+
+Decide which side is right: the design in Alethia, or the change in the cloud.
+
+### Keep the design
+
+Deploy the environment again. On the canvas, open **Review and deploy**, select **Run plan**, and
+read **What the plan would change**. The plan puts back each `modified` setting and creates each
+`deleted` resource again. Select **Deploy**. See [Plan and deploy](/guides/jobs/plan-and-apply).
+
+### Keep the change in the cloud
+
+Change the design on the canvas to match the cloud, then run the plan. When the plan shows no
+change for those resources, deploy it. The next check reports the environment as in sync.
+
+### Resolve it automatically
+
+On the project's **Environments** page, turn on **Auto-heal** for the environment. After a check
+finds drift, Alethia deploys the environment's last successful deploy again. It never deploys
+changes that you have not deployed yet. Auto-heal:
+
+- never runs on a production environment, which always needs a person;
+- waits longer after each failed attempt, and stops after 3 failures in a row;
+- does nothing while another job runs on the environment.
+
+## Check that it worked
+
+Run **Detect drift** again. The job's page and the **Drift** column say **In sync**.
+
+## What a check does not find
+
+A check sees only resources that OpenTofu manages. A resource created outside OpenTofu is not in
+the state, so a check cannot report it. Drift between your apps repository and the cluster is for
+ArgoCD to report.
+
+## Related
+
+- [Drift detection](/concepts/drift)
+- [Drift commands](/reference/cli/drift)
+- [Read a job](/guides/jobs/job-detail)
