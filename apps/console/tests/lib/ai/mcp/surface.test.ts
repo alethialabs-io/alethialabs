@@ -60,6 +60,7 @@ import {
 } from "@/lib/ai/mcp/identity/contract";
 import { type AccessChangeRequest, type AccessHandlerDeps, servedAccessChange } from "@/lib/ai/mcp/identity/served";
 import { McpToolRefusal } from "@/lib/ai/mcp/served";
+import { provisionJobStatus } from "@/lib/db/schema/enums";
 import {
 	AGENT_SCOPES,
 	EXTERNAL_TOOLS,
@@ -872,5 +873,45 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 		const call = handler.call({ enforced: true, idempotency_key: "key-0001" }, ctx);
 		await expect(call).rejects.toBeInstanceOf(McpToolRefusal);
 		await expect(call).rejects.toMatchObject({ code: "approval_unavailable" });
+	});
+});
+
+// Agent-path QA, 2026-12-24: a model reads only the schema and the description. A job status typed as
+// a bare string gave it nothing to branch on, `stage` promised a step it never reported, and
+// list_resources said "truncated" without saying how to see the rest.
+describe("the descriptions a model decides from", () => {
+	/** The enum's values every description of a job status must name. */
+	const JOB_STATUSES = provisionJobStatus.enumValues;
+
+	it("names every job status wherever a job's status is reported", () => {
+		const described = [
+			LIST_ITEM_SCHEMAS.job.shape.status.description,
+			RESOURCE_SCHEMAS.job.shape.status.description,
+			EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.status.description,
+		];
+		for (const text of described) {
+			for (const status of JOB_STATUSES) expect(text).toContain(status);
+		}
+	});
+
+	it("names every approval status wait_for_job can report", () => {
+		const text = EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.status.description ?? "";
+		for (const status of EXTERNAL_TOOLS.request_apply.outputSchema.shape.status.options) {
+			expect(text).toContain(status);
+		}
+	});
+
+	it("does not promise a stage wait_for_job never reports", () => {
+		expect(EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage.description).toContain("always null");
+	});
+
+	it("tells a model how to reach items past a truncated list", () => {
+		expect(EXTERNAL_TOOLS.list_resources.description).toContain("when truncated is true");
+		expect(EXTERNAL_TOOLS.list_resources.description).toContain("filter.project_id");
+	});
+
+	it("says how to change a region, and that AWS and Alibaba refuse a move over resources", () => {
+		expect(EXTERNAL_TOOLS.apply_design_patch.description).toContain("/project/region");
+		expect(EXTERNAL_TOOLS.apply_design_patch.description).toMatch(/AWS and Alibaba/);
 	});
 });
