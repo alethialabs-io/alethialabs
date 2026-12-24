@@ -1,0 +1,82 @@
+---
+title: Destroy an environment
+description: Tear down an environment's cloud resources from the console or the CLI, check that nothing is left that bills you, and deploy the environment again later.
+---
+
+Destroy an environment to remove its cloud resources and stop the cloud provider's bill for them.
+The environment stays in Alethia, so you can deploy it again.
+
+<Callout type="warn">
+A destroy removes every cloud resource of the environment and cannot be undone. Data in its
+databases, caches and storage is lost. The OpenTofu state is kept.
+</Callout>
+
+## Before you begin
+
+- A runner is online for your organization. See [Runners](/guides/runners).
+- Your role can destroy the project.
+- You know which other environments run on this environment's cluster. The confirmation lists
+  them.
+
+## Destroy from the console
+
+<Steps>
+
+### Open the destroy confirmation
+Use one of these:
+
+- On the project's **Environments** page, open the environment's actions menu and select
+  **Destroy environment…**.
+- On the **Architecture** canvas, pick the environment, then select **More**, then
+  **Environment settings**. Under **Danger zone**, select **Destroy**.
+
+### Confirm
+Type the environment's name and select **Destroy environment**. Alethia queues a `DESTROY` job.
+
+</Steps>
+
+### When other environments run on its cluster
+
+The confirmation asks **Destroy N environments?** and lists every environment it destroys, in
+order, with this environment last. Choose one:
+
+- **Destroy all N environments**: type the project's name to destroy them all.
+- **Destroy children first**: destroy the listed environments one at a time, then this one.
+
+## Destroy from the CLI
+
+```bash
+alethia project destroy --project boutique --env dev-1
+```
+
+You type the project's name to confirm. A destroy from the CLI also needs a person's approval: the
+CLI prints the console page where someone approves it, and waits. To destroy the environments on
+this environment's cluster in the same run, start the destroy from the console instead. See
+[`alethia project destroy`](/reference/cli/plan-and-apply#alethia-project-destroy).
+
+## Check that it worked
+
+- The `DESTROY` job ends with `SUCCESS`. Until it does, your cloud provider can still bill you.
+- On the canvas, the changes bar says **Destroyed** and **Nothing is running**.
+- On the **Evidence** page, the environment is marked **Destroyed**.
+
+If the job log says "CLOUD LOAD BALANCERS MAY STILL EXIST AND STILL BILL.", a load balancer that
+Kubernetes created is still in your cloud account. See
+[Troubleshoot a destroy](/troubleshooting/destroy#load-balancers-were-not-released).
+
+## Deleting is not destroying
+
+Deleting an environment or a project removes it from Alethia and destroys nothing in the cloud. The
+console refuses to delete one that is still live. Destroy it first, then delete it.
+
+## Deploy it again
+
+On the canvas, open **Review and deploy**, select **Run plan**, then **Deploy**. The plan creates
+the environment's resources again. Data that the destroy removed is not restored. See
+[Plan and deploy](/guides/jobs/plan-and-apply).
+
+## Related
+
+- [Troubleshoot a destroy](/troubleshooting/destroy)
+- [Plan and deploy](/guides/jobs/plan-and-apply)
+- [OpenTofu state](/concepts/terraform-state)
