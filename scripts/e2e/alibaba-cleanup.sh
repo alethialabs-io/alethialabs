@@ -256,22 +256,31 @@ ali_jq() {
 	printf '%s\n' "$out" | grep -v '^$' || true
 }
 
-# tagged_ids <type> <product> <DescribeApi> <jqPath> — generic ECS/VPC RPC lister, filtered on our
-# project-id tag.
+# tagged_ids <type> <product> <DescribeApi> <jqPath> [pageSize] — generic ECS/VPC RPC lister,
+# filtered on our project-id tag.
+#
+# PageSize is PER API, not one number: DescribeVpcs, DescribeVSwitches and DescribeNatGateways cap it
+# at 50 and answer anything larger with `InvalidParameter` (product=Vpc), while DescribeEipAddresses
+# and the ECS listers take 100. Sending 100 everywhere made the three VPC-network probes fail on
+# every attempt, so the sweep reported "alibaba cleanup UNVERIFIED" and could never list — let alone
+# delete — the run's NAT gateway, vswitches or VPC (nightly runs 51312831852 and 51498102183). The
+# limits are from Alibaba's VPC API reference ("Maximum value: 50" on each of those three pages;
+# "Maximum value: 100" on DescribeEipAddresses). One run's tag scope holds one VPC, a handful of
+# vswitches and at most one NAT gateway, so a single page of 50 covers it.
 tagged_ids() {
 	assert_scope
-	local ptype="$1" product="$2" api="$3" jqpath="$4"
+	local ptype="$1" product="$2" api="$3" jqpath="$4" pagesize="${5:-100}"
 	ali_jq "$ptype" "$jqpath" "$product" "$api" \
-		--PageSize 100 \
+		--PageSize "$pagesize" \
 		--Tag.1.Key "$TAGK" --Tag.1.Value "$PROJECT_ID_TAG"
 }
 
 tagged_instances() { tagged_ids ecs-instance ecs DescribeInstances '.Instances.Instance[]?.InstanceId'; }
 tagged_disks() { tagged_ids cloud-disk ecs DescribeDisks '.Disks.Disk[]?.DiskId'; }
 tagged_security_groups() { tagged_ids security-group ecs DescribeSecurityGroups '.SecurityGroups.SecurityGroup[]?.SecurityGroupId'; }
-tagged_vpcs() { tagged_ids vpc vpc DescribeVpcs '.Vpcs.Vpc[]?.VpcId'; }
-tagged_vswitches() { tagged_ids vswitch vpc DescribeVSwitches '.VSwitches.VSwitch[]?.VSwitchId'; }
-tagged_nat_gateways() { tagged_ids nat-gateway vpc DescribeNatGateways '.NatGateways.NatGateway[]?.NatGatewayId'; }
+tagged_vpcs() { tagged_ids vpc vpc DescribeVpcs '.Vpcs.Vpc[]?.VpcId' 50; }
+tagged_vswitches() { tagged_ids vswitch vpc DescribeVSwitches '.VSwitches.VSwitch[]?.VSwitchId' 50; }
+tagged_nat_gateways() { tagged_ids nat-gateway vpc DescribeNatGateways '.NatGateways.NatGateway[]?.NatGatewayId' 50; }
 tagged_eips() { tagged_ids eip vpc DescribeEipAddresses '.EipAddresses.EipAddress[]?.AllocationId'; }
 
 # SLB (classic) tag filter param spelling differs per API version; use the documented Tag.N.Key.
