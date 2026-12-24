@@ -90,6 +90,13 @@
 //   7. `flaky` (passed on retry)                    → counts as passed, and is LISTED
 //   8. a `bootstrap: true` baseline                 → FAIL   the baseline was never captured; a
 //                                                    gate that passes on an empty ledger is vacuous
+//   9. with --listed=<json>: a test the leg's FULL `--list` names that the run lacks, or a test the
+//      run holds that the list does not        → FAIL   a gate slot that never reported, or a
+//                                                    spec no slot selects. The gate splits a leg
+//                                                    into slots and merges their reports, and rules
+//                                                    4 and 6 only see the tests the BASELINE names —
+//                                                    a file the ledger has never recorded could
+//                                                    otherwise drop out of every slot in silence
 //
 // --write regenerates a project's entries from a results file. With --only=<file> it replaces only
 // that file's entries, so two lanes regenerating at once produce diffs that touch their own files.
@@ -396,6 +403,37 @@ export function compareProject({ baseline, run, ci, bootstrap, project }) {
 }
 
 /**
+ * Rule 9: the run against the leg's full `--list`, in both directions. Grouped per file, because a
+ * slot that never reported is one finding, not a hundred.
+ *
+ * @param {ProjectRun} listed  the leg's `--list --reporter=json`, flattened
+ * @param {ProjectRun} run     the merged run, flattened
+ * @returns {string[]}
+ */
+export function compareListed(listed, run) {
+	/** @type {string[]} */
+	const failures = [];
+	const diff = (a, b) => {
+		/** @type {Record<string, string[]>} */
+		const out = {};
+		for (const [file, tests] of Object.entries(a)) {
+			for (const title of Object.keys(tests)) if (!(b[file] && title in b[file])) (out[file] ??= []).push(title);
+		}
+		return out;
+	};
+	const show = (titles) => `${titles.slice(0, 3).map((t) => `"${t}"`).join(", ")}${titles.length > 3 ? `, +${titles.length - 3} more` : ""}`;
+	for (const [file, titles] of Object.entries(diff(listed, run))) {
+		failures.push(
+			`${file}: ${titles.length} test(s) the leg's --list names are ABSENT from the merged run (${show(titles)}) — a gate slot that never reported, or a spec no slot selects (.github/workflows/release-gate.yml, the \`slots\` step)`,
+		);
+	}
+	for (const [file, titles] of Object.entries(diff(run, listed))) {
+		failures.push(`${file}: ${titles.length} test(s) in the merged run that the leg's --list does not name (${show(titles)}) — the list and the run were not taken from the same tree`);
+	}
+	return failures;
+}
+
+/**
  * The entries `--write` records for a project from a run. Refuses a skip that is not a BUG fixme.
  * @param {ProjectRun} run
  * @returns {ProjectBaseline}
@@ -448,7 +486,7 @@ export function stepSummary(project, perFile, failures) {
 // ── CLI ──────────────────────────────────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
-	const out = { project: "", results: "", baseline: path.join(ROOT, DEFAULT_BASELINE), write: false, only: [], summary: false, selfTest: false, censusOnly: false, help: false, unknown: [] };
+	const out = { project: "", results: "", listed: "", baseline: path.join(ROOT, DEFAULT_BASELINE), write: false, only: [], summary: false, selfTest: false, censusOnly: false, help: false, unknown: [] };
 	for (const a of argv) {
 		if (a === "--self-test") out.selfTest = true;
 		else if (a === "--census") out.censusOnly = true;
@@ -457,6 +495,7 @@ function parseArgs(argv) {
 		else if (a === "--help" || a === "-h") out.help = true;
 		else if (a.startsWith("--project=")) out.project = a.slice("--project=".length);
 		else if (a.startsWith("--results=")) out.results = a.slice("--results=".length);
+		else if (a.startsWith("--listed=")) out.listed = a.slice("--listed=".length);
 		else if (a.startsWith("--baseline=")) out.baseline = path.resolve(a.slice("--baseline=".length));
 		else if (a.startsWith("--only=")) out.only.push(a.slice("--only=".length));
 		else out.unknown.push(a);
@@ -466,7 +505,7 @@ function parseArgs(argv) {
 
 const USAGE = [
 	"usage:",
-	"  node scripts/e2e-ratchet.mjs --project=<name> --results=<playwright json> [--baseline=<file>] [--step-summary]",
+	"  node scripts/e2e-ratchet.mjs --project=<name> --results=<playwright json> [--listed=<--list json>] [--baseline=<file>] [--step-summary]",
 	"  node scripts/e2e-ratchet.mjs --project=<name> --results=<json> --write [--only=<spec file>]... [--baseline=<file>]",
 	"  node scripts/e2e-ratchet.mjs --census [--baseline=<file>]",
 	"  node scripts/e2e-ratchet.mjs --self-test",
@@ -541,6 +580,7 @@ function main(argv) {
 		bootstrap: Boolean(baselineDoc.bootstrap) || baselineDoc.projects[args.project] === undefined,
 		project: args.project,
 	});
+	if (args.listed) failures.push(...compareListed(flattenResults(readJson(args.listed, "listed"), args.project), run));
 	// BOTH streams, always. The workflow runs this as `… --step-summary >> "$GITHUB_STEP_SUMMARY"`,
 	// so stdout is redirected away from the job log; emitting the annotations only in the `else`
 	// left a failing required check whose step log was completely EMPTY, with nothing on the job
@@ -636,6 +676,33 @@ function selfTest() {
 	const F = "flows/a.spec.ts";
 
 	ok("an unchanged run is clean", cmp().failures.length === 0);
+
+	// Rule 9, both directions: the listed set equals the run's, else the side that is short is named.
+	ok("rule 9: a run holding exactly what was listed is clean", compareListed(structuredClone(run), structuredClone(run)).length === 0);
+	ok(
+		"rule 9: a listed test the run lacks fails, naming its file",
+		(() => {
+			const short = structuredClone(run);
+			delete short[F]["A — journey › passes"];
+			const f = compareListed(run, short);
+			return f.length === 1 && /ABSENT from the merged run/.test(f[0]) && f[0].startsWith(F);
+		})(),
+	);
+	ok(
+		"rule 9: a whole file missing from the run (a slot that never reported) is ONE finding with its count",
+		(() => {
+			const f = compareListed(run, {});
+			return f.length === 1 && f[0].includes(`${Object.keys(run[F]).length} test(s)`);
+		})(),
+	);
+	ok(
+		"rule 9: a run test the list does not name fails too",
+		(() => {
+			const extra = structuredClone(run);
+			extra[F]["stray"] = { status: "passed", fixme: null, skip: null };
+			return has(compareListed(run, extra), /does not name/);
+		})(),
+	);
 	ok("rule 8: a bootstrap baseline fails", has(cmp((r) => r, baseline, true, true).failures, /bootstrap/));
 	ok("rule 1: a regression fails", has(cmp((r) => ((r[F]["A — journey › passes"].status = "failed"), r)).failures, /REGRESSION/));
 	ok("rule 2: a new failing test fails", has(cmp((r) => ((r[F]["A — journey › brand new"] = { status: "failed", fixme: null }), r)).failures, /NEW test must pass/));
