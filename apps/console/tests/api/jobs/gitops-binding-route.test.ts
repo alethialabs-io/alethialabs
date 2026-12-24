@@ -78,6 +78,11 @@ const fakeDb = {
 };
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb }));
 
+/** The values of the last upsert. A function, so TypeScript does not narrow `inserted` to its reset value. */
+function insertedValues(): Record<string, unknown> | undefined {
+	return inserted?.values;
+}
+
 /** Seeds a job; `overrides` replace job columns. */
 function seed(overrides: Record<string, unknown> = {}, chartRepos: string[] = [CHART]) {
 	rowsByTable = new Map<unknown, unknown[]>([
@@ -209,7 +214,7 @@ describe("POST /api/jobs/[id]/gitops-binding", () => {
 			const res = await post({ repos: [repo] });
 			expect(res.status).toBe(200);
 			expect(botCredentialCovers).toHaveBeenLastCalledWith(expect.any(String), repo);
-			expect(inserted?.values).toMatchObject({ repos: [repo] });
+			expect(insertedValues()).toMatchObject({ repos: [repo] });
 		}
 	});
 

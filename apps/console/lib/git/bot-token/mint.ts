@@ -25,7 +25,7 @@
 
 import { eq, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
-import { gitBotCredentials } from "@/lib/db/schema";
+import { type GitBotCredentialStatus, gitBotCredentials } from "@/lib/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
 import { resolveGitProvider } from "@/lib/git/provider-host";
@@ -82,9 +82,10 @@ export interface BotMintOptions {
 
 /** Records a failure (and, when `revoked`, the credential's state) on the credential. */
 async function recordFailure(credentialId: string, message: string, revoked: boolean): Promise<void> {
+	const status: GitBotCredentialStatus = revoked ? "revoked" : "active";
 	await getServiceDb()
 		.update(gitBotCredentials)
-		.set(revoked ? { last_error: message, status: "revoked", updated_at: sql`now()` } : { last_error: message, updated_at: sql`now()` })
+		.set(revoked ? { last_error: message, status, updated_at: sql`now()` } : { last_error: message, updated_at: sql`now()` })
 		.where(eq(gitBotCredentials.id, credentialId));
 }
 
