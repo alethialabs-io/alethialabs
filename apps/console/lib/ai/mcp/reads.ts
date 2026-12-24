@@ -90,8 +90,11 @@ export interface ReadDeps {
 	getScan(jobId: string): Promise<InferToolOutput<ScannerToolSet["get_scan_result"]>>;
 	/** The design of one environment (the project's own when `environmentId` is undefined). */
 	readDesign(projectId: string, environmentId: string | undefined): Promise<unknown>;
-	/** The project's design revision: the id of its latest design-write audit row, or 0. */
-	designRevision(projectId: string): Promise<number>;
+	/**
+	 * One environment's design revision (the project's default when `environmentId` is undefined):
+	 * the id of its latest design-write audit row, or 0 (lib/projects/design-revision.ts).
+	 */
+	designRevision(projectId: string, environmentId: string | undefined): Promise<number>;
 	getPlanResult(jobId: string): Promise<ReadOut<"get_plan_result">>;
 	planFacts(jobId: string): Promise<PlanFacts>;
 	listServices(): Promise<InferToolOutput<CatalogToolSet["list_services"]>>;
@@ -273,7 +276,7 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 				case "design": {
 					// The design read authorizes the caller first; the revision is read only after it.
 					const design = await deps.readDesign(id, environmentId);
-					const revision = await deps.designRevision(id);
+					const revision = await deps.designRevision(id, environmentId);
 					return {
 						kind,
 						resource: {
