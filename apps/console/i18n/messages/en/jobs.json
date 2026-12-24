@@ -181,6 +181,7 @@
 		"waitingTitle": "Waiting for approval",
 		"waiting": "A {operation} from this plan was requested{ago}. It is waiting for a person to approve it and starts when they do — nothing is running yet, and nothing is stuck.",
 		"waitingLeft": " The request stays open for {left} more.",
+		"openRequest": "Approve or reject it in Approvals",
 		"approvedTitle": "Approved — not started yet",
 		"approved": "The {operation} from this plan was approved{ago}. Its job appears here when it starts.",
 		"startedTitle": "Approved — the {operation} has started",
