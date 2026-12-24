@@ -18,6 +18,7 @@ vi.mock("server-only", () => ({}));
 
 import { createDesignHandlers, type DesignDeps, validateDesign } from "@/lib/ai/mcp/design";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
+import type { EnvironmentWire } from "@/lib/environments/add-environment";
 
 const CTX: HandlerContext = {
 	actor: { userId: "user-1", orgId: "org-1", credential: "agent_oauth", credentialRef: "client-1" },
@@ -310,7 +311,7 @@ describe("open_change_pull_request", () => {
 });
 
 describe("create_environment", () => {
-	const ENV = {
+	const ENV: EnvironmentWire = {
 		id: "4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04",
 		name: "staging",
 		stage: "staging",
