@@ -45,6 +45,26 @@ func TestWithAccountSetupFailure(t *testing.T) {
 		}
 	})
 
+	t.Run("an account-level block records its own class: a quota, a restriction", func(t *testing.T) {
+		for _, c := range []struct {
+			err, class, want string
+		}{
+			{"tofu apply failed: Error: server limit exceeded (resource_limit_exceeded, 0)\n", provisioner.QuotaFailureClass, "Request limit increase"},
+			{"tofu apply failed: Error: creating Flexible Server: LocationIsOfferRestricted: Subscriptions are restricted from provisioning in location 'swedencentral'.\n",
+				provisioner.AccountRestrictedFailureClass, "region access"},
+			{"tofu apply failed: Error: googleapi: Error 403: x, \"service\": \"container.googleapis.com\", \"reason\": \"SERVICE_DISABLED\"\n",
+				provisioner.AccountSetupFailureClass, "gcloud services enable container.googleapis.com"},
+		} {
+			meta := withPermissionFailure(withAccountSetupFailure(nil, errors.New(c.err)), errors.New(c.err))
+			if meta[failureClassKey] != c.class {
+				t.Errorf("%q: failure_class = %v, want %q", c.err, meta[failureClassKey], c.class)
+			}
+			if hint, _ := meta[failureHintKey].(string); !strings.Contains(hint, c.want) {
+				t.Errorf("%q: failure_hint = %q, want it to contain %q", c.err, hint, c.want)
+			}
+		}
+	})
+
 	t.Run("any other failure is left alone", func(t *testing.T) {
 		for _, err := range []error{nil, errors.New("tofu apply failed: Error: Invalid value for variable"), errors.New(capturedTagPolicyDenied)} {
 			if meta := withAccountSetupFailure(nil, err); meta != nil {
