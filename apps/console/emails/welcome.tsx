@@ -5,6 +5,7 @@ import { Button, Heading, Link, Section, Text } from "@react-email/components";
 import { EmailLayout } from "@repo/email/components/layout";
 import { footerLegalLink } from "@repo/email/components/footer";
 import { colors, fonts, primaryButton, radii, text } from "@repo/email/components/theme";
+import { CLOUD_AVAILABILITY, CONNECTABLE_CLOUDS, PROVIDERS } from "@/lib/cloud-providers/generated/catalog";
 
 export const subject = "Welcome to Alethia — your control plane is ready";
 
@@ -12,21 +13,34 @@ interface WelcomeEmailProps {
 	consoleUrl?: string;
 }
 
-const STEPS = [
+/**
+ * The clouds a release offers by default, as the email names them: "AWS, GCP, Azure, Alibaba and
+ * Hetzner". Read from the catalog so a cloud the console offers is never missing from the email
+ * (it once named three of five).
+ */
+export const OFFERED_CLOUD_NAMES: string = (() => {
+	const names = CONNECTABLE_CLOUDS.filter((slug) => CLOUD_AVAILABILITY[slug] === "available").map(
+		(slug) => PROVIDERS[slug].shortName,
+	);
+	return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "");
+})();
+
+/** The three first steps, in the order the console walks them. */
+export const STEPS = [
 	{
 		n: "01",
-		title: "Create a Project.",
-		body: "Open the console and walk the guided sections into your first cluster.",
+		title: "Create a project.",
+		body: "Open the console, pick a cloud and a region, and lay out your first cluster on the canvas. Connect the cloud account when you are ready to deploy.",
 	},
 	{
 		n: "02",
-		title: "Install the CLI.",
-		body: "Plan, deploy, and destroy from the terminal — brew install alethialabs-io/tap/alethia.",
+		title: "Plan, read, deploy.",
+		body: "Run a plan to see every change and its monthly cost before anything is created, then deploy it from the console or the CLI: brew install alethialabs-io/tap/alethia.",
 	},
 	{
 		n: "03",
 		title: "Read the docs.",
-		body: "Architecture, the Projects model, and provider setup for AWS, GCP, and Azure.",
+		body: `The quickstarts walk the whole path for ${OFFERED_CLOUD_NAMES}.`,
 	},
 ] as const;
 
@@ -67,7 +81,7 @@ export function WelcomeEmail({
 			</Heading>
 			<Text className="a-text-2" style={text.body}>
 				Configure multi-cloud Kubernetes visually. Deploy from the
-				terminal. Zero credentials stored. Everything you provision
+				console or the terminal. Zero credentials stored. Everything you provision
 				compiles into a single Terraform plan you can review before it
 				runs.
 			</Text>
