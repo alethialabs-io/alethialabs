@@ -79,6 +79,13 @@
 #      shape this repo has been burned by. There is no cron, no TTL and no "older than N days"
 #      rule anywhere in the sweep path.
 #
+# Nor does DESTROYING the cluster that built an entry delete it: the entry is shared by every cluster
+# in the project, so the builder's state hands it off (`lifecycle { destroy = false }` on
+# `imager_image`, explained at that resource) instead of taking other environments' boot image down
+# with it. The set of entries is bounded all the same — a new one appears only on a miss, i.e. once
+# per cache key plus the rare race or `refresh` — and the pruner below never deletes the newest entry
+# of a key nor any image a server in the project was created from.
+#
 # Reclaiming is therefore a deliberate, human-invoked operation:
 #
 #     scripts/e2e/hcloud-image-cache.sh                                  # list, read-only
@@ -369,23 +376,53 @@ data "talos_image_factory_urls" "amd64" {
 # it stays the per-cluster image it always was, swept as before) while every NEW build is stamped as
 # a cache entry at creation. The cache fills by natural turnover instead of by a migration.
 #
-# One consequence, stated because it is a DELETE and deletes deserve to be written down: once some
-# other cluster in the same project has stamped a cache entry, an existing pre-#3027 cluster's next
-# apply is a cache HIT, its `count` drops to 0, and tofu removes that cluster's own per-cluster
-# snapshot. Nothing reboots — `hcloud_server` carries `ignore_changes = [image]` (servers.tf) and
-# Talos has long since installed itself to disk — and the snapshot being removed is by then dead
-# weight superseded by the cache entry. It is a reclaim, not a loss.
+# ── `lifecycle.destroy = false` — WHO OWNS A CACHE ENTRY, and why it is never this state.
+#
+# A cache entry is built by whichever cluster missed first, and from then on every OTHER cluster in
+# the project boots from it (a hit plans no `imager_image` at all, only the data lookup). If the
+# builder's state kept the right to DELETE it, ownership and use would disagree: `tofu destroy` of
+# the builder (or the builder's `count` dropping to 0 because a newer entry now answers its lookup)
+# would delete the snapshot that live clusters were created from, and that every cluster planning
+# right now has just resolved as its hit — a scale-up or node replacement in flight then fails on a
+# missing image, and the next plan of every consumer silently pays the 5–15m rebuild again.
+#
+# So a cache entry is SHARED, PROJECT-LEVEL infrastructure that a cluster BUILDS but does not OWN:
+# `destroy = false` makes both of those transitions a FORGET — the object leaves this state and stays
+# in Hetzner, where it remains a valid cache entry for everyone else. This is the same split as a
+# Packer-built golden image consumed through a data source: the builder is not the lifecycle owner,
+# and consumers only ever read. Reclaiming entries is the job of `scripts/e2e/hcloud-image-cache.sh`,
+# which never deletes the newest entry of a key, or any image a server in the project was created
+# from — the in-use set Hetzner itself reports, not a label someone has to remember to stamp.
+#
+# What it does NOT change: while the builder lives it still holds its build in state, so the plan
+# right after a cache-miss apply is empty (#9921's own-build exclusion above), and a `refresh` keeps
+# its entry rather than rebuilding every apply. The runner passes `-suppress-forget-errors` to
+# `destroy` (and to `apply` of a saved destroy plan) on OpenTofu >= 1.12, because the engine otherwise
+# exits 1 on a forget during a teardown that did exactly what was asked (packages/core/tofu/tofu.go).
+#
+# `destroy` must be a LITERAL: OpenTofu 1.12 crashes evaluating an expression there. That is why the
+# `disabled` mode — a per-cluster, `cluster`-labelled image that SHOULD die with its cluster — is a
+# separate resource (`imager_image.<arch>_cluster`) with the ordinary destroy, rather than a
+# conditional on this one.
+#
+# A pre-#3027 cluster still holds a `cluster`-labelled image at this address (see `ignore_changes`).
+# Its count drops to 0 once another cluster stamps a cache entry, and that image is now FORGOTTEN
+# rather than deleted. Nothing boots from it; in the e2e account `hcloud-cleanup.sh` still reclaims it
+# by its `cluster` label, and anywhere else it is a single ~EUR 0.02/month snapshot. Deleting it was
+# only safe because it happened to be private — the same transition on a shared entry is the bug.
+#
+# Likewise a state that built under `disabled` BEFORE the split holds its private image at the shared
+# address: it is forgotten (and swept by `cluster` label in e2e) and rebuilt once at `<arch>_cluster`.
+# `disabled` is a debugging lever no product path sets, so that one rebuild is the whole cost.
 resource "imager_image" "arm64" {
-  count        = local.talos_image_build.arm64 ? 1 : 0
+  count        = local.talos_image_build.arm64 && local.talos_image_cache_stamp ? 1 : 0
   image_url    = one(data.talos_image_factory_urls.arm64[*].urls).disk_image
   architecture = "arm"
   location     = var.region
-  description = local.talos_image_cache_stamp ? (
-    "alethia-talos-${var.talos_version}-arm64-${local.talos_schematic_key}"
-  ) : "${local.cluster_name}-talos-${var.talos_version}-arm64"
+  description  = "alethia-talos-${var.talos_version}-arm64-${local.talos_schematic_key}"
   # A cache entry carries the identity labels and NO `cluster` label — that absence is what makes it
-  # un-sweepable. `disabled` restores the pre-#3027 labels exactly, including `cluster`.
-  labels = local.talos_image_cache_stamp ? merge(local.talos_image_cache_dims.arm64, local.talos_image_builder_labels) : merge(local.default_labels, { os = "talos" })
+  # un-sweepable by a run's teardown.
+  labels = merge(local.talos_image_cache_dims.arm64, local.talos_image_builder_labels)
 
   timeouts {
     create = "25m"
@@ -393,19 +430,18 @@ resource "imager_image" "arm64" {
   }
 
   lifecycle {
+    destroy        = false
     ignore_changes = [labels, description]
   }
 }
 
 resource "imager_image" "amd64" {
-  count        = local.talos_image_build.amd64 ? 1 : 0
+  count        = local.talos_image_build.amd64 && local.talos_image_cache_stamp ? 1 : 0
   image_url    = one(data.talos_image_factory_urls.amd64[*].urls).disk_image
   architecture = "x86"
   location     = var.region
-  description = local.talos_image_cache_stamp ? (
-    "alethia-talos-${var.talos_version}-amd64-${local.talos_schematic_key}"
-  ) : "${local.cluster_name}-talos-${var.talos_version}-amd64"
-  labels = local.talos_image_cache_stamp ? merge(local.talos_image_cache_dims.amd64, local.talos_image_builder_labels) : merge(local.default_labels, { os = "talos" })
+  description  = "alethia-talos-${var.talos_version}-amd64-${local.talos_schematic_key}"
+  labels       = merge(local.talos_image_cache_dims.amd64, local.talos_image_builder_labels)
 
   timeouts {
     create = "25m"
@@ -413,7 +449,39 @@ resource "imager_image" "amd64" {
   }
 
   lifecycle {
+    destroy        = false
     ignore_changes = [labels, description]
+  }
+}
+
+# ── `talos_image_cache = "disabled"`: the pre-#3027 per-cluster image. Labelled `cluster=<name>`, no
+#    cache labels, so no other cluster can ever look it up — it is private, and it is DESTROYED with
+#    its cluster (the ordinary lifecycle, deliberately no `destroy = false`).
+resource "imager_image" "arm64_cluster" {
+  count        = local.talos_image_build.arm64 && !local.talos_image_cache_stamp ? 1 : 0
+  image_url    = one(data.talos_image_factory_urls.arm64[*].urls).disk_image
+  architecture = "arm"
+  location     = var.region
+  description  = "${local.cluster_name}-talos-${var.talos_version}-arm64"
+  labels       = merge(local.default_labels, { os = "talos" })
+
+  timeouts {
+    create = "25m"
+    delete = "10m"
+  }
+}
+
+resource "imager_image" "amd64_cluster" {
+  count        = local.talos_image_build.amd64 && !local.talos_image_cache_stamp ? 1 : 0
+  image_url    = one(data.talos_image_factory_urls.amd64[*].urls).disk_image
+  architecture = "x86"
+  location     = var.region
+  description  = "${local.cluster_name}-talos-${var.talos_version}-amd64"
+  labels       = merge(local.default_labels, { os = "talos" })
+
+  timeouts {
+    create = "25m"
+    delete = "10m"
   }
 }
 
@@ -422,10 +490,14 @@ locals {
   # `tostring` because the data source exposes the id as a number and `hcloud_server.image` is a
   # string — an untyped concat here would fail late, on the server rather than on the image.
   image_id_arm64 = local.need_arm64 ? (
-    local.talos_image_cache_hit.arm64 ? tostring(local.talos_cache_image.arm64.id) : one(imager_image.arm64[*].image_id)
+    local.talos_image_cache_hit.arm64 ? tostring(local.talos_cache_image.arm64.id) : (
+      local.talos_image_cache_stamp ? one(imager_image.arm64[*].image_id) : one(imager_image.arm64_cluster[*].image_id)
+    )
   ) : ""
   image_id_amd64 = local.need_amd64 ? (
-    local.talos_image_cache_hit.amd64 ? tostring(local.talos_cache_image.amd64.id) : one(imager_image.amd64[*].image_id)
+    local.talos_image_cache_hit.amd64 ? tostring(local.talos_cache_image.amd64.id) : (
+      local.talos_image_cache_stamp ? one(imager_image.amd64[*].image_id) : one(imager_image.amd64_cluster[*].image_id)
+    )
   ) : ""
 }
 

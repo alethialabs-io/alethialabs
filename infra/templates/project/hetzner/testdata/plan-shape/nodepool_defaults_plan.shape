@@ -8,7 +8,7 @@ create hcloud_primary_ip.control_plane_ipv4[0]
 create hcloud_primary_ip.worker_ipv4[0]
 create hcloud_server.control_planes["acme-dev-cp-1"]
 create hcloud_server.workers["acme-dev-worker-1"]
-create imager_image.amd64[0]
+create imager_image.amd64_cluster[0]
 create talos_image_factory_schematic.this[0]
 create talos_machine_bootstrap.this
 create talos_machine_configuration_apply.control_plane["acme-dev-cp-1"]

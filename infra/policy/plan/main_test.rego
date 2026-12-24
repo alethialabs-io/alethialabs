@@ -93,3 +93,40 @@ test_kubeconfig_output_on_another_cloud_is_not_this_rule if {
 		"output_changes": {"kubeconfig": {"actions": ["create"]}},
 	}
 }
+
+stateful_rc(t, actions, before) := {
+	"address": sprintf("%s.x", [t]),
+	"mode": "managed",
+	"type": t,
+	"change": {"actions": actions, "before": before, "after": null, "after_unknown": {}},
+}
+
+test_a_plan_over_state_is_not_judged_as_fresh if {
+	# A forget (or an update) over state an earlier apply left is not an incoherent fresh plan.
+	denials := deny with input as plan([stateful_rc("terraform_data", ["update"], {"input": "a"})])
+	count([m | some m in denials; contains(m, "empty state")]) == 0
+}
+
+test_a_fresh_plan_is_still_judged_as_fresh if {
+	# The scoping must not switch rule 1 off: no prior object anywhere, a non-create still fires.
+	denials := deny with input as plan([rc("aws_s3_bucket", ["delete", "create"], {}, {})])
+	count([m | some m in denials; contains(m, "empty state")]) == 1
+}
+
+test_deleting_a_shared_talos_cache_entry_denied if {
+	denials := deny with input as plan([stateful_rc("imager_image", ["delete"], {"labels": {"alethia.io/cache": "talos-image", "alethia.io/talos-built-by": "acme-dev"}})])
+	count([m | some m in denials; contains(m, "SHARED Talos image-cache entry")]) == 1
+}
+
+test_replacing_a_shared_talos_cache_entry_denied if {
+	denials := deny with input as plan([stateful_rc("imager_image", ["delete", "create"], {"labels": {"alethia.io/cache": "talos-image"}})])
+	count([m | some m in denials; contains(m, "SHARED Talos image-cache entry")]) == 1
+}
+
+test_forgetting_a_shared_talos_cache_entry_allowed if {
+	count(deny) == 0 with input as plan([stateful_rc("imager_image", ["forget"], {"labels": {"alethia.io/cache": "talos-image"}})])
+}
+
+test_deleting_a_private_per_cluster_talos_image_allowed if {
+	count(deny) == 0 with input as plan([stateful_rc("imager_image", ["delete"], {"labels": {"cluster": "acme-dev", "os": "talos"}})])
+}
