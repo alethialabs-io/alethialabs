@@ -546,6 +546,23 @@ variable "ack_secrets_encryption_enabled" {
   description = "Envelope-encrypt Kubernetes Secrets in etcd under a customer-managed KMS key. On by default (AWS parity)."
 }
 
+# Bring-your-own key for the above (aws parity: the EKS module's provider_key_arn). Alibaba allows
+# ONE default KMS key per region per account, and a destroyed one keeps the slot for its 7-day
+# pending window — see secrets-encryption.tf. Naming an existing key here is how a second project
+# in a region, or a recreate inside the window, still encrypts its Secrets.
+variable "ack_secrets_encryption_kms_key_id" {
+  type        = string
+  default     = ""
+  description = "Id of an EXISTING KMS key (the account's default key, or a key in a KMS instance; Aliyun_AES_256, ENCRYPT/DECRYPT) to envelope-encrypt Kubernetes Secrets under. Empty (the default) creates a key for this project — which Alibaba allows only once per region per account (one default key per region; a destroyed key holds the slot for 7 days). A key named here is never created, destroyed or scheduled for deletion by this template. Ignored when ack_secrets_encryption_enabled is false."
+
+  validation {
+    # A KMS key id is a UUID (default keys) or `key-<region>…` (instance keys). An ARN or alias is
+    # refused here rather than at ACK's create API, which reports it only after the VPC is built.
+    condition     = var.ack_secrets_encryption_kms_key_id == "" || can(regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|key-[a-z0-9-]+)$", trimspace(var.ack_secrets_encryption_kms_key_id)))
+    error_message = "ack_secrets_encryption_kms_key_id must be a KMS key id — a UUID, or key-… for a key in a KMS instance — not an ARN or an alias."
+  }
+}
+
 # ── Cluster-admin grants on ACK (#2005) ─────────────────────────────────────────────────────────
 # CUSTOMIZABILITY-PARITY.md once recorded cluster admins as "granted outside the template" on
 # Alibaba, as if the cloud forced it. The pinned provider refutes that:
