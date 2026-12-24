@@ -10,8 +10,8 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
+	connectorModuleCommand,
 	connectorSetupCommand,
-	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
@@ -130,7 +130,10 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 		AZURE_GUID_REGEX,
 	);
 	const terraformCmd = commandWith(
-		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "subscription_id=YOUR_SUBSCRIPTION_ID"${resourceGroup ? ` -var "resource_group_scope=${resourceGroup}"` : ""}`,
+		connectorModuleCommand("azure", "terraform", session.trustSubject, issuerUrl, [
+			'-var "subscription_id=YOUR_SUBSCRIPTION_ID"',
+			...(resourceGroup ? [`-var "resource_group_scope=${resourceGroup}"`] : []),
+		]),
 		"YOUR_SUBSCRIPTION_ID",
 		subscriptionId,
 		AZURE_GUID_REGEX,
