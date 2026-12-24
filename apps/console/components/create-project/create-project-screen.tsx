@@ -54,7 +54,7 @@ import {
 	pickAccount,
 } from "./deduce";
 import { RegionSelect } from "./region-select";
-import { RepoList, rowLabel } from "./repo-list";
+import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { SourceField } from "./source-field";
 import { sourceOptions } from "./source-options";
 import {
@@ -148,6 +148,10 @@ function withConnected(
  * NOT block it (ruling M-5): the project is created with the proposal attached, scanning. A failed
  * scan does, until it is scanned again or removed — a proposal is ready or failed as a whole, so a set
  * with one failed scan has no honest state to hand on.
+ *
+ * The sentence offers only what the row offers: "scan again" for a failed scan whose repository is
+ * known (the row has a Scan again button), and "remove" otherwise — a scan that was not found, or one
+ * a `?scan=` link handed over whose repository nothing names, has no Scan again.
  */
 export function importBlocker(
 	t: CreateT,
@@ -155,11 +159,27 @@ export function importBlocker(
 	scans: ReadonlyMap<string, RepoScan>,
 ): string | null {
 	if (repos.length === 0) return t("import.needsRepository");
-	const broken = repos.find((r) => {
-		const status = scans.get(r.scanJobId)?.status;
-		return status === "FAILED" || status === "NOT_FOUND";
-	});
-	if (broken) return t("import.scanAgainOrRemove", { repo: rowLabel(broken, t("repos.unnamed")) });
+	const broken = brokenRow(repos, scans);
+	if (!broken) return null;
+	const { repo, scan } = broken;
+	const url = rowRepoUrl(repo, scan);
+	if (scan.status === "FAILED") {
+		return url
+			? t("import.scanAgainOrRemove", { repo: rowLabel(repo, "", scan) })
+			: t("import.removeFailedUnnamed");
+	}
+	return url ? t("import.removeAndAddAgain", { repo: rowLabel(repo, "", scan) }) : t("import.removeNotFound");
+}
+
+/** The first row whose scan failed or was not found, with that scan; null when there is none. */
+function brokenRow(
+	repos: readonly ImportedRepo[],
+	scans: ReadonlyMap<string, RepoScan>,
+): { repo: ImportedRepo; scan: RepoScan } | null {
+	for (const repo of repos) {
+		const scan = scans.get(repo.scanJobId);
+		if (scan && (scan.status === "FAILED" || scan.status === "NOT_FOUND")) return { repo, scan };
+	}
 	return null;
 }
 
@@ -170,11 +190,15 @@ export function scansSentence(
 	scans: ReadonlyMap<string, RepoScan>,
 ): string | null {
 	if (repos.length === 0) return null;
-	const broken = repos.find((r) => {
-		const status = scans.get(r.scanJobId)?.status;
-		return status === "FAILED" || status === "NOT_FOUND";
-	});
-	if (broken) return t("import.didNotScan", { repo: rowLabel(broken, t("repos.unnamed")) });
+	const broken = brokenRow(repos, scans);
+	if (broken) {
+		const url = rowRepoUrl(broken.repo, broken.scan);
+		const repo = rowLabel(broken.repo, "", broken.scan);
+		if (broken.scan.status === "NOT_FOUND") {
+			return url ? t("import.notFoundNamed", { repo }) : t("import.notFoundUnnamed");
+		}
+		return url ? t("import.didNotScan", { repo }) : t("import.didNotScanUnnamed");
+	}
 	const running = repos.filter((r) => scans.get(r.scanJobId)?.status !== "SCANNED").length;
 	if (running === 1) {
 		return repos.length === 1 ? t("import.oneRunning") : t("import.oneOfManyRunning");
@@ -498,11 +522,16 @@ export function CreateProjectScreen({
 		);
 	};
 
-	/** A failed row was scanned again: the row now follows the new scan. */
-	const onRescanned = (previousJobId: string, nextJobId: string) => {
+	/**
+	 * A failed row was scanned again: the row now follows the new scan, and keeps the repository it
+	 * scans (a row from a `?scan=` link learned it only from its old scan).
+	 */
+	const onRescanned = (previousJobId: string, nextJobId: string, repo: { repoUrl: string; ref: string }) => {
 		form.setValue(
 			"repos",
-			form.getValues("repos").map((r) => (r.scanJobId === previousJobId ? { ...r, scanJobId: nextJobId } : r)),
+			form
+				.getValues("repos")
+				.map((r) => (r.scanJobId === previousJobId ? { ...r, ...repo, scanJobId: nextJobId } : r)),
 			{ shouldDirty: true },
 		);
 	};
@@ -649,6 +678,14 @@ export function CreateProjectScreen({
 						{scansLine ? (
 							<p role="status" className="text-ui-sm text-foreground">
 								{scansLine}
+							</p>
+						) : null}
+						{/* Why Create is disabled, as text beside it: the button's tooltip and description
+						    say it too, but a reason that only appears on hover is one most people never
+						    see. */}
+						{blocker && !pending ? (
+							<p data-slot="create-blocked" className="text-ui-sm text-foreground">
+								{blocker}
 							</p>
 						) : null}
 						<p className="text-ui-xs text-muted-foreground">
