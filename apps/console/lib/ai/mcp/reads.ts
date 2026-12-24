@@ -202,9 +202,9 @@ export function capVerifyReport(report: z.output<typeof jsonObject>): { doc: z.o
 	return capObjectLists({ ...report, controls: ordered.map(({ control }) => control) });
 }
 
-/** The absolute console URL of `page`, or null. */
-async function consoleUrl(deps: ReadDeps, ctx: HandlerContext, page: ConsolePage): Promise<string | null> {
-	const path = await deps.consolePath(ctx.actor.orgId, page);
+/** The absolute console URL of `target`, or null. */
+async function consoleUrl(deps: ReadDeps, ctx: HandlerContext, target: ConsolePage): Promise<string | null> {
+	const path = await deps.consolePath(ctx.actor.orgId, target);
 	return path === null ? null : new URL(path, ctx.appOrigin).toString();
 }
 
