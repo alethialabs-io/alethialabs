@@ -14,8 +14,8 @@ import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
+	connectorModuleCommand,
 	connectorSetupCommand,
-	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
@@ -167,7 +167,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 		...pairing.args,
 		...accountArgs,
 	]);
-	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
+	const tofuCmd = connectorModuleCommand("alibaba", "tofu", session.trustSubject, issuerUrl);
 	const cloudShellUrl = "https://shell.alibabacloud.com";
 
 	/** A paste of the script's whole output keeps only the RAM role ARN in it. */
