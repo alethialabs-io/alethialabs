@@ -128,7 +128,7 @@ export function globalHref(orgSlug: string, sub: string): string {
 }
 
 /** `/{org}/~/jobs/{id}` — one job's page: its log, its outcome and whatever it is waiting on. The jobs
- * LIST has no `job` filter: `~/jobs?job=<id>` landed on every job in the organization. */
+ * LIST has no `job` filter, so a `job` query parameter on it landed on every job in the organization. */
 export function jobDetailHref(orgSlug: string, jobId: string): string {
 	return globalHref(orgSlug, `jobs/${encodeURIComponent(jobId)}`);
 }
