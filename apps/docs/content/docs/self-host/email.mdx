@@ -25,6 +25,9 @@ sign-in codes from arriving. Your root domain keeps your own mailboxes and sends
 
 `EMAIL_FROM` falls back to `AUTH_EMAIL_FROM` when it is not set. Quote both values in `.env`.
 
+The sign-in code and "no account" emails name a support address in their footer. Set
+`SUPPORT_EMAIL` to your own inbox, or they name `support@alethialabs.io`.
+
 ## Send through SMTP
 
 1. Verify both subdomains with your SMTP provider. It gives you the SPF and DKIM records to add.
