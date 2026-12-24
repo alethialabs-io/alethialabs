@@ -28,6 +28,7 @@ vi.mock("@/lib/db", () => {
 		Object.assign(db, {
 			from: () => db,
 			innerJoin: () => db,
+			leftJoin: () => db,
 			where: () => db,
 			orderBy: () => db,
 			limit: () => db,
@@ -84,11 +85,12 @@ const RECORDED_BREAKDOWN = {
 };
 
 /** A PLAN job row as the read selects it. */
-function planRow(over: { status?: string; metadata?: unknown } = {}) {
+function planRow(over: { status?: string; metadata?: unknown; runner_operator?: string | null } = {}) {
 	return {
 		id: "plan-1",
 		status: over.status ?? "SUCCESS",
 		created_at: QUEUED_AT,
+		runner_operator: over.runner_operator === undefined ? "managed" : over.runner_operator,
 		metadata:
 			"metadata" in over
 				? over.metadata
@@ -251,6 +253,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			summary: { create: 1, update: 1, delete: 1, replace: 0 },
 			cost: { totalMonthly: 250.24, currency: "USD" },
 			costUnpricedReason: null,
+			runnerOperator: "managed",
 			designRevision: "7",
 			savedRevision: "7",
 			digest: DIGEST,
@@ -273,6 +276,7 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			summary: null,
 			cost: null,
 			costUnpricedReason: null,
+			runnerOperator: null,
 			designRevision: null,
 			savedRevision: "7",
 			digest: null,
@@ -388,6 +392,14 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 		const answer = await readReviewPlan("p1", null);
 		expect(answer.cost).toBeNull();
 		expect(answer.costUnpricedReason).toBe("no_pricing_key");
+	});
+
+	it("answers who operates the plan's runner, so the unpriced line names the pricing key only to its owner", async () => {
+		queue({ plan: planRow({ runner_operator: "self" }) });
+		expect((await readReviewPlan("p1", null)).runnerOperator).toBe("self");
+		h.selects = 0;
+		queue({ plan: planRow({ runner_operator: null }) });
+		expect((await readReviewPlan("p1", null)).runnerOperator).toBeNull();
 	});
 
 	it("a priced plan answers no unpriced reason, whatever the metadata says", async () => {
