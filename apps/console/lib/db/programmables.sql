@@ -2616,6 +2616,17 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- SERVICE ROLE ONLY. git_bot_credentials (#9434) holds an org's GitLab access token or Bitbucket OAuth
+-- consumer secret (encrypted), from which the console mints the read-only tokens ArgoCD reads with.
+-- RLS enabled with no app policy and the grant revoked, as for git_app_registrations: only
+-- lib/git/bot-token/store.ts reads it, on the service role, filtering on the caller's org.
+ALTER TABLE public.git_bot_credentials ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.git_bot_credentials FROM alethia_app';
+  END IF;
+END $$;
+
 -- SERVICE ROLE ONLY. cli_idempotency_keys (CLI-L11b, #6932) holds the stored answers of the CLI's
 -- keyed mutating requests, which can carry a secret shown once (sealed, but still nobody else's). Only
 -- the CLI routes read and write it, and they run on the service role; every row is scoped to the org
