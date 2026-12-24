@@ -56,6 +56,7 @@ import { enforceDecision, recordActivity } from "@/lib/authz/activity";
 import { currentActor } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
+import { purgeDeletedOrganization } from "@/lib/deletion/organization-purge";
 
 /** A drizzle-ish chain whose every builder returns itself and which awaits to `rows`. */
 function mockDb(rows: unknown[]) {
@@ -326,9 +327,15 @@ describe("deleteOrganization", () => {
 		);
 	});
 
+	it("purges the deleted org's rows as the person who deleted it, so the purge's record names them", async () => {
+		await deleteOrganization({});
+		expect(purgeDeletedOrganization).toHaveBeenCalledWith(expect.anything(), "org-1", undefined, "user-1");
+	});
+
 	it("records nothing as done when better-auth refused the delete", async () => {
 		authAnswers(403, { code: "YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_ORGANIZATION" });
 		await deleteOrganization({});
+		expect(purgeDeletedOrganization).not.toHaveBeenCalled();
 		expect(recordActivity).not.toHaveBeenCalled();
 		expect(emitActionEvent).not.toHaveBeenCalled();
 	});
