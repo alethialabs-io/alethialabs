@@ -1,16 +1,16 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 46 tools that read, change designs, scan and decide proposals, plan, request approvals, follow jobs and govern access — and the CLI command each one matches.
+description: Every tool the Alethia MCP server offers — 47 tools that read, change designs, scan and decide proposals, plan, request approvals, follow jobs and govern access — and the CLI command each one matches.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
     (lib/ai/mcp/handlers.ts). The counts here and the rows of the four tool pages are checked by
     apps/console/tests/lib/ai/mcp/docs-reference.test.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers 46 tools: the 26 [read](/agents/read-tools),
+The MCP server at `<console origin>/api/mcp` offers 47 tools: the 27 [read](/agents/read-tools),
 [change](/agents/change-tools) and [approval](/agents/approval-tools) tools, for projects, designs and
-jobs, and 20 [access tools](/agents/access-tools). Of these, 29 change nothing, and a client connected
-with `?readonly` sees only those: the 28 reads and `send_feedback`.
+jobs, and 20 [access tools](/agents/access-tools). Of these, 30 change nothing, and a client connected
+with `?readonly` sees only those: the 29 reads and `send_feedback`.
 
 Every tool:
 
@@ -24,7 +24,7 @@ Every tool:
 
 | Page | What its tools do | Scope |
 | --- | --- | --- |
-| [Read tools](/agents/read-tools) | Read projects, designs, jobs, plans, the catalog, usage and these docs. | `read` |
+| [Read tools](/agents/read-tools) | Read projects, designs, jobs, plans, evidence receipts, the catalog, usage and these docs. | `read` |
 | [Change tools](/agents/change-tools) | Change designs, decide proposals, scan, plan and cancel. They never change your cloud. | `design` or `plan` |
 | [Approval tools](/agents/approval-tools) | Ask you to approve an apply, a destroy, a release or a project delete. | `apply` or `destroy` |
 | [Access tools](/agents/access-tools) | Read who can enter your organization, and ask you to approve a change to it. | `read` or `apply` |
@@ -40,6 +40,7 @@ names differ. An MCP tool is named for the one call it makes. A tool whose name 
 | `alethia project list`, `alethia jobs list`, `alethia cluster list`, `alethia runner list` | `list_resources` |
 | `alethia project get`, `alethia jobs get`, `alethia drift show`, `alethia cloud inventory` | `get_resource` |
 | `alethia verify show` | `get_plan_result` |
+| `alethia verify receipt` | `get_evidence` |
 | `alethia jobs logs` | `get_job_logs` |
 | `alethia jobs cancel` | `cancel_job` |
 | `alethia project create` | `create_project` |
