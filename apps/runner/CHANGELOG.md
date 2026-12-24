@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.2](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.1...runner-v0.23.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connectors:** the Alibaba setup activates ACK and creates its service roles; a deploy is refused before spend when they are missing ([#9912](https://github.com/alethialabs-io/alethialabs/issues/9912)) ([f309297](https://github.com/alethialabs-io/alethialabs/commit/f3092972df91d44ad4087e89a71d997f63b3fa51))
+* **e2e:** Alibaba keyless CLI session name comes from a profile, not the env ([#9891](https://github.com/alethialabs-io/alethialabs/issues/9891)) ([9003e1e](https://github.com/alethialabs-io/alethialabs/commit/9003e1e884741f66e9d0b7da75f0f04b1577770e))
+
 ## [0.23.1](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.0...runner-v0.23.1) (2026-12-22)
 
 
