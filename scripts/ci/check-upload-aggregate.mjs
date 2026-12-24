@@ -253,10 +253,20 @@ const NON_ASSERTING_UPLOADS = {
 		paths: "apps/console/playwright-report/",
 		reason: "The same shape as the nightly job beside it: gated on the checkout, so it runs after the console build or the selected-journeys `--list` floor guard fails and the real-model suite never starts — leaving no HTML report to publish.",
 	},
-	"release-gate.yml:Upload the report, traces and the JSON the ratchet read:release-gate-${{ matrix.project }}": {
+	"release-gate.yml:Upload the blob report and the leg's list for the gate's merge:release-gate-blob-${{ matrix.project }}--${{ matrix.slot }}": {
+		setting: "unset",
+		paths: "apps/console/blob-report/ apps/console/gate-list/",
+		reason: "Gated on the checkout, so it runs after a slot whose console build or webServer failed and wrote no blob. The asserting happens downstream: the gate job fails when no slot uploaded the leg's --list, and the ratchet fails a merged run that is missing any listed test.",
+	},
+	"release-gate.yml:Upload this slot's test-results (audit sections, screenshots, traces):release-gate-${{ matrix.project }}--${{ matrix.slot }}": {
+		setting: "ignore",
+		paths: "apps/console/test-results/",
+		reason: "test-results/ holds only what specs wrote beside the report (audit sections, R11 candidates, traces of failures). A slot whose specs all passed and write no audit section legitimately leaves it empty, and the verdict is the blob upload, not this one.",
+	},
+	"release-gate.yml:Upload the merged report and the JSON the ratchet read:release-gate-${{ matrix.project }}": {
 		setting: "unset",
 		paths: "apps/console/playwright-report/ apps/console/test-results/",
-		reason: "Gated on the checkout, and it lists two independently optional paths — the HTML report and test-results/. A webServer that never boots writes neither, and the Ratchet step above has already failed the job on exactly that.",
+		reason: "Gated on the checkout, and it lists two independently optional paths — the merged HTML report and test-results/. A merge that found no blob writes neither, and the step above has already failed the job on exactly that.",
 	},
 
 	// The e2e-nightly trio. Each of these is argued in a comment beside the step; the entry states
