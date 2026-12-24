@@ -165,8 +165,8 @@ export async function rotateGitlabToken(
 /**
  * Revokes the token it is called with (`DELETE /personal_access_tokens/self`, which GitLab serves for
  * a group or project access token too, as it backs them with a bot user's personal access token).
- * Best effort: used only to discard a token the console just rotated and then refused. Answers whether
- * GitLab confirmed it.
+ * Best effort: used to discard a token the console just rotated and then refused, and the token of a
+ * credential removed or replaced (./store.ts). Answers whether GitLab confirmed it.
  */
 export async function revokeGitlabTokenSelf(
 	input: { gitlabBaseUrl: string; token: string },

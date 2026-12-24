@@ -169,16 +169,40 @@ describe("bitbucketScopeProblem", () => {
 });
 
 describe("checkBitbucketWorkspace", () => {
-	it("lists one repository of the workspace with the minted token", async () => {
-		const fetchImpl = fakeFetch(200, { values: [] });
+	const URL_PRIVATE = "https://api.bitbucket.org/2.0/repositories/acme?q=is_private%3Dtrue&pagelen=1";
+
+	it("asks for a private repository of the workspace with the minted token, and accepts one", async () => {
+		const fetchImpl = fakeFetch(200, { values: [{ full_name: "acme/apps", is_private: true }] });
 		expect(await checkBitbucketWorkspace({ token: "t", workspace: "acme" }, fetchImpl)).toEqual({ ok: true, value: true });
-		expect(fetchImpl.mock.calls[0][0]).toBe("https://api.bitbucket.org/2.0/repositories/acme?pagelen=1");
+		expect(fetchImpl.mock.calls[0][0]).toBe(URL_PRIVATE);
+		expect(fetchImpl.mock.calls[0][1].headers).toMatchObject({ authorization: "Bearer t" });
+	});
+
+	it("does not take a 200 alone as membership: another workspace's consumer sees an empty page", async () => {
+		expect(await checkBitbucketWorkspace({ token: "t", workspace: "acme" }, fakeFetch(200, { values: [] }))).toMatchObject({
+			ok: false,
+			reason: "not_found",
+		});
+	});
+
+	it("does not count a public repository, or one of another workspace", async () => {
+		const publicOnly = fakeFetch(200, { values: [{ full_name: "acme/site", is_private: false }] });
+		expect(await checkBitbucketWorkspace({ token: "t", workspace: "acme" }, publicOnly)).toMatchObject({ ok: false });
+		const otherWorkspace = fakeFetch(200, { values: [{ full_name: "acme-other/apps", is_private: true }] });
+		expect(await checkBitbucketWorkspace({ token: "t", workspace: "acme" }, otherWorkspace)).toMatchObject({ ok: false });
 	});
 
 	it("says a workspace the consumer cannot read is not found", async () => {
 		expect(await checkBitbucketWorkspace({ token: "t", workspace: "other" }, fakeFetch(403))).toMatchObject({
 			ok: false,
 			reason: "not_found",
+		});
+	});
+
+	it("answers unavailable when Bitbucket does not answer", async () => {
+		expect(await checkBitbucketWorkspace({ token: "t", workspace: "acme" }, fakeFetch(503))).toMatchObject({
+			ok: false,
+			reason: "unavailable",
 		});
 	});
 });

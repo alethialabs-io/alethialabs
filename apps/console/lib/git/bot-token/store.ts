@@ -9,18 +9,27 @@
 // SAVING VERIFIES BY USING THE CREDENTIAL. A GitLab token is rotated at once, which proves it is
 // valid, belongs to the group or project named and may rotate itself — and replaces the copy the
 // person pasted, so the only live copy is the console's. A Bitbucket consumer mints a token, which
-// proves its key and secret, and that token must be able to read the workspace named. Either way the
-// scopes are checked against exactly what ArgoCD needs, and a wider credential is refused.
+// proves its key and secret, and that token must be able to see a private repository of the workspace
+// named, which only a member can (./bitbucket.ts). Either way the scopes are checked against exactly
+// what ArgoCD needs, and a wider credential is refused.
+//
+// REMOVING OR REPLACING A GITLAB CREDENTIAL REVOKES ITS TOKEN. The console holds the only copy of a
+// GitLab bot token, so it is the only one who can revoke it; it does so, best effort, when the row is
+// deleted (by a person, or by the org's purge) or overwritten by a new save. A revoke that fails is
+// logged and does not fail the remove: the token then lapses at its expiry, at most
+// GITLAB_TOKEN_LIFETIME_DAYS. A Bitbucket consumer has no API to revoke it; it is deleted in Bitbucket.
 
 import { and, eq, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
+import { log } from "@/lib/observability/log";
 import {
 	type GitBotCredentialStatus,
 	type GitBotTokenKind,
 	type GitProvider,
 	gitBotCredentials,
 } from "@/lib/db/schema";
-import { encryptSecret } from "@/lib/crypto/secrets";
+import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
+import type { EncryptedSecret } from "@/types/jsonb.types";
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
 import { bitbucketScopeProblem, checkBitbucketWorkspace, mintBitbucketToken } from "./bitbucket";
 import {
@@ -63,8 +72,8 @@ export interface GitBotSaveRefusal {
 	message: string;
 }
 
-/** The answer of a save. */
-export type GitBotSaveResult = { ok: true; credential: GitBotCredentialSummary } | GitBotSaveRefusal;
+/** The answer of a save. `replaced` is true when it overwrote the org's credential for the same namespace. */
+export type GitBotSaveResult = { ok: true; credential: GitBotCredentialSummary; replaced: boolean } | GitBotSaveRefusal;
 
 /** The hostname of the configured GitLab, lowercased; null when its base URL does not parse. */
 export function configuredGitlabHost(): string | null {
@@ -209,6 +218,8 @@ export async function saveGitlabBotCredential(
 			: "Alethia rotated it to check it, so the token you pasted no longer works; revoke the token in GitLab's access token settings.";
 		return { ok: false, field: "token", message: `${scopeProblem} ${after}` };
 	}
+	// The token this save replaces, if any: read before the upsert overwrites it, revoked after.
+	const previous = await storedSecretAt(input.orgId, "gitlab", host, namespace);
 	const credential = await upsertCredential({
 		orgId: input.orgId,
 		userId: input.userId,
@@ -222,12 +233,85 @@ export async function saveGitlabBotCredential(
 		tokenExpiresAt: rotated.value.expiresAt,
 		rotatedAt: input.now ?? new Date(),
 	});
-	return { ok: true, credential };
+	if (previous !== null) {
+		// The pasted token was rotated above, so it is revoked already; anything else is the replaced one.
+		await revokeStoredGitlabTokens([{ host, secret: previous }], fetchImpl, new Set([token, rotated.value.token]));
+	}
+	return { ok: true, credential, replaced: previous !== null };
+}
+
+/** The sealed secret of the org's credential at `provider`/`host`/`namespace`, or null when none. */
+async function storedSecretAt(
+	orgId: string,
+	provider: "gitlab" | "bitbucket",
+	host: string,
+	namespace: string,
+): Promise<EncryptedSecret | null> {
+	const [row] = await getServiceDb()
+		.select({ secret: gitBotCredentials.secret })
+		.from(gitBotCredentials)
+		.where(
+			and(
+				eq(gitBotCredentials.org_id, orgId),
+				eq(gitBotCredentials.provider, provider),
+				eq(gitBotCredentials.host, host),
+				eq(gitBotCredentials.namespace, namespace),
+			),
+		)
+		.limit(1);
+	return row?.secret ?? null;
+}
+
+/** A stored GitLab token to revoke: the host it was saved for, and its sealed secret. */
+export interface StoredGitlabToken {
+	host: string;
+	secret: EncryptedSecret;
+}
+
+/**
+ * Revokes, best effort, the GitLab tokens in `stored` — each credential's own token, through GitLab's
+ * revoke-self endpoint. Only a token saved for the CONFIGURED GitLab host is sent, and only there: a
+ * token of a host the console no longer points at is never sent to another one. A token in `skip` is
+ * left alone (it is known revoked, or is the one just stored). Never throws; each result is logged with
+ * no token in it. Answers how many GitLab confirmed.
+ */
+export async function revokeStoredGitlabTokens(
+	stored: readonly StoredGitlabToken[],
+	fetchImpl: FetchLike = fetch,
+	skip: ReadonlySet<string> = new Set(),
+): Promise<number> {
+	if (stored.length === 0) return 0;
+	const host = configuredGitlabHost();
+	const gitlabBaseUrl = configuredGitProviderHosts().gitlabBaseUrl;
+	let confirmed = 0;
+	for (const entry of stored) {
+		if (host === null || entry.host !== host) {
+			log.warn("bot-token: a removed GitLab token was not revoked: it belongs to a GitLab host no longer configured", {
+				host: entry.host,
+			});
+			continue;
+		}
+		let token = "";
+		try {
+			token = decryptSecret(entry.secret).token ?? "";
+		} catch (error) {
+			log.warn("bot-token: a removed GitLab token could not be unsealed to revoke it", { error: String(error) });
+			continue;
+		}
+		if (!token || skip.has(token)) continue;
+		if (await revokeGitlabTokenSelf({ gitlabBaseUrl, token }, fetchImpl)) {
+			confirmed += 1;
+			log.info("bot-token: revoked a removed GitLab bot token", { host });
+		} else {
+			log.warn("bot-token: GitLab did not confirm revoking a removed bot token; it lapses at its expiry", { host });
+		}
+	}
+	return confirmed;
 }
 
 /**
  * Saves a Bitbucket OAuth consumer for `workspace`: it must mint a token, hold only Repositories: Read,
- * and be able to read the workspace.
+ * and see a private repository of the workspace, which proves it belongs to it.
  */
 export async function saveBitbucketBotCredential(
 	input: { orgId: string; userId: string; workspace: string; clientId: string; clientSecret: string },
@@ -249,6 +333,7 @@ export async function saveBitbucketBotCredential(
 	const reads = await checkBitbucketWorkspace({ token: minted.value.token, workspace: namespace }, fetchImpl);
 	if (!reads.ok) return { ok: false, field: reads.reason === "not_found" ? "namespace" : null, message: reads.message };
 
+	const previous = await storedSecretAt(input.orgId, "bitbucket", BITBUCKET_HOST, namespace);
 	const credential = await upsertCredential({
 		orgId: input.orgId,
 		userId: input.userId,
@@ -262,21 +347,45 @@ export async function saveBitbucketBotCredential(
 		tokenExpiresAt: null,
 		rotatedAt: null,
 	});
-	return { ok: true, credential };
+	return { ok: true, credential, replaced: previous !== null };
+}
+
+/** What a removal deleted: enough to name it in the Activity log. Never the secret. */
+export interface RemovedGitBotCredential {
+	id: string;
+	provider: "gitlab" | "bitbucket";
+	namespace: string;
+	kind: GitBotTokenKind;
+	/** GitLab: whether GitLab confirmed revoking the token. Always false for Bitbucket. */
+	revoked: boolean;
 }
 
 /**
- * Deletes one of the org's bot credentials. Answers whether a row was deleted. The tokens already
- * served stay valid until they expire (two hours on Bitbucket; until the next rotation would have
- * replaced it, at most 7 days (GITLAB_TOKEN_LIFETIME_DAYS), on GitLab — revoke the GitLab token
- * in GitLab to cut that short).
+ * Deletes one of the org's bot credentials and, for GitLab, revokes its token (best effort; see the
+ * file header). Answers what was deleted, or null when no such credential exists. A Bitbucket token
+ * already served stays valid until it expires (two hours); delete the consumer in Bitbucket to stop
+ * new ones.
  */
-export async function deleteGitBotCredential(orgId: string, id: string): Promise<boolean> {
-	const removed = await getServiceDb()
+export async function deleteGitBotCredential(
+	orgId: string,
+	id: string,
+	fetchImpl: FetchLike = fetch,
+): Promise<RemovedGitBotCredential | null> {
+	const [removed] = await getServiceDb()
 		.delete(gitBotCredentials)
 		.where(and(eq(gitBotCredentials.org_id, orgId), eq(gitBotCredentials.id, id)))
-		.returning({ id: gitBotCredentials.id });
-	return removed.length > 0;
+		.returning({
+			id: gitBotCredentials.id,
+			provider: gitBotCredentials.provider,
+			namespace: gitBotCredentials.namespace,
+			kind: gitBotCredentials.token_kind,
+			host: gitBotCredentials.host,
+			secret: gitBotCredentials.secret,
+		});
+	if (!removed) return null;
+	const provider = removed.provider === "bitbucket" ? "bitbucket" : "gitlab";
+	const revoked = provider === "gitlab" ? (await revokeStoredGitlabTokens([{ host: removed.host, secret: removed.secret }], fetchImpl)) > 0 : false;
+	return { id: removed.id, provider, namespace: removed.namespace, kind: removed.kind, revoked };
 }
 
 /** The parts of a stored credential the mint reads. */

@@ -142,15 +142,36 @@ export async function mintBitbucketToken(
 	};
 }
 
+/** Whether `body` is a repository page holding a private repository of `workspace`. */
+function holdsPrivateRepositoryOf(body: unknown, workspace: string): boolean {
+	if (typeof body !== "object" || body === null || !("values" in body) || !Array.isArray(body.values)) return false;
+	const prefix = `${workspace.toLowerCase()}/`;
+	return body.values.some(
+		(repo: unknown) =>
+			typeof repo === "object" &&
+			repo !== null &&
+			"is_private" in repo &&
+			repo.is_private === true &&
+			"full_name" in repo &&
+			typeof repo.full_name === "string" &&
+			repo.full_name.toLowerCase().startsWith(prefix),
+	);
+}
+
 /**
- * Checks `token` can list the repositories of `workspace` (`GET /repositories/{workspace}`). A 403 or
- * 404 means the consumer belongs to another workspace, or the workspace does not exist.
+ * Proves the consumer behind `token` belongs to `workspace`: the token must be able to see a PRIVATE
+ * repository of it (`GET /repositories/{workspace}?q=is_private=true`). Listing a workspace's
+ * repositories alone proves nothing — Bitbucket answers that for any workspace with its public ones,
+ * to anyone — but a private repository is visible only to a member, so a consumer of another
+ * workspace sees none. A workspace whose repositories are all public needs no bot credential, so it
+ * is refused too, with a sentence that says so.
  */
 export async function checkBitbucketWorkspace(
 	input: { token: string; workspace: string },
 	fetchImpl: FetchLike = fetch,
 ): Promise<BitbucketResult<true>> {
-	const res = await send(fetchImpl, `${API_BASE}/repositories/${encodeURIComponent(input.workspace)}?pagelen=1`, {
+	const query = new URLSearchParams({ q: "is_private=true", pagelen: "1" });
+	const res = await send(fetchImpl, `${API_BASE}/repositories/${encodeURIComponent(input.workspace)}?${query.toString()}`, {
 		method: "GET",
 		headers: { authorization: `Bearer ${input.token}`, accept: "application/json" },
 	});
@@ -160,13 +181,18 @@ export async function checkBitbucketWorkspace(
 	if (res.status === 401) {
 		return { ok: false, reason: "revoked", message: "Bitbucket refused the access token it had just issued." };
 	}
-	if (res.status === 403 || res.status === 404) {
-		return {
-			ok: false,
-			reason: "not_found",
-			message: `The OAuth consumer cannot read the Bitbucket workspace ${input.workspace}. Create the consumer in that workspace's settings.`,
-		};
-	}
+	const notMember: BitbucketResult<true> = {
+		ok: false,
+		reason: "not_found",
+		message: `The OAuth consumer cannot read any private repository of the Bitbucket workspace ${input.workspace}, so Alethia cannot confirm it belongs to that workspace. Create the consumer in that workspace's settings. A workspace whose repositories are all public needs no bot credential.`,
+	};
+	if (res.status === 403 || res.status === 404) return notMember;
 	if (!res.ok) return { ok: false, reason: "failed", message: "Bitbucket did not confirm the workspace." };
-	return { ok: true, value: true };
+	let body: unknown;
+	try {
+		body = await res.json();
+	} catch {
+		return { ok: false, reason: "failed", message: "Bitbucket did not confirm the workspace." };
+	}
+	return holdsPrivateRepositoryOf(body, input.workspace) ? { ok: true, value: true } : notMember;
 }
