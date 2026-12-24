@@ -1,75 +1,34 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, desc, eq, sql } from "drizzle-orm";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import {
 	ENVIRONMENTS_LIST,
 	listCliEnvironmentsPage,
-	toEnvironmentWire,
 } from "@/lib/cli/project-reads";
 import {
 	type CursorScope,
 	MAX_PAGE_SIZE,
 	parsePageOpts,
 } from "@/lib/cli/paging";
-import { getServiceDb } from "@/lib/db";
-import { projectEnvironments, projectFabrics } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import {
 	cliEnvironmentResponse,
 	cliEnvironmentsResponse,
 } from "@/lib/validations/cli-contract";
-import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
-import { effectivePlacementNamespace } from "@/lib/validations/placement-namespace";
+import { type AddEnvironmentRefusal, addProjectEnvironment } from "@/lib/environments/add-environment";
 import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
 
-/** A Fabric in this project, by name. `(project_id, name)` is unique, so at most one. */
-async function findFabricByName(
-	db: ReturnType<typeof getServiceDb>,
-	projectId: string,
-	name: string,
-): Promise<string | null> {
-	const [row] = await db
-		.select({ id: projectFabrics.id })
-		.from(projectFabrics)
-		.where(
-			and(eq(projectFabrics.project_id, projectId), eq(projectFabrics.name, name)),
-		)
-		.limit(1);
-	return row?.id ?? null;
-}
-
-/**
- * The Fabric a shared placement lands on when the caller names none.
- *
- * `project_fabrics` has NO `is_default` column — the default Fabric is the one the project's DEFAULT
- * ENVIRONMENT is placed on, which is also the Fabric that owns a cluster. Falls back to the project's
- * earliest Fabric if the default env somehow carries no `fabric_id`.
- */
-async function findDefaultFabric(
-	db: ReturnType<typeof getServiceDb>,
-	projectId: string,
-): Promise<string | null> {
-	const [defaultEnv] = await db
-		.select({ fabric_id: projectEnvironments.fabric_id })
-		.from(projectEnvironments)
-		.where(eq(projectEnvironments.project_id, projectId))
-		.orderBy(desc(projectEnvironments.is_default), projectEnvironments.created_at)
-		.limit(1);
-	if (defaultEnv?.fabric_id) return defaultEnv.fabric_id;
-
-	const [earliest] = await db
-		.select({ id: projectFabrics.id })
-		.from(projectFabrics)
-		.where(eq(projectFabrics.project_id, projectId))
-		.orderBy(projectFabrics.created_at)
-		.limit(1);
-	return earliest?.id ?? null;
-}
+/** The status each refusal of an add answers with: a Fabric named and not found is a 404. */
+const REFUSAL_STATUS: Record<AddEnvironmentRefusal, number> = {
+	fabric_not_found: 404,
+	no_fabric: 400,
+	namespace_taken: 400,
+	name_taken: 400,
+};
 
 /** Lists a project's environments (default first, then by creation). */
 export async function GET(
@@ -131,116 +90,20 @@ async function handlePost(
 			{ status: 400 },
 		);
 	}
-	// Already the stored slug — environmentNameSchema normalizes on parse.
-	const name = parsed.data.name;
-
 	try {
-		const db = getServiceDb();
 		const project = await resolveCliProjectAuthorized(actor, id, "edit");
 		if (!project) {
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
-
-		// Resolve the Fabric to place onto. `dedicated` owns a new Fabric, so it takes none here (the
-		// provisioner creates it); a shared placement MUST land on an existing one, defaulting to the
-		// project's default Fabric — which is what makes a second tier free rather than a second cluster.
-		let fabricId: string | null = null;
-		const mode = parsed.data.placement_mode;
-		if (mode !== "dedicated") {
-			const fabricName = parsed.data.fabric;
-			fabricId = fabricName
-				? await findFabricByName(db, project.id, fabricName)
-				: await findDefaultFabric(db, project.id);
-			if (!fabricId) {
-				return NextResponse.json(
-					{
-						error: fabricName
-							? `Fabric "${fabricName}" not found in this project`
-							: "Project has no Fabric to place this environment onto",
-					},
-					{ status: fabricName ? 404 : 400 },
-				);
-			}
+		// The one add `create_environment` makes too (lib/environments/add-environment.ts).
+		const outcome = await addProjectEnvironment(actor, project.id, parsed.data);
+		if (!outcome.ok) {
+			return NextResponse.json({ error: outcome.message }, { status: REFUSAL_STATUS[outcome.reason] });
 		}
-
-		// #6551: a namespace placement may not use a namespace the platform or the host environment
-		// uses on the shared cluster — the static list, plus the namespaces the host's own BYO charts
-		// chose — nor one another placement on the Fabric resolves to. Checked against the namespace it
-		// would actually deploy into: its own, or its name's slug when it has none. The runner refuses
-		// the same at deploy; this refuses it up front.
-		//
-		// #6575: the check and the insert share one transaction under the project's namespace lock,
-		// which attachByoChart takes too. A chart attached into this namespace concurrently either
-		// committed first, and the check reads it, or waits for this insert and then refuses itself.
-		const outcome = await db.transaction(
-			async (tx): Promise<{ refusal: string } | { row: typeof projectEnvironments.$inferSelect | undefined }> => {
-				if (mode === "namespace" && fabricId) {
-					const ns = effectivePlacementNamespace({ name, namespace: parsed.data.namespace });
-					const refusal = await claimPlacementNamespace(tx, project.id, fabricId, ns);
-					if (refusal) return { refusal };
-				}
-				const [row] = await tx
-					.insert(projectEnvironments)
-					.values({
-						project_id: project.id,
-						user_id: actor.userId,
-						org_id: actor.orgId,
-						name,
-						stage: parsed.data.stage,
-						status: "DRAFT",
-						// TRUE WHEN THE PROJECT HAS NONE — see the same expression in
-						// app/server/actions/projects.ts. A flat `false` made a project that had reached
-						// zero environments unrepairable: the constraint trigger refuses the very insert
-						// that would fix it, and the CLI surfaced that as a raw 500.
-						is_default: sql<boolean>`NOT EXISTS (
-							SELECT 1 FROM public.project_environments e
-							 WHERE e.project_id = ${project.id}::uuid AND e.is_default
-						)`,
-						region: parsed.data.region ?? null,
-						fabric_id: fabricId,
-						placement_mode: mode,
-						namespace: parsed.data.namespace ?? null,
-						...(parsed.data.lifecycle ? { lifecycle: parsed.data.lifecycle } : {}),
-					})
-					.returning();
-				return { row };
-			},
-		);
-		if ("refusal" in outcome) {
-			return NextResponse.json({ error: `namespace: ${outcome.refusal}` }, { status: 400 });
-		}
-		const { row } = outcome;
-		if (!row) throw new Error("Failed to create environment");
-
-		// Resolve the Fabric's NAME for the response. It is not necessarily the one the caller
-		// typed: a shared placement with no `--fabric` defaults to the project's default Fabric,
-		// and echoing back which one it actually landed on is the confirmation that matters.
-		let fabricName: string | null = null;
-		if (fabricId) {
-			const [f] = await db
-				.select({ name: projectFabrics.name })
-				.from(projectFabrics)
-				.where(eq(projectFabrics.id, fabricId))
-				.limit(1);
-			fabricName = f?.name ?? null;
-		}
-
-		return cliJson(
-			cliEnvironmentResponse,
-			{ environment: toEnvironmentWire(row, fabricName) },
-			{ status: 201 },
-		);
+		return cliJson(cliEnvironmentResponse, { environment: outcome.environment }, { status: 201 });
 	} catch (err: unknown) {
-		// Duplicate env name for this project (project_id, name unique) → clear 400.
 		const message = err instanceof Error ? err.message : "Internal Server Error";
-		const status =
-			typeof err === "object" && err !== null && "code" in err && err.code === "23505"
-				? 400
-				: 500;
-		return NextResponse.json(
-			{ error: status === 400 ? `Environment "${name}" already exists` : message },
-			{ status },
-		);
+		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
 

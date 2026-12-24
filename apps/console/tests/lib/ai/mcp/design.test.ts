@@ -67,6 +67,7 @@ function deps(over: Partial<DesignDeps> = {}): DesignDeps {
 		writeDesign: unexpected("writeDesign"),
 		createProject: unexpected("createProject"),
 		openChangePullRequest: unexpected("openChangePullRequest"),
+		createEnvironment: unexpected("createEnvironment"),
 		...over,
 	};
 }
@@ -305,5 +306,73 @@ describe("open_change_pull_request", () => {
 		const actor: HandlerContext["actor"] = { userId: "user-1", orgId: "org-1", credential: "agent_oauth" };
 		await createDesignHandlers(deps({ openChangePullRequest })).open_change_pull_request.call({ project_id: "p1" }, { ...CTX, actor });
 		expect(openChangePullRequest).toHaveBeenCalledWith(actor, "p1", { openedVia: "mcp:unknown" });
+	});
+});
+
+describe("create_environment", () => {
+	const ENV = {
+		id: "4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04",
+		name: "staging",
+		stage: "staging",
+		status: "DRAFT",
+		is_default: false,
+		region: null,
+		placement_mode: "namespace",
+		namespace: null,
+		fabric: "prod",
+		lifecycle: "persistent",
+	};
+
+	it("adds the environment with the CLI's defaults and a normalized name", async () => {
+		const createEnvironment = vi.fn<DesignDeps["createEnvironment"]>(async () => ({ ok: true, environment: ENV }));
+		const result = await createDesignHandlers(deps({ createEnvironment })).create_environment.call(
+			{ project_id: "p1", name: "Staging", stage: "staging" },
+			CTX,
+		);
+		expect(result).toEqual({ status: "created", environment: ENV, errors: [] });
+		expect(createEnvironment).toHaveBeenCalledWith(
+			CTX.actor,
+			"p1",
+			expect.objectContaining({ name: "staging", stage: "staging", placement_mode: "namespace" }),
+		);
+	});
+
+	it("answers exists with the environment a repeated call finds, and creates nothing", async () => {
+		const createEnvironment = vi.fn<DesignDeps["createEnvironment"]>(async () => ({ status: "exists" as const, environment: ENV }));
+		expect(
+			await createDesignHandlers(deps({ createEnvironment })).create_environment.call({ project_id: "p1", name: "staging" }, CTX),
+		).toEqual({ status: "exists", environment: ENV, errors: [] });
+	});
+
+	it("returns a name the server would never accept as data, without calling the add", async () => {
+		const d = deps();
+		const result = await createDesignHandlers(d).create_environment.call({ project_id: "p1", name: "settings" }, CTX);
+		expect(result).toMatchObject({ status: "invalid", environment: null, errors: [expect.objectContaining({ path: "/name" })] });
+		expect(d.createEnvironment).not.toHaveBeenCalled();
+	});
+
+	it("returns a refusal of the add as data, at the field it is about", async () => {
+		const createEnvironment = vi.fn<DesignDeps["createEnvironment"]>(async () => ({
+			ok: false,
+			reason: "fabric_not_found",
+			message: 'Fabric "edge" not found in this project',
+		}));
+		expect(
+			await createDesignHandlers(deps({ createEnvironment })).create_environment.call(
+				{ project_id: "p1", name: "edge", fabric: "edge" },
+				CTX,
+			),
+		).toEqual({
+			status: "invalid",
+			environment: null,
+			errors: [{ path: "/fabric", code: "fabric_not_found", message: 'Fabric "edge" not found in this project', fix: null }],
+		});
+	});
+
+	it("refuses a project the caller cannot edit exactly like one that does not exist", async () => {
+		const createEnvironment = vi.fn<DesignDeps["createEnvironment"]>(async () => ({ status: "not_found" as const }));
+		await expect(
+			createDesignHandlers(deps({ createEnvironment })).create_environment.call({ project_id: "p9", name: "dev" }, CTX),
+		).rejects.toMatchObject({ code: "not_found" });
 	});
 });
