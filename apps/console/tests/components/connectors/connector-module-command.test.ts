@@ -8,6 +8,7 @@
 // that renames it fails here rather than in a customer's account.
 
 import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,8 +20,9 @@ import {
 	connectorModuleCommand,
 } from "@/components/connectors/connector-assets";
 
-const MODULES = fileURLToPath(new URL("../../../public/connector-terraform/", import.meta.url));
-const COMPONENTS = fileURLToPath(new URL("../../../components/connectors/", import.meta.url));
+const CONSOLE = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const MODULES = join(CONSOLE, "public/connector-terraform/");
+const COMPONENTS = join(CONSOLE, "components/connectors/");
 const HOSTED_ISSUER = "https://alethialabs.io/api/oidc";
 const SELF_HOSTED_ISSUER = "https://alethia.example.com/api/oidc";
 const SUBJECT = "alethia:connector:org:11111111-2222-3333-4444-555555555555";
@@ -62,7 +64,8 @@ describe("connectorModuleCommand", () => {
 	it("no connect sheet builds a module command by hand", () => {
 		for (const file of readdirSync(COMPONENTS).filter((f) => f.endsWith("-connection.tsx"))) {
 			const src = readFileSync(`${COMPONENTS}${file}`, "utf8");
-			expect(src, file).not.toMatch(/(terraform|tofu) apply \$\{/);
+			const handBuilt = /(terraform|tofu) apply \$\{/.test(src) ? file : null;
+			expect(handBuilt).toBeNull();
 		}
 	});
 });
