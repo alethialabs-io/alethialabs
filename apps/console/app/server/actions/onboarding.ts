@@ -45,7 +45,7 @@ import {
 } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { RESERVED_SLUGS } from "@/lib/routing";
-import { orgSlugShapeRefusal } from "@repo/org-slug";
+import { ORG_SLUG_TOO_LONG_CODE, orgSlugShapeRefusal } from "@repo/org-slug";
 import { sentence } from "@/i18n/sentences";
 import { sentenceForRequest } from "@/lib/i18n/request-sentences";
 
@@ -89,12 +89,17 @@ export async function configureOnboardingOrg(input: {
 	}
 	// The one org-slug rule (@repo/org-slug), which names which half failed: a 64-character slug
 	// told "use lowercase letters" has nothing to fix.
+	// Each refusal is a server sentence (i18n/sentences), so the action boundary says it in the
+	// request's language; the English text is the package's and the old literals', unchanged.
 	const shape = orgSlugShapeRefusal(slug);
 	if (shape) {
-		return { ok: false, error: shape.message };
+		return {
+			ok: false,
+			error: sentence(shape.code === ORG_SLUG_TOO_LONG_CODE ? "orgSlugTooLong" : "orgSlugInvalidFormat"),
+		};
 	}
 	if (RESERVED_SLUGS.has(slug)) {
-		return { ok: false, error: "That slug is reserved — try another." };
+		return { ok: false, error: sentence("orgSlugReserved") };
 	}
 
 	// Unique across all orgs except this one (the user keeps their own slug).
@@ -103,7 +108,7 @@ export async function configureOnboardingOrg(input: {
 		.from(organization)
 		.where(and(eq(organization.slug, slug), ne(organization.id, org.id)))
 		.limit(1);
-	if (taken) return { ok: false, error: "That slug is taken — try another." };
+	if (taken) return { ok: false, error: sentence("orgSlugTaken") };
 
 	await getServiceDb()
 		.update(organization)
