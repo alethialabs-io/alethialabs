@@ -33,6 +33,7 @@ import { type Actor, ForbiddenError, type ResourceRef } from "@/lib/authz/types"
 import { getServiceDb } from "@/lib/db";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
+import { purgeDeletedOrganization } from "@/lib/deletion/organization-purge";
 import { organization } from "@/lib/db/schema";
 import { type OrgPrimaryAddress, withPrimaryAddress } from "@/lib/org/settings";
 import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE } from "@/lib/routing";
@@ -228,7 +229,7 @@ async function writeOrgGeneral(input: OrgGeneralValues): Promise<OrgGeneralSaved
  * Deleting the org deletes its projects' rows and runs no destroy job, so it answers `conflict`
  * while anything in it blocks that (#6752, #6927) — an environment of any project that is live, in
  * flight or FAILED with resources in its state, or a runner Alethia deployed — naming the first few.
- * They are destroyed or released first, then the org is deleted.
+ * They are destroyed or released first, then the org is deleted, and its projects and runners with it.
  */
 export async function deleteOrganization(raw: Record<string, never>): Promise<ActionResult<{ deleted: true }>> {
 	return defineAction({
@@ -252,6 +253,10 @@ async function removeOrganization(): Promise<{ deleted: true }> {
 		organizationId: actor.orgId,
 	});
 	if (!outcome.ok) throw refusalFor(outcome);
+	// better-auth removed what has a foreign key to the organization; its projects and runners have
+	// none, so they and the state objects they named are removed here (lib/deletion/organization-purge.ts).
+	// After the delete, never before: better-auth holds deletion to the owner and may still refuse it.
+	await purgeDeletedOrganization(getServiceDb(), actor.orgId);
 	// Named for what happened, and only once it has: the Activity log reads "destroy org", not the
 	// "edit org" the permission check is spelled as.
 	recordActivity(actor, "destroy", { type: "org", id: actor.orgId });
