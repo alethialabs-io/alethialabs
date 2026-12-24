@@ -107,6 +107,49 @@ const NEXT_POLL_S = 5;
 /** The most log lines one `get_job_logs` call returns. */
 const LOG_PAGE_LINES = 500;
 
+/**
+ * The most UTF-8 bytes of log one `get_job_logs` call returns: about 16k tokens. A line is a runner's
+ * chunk, not a terminal line, and 500 of them reached megabytes on a plan with a large provider
+ * download (agent-path QA, 2026-12-24) — more than a model's context holds, so the call that read it
+ * was the call that lost the conversation. The page stops at the last whole line that fits; the next
+ * call resumes after it.
+ */
+export const LOG_PAGE_BYTES = 64 * 1024;
+
+/** What replaces the rest of one line longer than {@link LOG_PAGE_BYTES} on its own. */
+function lineCutNotice(omittedBytes: number): string {
+	return `\n[alethia: ${omittedBytes} more bytes of this line are not shown here; the job page in the console has the full log]`;
+}
+
+/**
+ * The lines of `lines` that fit in {@link LOG_PAGE_BYTES}, joined, and the id of the last one taken.
+ * At least one line is always taken, so a caller following the cursor always moves forward; one that
+ * does not fit on its own is cut, with a notice of how much was left out.
+ */
+export function boundedLogPage(lines: readonly { id: number; log_chunk: string }[]): {
+	text: string;
+	lastId: number | null;
+	taken: number;
+} {
+	const parts: string[] = [];
+	let used = 0;
+	let lastId: number | null = null;
+	for (const line of lines) {
+		const bytes = Buffer.byteLength(line.log_chunk, "utf8") + (parts.length > 0 ? 1 : 0);
+		if (used + bytes > LOG_PAGE_BYTES) {
+			if (parts.length > 0) break;
+			const kept = Buffer.from(line.log_chunk, "utf8").subarray(0, LOG_PAGE_BYTES).toString("utf8");
+			parts.push(kept + lineCutNotice(bytes - Buffer.byteLength(kept, "utf8")));
+			lastId = line.id;
+			break;
+		}
+		parts.push(line.log_chunk);
+		used += bytes;
+		lastId = line.id;
+	}
+	return { text: parts.join("\n"), lastId, taken: parts.length };
+}
+
 /** The prefix that keeps an MCP idempotency key apart from the in-app agent's approval keys. */
 const MCP_KEY_PREFIX = "mcp:";
 
@@ -413,11 +456,13 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 				throw new McpToolRefusal("invalid_input", "cursor must be the next_cursor a previous call returned.");
 			}
 			const page = await deps.jobLogPage(input.job_id, afterId, LOG_PAGE_LINES);
-			const last = page.lines.at(-1);
-			const done = page.settled && page.lines.length < LOG_PAGE_LINES;
+			const bounded = boundedLogPage(page.lines);
+			// Done only when this answer holds every line there will ever be: the log has settled, the
+			// read reached its end, and no line was left behind for the byte budget.
+			const done = page.settled && page.lines.length < LOG_PAGE_LINES && bounded.taken === page.lines.length;
 			return {
-				untrusted_output: page.lines.map((line) => line.log_chunk).join("\n"),
-				next_cursor: last ? String(last.id) : input.cursor ?? null,
+				untrusted_output: bounded.text,
+				next_cursor: bounded.lastId !== null ? String(bounded.lastId) : input.cursor ?? null,
 				done,
 			};
 		}),
