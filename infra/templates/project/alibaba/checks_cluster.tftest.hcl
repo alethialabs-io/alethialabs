@@ -338,3 +338,70 @@ run "a_supported_minor_the_region_does_not_offer_blocks_the_plan" {
     terraform_data.ack_version_resolvable,
   ]
 }
+
+################################################################################
+# 4. Secrets envelope encryption: create a key, or bring one (secrets-encryption.tf)
+################################################################################
+
+# Alibaba allows ONE default KMS key per region per account, and a destroyed one keeps the slot for
+# its pending window — so the template must be able to encrypt under a key it did not create. These
+# runs read the key back off the PLANNED cluster (module output), so deleting the assignment in
+# cluster.tf fails them rather than leaving the decision proven and the wiring not.
+
+# Unchanged default: encryption on, no key named ⇒ the template creates (and owns) one key.
+run "secrets_encryption_by_default_creates_one_key" {
+  command = plan
+
+  assert {
+    condition     = length(alicloud_kms_key.ack_secrets) == 1
+    error_message = "With ack_secrets_encryption_kms_key_id unset the template must still create its own key — a project that sets nothing must plan what it planned before."
+  }
+}
+
+# A named key is used verbatim and nothing is created — so a destroy can never schedule a shared
+# key (the account's default CMK, or an instance key) for deletion.
+run "a_named_key_is_used_and_none_is_created" {
+  command = plan
+
+  variables {
+    ack_secrets_encryption_kms_key_id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d" # gitleaks:allow (fake test id)
+  }
+
+  assert {
+    condition     = length(alicloud_kms_key.ack_secrets) == 0
+    error_message = "A project that names its KMS key must not create one — Alibaba allows one default key per region, and an owned key would be scheduled for deletion on destroy."
+  }
+
+  assert {
+    condition     = module.cluster[0].encryption_provider_key == "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d" # gitleaks:allow (fake test id)
+    error_message = "The named key must ARRIVE ON THE CLUSTER as its encryption_provider_key."
+  }
+}
+
+# Off means off, even with a key named: the switch wins, and nothing is encrypted or created.
+run "encryption_off_ignores_a_named_key" {
+  command = plan
+
+  variables {
+    ack_secrets_encryption_enabled    = false
+    ack_secrets_encryption_kms_key_id = "key-hzz62f1cb66fa42qoabcd" # gitleaks:allow (fake test id)
+  }
+
+  assert {
+    condition     = length(alicloud_kms_key.ack_secrets) == 0 && module.cluster[0].encryption_provider_key == null
+    error_message = "With ack_secrets_encryption_enabled = false the cluster must carry no encryption key and none may be created."
+  }
+}
+
+# An ARN is what a user copying from the console is most likely to paste; ACK wants the bare id.
+run "an_arn_instead_of_a_key_id_blocks_the_plan" {
+  command = plan
+
+  variables {
+    ack_secrets_encryption_kms_key_id = "acs:kms:eu-central-1:100000000000000:key/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d" # gitleaks:allow (fake test id)
+  }
+
+  expect_failures = [
+    var.ack_secrets_encryption_kms_key_id,
+  ]
+}

@@ -23,6 +23,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `ack_node_max_size` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `ack_node_min_size` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `ack_secrets_encryption_enabled` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Alibaba spelling of the same capability — a KMS key bound via encryption_provider_key. |
+| `ack_secrets_encryption_kms_key_id` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Alibaba-only BYO key, forced by a cloud limit — one default KMS key per region per account, and a destroyed key holds the slot for its pending window, so a second project in a region cannot create its own. The aws EKS module's equivalent (provider_key_arn) is not surfaced as a root variable. |
 | `ack_spot_price_limit` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `acm_certificate_enable` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `acr_sku` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
