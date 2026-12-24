@@ -66,7 +66,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 	return (
 		<ConnectSheetShell
 			badgeLabel="Encrypted"
-			intro={`${meta.name} has no role federation, so Alethia connects with a scoped API token you create. It's encrypted at rest and only decrypted on the runner at provision time — never in a project snapshot.`}
+			intro={`${meta.name} has no role federation, so Alethia connects with a scoped API token you create. It's encrypted at rest, decrypted only to check the connection and on the runner at provision time, and never written into a project snapshot.`}
 			howItWorks={
 				<>
 					<p>1. Create an API token in {meta.name}, scoped to just what provisioning needs.</p>
@@ -84,7 +84,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 				verifyingText={`Testing your ${meta.name} token against the ${meta.name} API.`}
 				stored={
 					<StoredNote
-						stored={`your ${meta.name} API token, encrypted at rest (AES-GCM) — decrypted only on the runner at provision time.`}
+						stored={`your ${meta.name} API token, encrypted at rest (AES-GCM) — decrypted only to check the connection and on the runner at provision time.`}
 						revoke={`delete the token in ${meta.name} at any time to cut Alethia's access.`}
 					/>
 				}
@@ -168,7 +168,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 		...accountArgs,
 	]);
 	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
-	const cloudShellUrl = "https://shell.aliyun.com";
+	const cloudShellUrl = "https://shell.alibabacloud.com";
 
 	/** A paste of the script's whole output keeps only the RAM role ARN in it. */
 	const onArnPaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -291,8 +291,11 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 					<div className="space-y-6">
 						<Step n={1} title="Run the setup in the Alibaba Cloud Shell">
 							<p className="max-w-sm text-muted-foreground text-xs">
-								The aliyun CLI is installed and signed in there. Paste this command; it creates the RAM
-								OIDC provider + role and prints the role ARN.
+								The aliyun CLI is installed and signed in there. Paste this command as the account owner
+								or a RAM user with AdministratorAccess: it creates the RAM OIDC provider + role, activates
+								Container Service for Kubernetes (free; ACK bills per cluster) and creates ACK&apos;s
+								service roles, then prints the role ARN. A China-site (aliyun.com) account uses
+								shell.aliyun.com instead.
 							</p>
 							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>

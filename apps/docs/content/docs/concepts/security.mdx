@@ -63,8 +63,10 @@ The trust controls who may use the role. The permissions control what it may do.
   `cloudkms.admin` creates the key for Kubernetes Secrets encryption but cannot use it. See
   [Connect GCP](/guides/connectors/gcp).
 - **Azure.** The custom role lists only the actions the services need. Its one escalation-grade
-  permission, `roleAssignments/write`, is limited by a condition to the built-in DNS Zone Contributor
-  role, for external-dns, so it has no path to Owner. See [Connect Azure](/guides/connectors/azure).
+  permission, `roleAssignments/write`, is limited by a condition to six built-in roles the templates
+  assign: DNS Zone Contributor, Key Vault Secrets User and Officer, Key Vault Crypto User and Officer,
+  and Azure Kubernetes Service RBAC Cluster Admin. Owner, Contributor and User Access Administrator are
+  not among them, so it has no path to Owner. See [Connect Azure](/guides/connectors/azure).
 - **Alibaba Cloud.** Four custom RAM policies — `ComputeCluster`, `Network`, `Data` and `EdgeReg` —
   list the specific actions the templates use, never a `service:*` wildcard. A fifth policy grants only
   `ram:CreateServiceLinkedRole` and its delete, for the service-linked roles that ACK and NAT need,

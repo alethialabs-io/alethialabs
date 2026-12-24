@@ -47,11 +47,14 @@ const (
 	// its zero value: icmp_type/icmp_code on a network ACL rule whose protocol is not ICMP. No
 	// traffic decision can differ. See awsInapplicableRoots (awsbackref.go).
 	ReasonInapplicableField NormalizedReason = "inapplicable_field"
-	// ReasonKubernetesOwned — the delta is a security-group rule a Kubernetes controller owns: the
-	// AWS Load Balancer Controller's rule for a TargetGroupBinding that exists in the cluster at scan
-	// time. Unlike every other reason this is NOT "the infrastructure matches intent": it diverged
-	// from the configuration, and the divergence is owned by the cluster rather than out of band
-	// (maintainer ruling 2026-09-30). Only reachable with cluster evidence. See k8sowned.go.
+	// ReasonKubernetesOwned — the delta is one a component of the cluster owns: the AWS Load
+	// Balancer Controller's security-group rule for a TargetGroupBinding that exists in the cluster
+	// at scan time (cluster evidence required; k8sowned.go), or a GKE node pool's node_count the
+	// cluster autoscaler moved within the autoscaling bounds the pool itself declares in both views
+	// of state (gkeautoscaler.go), or the same for an EKS managed node group's desired_size or an
+	// AKS pool's node_count (poolautoscaler.go). Unlike every other reason this is NOT "the
+	// infrastructure matches intent": it diverged from what was applied, and the divergence is owned
+	// by the cluster rather than out of band (maintainer ruling 2026-09-30).
 	ReasonKubernetesOwned NormalizedReason = "kubernetes_owned"
 )
 
@@ -216,7 +219,8 @@ func examine(rc *tfjson.ResourceChange, cfg configIndex, schemas schemaIndex, tr
 		schemaKnown:  schemas != nil && typeFound,
 		backRefs:     backReferenceRoots(rc, before, after, st),
 		inapplicable: awsInapplicableRoots(rc, before, after),
-		k8sOwned:     awsKubernetesOwnedRoots(rc, before, after, st, cluster),
+		k8sOwned:     kubernetesOwnedRoots(rc, before, after, st, cluster),
+		k8sLeaves:    autoscaledCountLeaves(rc, before, after),
 	}
 
 	// Every differing leaf path, computed BEFORE the dismissal loop so the drift branch can
@@ -322,6 +326,9 @@ func (d leafDelta) normalizing(ev evidence) (NormalizedReason, bool) {
 	if _, ok := ev.k8sOwned[d.root]; ok && !d.sensitive {
 		return ReasonKubernetesOwned, true
 	}
+	if _, ok := ev.k8sLeaves[d.path]; ok && !d.sensitive {
+		return ReasonKubernetesOwned, true
+	}
 	if _, ok := ev.inapplicable[d.root]; ok && !d.sensitive {
 		return ReasonInapplicableField, true
 	}
@@ -410,10 +417,28 @@ type evidence struct {
 	// verified as a null -> 0 move of a field the API ignores for that element. Nil for any
 	// resource that tier does not recognise.
 	inapplicable map[string]struct{}
-	// k8sOwned is the set of top-level attributes whose whole delta awsKubernetesOwnedRoots
-	// verified as rules a live TargetGroupBinding accounts for (plus rules state declares). Nil
-	// without cluster evidence, or for any resource that tier does not recognise.
+	// k8sOwned is the set of top-level attributes whose whole delta kubernetesOwnedRoots
+	// verified as owned by the cluster: security-group rules a live TargetGroupBinding accounts for
+	// (plus rules state declares; nil without cluster evidence), or a GKE node pool's node_count
+	// moved within its own autoscaling bounds. Nil for any resource that tier does not recognise.
 	k8sOwned map[string]struct{}
+	// k8sLeaves is the set of full leaf PATHS (not roots) that autoscaledCountLeaves verified as
+	// an EKS node group's or AKS pool's count moved within its own autoscaling bounds. A path, not
+	// a root, because the count can sit inside a block (scaling_config, default_node_pool) whose
+	// other leaves must still be judged on their own. Nil for any resource that rule does not
+	// recognise.
+	k8sLeaves map[string]struct{}
+}
+
+// kubernetesOwnedRoots unions the kubernetes-owned rules: the AWS Load Balancer Controller's
+// security-group rules (k8sowned.go, cluster evidence required) and a GKE node pool's autoscaled
+// node_count (gkeautoscaler.go, state evidence). Each returns nil for a resource it does not
+// recognise, so at most one contributes.
+func kubernetesOwnedRoots(rc *tfjson.ResourceChange, before, after map[string]any, st *stateIndex, cluster *ClusterEvidence) map[string]struct{} {
+	if roots := awsKubernetesOwnedRoots(rc, before, after, st, cluster); roots != nil {
+		return roots
+	}
+	return gkeAutoscalerOwnedRoots(rc, before, after)
 }
 
 // isCollection reports whether v is a list or a map. Scalars are never collections.

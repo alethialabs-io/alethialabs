@@ -174,7 +174,7 @@ export function alibabaAckRolesRefusal(missing: readonly string[]): string {
 	return (
 		`This Alibaba Cloud account is not set up for ACK yet: it is missing ${roles}, so ACK would refuse to ` +
 		"create the cluster after the network was built. Nothing was deployed. Run the Alibaba connection setup " +
-		"again (it activates ACK and creates the roles), or open https://cs.console.aliyun.com once as the account " +
+		"again (it activates ACK and creates the roles), or open https://cs.console.alibabacloud.com once as the account " +
 		"owner and accept its authorization prompt, then deploy again."
 	);
 }

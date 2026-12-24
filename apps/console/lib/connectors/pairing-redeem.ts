@@ -3,6 +3,7 @@
 
 import "server-only";
 
+import { networkOf } from "@/lib/auth/signup-guard/network";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { asPairingValues, pairingSubmissionSchema } from "@/lib/connectors/pairing";
 import { recordPairingRedeemed } from "@/lib/connectors/pairing-audit";
@@ -24,7 +25,8 @@ import { checkRateLimit } from "@/lib/rate-limit";
 // Every refusal of a code is the SAME 400 with the same text, so the endpoint answers no question
 // about a code (unknown, used, expired, another org's or another cloud's are indistinguishable). Rate
 // limits, both fail-closed and both counted in Postgres across replicas (lib/rate-limit.ts):
-//   · per client IP — bounds the work one source can force (DB round trips), not guessing, which the
+//   · per client network (an IPv4 address, an IPv6 /64) — bounds the work one source can force (DB
+//     round trips), not guessing, which the
 //     code's entropy already makes infeasible;
 //   · per code — bounds what one leaked code can be used to hammer.
 // Nothing here logs the body or the code: the log line names only the outcome.
@@ -49,16 +51,41 @@ function answer(status: number, body: Record<string, string | boolean>, headers:
 	return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
-/** Reads the body as text, refusing one larger than {@link PAIR_MAX_BODY_BYTES}. Null when too large or unreadable. */
+/**
+ * Reads the body as text, refusing one larger than {@link PAIR_MAX_BODY_BYTES}. Null when too large or
+ * unreadable. Streams it and stops reading at the cap, with or without a declared length.
+ */
 async function boundedBody(request: Request): Promise<string | null> {
 	const declared = Number(request.headers.get("content-length") ?? "0");
 	if (Number.isFinite(declared) && declared > PAIR_MAX_BODY_BYTES) return null;
+	if (!request.body) return "";
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
 	try {
-		const text = await request.text();
-		return new TextEncoder().encode(text).byteLength > PAIR_MAX_BODY_BYTES ? null : text;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			total += value.byteLength;
+			if (total > PAIR_MAX_BODY_BYTES) {
+				await reader.cancel().catch(() => undefined);
+				return null;
+			}
+			chunks.push(value);
+		}
+		return Buffer.concat(chunks).toString("utf8");
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * The per-source bucket key: one IPv4 address, or one IPv6 /64 (a client is normally handed a whole
+ * /64), the same notion of "one network" as the sign-up guard. No address shares the unknown bucket.
+ */
+export function pairingSourceKey(ip: string | null): string {
+	const network = ip ? networkOf(ip) : null;
+	return network ? `connector-pair:ip:${network}` : "connector-pair:ip:unknown";
 }
 
 /** Parses JSON without throwing; `undefined` for anything unparseable. */
@@ -81,8 +108,8 @@ export async function handlePairingRedeem(request: Request): Promise<Response> {
 	const ip = trustedClientIp(request.headers);
 	// No trusted IP (a deployment whose proxy does not set the header) shares one bucket, sized for
 	// many people at once — still a ceiling on the work an anonymous caller can force.
-	const ipKey = ip ? `connector-pair:ip:${ip}` : "connector-pair:ip:unknown";
-	const ipLimit = ip ? PAIR_IP_LIMIT.limit : PAIR_IP_LIMIT.limit * 10;
+	const ipKey = pairingSourceKey(ip);
+	const ipLimit = ipKey === "connector-pair:ip:unknown" ? PAIR_IP_LIMIT.limit * 10 : PAIR_IP_LIMIT.limit;
 	if (!(await checkRateLimit(ipKey, ipLimit, PAIR_IP_LIMIT.windowMs)).ok) {
 		return answer(429, { error: "Too many requests. Wait a few minutes and run the setup again." }, { "Retry-After": "600" });
 	}

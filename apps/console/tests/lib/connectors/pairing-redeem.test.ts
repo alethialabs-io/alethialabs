@@ -40,7 +40,7 @@ vi.mock("@/lib/observability/log", () => {
 	return { log: { child: () => child } };
 });
 
-const { handlePairingRedeem, PAIR_REFUSED_MESSAGE, PAIR_MAX_BODY_BYTES } = await import("@/lib/connectors/pairing-redeem");
+const { handlePairingRedeem, pairingSourceKey, PAIR_REFUSED_MESSAGE, PAIR_MAX_BODY_BYTES } = await import("@/lib/connectors/pairing-redeem");
 
 const CODE = `alethia_pair_${"Q".repeat(32)}`;
 const ORG = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -115,7 +115,7 @@ describe("POST /api/connectors/pair", () => {
 		expect(res.status).toBe(429);
 		expect(res.headers.get("retry-after")).toBe("600");
 		expect(redeemPairing).not.toHaveBeenCalled();
-		expect(checkRateLimit.mock.calls[0]?.[0]).toBe("connector-pair:ip:203.0.113.7");
+		expect(checkRateLimit.mock.calls[0]?.[0]).toBe("connector-pair:ip:v4:203.0.113.7");
 	});
 
 	it("stops one code at its limit, keyed on the code's hash", async () => {
@@ -132,6 +132,37 @@ describe("POST /api/connectors/pair", () => {
 		const res = await handlePairingRedeem(post({ ...BODY, pad: "x".repeat(PAIR_MAX_BODY_BYTES) }));
 		expect(res.status).toBe(413);
 		expect(redeemPairing).not.toHaveBeenCalled();
+	});
+
+	it("refuses an oversized streamed body, reading no further than the cap", async () => {
+		let pulled = 0;
+		const chunk = new TextEncoder().encode("x".repeat(1024));
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulled += 1;
+				if (pulled > 1000) controller.close();
+				else controller.enqueue(chunk);
+			},
+		});
+		// Node needs `duplex` for a streamed request body; the DOM's RequestInit does not name it.
+		const init: RequestInit & { duplex: "half" } = {
+			method: "POST",
+			headers: { "content-type": "application/json", "x-test-ip": "203.0.113.7" },
+			body: stream,
+			duplex: "half",
+		};
+		const res = await handlePairingRedeem(new Request("https://console.test/api/connectors/pair", init));
+		expect(res.status).toBe(413);
+		expect(redeemPairing).not.toHaveBeenCalled();
+		// It stopped at the cap (4 KiB = a handful of 1 KiB chunks), not at the 1 MB the sender offered.
+		expect(pulled).toBeLessThan(20);
+	});
+
+	it("counts an IPv6 source per /64 and an IPv4 source per address", () => {
+		expect(pairingSourceKey("2001:db8:1:2::a")).toBe(pairingSourceKey("2001:db8:1:2:ffff:1:2:3"));
+		expect(pairingSourceKey("2001:db8:1:2::a")).not.toBe(pairingSourceKey("2001:db8:1:3::a"));
+		expect(pairingSourceKey("::ffff:203.0.113.7")).toBe("connector-pair:ip:v4:203.0.113.7");
+		expect(pairingSourceKey(null)).toBe("connector-pair:ip:unknown");
 	});
 
 	it("never logs the code, whatever happens", async () => {

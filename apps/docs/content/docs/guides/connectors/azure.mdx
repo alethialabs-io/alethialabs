@@ -82,7 +82,7 @@ in another resource group.
 
 | Resource | Detail |
 | --- | --- |
-| User-assigned managed identity | A plain ARM resource in your subscription. |
+| User-assigned managed identity | `alethia-provisioner`, in the resource group `alethia-connector`. |
 | Federated identity credential | Trusts the Alethia issuer for your organization's subject `alethia:connector:org:<organization id>` and audience `api://AzureADTokenExchange`. |
 | **Alethia Provisioner** custom role | Lists only the actions the project templates need, instead of `Contributor`. |
 | `alethia-identity-readonly` lock | A read-only lock on the managed identity, so no role can change its trust. Running the setup again lifts and restores it. |
@@ -95,8 +95,9 @@ Registry, Key Vault, Storage, Service Bus, Cosmos DB, WAF policies, and the mana
 in-cluster workloads.
 
 Its one escalation-grade permission, `roleAssignments/write`, has an ABAC condition. It can assign
-only the **DNS Zone Contributor** role, so the identity cannot make itself Owner. Details are in
-[Security](/concepts/security#per-cloud).
+only the six built-in roles the templates use: DNS Zone Contributor, Key Vault Secrets User and
+Officer, Key Vault Crypto User and Officer, and Azure Kubernetes Service RBAC Cluster Admin. It cannot
+assign Owner, so the identity cannot make itself Owner. Details are in [Security](/concepts/security#per-cloud).
 
 ## Check that it worked
 
