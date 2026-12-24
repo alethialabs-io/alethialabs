@@ -115,6 +115,8 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 		lead: "removed the bot credential",
 		target: row.resourceName ?? resourcePhrase(row, ctx),
 	}),
+	// lib/deletion/organization-purge.ts: what a deleted organization's purge removed, counts only.
+	"org.purge": (row, ctx) => ({ lead: "removed what was left of", target: resourcePhrase(row, ctx) }),
 };
 
 /**
@@ -155,6 +157,7 @@ const EVIDENCE_ACTIONS = new Set([
 	"connector_pairing.redeemed",
 	"git_bot_credential.saved",
 	"git_bot_credential.removed",
+	"org.purge",
 ]);
 
 /**

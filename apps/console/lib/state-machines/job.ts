@@ -63,7 +63,7 @@ export const JOB_EVENTS = {
 	// lib/jobs/cancel.ts and break-glass: a person cancels a job that has not ended.
 	cancel: { from: ["QUEUED", "CLAIMED", "PROCESSING"], to: "CANCELLED" },
 	// The system withdraws a job nobody claimed in time (a lifecycle job whose environment moved on, an
-	// expired kubeconfig mint).
+	// expired kubeconfig mint, the queued jobs of an organization being deleted).
 	expire: { from: ["QUEUED"], to: "CANCELLED" },
 	// recover_stale_jobs: a dead or stalled runner's job goes back to the queue...
 	recoverRequeue: { from: ["CLAIMED", "PROCESSING"], to: "QUEUED" },
@@ -101,7 +101,7 @@ export const JOB_EVENT_WRITERS = {
 	reportFailed: ["update_job_status"],
 	reportCancelled: ["update_job_status"],
 	cancel: ["cancelJobAs", "cancelJobBg"],
-	expire: ["expireUnclaimedLifecycleJobs", "sweepExpiredKubeconfigMints", "withdrawQueuedJob"],
+	expire: ["expireUnclaimedLifecycleJobs", "sweepExpiredKubeconfigMints", "withdrawQueuedJob", "withdrawQueuedJobsOf"],
 	recoverRequeue: ["recover_stale_jobs"],
 	recoverFail: ["recover_stale_jobs"],
 } as const satisfies { readonly [K in JobEvent]: readonly string[] };
