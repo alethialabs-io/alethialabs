@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveCardParam } from "@/components/design-project/canvas/cards/card-param";
 import {
 	envDestroyHref,
 	envHref,
 	globalHref,
+	jobDetailHref,
 	orgHref,
 	PERSONAL_ORG_SLUG,
 	pickFreeSlug,
@@ -96,5 +99,29 @@ describe("envDestroyHref (#9286)", () => {
 		const card = new URL(envDestroyHref("acme", "api", "env-1"), "https://x.test").searchParams.get("card");
 		// `configure` is the settings card's default (first) tab, and DestroyEnvironmentZone sits there.
 		expect(resolveCardParam(card)).toEqual({ subject: { kind: "environment" }, tab: null });
+	});
+});
+
+describe("jobDetailHref", () => {
+	it("is the job's own page, which the [id] route serves", () => {
+		expect(jobDetailHref("acme", "job-7")).toBe("/acme/~/jobs/job-7");
+		expect(statSync(join(process.cwd(), "app/(private)/[org]/~/jobs/[id]/page.tsx")).isFile()).toBe(true);
+	});
+
+	// The jobs LIST reads no `job` parameter, so `~/jobs?job=<id>` drops the reader on every job in
+	// the organization. The board's "View log" and "Open the job" links and the Activity card built
+	// exactly that address; this keeps the shape from coming back.
+	it("is the only way a component links one job: nothing builds `~/jobs?job=`", () => {
+		const offenders: string[] = [];
+		const walk = (dir: string) => {
+			for (const name of readdirSync(dir)) {
+				if (name === "node_modules" || name.startsWith(".")) continue;
+				const path = join(dir, name);
+				if (statSync(path).isDirectory()) walk(path);
+				else if (/\.(ts|tsx)$/.test(name) && readFileSync(path, "utf8").includes("/jobs?job=")) offenders.push(path);
+			}
+		};
+		for (const root of ["app", "components", "lib"]) walk(join(process.cwd(), root));
+		expect(offenders).toEqual([]);
 	});
 });
