@@ -25,12 +25,12 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 277 write sites.
+27 machines · 44 machine-typed columns · 278 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 31 | 0 | 12 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
+| job (jobs.status) | `provision_job_status` | 1 | 49 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 19 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
@@ -181,6 +181,7 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/db/programmables.sql › claim_next_job #2` | `jobs.status` | sql-update | `CLAIMED` | unguarded | `id = v_job_id` | CAS |
 | `apps/console/lib/db/programmables.sql › recover_stale_jobs` | `jobs.status` | sql-update | `FAILED` `QUEUED` | `CLAIMED` `PROCESSING` | `j.status IN ('CLAIMED', 'PROCESSING') AND ( ( j.claimed_at < now() - INTERVAL '15 minutes' AND (j.runner_id IS NULL OR NOT EXISTS ( SELECT 1 FROM public.runners r WHERE r.id = j.r…` | CAS |
 | `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR (status = p_status::public.provision_job_status AND execution_metadata->>'recove…` | CAS |
+| `apps/console/lib/deletion/organization-purge.ts › withdrawQueuedJobsOf` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and(ofOrg, eq(jobs.status, "QUEUED"))` | event cancel\|expire |
 | `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | event `cancel` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...JOB_EVENTS.cancel.from]))` | event cancel |

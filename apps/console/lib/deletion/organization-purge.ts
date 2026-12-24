@@ -36,7 +36,7 @@
 // Cloud accounts (`cloud_identities`) are NOT removed here: disconnecting one has its own path
 // (lib/cloud-providers/connections.ts) and is left to it.
 
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { authzActivityLog, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
@@ -87,6 +87,18 @@ export function purgeReason(purge: OrganizationPurge): string {
 }
 
 /**
+ * Withdraws, in transaction `tx`, every QUEUED job `ofOrg` selects (the `expire` event: QUEUED to
+ * CANCELLED, before any runner claimed it) and returns their ids.
+ */
+async function withdrawQueuedJobsOf(tx: Tx, ofOrg: SQL | undefined): Promise<{ id: string }[]> {
+	return tx
+		.update(jobs)
+		.set({ status: "CANCELLED", error_message: "Cancelled: the organization was deleted", completed_at: new Date() })
+		.where(and(ofOrg, eq(jobs.status, "QUEUED")))
+		.returning({ id: jobs.id });
+}
+
+/**
  * Deletes, in transaction `tx`, every project of organization `orgId` (their environments, Fabrics
  * and components cascade; jobs keep their history with a null project) and every self-operated
  * runner registered or deployed in it — except what a running job still holds (see the header).
@@ -110,11 +122,7 @@ export async function purgeOrganizationRowsIn(
 
 	// 1. Nothing queued may start once its project is gone. A runner claims with FOR UPDATE SKIP
 	//    LOCKED, so a row this UPDATE holds is skipped, and is CANCELLED by the time the lock goes.
-	const cancelled = await tx
-		.update(jobs)
-		.set({ status: "CANCELLED", error_message: "Cancelled: the organization was deleted", completed_at: new Date() })
-		.where(and(ofOrg, eq(jobs.status, "QUEUED")))
-		.returning({ id: jobs.id });
+	const cancelled = await withdrawQueuedJobsOf(tx, ofOrg);
 
 	// 2. What a runner already holds, read AFTER the cancel, so a claim that won the race is seen.
 	const held = await tx

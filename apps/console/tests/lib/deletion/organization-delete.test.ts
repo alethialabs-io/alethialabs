@@ -82,7 +82,7 @@ describe("deleteOrganization asks the blocker list on confirm", () => {
 		expect(await deleteOrganization({})).toEqual({ ok: true, data: { deleted: true } });
 		expect(auth.handler).toHaveBeenCalledTimes(1);
 		// Its projects and runners carry no foreign key to the organization, so they are purged here.
-		expect(purgeDeletedOrganization).toHaveBeenCalledWith("service-db", "org-1");
+		expect(purgeDeletedOrganization).toHaveBeenCalledWith("service-db", "org-1", undefined, "user-1");
 	});
 
 	it("purges nothing when better-auth refuses the delete (an admin, not the owner)", async () => {
