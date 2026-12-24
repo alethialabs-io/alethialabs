@@ -46,7 +46,7 @@ describe("alethia-gcp-setup.sh re-run", () => {
 		const run = spawnSync("bash", [SCRIPT, "my-proj", "--org", ORG, "--issuer", ISSUER], {
 			cwd: dir,
 			encoding: "utf8",
-			env: { PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`, GCLOUD_LOG: log, NO_COLOR: "1", HOME: dir },
+			env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`, GCLOUD_LOG: log, NO_COLOR: "1", HOME: dir },
 		});
 		expect({ status: run.status, stderr: run.status === 0 ? "" : run.stderr }).toEqual({ status: 0, stderr: "" });
 
