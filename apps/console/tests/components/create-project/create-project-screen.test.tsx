@@ -400,6 +400,56 @@ describe("CreateProjectScreen — an import", () => {
 		expect(createNow()).toBeDisabled();
 	});
 
+	it("a failed scan a link hands it is named from its job, offers Scan again, and says why Create is disabled in text", async () => {
+		page.search = `scan=${JOB}`;
+		reads.scans.set(JOB, {
+			status: "FAILED",
+			jobStatus: "FAILED",
+			repoUrl: "https://github.com/acme/shop-api",
+			ref: "main",
+		});
+		const user = userEvent.setup();
+		const { container } = renderScreen();
+		await createButton();
+		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
+		expect(screen.getByText("acme/shop-api did not scan, so the design cannot include it yet.")).toBeInTheDocument();
+		expect(createNow()).toBeDisabled();
+		expect(createNow()).toHaveAccessibleDescription("Scan acme/shop-api again or remove it.");
+		// The reason is on screen as text, not only in the button's tooltip.
+		expect(container.querySelector("[data-slot='create-blocked']")).toHaveTextContent("Scan acme/shop-api again or remove it.");
+
+		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: JOB_AGAIN } });
+		await user.click(screen.getByRole("button", { name: "Scan again" }));
+		await waitFor(() => expect(createNow()).toBeEnabled());
+		expect(startRepoScan).toHaveBeenLastCalledWith({ repoUrl: "https://github.com/acme/shop-api", ref: "main" });
+		expect(container.querySelector("[data-slot='create-blocked']")).toBeNull();
+		// The row keeps its repository once it follows the new scan.
+		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
+	});
+
+	it("a failed scan a link hands it whose repository nothing names offers removing it, not a Scan again it cannot do", async () => {
+		page.search = `scan=${JOB}`;
+		reads.scans.set(JOB, { status: "FAILED", jobStatus: "FAILED" });
+		renderScreen();
+		await createButton();
+		expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+		expect(createNow()).toHaveAccessibleDescription(
+			"Remove the scan that did not finish, then add its repository again.",
+		);
+		expect(screen.getByText("A linked scan did not finish, so the design cannot include it yet.")).toBeInTheDocument();
+	});
+
+	it("a scan job that succeeded without a result is a failed scan, said as one, not 'did not finish (success)'", async () => {
+		page.search = `scan=${JOB}`;
+		reads.scans.set(JOB, { status: "FAILED", jobStatus: "SUCCESS", repoUrl: "https://github.com/acme/shop-api" });
+		renderScreen();
+		await createButton();
+		expect(screen.getByText("The scan ended without a result.")).toBeInTheDocument();
+		expect(screen.queryByText(/\(success\)/)).toBeNull();
+		expect(screen.getByRole("button", { name: "Scan again" })).toBeInTheDocument();
+		expect(createNow()).toBeDisabled();
+	});
+
 	it("keeps the repositories across a reload, each with its own scan", async () => {
 		const user = userEvent.setup();
 		const first = renderScreen();

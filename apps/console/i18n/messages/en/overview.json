@@ -14,7 +14,7 @@
 		"refreshing": "Refreshing…",
 		"liveDisconnected": "Live updates are disconnected, so a project's status here may be out of date.",
 		"emptyTitle": "No projects yet",
-		"emptyNeedsCloud": "Connect a cloud account, then create a project to design, plan and deploy your infrastructure in it.",
+		"emptyNeedsCloud": "Create a project to design, plan and deploy your infrastructure. Connect a cloud account now or later, before you plan it.",
 		"emptyDescription": "Create a project to design, plan and deploy your infrastructure.",
 		"connectCloud": "Connect a cloud account",
 		"create": "Create a project",

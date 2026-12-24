@@ -27,7 +27,7 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
-import { createHandlers, type HandlerDeps } from "@/lib/ai/mcp/handlers";
+import { boundedLogPage, createHandlers, type HandlerDeps, LOG_PAGE_BYTES } from "@/lib/ai/mcp/handlers";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
 import type { ApprovalView } from "@/lib/approvals/read";
 import { ApprovalError } from "@/lib/approvals/refusal";
@@ -403,6 +403,52 @@ describe("get_job_logs", () => {
 			createHandlers(deps()).get_job_logs.call({ job_id: "job-1", cursor: "abc" }, CTX),
 		).rejects.toMatchObject({ code: "invalid_input" });
 	});
+
+	it("stops at the byte budget on a whole line, and is not done while lines are left", async () => {
+		// Three lines of 30 KB: two fit in 64 KB, the third is left for the next call.
+		const big = "x".repeat(30 * 1024);
+		const d = deps({
+			jobLogPage: vi.fn(async () => ({
+				lines: [
+					{ id: 1, log_chunk: big },
+					{ id: 2, log_chunk: big },
+					{ id: 3, log_chunk: big },
+				],
+				settled: true,
+			})),
+		});
+		const result = await createHandlers(d).get_job_logs.call({ job_id: "job-1" }, CTX);
+		expect(result).toEqual({ untrusted_output: `${big}\n${big}`, next_cursor: "2", done: false });
+	});
+
+	it("cuts one line longer than the budget, says so, and still moves the cursor past it", async () => {
+		const d = deps({
+			jobLogPage: vi.fn(async () => ({
+				lines: [
+					{ id: 4, log_chunk: "y".repeat(LOG_PAGE_BYTES + 1000) },
+					{ id: 5, log_chunk: "next" },
+				],
+				settled: true,
+			})),
+		});
+		const result = await createHandlers(d).get_job_logs.call({ job_id: "job-1" }, CTX);
+		expect(result.next_cursor).toBe("4");
+		expect(result.done).toBe(false);
+		expect(String(result.untrusted_output)).toContain("1000 more bytes of this line are not shown");
+		expect(Buffer.byteLength(String(result.untrusted_output), "utf8")).toBeLessThan(LOG_PAGE_BYTES + 200);
+	});
+});
+
+describe("boundedLogPage", () => {
+	it("takes nothing from an empty page", () => {
+		expect(boundedLogPage([])).toEqual({ text: "", lastId: null, taken: 0 });
+	});
+
+	it("counts bytes, not characters", () => {
+		// 4-byte characters: 16384 of them fill the budget exactly, so a second line does not fit.
+		const wide = "\u{1F600}".repeat(LOG_PAGE_BYTES / 4);
+		expect(boundedLogPage([{ id: 1, log_chunk: wide }, { id: 2, log_chunk: "a" }])).toMatchObject({ lastId: 1, taken: 1 });
+	});
 });
 
 describe("cancel_job", () => {
@@ -433,7 +479,7 @@ describe("cancel_job", () => {
 			cancelJob: vi.fn(async () => ({ ok: false as const, error: { kind: "not-found" as const, message: "Job not found." } })),
 		});
 		await expect(createHandlers(d).cancel_job.call({ job_id: "job-1" }, CTX)).rejects.toMatchObject({
-			code: "not-found",
+			code: "not_found",
 		});
 	});
 });

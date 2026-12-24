@@ -45,6 +45,12 @@ vi.mock("@/lib/git/runtime-token", () => ({
 	githubReadTokenForOrg: (orgId: string, repoUrl: string) => githubReadTokenForOrg(orgId, repoUrl),
 }));
 
+/** The org's GitLab/Bitbucket bot credential (#9434); by default none covers any repo. */
+const botReadTokenForOrg = vi.fn();
+vi.mock("@/lib/git/bot-token/mint", () => ({
+	botReadTokenForOrg: (orgId: string, repoUrl: string) => botReadTokenForOrg(orgId, repoUrl),
+}));
+
 vi.mock("@/lib/config/auth", () => ({
 	getGitlabBaseUrl: () => "https://code.acme.example",
 }));
@@ -109,6 +115,7 @@ beforeEach(() => {
 	resolveAccountId.mockResolvedValue("account-1");
 	getAccessToken.mockResolvedValue({ accessToken: TOKEN });
 	githubReadTokenForOrg.mockResolvedValue({ kind: "token", token: TOKEN });
+	botReadTokenForOrg.mockResolvedValue({ kind: "not_connected" });
 });
 
 describe("POST /api/jobs/[id]/git-token", () => {
@@ -551,5 +558,56 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			expect(resolveAccountId).not.toHaveBeenCalled();
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe("GitLab and Bitbucket bot credentials (#9434)", () => {
+	const BOT_TOKEN = "CANARY-bot-token-77c1";
+
+	/** Seeds a DEPLOY job of org-1 whose apps repo is `repo`. */
+	function seedBotJob(repo: string) {
+		seed(repo);
+	}
+
+	it.each([
+		["https://code.acme.example/acme/apps", "gitlab"],
+		["https://bitbucket.org/acme/apps", "bitbucket"],
+	])("reads %s with the org's bot token, never the owner's OAuth link", async (repo, provider) => {
+		botReadTokenForOrg.mockResolvedValue({
+			kind: "token",
+			token: BOT_TOKEN,
+			username: provider === "gitlab" ? "oauth2" : "x-token-auth",
+			expiresAt: new Date("2026-12-24T12:00:00Z"),
+		});
+		seedBotJob(repo);
+		const res = await post(repo);
+		expect(await res.json()).toEqual({ token: BOT_TOKEN, provider, source: "bot" });
+		expect(botReadTokenForOrg).toHaveBeenCalledWith("org-1", repo);
+		expect(resolveAccountId).not.toHaveBeenCalled();
+		expect(getAccessToken).not.toHaveBeenCalled();
+	});
+
+	it("refuses rather than falling back to the owner's OAuth token when the bot covers the repo but minted nothing", async () => {
+		botReadTokenForOrg.mockResolvedValue({ kind: "failed", reason: "revoked", message: "GitLab refused the token." });
+		seedBotJob("https://code.acme.example/acme/apps");
+		const res = await post("https://code.acme.example/acme/apps");
+		expect(res.status).toBe(502);
+		const body = await res.text();
+		expect(body).not.toContain(TOKEN);
+		expect(JSON.parse(body)).toMatchObject({ code: "git_bot_token_failed", reason: "revoked" });
+		expect(getAccessToken).not.toHaveBeenCalled();
+	});
+
+	it("keeps the owner's OAuth link when no bot credential covers the repo", async () => {
+		seedBotJob("https://bitbucket.org/acme/apps");
+		const res = await post("https://bitbucket.org/acme/apps");
+		expect(await res.json()).toEqual({ token: TOKEN, provider: "bitbucket" });
+		expect(botReadTokenForOrg).toHaveBeenCalledOnce();
+	});
+
+	it("never asks the bot for a github.com repo", async () => {
+		seedBotJob("https://github.com/acme/apps");
+		await post("https://github.com/acme/apps");
+		expect(botReadTokenForOrg).not.toHaveBeenCalled();
 	});
 });

@@ -63,7 +63,7 @@ import {
  */
 export type ScanStatus =
 	| { status: "NOT_FOUND" }
-	| { status: "PENDING"; jobStatus: string }
+	| { status: "PENDING"; jobStatus: string; repoUrl: string | null; ref: string | null }
 	| { status: "SCANNED" };
 
 /** {@link readScanProposal}'s answer — the scan lifecycle the Configure screen renders. */
@@ -91,6 +91,10 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 				// Whether the digest is there, asked in SQL so the digest itself never leaves the
 				// database on a read the jobs topic repeats.
 				scanned: sql<boolean>`coalesce(jsonb_typeof(${jobs.execution_metadata} -> 'repo_digest') = 'object', false)`,
+				// The repository the scan is of, as `queueRepoScan` wrote it: a row a `?scan=` link
+				// opened knows only the job, and a failed one needs the URL to be scanned again.
+				repoUrl: sql<string | null>`${jobs.config_snapshot} ->> 'repo_url'`,
+				ref: sql<string | null>`${jobs.config_snapshot} ->> 'ref'`,
 			})
 			.from(jobs)
 			.where(where)
@@ -98,7 +102,9 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 		return j ?? null;
 	});
 	if (!job) return { status: "NOT_FOUND" };
-	return job.scanned ? { status: "SCANNED" } : { status: "PENDING", jobStatus: job.status };
+	return job.scanned
+		? { status: "SCANNED" }
+		: { status: "PENDING", jobStatus: job.status, repoUrl: job.repoUrl ?? null, ref: job.ref ?? null };
 }
 
 /**

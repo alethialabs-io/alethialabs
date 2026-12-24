@@ -333,6 +333,12 @@ const projects = [
 		// no retries. Without this ignore each would be selected by both projects and run twice per gate.
 		testIgnore: /(^|\/)audit\/(destructive|filters|inert)\.spec\.ts$/,
 		fullyParallel: false,
+		// ONE worker, stated here rather than left to `--workers=1` on the gate's command line. The
+		// file order above is a property of a single worker: with two, `vitals.spec.ts` can start
+		// beside `routes.spec.ts`, find no seeded rows, seed its own — and end the empty-org pass
+		// before `routes.spec.ts` has asked T5. The gate gets its parallelism from SLOTS instead
+		// (release-gate.yml's `slots` step): separate jobs, each with its own database.
+		workers: 1,
 		// One route test loads the page at FOUR viewport widths, runs axe, opens every overlay the
 		// page offers and hit-tests each one, then reloads it once more with an injected fault. The
 		// 30s default is not a budget for that, and the failure it produces is worse than slow:

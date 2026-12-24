@@ -11,6 +11,8 @@ export const subject = "No Alethia account for this email";
 interface NoAccountEmailProps {
 	email?: string;
 	signupUrl?: string;
+	/** The support inbox the footer names: the deployment's, from `supportAddress()`. */
+	supportEmail: string;
 }
 
 /**
@@ -20,6 +22,7 @@ interface NoAccountEmailProps {
 export function NoAccountEmail({
 	email = "you@example.com",
 	signupUrl = "https://alethialabs.io/signup",
+	supportEmail,
 }: NoAccountEmailProps) {
 	return (
 		<EmailLayout
@@ -29,11 +32,11 @@ export function NoAccountEmail({
 					Sent by Alethia Labs because a sign-in to Alethia was requested with
 					this address. Questions?{" "}
 					<Link
-						href="mailto:support@alethialabs.io"
+						href={`mailto:${supportEmail}`}
 						className="a-text-2"
 						style={footerLegalLink}
 					>
-						support@alethialabs.io
+						{supportEmail}
 					</Link>{" "}
 					·{" "}
 					<Link
@@ -92,6 +95,7 @@ export function NoAccountEmail({
 NoAccountEmail.PreviewProps = {
 	email: "you@example.com",
 	signupUrl: "https://alethialabs.io/signup",
+	supportEmail: "support@alethialabs.io",
 } satisfies NoAccountEmailProps;
 
 export default NoAccountEmail;

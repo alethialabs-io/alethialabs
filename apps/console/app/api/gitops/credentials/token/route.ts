@@ -12,11 +12,16 @@
 // (lib/git/runtime-token.ts). The App's private key never leaves the console, and nothing long-lived is
 // stored in the cluster.
 //
+// A GitLab or Bitbucket repo (#9434) is served from the org's bot credential instead
+// (lib/git/bot-token/mint.ts): a GitLab group or project access token the console rotates, or a
+// two-hour token minted from a Bitbucket workspace OAuth consumer. Never a person's OAuth token.
+//
 // Answers, each with a typed `code` the refresher acts on (`retryable` says whether to back off and
 // retry soon or to slow down to the terminal interval):
 //   200 { token, expires_at, username }
 //   400 invalid_request · 401 unauthorized · 403 repo_not_bound | repo_not_installed |
-//   installation_refused · 429 rate_limited · 502 mint_failed · 503 mint_unavailable
+//   installation_refused | bot_not_connected | bot_credential_revoked | bot_scope_refused |
+//   bot_credential_refused · 429 rate_limited · 502 mint_failed · 503 mint_unavailable
 //
 // Until the caller has proved it holds the binding's ServiceAccount token, every refusal is the SAME
 // answer — 401 `unauthorized`, retryable after UNAUTHORIZED_RETRY_AFTER_SECONDS — whether the binding
@@ -32,6 +37,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
 import { gitopsCredentialBindings } from "@/lib/db/schema";
+import { botProviderFor, botReadTokenForOrg } from "@/lib/git/bot-token/mint";
 import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
 import { GITHUB_TOKEN_USERNAME } from "@/lib/gitops/credential-binding";
 import {
@@ -130,7 +136,45 @@ async function recordRefresh(bindingId: string, error: string | null): Promise<v
 		.where(eq(gitopsCredentialBindings.id, bindingId));
 }
 
-/** Mints a fresh read-only installation token for one bound repo. See the file header. */
+/**
+ * Answers a GitLab or Bitbucket repo from the org's bot credential (#9434), recording the outcome on the
+ * binding as the GitHub path does.
+ */
+async function answerBotMint(bindingId: string, orgId: string, repo: string): Promise<NextResponse> {
+	const minted = await botReadTokenForOrg(orgId, repo);
+	if (minted.kind === "token") {
+		await recordRefresh(bindingId, null);
+		return NextResponse.json({
+			token: minted.token,
+			expires_at: minted.expiresAt.toISOString(),
+			username: minted.username,
+		});
+	}
+	if (minted.kind === "not_connected") {
+		await recordRefresh(bindingId, "bot_not_connected");
+		return refuse(403, "bot_not_connected", false);
+	}
+	log.warn("gitops-token: the bot credential minted no token", { binding_id: bindingId, reason: minted.reason });
+	switch (minted.reason) {
+		case "unavailable":
+			await recordRefresh(bindingId, "mint_unavailable");
+			return refuse(503, "mint_unavailable", true, DEFAULT_RETRY_AFTER_SECONDS);
+		case "revoked":
+			await recordRefresh(bindingId, "bot_credential_revoked");
+			return refuse(403, "bot_credential_revoked", false);
+		case "scope_refused":
+			await recordRefresh(bindingId, "bot_scope_refused");
+			return refuse(403, "bot_scope_refused", false);
+		case "refused":
+			await recordRefresh(bindingId, "bot_credential_refused");
+			return refuse(403, "bot_credential_refused", false);
+		default:
+			await recordRefresh(bindingId, "mint_failed");
+			return refuse(502, "mint_failed", false);
+	}
+}
+
+/** Mints a fresh read-only token for one bound repo. See the file header. */
 export async function POST(req: Request) {
 	const jwt = bearer(req);
 	if (jwt === null) return unauthorized();
@@ -209,6 +253,8 @@ export async function POST(req: Request) {
 			await recordRefresh(binding.id, "repo_not_bound");
 			return refuse(403, "repo_not_bound", false);
 		}
+
+		if (botProviderFor(repo) !== null) return await answerBotMint(binding.id, binding.org_id, repo);
 
 		const minted = await githubReadTokenForOrg(binding.org_id, repo);
 		if (minted.kind === "token") {

@@ -3,9 +3,11 @@
 
 // The reads behind the MCP design tools' revision and idempotency (lib/ai/mcp/design.ts).
 //
-// A project's design REVISION is the id of its latest design-write audit row (`CREATED` or
-// `UPDATED`), the same number the board's review reads (lib/rpc/procedures/canvas.ts). Audit rows are
-// append-only, so the revision only ever grows, and any design write moves it.
+// An environment's design REVISION is the id of its latest design-write audit row (`CREATED` or
+// `UPDATED`), the same number the board's review reads (lib/rpc/procedures/canvas.ts); which rows
+// count is lib/projects/design-revision.ts. Audit rows are append-only, so the revision only ever
+// grows, and any write to that environment's design moves it. A write to another environment of the
+// project does not.
 //
 // A design tool's IDEMPOTENCY KEY is recorded on the audit row its write produced (`changes.
 // idempotency_key`, see `DesignWriteOptions` in app/server/actions/projects.ts) as a SHA-256 over the
@@ -17,28 +19,45 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
+import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
-
-/** The audit actions that write a design. */
-const DESIGN_WRITE_ACTIONS = ["CREATED", "UPDATED"] as const;
+import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
 
 /** The value a design write records for `key`, bound to the caller's organisation and person. */
 export function designKeyHash(actor: Actor, key: string): string {
 	return createHash("sha256").update(`design:${actor.orgId}:${actor.userId}:${key}`).digest("hex");
 }
 
-/** The project's design revision: the id of its latest design-write audit row, or 0. */
-export async function readDesignRevision(actor: Actor, projectId: string): Promise<number> {
+/**
+ * Environment `environmentId`'s design revision: the id of its latest design-write audit row, or 0.
+ * `environmentId` is a resolved environment id of `projectId`, never a name.
+ */
+export async function readDesignRevision(actor: Actor, projectId: string, environmentId: string): Promise<number> {
 	return withActorScope(actor, async (tx) => {
 		const [row] = await tx
 			.select({ id: auditLog.id })
 			.from(auditLog)
-			.where(and(eq(auditLog.project_id, projectId), inArray(auditLog.action, [...DESIGN_WRITE_ACTIONS])))
+			.where(designWritesOfEnvironment(projectId, environmentId))
 			.orderBy(desc(auditLog.id))
 			.limit(1);
 		return row?.id ?? 0;
 	});
+}
+
+/**
+ * The design revision of the environment a design tool addresses: `environmentId` as the write
+ * resolves it (an id, a name or a stage; the project's default environment when undefined), so the
+ * revision checked is the one of the environment the write would change. 0 when it resolves to none,
+ * which the write then refuses. Called only after the caller was authorized for the project.
+ */
+export async function readEnvironmentDesignRevision(
+	actor: Actor,
+	projectId: string,
+	environmentId: string | undefined,
+): Promise<number> {
+	const target = await resolveCliWriteEnvironment(projectId, environmentId);
+	return target.ok ? readDesignRevision(actor, projectId, target.id) : 0;
 }
 
 /** The design write of project `projectId` that recorded `keyHash`: its revision, or null. */

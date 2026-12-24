@@ -194,7 +194,7 @@ func TestHygCliShell_TheGlobalFlagTablesCountTheirOwnRows(t *testing.T) {
 	if globals == 0 {
 		t.Fatal("the spec holds no global flags, so this guard is checking a count of nothing")
 	}
-	words := map[int]string{1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+	words := map[int]string{1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
 	correct, ok := words[globals]
 	if !ok {
 		t.Fatalf("no word for %d global flags — extend the table above", globals)

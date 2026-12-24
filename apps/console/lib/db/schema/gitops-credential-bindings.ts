@@ -53,7 +53,8 @@ export const gitopsCredentialBindings = pgTable(
 		// The cluster's public ServiceAccount signing keys. NULL until step two.
 		jwks: jsonb().$type<GitopsBindingJwks>(),
 		jwks_fetched_at: timestamp({ withTimezone: true }),
-		// The GitHub repos this environment's ArgoCD reads with an installation token.
+		// The repos this environment's ArgoCD reads with a renewable token: GitHub App repos, and GitLab or
+		// Bitbucket repos one of the org's bot credentials covers (#9434).
 		repos: text().array().notNull(),
 		last_refresh_at: timestamp({ withTimezone: true }),
 		// The typed reason of the last refusal (`repo_not_installed`, `mint_failed`, …); NULL after a

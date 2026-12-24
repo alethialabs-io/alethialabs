@@ -406,6 +406,24 @@ describe("gitopsCredentialStatus (#9423)", () => {
 		}
 	});
 
+	it("a GitLab or Bitbucket apps repo the binding renews reads like a GitHub one (#9434)", () => {
+		for (const provider of ["gitlab", "bitbucket"]) {
+			expect(
+				gitopsCredentialStatus("gitops", provider, { lastRefreshAt: at, lastRefreshError: null, coversAppsRepo: true }),
+			).toEqual({ state: "refreshing", lastRefreshAt: "2026-12-16T10:00:00.000Z", reason: null });
+			expect(
+				gitopsCredentialStatus("gitops", provider, {
+					lastRefreshAt: at,
+					lastRefreshError: "bot_credential_revoked",
+					coversAppsRepo: true,
+				}),
+			).toEqual({ state: "needs_attention", lastRefreshAt: "2026-12-16T10:00:00.000Z", reason: "bot_credential_revoked" });
+			expect(gitopsCredentialStatus("gitops", provider, { lastRefreshAt: at, lastRefreshError: null, coversAppsRepo: false })?.state).toBe(
+				"expires",
+			);
+		}
+	});
+
 	it("a GitHub apps repo with no binding has nothing to show", () => {
 		expect(gitopsCredentialStatus("gitops", "github", null)).toBeNull();
 	});

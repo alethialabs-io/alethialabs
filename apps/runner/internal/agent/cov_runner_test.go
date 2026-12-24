@@ -93,7 +93,9 @@ type covRunAPI struct {
 	getJobFn   func(jobID string) (*Job, error)
 	gitTokenFn func(jobID, repoURL string) (string, error)
 	// gitProviders is the provider FetchGitToken names for a repo's token, by repo URL (#6599).
-	gitProviders  map[string]string
+	gitProviders map[string]string
+	// gitSources is the `source` FetchGitToken names for a repo's token, by repo URL (#9434).
+	gitSources    map[string]string
 	addonSecretFn func(jobID string) (map[string]map[string]string, error)
 	stateTokenErr error
 	downloadOK    bool // true ⇒ DownloadPlanArtifact creates the file and succeeds
@@ -139,7 +141,7 @@ func (a *covRunAPI) GetJob(jobID string) (*Job, error) {
 func (a *covRunAPI) FetchGitToken(jobID, repoURL string) (GitToken, error) {
 	if a.gitTokenFn != nil {
 		tok, err := a.gitTokenFn(jobID, repoURL)
-		return GitToken{Token: tok, Provider: a.gitProviders[repoURL]}, err
+		return GitToken{Token: tok, Provider: a.gitProviders[repoURL], Source: a.gitSources[repoURL]}, err
 	}
 	return GitToken{}, nil
 }

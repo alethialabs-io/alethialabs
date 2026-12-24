@@ -137,6 +137,19 @@ describe("apply_design_patch", () => {
 		expect(d.designRevision).not.toHaveBeenCalled();
 	});
 
+	it("checks the base revision of the environment it patches, not the project's (#5)", async () => {
+		const designRevision = vi.fn<DesignDeps["designRevision"]>(async () => 7);
+		const d = deps({
+			designRevision,
+			findKeyedWrite: vi.fn<DesignDeps["findKeyedWrite"]>().mockResolvedValueOnce(null).mockResolvedValueOnce(9),
+			writeDesign: vi.fn(async () => ({ ok: true as const, value: null })),
+		});
+		expect(await createDesignHandlers(d).apply_design_patch.call({ ...PATCH, environment_id: "e2" }, CTX)).toMatchObject({
+			status: "applied",
+		});
+		expect(designRevision).toHaveBeenCalledWith(CTX.actor, "p1", "e2");
+	});
+
 	it("refuses a stale base revision as a conflict naming the current one", async () => {
 		const d = deps({ designRevision: vi.fn(async () => 8) });
 		expect(await createDesignHandlers(d).apply_design_patch.call(PATCH, CTX)).toEqual({

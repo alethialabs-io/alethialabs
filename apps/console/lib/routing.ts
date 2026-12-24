@@ -127,6 +127,12 @@ export function globalHref(orgSlug: string, sub: string): string {
 	return `/${orgSlug}/~/${sub}`;
 }
 
+/** `/{org}/~/jobs/{id}` — one job's page: its log, its outcome and whatever it is waiting on. The jobs
+ * LIST has no `job` filter, so a `job` query parameter on it landed on every job in the organization. */
+export function jobDetailHref(orgSlug: string, jobId: string): string {
+	return globalHref(orgSlug, `jobs/${encodeURIComponent(jobId)}`);
+}
+
 /** `/{org}/{project}` — a project's home. Targets the project's default view (**Architecture**, the
  * design canvas) directly rather than the bare `/{org}/{project}`. The bare URL still works (its page
  * server-`redirect()`s to architecture) for direct / deep-link hits, but in-app navigation goes

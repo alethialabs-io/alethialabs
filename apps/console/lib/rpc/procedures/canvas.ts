@@ -83,6 +83,7 @@ import {
 } from "@/lib/queries/destroy-tree";
 import { serviceBindingsByOwner } from "@/lib/db/normalized-reads";
 import { readUnpricedReason } from "@/lib/plan/cost-estimate";
+import { designWritesOfEnvironment } from "@/lib/projects/design-revision";
 import { readPendingRegionMove } from "@/lib/projects/region-move-write";
 import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
@@ -1023,9 +1024,6 @@ export async function readEnvironmentJobs(
 
 // ── The review plan: the environment's latest plan, and whether it is the one to deploy ────────
 
-/** The audit actions that record a write of the whole design (create, and `updateProjectDesign`). */
-const DESIGN_WRITE_ACTIONS = ["CREATED", "UPDATED"] as const;
-
 /** The job types that change what is deployed, or carry a snapshot a later deploy applies. */
 const RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
 
@@ -1033,14 +1031,16 @@ const RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
- * The project's design revision: the id of its latest design-write audit row, as a decimal string,
- * or `"0"` when it has none. With `asOfJobId`, only rows written at or before that job was queued
+ * The environment's design revision: the id of its latest design-write audit row, as a decimal
+ * string, or `"0"` when it has none. A save to another environment of the project does not count
+ * (lib/projects/design-revision.ts), so it cannot make this environment's plan stale. With `asOfJobId`, only rows written at or before that job was queued
  * count, which gives the revision that job was queued at; the two timestamps are compared in the
  * database, at its precision. The read uses the service db, which bypasses RLS, so the org boundary
  * is the join to the project's org here.
  */
 async function readDesignRevision(
 	projectId: string,
+	environmentId: string,
 	orgId: string,
 	asOfJobId: string | null,
 ): Promise<string> {
@@ -1050,9 +1050,8 @@ async function readDesignRevision(
 		.innerJoin(projects, eq(auditLog.project_id, projects.id))
 		.where(
 			and(
-				eq(auditLog.project_id, projectId),
+				designWritesOfEnvironment(projectId, environmentId),
 				eq(projects.org_id, orgId),
-				inArray(auditLog.action, [...DESIGN_WRITE_ACTIONS]),
 				asOfJobId
 					? lte(
 							auditLog.created_at,
@@ -1116,7 +1115,7 @@ export async function readReviewPlan(
 		.orderBy(desc(jobs.created_at), desc(jobs.id))
 		.limit(1);
 
-	const savedRevision = await readDesignRevision(projectId, actor.orgId, null);
+	const savedRevision = await readDesignRevision(projectId, envId, actor.orgId, null);
 	// Where the environment's resources are against where its saved design puts it: a move the review
 	// warns about, whichever surface saved it (the board, the CLI or apply_design_patch).
 	const regionMove = await readPendingRegionMove(db, envId);
@@ -1144,7 +1143,7 @@ export async function readReviewPlan(
 		};
 	}
 
-	const designRevision = await readDesignRevision(projectId, actor.orgId, plan.id);
+	const designRevision = await readDesignRevision(projectId, envId, actor.orgId, plan.id);
 	const [laterRun] = await db
 		.select({ id: jobs.id })
 		.from(jobs)

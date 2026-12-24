@@ -24,24 +24,37 @@ export function useLinkedGitProviders() {
  * been read), scanned, failed (a scan job that ended without a digest — never "scanning" forever),
  * gone (`NOT_FOUND`: a job that does not exist, is not a scan, or is not the reader's), or a read that
  * failed (`ERROR`, distinct from all of those — RUBRIC B4).
+ *
+ * A running or failed scan also carries the repository it is of (`repoUrl`, `ref`) when its job names
+ * one, so a row a `?scan=` link handed the screen can be named and scanned again.
  */
 export type RepoScan =
-	| { status: "SCANNING"; jobStatus: string | null }
+	| { status: "SCANNING"; jobStatus: string | null; repoUrl?: string; ref?: string }
 	| { status: "SCANNED" }
-	| { status: "FAILED"; jobStatus: string }
+	| { status: "FAILED"; jobStatus: string; repoUrl?: string; ref?: string }
 	| { status: "NOT_FOUND" }
 	| { status: "ERROR" };
 
-/** Job states a scan does not come back from. */
-const TERMINAL_WITHOUT_DIGEST = new Set(["FAILED", "CANCELLED"]);
+/**
+ * Job states a scan does not come back from without a digest. SUCCESS is one: a job that ended
+ * successfully and left no digest has no result to come, so it is failed, not "scanning" forever.
+ */
+const TERMINAL_WITHOUT_DIGEST = new Set(["SUCCESS", "FAILED", "CANCELLED"]);
+
+/** A status answer still waiting on a digest, with the repository its job names when it names one. */
+type PendingAnswer = { status: "PENDING"; jobStatus: string; repoUrl?: string | null; ref?: string | null };
 
 /** One status answer as a {@link RepoScan}. */
-function repoScanOf(answer: { status: "NOT_FOUND" } | { status: "PENDING"; jobStatus: string } | { status: "SCANNED" }): RepoScan {
+function repoScanOf(answer: { status: "NOT_FOUND" } | PendingAnswer | { status: "SCANNED" }): RepoScan {
 	if (answer.status === "NOT_FOUND") return { status: "NOT_FOUND" };
 	if (answer.status === "SCANNED") return { status: "SCANNED" };
+	const repo = {
+		...(answer.repoUrl ? { repoUrl: answer.repoUrl } : {}),
+		...(answer.ref ? { ref: answer.ref } : {}),
+	};
 	return TERMINAL_WITHOUT_DIGEST.has(answer.jobStatus)
-		? { status: "FAILED", jobStatus: answer.jobStatus }
-		: { status: "SCANNING", jobStatus: answer.jobStatus };
+		? { status: "FAILED", jobStatus: answer.jobStatus, ...repo }
+		: { status: "SCANNING", jobStatus: answer.jobStatus, ...repo };
 }
 
 /**

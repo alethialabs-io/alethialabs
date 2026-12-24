@@ -130,7 +130,13 @@
 			"oneOfManyRunning": "1 scan is still running. You can create now: the proposal appears on Architecture when it finishes.",
 			"manyRunning": "{count} scans are still running. You can create now: the proposal appears on Architecture when they finish.",
 			"scanned": "Scanned. Review each proposed component on Architecture before you deploy.",
-			"allScanned": "All {count} scans finished. Review each proposed component on Architecture before you deploy."
+			"allScanned": "All {count} scans finished. Review each proposed component on Architecture before you deploy.",
+			"removeFailedUnnamed": "Remove the scan that did not finish, then add its repository again.",
+			"removeAndAddAgain": "Remove {repo} and add it again.",
+			"removeNotFound": "Remove the scan that could not be found, then add its repository again.",
+			"didNotScanUnnamed": "A linked scan did not finish, so the design cannot include it yet.",
+			"notFoundNamed": "The scan of {repo} could not be found, so the design cannot include it.",
+			"notFoundUnnamed": "A linked scan could not be found, so the design cannot include it."
 		},
 		"estimate": {
 			"needsAccount": "Not priced: prices need a cloud account. The proposal is still drawn, each component marked unpriced.",
@@ -161,7 +167,7 @@
 			"addAnother": "Add a repository…",
 			"adding": "Adding {repo} and starting its scan.",
 			"addingUnnamed": "Adding the repository and starting its scan.",
-			"pickHint": "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers.",
+			"pickHint": "Picking a repository adds it here and scans it. Add as many as make up the project: services, a web front end, workers. Each scan uses AI credits.",
 			"scanCost": "Adding one scans it. Each scan uses AI credits.",
 			"createWithoutScans": "Create without the scans",
 			"badge": {
@@ -175,7 +181,8 @@
 				"scanned": "Scanned.",
 				"failed": "The scan did not finish ({status}).",
 				"notFound": "That scan was not found. Remove it and add the repository again.",
-				"error": "We could not check on this scan."
+				"error": "We could not check on this scan.",
+				"noResult": "The scan ended without a result."
 			}
 		}
 	},
