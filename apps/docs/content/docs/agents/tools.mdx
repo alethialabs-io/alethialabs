@@ -14,7 +14,10 @@ Every tool:
 
 - **acts as you**, with the role checks the console makes.
 - **stays inside the scopes you granted.** Other tools are not listed.
-- **takes `snake_case` arguments and returns structured content.** A failure is a tool error.
+- **takes `snake_case` arguments and returns structured content.** A failure is a tool error
+  whose text is `{"error": "<code>", "message": "<sentence>"}`. The code is `snake_case`, such as
+  `not_found`, `forbidden` or `invalid_input`. `internal_error` means the call failed inside
+  Alethia; its message says nothing more, so retry or report it.
 - **carries all four MCP annotations.**
 - **leaves secrets out.** No result carries a password, a token or a cloud credential.
 
