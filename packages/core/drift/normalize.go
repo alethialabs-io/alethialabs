@@ -51,9 +51,10 @@ const (
 	// Balancer Controller's security-group rule for a TargetGroupBinding that exists in the cluster
 	// at scan time (cluster evidence required; k8sowned.go), or a GKE node pool's node_count the
 	// cluster autoscaler moved within the autoscaling bounds the pool itself declares in both views
-	// of state (gkeautoscaler.go). Unlike every other reason this is NOT "the infrastructure matches
-	// intent": it diverged from what was applied, and the divergence is owned by the cluster rather
-	// than out of band (maintainer ruling 2026-09-30).
+	// of state (gkeautoscaler.go), or the same for an EKS managed node group's desired_size or an
+	// AKS pool's node_count (poolautoscaler.go). Unlike every other reason this is NOT "the
+	// infrastructure matches intent": it diverged from what was applied, and the divergence is owned
+	// by the cluster rather than out of band (maintainer ruling 2026-09-30).
 	ReasonKubernetesOwned NormalizedReason = "kubernetes_owned"
 )
 
@@ -219,6 +220,7 @@ func examine(rc *tfjson.ResourceChange, cfg configIndex, schemas schemaIndex, tr
 		backRefs:     backReferenceRoots(rc, before, after, st),
 		inapplicable: awsInapplicableRoots(rc, before, after),
 		k8sOwned:     kubernetesOwnedRoots(rc, before, after, st, cluster),
+		k8sLeaves:    autoscaledCountLeaves(rc, before, after),
 	}
 
 	// Every differing leaf path, computed BEFORE the dismissal loop so the drift branch can
@@ -324,6 +326,9 @@ func (d leafDelta) normalizing(ev evidence) (NormalizedReason, bool) {
 	if _, ok := ev.k8sOwned[d.root]; ok && !d.sensitive {
 		return ReasonKubernetesOwned, true
 	}
+	if _, ok := ev.k8sLeaves[d.path]; ok && !d.sensitive {
+		return ReasonKubernetesOwned, true
+	}
 	if _, ok := ev.inapplicable[d.root]; ok && !d.sensitive {
 		return ReasonInapplicableField, true
 	}
@@ -417,6 +422,12 @@ type evidence struct {
 	// (plus rules state declares; nil without cluster evidence), or a GKE node pool's node_count
 	// moved within its own autoscaling bounds. Nil for any resource that tier does not recognise.
 	k8sOwned map[string]struct{}
+	// k8sLeaves is the set of full leaf PATHS (not roots) that autoscaledCountLeaves verified as
+	// an EKS node group's or AKS pool's count moved within its own autoscaling bounds. A path, not
+	// a root, because the count can sit inside a block (scaling_config, default_node_pool) whose
+	// other leaves must still be judged on their own. Nil for any resource that rule does not
+	// recognise.
+	k8sLeaves map[string]struct{}
 }
 
 // kubernetesOwnedRoots unions the kubernetes-owned rules: the AWS Load Balancer Controller's
