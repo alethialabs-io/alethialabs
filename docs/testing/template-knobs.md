@@ -65,7 +65,7 @@ Each cell is **settable / declared**. A `—` means the cloud declares nothing t
 |---|---|---|---|
 | alibaba | dns | `alidns_managed_certificate` | infra/templates/project/alibaba/variables.tf:287 |
 | azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf:645 |
-| hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf:247 |
+| hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf:250 |
 
 ## Provider ceilings
 

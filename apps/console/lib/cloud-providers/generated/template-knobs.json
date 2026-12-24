@@ -9355,7 +9355,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:261",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
 			"readBy": [
 				"hetzner"
 			],
@@ -9375,7 +9375,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:261",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
 			"readBy": [
 				"hetzner"
 			],
@@ -9396,7 +9396,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 access key (distinct from the Cloud API token; manually generated in the Hetzner Console). Empty when no buckets are provisioned.",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:298",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:301",
 			"readBy": [
 				"hetzner"
 			],
@@ -9416,7 +9416,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 endpoint HOST, no scheme (e.g. fsn1.your-objectstorage.com). Only used when var.buckets is non-empty.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:286",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:289",
 			"readBy": [
 				"hetzner"
 			],
@@ -9436,7 +9436,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage location/region (fsn1, nbg1, hel1).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:292",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:295",
 			"readBy": [
 				"hetzner"
 			],
@@ -9456,7 +9456,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 secret key. Empty when no buckets are provisioned.",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:305",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:308",
 			"readBy": [
 				"hetzner"
 			],
@@ -9476,7 +9476,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:261",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
 			"readBy": [
 				"hetzner"
 			],
@@ -9496,7 +9496,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:261",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
 			"readBy": [
 				"hetzner"
 			],
@@ -9517,7 +9517,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:261",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
 			"readBy": [
 				"hetzner"
 			],
@@ -9538,7 +9538,7 @@
 			"required": false,
 			"description": "TTL for the Talos admin kubeconfig client cert (.cluster.adminKubeconfig.certLifetime). Pinned LOW (default 1h) so every minted admin kubeconfig is short-lived; the Talos default is 1 year. Go time.Duration format.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:312",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:315",
 			"readBy": [
 				"hetzner"
 			],
@@ -9558,7 +9558,7 @@
 			"required": false,
 			"description": "CPU architecture of the control-plane server type: arm64 (cax*) or amd64 (cx*/cpx*/ccx*).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:103",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:106",
 			"readBy": [
 				"hetzner"
 			],
@@ -9578,7 +9578,7 @@
 			"required": false,
 			"description": "Hetzner server type for control-plane nodes (cax* = arm64, cx*/cpx*/ccx* = amd64). Default cpx22 (2 vCPU / 4 GB, amd64) is a currently-orderable shared type; cax11 (ARM) is capacity-unreliable and cpx11 is retired.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:96",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:99",
 			"readBy": [
 				"hetzner"
 			],
@@ -9598,7 +9598,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:419",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:422",
 			"readBy": [
 				"hetzner"
 			],
@@ -9618,7 +9618,7 @@
 			"required": false,
 			"description": "Hetzner token for the in-cluster hcloud CCM secret (optional; env HCLOUD_TOKEN drives the providers).",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:220",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:223",
 			"readBy": [
 				"hetzner"
 			],
@@ -9638,7 +9638,7 @@
 			"required": false,
 			"description": "In-cluster registry hosts (registry-<name>.registries.svc.cluster.local) to trust over plain HTTP via a containerd mirror. Empty on a cluster with no registry node.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:344",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:347",
 			"readBy": [
 				"hetzner"
 			],
@@ -9658,7 +9658,7 @@
 			"required": false,
 			"description": "Kubernetes version (concrete patch, e.g. 1.35.6); coupled to talos_version. Empty → Talos default.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:76",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:79",
 			"readBy": [
 				"hetzner"
 			],
@@ -9678,7 +9678,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:366",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:369",
 			"readBy": [
 				"hetzner"
 			],
@@ -9698,7 +9698,7 @@
 			"required": false,
 			"description": "Hetzner only. For an extra pool, by name, the number of the /24 of the cluster network it takes (1 is the /24 after the node subnet). Leave empty: each pool is given a free /24 when it is created and keeps it, recorded on the cluster firewall. Setting it for a pool that already exists moves that pool and replaces its servers.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:536",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:539",
 			"readBy": [
 				"hetzner"
 			],
@@ -9718,7 +9718,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:388",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:391",
 			"readBy": [
 				"hetzner"
 			],
@@ -9758,7 +9758,7 @@
 			"required": false,
 			"description": "Talos snapshot cache mode: enabled (reuse a matching cached snapshot), refresh (rebuild and supersede the cached entry), disabled (rebuild per cluster, no cache entry — pre-#3027 behaviour).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:61",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:64",
 			"readBy": [
 				"hetzner"
 			],
@@ -9798,7 +9798,7 @@
 			"required": false,
 			"description": "CPU architecture of the worker server type: arm64 (cax*) or amd64 (cx*/cpx*/ccx*).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:128",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:131",
 			"readBy": [
 				"hetzner"
 			],
@@ -9818,7 +9818,7 @@
 			"required": false,
 			"description": "Hetzner server type for worker nodes (cax* = arm64, cx*/cpx*/ccx* = amd64). Default cpx22 (2 vCPU / 4 GB, amd64) is a currently-orderable shared type; cax11 (ARM) is capacity-unreliable and cpx11 is retired.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:120",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:123",
 			"readBy": [
 				"hetzner"
 			],
@@ -9838,7 +9838,7 @@
 			"required": false,
 			"description": "Create and manage the hcloud DNS zone in-template (parity with Route 53 / Cloud DNS / Azure DNS). When false, an existing zone id (dns_hosted_zone) is used and nothing is created.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:235",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:238",
 			"readBy": [
 				"hetzner"
 			],
@@ -9858,7 +9858,7 @@
 			"required": false,
 			"description": "Existing hcloud DNS zone id, used when cloud_dns_enabled is false. Reported on the dns_zone_id output so the rest of the platform reads one name either way.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:247",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:250",
 			"readBy": [],
 			"reportedByOutput": true,
 			"ceiling": false,
@@ -9876,7 +9876,7 @@
 			"required": false,
 			"description": "Apex domain of the zone (e.g. example.com). Required when cloud_dns_enabled is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:241",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:244",
 			"readBy": [
 				"hetzner"
 			],
@@ -9916,7 +9916,7 @@
 			"required": false,
 			"description": "Default TTL (seconds) for records in the created zone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:253",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:256",
 			"readBy": [
 				"hetzner"
 			],
@@ -9936,7 +9936,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this network's nodes, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:172",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:175",
 			"readBy": [
 				"hetzner"
 			],
@@ -9956,7 +9956,7 @@
 			"required": false,
 			"description": "CIDR for the private Hetzner network the nodes attach to. Used only when provision_network is true; on an existing network the network's own ip_range is the supernet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:163",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:166",
 			"readBy": [
 				"hetzner"
 			],
@@ -9976,7 +9976,7 @@
 			"required": false,
 			"description": "Existing hcloud network to attach to when provision_network is false — its numeric id, or its name. Ignored when provision_network is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:157",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:160",
 			"readBy": [
 				"hetzner"
 			],
@@ -9996,7 +9996,7 @@
 			"required": false,
 			"description": "Pod network CIDR (Cilium). Defaults to the upper half of the resolved network's range. Must be a SUBNET of it and not overlap service_cidr or the node subnet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:202",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:205",
 			"readBy": [
 				"hetzner"
 			],
@@ -10016,7 +10016,7 @@
 			"required": false,
 			"description": "Create the private network (true, default), or attach the existing one named by network_id (false).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:151",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:154",
 			"readBy": [
 				"hetzner"
 			],
@@ -10036,7 +10036,7 @@
 			"required": false,
 			"description": "Service network CIDR. Defaults to a /19 inside the resolved network's range. Must be a SUBNET of it and not overlap pod_cidr or the node subnet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:208",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:211",
 			"readBy": [
 				"hetzner"
 			],
@@ -10076,7 +10076,7 @@
 			"required": false,
 			"description": "Number of control-plane nodes.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:90",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:93",
 			"readBy": [
 				"hetzner"
 			],
@@ -10134,7 +10134,7 @@
 			"required": false,
 			"description": "Number of worker nodes.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:114",
+			"declaredAt": "infra/templates/project/hetzner/variables.tf:117",
 			"readBy": [
 				"hetzner"
 			],
