@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.22.0...cli-v0.22.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **alibaba:** encrypt ACK Secrets under a named KMS key — Alibaba allows one default key per region ([#9899](https://github.com/alethialabs-io/alethialabs/issues/9899)) ([c62cf01](https://github.com/alethialabs-io/alethialabs/commit/c62cf017a0c831aed92fddb23851872be96b2290))
+* **cli:** alethia connector alibaba --terraform defaults to eu-central-1, not cn-hangzhou ([#9939](https://github.com/alethialabs-io/alethialabs/issues/9939)) ([fa8d1c0](https://github.com/alethialabs-io/alethialabs/commit/fa8d1c0fbcb3063c181ae276773b9f09de47d072))
+* **connectors:** a GCP setup re-run updates the provider's issuer and audience ([#9931](https://github.com/alethialabs-io/alethialabs/issues/9931)) ([420385c](https://github.com/alethialabs-io/alethialabs/commit/420385c771c62e69ce56c25ff2b03236d1b6af45))
+* **connectors:** Alibaba links go to the international site, and the connect sheet and docs say what the setup needs ([#9928](https://github.com/alethialabs-io/alethialabs/issues/9928)) ([5a6dde3](https://github.com/alethialabs-io/alethialabs/commit/5a6dde340720c2561ed5a1add6b474d168275eaa))
+* **connectors:** setup scripts require an https issuer ([#9937](https://github.com/alethialabs-io/alethialabs/issues/9937)) ([ac18fb7](https://github.com/alethialabs-io/alethialabs/commit/ac18fb707094bdc950b4cb9d5e153bbd2e8d7bef))
+* **connectors:** the Alibaba setup activates ACK and creates its service roles; a deploy is refused before spend when they are missing ([#9912](https://github.com/alethialabs-io/alethialabs/issues/9912)) ([f309297](https://github.com/alethialabs-io/alethialabs/commit/f3092972df91d44ad4087e89a71d997f63b3fa51))
+* **connectors:** the GCP setup undeletes a soft-deleted workload identity pool and provider ([#9940](https://github.com/alethialabs-io/alethialabs/issues/9940)) ([ea17c81](https://github.com/alethialabs-io/alethialabs/commit/ea17c81b0168f419fe2e33ea1b041699455589b7))
+
 ## [0.22.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.21.0...cli-v0.22.0) (2026-12-23)
 
 
