@@ -6,8 +6,10 @@ import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { cn } from "@repo/ui/utils";
 import { CheckCircle2, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "next-intl";
+import { clusterHref, envHref, evidenceReceiptHref } from "@/lib/routing";
 import type { DriftDetail, DriftPosture } from "@/types/jsonb.types";
 import { DRIFT_PREVIEW_COUNT, type JobResult, readDeployWarnings, readJobResult } from "./job-result";
 
@@ -152,6 +154,52 @@ function PlanResult({ result }: { result: Extract<NonNullable<JobResult>, { kind
 	);
 }
 
+/** Where a job's results live: its organization, project, environment and the environment's cluster. */
+export interface JobOutcomeTarget {
+	org: string;
+	projectSlug: string | null;
+	environmentId: string | null;
+	clusterId: string | null;
+}
+
+/**
+ * A successful deploy's result: it applied its plan, and the links to what it produced — the cluster,
+ * the environment's Evidence receipt and the project's board. A link whose target is unknown (no
+ * cluster, a job with no environment) is left out rather than pointed somewhere general.
+ */
+function DeployResult({ target }: { target: JobOutcomeTarget | null }) {
+	const t = useTranslations("jobs.outcome.deploy");
+	const links: { key: string; href: string; label: string }[] = [];
+	if (target?.clusterId) links.push({ key: "cluster", href: clusterHref(target.org, target.clusterId), label: t("cluster") });
+	if (target?.environmentId) {
+		links.push({ key: "receipt", href: evidenceReceiptHref(target.org, target.environmentId), label: t("receipt") });
+		if (target.projectSlug) {
+			links.push({ key: "canvas", href: envHref(target.org, target.projectSlug, target.environmentId), label: t("canvas") });
+		}
+	}
+	return (
+		<ResultFrame finding={t("finding")} label={t("label")}>
+			<p className="mt-1 text-ui-sm text-text-tertiary">{t("applied")}</p>
+			{links.length > 0 && (
+				<nav aria-label={t("linksLabel")} data-testid="job-deploy-links" className="mt-1.5 flex flex-wrap items-center gap-x-3">
+					{links.map((link) => (
+						<Button
+							key={link.key}
+							variant="link"
+							size="sm"
+							className="h-auto px-0"
+							nativeButton={false}
+							render={<Link href={link.href} />}
+						>
+							{link.label}
+						</Button>
+					))}
+				</nav>
+			)}
+		</ResultFrame>
+	);
+}
+
 /** How many deploy warnings the block lists before the "Show all" disclosure. */
 const WARNING_PREVIEW_COUNT = 3;
 
@@ -223,13 +271,16 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 
 /**
  * The outcome of a SUCCESSFUL job, under its status line (#6134). `SUCCESS` means the job ran; for
- * a drift scan or a plan, this block says what it FOUND, from the result the runner stored on the
+ * a drift scan or a plan, this block says what it FOUND, and for a deploy where its result is, from the result the runner stored on the
  * row. A job with no structured result keeps the plain sentence it always had.
  */
 export function JobOutcome({
 	job,
+	target = null,
 }: {
 	job: { job_type: string; status: string; execution_metadata: unknown };
+	/** Where the job's results live, for a deploy's links; null shows a deploy's result without them. */
+	target?: JobOutcomeTarget | null;
 }) {
 	const t = useTranslations("jobs");
 	const result = readJobResult(job);
@@ -254,5 +305,6 @@ export function JobOutcome({
 		);
 	}
 
+	if (result.kind === "deploy") return <DeployResult target={target} />;
 	return result.kind === "drift" ? <DriftResult posture={result.posture} /> : <PlanResult result={result} />;
 }

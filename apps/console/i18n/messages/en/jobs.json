@@ -216,6 +216,15 @@
 		"planCounts": "+{create} to create · ~{update} to update · −{destroy} to destroy · ±{replace} to replace",
 		"costDelta": "Monthly cost change <value></value>",
 		"costTotal": "Estimated total <value></value>",
+		"deploy": {
+			"finding": "Deployed",
+			"label": "Deploy result",
+			"applied": "The plan was applied to this environment. What it produced:",
+			"linksLabel": "Where the deploy went",
+			"cluster": "Open the cluster",
+			"receipt": "See the Evidence receipt",
+			"canvas": "Open the project's board"
+		},
 		"warningsLabel": "Deploy warnings",
 		"warnings": "{count, plural, one {# deploy warning} other {# deploy warnings}}",
 		"warningsIntro": "The runner went on without these while it generated the manifests. A deploy can succeed with part of what was asked for missing, so check each one.",
