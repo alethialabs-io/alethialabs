@@ -30,7 +30,7 @@ func TestClassifyAccountSetupError(t *testing.T) {
 		if f.Code != "ErrorNotEnabled" || f.Address != "module.cluster.alicloud_cs_managed_kubernetes.this" {
 			t.Errorf("finding = %+v", f)
 		}
-		for _, want := range []string{"not activated", "re-run the Alibaba connection setup", "https://cs.console.aliyun.com", "bills per cluster"} {
+		for _, want := range []string{"not activated", "re-run the Alibaba connection setup", "https://cs.console.alibabacloud.com", "bills per cluster"} {
 			if !strings.Contains(f.Hint(), want) {
 				t.Errorf("hint %q does not contain %q", f.Hint(), want)
 			}
