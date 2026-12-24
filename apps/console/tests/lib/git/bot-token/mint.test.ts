@@ -185,6 +185,15 @@ describe("botReadTokenForOrg — GitLab", () => {
 		const res = await mint(GITLAB_REPO, fakeFetch(200, { ...ROTATED, scopes: ["read_repository", "self_rotate", "api"] }));
 		expect(res).toMatchObject({ kind: "failed", reason: "scope_refused" });
 		expect(writes.some((w) => w.values.secret !== undefined && w.inTx)).toBe(true);
+		// Marked revoked in the same write, so the next request — which finds the token freshly rotated
+		// and not yet due — cannot serve it either.
+		expect(writes.find((w) => w.values.secret !== undefined)?.values.status).toBe("revoked");
+	});
+
+	it("keeps the credential active after a rotation with exactly read access", async () => {
+		row = gitlabRow(25 * HOUR);
+		expect(await mint(GITLAB_REPO, fakeFetch(200, ROTATED))).toMatchObject({ kind: "token" });
+		expect(writes.find((w) => w.values.secret !== undefined)?.values.status).toBe("active");
 	});
 });
 

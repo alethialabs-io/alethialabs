@@ -196,7 +196,10 @@ async function gitlabToken(
 		if (rotated.ok) {
 			const scopeProblem = gitlabScopeProblem(rotated.value.scopes);
 			// Stored even when its scopes are now wrong: the previous token is already revoked, and this one
-			// is the only copy. It is not served.
+			// is the only copy. It is never served: the credential is marked `revoked` in the same write, so
+			// the next request (which would find the token freshly rotated and not yet due) refuses too,
+			// until a person replaces it.
+			const status: GitBotCredentialStatus = scopeProblem === null ? "active" : "revoked";
 			await tx
 				.update(gitBotCredentials)
 				.set({
@@ -206,6 +209,7 @@ async function gitlabToken(
 					rotated_at: now,
 					last_used_at: now,
 					last_error: scopeProblem,
+					status,
 					updated_at: sql`now()`,
 				})
 				.where(eq(gitBotCredentials.id, id));
