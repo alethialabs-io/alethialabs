@@ -13,10 +13,12 @@ import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 
 const REQUESTED = new Date("2026-11-20T10:00:00.000Z");
 const EXPIRES = new Date("2026-11-20T11:00:00.000Z");
+const APPROVAL_ID = "33333333-3333-4333-8333-333333333333";
 
 /** A request to deploy, pending unless told otherwise. */
 function approval(fields: Partial<JobApproval> = {}): JobApproval {
 	return {
+		id: APPROVAL_ID,
 		operation: "deploy",
 		status: "pending",
 		requested_at: REQUESTED.toISOString(),
@@ -67,6 +69,14 @@ describe("the notice on a plan's page", () => {
 		expect(notice).toHaveTextContent("waiting for a person to approve it");
 		expect(notice).toHaveTextContent("nothing is stuck");
 		expect(notice).toHaveTextContent("The request stays open for 43 min more.");
+	});
+
+	it("waiting: links to the request's decision sheet, so the reader knows WHERE it is decided", () => {
+		render(<JobApprovalNotice approval={approval()} org="acme" />);
+		expect(screen.getByRole("link", { name: "Approve or reject it in Approvals" })).toHaveAttribute(
+			"href",
+			`/acme/~/approvals?selected=${APPROVAL_ID}`,
+		);
 	});
 
 	it("names the operation that was asked for", () => {

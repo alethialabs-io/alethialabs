@@ -183,6 +183,7 @@ describe("what a job's page says beyond its status", () => {
 		renderPage({
 			data: job({
 				approval: {
+					id: "33333333-3333-4333-8333-333333333333",
 					operation: "deploy",
 					status: "pending",
 					requested_at: "2026-11-20T10:00:00.000Z",
