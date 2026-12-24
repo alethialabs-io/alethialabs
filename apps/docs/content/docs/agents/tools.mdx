@@ -31,7 +31,7 @@ Every tool:
 | `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes, AI credits, or plan and seats. |
 | `search_docs` | `query`, `top_k` (1 to 8, default 4) | The best-matching passages of these docs, with URLs. |
 | `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |
-| `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in `untrusted_output`, and the next cursor. |
+| `get_job_logs` | `job_id`, `cursor` (optional) | Up to 64 KB of the job's log from the cursor, in `untrusted_output`, the next cursor, and `done` once nothing is left. |
 | `validate_design` | `design` | Each problem in the design, with its path and, where known, a fix. Nothing is saved. |
 | `read_proposal` | `project_id` or `proposal_id` | What a scan proposes: the `revision` to decide at, and each change with its `key`, cost and decision. |
 | `list_delete_blockers` | `kind` (`project`, `environment`, `organization` or `cloud_account`) and its ids | What blocks that delete, as the console's delete dialog lists it. |
