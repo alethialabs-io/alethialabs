@@ -476,6 +476,60 @@ resource "alicloud_ram_role_policy_attachment" "service_linked_roles" {
   policy_type = "Custom"
 }
 
+# The one-time account set-up ACK needs before its first cluster. Not a permission of the role above:
+# done here, as whoever applies this module, so the role Alethia assumes never holds cs:OpenAckService
+# or ram:CreateRole. A fresh account otherwise fails its first deploy at CreateManagedKubernetesCluster
+# with ErrorNotEnabled ("please enable cskpro container service"), after the network was built.
+# >>> generated:alibaba-ack-roles — from infra/connector/alibaba/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+locals {
+  ack_service_type = "propayasgo"
+  # role name => the service it trusts. Each carries the System policy "<name>Policy".
+  ack_service_roles = {
+    AliyunCSDefaultRole               = "cs.aliyuncs.com"
+    AliyunCSManagedKubernetesRole     = "cs.aliyuncs.com"
+    AliyunCSServerlessKubernetesRole  = "cs.aliyuncs.com"
+    AliyunCSManagedNetworkRole        = "cs.aliyuncs.com"
+    AliyunCSManagedCsiRole            = "cs.aliyuncs.com"
+    AliyunCSManagedCsiPluginRole      = "cs.aliyuncs.com"
+    AliyunCSManagedCsiProvisionerRole = "cs.aliyuncs.com"
+    AliyunCSKubernetesAuditRole       = "cs.aliyuncs.com"
+    AliyunCSManagedCmsRole            = "cs.aliyuncs.com"
+    AliyunCSManagedLogRole            = "cs.aliyuncs.com"
+    AliyunCSManagedArmsRole           = "cs.aliyuncs.com"
+    AliyunCISDefaultRole              = "cs.aliyuncs.com"
+    AliyunCSManagedSecurityRole       = "cs.aliyuncs.com"
+    AliyunCSManagedAutoScalerRole     = "cs.aliyuncs.com"
+    AliyunOOSLifecycleHook4CSRole     = "oos.aliyuncs.com"
+  }
+}
+# <<< generated:alibaba-ack-roles
+
+# Activates Container Service for Kubernetes (OpenAckService). Free, and it cannot be undone; ACK bills
+# per cluster. On an account where ACK is already on it only reads "Opened".
+data "alicloud_ack_service" "ack" {
+  enable = "On"
+  type   = local.ack_service_type
+}
+
+# ACK's default service roles are made by its first-use authorization, and an account may already hold
+# some of them, so this module does not create them: a Terraform-managed copy of a role that already
+# exists fails to create, and one made from "the roles that are missing" would be destroyed on the next
+# plan, once they no longer are. It reports the missing ones instead (a warning, not an error). The Cloud
+# Shell script creates exactly these; so does accepting the prompt at https://cs.console.aliyun.com.
+check "ack_service_roles" {
+  data "alicloud_ram_roles" "ack" {
+    name_regex = "^Aliyun.*Role$"
+  }
+
+  assert {
+    condition = length(setsubtract(keys(local.ack_service_roles), data.alicloud_ram_roles.ack.names)) == 0
+    error_message = format(
+      "ACK cannot create a cluster in this account until these service roles exist: %s. Run alethia-alibaba-setup.sh (it creates them), or open https://cs.console.aliyun.com once as the account owner and accept the authorization prompt.",
+      join(", ", sort(setsubtract(keys(local.ack_service_roles), data.alicloud_ram_roles.ack.names))),
+    )
+  }
+}
+
 output "role_arn" {
   value       = alicloud_ram_role.alethia.arn
   description = "Paste this into the Alethia connect sheet as the RAM Role ARN."

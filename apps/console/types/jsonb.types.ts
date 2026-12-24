@@ -895,7 +895,8 @@ export interface ExecutionMetadata {
 	recovery_failed_at?: string;
 	recovery_failed_reason?: "max_attempts" | "apply_started";
 	// FAILED jobs: the runner's classification of why (apps/runner withCapacityFailure /
-	// withPermissionFailure) — `cloud_capacity` or `cloud_permission` — and the user's next step as a
+	// withAccountSetupFailure / withPermissionFailure) — `cloud_capacity`, `cloud_account_setup` or
+	// `cloud_permission` — and the user's next step as a
 	// clause. Read by the job page's failure summary (jobs/[id]/job-failure-summary.tsx).
 	failure_class?: string;
 	failure_hint?: string;

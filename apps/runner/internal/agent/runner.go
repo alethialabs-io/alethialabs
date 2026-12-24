@@ -602,6 +602,7 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 			failMeta = map[string]any{planBindingMetadataKey: string(code)}
 		}
 		failMeta = withCapacityFailure(failMeta, execErr)
+		failMeta = withAccountSetupFailure(failMeta, execErr)
 		failMeta = withPermissionFailure(failMeta, execErr)
 		stderrLogger.Close()
 		_ = w.postTerminal(jlog, job.ID, "FAILED", execErr.Error(), failMeta) // logged inside; this path already returns its error
@@ -1877,7 +1878,8 @@ func shouldMarkOrphanRisk(phase string, wasCancelled bool, ctxErr error) bool {
 }
 
 // failureClassKey and failureHintKey name a failed job's class and the user's next step in
-// execution_metadata. A cloud-capacity failure (#9543) and a refused cloud permission set them.
+// execution_metadata. A cloud-capacity failure (#9543), a cloud account not set up for a service, and a
+// refused cloud permission set them.
 const (
 	failureClassKey = "failure_class"
 	failureHintKey  = "failure_hint"
@@ -1898,6 +1900,28 @@ func withCapacityFailure(meta map[string]any, execErr error) map[string]any {
 		meta = map[string]any{}
 	}
 	meta[failureClassKey] = provisioner.CapacityFailureClass
+	meta[failureHintKey] = f.Hint()
+	return meta
+}
+
+// withAccountSetupFailure adds the cloud-account-setup class to a failed job's metadata when execErr is
+// a deploy refused because the ACCOUNT was never set up for a service the template uses — an Alibaba
+// account without ACK activated (ErrorNotEnabled) or without ACK's service roles
+// (provisioner.ClassifyAccountSetupError) — so the job page says what to set up instead of showing the
+// SDK error. Widening the connected role would not fix it, which is why it is decided before the
+// permission class. A class another branch already recorded wins.
+func withAccountSetupFailure(meta map[string]any, execErr error) map[string]any {
+	if _, classed := meta[failureClassKey]; classed {
+		return meta
+	}
+	f, ok := provisioner.AccountSetupFailureOf(execErr)
+	if !ok {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[failureClassKey] = provisioner.AccountSetupFailureClass
 	meta[failureHintKey] = f.Hint()
 	return meta
 }
