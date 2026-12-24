@@ -20,7 +20,8 @@
 // so this file runs after `audit/inert.spec.ts` has counted its controls: the rows it seeds through
 // `seedFilterFixtures()` (the F8–F10 pairs, so a facet has something to narrow) cannot move R8's
 // count, and `afterAll` removes them again — all but the two append-only activity rows that file
-// already explains.
+// already explains. In the release gate this file runs in a slot without `inert.spec.ts` (each slot
+// is a separate job with its own database), after `filters.spec.ts`, so there R8 never sees its rows.
 //
 // ── WHAT FAILS THE RUN, AND WHAT IS A FINDING ────────────────────────────────────────────────────
 //
