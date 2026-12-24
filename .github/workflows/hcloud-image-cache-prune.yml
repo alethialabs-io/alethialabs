@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# HCLOUD IMAGE CACHE PRUNE — the weekly duplicate sweep of the shared Talos snapshot cache.
+#
+# infra/templates/project/hetzner/image.tf caches the Talos snapshot per cache key (version × arch ×
+# location × schematic), and since #9936 no cluster's state owns an entry: a destroy hands it off
+# (`lifecycle { destroy = false }`) rather than taking other environments' boot image down with it.
+# So entries outlive the environment that built them, and a race or a `refresh` can leave two
+# entries for one key. Each costs about EUR 0.02/month. Before this workflow the only thing that
+# reclaimed a duplicate was somebody remembering to run scripts/e2e/hcloud-image-cache.sh by hand.
+#
+# ─────────────────────────────  W H Y   T H I S   I S   S A F E  ─────────────────────────────
+#
+# This workflow adds no deletion logic. It runs the pruner's existing SAFE mode, `--prune-superseded`,
+# whose guarantees are the script's own (see its header, "SAFETY MODEL"):
+#
+#   · it only ever lists `alethia.io/cache==talos-image`, a selector no live run's resource carries;
+#   · the NEWEST entry of each cache key is never a candidate, so the image the current configuration
+#     would hit is never removed, and neither is the newest entry of an OLDER Talos version (the
+#     version is part of the key) — a `talos_version` rollback still finds its image;
+#   · every image a server in the project was created from is removed from the candidates, and a
+#     server listing that does not answer REFUSES the prune rather than reading as "none in use";
+#   · each delete re-describes the image first and refuses it unless it still carries the cache
+#     label and no `cluster` label.
+#
+# It is not time-based: nothing here deletes an entry for being old. `--prune-version` (retiring a
+# whole Talos version) stays a human decision and is deliberately not reachable from this file.
+#
+# The concurrency group is the e2e-nightly hetzner leg's, as e2e-orphan-reaper.yml does it, so a
+# prune queues behind an in-flight Hetzner apply instead of reading the server list mid-create.
+#
+# ─────────────────────────────────────  M O D E S  ─────────────────────────────────────
+#
+#   schedule           prune (`--yes-delete`).
+#   workflow_dispatch  DRY RUN by default: lists what would be deleted and what is kept, deletes
+#                      nothing. Untick `dry_run` to prune by hand.
+#
+# There is deliberately no `pull_request` trigger. A PR run would put the e2e project's static
+# HCLOUD_TOKEN in reach of every same-repo PR (scripts/check-workflow-oidc-isolation.mjs reports
+# that as debt), and the pruner's logic is already exercised on every PR without an account:
+# ci.yml runs `scripts/e2e/hcloud-image-cache.sh --self-test`, which drives the real decision
+# function against a stubbed `hcloud`.
+#
+# COST: free. It lists and deletes; it never creates anything. Classified `free` in
+# .claude/hooks/guard-spend.sh's wf_class.
+
+name: hcloud image cache prune
+
+on:
+  schedule:
+    # Mondays 06:41 UTC — after the 03:17 nightly's cap and before the working day. Off-minute, per
+    # the repo's cron convention. The concurrency group, not this time, keeps it off a live apply.
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what WOULD be deleted, delete nothing. Default ON for a manual run; the scheduled run is the one that prunes."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    name: Prune superseded Talos cache images (e2e Hetzner project)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # ⚠️ THE NIGHTLY'S HETZNER GROUP, ON PURPOSE (see the header). cancel-in-progress:false so an
+    # in-flight leg finishes before this reads the server list.
+    concurrency:
+      group: e2e-nightly-hetzner
+      cancel-in-progress: false
+    env:
+      # The e2e project's token — the same secret e2e-nightly.yml and e2e-orphan-reaper.yml use.
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Unwired token ⇒ skip cleanly and say so, as the reaper does: a project nothing can reach has
+      # never built a cache entry.
+      - name: Gate on the e2e Hetzner token
+        id: gate
+        run: |
+          if [ -n "$HCLOUD_TOKEN" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::image cache prune SKIPPED — HCLOUD_TOKEN is unset."
+          fi
+
+      # Pinned, retried and checksum-verified exactly as e2e-orphan-reaper.yml installs it.
+      - name: Install hcloud CLI
+        if: steps.gate.outputs.run == 'true'
+        env:
+          HCLOUD_CLI_VERSION: v1.67.0
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          base="https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/hcloud-linux-amd64.tar.gz" "$base/hcloud-linux-amd64.tar.gz"
+          dl -o "$tmp/checksums.txt" "$base/checksums.txt"
+          (cd "$tmp" && grep ' hcloud-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          tar -xzf "$tmp/hcloud-linux-amd64.tar.gz" -C "$tmp" hcloud
+          sudo mv "$tmp/hcloud" /usr/local/bin/hcloud
+          hcloud version
+
+      # The script's exit code is the verdict and is passed through unchanged: 1 = a delete failed or
+      # was refused, 4 = a listing did not answer (UNVERIFIABLE — not "the cache is clean"). Both
+      # fail the run, so a red here is read by workflow-health rather than lost in a log.
+      - name: Prune superseded cache entries
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          args=(--prune-superseded)
+          [ "$DRY_RUN" = "1" ] || args+=(--yes-delete)
+          echo "::notice::hcloud image cache: ${args[*]} (DRY_RUN=${DRY_RUN})"
+          set +e
+          bash scripts/e2e/hcloud-image-cache.sh "${args[@]}" 2>&1 | tee "${RUNNER_TEMP}/prune.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### hcloud image cache prune — $([ "$DRY_RUN" = "1" ] && echo 'DRY RUN' || echo 'prune')"
+            echo
+            echo '```'
+            # Image ids and Talos labels only: the script prints no secret, and the token is masked.
+            tail -n 60 "${RUNNER_TEMP}/prune.log"
+            echo '```'
+            echo
+            echo "exit status: ${status}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

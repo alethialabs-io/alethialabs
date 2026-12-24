@@ -281,6 +281,14 @@ export const NOT_A_MEASUREMENT = {
 			"pair for S3. It runs the DEFAULT branch's script, which is what decides what it deletes.",
 		issue: "#8563",
 	},
+	"hcloud-image-cache-prune.yml": {
+		why:
+			"Housekeeping, not a measurement: it deletes superseded Talos cache snapshots in the e2e Hetzner " +
+			"project (never the newest of a cache key, never one a server was created from) and uploads no " +
+			"artifact any repo file reads back, so there is no producer/consumer pair for S3. It holds " +
+			"secrets.HCLOUD_TOKEN and deletes, so it runs the DEFAULT branch's reviewed script, unpinned.",
+		issue: "#9936",
+	},
 	"exercise-state-nightly.yml": {
 		why:
 			"The state-machine exercise (PX-L5): the write-site census check, the seeded model tests with a fresh " +
