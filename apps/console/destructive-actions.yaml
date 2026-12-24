@@ -98,11 +98,14 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 69 controls — 69 confirmed
+#   census: 70 controls — 70 confirmed
 
 version: 1
 
 allow:
+  - mutation: revokeGitlabTokenSelf
+    surface: apps/console/lib/git/bot-token/store.ts
+    reason: not a control — saving a GitLab bot credential rotates the pasted token to check it, and when the rotated token's scopes are wider than read access the save revokes that just-minted token (one the person never saw) before refusing (#9434)
   # Call sites the census may see that are NOT a destructive control a person clicks. Each needs a
   # reason; an empty reason is refused. Each must also name a file that exists, a mutation that
   # occurs in it and a call site the scan finds — an exemption that suppresses nothing is refused
@@ -527,6 +530,24 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: a production connector is a real credential; the dialog also covers git unlink and API-key delete
+
+  # A GitLab or Bitbucket bot credential (#9434), in its own section of the GitLab sheet
+  # (git-bot-credential-section.tsx), on `ConfirmAction`. The fixture is unseedable (see UNSEEDABLE in
+  # e2e/audit/fixtures-destructive.ts); the confirmation rests on the section's component test.
+  - id: connectors.git-bot-credential.remove
+    route: /[org]/~/connectors
+    surface: apps/console/components/connectors/git-bot-credential-section.tsx
+    mutation: deleteGitBotCredential
+    reach: [{ open: "Manage GitLab" }]
+    control: { role: button, name: "Remove the credential for audit/apps" }
+    confirm: alert-dialog
+    confirm_action: "Remove"
+    dialog_title: "Remove the bot credential?"
+    fixture: git-bot-credential
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: a production bot credential is a real GitLab or Bitbucket credential, and a removed one cannot be restored without the customer minting a new token
 
   # `.extra` is the EXTRA_CLOUDS path (use-cloud-connect.tsx); the fixture's `hetzner` row covers it.
   - id: connectors.disconnect.extra

@@ -11,6 +11,8 @@
 //      user_second_factor.secret                  (jsonb EncryptedSecret: a TOTP seed)
 //      git_app_registrations.secrets              (jsonb EncryptedSecret: a self-hosted GitHub App's
 //                                                  private key, webhook secret and client secret)
+//      git_bot_credentials.secret                 (jsonb EncryptedSecret: an org's GitLab access token
+//                                                  or Bitbucket OAuth consumer secret, #9434)
 //   4. cloud inventory `sensitive` text columns   (JSON.stringify(EncryptedSecret), 15 tables)
 //   5. account.{access_token,refresh_token,id_token}  (Better Auth linked-account OAuth tokens,
 //      sealed by lib/auth/oauth-token-crypto.ts; the pass is scripts/encrypt-oauth-tokens.ts, which
@@ -242,6 +244,7 @@ const SECRET_COLUMN_TABLES = [
 	{ table: "audit_stream_destination", column: "secret", stampsUpdatedAt: true },
 	{ table: "user_second_factor", column: "secret", stampsUpdatedAt: false },
 	{ table: "git_app_registrations", column: "secrets", stampsUpdatedAt: true },
+	{ table: "git_bot_credentials", column: "secret", stampsUpdatedAt: true },
 ] as const satisfies readonly { table: string; column: string; stampsUpdatedAt: boolean }[];
 
 /**

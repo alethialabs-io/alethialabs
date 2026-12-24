@@ -28,7 +28,9 @@ import (
 //     two discovery paths), which the runner then registers with the console so it can verify the
 //     refresher's projected ServiceAccount token;
 //  2. applies the `git-repo-token` refresher (manifests.RenderGitRepoRefresher) for exactly the
-//     GitHub repos the runner registered and this deploy wrote a Secret for.
+//     repos the runner registered and this deploy wrote a Secret for: GitHub App repos, and GitLab or
+//     Bitbucket repos the org's bot credential covers (#9434). The refresher is provider-neutral: it
+//     writes the username and token the console answers.
 //
 // Neither step fails the deploy: the token just written is valid for an hour, and a re-deploy wires the
 // refresher again. A failure is reported as a warning naming the step.
@@ -239,7 +241,7 @@ func syncGitRepoRefresher(ctx context.Context, r *GitCredentialRefresher, hold b
 		return &GitRefresherReport{Removed: true, Warning: msg}
 	}
 	if strings.TrimSpace(out) != "" {
-		fmt.Fprintf(stdout, "Removed the ArgoCD git credential refresher %s: this environment has no GitHub App repository Secret left to renew.\n", name)
+		fmt.Fprintf(stdout, "Removed the ArgoCD git credential refresher %s: this environment has no GitHub App or bot-credential repository Secret left to renew.\n", name)
 	}
 	return &GitRefresherReport{Removed: true}
 }

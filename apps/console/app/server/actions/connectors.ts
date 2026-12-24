@@ -21,6 +21,7 @@ import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated"
 import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/verify";
 import type { ConnectorCredentials } from "@/types/jsonb.types";
 import type { GitHubAppState } from "@/lib/git/github-app/connector-state";
+import type { GitBotCredentialSummary } from "@/lib/git/bot-token/store";
 
 export type ConnectorCategory = Connector["category"];
 export type ConnectorAuthMethod = Connector["auth_method"];
@@ -110,6 +111,11 @@ export type ConnectorWithConnection = Connector & {
 	 * org's half of the one GitHub connector, beside the viewer's own OAuth link (GIT-G3, #6936).
 	 */
 	github_app?: GitHubAppState;
+	/**
+	 * GitLab and Bitbucket only: the org's bot credentials, from which ArgoCD's read tokens are minted
+	 * and renewed in-cluster (#9434). Never the secret.
+	 */
+	git_bots?: GitBotCredentialSummary[];
 	/** Visibility of the backing credential (cloud / api_key). Undefined for git. */
 	scope?: CredentialScope;
 	/** The connector_credential row id for a connected api_key connector — the
