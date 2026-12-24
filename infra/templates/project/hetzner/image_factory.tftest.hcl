@@ -177,4 +177,115 @@ run "a_cache_hit_plans_no_factory_call" {
     condition     = length(imager_image.amd64) == 0 && length(imager_image.arm64) == 0
     error_message = "A cache hit must not build an image."
   }
+
+  assert {
+    condition     = endswith(local.talos_image_cache_selector.amd64, ",alethia.io/talos-built-by!=acme-dev")
+    error_message = "The cache selector must exclude this cluster's own builds (alethia.io/talos-built-by!=<cluster>), or the plan right after a cache-miss apply reads its own build as a hit and destroys it."
+  }
+}
+
+# ── 3. IDEMPOTENCY AFTER A MISS: this cluster's OWN build is never a hit for it. ─────────────────
+# The re-plan right after a cache-miss apply sees the entry that apply just stamped. If it were read
+# as a hit, `count` would drop to 0 and the plan would destroy the snapshot it just built — the
+# nightly 51303136609 failure. The override stands in for a selector the API did not honour, so this
+# pins the client-side exclusion: the entry is ignored, and the build (already in state) is kept.
+run "own_build_is_not_a_cache_hit" {
+  command = plan
+
+  variables {
+    talos_image_cache = "enabled"
+  }
+
+  override_data {
+    target = data.hcloud_images.talos_cache
+    values = {
+      images = [
+        {
+          id                    = 424242
+          architecture          = "x86"
+          created               = "2026-10-01T00:00:00+00:00"
+          deprecated            = ""
+          deprecation_announced = ""
+          is_deprecated         = false
+          unavailable_after     = ""
+          description           = "alethia-talos-v1.13.6-amd64-830041721bf1bd49d6070de145372388"
+          name                  = ""
+          os_flavor             = "unknown"
+          os_version            = ""
+          rapid_deploy          = false
+          type                  = "snapshot"
+          labels = {
+            "alethia.io/cache"           = "talos-image"
+            "alethia.io/talos-version"   = "v1.13.6"
+            "alethia.io/talos-location"  = "fsn1"
+            "alethia.io/talos-schematic" = "830041721bf1bd49d6070de145372388"
+            "alethia.io/talos-arch"      = "x86"
+            "alethia.io/talos-built-by"  = "acme-dev"
+            os                           = "talos"
+          }
+        },
+      ]
+    }
+  }
+
+  assert {
+    condition     = !local.talos_image_cache_hit.amd64 && local.talos_image_build.amd64
+    error_message = "An entry stamped alethia.io/talos-built-by=<this cluster> must not be read as a hit: the cluster keeps the image it built, so the plan after its own apply is empty."
+  }
+
+  assert {
+    condition     = length(imager_image.amd64) == 1 && length(talos_image_factory_schematic.this) == 1
+    error_message = "With its own build excluded, the cluster must keep (plan) its imager_image and schematic rather than dropping them to count 0."
+  }
+
+  assert {
+    condition     = imager_image.amd64[0].labels["alethia.io/talos-built-by"] == "acme-dev"
+    error_message = "A cache-stamped build must record the cluster that built it, or the exclusion has nothing to match."
+  }
+}
+
+# ── 4. ...while ANOTHER cluster's build is still a hit. ─────────────────────────────────────────
+run "another_clusters_build_is_a_cache_hit" {
+  command = plan
+
+  variables {
+    talos_image_cache = "enabled"
+  }
+
+  override_data {
+    target = data.hcloud_images.talos_cache
+    values = {
+      images = [
+        {
+          id                    = 424242
+          architecture          = "x86"
+          created               = "2026-10-01T00:00:00+00:00"
+          deprecated            = ""
+          deprecation_announced = ""
+          is_deprecated         = false
+          unavailable_after     = ""
+          description           = "alethia-talos-v1.13.6-amd64-830041721bf1bd49d6070de145372388"
+          name                  = ""
+          os_flavor             = "unknown"
+          os_version            = ""
+          rapid_deploy          = false
+          type                  = "snapshot"
+          labels = {
+            "alethia.io/cache"           = "talos-image"
+            "alethia.io/talos-version"   = "v1.13.6"
+            "alethia.io/talos-location"  = "fsn1"
+            "alethia.io/talos-schematic" = "830041721bf1bd49d6070de145372388"
+            "alethia.io/talos-arch"      = "x86"
+            "alethia.io/talos-built-by"  = "other-prod"
+            os                           = "talos"
+          }
+        },
+      ]
+    }
+  }
+
+  assert {
+    condition     = local.talos_image_cache_hit.amd64 && local.image_id_amd64 == "424242" && length(imager_image.amd64) == 0
+    error_message = "An entry built by a different cluster is the same image and must still be a hit."
+  }
 }
