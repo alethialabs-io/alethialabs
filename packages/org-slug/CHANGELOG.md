@@ -1,5 +1,11 @@
 # @repo/org-slug
 
+## 0.1.3
+
+### Patch Changes
+
+- a02b5f7: Export `ORG_SLUG_INVALID_FORMAT_MESSAGE`, the sentence a malformed slug is refused with, so a caller can translate it.
+
 ## 0.1.2
 
 ### Patch Changes
