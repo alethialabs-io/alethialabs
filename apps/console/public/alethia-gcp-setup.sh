@@ -487,19 +487,35 @@ grant_project_roles() {
 # audience, mapping and condition on a re-run, so a re-run after a self-hosted console moved to a new
 # URL (or with --issuer) repairs the trust rather than keeping the old issuer. Sets POOL_EXISTED (1
 # when the pool was already there).
+#
+# A pool or provider deleted in the last 30 days is soft-deleted: `describe` still finds it, in state
+# DELETED, and `create` fails because the id is taken until Google purges it. So a DELETED pool or
+# provider is undeleted first and then treated like any existing one; a restored pool counts as new
+# for the IAM wait below, because a binding that names it can be refused until IAM has caught up.
 ensure_pool_and_provider() {
+  local state
   POOL_EXISTED=0
-  if gcloud iam workload-identity-pools describe "${POOL_ID}" --location="global" >/dev/null 2>&1; then
-    POOL_EXISTED=1
+  if state="$(gcloud iam workload-identity-pools describe "${POOL_ID}" --location="global" \
+    --format="value(state)" 2>/dev/null)"; then
+    if [ "${state}" = "DELETED" ]; then
+      gcloud iam workload-identity-pools undelete "${POOL_ID}" --location="global" --quiet >/dev/null || return $?
+    else
+      POOL_EXISTED=1
+    fi
   else
     gcloud iam workload-identity-pools create "${POOL_ID}" \
       --location="global" \
       --display-name="Alethia Identity Pool" \
       --description="Trusts the Alethia OIDC issuer for keyless federation" || return $?
   fi
-  if gcloud iam workload-identity-pools providers describe "${PROVIDER_ID}" \
+  if state="$(gcloud iam workload-identity-pools providers describe "${PROVIDER_ID}" \
     --location="global" \
-    --workload-identity-pool="${POOL_ID}" >/dev/null 2>&1; then
+    --workload-identity-pool="${POOL_ID}" --format="value(state)" 2>/dev/null)"; then
+    if [ "${state}" = "DELETED" ]; then
+      gcloud iam workload-identity-pools providers undelete "${PROVIDER_ID}" \
+        --location="global" \
+        --workload-identity-pool="${POOL_ID}" --quiet >/dev/null || return $?
+    fi
     gcloud iam workload-identity-pools providers update-oidc "${PROVIDER_ID}" \
       --location="global" \
       --workload-identity-pool="${POOL_ID}" \
