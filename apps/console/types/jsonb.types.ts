@@ -1135,9 +1135,10 @@ export interface SecurityReport {
 // Mirrors the Go `drift.NormalizedReason` (packages/core/drift/normalize.go).
 //
 // Every value but one says the delta is representational. `kubernetes_owned` does not: the
-// resource DID change outside OpenTofu, and a controller in the cluster owns that change (an AWS
+// resource DID change outside OpenTofu, and a component of the cluster owns that change (an AWS
 // Load Balancer Controller security-group rule for a TargetGroupBinding that exists at scan
-// time). A surface that renders reasons must not present it as "no change".
+// time, or a GKE node pool's node count the cluster autoscaler moved within the pool's own
+// bounds). A surface that renders reasons must not present it as "no change".
 export type DriftNormalizedReason =
 	| "empty_collection"
 	| "undeclared_collection"
