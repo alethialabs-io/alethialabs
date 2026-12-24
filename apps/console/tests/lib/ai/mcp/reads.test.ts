@@ -12,7 +12,8 @@ import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
 
-import { createReadHandlers, isoOrNull, type ReadDeps, toJsonObject } from "@/lib/ai/mcp/reads";
+import { capVerifyReport, createReadHandlers, isoOrNull, type ReadDeps, toJsonObject } from "@/lib/ai/mcp/reads";
+import { jsonBytes, RESULT_FIELD_BYTES } from "@/lib/ai/mcp/result-cap";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
 
 const CTX: HandlerContext = {
@@ -633,5 +634,15 @@ describe("the 64 KB cap on unbounded documents", () => {
 			console_url: null,
 		});
 		expect(consolePath).not.toHaveBeenCalled();
+	});
+
+	it("cuts an over-cap report with no controls list by its other lists, keeping the summary", () => {
+		const checks = Array.from({ length: 120 }, (_, i) => item(i));
+		const { doc, omitted } = capVerifyReport({ verdict: "fail", checks, summary: { pass: 119, fail: 1 } });
+		const capped = z.object({ checks: z.array(z.unknown()), summary: z.unknown() }).parse(doc);
+		expect(omitted).toBeGreaterThan(0);
+		expect(capped.checks.length + omitted).toBe(120);
+		expect(capped.summary).toEqual({ pass: 119, fail: 1 });
+		expect(jsonBytes(doc)).toBeLessThanOrEqual(RESULT_FIELD_BYTES);
 	});
 });
