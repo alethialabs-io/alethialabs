@@ -30,7 +30,7 @@ const S3_FIELDS = [
 /**
  * The Hetzner Cloud connect sheet. Hetzner has no OIDC / workload-identity federation (unlike
  * AWS/GCP/Azure), so its best-available auth is a project-scoped API token — encrypted at rest
- * (AES-GCM) and decrypted only on the runner at provision time. One field is asked for; the
+ * (AES-GCM) and decrypted only to check the connection and on the runner at provision time. One field is asked for; the
  * optional Object Storage key pair waits behind a disclosure that opens itself when one of its
  * fields is wrong. No field here is ever kept in a draft (`draft: null`).
  */
@@ -53,7 +53,7 @@ export function HetznerConnection({ session }: { session: ConnectSession }) {
 	return (
 		<ConnectSheetShell
 			badgeLabel="Encrypted"
-			intro="Hetzner Cloud has no role federation, so Alethia connects with a project-scoped API token you create. It's encrypted at rest (AES-GCM) and only decrypted on the runner at provision time — never in a project snapshot. Alethia uses it to provision a self-managed Talos Linux Kubernetes cluster on Hetzner's cheap VMs."
+			intro="Hetzner Cloud has no role federation, so Alethia connects with a project-scoped API token you create. It's encrypted at rest (AES-GCM), decrypted only to check the connection and on the runner at provision time, and never written into a project snapshot. Alethia uses it to provision a self-managed Talos Linux Kubernetes cluster on Hetzner's cheap VMs."
 			howItWorks={
 				<>
 					<p>
@@ -62,7 +62,7 @@ export function HetznerConnection({ session }: { session: ConnectSession }) {
 					</p>
 					<p>
 						2. Paste it here. Alethia verifies it against the Hetzner Cloud API and stores it
-						encrypted (AES-GCM) — decrypted only on the runner at provision time.
+						encrypted (AES-GCM) — decrypted only to check the connection and on the runner at provision time.
 					</p>
 					<p>
 						3. Rotate or revoke the token in Hetzner at any time to instantly cut Alethia&apos;s
@@ -78,7 +78,7 @@ export function HetznerConnection({ session }: { session: ConnectSession }) {
 				verifyingText="Testing your token against the Hetzner Cloud API."
 				stored={
 					<StoredNote
-						stored="your Hetzner API token, encrypted at rest (AES-GCM) — decrypted only on the runner at provision time, never in a project snapshot."
+						stored="your Hetzner API token, encrypted at rest (AES-GCM) — decrypted only to check the connection and on the runner at provision time, never in a project snapshot."
 						revoke="delete the token in the Hetzner Cloud Console at any time to instantly cut Alethia's access."
 					/>
 				}
