@@ -43,6 +43,9 @@ export const ORG_SLUG_TOO_LONG_MESSAGE = `Use at most ${ORG_SLUG_MAX_LENGTH} cha
 /** The refusal code for a slug whose characters break {@link ORG_SLUG_PATTERN} (or that is empty). */
 export const ORG_SLUG_INVALID_FORMAT_CODE = "ORG_SLUG_INVALID_FORMAT";
 
+/** The sentence for a slug whose characters break {@link ORG_SLUG_PATTERN} (or that is empty). */
+export const ORG_SLUG_INVALID_FORMAT_MESSAGE = "Use lowercase letters, numbers and hyphens.";
+
 /** Why a slug breaks the rule: a code a caller can branch on and a sentence a person can act on. */
 export interface OrgSlugShapeRefusal {
 	code: typeof ORG_SLUG_TOO_LONG_CODE | typeof ORG_SLUG_INVALID_FORMAT_CODE;
@@ -61,7 +64,7 @@ export function orgSlugShapeRefusal(slug: string): OrgSlugShapeRefusal | null {
 	if (!ORG_SLUG_PATTERN.test(slug)) {
 		return {
 			code: ORG_SLUG_INVALID_FORMAT_CODE,
-			message: "Use lowercase letters, numbers and hyphens.",
+			message: ORG_SLUG_INVALID_FORMAT_MESSAGE,
 		};
 	}
 	return null;

@@ -27,6 +27,7 @@
 // not current, whatever it said before.
 
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { graphToForm } from "@/components/design-project/canvas/graph/graph-to-form";
@@ -155,10 +156,11 @@ function useCommit(
 	onQueued: () => void,
 ) {
 	const sink = useApplySink();
+	const t = useTranslations("design.reviewDeploy");
 	return useActionMutation((input: CommitInput) => sink.commit(input), {
 		invalidates: reviewKeys(),
 		onRefusal: (error) => onRefused(error.message),
-		successMessage: "Deploy queued",
+		successMessage: t("queued"),
 		onSuccess: onQueued,
 	});
 }

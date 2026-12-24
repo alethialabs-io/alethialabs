@@ -265,7 +265,7 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 			</div>
 
 			<div className="border-t border-border px-4 py-3">
-				<Step number={3} title={review.deployLabel}>
+				<Step number={3} title={t("deployStep")}>
 					<ReviewDeployStep
 						review={review}
 						environmentName={scope.environmentName}

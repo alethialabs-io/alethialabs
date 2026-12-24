@@ -130,6 +130,8 @@ const SCHEMA_MESSAGE_KEYS = [
 	"vatStatusRequired",
 	"vatIdRequired",
 	"stateRequired",
+	"slugTooLong",
+	"slugInvalidFormat",
 ] as const satisfies readonly SchemaMessageKey[];
 
 /** The English schema sentence → its catalogue key. A sentence not in it is shown as given. */
@@ -439,7 +441,8 @@ type OnboardingFormInstance = UseFormReturn<OnboardingValues, unknown, Onboardin
 
 /**
  * A field's message, or nothing. Announced as an alert when it appears. A sentence from the submit
- * schema is shown in the interface language; any other (a slug rule, a server refusal) as given.
+ * schema (the slug rules included) is shown in the interface language; a server refusal arrives
+ * already translated and is shown as given.
  */
 function FieldError({ id, message }: { id: string; message: string | undefined }) {
 	const t = useTranslations("onboarding.form.errors");
