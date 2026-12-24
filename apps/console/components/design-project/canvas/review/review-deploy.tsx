@@ -11,12 +11,12 @@ import { useState } from "react";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import {
-	DEPLOY_WAITING_EXPLANATION,
 	destructiveCount,
 	isJobWaiting,
 	planCountsSentence,
 	type DeployBlock,
 } from "./changeset-status";
+import { deployBlockReason } from "./deploy-block-reason";
 import { JobLink } from "./job-link";
 import type { ReviewController } from "./use-review";
 
@@ -47,9 +47,11 @@ export function ReviewDeployStep({
 	onShowChanges: () => void;
 }) {
 	const t = useTranslations("design.reviewDeploy");
+	const tBlock = useTranslations("design.deployBlock");
 	const env = useEnvironmentStatus();
 	const [confirming, setConfirming] = useState(false);
 	const blocked = review.deployBlocked;
+	const blockedReason = blocked ? deployBlockReason(tBlock, blocked) : null;
 	const destroys = destructiveCount(review.server?.summary ?? null);
 	const deployJob = env.activeJob?.type === "DEPLOY" ? env.activeJob : null;
 
@@ -99,7 +101,7 @@ export function ReviewDeployStep({
 					<div className="min-w-0 flex-1 space-y-1.5">
 						<p className="text-ui-md">
 							{isJobWaiting(deployJob.status)
-								? t("waiting", { explanation: DEPLOY_WAITING_EXPLANATION })
+								? t("waiting", { explanation: t("waitingExplanation") })
 								: t("running")}
 						</p>
 						<JobLink jobId={deployJob.id}>
@@ -117,8 +119,8 @@ export function ReviewDeployStep({
 
 			{!deployJob && (
 				<p className="text-ui-md" data-testid="deploy-reason" data-block={blocked?.code ?? "ready"}>
-					{blocked
-						? blocked.reason
+					{blockedReason !== null
+						? blockedReason
 						: review.server?.summary
 							? t("readyWith", { counts: planCountsSentence(review.server.summary) })
 							: t("ready")}
@@ -139,8 +141,8 @@ export function ReviewDeployStep({
 				)}
 				<DisabledReason
 					reason={
-						blocked
-							? blocked.reason
+						blockedReason !== null
+							? blockedReason
 							: review.commitInput
 								? null
 								: t("noPlan")
@@ -154,7 +156,7 @@ export function ReviewDeployStep({
 						disabled={review.deployPending}
 						onClick={onDeploy}
 					>
-						{review.deployPending ? t("queueing") : review.deployLabel}
+						{review.deployPending ? t("queueing") : t("deploy")}
 					</Button>
 				</DisabledReason>
 			</div>
@@ -165,7 +167,7 @@ export function ReviewDeployStep({
 				onOpenChange={setConfirming}
 				title={t("confirm.title")}
 				description={t("confirm.description", { count: destroys, environment: environmentName })}
-				confirmLabel={review.deployLabel}
+				confirmLabel={t("deploy")}
 				pendingLabel={t("queueing")}
 				severity={{ level: "destroy", subject: environmentName || "deploy", consequences }}
 				mutation={review.commit}

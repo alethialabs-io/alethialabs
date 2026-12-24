@@ -11,6 +11,7 @@ import {
   SquareCheck,
   type LucideIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import {
   DropdownMenu,
@@ -55,14 +56,15 @@ function useRunJobs(target: { projectId: string; environmentId: string }): {
   jobs: RunJob[];
   running: boolean;
 } {
-  const options = (label: string) => ({
+  const t = useTranslations("design.runMenu");
+  const options = (successMessage: string) => ({
     invalidates: [orpc.canvas.environmentJobs.key(), orpc.canvas.environmentStatus.key()],
-    successMessage: `${label} queued`,
+    successMessage,
   });
-  const plan = useActionMutation(planEnvironmentAction, options("Plan"));
-  const audit = useActionMutation(queueEnvironmentAuditAction, options("Audit"));
-  const drift = useActionMutation(detectDriftAction, options("Drift detection"));
-  const probe = useActionMutation(queueClusterProbeAction, options("Cluster probe"));
+  const plan = useActionMutation(planEnvironmentAction, options(t("queued.plan")));
+  const audit = useActionMutation(queueEnvironmentAuditAction, options(t("queued.audit")));
+  const drift = useActionMutation(detectDriftAction, options(t("queued.drift")));
+  const probe = useActionMutation(queueClusterProbeAction, options(t("queued.probe")));
   const running = plan.isPending || audit.isPending || drift.isPending || probe.isPending;
   const { projectId, environmentId } = target;
 
@@ -75,10 +77,10 @@ function useRunJobs(target: { projectId: string; environmentId: string }): {
   return {
     running,
     jobs: [
-      { id: "plan", label: "Plan", code: "PLAN", icon: SquareCheck, run: () => queue(plan) },
-      { id: "audit", label: "Audit", code: "AUDIT", icon: ShieldCheck, run: () => queue(audit) },
-      { id: "drift", label: "Detect drift", code: "DRIFT", icon: RefreshCw, run: () => queue(drift) },
-      { id: "probe", label: "Probe cluster", code: "PROBE", icon: Activity, run: () => queue(probe) },
+      { id: "plan", label: t("job.plan"), code: "PLAN", icon: SquareCheck, run: () => queue(plan) },
+      { id: "audit", label: t("job.audit"), code: "AUDIT", icon: ShieldCheck, run: () => queue(audit) },
+      { id: "drift", label: t("job.drift"), code: "DRIFT", icon: RefreshCw, run: () => queue(drift) },
+      { id: "probe", label: t("job.probe"), code: "PROBE", icon: Activity, run: () => queue(probe) },
     ],
   };
 }
@@ -100,6 +102,7 @@ export function RunMenu({
   projectId: string;
   environmentId: string;
 }) {
+  const t = useTranslations("design.runMenu");
   const { jobs, running } = useRunJobs({ projectId, environmentId });
 
   return (
@@ -117,15 +120,13 @@ export function RunMenu({
             disabled={running}
           >
             <Play className="mr-1 h-3.5 w-3.5" />
-            Run
+            {t("trigger")}
           </Button>
         }
       />
 
       <DropdownMenuContent align="center" className="w-60">
-        <DropdownMenuLabel className="vx-eyebrow">
-          Run on this environment
-        </DropdownMenuLabel>
+        <DropdownMenuLabel className="vx-eyebrow">{t("heading")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
 
         {jobs.map((job) => {
@@ -142,7 +143,7 @@ export function RunMenu({
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-ui-xs font-normal text-muted-foreground">
           <ScanSearch className="mr-1 inline h-3 w-3" />
-          Chart and IaC rescans live on their own cards.
+          {t("rescansElsewhere")}
         </DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -8,10 +8,12 @@
 // an unknown id as a refusal rather than an `{ error }` result.
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
 
-import { createReadHandlers, isoOrNull, type ReadDeps, toJsonObject } from "@/lib/ai/mcp/reads";
+import { capVerifyReport, createReadHandlers, isoOrNull, type ReadDeps, toJsonObject } from "@/lib/ai/mcp/reads";
+import { jsonBytes, RESULT_FIELD_BYTES } from "@/lib/ai/mcp/result-cap";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
 
 const CTX: HandlerContext = {
@@ -53,6 +55,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		billingSummary: unexpected("billingSummary"),
 		searchDocs: unexpected("searchDocs"),
 		deleteBlockers: unexpected("deleteBlockers"),
+		consolePath: unexpected("consolePath"),
 		...over,
 	} as never;
 }
@@ -233,12 +236,17 @@ describe("get_resource", () => {
 		);
 		expect(await call(deps({ getDrift }), "get_resource", { kind: "drift", id: "p1", environment_id: "e1" })).toEqual({
 			kind: "drift",
-			resource: { has_data: true, in_sync: false, drifted: [{ address: "aws_s3_bucket.a" }], scanned_at: "2026-11-24T09:00:00.000Z" },
+			resource: {
+				has_data: true,
+				in_sync: false,
+				drifted: [{ address: "aws_s3_bucket.a" }],
+				scanned_at: "2026-11-24T09:00:00.000Z", truncated: false, omitted: 0, console_url: null,
+			},
 		});
 		expect(getDrift).toHaveBeenCalledWith("p1", "e1");
 		expect(await call(deps({ getDrift }), "get_resource", { kind: "drift", id: "p2" })).toEqual({
 			kind: "drift",
-			resource: { has_data: false, in_sync: null, drifted: [], scanned_at: null },
+			resource: { has_data: false, in_sync: null, drifted: [], scanned_at: null, truncated: false, omitted: 0, console_url: null },
 		});
 	});
 
@@ -246,7 +254,7 @@ describe("get_resource", () => {
 		const getDrift = vi.fn(async () => ({ status: "ok", in_sync: undefined, drifted: undefined, details: [], scanned_at: null }));
 		expect(await call(deps({ getDrift }), "get_resource", { kind: "drift", id: "p1" })).toEqual({
 			kind: "drift",
-			resource: { has_data: true, in_sync: null, drifted: [], scanned_at: null },
+			resource: { has_data: true, in_sync: null, drifted: [], scanned_at: null, truncated: false, omitted: 0, console_url: null },
 		});
 	});
 
@@ -254,7 +262,7 @@ describe("get_resource", () => {
 		const getCloudInventory = vi.fn(async () => ({ vpcs: [{ id: "vpc-1" }] }));
 		expect(await call(deps({ getCloudInventory }), "get_resource", { kind: "cloud_inventory", id: "ci1" })).toEqual({
 			kind: "cloud_inventory",
-			resource: { cloud_identity_id: "ci1", inventory: { vpcs: [{ id: "vpc-1" }] } },
+			resource: { cloud_identity_id: "ci1", inventory: { vpcs: [{ id: "vpc-1" }] }, truncated: false, omitted: 0, console_url: null },
 		});
 	});
 
@@ -320,6 +328,9 @@ describe("get_plan_result", () => {
 			cost_unpriced_reason: null,
 			verify_verdict: "pass",
 			verify_result: { verdict: "pass" },
+			verify_result_truncated: false,
+			verify_result_omitted: 0,
+			console_url: null,
 			plan_sha256: "a".repeat(64),
 			output_keys: ["plan_result"],
 			iac_engine: ENGINE,
@@ -519,5 +530,119 @@ describe("helpers", () => {
 		expect(isoOrNull(null)).toBeNull();
 		expect(isoOrNull("2026-11-24")).toBe("2026-11-24");
 		expect(isoOrNull(new Date("2026-11-24T00:00:00.000Z"))).toBe("2026-11-24T00:00:00.000Z");
+	});
+});
+
+// Agent-path QA, 2026-12-24: a drift list, an inventory or a verify report grows with the account, and
+// one answer of megabytes is more than a model's context holds. Each is cut to 64 KB, keeps its shape,
+// and says how much was left out and where the whole of it is.
+describe("the 64 KB cap on unbounded documents", () => {
+	/** An item of about one kilobyte. */
+	const item = (i: number) => ({ address: `aws_s3_bucket.b${i}`, note: "x".repeat(1000) });
+	const consolePath = vi.fn(async (_orgId: string, page: { kind: string; id?: string }) =>
+		page.kind === "job" ? `/acme/~/jobs/${page.id}` : `/acme/~/${page.kind}`,
+	);
+
+	it("cuts a drift list to a leading part under 64 KB, and links the evidence page", async () => {
+		const drifted = Array.from({ length: 200 }, (_, i) => item(i));
+		const getDrift = vi.fn(async () => ({ status: "ok", in_sync: false, drifted, details: [], scanned_at: null }));
+		const result = await call(deps({ getDrift, consolePath }), "get_resource", { kind: "drift", id: "p1" });
+		const resource = z.object({ drifted: z.array(z.unknown()), truncated: z.boolean(), omitted: z.number(), console_url: z.string().nullable() }).parse(result.resource);
+		expect(resource.truncated).toBe(true);
+		expect(resource.drifted.length + resource.omitted).toBe(200);
+		expect(resource.drifted[0]).toEqual(item(0));
+		expect(Buffer.byteLength(JSON.stringify(resource.drifted))).toBeLessThanOrEqual(64 * 1024);
+		expect(resource.console_url).toBe("https://console.example/acme/~/evidence");
+		expect(consolePath).toHaveBeenCalledWith("org-1", { kind: "evidence" });
+	});
+
+	it("cuts every list of an inventory, keeping a part of each, and links the connectors page", async () => {
+		const getCloudInventory = vi.fn(async () => ({
+			networks: Array.from({ length: 100 }, (_, i) => item(i)),
+			subnets: Array.from({ length: 100 }, (_, i) => item(i)),
+			regions: [{ name: "eu-west-1" }],
+		}));
+		const result = await call(deps({ getCloudInventory, consolePath }), "get_resource", { kind: "cloud_inventory", id: "ci1" });
+		const resource = z
+			.object({
+				inventory: z.object({ networks: z.array(z.unknown()), subnets: z.array(z.unknown()), regions: z.array(z.unknown()) }),
+				truncated: z.boolean(),
+				omitted: z.number(),
+				console_url: z.string().nullable(),
+			})
+			.parse(result.resource);
+		expect(resource.truncated).toBe(true);
+		expect(resource.inventory.regions).toEqual([{ name: "eu-west-1" }]);
+		expect(resource.inventory.networks.length).toBeGreaterThan(0);
+		expect(resource.inventory.subnets.length).toBeGreaterThan(0);
+		expect(resource.inventory.networks.length + resource.inventory.subnets.length + resource.omitted).toBe(200);
+		expect(Buffer.byteLength(JSON.stringify(resource.inventory))).toBeLessThanOrEqual(64 * 1024);
+		expect(resource.console_url).toBe("https://console.example/acme/~/connectors");
+	});
+
+	it("cuts a verify report's controls failing first, keeps its summary, and links the job page", async () => {
+		const controls = Array.from({ length: 120 }, (_, i) => ({ id: `C${i}`, status: i === 119 ? "fail" : "pass", note: "x".repeat(1000) }));
+		const d = deps({
+			getPlanResult: vi.fn(async () => ({
+				status: "SUCCESS",
+				error: null,
+				output_keys: [],
+				verify_verdict: "fail",
+				verify_result: { verdict: "fail", controls, summary: { pass: 119, fail: 1 } },
+			})),
+			planFacts: vi.fn(async () => ({
+				adds: null,
+				changes: null,
+				destroys: null,
+				plan_sha256: null,
+				monthly_cost_delta: null,
+				cost_unpriced_reason: null,
+				iac_engine: null,
+			})),
+			consolePath,
+		});
+		const result = await call(d, "get_plan_result", { job_id: "plan-1" });
+		const report = z
+			.object({ controls: z.array(z.object({ id: z.string() })), summary: z.unknown() })
+			.parse(result.verify_result);
+		expect(result.verify_result_truncated).toBe(true);
+		expect(report.controls[0]?.id).toBe("C119");
+		expect(report.summary).toEqual({ pass: 119, fail: 1 });
+		expect(report.controls.length + Number(result.verify_result_omitted)).toBe(120);
+		expect(result.console_url).toBe("https://console.example/acme/~/jobs/plan-1");
+	});
+
+	it("answers a document under the cap exactly as stored, and reads no link", async () => {
+		const controls = [{ id: "C2", status: "pass" }, { id: "C1", status: "fail" }];
+		const d = deps({
+			getPlanResult: vi.fn(async () => ({ status: "SUCCESS", error: null, output_keys: [], verify_verdict: "fail", verify_result: { controls } })),
+			planFacts: vi.fn(async () => ({
+				adds: null,
+				changes: null,
+				destroys: null,
+				plan_sha256: null,
+				monthly_cost_delta: null,
+				cost_unpriced_reason: null,
+				iac_engine: null,
+			})),
+			consolePath,
+		});
+		consolePath.mockClear();
+		expect(await call(d, "get_plan_result", { job_id: "plan-1" })).toMatchObject({
+			verify_result: { controls },
+			verify_result_truncated: false,
+			console_url: null,
+		});
+		expect(consolePath).not.toHaveBeenCalled();
+	});
+
+	it("cuts an over-cap report with no controls list by its other lists, keeping the summary", () => {
+		const checks = Array.from({ length: 120 }, (_, i) => item(i));
+		const { doc, omitted } = capVerifyReport({ verdict: "fail", checks, summary: { pass: 119, fail: 1 } });
+		const capped = z.object({ checks: z.array(z.unknown()), summary: z.unknown() }).parse(doc);
+		expect(omitted).toBeGreaterThan(0);
+		expect(capped.checks.length + omitted).toBe(120);
+		expect(capped.summary).toEqual({ pass: 119, fail: 1 });
+		expect(jsonBytes(doc)).toBeLessThanOrEqual(RESULT_FIELD_BYTES);
 	});
 });

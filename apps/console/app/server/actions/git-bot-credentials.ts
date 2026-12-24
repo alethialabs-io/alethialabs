@@ -4,12 +4,16 @@
 
 // Saving and removing an org's GitLab or Bitbucket bot credential (#9434), from the GitLab and
 // Bitbucket connector sheets. Both need `manage_connectors`. The credential is verified by using it
-// (lib/git/bot-token/store.ts), and a refusal is put under the field it is about.
+// (lib/git/bot-token/store.ts), and a refusal is put under the field it is about. Each save and each
+// removal is an Activity record (`git_bot_credential.saved` / `.removed`) naming the provider and the
+// namespace — never the token, the key or the secret.
 
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
+import { recordActivity } from "@/lib/authz/activity";
 import { authorize } from "@/lib/authz/guard";
+import type { GitBotTokenKind } from "@/lib/db/schema";
 import {
 	type GitBotCredentialSummary,
 	type GitBotSaveResult,
@@ -33,6 +37,29 @@ const saveInput = z.discriminatedUnion("provider", [
 		clientSecret: z.string().trim().min(1, "Paste the consumer secret.").max(1024),
 	}),
 ]);
+
+/** The Activity resource type of a bot credential. */
+const RESOURCE = "git_bot_credential";
+
+/** How a credential is named in the Activity log: its provider and what it covers. */
+function botCredentialName(provider: "gitlab" | "bitbucket", namespace: string): string {
+	return `${provider === "gitlab" ? "GitLab" : "Bitbucket"} ${namespace}`;
+}
+
+/** The kind of a credential as the Activity detail line says it. */
+function kindLabel(kind: GitBotTokenKind): string {
+	if (kind === "gitlab_group_token") return "group access token";
+	if (kind === "gitlab_project_token") return "project access token";
+	return "OAuth consumer";
+}
+
+/** The reason line of a removal record: what happened to the credential's tokens. */
+function removedReason(provider: "gitlab" | "bitbucket", kind: GitBotTokenKind, revoked: boolean): string {
+	if (provider === "bitbucket") return `${kindLabel(kind)} · delete the consumer in Bitbucket to stop new tokens`;
+	return revoked
+		? `${kindLabel(kind)} · token revoked in GitLab`
+		: `${kindLabel(kind)} · GitLab did not confirm the revoke; the token lapses at its expiry`;
+}
 
 /** Turns a refused save into the refusal the form shows: under its field, or above the form. */
 function refusalOf(result: Exclude<GitBotSaveResult, { ok: true }>): Error {
@@ -70,7 +97,12 @@ async function runSaveGitBotCredential(input: z.output<typeof saveInput>): Promi
 					clientSecret: input.clientSecret,
 				});
 	if (!result.ok) throw refusalOf(result);
-	return result.credential;
+	const { credential } = result;
+	recordActivity(actor, "git_bot_credential.saved", { type: RESOURCE, id: credential.id }, {
+		resourceName: botCredentialName(credential.provider, credential.namespace),
+		reason: `${kindLabel(credential.kind)} · ${result.replaced ? "replaced the previous credential" : "new"}`,
+	});
+	return credential;
 }
 
 const deleteInput = z.object({ id: z.uuid() });
@@ -83,7 +115,11 @@ export async function deleteGitBotCredential(raw: z.input<typeof deleteInput>): 
 /** The body of {@link deleteGitBotCredential}, on already-validated input. */
 async function runDeleteGitBotCredential(input: z.output<typeof deleteInput>): Promise<{ id: string }> {
 	const actor = await authorize("manage_connectors", { type: "connector" });
-	const deleted = await deleteStoredCredential(actor.orgId, input.id);
-	if (!deleted) throw new ActionRefusal("not-found", "That bot credential no longer exists.");
+	const removed = await deleteStoredCredential(actor.orgId, input.id);
+	if (!removed) throw new ActionRefusal("not-found", "That bot credential no longer exists.");
+	recordActivity(actor, "git_bot_credential.removed", { type: RESOURCE, id: removed.id }, {
+		resourceName: botCredentialName(removed.provider, removed.namespace),
+		reason: removedReason(removed.provider, removed.kind, removed.revoked),
+	});
 	return { id: input.id };
 }

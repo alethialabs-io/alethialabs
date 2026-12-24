@@ -16,6 +16,7 @@ import { scannerTools } from "@/lib/ai/tools/scanner";
 import { currentActor } from "@/lib/authz/guard";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
+import { orgSlugOf } from "@/lib/approvals/http";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
 import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
@@ -98,4 +99,17 @@ export const defaultReadDeps: ReadDeps = {
 	billingSummary: () => runInAppTool("get_billing_summary", readTools().get_billing_summary, {}),
 	searchDocs: ({ query, topK }) => runInAppTool("search_docs", docsTools().search_docs, { query, topK }),
 	deleteBlockers: readDeleteBlockers,
+	consolePath: async (orgId, page) => {
+		const slug = await orgSlugOf(orgId);
+		if (!slug) return null;
+		const org = `/${encodeURIComponent(slug)}/~`;
+		switch (page.kind) {
+			case "job":
+				return `${org}/jobs/${encodeURIComponent(page.id)}`;
+			case "evidence":
+				return `${org}/evidence`;
+			case "connectors":
+				return `${org}/connectors`;
+		}
+	},
 };

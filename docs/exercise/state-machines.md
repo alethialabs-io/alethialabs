@@ -25,12 +25,12 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 277 write sites.
+27 machines · 44 machine-typed columns · 278 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
 | environment (project_environments.status) | `project_status` | 2 | 31 | 0 | 12 | `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)` |
-| job (jobs.status) | `provision_job_status` | 1 | 48 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
+| job (jobs.status) | `provision_job_status` | 1 | 49 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
 | apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 19 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
@@ -109,7 +109,7 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `apps/console/lib/db/programmables.sql › set_env_status` | `project_environments.status` | sql-update | dynamic: `p_to::public.project_status` | (status tested, no literal) | `id = p_env_id AND status = ANY (p_expected_from::public.project_status[])` | CAS |
 | `apps/console/lib/deletion/release.ts › releaseEnvironment` | `(transitionEnv)` | call:transitionEnv | event `release` | — | — | event release |
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
-| `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
+| `apps/console/lib/jobs/finalize-build.ts › enqueueBuildAfterProvision` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment` | `(transitionEnv)` | call:transitionEnv | event `deploySuccess` | — | — | event deploySuccess |
 | `apps/console/lib/jobs/job-failed.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `(transitionEnv)` | call:transitionEnv | dynamic: `event ctx` | — | — | event (dynamic: checked by the type) |
@@ -118,14 +118,14 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #2` | `(transitionEnv)` | call:transitionEnv | event `destroyFailed` | — | — | event destroyFailed |
 | `apps/console/lib/jobs/settle-env.ts › settleEnvForCancelledJob #3` | `(transitionEnv)` | call:transitionEnv | dynamic: `event planSuccessContext(await readEnvFootprint(db, environmentId…` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
-| `apps/console/lib/queries/projects.ts › defaults` | `project_fabrics.status` | insert | dynamic: `values built elsewhere (fabricNames.map((name) => ({ ...fabricBase, name })))` | — | — | other column |
-| `apps/console/lib/queries/projects.ts › defaults #2` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
-| `apps/console/lib/queries/projects.ts › def` | `project_fabrics.status` | insert | `DRAFT` | — | — | other column |
-| `apps/console/lib/queries/projects.ts › def #2` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
+| `apps/console/lib/queries/projects.ts › insertProjectWithDefaultFabric` | `project_fabrics.status` | insert | dynamic: `values built elsewhere (fabricNames.map((name) => ({ ...fabricBase, name })))` | — | — | other column |
+| `apps/console/lib/queries/projects.ts › insertProjectWithDefaultFabric #2` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
+| `apps/console/lib/queries/projects.ts › insertProjectWithDefaultFabric #3` | `project_fabrics.status` | insert | `DRAFT` | — | — | other column |
+| `apps/console/lib/queries/projects.ts › insertProjectWithDefaultFabric #4` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
 | `apps/console/lib/reconcile/auto-heal.ts › maybeAutoHeal` | `(transitionEnv)` | call:transitionEnv | event `enqueueAutoHeal` | — | — | event enqueueAutoHeal |
 | `apps/console/lib/reconcile/converge.ts › convergeEnvStatuses` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/lib/reconcile/converge.ts › convergeEnvStatuses #2` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
-| `apps/console/lib/reconcile/reap.ts › envIds` | `(transitionEnv)` | call:transitionEnv | event `enqueueDestroy` | — | — | event enqueueDestroy |
+| `apps/console/lib/reconcile/reap.ts › reapExpiredEphemeralEnvs` | `(transitionEnv)` | call:transitionEnv | event `enqueueDestroy` | — | — | event enqueueDestroy |
 
 ## job (jobs.status)
 
@@ -181,12 +181,13 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/db/programmables.sql › claim_next_job #2` | `jobs.status` | sql-update | `CLAIMED` | unguarded | `id = v_job_id` | CAS |
 | `apps/console/lib/db/programmables.sql › recover_stale_jobs` | `jobs.status` | sql-update | `FAILED` `QUEUED` | `CLAIMED` `PROCESSING` | `j.status IN ('CLAIMED', 'PROCESSING') AND ( ( j.claimed_at < now() - INTERVAL '15 minutes' AND (j.runner_id IS NULL OR NOT EXISTS ( SELECT 1 FROM public.runners r WHERE r.id = j.r…` | CAS |
 | `apps/console/lib/db/programmables.sql › update_job_status` | `jobs.status` | sql-update | dynamic: `p_status::public.provision_job_status` | `QUEUED` `CLAIMED` `PROCESSING` | `id = p_job_id AND runner_id = p_runner_id AND (status NOT IN ('SUCCESS', 'FAILED', 'CANCELLED') OR (status = p_status::public.provision_job_status AND execution_metadata->>'recove…` | CAS |
+| `apps/console/lib/deletion/organization-purge.ts › withdrawQueuedJobsOf` | `jobs.status` | update | `CANCELLED` | `QUEUED` | `and(ofOrg, eq(jobs.status, "QUEUED"))` | event cancel\|expire |
 | `apps/console/lib/drift/dispatch.ts › sweepDriftSchedule` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/git/pr-loop/design-file-job.ts › insertDesignFileJob` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/cancel.ts › cancelJobAs` | `jobs.status` | update | event `cancel` | `CLAIMED` `PROCESSING` `QUEUED` | `and(eq(jobs.id, jobId), where, inArray(jobs.status, [...JOB_EVENTS.cancel.from]))` | event cancel |
 | `apps/console/lib/jobs/fail-at-claim.ts › failClaimedJob` | `jobs.status` | update | `FAILED` | `CLAIMED` | `stillClaimedBy(jobId, runnerId)` | event failAtClaim\|reportFailed\|recoverFail |
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `jobs.status` | insert | `QUEUED` | — | — | initial |
-| `apps/console/lib/jobs/finalize-build.ts › hasUnbuilt` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/jobs/finalize-build.ts › enqueueBuildAfterProvision` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/jobs/recovery.ts › recoverStaleJobs` | `jobs.status` | rpc:recover_stale_jobs | — | — | — | CAS entry |
 | `apps/console/lib/jobs/withdraw.ts › withdrawQueuedJob` | `jobs.status` | update | event `expire` | `QUEUED` | `and(eq(jobs.id, jobId), inArray(jobs.status, [...JOB_EVENTS.expire.from]))` | event expire |
 | `apps/console/lib/kubeconfig-mint/request.ts › requestKubeconfigMint` | `jobs.status` | insert | `QUEUED` | — | — | initial |
@@ -196,7 +197,7 @@ Declared table: `apps/console/lib/state-machines/job.ts (JOB_EVENTS)`.
 | `apps/console/lib/promotions/lifecycle.ts › applyGateDecision` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/reconcile/auto-heal.ts › maybeAutoHeal` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 | `apps/console/lib/reconcile/converge.ts › expireUnclaimedLifecycleJobs` | `jobs.status` | sql-update | `CANCELLED` | `QUEUED` | `e.id = j.environment_id AND e.status IN ('QUEUED', 'PROVISIONING', 'DESTROYING') AND j.status = 'QUEUED' AND j.job_type IN ('DEPLOY', 'DESTROY', 'PLAN') AND j.updated_at < now() -…` | event cancel\|expire |
-| `apps/console/lib/reconcile/reap.ts › envIds` | `jobs.status` | insert | `QUEUED` | — | — | initial |
+| `apps/console/lib/reconcile/reap.ts › reapExpiredEphemeralEnvs` | `jobs.status` | insert | `QUEUED` | — | — | initial |
 
 ## component (project components)
 
@@ -236,12 +237,12 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 | `apps/console/app/server/actions/projects.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — | ESCAPE |
 | `apps/console/app/server/actions/projects.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — | ESCAPE |
 | `apps/console/app/server/actions/projects.ts › writeComponents #7` | `project_topics.status` | insert | dynamic: `values built elsewhere (data.topics.map((t) => ({ ...base, ...t })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows #2` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows #3` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows #4` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows #5` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › subRows #6` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #8` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #9` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #10` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #11` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #12` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — | ESCAPE |
+| `apps/console/app/server/actions/projects.ts › writeComponents #13` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — | ESCAPE |
 | `apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth` | `project_addons.status` | update | dynamic: `addonComponentStatus(s.health)` | unguarded | `and( eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId), eq(projectAddons.addon_id, addonId), ),` | ESCAPE |
 | `apps/console/lib/cli/create-cluster-shape.ts › insertCreateTimeClusters` | `project_cluster.status` | insert | `PENDING` | — | — | initial |
 | `apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus` | `project_iac_sources.status` | update | dynamic: `status` | unguarded | `and( eq(projectIacSources.project_id, projectId), iacSourceFabricScope(environmentId), ),` | ESCAPE |
@@ -435,9 +436,9 @@ Declared table: none — implicit (the sites below are its table).
 |---|---|---|---|---|---|
 | `apps/console/lib/proposals/repository.ts › insertProposal` | `design_proposals.status` | insert | dynamic: ``row` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/lib/proposals/repository.ts › updateProposal` | `design_proposals.status` | update | dynamic: ``patch` passed in (see via:<fn> sites)` | unguarded | `eq(designProposals.id, id)` |
-| `apps/console/lib/proposals/server.ts › sources` | `design_proposals.status` | via-insert:insertProposal | `scanning` | — | — |
-| `apps/console/lib/proposals/server.ts › pending` | `design_proposals.status` | via:updateProposal | `failed` | unguarded | `eq(designProposals.id, id)` |
-| `apps/console/lib/proposals/server.ts › pending #2` | `design_proposals.status` | via:updateProposal | `ready` | unguarded | `eq(designProposals.id, id)` |
+| `apps/console/lib/proposals/server.ts › scanProposalState` | `design_proposals.status` | via-insert:insertProposal | `scanning` | — | — |
+| `apps/console/lib/proposals/server.ts › advanceScanProposal` | `design_proposals.status` | via:updateProposal | `failed` | unguarded | `eq(designProposals.id, id)` |
+| `apps/console/lib/proposals/server.ts › advanceScanProposal #2` | `design_proposals.status` | via:updateProposal | `ready` | unguarded | `eq(designProposals.id, id)` |
 | `apps/console/lib/proposals/server.ts › setProposalAside` | `design_proposals.status` | via:updateProposal | `closed` | unguarded | `eq(designProposals.id, id)` |
 
 ## GitHub installation

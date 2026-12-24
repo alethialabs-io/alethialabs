@@ -206,6 +206,33 @@ func TestTofuCLI_ArgumentConstruction(t *testing.T) {
 			wantNone: []string{"-var-file="},
 		},
 		{
+			name: "Destroy on an engine without the flag does not pass -suppress-forget-errors",
+			run: func(_ *testing.T, tf *TofuCLI) error {
+				return tf.Destroy(ctx, "")
+			},
+			wantAll:  []string{"destroy", "-auto-approve"},
+			wantNone: []string{"-suppress-forget-errors"},
+		},
+		{
+			// The Hetzner template forgets its shared Talos image on destroy (lifecycle.destroy =
+			// false); without the flag a correct teardown exits 1.
+			name: "Destroy on OpenTofu >= 1.12 tolerates a designed forget",
+			run: func(_ *testing.T, tf *TofuCLI) error {
+				tf.version = "1.13.11"
+				return tf.Destroy(ctx, "/work/tofu.tfvars.json")
+			},
+			wantAll: []string{"destroy", "-auto-approve", "-var-file=/work/tofu.tfvars.json", "-suppress-forget-errors"},
+		},
+		{
+			// The reviewed teardown is `plan -destroy -out` and then Apply of that plan file.
+			name: "Apply of a saved plan on OpenTofu >= 1.12 tolerates a designed forget, plan file last",
+			run: func(_ *testing.T, tf *TofuCLI) error {
+				tf.version = "1.13.11"
+				return tf.Apply(ctx, "/work/destroy.plan")
+			},
+			wantAll: []string{"apply", "-auto-approve", "-suppress-forget-errors /work/destroy.plan"},
+		},
+		{
 			name: "Import names the address and the cloud id last",
 			run: func(_ *testing.T, tf *TofuCLI) error {
 				return tf.Import(ctx, "aws_vpc.main", "vpc-0123456789")
@@ -388,5 +415,25 @@ func TestProvidersSchema_DecodesWithoutStreamingIt(t *testing.T) {
 	// drift log goes to io.Discard.
 	if tf.stdout != io.Writer(logBuf) {
 		t.Fatal("ProvidersSchema did not restore the lifecycle writer")
+	}
+}
+
+// TestSupportsSuppressForgetErrors pins the engine floor for -suppress-forget-errors: an engine that
+// does not know the flag would fail the whole command on it, so the answer for anything older or
+// unreadable is false.
+func TestSupportsSuppressForgetErrors(t *testing.T) {
+	cases := map[string]bool{
+		"1.13.11": true,
+		"v1.12.0": true,
+		"1.12.3":  true,
+		"1.11.14": false,
+		"1.9.0":   false,
+		"":        false,
+		"garbage": false,
+	}
+	for v, want := range cases {
+		if got := supportsSuppressForgetErrors(v); got != want {
+			t.Errorf("supportsSuppressForgetErrors(%q) = %v, want %v", v, got, want)
+		}
 	}
 }

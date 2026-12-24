@@ -387,14 +387,13 @@ function enclosing(src, at, sqlFile) {
 		for (const m of head.matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z0-9_]+)/gi)) best = { at: m.index ?? 0, name: m[1] };
 		return best;
 	}
-	/** @type {{at: number, name: string}[]} */
+	/** @type {{at: number, name: string, end?: number}[]} */
 	const heads = [];
 	const patterns = [
 		/(?:^|[\s(;{}])function\s*\*?\s*([A-Za-z0-9_$]+)\s*(?:<[^>]*>)?\s*\(/g,
 		/(?:^|\n)\s*(?:export\s+)?(?:const|let)\s+([A-Za-z0-9_$]+)\s*(?::[^=\n]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z0-9_$]+\s*=>)/g,
 		/\n[ \t]+(?:(?:public|private|protected|static|async|readonly)\s+)*([A-Za-z0-9_$]+)\s*\([^)\n]*\)\s*(?::\s*[^{\n]+)?\{/g,
 		/\n[ \t]+([A-Za-z0-9_$]+)\s*:\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/g,
-		/(?:^|\n)\s*(?:export\s+)?const\s+([A-Za-z0-9_$]+)\s*(?::[^=\n]+)?=\s*[A-Za-z0-9_$.]+(?:<[^>\n]*>)?\(\s*(?:async\s*)?(?:\(|function\b|[A-Za-z0-9_$]+\s*=>)/g,
 	];
 	for (const re of patterns) {
 		for (const m of head.matchAll(re)) {
@@ -402,12 +401,24 @@ function enclosing(src, at, sqlFile) {
 			heads.push({ at: (m.index ?? 0) + m[0].indexOf(m[1]), name: m[1] });
 		}
 	}
+	// `const handler = withAuth(async (req) => { … })`: a function wrapped in a call is named by the
+	// const. Its extent is the CALL — read to the call's own closing paren, never the head-to-`;`
+	// guess `bodyEnd` makes, which cannot find a body after `)` and so fell back to "enclosing" for
+	// the rest of the file. A METHOD call (`rows.map((r) => …)`, `Promise.all(…)`) is not a wrapper:
+	// its callback is a value computed inside the surrounding function, which stays the site's owner
+	// whether the write is inside the callback or after the statement.
+	const wrapped = /(?:^|\n)\s*(?:export\s+)?const\s+([A-Za-z0-9_$]+)\s*(?::[^=\n]+)?=\s*([A-Za-z0-9_$.]+)(?:<[^>\n]*>)?(\()\s*(?:async\s*)?(?:\(|function\b|[A-Za-z0-9_$]+\s*=>)/dg;
+	for (const m of head.matchAll(wrapped)) {
+		if (NOT_A_NAME.has(m[1]) || m[2].includes(".")) continue;
+		const open = m.indices?.[3]?.[0] ?? -1;
+		heads.push({ at: (m.index ?? 0) + m[0].indexOf(m[1]), name: m[1], end: open === -1 ? -1 : matchClose(src, open) });
+	}
 	// The innermost function whose BODY contains the offset: a helper declared earlier in the same
 	// function (and already closed) is not where the write is.
 	heads.sort((a, b) => b.at - a.at);
 	for (const h of heads) {
-		const end = bodyEnd(src, h.at + h.name.length);
-		if (end === -1 || end >= at) return h;
+		const end = h.end ?? bodyEnd(src, h.at + h.name.length);
+		if (end === -1 || end >= at) return { at: h.at, name: h.name };
 	}
 	return { at: 0, name: "<module>" };
 }
@@ -1690,6 +1701,31 @@ function selfTest() {
 		expect("PLANTED a pass-through builder that writes a status is REFUSED", refused);
 	} catch (err) {
 		expect("PLANTED a pass-through builder that writes a status is REFUSED", false, String(err));
+	}
+	// 3d. The enclosing function is the one that holds the write: an arrow callback passed to a
+	//     method call (`const ids = rows.map((r) => …)`) is not a named function, neither for a
+	//     write after that statement nor for a write inside the callback; a function wrapped in a
+	//     bare call (`const handler = withAuth(async () => …)`) is, but only up to the call's close.
+	try {
+		const root = fixtureTree({
+			"apps/console/lib/jobs/purge.ts": [
+				`export async function afterMap(db, rows, id) {\n\tconst ids = rows.map((r) => r.id);\n\tawait db.update(jobs).set({ status: "CLAIMED" }).where(and(inArray(jobs.id, ids), eq(jobs.status, "QUEUED")));\n}`,
+				`export async function afterMultiLineMap(db, rows) {\n\tconst picked = rows.filter((r) => {\n\t\treturn r.ok;\n\t});\n\tawait db.update(jobs).set({ status: "FAILED" }).where(eq(jobs.id, picked[0]));\n}`,
+				`export async function insideMap(db, rows) {\n\tconst all = rows.map((r) => db.update(jobs).set({ status: "SUCCESS" }).where(eq(jobs.id, r)));\n\tawait Promise.all(all);\n}`,
+				`export const wrapped = withAuth(async (db, id) => {\n\treturn db.update(jobs).set({ status: "CLAIMED" }).where(and(eq(jobs.id, id), eq(jobs.status, "QUEUED")));\n});`,
+				`const afterWrapper = 1;\nexport async function laterFn(db, id) {\n\treturn db.update(jobs).set({ status: "FAILED" }).where(and(eq(jobs.id, id), eq(jobs.status, "CLAIMED")));\n}`,
+			].join("\n"),
+		});
+		roots.push(root);
+		const census = buildCensus(makeTree(root), opts);
+		const fns = (census.machines.find((m) => m.key === "provision_job_status")?.sites ?? []).filter((s) => s.file.endsWith("purge.ts")).map((s) => s.fn).sort();
+		const want = ["afterMap", "afterMultiLineMap", "insideMap", "laterFn", "wrapped"];
+		expect("a write after `const x = rows.map((…` is credited to the function holding it", fns.includes("afterMap") && fns.includes("afterMultiLineMap") && !fns.includes("ids") && !fns.includes("picked"), fns.join(" "));
+		expect("a write inside a method-call callback is credited to the surrounding function", fns.includes("insideMap") && !fns.includes("all"), fns.join(" "));
+		expect("a function wrapped in a bare call is named by its const, and ends at the call", fns.includes("wrapped") && fns.includes("laterFn"), fns.join(" "));
+		expect("every write in the file is credited exactly once to its function", JSON.stringify(fns) === JSON.stringify(want), fns.join(" "));
+	} catch (err) {
+		expect("the enclosing-function fixture builds", false, String(err));
 	}
 	// 4. PLANTED: an empty scan is a refusal
 	try {

@@ -47,6 +47,8 @@ const NOUNS: Record<string, string> = {
 	audit_stream_destination: "audit-log stream",
 	// Connector auto-pairing (lib/connectors/pairing-audit.ts).
 	connector_pairing: "connector pairing",
+	// GitLab and Bitbucket bot credentials (app/server/actions/git-bot-credentials.ts).
+	git_bot_credential: "git bot credential",
 };
 
 /** Past-tense verb for the resource-scoped actions (allows). */
@@ -104,6 +106,17 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 		lead: "received cloud IDs from a setup script on the",
 		target: row.resourceName ?? "connect sheet",
 	}),
+	// app/server/actions/git-bot-credentials.ts: a GitLab or Bitbucket bot credential saved or removed.
+	"git_bot_credential.saved": (row, ctx) => ({
+		lead: "saved the bot credential",
+		target: row.resourceName ?? resourcePhrase(row, ctx),
+	}),
+	"git_bot_credential.removed": (row, ctx) => ({
+		lead: "removed the bot credential",
+		target: row.resourceName ?? resourcePhrase(row, ctx),
+	}),
+	// lib/deletion/organization-purge.ts: what a deleted organization's purge removed, counts only.
+	"org.purge": (row, ctx) => ({ lead: "removed what was left of", target: resourcePhrase(row, ctx) }),
 };
 
 /**
@@ -142,6 +155,9 @@ const EVIDENCE_ACTIONS = new Set([
 	"audit_stream.state_changed",
 	"audit_stream.gap",
 	"connector_pairing.redeemed",
+	"git_bot_credential.saved",
+	"git_bot_credential.removed",
+	"org.purge",
 ]);
 
 /**

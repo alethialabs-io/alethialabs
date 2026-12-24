@@ -38,6 +38,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { closeDb } from "../helpers/db";
 import { materialize, restoreContext, resolveOrgSlug, resolveOwner, saveContext, seedRouteFixtures, type AuditContext } from "./context";
+import { seedDestructiveFixtures } from "./fixtures-destructive";
 import {
 	activate,
 	awaitReady,
@@ -411,10 +412,40 @@ async function driveMenus(page: Page, route: string, url: string, observations: 
 
 // ── the suite ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Give the org the shape `destructive.spec.ts` leaves it in, when that file is not part of this run.
+ *
+ * R8 counts the controls a route RENDERS, and what renders depends on the rows in the org.
+ * In one run of the whole project, `destructive.spec.ts` runs first (files run in path order), and
+ * this file measures an org holding its route fixtures, every row `seedDestructiveFixtures` writes,
+ * and the enterprise plan that seeding grants. The release gate runs this file in a slot of its own
+ * (release-gate.yml's `slots` step: a separate job with a fresh database). There, nothing restores,
+ * and the same two calls `destructive.spec.ts`'s `auditContext()` makes are made here, in the same
+ * order. R8 then measures the same shape of org either way.
+ *
+ * RESTORE OR SEED, like `destructive.spec.ts` and `vitals.spec.ts`. When the saved context belongs
+ * to this org, `destructive.spec.ts` (or an earlier worker of this file) already seeded, and nothing
+ * is written. A run of the whole project therefore does exactly what it did before the split.
+ */
+async function adoptDestructiveOrg(ctx: AuditContext): Promise<void> {
+	restoreContext(ctx);
+	if (ctx.projectSlug) return;
+	await seedRouteFixtures(ctx);
+	saveContext(ctx);
+	// Never throws: a seeder that fails is recorded in its report, and R8 measures the org as it is.
+	const seeded = await seedDestructiveFixtures(ctx);
+	if (seeded.failed.size > 0 || seeded.entitlement !== "granted") {
+		console.log(
+			`inert.spec seeded the destructive fixtures itself; not seeded: ${[...seeded.failed.keys()].join(", ") || "none"}; entitlement: ${seeded.entitlement}`,
+		);
+	}
+}
+
 test.beforeAll(async ({ browser }) => {
 	const page = await browser.newPage();
 	ctx.orgSlug = await resolveOrgSlug(page);
 	ctx.owner = await resolveOwner(ctx.orgSlug);
+	await adoptDestructiveOrg(ctx);
 	await seedRouteFixtures(ctx);
 	saveContext(ctx);
 

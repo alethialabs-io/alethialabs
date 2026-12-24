@@ -7,6 +7,7 @@
 		"quickstart-gcp",
 		"quickstart-azure",
 		"quickstart-hetzner",
+		"quickstart-alibaba",
 		"install-the-cli",
 		"the-console",
 		"the-cli"
