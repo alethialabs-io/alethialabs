@@ -12,6 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/jobs", () => ({ getJobs: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
+vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
 vi.mock("@/lib/ai/mcp/in-app", () => ({ runInAppTool: vi.fn(async (name: string, tool: string, input: unknown) => ({ name, tool, input })) }));
@@ -51,6 +52,7 @@ import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
 import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
+import { orgSlugOf } from "@/lib/approvals/http";
 import { currentActor } from "@/lib/authz/guard";
 
 beforeEach(() => vi.clearAllMocks());
@@ -147,5 +149,14 @@ describe("defaultReadDeps — the direct reads", () => {
 
 	it("reads the plan facts through readPlanFacts", () => {
 		expect(defaultReadDeps.planFacts).toBe(readPlanFacts);
+	});
+
+	it("builds the console page a capped document links to on the organization's slug, or none without one", async () => {
+		vi.mocked(orgSlugOf).mockResolvedValue("acme co");
+		expect(await defaultReadDeps.consolePath("org-1", { kind: "job", id: "j 1" })).toBe("/acme%20co/~/jobs/j%201");
+		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBe("/acme%20co/~/evidence");
+		expect(await defaultReadDeps.consolePath("org-1", { kind: "connectors" })).toBe("/acme%20co/~/connectors");
+		vi.mocked(orgSlugOf).mockResolvedValue(null);
+		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBeNull();
 	});
 });
