@@ -1,0 +1,39 @@
+---
+title: MCP approval tools
+description: The Alethia MCP tools that ask a person to approve an apply, a destroy, a release or a project delete, and how an approval runs. No tool approves.
+---
+
+{/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts). Every declared tool has
+    exactly one row across /agents/read-tools, /agents/change-tools, /agents/approval-tools and
+    /agents/access-tools: apps/console/tests/lib/ai/mcp/docs-reference.test.ts. */}
+
+Each of these tools of the [MCP server](/agents/tools) starts with `request_`. It acts only after a
+person approves it in the console. No tool approves.
+
+## Requests
+
+| Tool | Scope | Arguments | Returns |
+| --- | --- | --- | --- |
+| `request_apply` | `apply` | `plan_job_id`, `reason` (optional) | An approval request for that plan: `approval_id`, `status`, `approve_url`, `digest_prefix`, `expires_at` and `job_id`. |
+| `request_destroy` | `destroy` | `project_id`, `environment_id`, `reason` (optional) | The same, to apply the latest `destroy: true` plan. |
+| `request_release` | `destroy` | `project_id`, `environment_id`, `confirm`, `reason` | The same, to [release](/reference/cli/project#releasing-an-environment) it. |
+| `request_project_delete` | `destroy` | `project_id`, `confirm`, `reason` | The same, to [delete the project](/reference/cli/project#alethia-project-delete) once nothing in it runs. |
+
+## How an apply or a destroy runs
+
+No tool approves. An apply or a destroy runs only after you approve it in the console:
+
+1. The agent calls `request_apply` with a reviewed plan. Nothing runs. It gets
+   `status: "pending"`, a link and the first 8 characters of the plan's digest.
+2. You open the link, check the same 8 characters, and approve. For a destroy, you type the
+   environment's name.
+3. The agent calls `request_apply` again. Only now does the deploy start; the tool returns
+   `status: "consumed"` and the `job_id`.
+
+An approval covers one plan, for the client that asked, once. It expires after 60 minutes by
+default. A newer plan voids it.
+
+## Related
+
+- [MCP tool reference](/agents/tools)
+- [Security model for agents](/agents/security)

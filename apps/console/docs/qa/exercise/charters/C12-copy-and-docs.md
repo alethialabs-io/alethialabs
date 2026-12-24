@@ -23,8 +23,8 @@ because both are documented surfaces that can be checked against the code withou
 2. **CLI flags in the docs exist.** Every `--flag` on such a line is declared by that command, an
    ancestor's persistent flags, or the root. (The inventory's per-command flag list is not complete
    enough to answer this alone; confirm against `apps/cli/cmd/` before filing.)
-3. **The MCP tool reference matches the server.** The tools in `apps/docs/content/docs/agents/tools.mdx`
-   and every count of tools in the docs match `inventory.mcp_remote`; every tool named in the docs
+3. **The MCP tool reference matches the server.** The tools in `apps/docs/content/docs/agents/` (the
+   `read-tools`, `change-tools`, `approval-tools` and `access-tools` pages) and every count of tools in the docs match `inventory.mcp_remote`; every tool named in the docs
    as an MCP tool is one.
 4. **The server instructions match what a token sees** (`MCP_SERVER_INSTRUCTIONS`, `server.ts`).
 5. **Every CLI error code** in the registry has a docs entry and a message that names a next step.
