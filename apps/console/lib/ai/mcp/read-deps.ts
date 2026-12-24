@@ -17,7 +17,7 @@ import { currentActor } from "@/lib/authz/guard";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
-import { readDesignRevision } from "./design-store";
+import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
 import { isoOrNull, type ReadDeps } from "./reads";
@@ -78,7 +78,8 @@ export const defaultReadDeps: ReadDeps = {
 		runInAppTool("get_cached_resources", readTools().get_cached_resources, { cloudIdentityId }),
 	getScan: (jobId) => runInAppTool("get_scan_result", scannerTools().get_scan_result, { jobId }),
 	readDesign: async (projectId, environmentId) => readDesignWithoutCredentials(projectId, environmentId),
-	designRevision: async (projectId) => readDesignRevision(await currentActor(), projectId),
+	designRevision: async (projectId, environmentId) =>
+		readEnvironmentDesignRevision(await currentActor(), projectId, environmentId),
 	getPlanResult: (jobId) => runInAppTool("get_plan_result", readTools().get_plan_result, { jobId }),
 	planFacts: readPlanFacts,
 	listServices: () => runInAppTool("list_services", catalogTools().list_services, {}),

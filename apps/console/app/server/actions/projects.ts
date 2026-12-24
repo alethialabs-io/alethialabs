@@ -5,6 +5,7 @@
 import { projectOrgRefusal } from "@/lib/projects/project-org";
 import { applyRegionMove } from "@/lib/projects/region-move-write";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { evaluate, resolveK8sVersion } from "@/lib/compat";
@@ -507,6 +508,19 @@ function designWriteKey(opts: DesignWriteOptions | undefined): { idempotency_key
 	return key && DESIGN_WRITE_KEY.test(key) ? { idempotency_key: key } : {};
 }
 
+/**
+ * Whether writing `fields` over the stored row `row` changes any of its columns. A key that is not a
+ * column of the row is not written, so it changes nothing; a row that could not be read counts as
+ * changed, which is the conservative answer for a revision.
+ */
+function changesStoredRow(row: object | undefined, fields: object): boolean {
+	if (!row) return true;
+	const stored = new Map<string, unknown>(Object.entries(row));
+	return Object.entries(fields).some(
+		([key, value]) => value !== undefined && stored.has(key) && !isDeepStrictEqual(stored.get(key), value),
+	);
+}
+
 export interface CreateProjectInput {
 	project: {
 		project_name: string;
@@ -887,6 +901,9 @@ export async function createProject(data: CreateProjectInput, opts?: DesignWrite
 			changes: {
 				project_name,
 				environment: data.project.environment_stage,
+				// The environment whose design this row wrote: its revision is counted per environment
+				// (lib/projects/design-revision.ts).
+				environment_id: defaultEnv.id,
 				...designWriteKey(opts),
 			},
 		});
@@ -1020,6 +1037,12 @@ export async function updateProjectDesign(
 			next: nextRegion,
 			identityId: projectFields.cloud_identity_id,
 		});
+		// The `projects` row is shared by every environment's design. A save that changes it is not
+		// attributed to one environment below, so it moves every environment's revision: otherwise a
+		// stale patch to another environment would pass its revision check and write the old project
+		// fields back over this save (a lost update).
+		const [storedProject] = await tx.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+		const changesProjectRow = changesStoredRow(storedProject, projectFields);
 		await tx
 			.update(projects)
 			.set(projectFields)
@@ -1036,9 +1059,11 @@ export async function updateProjectDesign(
 			action: "UPDATED",
 			changes: {
 				project_name: data.project.project_name,
-				...(regionMove
-					? { region: { from: regionMove.from, to: regionMove.to }, environment_id: environmentId }
-					: {}),
+				// The environment whose design this row wrote: its revision is counted per environment
+				// (lib/projects/design-revision.ts), so a save here does not make another one stale. A save
+				// that changed the shared project row names none, which counts toward every environment.
+				...(changesProjectRow ? {} : { environment_id: environmentId }),
+				...(regionMove ? { region: { from: regionMove.from, to: regionMove.to } } : {}),
 				...designWriteKey(opts),
 			},
 		});

@@ -46,8 +46,11 @@ type DesignWriteResult<T> = { ok: true; value: T } | { ok: false; error: string 
 export interface DesignDeps {
 	/** The design of one environment; authorizes the caller to view the project, else throws. */
 	readDesign(projectId: string, environmentId: string | undefined): Promise<unknown>;
-	/** The project's design revision (lib/ai/mcp/design-store.ts). */
-	designRevision(actor: Actor, projectId: string): Promise<number>;
+	/**
+	 * The design revision of one environment of the project (its default when `environmentId` is
+	 * undefined; lib/ai/mcp/design-store.ts). A write to another environment does not move it.
+	 */
+	designRevision(actor: Actor, projectId: string, environmentId: string | undefined): Promise<number>;
 	/** The revision of the design write of `projectId` that recorded `keyHash`, or null. */
 	findKeyedWrite(actor: Actor, projectId: string, keyHash: string): Promise<number | null>;
 	/** The id of the organisation's project named `name`, or null. */
@@ -131,7 +134,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			if (repeated !== null) {
 				return { status: "applied" as const, revision: repeated, current_revision: null, errors: [], pull_request_url: null };
 			}
-			const current = await deps.designRevision(ctx.actor, projectId);
+			const current = await deps.designRevision(ctx.actor, projectId, environmentId);
 			if (current !== baseRevision) {
 				return { status: "conflict" as const, revision: null, current_revision: current, errors: [], pull_request_url: null };
 			}
@@ -148,7 +151,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			if (!validated.ok) return invalid(validated.errors);
 			const written = await deps.writeDesign({ projectId, environmentId, design: validated.design, keyHash });
 			if (!written.ok) return invalid([writeRefusal("", written.error)]);
-			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? (await deps.designRevision(ctx.actor, projectId));
+			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? (await deps.designRevision(ctx.actor, projectId, environmentId));
 			return { status: "applied" as const, revision, current_revision: null, errors: [], pull_request_url: null };
 		}),
 
