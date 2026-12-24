@@ -105,10 +105,13 @@ already serves at `https://e2e-issuer.alethialabs.io` (infra/e2e-issuer/README.m
 
 ### Account set-up that is not in this stack
 
-- **ACK default roles.** `AliyunCSDefaultRole`, `AliyunCSManagedKubernetesRole` and the rest of the
-  roles Container Service uses are created by the ACK console's one-time authorization prompt. ACK
-  answers no request, not even a read, until they exist. Confirm with
-  `aliyun ram GetRole --RoleName AliyunCSDefaultRole`.
+- **ACK activation and default roles.** ACK must be activated once (`aliyun cs POST /service/open
+  --type propayasgo`; free, and `ORDER.OPEND` means it already is), or every cluster create fails with
+  `ErrorNotEnabled`. `AliyunCSDefaultRole`, `AliyunCSManagedKubernetesRole`, `AliyunCSManagedSecurityRole`
+  and the rest of the roles Container Service uses (the list is `ackAccountSetup` in
+  `infra/connector/alibaba/permissions.json`) are created by the ACK console's one-time authorization
+  prompt, or by the connector setup script. ACK answers no request, not even a read, until they exist.
+  Confirm with `aliyun ram GetRole --RoleName AliyunCSDefaultRole`.
 - **The monthly budget.** Console only; see "Cost guard" above.
 
 ## Remote state

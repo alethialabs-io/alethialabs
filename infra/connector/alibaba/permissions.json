@@ -303,5 +303,101 @@
 				"Resource": "*"
 			}
 		]
+	},
+	"ackAccountSetup": {
+		"note": "Not a permission of the connector role. One-time account set-up ACK needs before it creates any cluster: the service activated (OpenAckService), and its default service roles, each trusting the ACK service and carrying the System policy <name>Policy. The setup script does both as the person running it; the role Alethia assumes is never granted cs:OpenAckService or ram:CreateRole. Sources: ACK docs 'Use Terraform to assign default roles to ACK when you use ACK for the first time' and 'ACK default roles'; OpenAckService (POST /service/open, type propayasgo). requiredBeforeDeploy roles are the twelve ACK quick-authorization roles plus the KMS role the default secrets encryption needs; the console refuses a deploy while one is missing.",
+		"serviceType": "propayasgo",
+		"serviceRoles": [
+			{
+				"name": "AliyunCSDefaultRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "ACK's cluster management: ECS, VPC, SLB, ROS and Auto Scaling for the cluster."
+			},
+			{
+				"name": "AliyunCSManagedKubernetesRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The managed control plane: ECS, VPC, SLB and Container Registry."
+			},
+			{
+				"name": "AliyunCSServerlessKubernetesRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "Serverless and virtual-node pods: ECS, VPC, SLB and Private Zone."
+			},
+			{
+				"name": "AliyunCSManagedNetworkRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The network add-on: ECS and VPC."
+			},
+			{
+				"name": "AliyunCSManagedCsiRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The storage add-on: ECS, NAS and OSS."
+			},
+			{
+				"name": "AliyunCSManagedCsiPluginRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The CSI plugin: ECS disks."
+			},
+			{
+				"name": "AliyunCSManagedCsiProvisionerRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The CSI provisioner: ECS, NAS and OSS volumes."
+			},
+			{
+				"name": "AliyunCSKubernetesAuditRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The API-server audit log: Simple Log Service."
+			},
+			{
+				"name": "AliyunCSManagedCmsRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The monitoring add-on: CloudMonitor and Simple Log Service."
+			},
+			{
+				"name": "AliyunCSManagedLogRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The log add-on: Simple Log Service."
+			},
+			{
+				"name": "AliyunCSManagedArmsRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "The ARMS add-on."
+			},
+			{
+				"name": "AliyunCISDefaultRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "Container Intelligence Service: cluster diagnosis and inspection."
+			},
+			{
+				"name": "AliyunCSManagedSecurityRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": true,
+				"purpose": "Secrets encryption in etcd under a KMS key, which the template turns on by default (ErrManagedSecurityRoleNotAttach without it)."
+			},
+			{
+				"name": "AliyunCSManagedAutoScalerRole",
+				"service": "cs.aliyuncs.com",
+				"requiredBeforeDeploy": false,
+				"purpose": "Node-pool auto scaling: Auto Scaling and ECS."
+			},
+			{
+				"name": "AliyunOOSLifecycleHook4CSRole",
+				"service": "oos.aliyuncs.com",
+				"requiredBeforeDeploy": false,
+				"purpose": "Node-pool scaling lifecycle hooks, run by CloudOps Orchestration Service."
+			}
+		]
 	}
 }

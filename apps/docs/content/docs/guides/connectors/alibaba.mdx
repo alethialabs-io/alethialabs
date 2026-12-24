@@ -44,6 +44,28 @@ create/read/modify/delete/tag actions** the templates issue, never a `service:*`
 policy. Service-linked roles ACK/NAT need are covered by a narrow `ram:CreateServiceLinkedRole` policy.
 That policy also lets the role read its own description and policies, so Alethia can check them.
 
+### Set up Container Service for Kubernetes (ACK)
+ACK does not create a cluster in an account until two things are done once. The Cloud Shell script does
+both. You must run it as the account owner or as a RAM user with `AdministratorAccess`.
+
+- **ACK is activated.** The script calls `OpenAckService` (type `propayasgo`). Activation is free and
+  you cannot undo it. ACK bills for each cluster, not for being activated. If ACK is already active, the
+  script makes no change.
+- **ACK's default service roles exist.** These are `AliyunCSDefaultRole`, `AliyunCSManagedKubernetesRole`,
+  `AliyunCSManagedSecurityRole` (used by Secrets encryption, which is on by default) and the others that
+  ACK uses. The script creates each missing role with its `<name>Policy` System policy. It does not
+  change a role that already exists.
+
+The OpenTofu module activates ACK too. It does not create the service roles. It shows a warning that
+names each missing role. To create them, run the script, or open the
+[ACK console](https://cs.console.aliyun.com) once as the account owner and accept its authorization
+prompt.
+
+The role that Alethia uses cannot do these steps. It does not have `cs:OpenAckService` or
+`ram:CreateRole`. Before each deploy, Alethia checks that the service roles exist. If a role is missing,
+Alethia stops the deploy before it creates anything, and the message names the role. If ACK is not
+active, the deploy fails at the cluster. The job page then tells you to run the setup again.
+
 ### Paste the role ARN into Alethia
 Run `tofu output` and paste `role_arn` — it looks like `acs:ram::<account>:role/<name>`. That's the
 only value Alethia needs (the OIDC-provider ARN is derived from it).

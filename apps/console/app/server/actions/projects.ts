@@ -2274,14 +2274,16 @@ async function buildConfigSnapshot(
  * permission set (lib/cloud-providers/permissions), before anything is queued or spent. A role made by
  * an older setup script once passed "Connection verified" and a clean plan, then failed every IAM
  * policy create mid-apply and left a half-built cluster. Skipped for a bring-your-own IaC source,
- * whose modules need their own permissions, not Alethia's template set.
+ * whose modules need their own permissions, not Alethia's template set. A deploy also checks the
+ * account set-up the template's cluster needs (Alibaba: ACK's service roles).
  */
 async function assertConnectorPermissionsCurrent(
 	identity: { id: string; provider: CloudProvider },
 	iacSource: typeof projectIacSources.$inferSelect | null,
+	kind: "plan" | "deploy" = "plan",
 ): Promise<void> {
 	if (iacSource) return;
-	const refusal = await connectorPermissionRefusalForIdentityId(identity.id, identity.provider);
+	const refusal = await connectorPermissionRefusalForIdentityId(identity.id, identity.provider, { kind });
 	if (refusal) throw new JobRefusalError(refusal);
 }
 
@@ -3002,7 +3004,7 @@ export async function provisionProject(
 		);
 	assertIacSourceQueueable(iacSource, "deploy");
 	assertGitopsDeliveryQueueable(configSnapshot);
-	await assertConnectorPermissionsCurrent(identity, iacSource);
+	await assertConnectorPermissionsCurrent(identity, iacSource, "deploy");
 
 	// The configuration this deploy would apply now; a named plan is current only when it was
 	// planned from exactly this (lib/approvals/plan-binding.ts).

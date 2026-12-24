@@ -10,10 +10,18 @@
 //      before it cannot read itself, so it reads as "unknown" — never refused — and every later
 //      version bump is caught, because v1 onward can.
 // Every failure degrades to "unknown", never to a throw and never to a refusal.
+//
+// Separately, before a DEPLOY: the account's ACK default service roles (alibabaAckRolesFinding). They are
+// account set-up, not a permission of the role — ACK makes them at its first-use authorization, the setup
+// script makes them — and a fresh account without them failed its first deploy at CreateCluster, after the
+// network was built (ErrManagedSecurityRoleNotAttach, EntityNotExist.Role). The role may read any role
+// (ram:GetRole, permission set v1), so this is one read per role; only a role RAM says does not exist
+// counts, and any other answer is "could not tell", which refuses nothing.
 
 import OpenApiClient, * as $OpenApi from "@alicloud/openapi-client";
 import * as $Util from "@alicloud/tea-util";
 import {
+	ALIBABA_ACK_REQUIRED_SERVICE_ROLES,
 	ALIBABA_CONNECTOR_PERMISSIONS_VERSION,
 	ALIBABA_CONNECTOR_REQUIRED_ACTIONS,
 	ALIBABA_CONNECTOR_VERSION_MARKER,
@@ -28,7 +36,12 @@ export interface AlibabaRamPort {
 	roleDescription(roleName: string): Promise<string | null>;
 	/** The role's attached policy documents (default versions), parsed JSON. */
 	policyDocuments(roleName: string): Promise<unknown[]>;
+	/** Whether a RAM role exists in the account: false only when RAM says it does not, null when unknown. */
+	roleExists(roleName: string): Promise<boolean | null>;
 }
+
+/** RAM's error code for a role that does not exist. */
+const ROLE_NOT_FOUND = "EntityNotExist.Role";
 
 /** The role name of a RAM role ARN (`acs:ram::<account>:role/<name>`), or null. */
 export function ramRoleNameFromArn(roleArn: string): string | null {
@@ -99,6 +112,14 @@ export function ramPort(credentials: AlibabaCredentials): AlibabaRamPort {
 			}
 			return docs;
 		},
+		async roleExists(roleName) {
+			try {
+				await rpc("GetRole", { RoleName: roleName });
+				return true;
+			} catch (error) {
+				return isRecord(error) && error.code === ROLE_NOT_FOUND ? false : null;
+			}
+		},
 	};
 }
 
@@ -134,4 +155,32 @@ export async function checkAlibabaConnectorPermissions(
 	}
 	const docs = await orNull(() => port.policyDocuments(roleName));
 	return decide(docs === null ? null : actionsNotGranted(ALIBABA_CONNECTOR_REQUIRED_ACTIONS, docs));
+}
+
+/**
+ * The required ACK default service roles the account is SHOWN to lack — RAM answered "does not exist" —
+ * in the order the setup lists them. A role whose read failed any other way is not counted.
+ */
+export async function missingAckServiceRoles(port: Pick<AlibabaRamPort, "roleExists">): Promise<string[]> {
+	const found = await Promise.all(
+		ALIBABA_ACK_REQUIRED_SERVICE_ROLES.map(async (name) => ({ name, exists: await orNull(() => port.roleExists(name)) })),
+	);
+	return found.filter((r) => r.exists === false).map((r) => r.name);
+}
+
+/** The refusal for an account missing ACK service roles, naming them and the two ways to fix it. */
+export function alibabaAckRolesRefusal(missing: readonly string[]): string {
+	const roles = missing.length === 1 ? `the ACK service role ${missing[0]}` : `${missing.length} ACK service roles (${missing.join(", ")})`;
+	return (
+		`This Alibaba Cloud account is not set up for ACK yet: it is missing ${roles}, so ACK would refuse to ` +
+		"create the cluster after the network was built. Nothing was deployed. Run the Alibaba connection setup " +
+		"again (it activates ACK and creates the roles), or open https://cs.console.aliyun.com once as the account " +
+		"owner and accept its authorization prompt, then deploy again."
+	);
+}
+
+/** The ACK set-up refusal for a deploy on this account, or null when nothing is shown missing. */
+export async function alibabaAckRolesFinding(port: Pick<AlibabaRamPort, "roleExists">): Promise<string | null> {
+	const missing = await missingAckServiceRoles(port);
+	return missing.length > 0 ? alibabaAckRolesRefusal(missing) : null;
 }

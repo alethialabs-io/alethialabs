@@ -11,7 +11,9 @@
 # Run with --help for every option.)
 #
 # Alethia's control plane is its own OIDC issuer. This script registers, in YOUR Alibaba
-# account, a RAM OIDC provider that trusts that issuer + a RAM role that trusts the provider.
+# account, a RAM OIDC provider that trusts that issuer + a RAM role that trusts the provider. It also
+# does the one-time account set-up ACK needs before any cluster: it activates Container Service for
+# Kubernetes (free; ACK bills per cluster) and creates ACK's default service roles that are missing.
 # Alethia assumes the role by presenting a short-lived minted assertion — no Alibaba account
 # on Alethia's side, no AccessKey, nothing stored but the role ARN you paste back. Parity with
 # infra/connector/alibaba/main.tf (the aliyun-CLI equivalent of that Terraform module).
@@ -376,7 +378,11 @@ Options:
   --no-color         Plain output (so does NO_COLOR=1, or a pipe).
   -h, --help         This text.
 
-Run it in Alibaba Cloud Shell (https://shell.aliyun.com) or anywhere the aliyun CLI is configured.
+It also activates Container Service for Kubernetes (ACK) in the account and creates ACK's default
+service roles, which ACK needs before its first cluster. Activating ACK is free; ACK bills per cluster.
+
+Run it in Alibaba Cloud Shell (https://shell.aliyun.com) or anywhere the aliyun CLI is configured, as the
+account owner or a RAM user with AdministratorAccess (activating ACK needs one of those).
 USAGE
 }
 
@@ -473,6 +479,72 @@ upsert_policy() {
   ui_run "$1" upsert_policy_quietly "$1" "$2" "$3"
 }
 
+# Activates Container Service for Kubernetes (ACK) for the account: OpenAckService, type propayasgo
+# (ACK managed, dedicated, Serverless and registered clusters). ACK refuses every CreateCluster with
+# ErrorNotEnabled ("please enable cskpro container service") until this has been done once. Activating
+# is free and cannot be undone; ACK bills per cluster, never for being on. ORDER.OPEND is ACK's answer
+# for an account where it is already on (the alicloud provider's alicloud_ack_service reads it the
+# same way). Sets ACK_OUTCOME.
+ensure_ack_service() {
+  local out rc=0
+  out=$(aliyun cs POST /service/open --type "${ACK_SERVICE_TYPE}" 2>&1) || rc=$?
+  if [ "${rc}" -eq 0 ]; then
+    ACK_OUTCOME="activated"
+    return 0
+  fi
+  case "${out}" in
+    *ORDER.OPEND*) ACK_OUTCOME="already on"; return 0 ;;
+  esac
+  printf '%s\n' "${out}"
+  return "${rc}"
+}
+
+# The trust policy of an ACK default service role: the named Alibaba service may assume it.
+ack_role_trust() {
+  printf '{"Statement":[{"Action":"sts:AssumeRole","Effect":"Allow","Principal":{"Service":["%s"]}}],"Version":"1"}' "$1"
+}
+
+# Creates one ACK default service role if it is missing, and attaches its System policy
+# (<name>Policy) either way. A role that is already there is never rewritten: the ACK console's own
+# authorization made it the same way. Sets ACK_ROLE_OUTCOME (created / attached its policy / there).
+ensure_ack_role() {
+  local name="$1" service="$2" out rc=0
+  ACK_ROLE_OUTCOME="there"
+  if ! aliyun ram GetRole --RoleName "${name}" >/dev/null 2>&1; then
+    out=$(aliyun ram CreateRole --RoleName "${name}" --AssumeRolePolicyDocument "$(ack_role_trust "${service}")" \
+      --Description "ACK default service role, created by the Alethia connector setup." 2>&1) || rc=$?
+    case "${rc}:${out}" in
+      0:*) ACK_ROLE_OUTCOME="created" ;;
+      *EntityAlreadyExists*) rc=0 ;;
+      *) printf '%s\n' "${out}"; return "${rc}" ;;
+    esac
+  fi
+  out=$(aliyun ram AttachPolicyToRole --PolicyType System --PolicyName "${name}Policy" --RoleName "${name}" 2>&1) || rc=$?
+  if [ "${rc}" -eq 0 ]; then
+    if [ "${ACK_ROLE_OUTCOME}" = there ]; then ACK_ROLE_OUTCOME="there; attached its policy"; fi
+    return 0
+  fi
+  case "${out}" in
+    *EntityAlreadyExists*) return 0 ;;
+  esac
+  printf '%s\n' "${out}"
+  return "${rc}"
+}
+
+# Every ACK default service role, behind one spinner each. Counts what it did in ACK_ROLES_CREATED.
+ensure_ack_roles() {
+  local entry name service
+  ACK_ROLES_CREATED=0
+  for entry in ${ACK_SERVICE_ROLES}; do
+    name="${entry%%:*}"
+    service="${entry#*:}"
+    ACK_ROLE_OUTCOME=""
+    UI_HINT="Creating ACK's service roles needs AliyunRAMFullAccess (or the account owner). The ACK console's authorization prompt (https://cs.console.aliyun.com) creates the same roles."
+    ui_run "${name}" ensure_ack_role "${name}" "${service}" || return $?
+    if [ "${ACK_ROLE_OUTCOME}" = created ]; then ACK_ROLES_CREATED=$((ACK_ROLES_CREATED + 1)); fi
+  done
+}
+
 main() {
 case " $* " in *" --no-color "*) NO_COLOR=1 ;; esac
 ui_init
@@ -537,6 +609,12 @@ POLICY_DATA='{"Version":"1","Statement":[{"Effect":"Allow","Action":["rds:Create
 POLICY_EDGEREG='{"Version":"1","Statement":[{"Effect":"Allow","Action":["cr:CreateInstance","cr:GetInstance","cr:GetInstanceEndpoint","cr:ListInstance","cr:ListInstanceEndpoint","cr:CreateNamespace","cr:UpdateNamespace","cr:DeleteNamespace","cr:GetNamespace","cr:ListNamespace","cr:CreateInstanceVpcEndpointLinkedVpc","cr:TagResources","cr:UntagResources","cr:Get*","cr:List*","alidns:AddDomain","alidns:DeleteDomain","alidns:ChangeDomainGroup","alidns:UpdateDomainRemark","alidns:AddDomainRecord","alidns:UpdateDomainRecord","alidns:DeleteDomainRecord","alidns:SetDomainRecordStatus","alidns:TagResources","alidns:UntagResources","alidns:Describe*","alidns:List*","alidns:Get*","mns:CreateQueue","mns:DeleteQueue","mns:SetQueueAttributes","mns:GetQueueAttributes","mns:ListQueue","mns:CreateTopic","mns:DeleteTopic","mns:SetTopicAttributes","mns:GetTopicAttributes","mns:ListTopic","mns:TagResources","mns:UntagResources","mns:Get*","mns:List*"],"Resource":"*"}]}'
 SLR_DOC='{"Version":"1","Statement":[{"Effect":"Allow","Action":["ram:CreateServiceLinkedRole","ram:DeleteServiceLinkedRole","ram:GetServiceLinkedRoleDeletionStatus"],"Resource":"*"},{"Effect":"Allow","Action":["ram:GetRole","ram:ListPoliciesForRole","ram:GetPolicy"],"Resource":"*"}]}'
 # <<< generated:alibaba-policies
+# The account set-up ACK needs before its first cluster (not a permission of the role; see
+# ackAccountSetup in permissions.json).
+# >>> generated:alibaba-ack-roles — from infra/connector/alibaba/permissions.json by `pnpm gen:connector-permissions`. Edit that file, not this block.
+ACK_SERVICE_TYPE="propayasgo"
+ACK_SERVICE_ROLES="AliyunCSDefaultRole:cs.aliyuncs.com AliyunCSManagedKubernetesRole:cs.aliyuncs.com AliyunCSServerlessKubernetesRole:cs.aliyuncs.com AliyunCSManagedNetworkRole:cs.aliyuncs.com AliyunCSManagedCsiRole:cs.aliyuncs.com AliyunCSManagedCsiPluginRole:cs.aliyuncs.com AliyunCSManagedCsiProvisionerRole:cs.aliyuncs.com AliyunCSKubernetesAuditRole:cs.aliyuncs.com AliyunCSManagedCmsRole:cs.aliyuncs.com AliyunCSManagedLogRole:cs.aliyuncs.com AliyunCSManagedArmsRole:cs.aliyuncs.com AliyunCISDefaultRole:cs.aliyuncs.com AliyunCSManagedSecurityRole:cs.aliyuncs.com AliyunCSManagedAutoScalerRole:cs.aliyuncs.com AliyunOOSLifecycleHook4CSRole:oos.aliyuncs.com"
+# <<< generated:alibaba-ack-roles
 
 for bin in aliyun openssl; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -544,7 +622,7 @@ for bin in aliyun openssl; do
   fi
 done
 UI_HINT_DEFAULT="Check that the aliyun CLI is signed in to the account you meant, with AliyunRAMFullAccess (or the account owner)."
-UI_TOTAL=5
+UI_TOTAL=6
 TMPD="${UI_TMP}/work"
 mkdir -p "${TMPD}"
 
@@ -619,11 +697,38 @@ upsert_policy "${SLR_POLICY_NAME}" "${SLR_DOC}" "Narrow: service-linked-role cre
 # Stamp the permission set this run granted; the console reads it before every plan and deploy.
 ui_run "Version stamp ${CONNECTOR_VERSION_MARKER}=${CONNECTOR_PERMISSIONS_VERSION}" aliyun ram UpdateRole --RoleName "${ROLE_NAME}" --NewDescription "${ROLE_DESCRIPTION}"
 
+ui_step "Container Service for Kubernetes (ACK) in this account"
+# Done here, as the person running the setup, so the role Alethia assumes never needs cs:OpenAckService
+# or ram:CreateRole. A fresh account otherwise fails its first deploy at CreateCluster, after the network
+# was already built. Neither step costs anything; a cluster is what ACK bills.
+ACK_OUTCOME=""
+ACK_READY=1
+UI_HINT="Activating ACK needs the account owner or a RAM user with AdministratorAccess. Or activate it once at https://cs.console.aliyun.com, then run this again."
+if ui_run "Activate ACK (${ACK_SERVICE_TYPE}; free, billed per cluster only)" ensure_ack_service; then
+  ui_detail "${ACK_OUTCOME}"
+else
+  ACK_READY=0
+fi
+if ensure_ack_roles; then
+  ui_detail "ACK service roles: ${ACK_ROLES_CREATED} created, the rest already there"
+else
+  ACK_READY=0
+fi
+if [ "${ACK_READY}" != 1 ]; then
+  ui_warn "ACK is not ready in this account yet, so Alethia cannot create a cluster here." \
+    "The connection itself works. Fix the cause above and run this command again, or open" \
+    "https://cs.console.aliyun.com once as the account owner and accept its activation and authorization prompts."
+fi
+
 ROLE_ARN="acs:ram::${ACCOUNT_ID}:role/${ROLE_NAME}"
 
 ui_pair_send "${ISSUER_URL}" "${SUBJECT#alethia:connector:org:}" "$(printf '"cloud":"alibaba","roleArn":%s' "$(ui_json_str "${ROLE_ARN}")")"
 
-ui_done "Alibaba Cloud is ready for Alethia"
+if [ "${ACK_READY}" = 1 ]; then
+  ui_done "Alibaba Cloud is ready for Alethia"
+else
+  ui_done "Alibaba Cloud is connected; ACK still needs the step above before a cluster"
+fi
 echo "Copy this value into the Alethia dashboard:"
 echo ""
 echo "  RAM Role ARN: ${ROLE_ARN}"
