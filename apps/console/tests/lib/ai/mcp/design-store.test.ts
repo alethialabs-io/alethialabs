@@ -9,13 +9,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn() }));
+vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn() }));
 
 import {
 	designKeyHash,
 	findKeyedDesignWrite,
 	findProjectByName,
 	readDesignRevision,
+	readEnvironmentDesignRevision,
 } from "@/lib/ai/mcp/design-store";
+import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import type { Actor } from "@/lib/authz/types";
 import { withActorScope } from "@/lib/db";
 import { txAnswering } from "./tx-stub";
@@ -45,10 +48,22 @@ describe("designKeyHash", () => {
 describe("readDesignRevision", () => {
 	it("reads the latest design-write row in the actor's scope, or 0", async () => {
 		scopeTo([{ id: 42 }]);
-		expect(await readDesignRevision(ACTOR, "p1")).toBe(42);
+		expect(await readDesignRevision(ACTOR, "p1", "e1")).toBe(42);
 		expect(withActorScope).toHaveBeenCalledWith(ACTOR, expect.any(Function));
 		scopeTo([]);
-		expect(await readDesignRevision(ACTOR, "p1")).toBe(0);
+		expect(await readDesignRevision(ACTOR, "p1", "e1")).toBe(0);
+	});
+});
+
+describe("readEnvironmentDesignRevision", () => {
+	it("reads the revision of the environment the write would resolve, or 0 when there is none", async () => {
+		vi.mocked(resolveCliWriteEnvironment).mockResolvedValueOnce({ ok: true, id: "e-default", name: "" });
+		scopeTo([{ id: 7 }]);
+		expect(await readEnvironmentDesignRevision(ACTOR, "p1", undefined)).toBe(7);
+		expect(resolveCliWriteEnvironment).toHaveBeenCalledWith("p1", undefined);
+
+		vi.mocked(resolveCliWriteEnvironment).mockResolvedValueOnce({ ok: false, reason: "not-found", requested: "nope" });
+		expect(await readEnvironmentDesignRevision(ACTOR, "p1", "nope")).toBe(0);
 	});
 });
 

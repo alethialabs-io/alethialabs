@@ -27,12 +27,12 @@ vi.mock("@/lib/ai/mcp/design-store", () => ({
 	designKeyHash: vi.fn(),
 	findKeyedDesignWrite: vi.fn(),
 	findProjectByName: vi.fn(),
-	readDesignRevision: vi.fn(),
+	readEnvironmentDesignRevision: vi.fn(),
 }));
 
 import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
 import { defaultDesignDeps } from "@/lib/ai/mcp/design-deps";
-import { designKeyHash, findKeyedDesignWrite, findProjectByName, readDesignRevision } from "@/lib/ai/mcp/design-store";
+import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { authorize } from "@/lib/authz/guard";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { requestChangePullRequest } from "@/lib/git/change-pr/request";
@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe("defaultDesignDeps", () => {
 	it("wires the store reads", () => {
-		expect(defaultDesignDeps.designRevision).toBe(readDesignRevision);
+		expect(defaultDesignDeps.designRevision).toBe(readEnvironmentDesignRevision);
 		expect(defaultDesignDeps.findKeyedWrite).toBe(findKeyedDesignWrite);
 		expect(defaultDesignDeps.findProjectByName).toBe(findProjectByName);
 		expect(defaultDesignDeps.keyHash).toBe(designKeyHash);

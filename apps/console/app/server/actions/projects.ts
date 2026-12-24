@@ -887,6 +887,9 @@ export async function createProject(data: CreateProjectInput, opts?: DesignWrite
 			changes: {
 				project_name,
 				environment: data.project.environment_stage,
+				// The environment whose design this row wrote: its revision is counted per environment
+				// (lib/projects/design-revision.ts).
+				environment_id: defaultEnv.id,
 				...designWriteKey(opts),
 			},
 		});
@@ -1036,9 +1039,10 @@ export async function updateProjectDesign(
 			action: "UPDATED",
 			changes: {
 				project_name: data.project.project_name,
-				...(regionMove
-					? { region: { from: regionMove.from, to: regionMove.to }, environment_id: environmentId }
-					: {}),
+				// The environment whose design this row wrote: its revision is counted per environment
+				// (lib/projects/design-revision.ts), so a save here does not make another one stale.
+				environment_id: environmentId,
+				...(regionMove ? { region: { from: regionMove.from, to: regionMove.to } } : {}),
 				...designWriteKey(opts),
 			},
 		});
