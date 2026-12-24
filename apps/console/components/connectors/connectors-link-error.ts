@@ -7,15 +7,13 @@
 // repository selector. They used to report its failure differently — one printed the status, the
 // code and the library's message in a toast, the other an inline line with the provider's slug in
 // it and advice to sign out — and they did not agree on the verb either ("Connect" on the board,
-// "Link" in the selector). Both now read the sentence, and the verb, from here.
+// "Link" in the selector). Both now read the sentence from here; the verb ("Connect") is in each
+// one's catalogue (`connectors.repositorySelector.connectProvider` for the selector).
 //
 // The sentence is chosen from the failure's `code` and `status` and never contains either: a
 // code is for the error report (`captureException` keeps the whole object), not for the person.
 //
 // No React and no imports, so both callers and a test can load it as it stands.
-
-/** The verb for connecting a git provider, as a button's first word. */
-export const GIT_CONNECT_VERB = "Connect";
 
 /** The parts of a failure this module reads. Anything else about it is ignored. */
 interface LinkFailureParts {
