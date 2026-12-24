@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { jobHref, useSecondsClock } from "@/components/jobs/columns";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { approvalsPath } from "@/lib/approvals/paths";
 import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 
 /** Where a request stands, as the notice words it. `expired` covers a pending request past its time. */
@@ -79,7 +80,12 @@ export function JobApprovalNotice({ approval, org }: { approval: JobApproval; or
 			return (
 				<Notice icon={<Hourglass className={icon} aria-hidden />} title={t("waitingTitle")}>
 					{t("waiting", { operation, ago: ago(approval.requested_at) })}
-					{left !== null && t("waitingLeft", { left: formatMinutes(left / 60_000) })}
+					{left !== null && t("waitingLeft", { left: formatMinutes(left / 60_000) })}{" "}
+					{/* Where the person decides it. Without this the notice said who the wait was on and not
+					    where they act, and the approvals page is not in a first-time reader's head. */}
+					<Link href={approvalsPath(org, approval.id)} className="text-text-primary underline underline-offset-4">
+						{t("openRequest")}
+					</Link>
 				</Notice>
 			);
 		}
