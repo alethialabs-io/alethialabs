@@ -725,7 +725,8 @@ jobs:
       #
       # A SPEC NO SLOT SELECTS CANNOT GO MISSING QUIETLY. Each slot also writes the leg's FULL
       # `--list`, and the ratchet's rule 9 (`--listed`) fails the leg when the merged run lacks any
-      # test that list names. Add a new audit spec to a slot (or a new slot) here.
+      # test that list names. A new spec in a split leg (`audit`, `audit-interaction`) goes into a
+      # slot (or a new slot) here.
       #
       # Slot names: lower-case words and digits joined by single hyphens, never `--` — the artifact
       # names below use `--` as the separator so `audit--*` cannot match `audit-interaction--all`.
@@ -743,6 +744,16 @@ jobs:
               ["permissions-selftest-public", "e2e/audit/permissions.spec.ts e2e/audit/predicate-selftest.spec.ts e2e/audit/public.spec.ts"],
               ["vitals-1", "e2e/audit/vitals.spec.ts --shard=1/2"],
               ["vitals-2", "e2e/audit/vitals.spec.ts --shard=2/2"],
+            ],
+            // `audit-interaction` was the slowest leg once `audit` was split: 29 test-minutes on one
+            // worker, 37 min of job (release-gate run 51615565967: inert 13.8, filters-fuzz 6.3,
+            // destructive 6.1, filters 3.2). Two slots of ~15 minutes each. `inert` is alone because
+            // it is the largest file and one stateful pass (its floor test reads the whole file's
+            // records); it seeds what `destructive.spec.ts` would have left in the org when that file
+            // is not in its job (see inert.spec.ts's `beforeAll`). The other three keep their order.
+            "audit-interaction": [
+              ["inert", "e2e/audit/inert.spec.ts"],
+              ["destructive-filters-fuzz", "e2e/audit/destructive.spec.ts e2e/audit/filters.spec.ts e2e/exercise/filters-fuzz.spec.ts"],
             ],
           };
           const legs = JSON.parse(process.env.INCLUDE || "[]");

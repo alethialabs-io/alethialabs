@@ -391,6 +391,12 @@ const projects = [
 	// `exercise/filters-fuzz.spec.ts` (PX-L2, #9380) joins it for the same reason as F8–F10: it
 	// ACTIVATES facet options on every filter-standard list. Its path sorts after `audit/`, so in this
 	// serial project it runs after R8 has counted its controls, and the rows it seeds cannot move them.
+	//
+	// The release gate runs this project in two SLOTS (release-gate.yml's `slots` step), each a
+	// separate job with its own database: `inert.spec.ts` alone, and the other three in this order.
+	// The order above is therefore the order of one run of the whole project; in the gate, R8's org is
+	// shaped by `inert.spec.ts` itself (it seeds what `destructive.spec.ts` would have left there),
+	// and the fuzz's rows cannot reach R8 at all, because they are in a different database.
 	{
 		name: "audit-interaction",
 		testMatch: /(^|\/)(audit\/(destructive|filters|inert)|exercise\/filters-fuzz)\.spec\.ts$/,
