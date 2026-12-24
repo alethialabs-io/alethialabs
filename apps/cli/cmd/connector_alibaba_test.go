@@ -55,3 +55,19 @@ func TestAlibabaConnectorModuleEmbedded(t *testing.T) {
 		t.Error("embedded Alibaba module pins a literal oidc:sub; it must pin var.alethia_connector_subject")
 	}
 }
+
+// TestAlibabaDefaultRegionIsEU pins the EU-first default: `--terraform` without `--region` prints
+// `-var "region=eu-central-1"` (Frankfurt), and the module's own default agrees, so a person who
+// runs the module by hand without the flag lands in the same region the CLI would have chosen.
+func TestAlibabaDefaultRegionIsEU(t *testing.T) {
+	if defaultAlibabaRegion != "eu-central-1" {
+		t.Errorf("defaultAlibabaRegion = %q, want eu-central-1", defaultAlibabaRegion)
+	}
+	if !strings.Contains(connector.AlibabaConnectorModule, `default     = "eu-central-1"`) {
+		t.Error("embedded Alibaba module's region variable does not default to eu-central-1")
+	}
+	flag := connectorAlibabaCmd.Flags().Lookup("region")
+	if flag == nil || !strings.Contains(flag.Usage, "eu-central-1") {
+		t.Errorf("--region usage does not name the eu-central-1 default")
+	}
+}
