@@ -24,7 +24,7 @@ var (
 )
 
 const (
-	defaultAlibabaRegion = "cn-hangzhou"
+	defaultAlibabaRegion = "eu-central-1"
 	alibabaCloudShellURL = "https://shell.alibabacloud.com"
 )
 
@@ -190,7 +190,7 @@ func promptAlibabaRoleArn() (string, error) {
 func init() {
 	connectorCmd.AddCommand(connectorAlibabaCmd)
 	refuseHelpForHiddenCloud(connectorAlibabaCmd, alibabaConnector.Slug)
-	connectorAlibabaCmd.Flags().StringVar(&connectorAlibabaRegion, "region", "", "Alibaba region for the RAM provider (default cn-hangzhou)")
+	connectorAlibabaCmd.Flags().StringVar(&connectorAlibabaRegion, "region", "", "Alibaba region for the RAM provider (default eu-central-1)")
 	connectorAlibabaCmd.Flags().StringVar(&connectorAlibabaRoleArn, "role-arn", "", "ARN of a RAM role you already created — submits it instead of prompting (the flag form of --manual)")
 	connectorAlibabaCmd.Flags().StringVar(&connectorAlibabaDir, "dir", "", "Directory to write the OpenTofu module into (--terraform; default ./alethia-alibaba-connector)")
 	connectorAlibabaCmd.Flags().BoolVar(&connectorAlibabaManual, "manual", false, "Run setup in the Alibaba Cloud Shell and paste the result")
