@@ -73,3 +73,8 @@ output "node_pool_spot_price_limit_count" {
   description = "Number of spot_price_limit blocks rendered on the node pool."
   value       = length(alicloud_cs_kubernetes_node_pool.default.spot_price_limit)
 }
+
+output "encryption_provider_key" {
+  description = "KMS key id the cluster was planned to encrypt Kubernetes Secrets under (null when off)."
+  value       = alicloud_cs_managed_kubernetes.this.encryption_provider_key
+}
