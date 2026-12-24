@@ -31,6 +31,7 @@ vi.mock("@/lib/authz/activity", async () => {
 });
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => "service-db") }));
 vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn() }));
+vi.mock("@/lib/deletion/organization-purge", () => ({ purgeDeletedOrganization: vi.fn(async () => null) }));
 
 import { deleteOrganization } from "@/app/server/actions/org-settings";
 import { emitActionEvent } from "@/lib/alerts/emit";
@@ -39,6 +40,7 @@ import { recordActivity } from "@/lib/authz/activity";
 import { currentActor } from "@/lib/authz/guard";
 import type { DeleteBlocker } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
+import { purgeDeletedOrganization } from "@/lib/deletion/organization-purge";
 
 const RUNNER: DeleteBlocker = {
 	kind: "runner",
@@ -72,12 +74,24 @@ describe("deleteOrganization asks the blocker list on confirm", () => {
 		expect(auth.handler).not.toHaveBeenCalled();
 		expect(recordActivity).not.toHaveBeenCalled();
 		expect(emitActionEvent).not.toHaveBeenCalled();
+		expect(purgeDeletedOrganization).not.toHaveBeenCalled();
 	});
 
 	it("nothing blocks → the organization is deleted", async () => {
 		vi.mocked(listDeleteBlockers).mockResolvedValue([]);
 		expect(await deleteOrganization({})).toEqual({ ok: true, data: { deleted: true } });
 		expect(auth.handler).toHaveBeenCalledTimes(1);
+		// Its projects and runners carry no foreign key to the organization, so they are purged here.
+		expect(purgeDeletedOrganization).toHaveBeenCalledWith("service-db", "org-1");
+	});
+
+	it("purges nothing when better-auth refuses the delete (an admin, not the owner)", async () => {
+		vi.mocked(listDeleteBlockers).mockResolvedValue([]);
+		vi.mocked(auth.handler).mockResolvedValue(
+			Response.json({ code: "YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_ORGANIZATION" }, { status: 403 }),
+		);
+		expect(await deleteOrganization({})).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		expect(purgeDeletedOrganization).not.toHaveBeenCalled();
 	});
 
 	it("does not list what is in the organization for someone the PDP refuses", async () => {

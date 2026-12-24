@@ -48,6 +48,7 @@
 				"$TURBO_ROOT$/deploy/selfhost/secrets.manifest",
 				"$TURBO_ROOT$/deploy/selfhost/secrets.sh",
 				"$TURBO_ROOT$/docs/exercise/state-machines.md",
+				"$TURBO_ROOT$/test/exercise/state/api/*.mts",
 				"$TURBO_ROOT$/docs/legal/GDPR_ACCOUNTABILITY.md",
 				"$TURBO_ROOT$/examples/addons/**",
 				"$TURBO_ROOT$/infra/config-carriage-exclusions.yaml",
