@@ -12,11 +12,11 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
-const SCRIPT = fileURLToPath(new URL("../../../../infra/connector/gcp/alethia-gcp-setup.sh", import.meta.url));
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "../../../../infra/connector/gcp/alethia-gcp-setup.sh");
 const ORG = "11111111-2222-3333-4444-555555555555";
 const ISSUER = "https://alethia.example.com/api/oidc";
 
@@ -48,7 +48,7 @@ describe("alethia-gcp-setup.sh re-run", () => {
 			encoding: "utf8",
 			env: { PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`, GCLOUD_LOG: log, NO_COLOR: "1", HOME: dir },
 		});
-		expect(run.status, run.stderr).toBe(0);
+		expect({ status: run.status, stderr: run.status === 0 ? "" : run.stderr }).toEqual({ status: 0, stderr: "" });
 
 		const calls = readFileSync(log, "utf8").split("\n");
 		const update = calls.find((c) => c.includes("providers update-oidc"));
