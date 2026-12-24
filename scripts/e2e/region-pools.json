@@ -4,7 +4,7 @@
     "rotate=true: a scheduled run with no pinned region picks a weighted entry. rotate=false: it always takes entries[0]; the other entries are used only by the capacity retry. Set rotate=true only after every entry has one green run.",
     "retry=true: when a leg ends CAPACITY (the runner's CAPACITY_VERDICT_BANNER), the rollup re-dispatches it ONCE in a different entry. Leave it false where a retry would bill a card (gcp, alibaba: no credits) or where no other entry exists.",
     "skip_dimensions (+ skip_why): dimensions an entry must NOT be used for — e.g. a region where the heavy shape is priced over the e2e cost ceiling. The resolver drops it for those dimensions (both the run's pick and the capacity retry), and REFUSES a dispatch that pins it, so the ceiling is never discovered after a runner has been spent.",
-    "sku: the node size the floor uses in that region (replaces the cheapest shape's instance type). Azure sizes come from `az vm list-skus` on subscription 13a20044 (2026-12-22): Standard_D2s_v5 has NO restriction in swedencentral and denmarkeast (both EU); westeurope/northeurope and most other EU regions are restricted for this subscription.",
+    "sku: the node size the floor uses in that region (replaces the cheapest shape's instance type). Azure sizes come from `az vm list-skus` on subscription 13a20044 (2026-12-22): Standard_D2s_v5 has NO restriction in swedencentral and denmarkeast (both EU); westeurope/northeurope and most other EU regions are restricted for this subscription. eastasia (2026-12-24): Standard_D2s_v5/E2s_v5 unrestricted and every Postgres Flexible burstable+GP size offered; it is where the Azure Chrome beta run passed (12-22), and the third entry because swedencentral returned AKSCapacityHeavyUsage day and night (runs 51291003807, 51483938283) while denmarkeast refuses the full bar's Postgres size (SkuNotAvailable, run 51321031017; region-access tickets 2612230050000788/805 open).",
     "aws is ONE region on purpose: the alethia-e2e-nightly role is region-locked to us-east-1 (aws:RequestedRegion, infra/aws-e2e). Widening it is an IaC change to that guard, not an entry here.",
     "gcp is not here: its zones rotate in the `Pick the gcp zone` step (vars.E2E_GCP_ZONES, test/e2e/cmd/gcpzone).",
     "The orphan reaper discovers azure (subscription-wide) and hetzner (account-wide) without a region, so extra entries there need no reaper change. aws and alibaba discovery is REGIONAL: a second entry for them must come with the reaper sweeping it (e2e-orphan-reaper.yml `Resolve the region`) — the self-test refuses one until then."
@@ -19,7 +19,8 @@
         "region": "denmarkeast",
         "sku": "Standard_D2s_v5",
         "weight": 1
-      }
+      },
+      { "region": "eastasia", "sku": "Standard_D2s_v5", "weight": 1 }
     ]
   },
   "hetzner": {
