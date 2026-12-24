@@ -13,10 +13,16 @@
 // revokes the previous token at once; every refresher sharing the credential is due at the same
 // moment, so they pick up the new one within minutes of each other.
 //
-// The rotation runs inside a transaction holding the credential's row lock, so two concurrent mints
-// never rotate the same token twice — a second rotation with an already-rotated token would make
-// GitLab revoke the whole family. The new token is written in that transaction, before the lock is
-// released.
+// The rotation runs inside a transaction holding the credential's advisory lock, so two concurrent
+// mints never rotate the same token twice — a second rotation with an already-rotated token would make
+// GitLab revoke the whole family. The lock is an ADVISORY one, not the row's, for one reason: the new
+// token must be stored the moment GitLab returns it. GitLab has already revoked the previous token by
+// then, so a token held only in an open transaction is lost if that transaction then fails to commit
+// (a timeout, a dropped connection) — and with it the credential. So the new token is written at once,
+// on its own autocommitted statement (retried), while the advisory lock is still held; the row lock
+// would have blocked that statement behind the transaction holding it. A second mint TRIES the lock
+// and, while it is held, waits outside any transaction and tries again; once it gets the lock it reads
+// the row, so it sees the stored token and does not rotate.
 //
 // BITBUCKET. Each call mints a fresh two-hour token from the org's OAuth consumer. Its scopes are
 // checked on every mint: a consumer whose permissions were widened after it was saved is refused.
@@ -78,6 +84,67 @@ export type BotTokenOutcome =
 export interface BotMintOptions {
 	now?: Date;
 	fetchImpl?: FetchLike;
+}
+
+/** How many times a mint tries for a credential's lock before answering `unavailable`. */
+export const GITLAB_LOCK_ATTEMPTS = 5;
+/** How long a mint waits between those tries. GitLab's rotate answers in well under a second. */
+export const GITLAB_LOCK_RETRY_MS = 400;
+
+/** Resolves after `ms`. */
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** How many times the console tries to store a token GitLab has just rotated before giving up. */
+export const GITLAB_STORE_ATTEMPTS = 3;
+
+/** The advisory-lock key of credential `id`: one per credential, in the console's own namespace. */
+function rotationLockKey(id: string) {
+	return sql`hashtextextended(${`git_bot_credential:${id}`}, 0)`;
+}
+
+/** The fields a successful rotation stores on the credential. */
+interface RotatedWrite {
+	token: string;
+	tokenId: string;
+	expiresAt: Date;
+	now: Date;
+	scopeProblem: string | null;
+}
+
+/**
+ * Stores the token GitLab has just rotated to, on its own statement and outside any transaction, so it
+ * is durable before anything else can fail. Retried: the previous token is already revoked, and this
+ * one is the only copy. Answers whether it was stored.
+ */
+async function storeRotatedToken(id: string, w: RotatedWrite): Promise<boolean> {
+	// Stored even when its scopes are now wrong: it is the only copy. It is never served: the credential
+	// is marked `revoked` in the same write, so the next request (which would find the token freshly
+	// rotated and not yet due) refuses too, until a person replaces it.
+	const status: GitBotCredentialStatus = w.scopeProblem === null ? "active" : "revoked";
+	for (let attempt = 1; attempt <= GITLAB_STORE_ATTEMPTS; attempt++) {
+		try {
+			await getServiceDb()
+				.update(gitBotCredentials)
+				.set({
+					secret: encryptSecret({ token: w.token }),
+					token_id: w.tokenId,
+					token_expires_at: w.expiresAt,
+					rotated_at: w.now,
+					last_used_at: w.now,
+					last_error: w.scopeProblem,
+					status,
+					updated_at: sql`now()`,
+				})
+				.where(eq(gitBotCredentials.id, id));
+			return true;
+		} catch (error) {
+			log.warn("bot-token: storing the rotated GitLab token failed", { credential_id: id, attempt, error: String(error) });
+		}
+	}
+	log.error("bot-token: the rotated GitLab token was not stored; the credential must be replaced", { credential_id: id });
+	return false;
 }
 
 /** Records a failure (and, when `revoked`, the credential's state) on the credential. */
@@ -161,8 +228,43 @@ async function gitlabToken(
 	opts: BotMintOptions,
 ): Promise<BotTokenOutcome> {
 	const now = opts.now ?? new Date();
+	let decision: GitlabDecision | null = null;
+	for (let attempt = 1; attempt <= GITLAB_LOCK_ATTEMPTS && decision === null; attempt++) {
+		if (attempt > 1) await sleep(GITLAB_LOCK_RETRY_MS);
+		decision = await gitlabDecision(id, namespace, owner, now, opts);
+	}
+	if (decision === null) {
+		// Another mint held the credential throughout: it is rotating, and its token is what to serve.
+		return {
+			kind: "failed",
+			reason: "unavailable",
+			message: "The GitLab bot token is being rotated by another request. Try again in a minute.",
+		};
+	}
+	if (decision.failure !== null) {
+		log.warn("bot-token: the GitLab token was not rotated", { credential_id: id, reason: decision.failure.reason });
+		await recordFailure(id, decision.failure.message, decision.failure.revoked);
+	}
+	return decision.outcome;
+}
+
+/**
+ * One try at serving (and rotating) credential `id`'s token under its advisory lock; null when another
+ * mint holds the lock. A waiting mint does not hold a connection while it waits, so a burst of mints
+ * cannot take every connection the holder needs to store what it rotated.
+ */
+async function gitlabDecision(
+	id: string,
+	namespace: string,
+	owner: "group" | "project",
+	now: Date,
+	opts: BotMintOptions,
+): Promise<GitlabDecision | null> {
 	const gitlabBaseUrl = configuredGitProviderHosts().gitlabBaseUrl;
-	const decision = await getServiceDb().transaction(async (tx): Promise<GitlabDecision> => {
+	return getServiceDb().transaction(async (tx): Promise<GitlabDecision | null> => {
+		// Serialises every mint of this credential until the transaction ends (see the file header).
+		const lock = await tx.execute<{ locked: boolean }>(sql`select pg_try_advisory_xact_lock(${rotationLockKey(id)}) as locked`);
+		if (!lock[0]?.locked) return null;
 		const [row] = await tx
 			.select({
 				secret: gitBotCredentials.secret,
@@ -172,8 +274,7 @@ async function gitlabToken(
 			})
 			.from(gitBotCredentials)
 			.where(eq(gitBotCredentials.id, id))
-			.limit(1)
-			.for("update");
+			.limit(1);
 		if (!row || row.status !== "active") return { outcome: { kind: "not_connected" }, failure: null };
 		const current = decryptSecret(row.secret).token ?? "";
 		const tokenExpiry = row.token_expires_at?.getTime() ?? now.getTime();
@@ -195,24 +296,14 @@ async function gitlabToken(
 		);
 		if (rotated.ok) {
 			const scopeProblem = gitlabScopeProblem(rotated.value.scopes);
-			// Stored even when its scopes are now wrong: the previous token is already revoked, and this one
-			// is the only copy. It is never served: the credential is marked `revoked` in the same write, so
-			// the next request (which would find the token freshly rotated and not yet due) refuses too,
-			// until a person replaces it.
-			const status: GitBotCredentialStatus = scopeProblem === null ? "active" : "revoked";
-			await tx
-				.update(gitBotCredentials)
-				.set({
-					secret: encryptSecret({ token: rotated.value.token }),
-					token_id: rotated.value.tokenId,
-					token_expires_at: rotated.value.expiresAt,
-					rotated_at: now,
-					last_used_at: now,
-					last_error: scopeProblem,
-					status,
-					updated_at: sql`now()`,
-				})
-				.where(eq(gitBotCredentials.id, id));
+			// Written NOW, outside this transaction, before anything else here can fail.
+			await storeRotatedToken(id, {
+				token: rotated.value.token,
+				tokenId: rotated.value.tokenId,
+				expiresAt: rotated.value.expiresAt,
+				now,
+				scopeProblem,
+			});
 			if (scopeProblem !== null) {
 				return { outcome: { kind: "failed", reason: "scope_refused", message: scopeProblem }, failure: null };
 			}
@@ -242,11 +333,6 @@ async function gitlabToken(
 		}
 		return { outcome: { kind: "failed", reason: failure.reason, message: failure.message }, failure };
 	});
-	if (decision.failure !== null) {
-		log.warn("bot-token: the GitLab token was not rotated", { credential_id: id, reason: decision.failure.reason });
-		await recordFailure(id, decision.failure.message, decision.failure.revoked);
-	}
-	return decision.outcome;
 }
 
 /** Mints a Bitbucket token from credential `id`'s consumer. */
