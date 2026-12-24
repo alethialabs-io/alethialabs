@@ -168,7 +168,7 @@ function selfTest() {
 	ok("...and allowed for another", resolve(c, { provider: "az", seed: "1", dimension: "floor", pinned: "dk" }).region === "dk");
 	// Azure's full-bar ceiling is $650/mo (#9888), above denmarkeast's $605.76 max-config estimate, so
 	// the full bar's capacity retry may land there when swedencentral is out of AKS capacity.
-	ok("the committed azure pool retries the full bar outside swedencentral", ["denmarkeast", "eastasia"].includes(resolve(committed, { provider: "azure", seed: "1", dimension: "full", exclude: "swedencentral" }).region));
+	ok("the committed azure pool retries the full bar outside swedencentral", resolve(committed, { provider: "azure", seed: "1", dimension: "full", exclude: "swedencentral" }).region === "denmarkeast");
 	throws("refuses skip_dimensions without a skip_why", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["full"] }] } }));
 	throws("refuses a pool whose every entry skips the floor", () => validatePools({ z: { rotate: true, retry: false, entries: [{ region: "a", weight: 1, skip_dimensions: ["floor"], skip_why: "x" }] } }));
 	throws("refuses retry=true with one entry", () => validatePools({ z: { rotate: false, retry: true, entries: [{ region: "a", weight: 1 }] } }));
