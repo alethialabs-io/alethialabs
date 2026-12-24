@@ -9,9 +9,8 @@ Identity Pool trusts the Alethia OIDC issuer, so no service account key is ever 
 ## Before you begin
 
 - You can enable APIs, create service accounts and Workload Identity Pools, and grant IAM roles in
-  the project. Owner has all of these.
-- The project has a billing account linked. Google Cloud does not turn on the Kubernetes Engine,
-  Compute Engine or Cloud SQL APIs in a project without one, and the setup stops at that step.
+  the project.
+- The project has a billing account linked. Without one, the setup cannot enable the APIs.
 - Your Alethia role can manage connections (`manage_identities`).
 - You know the project ID.
 
@@ -67,7 +66,7 @@ submits a configuration you already have. See
 
 | Resource | Value |
 | --- | --- |
-| Google Cloud APIs | The setup turns on every API the templates use, among them Kubernetes Engine (`container.googleapis.com`), Compute Engine, Cloud SQL, Memorystore, Cloud DNS, Secret Manager, Artifact Registry, Cloud KMS, Pub/Sub, Firestore and the IAM and STS APIs that federation needs. Alethia cannot turn on an API itself; see [Optional APIs you enable yourself](#optional-apis-you-enable-yourself). |
+| Google Cloud APIs | Every API the templates use, such as `container.googleapis.com`. |
 | Workload Identity Pool and OIDC provider | `alethia-pool`, `alethia-oidc-provider`. Issuer `https://alethialabs.io/api/oidc`, audience `alethia-gcp-wif`. The provider admits only Alethia connector subjects; the service account is bound to your organization's subject `alethia:connector:org:<organization id>` alone. |
 | Provisioner service account | `alethia-provisioner`, which the pool may impersonate. |
 | Application database account | `alethia-appdb`, for [password-free Cloud SQL](#password-free-cloud-sql). |
