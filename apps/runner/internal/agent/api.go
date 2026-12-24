@@ -433,8 +433,9 @@ func (c *RunnerAPIClient) DownloadPlanArtifact(jobID, destPath string) error {
 type GitToken struct {
 	Token    string
 	Provider string
-	// Source is "installation" when the token is a GitHub App installation token (#8231), which the
-	// in-cluster refresher can renew (#9423); "" otherwise.
+	// Source is "installation" when the token is a GitHub App installation token (#8231), and "bot"
+	// when it was minted from the org's GitLab or Bitbucket bot credential (#9434); the in-cluster
+	// refresher can renew both (#9423). "" otherwise (the job owner's OAuth token).
 	Source string
 }
 

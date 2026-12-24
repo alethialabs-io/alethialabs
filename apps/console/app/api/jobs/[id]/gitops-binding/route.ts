@@ -19,9 +19,11 @@
 // route mints nothing more for that ServiceAccount. Deleting an absent binding answers 200.
 //
 // Who may call: only the runner that owns the job, only for a DEPLOY job that is running, and only
-// for repos the job references and that resolve to github.com — the refresher mints GitHub App tokens
-// only (ruling B, 2026-12-16). Every write is on the service role; the bind-org trigger refuses a
-// row whose environment is in another org.
+// for repos the job references and that resolve to github.com (read through the GitHub App, ruling B,
+// 2026-12-16), or to GitLab or Bitbucket under one of the org's active bot credentials (#9434). A
+// GitLab or Bitbucket repo no bot credential covers is refused: the only other token for it is a
+// person's, which is never renewed in a cluster. Every write is on the service role; the bind-org
+// trigger refuses a row whose environment is in another org.
 
 import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -34,6 +36,7 @@ import {
 	projectAddons,
 	projectRepositories,
 } from "@/lib/db/schema";
+import { botCredentialCovers } from "@/lib/git/bot-token/mint";
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
 import { repoHostForLog, resolveGitProvider } from "@/lib/git/provider-host";
 import {
@@ -200,11 +203,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 				return refuse(403, "git_repo_not_authorized", "A repository is not one this job references.");
 			}
 			const resolved = resolveGitProvider(repo, hosts);
-			if (!resolved.ok || resolved.provider !== "github") {
+			if (!resolved.ok) {
 				return refuse(
 					422,
 					"provider_not_supported",
-					"Only github.com repositories read through the Alethia GitHub App are refreshed in-cluster.",
+					"Only GitHub, GitLab and Bitbucket repositories are refreshed in-cluster.",
+				);
+			}
+			if (resolved.provider !== "github" && !(await botCredentialCovers(job.org_id, repo))) {
+				return refuse(
+					422,
+					"bot_not_connected",
+					"A GitLab or Bitbucket repository is refreshed in-cluster only under one of the organization's bot credentials, and none covers this one.",
 				);
 			}
 		}

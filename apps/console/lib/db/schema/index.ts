@@ -72,6 +72,7 @@ export * from "./widgets";
 export * from "./cost";
 export * from "./design-proposals";
 export * from "./git-app";
+export * from "./git-bot-credentials";
 export * from "./gitops-credential-bindings";
 export * from "./cli-idempotency";
 export * from "./inspector";

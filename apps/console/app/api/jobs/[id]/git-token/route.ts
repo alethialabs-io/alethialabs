@@ -19,6 +19,7 @@ import {
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import { log } from "@/lib/observability/log";
 import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
+import { botReadTokenForOrg } from "@/lib/git/bot-token/mint";
 import { snapshotAppsRepo, snapshotGitChartRepos } from "@/lib/jobs/referenced-repos";
 
 /**
@@ -181,8 +182,9 @@ function flatRepo(snapshot: Record<string, unknown>): string {
  * the repo's host resolved to, which the runner's git client needs to pick the username it sends with
  * the token. A github.com repo that a GitHub App installation bound to the job's org lists gets an
  * installation token for that repo alone (`source: "installation"`); any other github.com repo gets
- * no token (#8231). A GitLab or Bitbucket repo gets the job owner's OAuth token from their linked
- * account.
+ * no token (#8231). A GitLab or Bitbucket repo one of the org's bot credentials covers gets a read token
+ * from that credential (`source: "bot"`, #9434), which the in-cluster refresher can renew; any other
+ * GitLab or Bitbucket repo gets the job owner's OAuth token from their linked account.
  */
 export async function POST(
 	req: Request,
@@ -365,6 +367,33 @@ export async function POST(
 				org_id: job.org_id ?? undefined,
 			});
 			return NextResponse.json({ token: null });
+		}
+
+		// A GitLab or Bitbucket repo the org's bot credential covers is read with the bot's token (#9434),
+		// never the owner's: that is the token the deploy writes into ArgoCD's repository Secret, and the
+		// in-cluster refresher renews it. A covered repo whose bot cannot mint is an error, not a fallback
+		// to the owner's OAuth token, for the same reason as the GitHub App path above.
+		if (job.org_id) {
+			const bot = await botReadTokenForOrg(job.org_id, repoUrl);
+			if (bot.kind === "token") {
+				return NextResponse.json({ token: bot.token, provider: gitProvider, source: "bot" });
+			}
+			if (bot.kind === "failed") {
+				log.warn("git-token: the org's bot credential covers this repository but minted no token", {
+					job_id: jobId,
+					org_id: job.org_id,
+					provider: gitProvider,
+					reason: bot.reason,
+				});
+				return NextResponse.json(
+					{
+						error: `${bot.message} No git token was issued.`,
+						code: "git_bot_token_failed",
+						reason: bot.reason,
+					},
+					{ status: 502 },
+				);
+			}
 		}
 
 		// Better Auth returns a fresh (auto-refreshed) token from the owner's linked `account`,

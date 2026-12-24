@@ -32,7 +32,7 @@ GitHub repositories, [install the GitHub app](/guides/git/install-the-github-app
 | Use | Detail |
 | --- | --- |
 | Repository lists | The project form and the canvas list GitLab and Bitbucket repositories from the provider. GitHub repositories come from the [GitHub app](/guides/git/install-the-github-app). |
-| GitOps | ArgoCD reads your GitLab and Bitbucket repositories with the token and syncs changes. |
+| GitOps | ArgoCD reads your GitLab and Bitbucket repositories with the token and syncs changes, unless a [bot credential](/guides/connectors/git-bot-credentials) covers the repository. |
 | Templates | Alethia can read infrastructure templates from your GitLab and Bitbucket repositories. |
 
 Alethia never reads a GitHub repository with your GitHub token. It reads GitHub repositories only
@@ -58,4 +58,6 @@ repository access, which comes from the GitHub app.
 ## Related
 
 - [Repositories](/guides/design-project/repositories): pick the repositories a project deploys.
+- [Bot credentials for GitLab and Bitbucket](/guides/connectors/git-bot-credentials): keep ArgoCD
+  syncing without your personal token.
 - [GitOps with ArgoCD](/concepts/gitops-argocd): how ArgoCD uses the repository.

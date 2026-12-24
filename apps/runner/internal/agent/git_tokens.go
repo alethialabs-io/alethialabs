@@ -41,8 +41,9 @@ func (w *Runner) fetchRepoToken(jobID, repoURL string, stderr io.Writer) GitToke
 //     (DeployParams.GitRepoTokens). A repo with no token has no entry;
 //   - providers maps every repo that got a token, the apps repo included, to the provider the
 //     console named for it (ProjectConfig.GitProviders), which picks the username sent with it;
-//   - appRepos lists the repos ArgoCD reads (the apps repo and each BYO git chart repo) whose token is
-//     a GitHub App installation token — the ones the in-cluster refresher can renew (#9423).
+//   - appRepos lists the repos ArgoCD reads (the apps repo and each BYO git chart repo) whose token the
+//     in-cluster refresher can renew: a GitHub App installation token (#9423), or a token from the
+//     org's GitLab or Bitbucket bot credential (#9434). A person's OAuth token is never renewed.
 func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr io.Writer) (appsToken string, repoTokens, providers map[string]string, appRepos []string) {
 	fetched := map[string]GitToken{}
 	providers = map[string]string{}
@@ -85,7 +86,7 @@ func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr i
 			continue
 		}
 		seen[repo] = true
-		if t := fetched[repo]; t.Token != "" && t.Source == gitTokenSourceInstallation {
+		if t := fetched[repo]; t.Token != "" && renewableInCluster(t.Source) {
 			appRepos = append(appRepos, repo)
 		}
 	}
@@ -94,6 +95,17 @@ func (w *Runner) deployGitTokens(jobID string, vc *types.ProjectConfig, stderr i
 
 // gitTokenSourceInstallation is the git-token route's `source` for a GitHub App installation token.
 const gitTokenSourceInstallation = "installation"
+
+// gitTokenSourceBot is the git-token route's `source` for a token minted from the org's GitLab or
+// Bitbucket bot credential (#9434).
+const gitTokenSourceBot = "bot"
+
+// renewableInCluster reports whether a token of this git-token `source` can be renewed by the
+// in-cluster refresher: the console mints both kinds again on the refresher's request, without the
+// job owner. Any other source (the owner's OAuth token, "") cannot be.
+func renewableInCluster(source string) bool {
+	return source == gitTokenSourceInstallation || source == gitTokenSourceBot
+}
 
 // iacRepoTokens is the GitRepoTokens a PLAN needs: the BYO IaC module repo's own token, or an
 // empty map when the plan clones no customer module (a bundled-template plan touches no repo).
