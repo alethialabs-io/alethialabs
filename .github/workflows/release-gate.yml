@@ -44,6 +44,11 @@ name: Release gate
 # the exact shape ci.yml's `e2e-browser` job proved. The repo is public, so the runner minutes are
 # free; nothing here needs a sandbox environment, a staging server, or a cloud credential.
 #
+# A LEG IS ONE OR MORE SLOTS, AND ONE VERDICT. The `slot` jobs run the tests (a long leg is split
+# into several slots that run side by side — see the `slots` step); the `gate` job, which owns the
+# `Release gate (<leg>)` context, merges a leg's slot reports with `playwright merge-reports` and runs
+# the ratchet on the merged result. Every verdict therefore arrives when the last slot finishes.
+#
 # GREEN-BY-RATCHET. The suites were 39% green when this landed (apps/console/docs/qa/findings.md).
 # Every leg therefore fails on REGRESSION against apps/console/e2e/gate-baseline.json rather than
 # on absolute red — scripts/e2e-ratchet.mjs holds the rules — so the gate can be required from the
@@ -290,6 +295,7 @@ jobs:
     outputs:
       include: ${{ steps.pick.outputs.include }}
       run: ${{ steps.pick.outputs.run }}
+      slots: ${{ steps.slots.outputs.slots }}
     steps:
       # NO CHECKOUT. This job used to check the tree out for one question — which directories the
       # console is compiled from — and that question belonged to the `require-label` step, which
@@ -699,50 +705,71 @@ jobs:
           summarise(md);
           EOF
 
-  gate:
-    name: Release gate (${{ matrix.project }})
+      # THE SLOTS: how each chosen leg is split into jobs that run at the same time. The `audit` leg
+      # took ~90 minutes in one job (release-gate run 51294105029: 82 test-minutes on one worker) while
+      # the other legs took 6 to 33, and every promotion waited on it.
+      #
+      # A slot is one job of the `slot` matrix below: its own runner, its own Postgres, its own
+      # console, its own setup persona. It runs `matrix.args` plus `select` — spec files, and for a
+      # file whose tests are independent, a Playwright `--shard=k/n` of it — writes a BLOB report, and
+      # the `gate` job merges every slot of a leg back into ONE results.json, which is what the ratchet
+      # reads. A leg with no row here runs as a single slot, `all`, exactly as before.
+      #
+      # WHY FILES, NOT `--shard` OVER THE WHOLE LEG. Playwright shards by test GROUP and balances by
+      # test COUNT; every audit spec but vitals is one group (the project is not fully parallel, for
+      # reasons its config states), and the counts are nothing like the durations — behaviour.spec is
+      # 146 tests in 19 minutes, vitals.spec 48 tests in 33 (release-gate run 51294105029). `--shard=k/5`
+      # over the leg would put behaviour in one shard and leave another empty. So the slots are the
+      # files, balanced by measured minutes, and vitals.spec — whose route tests are independent and
+      # marked parallel for exactly this — is split with `--shard` within its own two slots.
+      #
+      # A SPEC NO SLOT SELECTS CANNOT GO MISSING QUIETLY. Each slot also writes the leg's FULL
+      # `--list`, and the ratchet's rule 9 (`--listed`) fails the leg when the merged run lacks any
+      # test that list names. Add a new audit spec to a slot (or a new slot) here.
+      #
+      # Slot names: lower-case words and digits joined by single hyphens, never `--` — the artifact
+      # names below use `--` as the separator so `audit--*` cannot match `audit-interaction--all`.
+      - id: slots
+        name: Split each chosen leg into slots (one job each, merged again by the gate)
+        env:
+          INCLUDE: ${{ steps.pick.outputs.include }}
+        run: |
+          node - <<'EOF'
+          const fs = require("node:fs");
+          const SLOTS = {
+            audit: [
+              ["behaviour", "e2e/audit/behaviour.spec.ts"],
+              ["routes", "e2e/audit/routes.spec.ts"],
+              ["permissions-selftest-public", "e2e/audit/permissions.spec.ts e2e/audit/predicate-selftest.spec.ts e2e/audit/public.spec.ts"],
+              ["vitals-1", "e2e/audit/vitals.spec.ts --shard=1/2"],
+              ["vitals-2", "e2e/audit/vitals.spec.ts --shard=2/2"],
+            ],
+          };
+          const legs = JSON.parse(process.env.INCLUDE || "[]");
+          const known = new Set(legs.map((l) => l.project));
+          const out = [];
+          for (const leg of legs) {
+            for (const [slot, select] of SLOTS[leg.project] ?? [["all", ""]]) {
+              if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slot)) { console.error(`::error::slot name "${slot}" must be lower-case words joined by single hyphens`); process.exit(1); }
+              out.push({ ...leg, slot, select, label: `${leg.project} · ${slot}` });
+            }
+          }
+          for (const key of Object.keys(SLOTS)) if (!known.has(key)) console.log(`slots for "${key}" unused: that leg is not running`);
+          console.log(out.map((s) => `${s.label}: ${s.select || "(the whole leg)"}`).join("\n"));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `slots=${JSON.stringify(out)}\n`);
+          EOF
+
+  slot:
+    name: Release gate slot (${{ matrix.label }})
     needs: [legs]
-    # The conjunct that decides whether the runner-hours are spent lives on the `legs` job's `if:`
-    # again (2026-11-22), so this job runs only below a `legs` that ran — a dispatch, a promotion PR,
-    # or a dev PR carrying a `release-gate:*` label. The two clauses here are defence in depth:
+    # ONE SLOT of one leg (the `slots` step above). Not a verdict: its test step is
+    # `continue-on-error`, it writes a blob report, and the `gate` job below merges a leg's slots and
+    # runs the ratchet on the result. Its name is deliberately not `Release gate (<leg>)` — that
+    # context belongs to the gate job alone, and guard-merge.sh, deploy-console.yml's receipt and
+    # check-required-checks.mjs all read exactly that name. A slot that dies early leaves its leg's
+    # gate RED, never green: the merged run then lacks that slot's tests (rule 9).
     #
-    #   · `run` is `yes` for exactly those three (the picker re-asks the same conjunct).
-    #   · the `labeled` clause: a `labeled` payload arrives only through release-gate-label.yml's
-    #     call (#7654), which admits the two gate labels alone. `legs` asks the same question; this
-    #     keeps the gate from running if either copy ever drifts.
-    #
-    # A SKIP HERE IS NON-REPORTING, AND deploy-console.yml's RECEIPT DEPENDS ON THAT. The receipt
-    # keeps the LATEST check-run per context name and refuses the production deploy unless all seven
-    # are `success`. So if a skipped `gate` reported seven `Release gate (<leg>)` check-runs, an
-    # innocuous label added to an already-green promotion PR would overwrite seven successes with
-    # seven skips and take production off the air.
-    #
-    # It does not, and this was measured on three heads rather than reasoned about, because moving
-    # the clause up here changed WHICH job is skipped and that is exactly the kind of change whose
-    # consequence nobody models. GitHub evaluates a job's `if:` BEFORE expanding its matrix, so a
-    # false `if:` yields ONE check-run under the literal, unexpanded name:
-    #
-    #   · #4572 head 563a6d9c, BEFORE this moved (`legs` itself skipped):
-    #       `Release gate (${{ matrix.project }})` — skipped. The seven never report.
-    #   · this branch, AFTER it moved, run 34480011384 (`legs` SUCCEEDED, `include` carried all
-    #     seven, `if:` false): identical — `Release gate (${{ matrix.project }})`, skipped.
-    #   · run 34351806933, where the gate actually ran: seven expanded names, six green.
-    #
-    # The matrix expands only when the job runs. Both before and after, a label leaves the seven
-    # contexts untouched and the receipt reads the successes that are already there.
-    #
-    # ⚠ THAT WAS TRUE OF THE RECEIPT AND FALSE OF THE MERGE BUTTON (#7654). The receipt asks the
-    # check-runs API for the latest run per NAME, and a skipped run's lone placeholder name collides
-    # with none of the seven. protect-main does not ask that question: a newer, skipped run of this
-    # workflow on the same head sha superseded the passing run's suite, and the seven required
-    # contexts read "Expected" (#7640). "Untouched" was a measurement of one reader, reported as a
-    # property of the commit. Since #7654 an unrelated label creates no run of this workflow at all,
-    # which closes both readings; see the header section on `labeled`.
-    # `success()` is written out, not implied (#5615): a red or skipped `legs` runs no leg, and a
-    # skipped `legs` (a draft, an unlabelled dev PR, an unrelated label) has no output at all.
-    # (It was load-bearing while `require-label` could fail `legs` after `pick` had already emitted
-    # `run=yes`; that step is gone, but the rule it taught stays.) scripts/ci/check-workflow-shape.mjs
-    # refuses this `if:` with the `success()` left unstated, so deleting it is visible.
+    # The `if:` is the gate job's, for the same reasons that job states below.
     if: >-
       success()
       && needs.legs.outputs.run == 'yes'
@@ -752,7 +779,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.legs.outputs.include) }}
+        include: ${{ fromJSON(needs.legs.outputs.slots) }}
     # Same hermetic recipe as ci.yml's e2e-browser job: a real Postgres, a production console booted
     # by the Playwright `webServer`, email-OTP with the code scraped from the teed log. OpenFGA is
     # left unset so the community PostgresRbacPDP is the authz engine.
@@ -952,6 +979,12 @@ jobs:
             echo "::error::--project=${{ matrix.project }} listed ${total:-0} test(s), below the floor of ${{ matrix.floor }} (testMatch drift?)"
             exit 1
           fi
+      # The leg's FULL test list, as JSON, whatever this slot selects: the gate compares the merged
+      # run against it (the ratchet's rule 9), so a slot that never reports is a red leg.
+      - name: List the whole leg's tests for the gate's merge (JSON)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: gate-list/list-${{ matrix.slot }}.json
+        run: pnpm -F console exec playwright test ${{ matrix.args }} --list --reporter=json > /dev/null
       # `continue-on-error` IS THE GREEN-BY-RATCHET MECHANISM, not a softened check.
       #
       # Playwright exits non-zero whenever ANY test fails, and the whole premise of this gate is
@@ -965,27 +998,156 @@ jobs:
       # ("no regression against the baseline") and the job was red anyway, on this step. The two
       # legs that passed, `hero` and `elench-ai`, are exactly the two with zero recorded failures.
       #
-      # It is safe because the ratchet below is not a summariser — it FAILS on every way this
-      # step can die. No `results.json` (a webServer that never booted, a config throw) is an
-      # unreadable file and exits 1; a report with no tests for the project raises rather than
-      # ratcheting clean; a suite that all-fails is 172+ regressions. And the `--list` floor
-      # guard above still fails HARD, before this step, so testMatch drift cannot reach here.
-      - name: Run the leg (Playwright boots `next start` via webServer)
+      # It is safe because the ratchet — now in the `gate` job, over the merged slots — is not a
+      # summariser: it FAILS on every way this step can die. No blob (a config throw) leaves no
+      # merged `results.json`, an unreadable file that exits 1; a report with no tests for the
+      # project raises rather than ratcheting clean; a slot whose tests never ran is rule 9; a suite
+      # that all-fails is 172+ regressions. And the `--list` floor guard above still fails HARD,
+      # before this step, so testMatch drift cannot reach here.
+      - name: Run this slot (Playwright boots `next start` via webServer)
         continue-on-error: true
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.slot }}.zip
         run: >-
           pnpm -F console exec playwright test
           ${{ matrix.args }}
+          ${{ matrix.select }}
           --workers=${{ matrix.workers }}
           --retries=${{ matrix.retries }}
-          --reporter=list,html,json,./e2e/reporters/qa-reporter.ts
-      # THE VERDICT. Not the exit code above — this step is the only thing that can fail the job:
+          --reporter=list,blob
+      # The slot's half of the verdict: its blob (every test, attachment and trace) and the leg's list.
+      # Uploaded whenever there is a workspace, so the gate sees what a red slot did measure.
+      - name: Upload the blob report and the leg's list for the gate's merge
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-gate-blob-${{ matrix.project }}--${{ matrix.slot }}
+          path: |
+            apps/console/blob-report/
+            apps/console/gate-list/
+          retention-days: 3
+      # What the specs wrote beside the report (the ui-audit-*.json sections, R11 candidates,
+      # traces of failures), per slot: these are files, not test results, so no merge reads them.
+      - name: Upload this slot's test-results (audit sections, screenshots, traces)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-gate-${{ matrix.project }}--${{ matrix.slot }}
+          path: apps/console/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  gate:
+    name: Release gate (${{ matrix.project }})
+    needs: [legs, slot]
+    # The conjunct that decides whether the runner-hours are spent lives on the `legs` job's `if:`
+    # again (2026-11-22), so this job runs only below a `legs` that ran — a dispatch, a promotion PR,
+    # or a dev PR carrying a `release-gate:*` label. The two clauses here are defence in depth:
+    #
+    #   · `run` is `yes` for exactly those three (the picker re-asks the same conjunct).
+    #   · the `labeled` clause: a `labeled` payload arrives only through release-gate-label.yml's
+    #     call (#7654), which admits the two gate labels alone. `legs` asks the same question; this
+    #     keeps the gate from running if either copy ever drifts.
+    #
+    # A SKIP HERE IS NON-REPORTING, AND deploy-console.yml's RECEIPT DEPENDS ON THAT. The receipt
+    # keeps the LATEST check-run per context name and refuses the production deploy unless all seven
+    # are `success`. So if a skipped `gate` reported seven `Release gate (<leg>)` check-runs, an
+    # innocuous label added to an already-green promotion PR would overwrite seven successes with
+    # seven skips and take production off the air.
+    #
+    # It does not, and this was measured on three heads rather than reasoned about, because moving
+    # the clause up here changed WHICH job is skipped and that is exactly the kind of change whose
+    # consequence nobody models. GitHub evaluates a job's `if:` BEFORE expanding its matrix, so a
+    # false `if:` yields ONE check-run under the literal, unexpanded name:
+    #
+    #   · #4572 head 563a6d9c, BEFORE this moved (`legs` itself skipped):
+    #       `Release gate (${{ matrix.project }})` — skipped. The seven never report.
+    #   · this branch, AFTER it moved, run 34480011384 (`legs` SUCCEEDED, `include` carried all
+    #     seven, `if:` false): identical — `Release gate (${{ matrix.project }})`, skipped.
+    #   · run 34351806933, where the gate actually ran: seven expanded names, six green.
+    #
+    # The matrix expands only when the job runs. Both before and after, a label leaves the seven
+    # contexts untouched and the receipt reads the successes that are already there.
+    #
+    # ⚠ THAT WAS TRUE OF THE RECEIPT AND FALSE OF THE MERGE BUTTON (#7654). The receipt asks the
+    # check-runs API for the latest run per NAME, and a skipped run's lone placeholder name collides
+    # with none of the seven. protect-main does not ask that question: a newer, skipped run of this
+    # workflow on the same head sha superseded the passing run's suite, and the seven required
+    # contexts read "Expected" (#7640). "Untouched" was a measurement of one reader, reported as a
+    # property of the commit. Since #7654 an unrelated label creates no run of this workflow at all,
+    # which closes both readings; see the header section on `labeled`.
+    # The status function is written out, not implied (#5615): a red or skipped `legs` runs no leg,
+    # and a skipped `legs` (a draft, an unlabelled dev PR, an unrelated label) has no output at all —
+    # so `needs.legs.result == 'success'` is asked by name. It is `!cancelled()` and not `success()`
+    # because of the `slot` job: `success()` would skip EVERY leg's gate when ONE slot failed, and a
+    # skipped gate reports one placeholder instead of seven red-or-green verdicts. With `!cancelled()`
+    # each leg is judged on its own slots, and a leg whose slot died is red here (rule 9 finds its
+    # tests missing). scripts/ci/check-workflow-shape.mjs refuses this `if:` with no status function.
+    if: >-
+      !cancelled()
+      && needs.legs.result == 'success'
+      && needs.legs.outputs.run == 'yes'
+      && (github.event.action != 'labeled'
+          || contains(fromJSON('["release-gate:run","release-gate:all"]'), github.event.label.name))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.legs.outputs.include) }}
+    # THE MERGE AND THE VERDICT for one leg: every slot's blob report merged into one results.json
+    # (Playwright's own `merge-reports`, the documented way to recombine a sharded run), then the
+    # ratchet on it. No database, no console, no browser — those were the slots'.
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `--` in the pattern is the separator the slot names may not contain, so `audit--*` never
+      # picks up `audit-interaction--all`.
+      - name: Download this leg's slot reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-gate-blob-${{ matrix.project }}--*
+          merge-multiple: true
+          path: ${{ runner.temp }}/gate
+      - name: Merge the slots into one report (html, the JSON the ratchet reads, the qa roll-up)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
+          GATE_DIR: ${{ runner.temp }}/gate
+        run: |
+          set -euo pipefail
+          ls -la "$GATE_DIR/blob-report" "$GATE_DIR/gate-list"
+          pnpm -F console exec playwright merge-reports --config playwright.config.ts \
+            --reporter=html,json,./e2e/reporters/qa-reporter.ts "$GATE_DIR/blob-report"
+      # THE VERDICT. Not the slots' exit codes — this step is the only thing that can fail the leg:
       # a regression against the committed baseline, a new test that did not pass, a skip that is
-      # neither a BUG fixme nor a recorded reason, or a recorded failure that now passes (move the
-      # ledger). Runs on failure too — that is when it matters.
+      # neither a BUG fixme nor a recorded reason, a recorded failure that now passes (move the
+      # ledger), or — rule 9, `--listed` — a test the leg's full `--list` names that no slot ran.
+      # Every slot lists the same tree; the first list is the one compared.
+      #
+      # The slots' test steps are `continue-on-error`, which is the green-by-ratchet mechanism and
+      # not a softened check: no merged `results.json` is an unreadable file and exits 1, a report
+      # with no tests for the project raises rather than ratcheting clean, and a suite that
+      # all-fails is a regression per test. The `--list` floor guard fails HARD in every slot.
       - name: Ratchet — no regression against apps/console/e2e/gate-baseline.json
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node scripts/e2e-ratchet.mjs --project=${{ matrix.project }} --results=apps/console/test-results/results.json --step-summary >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload the report, traces and the JSON the ratchet read
+        env:
+          GATE_DIR: ${{ runner.temp }}/gate
+        run: |
+          set -euo pipefail
+          listed=$(find "$GATE_DIR/gate-list" -name 'list-*.json' -print -quit 2>/dev/null || true)
+          if [ -z "$listed" ]; then
+            echo "::error::no slot of ${{ matrix.project }} uploaded the leg's --list, so the merged run cannot be checked for completeness"
+            exit 1
+          fi
+          node scripts/e2e-ratchet.mjs --project=${{ matrix.project }} --results=apps/console/test-results/results.json --listed="$listed" --step-summary >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the merged report and the JSON the ratchet read
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
