@@ -43,6 +43,7 @@ vi.mock("@/lib/authz/activity", async () => {
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 // The delete-blocker list (#6927) is its own unit (tests/lib/deletion/); nothing blocks here.
 vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn(async () => []) }));
+vi.mock("@/lib/deletion/organization-purge", () => ({ purgeDeletedOrganization: vi.fn(async () => null) }));
 
 import {
 	deleteOrganization,
