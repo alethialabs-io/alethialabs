@@ -43,7 +43,7 @@ export function approvePath(id: string): string {
 }
 
 /** The slug of org `orgId`, or null when it has none (or does not exist). */
-async function orgSlugOf(orgId: string): Promise<string | null> {
+export async function orgSlugOf(orgId: string): Promise<string | null> {
 	const [row] = await getServiceDb()
 		.select({ slug: organization.slug })
 		.from(organization)

@@ -410,6 +410,13 @@ export const LIST_ITEM_SCHEMAS = {
 
 // ── get_resource: one shape per kind ──────────────────────────────────────────────────────────────
 
+/** What a `truncated` flag on a capped document says (lib/ai/mcp/result-cap.ts). */
+const TRUNCATED_TEXT =
+	"True when the document was over 64 KB and its lists were cut to fit: read console_url for all of it.";
+
+/** Where the whole of a capped document is: a console page, null when it was not cut. */
+const CONSOLE_URL = nullableString.describe("The console page with the whole document. Null when nothing was left out.");
+
 /** The kinds `get_resource` reads. */
 const GET_KINDS = ["project", "design", "job", "drift", "cloud_inventory", "scan"] as const;
 
@@ -463,12 +470,22 @@ export const RESOURCE_SCHEMAS = {
 	drift: z.strictObject({
 		has_data: z.boolean().describe("False until drift detection has run for the project."),
 		in_sync: z.boolean().nullable(),
-		drifted: z.array(z.json()),
+		drifted: z
+			.array(z.json())
+			.describe("The drifted resources, at most 64 KB of them: the first ones, when truncated is true."),
 		scanned_at: timestamp,
+		truncated: z.boolean().describe(TRUNCATED_TEXT),
+		omitted: z.number().int().nonnegative().describe("How many drifted resources were left out."),
+		console_url: CONSOLE_URL,
 	}),
 	cloud_inventory: z.strictObject({
 		cloud_identity_id: z.string(),
-		inventory: jsonObject.describe("Existing networks, subnets and regions. Never credentials."),
+		inventory: jsonObject.describe(
+			"Existing networks, subnets and regions, at most 64 KB: a leading part of each list when truncated is true. Never credentials.",
+		),
+		truncated: z.boolean().describe(TRUNCATED_TEXT),
+		omitted: z.number().int().nonnegative().describe("How many networks, subnets and regions were left out."),
+		console_url: CONSOLE_URL,
 	}),
 	scan: z.strictObject({
 		scan_status: z.string(),
@@ -682,7 +699,14 @@ export const EXTERNAL_TOOLS = {
 					"Why the plan has no cost: the runner has no pricing key, the estimate failed (the plan log says why), or it returned nothing. Null when it was priced or the plan predates the record.",
 				),
 			verify_verdict: nullableString,
-			verify_result: jsonObject.nullable().describe("The per-control verify report."),
+			verify_result: jsonObject
+				.nullable()
+				.describe(
+					"The per-control verify report, at most 64 KB: when verify_result_truncated is true, its controls are the failing ones first and the rest left out.",
+				),
+			verify_result_truncated: z.boolean().describe(TRUNCATED_TEXT),
+			verify_result_omitted: z.number().int().nonnegative().describe("How many controls were left out."),
+			console_url: CONSOLE_URL.describe("The plan job's console page, with the whole report. Null when nothing was left out."),
 			plan_sha256: nullableString.describe("Null until the plan has a verify receipt."),
 			output_keys: z.array(z.string()),
 			iac_engine: z
