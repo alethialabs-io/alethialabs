@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { CONNECTOR_SUBJECT_PREFIX } from "@repo/workload-identity";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "../../../../infra/connector/gcp/alethia-gcp-setup.sh");
 const ORG = "11111111-2222-3333-4444-555555555555";
@@ -85,6 +86,8 @@ describe("alethia-gcp-setup.sh with a soft-deleted pool", () => {
 		expect(poolUndelete).toBeGreaterThanOrEqual(0);
 		expect(providerUndelete).toBeGreaterThan(poolUndelete);
 		expect(update).toBeGreaterThan(providerUndelete);
+		// The restored provider is brought back to the subject prefix the console's assertions carry.
+		expect(calls[update]).toContain(`assertion.sub.startsWith('${CONNECTOR_SUBJECT_PREFIX}')`);
 		expect(calls.some((c) => c.includes("workload-identity-pools create "))).toBe(false);
 		expect(calls.some((c) => c.includes("providers create-oidc"))).toBe(false);
 	});
