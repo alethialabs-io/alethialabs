@@ -1672,6 +1672,8 @@ uniform:
     reason: Azure spelling of the same capability — a Key Vault key bound via key_management_service.
   - variable: ack_secrets_encryption_enabled
     reason: Alibaba spelling of the same capability — a KMS key bound via encryption_provider_key.
+  - variable: ack_secrets_encryption_kms_key_id
+    reason: Alibaba-only BYO key, forced by a cloud limit — one default KMS key per region per account, and a destroyed key holds the slot for its pending window, so a second project in a region cannot create its own. The aws EKS module's equivalent (provider_key_arn) is not surfaced as a root variable.
 
   # ── Keyless app→database identity: GCP needs an input the others do not (#2099) ────
   # ⚠️ CEILING, and the variable exists BECAUSE of it rather than in spite of it. Every cloud does
