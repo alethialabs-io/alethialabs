@@ -4309,6 +4309,33 @@ describe("a credential in provider_config is refused at the write (#5565)", () =
 		expect(valuesFor(second.valuesSpy, auditLog)).not.toHaveProperty("changes.idempotency_key");
 	});
 
+	// A design revision is counted per environment (lib/projects/design-revision.ts), but the
+	// `projects` row is shared by every environment's design: a save that changes it must move every
+	// environment's revision, or a stale patch to another environment would write it back.
+	const STORED_PROJECT = {
+		id: "p1",
+		org_id: "org-1",
+		project_name: "Shop",
+		cloud_identity_id: "ci-1",
+		iac_version: "1.11.4",
+		region: "us-east-1",
+	};
+
+	it("updateProjectDesign attributes a save that leaves the project row as it was to its environment", async () => {
+		const { valuesSpy } = setupDb({ select: new Map<unknown, RowsResolver>([[projects, [STORED_PROJECT]]]) });
+		await updateProjectDesign("p1", "env-1", design({}) as never);
+		expect(valuesFor(valuesSpy, auditLog)).toMatchObject({ action: "UPDATED", changes: { environment_id: "env-1" } });
+	});
+
+	it("updateProjectDesign names no environment when the save changes the shared project row", async () => {
+		const { valuesSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([[projects, [{ ...STORED_PROJECT, iac_version: "1.9.5" }]]]),
+		});
+		await updateProjectDesign("p1", "env-1", design({}) as never);
+		expect(valuesFor(valuesSpy, auditLog)).toMatchObject({ action: "UPDATED" });
+		expect(valuesFor(valuesSpy, auditLog)).not.toHaveProperty("changes.environment_id");
+	});
+
 	it("updateProjectDesign refuses a CHANGED value even when an older one is stored", async () => {
 		setupDb({
 			select: new Map<unknown, RowsResolver>([

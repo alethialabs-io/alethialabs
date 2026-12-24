@@ -198,6 +198,8 @@ describe("get_resource", () => {
 			resource: { project_id: "p1", environment_id: "e1", revision: 42, design: { project: { project_name: "api" } } },
 		});
 		expect(order).toEqual(["design", "revision"]);
+		// The revision is the environment's own: a save to another environment does not move it.
+		expect(d.designRevision).toHaveBeenCalledWith("p1", "e1");
 		expect(await call(d, "get_resource", { kind: "design", id: "p1" })).toMatchObject({ resource: { environment_id: null } });
 	});
 

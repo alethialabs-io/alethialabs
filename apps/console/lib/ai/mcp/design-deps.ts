@@ -18,12 +18,12 @@ import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import type { DesignDeps } from "./design";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
-import { designKeyHash, findKeyedDesignWrite, findProjectByName, readDesignRevision } from "./design-store";
+import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "./design-store";
 
 /** The default design dependencies. */
 export const defaultDesignDeps: DesignDeps = {
 	readDesign: async (projectId, environmentId) => (await getProjectAsFormData(projectId, environmentId)).formData,
-	designRevision: readDesignRevision,
+	designRevision: readEnvironmentDesignRevision,
 	findKeyedWrite: findKeyedDesignWrite,
 	findProjectByName,
 	keyHash: designKeyHash,

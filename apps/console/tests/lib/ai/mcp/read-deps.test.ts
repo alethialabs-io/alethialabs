@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/jobs", () => ({ getJobs: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
-vi.mock("@/lib/ai/mcp/design-store", () => ({ readDesignRevision: vi.fn() }));
+vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
 vi.mock("@/lib/ai/mcp/in-app", () => ({ runInAppTool: vi.fn(async (name: string, tool: string, input: unknown) => ({ name, tool, input })) }));
 /** A tool set whose every tool is its own name, so the test can see which one ran. */
@@ -48,7 +48,7 @@ vi.mock("@/lib/ai/tools/scanner", () => ({ scannerTools: named("get_scan_result"
 
 import { getJobs } from "@/app/server/actions/jobs";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
-import { readDesignRevision } from "@/lib/ai/mcp/design-store";
+import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
 import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { currentActor } from "@/lib/authz/guard";
@@ -140,9 +140,9 @@ describe("defaultReadDeps — the direct reads", () => {
 
 		const actor = { userId: "user-1", orgId: "org-1" };
 		vi.mocked(currentActor).mockResolvedValue(actor as never);
-		vi.mocked(readDesignRevision).mockResolvedValue(42);
-		expect(await defaultReadDeps.designRevision("p1")).toBe(42);
-		expect(readDesignRevision).toHaveBeenCalledWith(actor, "p1");
+		vi.mocked(readEnvironmentDesignRevision).mockResolvedValue(42);
+		expect(await defaultReadDeps.designRevision("p1", "e1")).toBe(42);
+		expect(readEnvironmentDesignRevision).toHaveBeenCalledWith(actor, "p1", "e1");
 	});
 
 	it("reads the plan facts through readPlanFacts", () => {
