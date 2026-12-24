@@ -135,6 +135,32 @@ func TestClassifyAccountBlock(t *testing.T) {
 		})
 	}
 
+	t.Run("the other codes, and hints when the error names less", func(t *testing.T) {
+		for _, c := range []struct {
+			text, code, want string
+		}{
+			{"Error: LocationIsOfferRestrictedARM: x\n", "LocationIsOfferRestrictedARM", "region access"},
+			{"Error: RegionIsOfferRestricted: Subscriptions are restricted from provisioning in this region.\n", "RegionIsOfferRestricted", "region access"},
+			{"Error: googleapi: Error 403: Kubernetes Engine API has not been used in project 1 before or it is disabled., accessNotConfigured\n",
+				"accessNotConfigured", "the Kubernetes Engine API is not enabled"},
+			{"Error: googleapi: Error 403: x\n \"reason\": \"SERVICE_DISABLED\"\n", "SERVICE_DISABLED", "the API the deploy needs is not enabled"},
+			{"Error: googleapi: Error 403: see /apis/api/sqladmin.googleapis.com/overview, \"reason\": \"SERVICE_DISABLED\"\n",
+				"SERVICE_DISABLED", "the sqladmin.googleapis.com API is not enabled"},
+			{"Error: googleapi: Error 403: This API method requires billing to be enabled. \"reason\": \"BILLING_DISABLED\"\n", "BILLING_DISABLED", "link a billing account"},
+			{"Error: googleapi: Error 403: something, quotaExceeded\n", "quotaExceeded", "has reached a quota"},
+			{"Error: x\n   Code: RISK.RISK_CONTROL_REJECTION\n   Message: rejected\n", "RISK.RISK_CONTROL_REJECTION", "ask for the account to be reviewed, then deploy again"},
+		} {
+			f, ok := ClassifyAccountSetupError(c.text)
+			if !ok || f.Code != c.code {
+				t.Errorf("%q: finding = %+v, ok = %v, want code %q", c.text, f, ok, c.code)
+				continue
+			}
+			if !strings.Contains(f.Hint(), c.want) {
+				t.Errorf("%q: hint %q does not contain %q", c.text, f.Hint(), c.want)
+			}
+		}
+	})
+
 	t.Run("codes are whole tokens, and generic codes need their context", func(t *testing.T) {
 		for _, text := range []string{
 			// Rejected.LimitExceeded off KMS is some other limit.
