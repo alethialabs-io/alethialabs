@@ -259,6 +259,12 @@ export interface ReviewPlan {
 	 * is priced, still running, or predates the record.
 	 */
 	costUnpricedReason: PlanCostUnpricedReason | null;
+	/**
+	 * Who operates the runner that ran the plan: `self` for the org's own, `managed` for Alethia's;
+	 * null when no runner is recorded or it is gone. An unpriced plan names the pricing key only for
+	 * `self` (lib/plan/cost-estimate.ts).
+	 */
+	runnerOperator?: "self" | "managed" | null;
 	/** The design revision the plan was queued at; null when there is no plan job. */
 	designRevision: string | null;
 	/** The saved design's revision now. */

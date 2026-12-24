@@ -175,7 +175,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 						{plan.monthly != null && (
 							<>
 								<span aria-hidden>·</span>
-								<span className="text-foreground">{ta("estimate", { amount: formatMonthlyRate(plan.monthly, "exact", plan.currency) })}</span>
+								<span className="text-foreground">{ta("estimate", { amount: formatMonthlyRate(plan.monthly, "estimate", plan.currency) })}</span>
 							</>
 						)}
 						<span aria-hidden>·</span>

@@ -55,6 +55,7 @@ import type { FieldChange, PendingChange, StagedOperation } from "@/lib/canvas/s
 import { parsePlanJSON, type PlanResource } from "@/lib/plan/parse-plan";
 import { environmentStatusInput } from "@/lib/query/use-environment-status-query";
 import { orpc } from "@/lib/rpc/client";
+import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 import {
 	deployBlock,
@@ -100,8 +101,12 @@ export interface ReviewController {
 	server: ReviewPlan | undefined;
 	phase: PlanPhase;
 	resources: PlanResources;
-	/** The first line of a failed plan's message; null when there is none to show. */
-	planError: string | null;
+	/**
+	 * What a failed plan left to explain itself — its message, its metadata (the runner's
+	 * `failure_hint`) and the head of its log — for the failure summary the job page shows too
+	 * (components/jobs/job-failure-summary.tsx). Null unless the plan failed and its job was read.
+	 */
+	planFailure: PlanFailure | null;
 	/** Re-reads the latest plan (after a failed read). */
 	retryRead: () => void;
 
@@ -140,13 +145,12 @@ function reviewKeys() {
 	];
 }
 
-/** The first non-empty line of a job's message. */
-function firstLine(message: string | null | undefined): string | null {
-	const line = message
-		?.split("\n")
-		.map((l) => l.trim())
-		.find((l) => l.length > 0);
-	return line ?? null;
+/** A failed plan, as the failure summary reads it. */
+export interface PlanFailure {
+	errorMessage: string | null;
+	executionMetadata: unknown;
+	/** The head of the plan's log; empty until it is read, or when it could not be. */
+	logs: JobLogEntry[];
 }
 
 /** The commit mutation: deploys exactly the reviewed plan. */
@@ -216,7 +220,19 @@ export function useReview(scope: ReviewScope): ReviewController {
 			return { state: "error" };
 		}
 	}, [settled, planJobId, phase, resultQuery.isPending, resultQuery.isError, resultQuery.data]);
-	const planError = phase === "failed" ? firstLine(resultQuery.data?.error_message) : null;
+	// A failed plan's log, so its errors are summarised from the same text the job page reads.
+	const logsQuery = useQuery({
+		...orpc.jobs.logsHead.queryOptions({ input: { id: planJobId ?? "" } }),
+		enabled: phase === "failed" && planJobId !== null,
+	});
+	const planFailure = useMemo<PlanFailure | null>(() => {
+		if (phase !== "failed" || !resultQuery.data) return null;
+		return {
+			errorMessage: resultQuery.data.error_message,
+			executionMetadata: resultQuery.data.execution_metadata,
+			logs: logsQuery.data?.lines ?? [],
+		};
+	}, [phase, resultQuery.data, logsQuery.data]);
 
 	// The saved design the server's answer is known to be no older than.
 	const baseline = useStore(board.document, (s) => s.baseline);
@@ -359,7 +375,7 @@ export function useReview(scope: ReviewScope): ReviewController {
 		server,
 		phase,
 		resources,
-		planError,
+		planFailure,
 		retryRead,
 		planBlocked,
 		planPending: plan.isPending,
