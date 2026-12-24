@@ -70,7 +70,7 @@ func (f AccountSetupFinding) Hint() string {
 		where = ", at " + f.Address
 	}
 	fix := "re-run the Alibaba connection setup (it activates ACK and creates its service roles), or open " +
-		"https://cs.console.aliyun.com once as the account owner and accept its prompts, then deploy again"
+		"https://cs.console.alibabacloud.com once as the account owner and accept its prompts, then deploy again"
 	if f.Code == "ErrorNotEnabled" {
 		return "Container Service for Kubernetes (ACK) is not activated in this Alibaba Cloud account " +
 			"(activating is free; ACK bills per cluster); " + fix + " (alibaba ErrorNotEnabled" + where + ")"

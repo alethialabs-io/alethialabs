@@ -168,7 +168,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 		...accountArgs,
 	]);
 	const tofuCmd = `tofu init && tofu apply ${connectorSubjectVar(session.trustSubject)} -var "alethia_issuer_url=${issuerUrl}"`;
-	const cloudShellUrl = "https://shell.aliyun.com";
+	const cloudShellUrl = "https://shell.alibabacloud.com";
 
 	/** A paste of the script's whole output keeps only the RAM role ARN in it. */
 	const onArnPaste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -291,8 +291,11 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 					<div className="space-y-6">
 						<Step n={1} title="Run the setup in the Alibaba Cloud Shell">
 							<p className="max-w-sm text-muted-foreground text-xs">
-								The aliyun CLI is installed and signed in there. Paste this command; it creates the RAM
-								OIDC provider + role and prints the role ARN.
+								The aliyun CLI is installed and signed in there. Paste this command as the account owner
+								or a RAM user with AdministratorAccess: it creates the RAM OIDC provider + role, activates
+								Container Service for Kubernetes (free; ACK bills per cluster) and creates ACK&apos;s
+								service roles, then prints the role ARN. A China-site (aliyun.com) account uses
+								shell.aliyun.com instead.
 							</p>
 							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>

@@ -515,7 +515,7 @@ data "alicloud_ack_service" "ack" {
 # some of them, so this module does not create them: a Terraform-managed copy of a role that already
 # exists fails to create, and one made from "the roles that are missing" would be destroyed on the next
 # plan, once they no longer are. It reports the missing ones instead (a warning, not an error). The Cloud
-# Shell script creates exactly these; so does accepting the prompt at https://cs.console.aliyun.com.
+# Shell script creates exactly these; so does accepting the prompt at https://cs.console.alibabacloud.com.
 check "ack_service_roles" {
   data "alicloud_ram_roles" "ack" {
     name_regex = "^Aliyun.*Role$"
@@ -524,7 +524,7 @@ check "ack_service_roles" {
   assert {
     condition = length(setsubtract(keys(local.ack_service_roles), data.alicloud_ram_roles.ack.names)) == 0
     error_message = format(
-      "ACK cannot create a cluster in this account until these service roles exist: %s. Run alethia-alibaba-setup.sh (it creates them), or open https://cs.console.aliyun.com once as the account owner and accept the authorization prompt.",
+      "ACK cannot create a cluster in this account until these service roles exist: %s. Run alethia-alibaba-setup.sh (it creates them), or open https://cs.console.alibabacloud.com once as the account owner and accept the authorization prompt.",
       join(", ", sort(setsubtract(keys(local.ack_service_roles), data.alicloud_ram_roles.ack.names))),
     )
   }
