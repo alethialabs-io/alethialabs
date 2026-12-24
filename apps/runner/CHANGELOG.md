@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.2...runner-v0.24.0) (2026-12-24)
+
+
+### Features
+
+* **gitops:** renew ArgoCD's GitLab and Bitbucket repo credentials from scoped bot credentials ([#9934](https://github.com/alethialabs-io/alethialabs/issues/9934)) ([d1359cd](https://github.com/alethialabs-io/alethialabs/commit/d1359cd47d2879c5a6da4d40e73ace4235c0716f))
+* **runner:** classify account-level cloud blocks (quota, region access, risk control, disabled APIs) with a hint naming the fix ([#9927](https://github.com/alethialabs-io/alethialabs/issues/9927)) ([a0c8cea](https://github.com/alethialabs-io/alethialabs/commit/a0c8cead4b2e93eff3a99c89b7c25c96ec539bf7))
+
 ## [0.23.2](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.1...runner-v0.23.2) (2026-12-24)
 
 
