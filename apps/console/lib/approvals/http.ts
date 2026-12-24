@@ -10,7 +10,7 @@ import type { CliAuthorization } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { applyApprovals, member, organization } from "@/lib/db/schema";
-import { SELECTION_PARAM } from "@/lib/query/view-url-params";
+import { approvalsPath } from "./paths";
 import { ApprovalError } from "./refusal";
 
 /**
@@ -40,17 +40,6 @@ export function approvalErrorResponse(err: unknown): NextResponse | null {
  */
 export function approvePath(id: string): string {
 	return `/approvals/${id}`;
-}
-
-/**
- * The console path a person opens to decide approval `id` in org `orgSlug`: the approvals list with
- * that approval's decision sheet open (`?selected=<id>`, the list standard's selected-row param). The
- * org is in the path, so the link lands in the right org whichever one the person last used (G1).
- * With no `id`, the list itself.
- */
-export function approvalsPath(orgSlug: string, id?: string): string {
-	const base = `/${encodeURIComponent(orgSlug)}/~/approvals`;
-	return id ? `${base}?${SELECTION_PARAM}=${encodeURIComponent(id)}` : base;
 }
 
 /** The slug of org `orgId`, or null when it has none (or does not exist). */
