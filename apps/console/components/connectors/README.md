@@ -58,7 +58,7 @@ copy and fields.
 | Family | Clouds | Badge | Stored |
 |--------|--------|-------|--------|
 | **Keyless federation** | AWS, GCP, Azure, Alibaba | `Keyless` | a public trust identifier (role ARN / WIF config / tenant+subscription) — **no secret** |
-| **Token clouds** | Hetzner, DigitalOcean, Civo | `Encrypted` | the customer's scoped API token, AES-GCM at rest, decrypted only on the runner |
+| **Token clouds** | Hetzner, DigitalOcean, Civo | `Encrypted` | the customer's scoped API token, AES-GCM at rest, decrypted only by the console's connection checks and on the runner |
 
 The table lists every cloud that has a sheet. Which of them a deployment offers is decided by
 `availability.ts`, not by this table.
