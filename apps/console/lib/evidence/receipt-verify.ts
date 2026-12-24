@@ -54,9 +54,23 @@ export interface ReceiptSignatureVerdict {
 	ok: boolean;
 }
 
+/**
+ * Standard, padded base64, as Go's `base64.StdEncoding` reads it. Node's `Buffer.from(…, "base64")`
+ * skips characters it does not know and also reads the URL-safe alphabet, so without this check a
+ * value the CLI refuses could verify here.
+ */
+const STD_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** The bytes of standard base64 `b64`, or null when it is not that (as the CLI decodes it). */
+function decodeStdBase64(b64: string): Buffer | null {
+	return STD_BASE64.test(b64) ? Buffer.from(b64, "base64") : null;
+}
+
 /** The ed25519 key `b64` (base64 of 32 raw bytes) names, or an error naming what is wrong with it. */
 function publicKeyFrom(b64: string): { key: KeyObject } | { error: string } {
-	const raw = Buffer.from(b64, "base64");
+	// The CLI trims a key before decoding it (decodePublicKey, apps/cli/cmd/verify.go).
+	const raw = decodeStdBase64(b64.trim());
+	if (raw === null) return { error: "the public key is not valid base64" };
 	if (raw.length !== ED25519_PUBLIC_KEY_BYTES) return { error: `invalid ed25519 public key length ${raw.length}` };
 	try {
 		return { key: createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, raw]), format: "der", type: "spki" }) };
@@ -69,7 +83,8 @@ function publicKeyFrom(b64: string): { key: KeyObject } | { error: string } {
 export function signatureMismatch(receipt: SignedReceipt, publicKeyB64: string): string | null {
 	const parsed = publicKeyFrom(publicKeyB64);
 	if ("error" in parsed) return parsed.error;
-	const signature = Buffer.from(receipt.signature ?? "", "base64");
+	const signature = decodeStdBase64(receipt.signature ?? "");
+	if (signature === null) return "the signature is not valid base64";
 	if (signature.length === 0) return "the receipt carries no signature";
 	const message = Buffer.from(canonicalReceiptJson(receipt.receipt), "utf8");
 	return edVerify(null, message, parsed.key, signature)
@@ -119,8 +134,9 @@ export function verifyReceiptSignature(
 		};
 	}
 
-	// A key that does not decode is dropped from the set, as the CLI drops it.
-	const vouched = trusted.find(
+	// A key that does not decode is dropped from the set, as the CLI drops it. When two entries share a
+	// key_id the LAST one answers, as the CLI's map keeps the last (newTrustedKeys, apps/cli/cmd/verify.go).
+	const vouched = trusted.findLast(
 		(k) => k.key_id !== "" && k.key_id === receipt.key_id && !("error" in publicKeyFrom(k.public_key)),
 	);
 	const trustedMismatch = vouched

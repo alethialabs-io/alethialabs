@@ -127,4 +127,23 @@ describe("verifyReceiptSignature", () => {
 			ok: false,
 		});
 	});
+
+	it("reads base64 as strictly as the CLI: a signature with stray characters is refused", () => {
+		const key = keyPair();
+		const receipt = signed(key);
+		// Node's lenient decoder would skip the "!" and read the same bytes; Go's StdEncoding refuses it.
+		const padded = { ...receipt, signature: `${receipt.signature}!` };
+		expect(verifyReceiptSignature(padded, [vouched(key, "platform")])).toMatchObject({
+			verified: false,
+			trust: "none",
+			ok: false,
+		});
+	});
+
+	it("answers a key_id listed twice from the LAST entry, as the CLI's map does", () => {
+		const key = keyPair();
+		expect(
+			verifyReceiptSignature(signed(key), [vouched(key, "org"), vouched(key, "platform")]),
+		).toMatchObject({ trust: "platform", ok: true });
+	});
 });
