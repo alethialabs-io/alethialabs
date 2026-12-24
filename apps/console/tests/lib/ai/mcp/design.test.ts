@@ -139,7 +139,11 @@ describe("apply_design_patch", () => {
 
 	it("checks the base revision of the environment it patches, not the project's (#5)", async () => {
 		const designRevision = vi.fn<DesignDeps["designRevision"]>(async () => 7);
-		const d = deps({ designRevision, findKeyedWrite: vi.fn<DesignDeps["findKeyedWrite"]>().mockResolvedValueOnce(null).mockResolvedValueOnce(9) });
+		const d = deps({
+			designRevision,
+			findKeyedWrite: vi.fn<DesignDeps["findKeyedWrite"]>().mockResolvedValueOnce(null).mockResolvedValueOnce(9),
+			writeDesign: vi.fn(async () => ({ ok: true as const, value: null })),
+		});
 		expect(await createDesignHandlers(d).apply_design_patch.call({ ...PATCH, environment_id: "e2" }, CTX)).toMatchObject({
 			status: "applied",
 		});
