@@ -143,6 +143,10 @@ const CREDENTIAL_REASONS = [
 	"repo_not_bound",
 	"mint_unavailable",
 	"mint_failed",
+	"bot_not_connected",
+	"bot_credential_revoked",
+	"bot_scope_refused",
+	"bot_credential_refused",
 ] as const;
 
 /** Narrows a refusal reason from the runner to one the catalogue words. */

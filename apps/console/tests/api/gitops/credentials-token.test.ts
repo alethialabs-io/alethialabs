@@ -26,6 +26,18 @@ vi.mock("@/lib/git/runtime-token", () => ({
 	githubReadTokenForOrg: (orgId: string, repoUrl: string) => githubReadTokenForOrg(orgId, repoUrl),
 }));
 
+/** The org's GitLab/Bitbucket bot credential (#9434). Only gitlab.com and bitbucket.org repos reach it. */
+const botReadTokenForOrg = vi.fn();
+vi.mock("@/lib/git/bot-token/mint", () => ({
+	botProviderFor: (repo: string) =>
+		repo.startsWith("https://gitlab.com/")
+			? { provider: "gitlab", host: "gitlab.com" }
+			: repo.startsWith("https://bitbucket.org/")
+				? { provider: "bitbucket", host: "bitbucket.org" }
+				: null,
+	botReadTokenForOrg: (orgId: string, repo: string) => botReadTokenForOrg(orgId, repo),
+}));
+
 const checkRateLimit = vi.fn();
 vi.mock("@/lib/rate-limit", () => ({
 	checkRateLimit: (...args: unknown[]) => checkRateLimit(...args),
@@ -235,5 +247,49 @@ describe("POST /api/gitops/credentials/token", () => {
 		expect(logCalls.length).toBeGreaterThan(0);
 		expect(logged).not.toContain(MINTED);
 		expect(logged).not.toContain("CANARY-jwt-payload");
+	});
+});
+
+describe("POST /api/gitops/credentials/token — GitLab and Bitbucket bot credentials (#9434)", () => {
+	const GITLAB = "https://gitlab.com/acme/apps";
+	const BITBUCKET = "https://bitbucket.org/acme/apps";
+	const BOT = "CANARY-bot-token-9434";
+
+	it.each([
+		[GITLAB, "oauth2"],
+		[BITBUCKET, "x-token-auth"],
+	])("serves %s from the org's bot credential with that provider's username", async (repo, username) => {
+		seedBinding({ repos: [repo] });
+		botReadTokenForOrg.mockResolvedValue({ kind: "token", token: BOT, username, expiresAt: new Date("2026-12-25T10:00:00Z") });
+		const res = await post({ binding_id: BINDING, repo });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ token: BOT, expires_at: "2026-12-25T10:00:00.000Z", username });
+		expect(botReadTokenForOrg).toHaveBeenCalledWith("org-1", repo);
+		expect(githubReadTokenForOrg).not.toHaveBeenCalled();
+		expect(updates).toContainEqual(expect.objectContaining({ last_refresh_error: null }));
+	});
+
+	it.each([
+		[{ kind: "not_connected" }, 403, "bot_not_connected", false],
+		[{ kind: "failed", reason: "revoked", message: "m" }, 403, "bot_credential_revoked", false],
+		[{ kind: "failed", reason: "scope_refused", message: "m" }, 403, "bot_scope_refused", false],
+		[{ kind: "failed", reason: "refused", message: "m" }, 403, "bot_credential_refused", false],
+		[{ kind: "failed", reason: "unavailable", message: "m" }, 503, "mint_unavailable", true],
+		[{ kind: "failed", reason: "failed", message: "m" }, 502, "mint_failed", false],
+	])("answers %j as %i %s and records it on the binding", async (outcome, status, code, retryable) => {
+		seedBinding({ repos: [GITLAB] });
+		botReadTokenForOrg.mockResolvedValue(outcome);
+		const res = await post({ binding_id: BINDING, repo: GITLAB });
+		expect(res.status).toBe(status);
+		expect(await res.json()).toMatchObject({ code, retryable });
+		expect(updates).toContainEqual({ last_refresh_error: code });
+	});
+
+	it("still refuses a GitLab repo the binding does not name, before asking the bot", async () => {
+		seedBinding({ repos: [GITLAB] });
+		const res = await post({ binding_id: BINDING, repo: BITBUCKET });
+		expect(res.status).toBe(403);
+		expect(await res.json()).toMatchObject({ code: "repo_not_bound" });
+		expect(botReadTokenForOrg).not.toHaveBeenCalled();
 	});
 });
