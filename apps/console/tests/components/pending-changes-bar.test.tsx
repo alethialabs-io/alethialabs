@@ -142,7 +142,7 @@ describe("PendingChangesBar: one render per state", () => {
 		expect(within(bar()).getByText("Deploying")).toBeInTheDocument();
 		expect(within(bar()).getByRole("link", { name: "View log" })).toHaveAttribute(
 			"href",
-			"/acme/~/jobs?job=job-1",
+			"/acme/~/jobs/job-1",
 		);
 	});
 
@@ -162,7 +162,7 @@ describe("PendingChangesBar: one render per state", () => {
 		expect(within(bar()).getByText("Deploy failed")).toBeInTheDocument();
 		expect(within(bar()).getByRole("link", { name: "View log" })).toHaveAttribute(
 			"href",
-			"/acme/~/jobs?job=job-9",
+			"/acme/~/jobs/job-9",
 		);
 		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
 	});
@@ -184,7 +184,7 @@ describe("PendingChangesBar: one render per state", () => {
 		expect(within(bar()).queryByText("Not deployed yet")).toBeNull();
 		expect(within(bar()).getByRole("link", { name: "View log" })).toHaveAttribute(
 			"href",
-			"/acme/~/jobs?job=job-7",
+			"/acme/~/jobs/job-7",
 		);
 		expect(within(bar()).getByRole("button", { name: "Review plan" })).toBeEnabled();
 	});

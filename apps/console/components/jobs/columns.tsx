@@ -18,7 +18,7 @@ import { formatDuration, formatRelative } from "@repo/format";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import { JobAuthor, type JobAuthorInfo } from "@/components/jobs/job-author";
 import { ReleaseNotesPopover } from "@/components/runners/release-notes-popover";
-import { projectHref } from "@/lib/routing";
+import { jobDetailHref, projectHref } from "@/lib/routing";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ArrowRight, Layers, Server } from "lucide-react";
 import Link from "next/link";
@@ -35,7 +35,7 @@ type JobRow = JobWithMeta;
 
 /** A job's detail page. */
 export function jobHref(orgSlug: string, jobId: string): string {
-  return `/${orgSlug}/~/jobs/${jobId}`;
+  return jobDetailHref(orgSlug, jobId);
 }
 
 const RUNNING = new Set(["QUEUED", "CLAIMED", "PROCESSING"]);

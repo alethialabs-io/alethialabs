@@ -203,7 +203,7 @@ describe("the bar of a git-managed board", () => {
 		const bar = await gitBar();
 		expect(bar).toHaveAttribute("data-state", "rendering");
 		expect(within(bar).getByText("Writing alethia.yaml")).toBeInTheDocument();
-		expect(within(bar).getByRole("link", { name: "View job" })).toHaveAttribute("href", "/acme/~/jobs?job=job-7");
+		expect(within(bar).getByRole("link", { name: "View job" })).toHaveAttribute("href", "/acme/~/jobs/job-7");
 	});
 
 	it("a refused render is a notice above the bar, in the canvas's words", async () => {
