@@ -192,8 +192,10 @@ export function ProjectsGrid({
 /**
  * An organization with no project: what a project is for, in one sentence, and the next step.
  *
- * With no cloud account connected the next step is to connect one, because a project is planned
- * and deployed into one; creating the project stays on offer beside it. A viewer who may not
+ * The next step is always to create the project: it is the primary action. With no cloud account
+ * connected, connecting one is offered beside it as the secondary action, because a project is only
+ * planned and deployed into one, but it can be created first and connected later (what `~/new`
+ * says too, `projects.wizard.connectLater`). A viewer who may not
  * create a project — or whose permission has not been answered yet — sees the control disabled with
  * the reason (`createReason`), not a page with nothing to do.
  */
@@ -207,7 +209,6 @@ function FirstProject({
 	needsCloudAccount: boolean;
 }) {
 	const t = useTranslations("overview.projects");
-	const variant = needsCloudAccount ? "outline" : "default";
 	const label = (
 		<>
 			<Plus aria-hidden />
@@ -215,12 +216,12 @@ function FirstProject({
 		</>
 	);
 	const create = createReason === null ? (
-		<Button size="sm" variant={variant} nativeButton={false} render={<Link href={newProjectHref(orgSlug)} />}>
+		<Button size="sm" nativeButton={false} render={<Link href={newProjectHref(orgSlug)} />}>
 			{label}
 		</Button>
 	) : (
 		<DisabledReason reason={createReason}>
-			<Button size="sm" variant={variant}>
+			<Button size="sm">
 				{label}
 			</Button>
 		</DisabledReason>
@@ -233,12 +234,12 @@ function FirstProject({
 			description={needsCloudAccount ? t("emptyNeedsCloud") : t("emptyDescription")}
 			action={
 				<div className="flex flex-wrap items-center justify-center gap-2">
+					{create}
 					{needsCloudAccount ? (
-						<Button size="sm" nativeButton={false} render={<Link href={connectCloudHref(orgSlug)} />}>
+						<Button size="sm" variant="outline" nativeButton={false} render={<Link href={connectCloudHref(orgSlug)} />}>
 							{t("connectCloud")}
 						</Button>
 					) : null}
-					{create}
 				</div>
 			}
 		/>

@@ -8,9 +8,10 @@
 // What each block holds:
 //   - the read's states: pending is a skeleton and never "No projects"; a refusal is the shared
 //     refused render with no retry; a failure has a retry that works;
-//   - the first page a new organization sees: one sentence and the real next action — connect a
-//     cloud account when none is connected, create a project either way — and a control the viewer
-//     may not use is disabled with its reason;
+//   - the first page a new organization sees: one sentence and the real next action — create a
+//     project, always the primary action, with connecting a cloud account offered second when none
+//     is connected (create now, connect later, as ~/new says) — and a control the viewer may not use
+//     is disabled with its reason;
 //   - a filter that matches nothing is not "No projects yet";
 //   - each project shows its status through the shared badge in BOTH views, and a project on a
 //     cloud this deployment does not offer says why it cannot be planned or deployed;
@@ -165,17 +166,23 @@ describe("ProjectsGrid — the read's states", () => {
 });
 
 describe("ProjectsGrid — an organization with no project", () => {
-	it("with no cloud account: says what to do in one sentence, and offers connecting one, then creating a project", () => {
+	it("with no cloud account: creating a project is the primary action, and connecting one is offered second", () => {
 		const { container } = renderAnswered(makePage([]), PRISTINE, vi.fn(), makeSummary({ connectedProviders: [] }));
 		expect(screen.getByText("No projects yet")).toBeInTheDocument();
 		expect(
 			screen.getByText(
-				"Connect a cloud account, then create a project to design, plan and deploy your infrastructure in it.",
+				"Create a project to design, plan and deploy your infrastructure. Connect a cloud account now or later, before you plan it.",
 			),
 		).toBeInTheDocument();
 		expect(hrefsOf(/connect a cloud account/i)).toEqual(["/acme/~/connectors?type=cloud"]);
 		expect(hrefsOf(/create a project/i)).toEqual(["/acme/~/new"]);
 		expect(container.querySelector("[data-state='first-run']")).not.toBeNull();
+		// Create leads, in the primary style; connecting a cloud account follows it, in the secondary one.
+		const create = screen.getByRole("link", { name: /create a project/i });
+		const connect = screen.getByRole("link", { name: /connect a cloud account/i });
+		expect(create.getAttribute("data-variant")).toBe("default");
+		expect(connect.getAttribute("data-variant")).toBe("outline");
+		expect(create.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	it("with a cloud account connected: the one next action is creating a project", () => {
