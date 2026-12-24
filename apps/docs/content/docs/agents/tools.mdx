@@ -1,12 +1,14 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 46 tools that read, change designs, scan and decide proposals, plan, apply, destroy, release, delete projects, follow jobs and govern access, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 46 tools that read, change designs, scan and decide proposals, plan, request approvals, follow jobs and govern access — and the CLI command each one matches.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
-    (lib/ai/mcp/handlers.ts). Checked by tests/lib/ai/mcp/docs-reference.test.ts. */}
+    (lib/ai/mcp/handlers.ts). The counts here and the rows of the four tool pages are checked by
+    apps/console/tests/lib/ai/mcp/docs-reference.test.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers 46 tools: the 26 below, for projects, designs and
+The MCP server at `<console origin>/api/mcp` offers 46 tools: the 26 [read](/agents/read-tools),
+[change](/agents/change-tools) and [approval](/agents/approval-tools) tools, for projects, designs and
 jobs, and 20 [access tools](/agents/access-tools). Of these, 29 change nothing, and a client connected
 with `?readonly` sees only those: the 28 reads and `send_feedback`.
 
@@ -18,82 +20,43 @@ Every tool:
 - **carries all four MCP annotations.**
 - **leaves secrets out.** No result carries a password, a token or a cloud credential.
 
-## Reads
+## The tool pages
 
-| Tool | Arguments | Returns |
+| Page | What its tools do | Scope |
 | --- | --- | --- |
-| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
-| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
-| `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
-| `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
-| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
-| `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. |
-| `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes, AI credits, or plan and seats. |
-| `search_docs` | `query`, `top_k` (1 to 8, default 4) | The best-matching passages of these docs, with URLs. |
-| `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |
-| `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in `untrusted_output`, and the next cursor. |
-| `validate_design` | `design` | Each problem in the design, with its path and, where known, a fix. Nothing is saved. |
-| `read_proposal` | `project_id` or `proposal_id` | What a scan proposes: the `revision` to decide at, and each change with its `key`, cost and decision. |
-| `list_delete_blockers` | `kind` (`project`, `environment`, `organization` or `cloud_account`) and its ids | What blocks that delete, as the console's delete dialog lists it. |
+| [Read tools](/agents/read-tools) | Read projects, designs, jobs, plans, the catalog, usage and these docs. | `read` |
+| [Change tools](/agents/change-tools) | Change designs, decide proposals, scan, plan and cancel. They never change your cloud. | `design` or `plan` |
+| [Approval tools](/agents/approval-tools) | Ask you to approve an apply, a destroy, a release or a project delete. | `apply` or `destroy` |
+| [Access tools](/agents/access-tools) | Read who can enter your organization, and ask you to approve a change to it. | `read` or `apply` |
 
-Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
+## The CLI and the MCP server
 
-## Designs
+The MCP tools and the `alethia` CLI reach the same server actions, with the same role checks. The
+names differ. An MCP tool is named for the one call it makes. A tool whose name starts with
+`request_` never acts on its own: it asks a person to approve, and acts only after the approval.
 
-These tools change records in Alethia, never your cloud. A problem you can fix comes back in
-`errors`, not as a tool error.
+| CLI command | MCP tool |
+| --- | --- |
+| `alethia project list`, `alethia jobs list`, `alethia cluster list`, `alethia runner list` | `list_resources` |
+| `alethia project get`, `alethia jobs get`, `alethia drift show`, `alethia cloud inventory` | `get_resource` |
+| `alethia verify show` | `get_plan_result` |
+| `alethia jobs logs` | `get_job_logs` |
+| `alethia jobs cancel` | `cancel_job` |
+| `alethia project create` | `create_project` |
+| `alethia project design apply` | `apply_design_patch` |
+| `alethia changes open-pr` | `open_change_pull_request` |
+| `alethia proposal show` | `read_proposal` |
+| `alethia proposal accept`, `alethia proposal reject` | `decide_proposal_change` |
+| `alethia proposal place` | `place_proposal` |
+| `alethia plan` | `plan` |
+| `alethia apply`, `alethia project deploy` | `request_apply` |
+| `alethia project destroy` | `request_destroy` |
+| `alethia project env release` | `request_release` |
+| `alethia project delete` | `request_project_delete` |
 
-| Tool | Scope | Arguments | Returns |
-| --- | --- | --- | --- |
-| `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
-| `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid`, `conflict` or `pull_request_opened`) and new `revision`. |
-| `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
-
-## Proposals
-
-Accepted changes are staged, never applied. [`alethia proposal`](/reference/cli/proposal) has the
-rules and refusal codes.
-
-| Tool | Scope | Arguments | Returns |
-| --- | --- | --- | --- |
-| `decide_proposal_change` | `design` | `proposal_id`, `revision`, `decisions`, `environment_id` (optional) | `status` and the keys it `staged`. All decisions, or none. |
-| `place_proposal` | `design` | `proposal_id`, `revision`, `identity_id`, `region` | The changes, priced for that cloud account. |
-
-`patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), all or none. Pass the
-design's `revision` as `base_revision`. If the design changed since, the tool answers `conflict`:
-read it again and retry. The same `idempotency_key` always returns the first result.
-
-## Operations
-
-| Tool | Scope | Arguments | Returns |
-| --- | --- | --- | --- |
-| `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan of a repository. The repository is never run. |
-| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. |
-| `request_apply` | `apply` | `plan_job_id`, `reason` (optional) | An approval request for that plan: `approval_id`, `status`, `approve_url`, `digest_prefix`, `expires_at` and `job_id`. |
-| `request_destroy` | `destroy` | `project_id`, `environment_id`, `reason` (optional) | The same, to apply the latest `destroy: true` plan. |
-| `request_release` | `destroy` | `project_id`, `environment_id`, `confirm`, `reason` | The same, to [release](/reference/cli/project#releasing-an-environment) it. |
-| `request_project_delete` | `destroy` | `project_id`, `confirm`, `reason` | The same, to [delete the project](/reference/cli/project#alethia-project-delete) once nothing in it runs. |
-| `cancel_job` | `plan` | `job_id` | The job's status after the cancel. |
-| `send_feedback` | none | `text`, `missing_capability` (optional) | Whether the team received it (`false` when self-managed). |
-
-### How an apply or a destroy runs
-
-No tool approves. An apply or a destroy runs only after you approve it in the console:
-
-1. The agent calls `request_apply` with a reviewed plan. Nothing runs. It gets
-   `status: "pending"`, a link and the first 8 characters of the plan's digest.
-2. You open the link, check the same 8 characters, and approve. For a destroy, you type the
-   environment's name.
-3. The agent calls `request_apply` again. Only now does the deploy start; the tool returns
-   `status: "consumed"` and the `job_id`.
-
-An approval covers one plan, for the client that asked, once. It expires after 60 minutes by
-default. A newer plan voids it.
-
-## Access governance
-
-The `access` group reads and requests changes to who can enter your organization. See
-[MCP access tools](/agents/access-tools).
+The CLI asks you to confirm an apply or a destroy in your own terminal. The MCP server never runs
+one until you approve it in the console. See
+[how an apply or a destroy runs](/agents/approval-tools#how-an-apply-or-a-destroy-runs).
 
 ## Not on the server
 

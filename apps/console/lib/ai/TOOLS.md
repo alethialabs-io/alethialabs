@@ -14,7 +14,7 @@ Two tool surfaces are described here, and they are at different stages:
 - **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 46 tools an outside agent
   is offered over the remote MCP server: 26 core tools and the 20 of the `access` group. All 46 have
   a handler and are served under their own names; each core read answers through the in-app tools
-  it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx`) is checked against
+  it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx` and the tool pages it links) is checked against
   the contract by `tests/lib/ai/mcp/docs-reference.test.ts`.
 
 ## What the MCP route serves today

@@ -1,0 +1,36 @@
+---
+title: MCP read tools
+description: The Alethia MCP tools that read projects, designs, jobs, plans, the catalog, usage and the docs, their arguments, and what each returns. None of them changes anything.
+---
+
+{/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts). Every declared tool has
+    exactly one row across /agents/read-tools, /agents/change-tools, /agents/approval-tools and
+    /agents/access-tools: apps/console/tests/lib/ai/mcp/docs-reference.test.ts. */}
+
+These tools of the [MCP server](/agents/tools) need the `read` scope, and change nothing. A client
+connected with `?readonly` still sees them.
+
+## Reads
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
+| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
+| `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
+| `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
+| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
+| `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. |
+| `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes, AI credits, or plan and seats. |
+| `search_docs` | `query`, `top_k` (1 to 8, default 4) | The best-matching passages of these docs, with URLs. |
+| `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |
+| `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in `untrusted_output`, and the next cursor. |
+| `validate_design` | `design` | Each problem in the design, with its path and, where known, a fix. Nothing is saved. |
+| `read_proposal` | `project_id` or `proposal_id` | What a scan proposes: the `revision` to decide at, and each change with its `key`, cost and decision. |
+| `list_delete_blockers` | `kind` (`project`, `environment`, `organization` or `cloud_account`) and its ids | What blocks that delete, as the console's delete dialog lists it. |
+
+Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
+
+## Related
+
+- [MCP tool reference](/agents/tools)
+- [MCP change tools](/agents/change-tools)
