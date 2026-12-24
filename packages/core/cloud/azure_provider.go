@@ -490,10 +490,10 @@ func buildServiceBusQueues(queues []types.ProjectQueueConfig) map[string]interfa
 			"requires_session":   derefBoolOr(q.Ordered, false),
 		}
 		if q.VisibilityTimeout != nil {
-			cfg["lock_duration"] = fmt.Sprintf("PT%dS", *q.VisibilityTimeout)
+			cfg["lock_duration"] = serviceBusDuration(*q.VisibilityTimeout)
 		}
 		if q.MessageRetention != nil {
-			cfg["default_message_ttl"] = fmt.Sprintf("PT%dS", *q.MessageRetention)
+			cfg["default_message_ttl"] = serviceBusDuration(*q.MessageRetention)
 		}
 		// `delay_seconds` and `forward_dead_lettered_messages_to` were emitted here and are NOT
 		// emitted any more (#1994). Both rode the same path `default_message_ttl` did — the root's
@@ -514,6 +514,40 @@ func buildServiceBusQueues(queues []types.ProjectQueueConfig) map[string]interfa
 		result[q.Name] = cfg
 	}
 	return result
+}
+
+// serviceBusDuration renders a number of seconds as the ISO 8601 duration Service Bus itself returns.
+//
+// Service Bus stores a queue's durations as .NET TimeSpans and reads them back in XmlConvert's
+// canonical form — whole days as `D`, the rest as `T…H…M…S`, zero units omitted, never months or
+// years. azurerm compares the config string with that read verbatim, so any other spelling of the
+// same span is a change on the plan right after every apply: `PT345600S` read back as `P4D`
+// (MEASURED: azure max-config run 51678444724, `default_message_ttl = "P4D" -> "PT345600S"`).
+// Emitting the canonical form is the only spelling a read agrees with.
+func serviceBusDuration(seconds int) string {
+	if seconds <= 0 {
+		return "PT0S"
+	}
+	days, rem := seconds/86400, seconds%86400
+	h, m, sec := rem/3600, rem%3600/60, rem%60
+	out := "P"
+	if days > 0 {
+		out += fmt.Sprintf("%dD", days)
+	}
+	if rem == 0 {
+		return out
+	}
+	out += "T"
+	if h > 0 {
+		out += fmt.Sprintf("%dH", h)
+	}
+	if m > 0 {
+		out += fmt.Sprintf("%dM", m)
+	}
+	if sec > 0 {
+		out += fmt.Sprintf("%dS", sec)
+	}
+	return out
 }
 
 // buildServiceBusTopics maps each canvas topic onto one entry of the `service_bus_topics` tfvar,
