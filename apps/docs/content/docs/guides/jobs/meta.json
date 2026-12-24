@@ -5,6 +5,8 @@
     "job-types",
     "job-detail",
     "plan-and-apply",
+    "drift",
+    "destroy",
     "verify-override"
   ]
 }
