@@ -3,8 +3,8 @@
 // @vitest-environment node
 
 // Pins botReadTokenForOrg (#9434), the read token an org's GitLab or Bitbucket bot credential gives a
-// repository: a GitLab token is served until it is due and rotated (under the row lock) when it is,
-// the rotated token is stored before it is served, a refused credential is marked revoked and never
+// repository: a GitLab token is served until it is due and rotated (under the credential's advisory
+// lock) when it is, the rotated token is stored at once, outside the transaction, before it is served, a refused credential is marked revoked and never
 // retried, a provider outage keeps the current token in service while it lasts, a credential wider than
 // read access is never served, and a repository no credential covers is `not_connected`.
 
@@ -32,8 +32,14 @@ vi.mock("@/lib/git/bot-token/store", () => ({
 let row: Record<string, unknown> | null = null;
 /** Every `set(...)`, in order, and whether it ran inside the transaction. */
 const writes: { values: Record<string, unknown>; inTx: boolean }[] = [];
-/** Whether the transaction's select took the row lock. */
+/** Whether a transaction asked for the credential's advisory lock. */
 let locked = false;
+/** Whether the advisory lock is free when a transaction tries it. */
+let lockFree = true;
+/** How many writes outside the transaction fail before one succeeds. */
+let outsideWriteFailures = 0;
+/** Whether the transaction fails at commit, after its callback returned. */
+let commitFails = false;
 
 /** A drizzle stand-in for one table; `inTx` marks writes made through the transaction. */
 function fakeDb(inTx: boolean) {
@@ -41,23 +47,31 @@ function fakeDb(inTx: boolean) {
 		select: () => ({
 			from: () => ({
 				where: () => ({
-					limit: () =>
-						Object.assign(Promise.resolve(row ? [row] : []), {
-							for: (mode: string) => {
-								locked = mode === "update";
-								return Promise.resolve(row ? [row] : []);
-							},
-						}),
+					limit: () => Promise.resolve(row ? [row] : []),
 				}),
 			}),
 		}),
+		execute: async () => {
+			locked = true;
+			return [{ locked: lockFree }];
+		},
 		update: () => ({
-			set: (values: Record<string, unknown>) => {
-				writes.push({ values, inTx });
-				return { where: () => Promise.resolve() };
-			},
+			set: (values: Record<string, unknown>) => ({
+				where: () => {
+					if (!inTx && outsideWriteFailures > 0) {
+						outsideWriteFailures -= 1;
+						return Promise.reject(new Error("connection reset"));
+					}
+					writes.push({ values, inTx });
+					return Promise.resolve();
+				},
+			}),
 		}),
-		transaction: async <T>(cb: (tx: unknown) => Promise<T>) => cb(fakeDb(true)),
+		transaction: async <T>(cb: (tx: unknown) => Promise<T>) => {
+			const result = await cb(fakeDb(true));
+			if (commitFails) throw new Error("commit timed out");
+			return result;
+		},
 	};
 }
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb(false) }));
@@ -97,6 +111,9 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	writes.length = 0;
 	locked = false;
+	lockFree = true;
+	outsideWriteFailures = 0;
+	commitFails = false;
 	row = null;
 	findCoveringCredential.mockResolvedValue({
 		id: "cred-1",
@@ -128,7 +145,7 @@ describe("botReadTokenForOrg — GitLab", () => {
 		expect(findCoveringCredential).toHaveBeenCalledWith("org-1", "gitlab", "code.acme.example", ["acme", "platform", "apps"]);
 	});
 
-	it("rotates a due token under the row lock, stores the new one in the transaction, then serves it", async () => {
+	it("rotates a due token under the credential's lock, stores the new one at once, then serves it", async () => {
 		row = gitlabRow(23 * HOUR + 40 * 60_000); // the refresher's renewal, 20 minutes before due
 		const fetchImpl = fakeFetch(200, ROTATED);
 		const res = await mint(GITLAB_REPO, fetchImpl);
@@ -143,7 +160,8 @@ describe("botReadTokenForOrg — GitLab", () => {
 		expect(url).toBe("https://code.acme.example/api/v4/groups/acme%2Fplatform/access_tokens/self/rotate");
 		expect(init.headers).toMatchObject({ "PRIVATE-TOKEN": "CANARY-current" });
 		const stored = writes.find((w) => w.values.secret !== undefined);
-		expect(stored?.inTx).toBe(true);
+		// Outside the transaction: durable before the transaction's own commit can fail.
+		expect(stored?.inTx).toBe(false);
 		expect(sealedFields(stored?.values.secret)).toEqual({ token: "CANARY-rotated" });
 		expect(stored?.values).toMatchObject({ token_id: "7", rotated_at: NOW, last_error: null });
 	});
@@ -184,10 +202,36 @@ describe("botReadTokenForOrg — GitLab", () => {
 		row = gitlabRow(25 * HOUR);
 		const res = await mint(GITLAB_REPO, fakeFetch(200, { ...ROTATED, scopes: ["read_repository", "self_rotate", "api"] }));
 		expect(res).toMatchObject({ kind: "failed", reason: "scope_refused" });
-		expect(writes.some((w) => w.values.secret !== undefined && w.inTx)).toBe(true);
+		expect(writes.some((w) => w.values.secret !== undefined && !w.inTx)).toBe(true);
 		// Marked revoked in the same write, so the next request — which finds the token freshly rotated
 		// and not yet due — cannot serve it either.
 		expect(writes.find((w) => w.values.secret !== undefined)?.values.status).toBe("revoked");
+	});
+
+	it("keeps the rotated token when the transaction then fails to commit", async () => {
+		row = gitlabRow(25 * HOUR);
+		commitFails = true;
+		await expect(mint(GITLAB_REPO, fakeFetch(200, ROTATED))).rejects.toThrow("commit timed out");
+		const stored = writes.find((w) => w.values.secret !== undefined);
+		expect(stored?.inTx).toBe(false);
+		expect(sealedFields(stored?.values.secret)).toEqual({ token: "CANARY-rotated" });
+	});
+
+	it("retries storing the rotated token, and still serves it", async () => {
+		row = gitlabRow(25 * HOUR);
+		outsideWriteFailures = 2;
+		expect(await mint(GITLAB_REPO, fakeFetch(200, ROTATED))).toMatchObject({ kind: "token", token: "CANARY-rotated" });
+		expect(sealedFields(writes.find((w) => w.values.secret !== undefined)?.values.secret)).toEqual({ token: "CANARY-rotated" });
+	});
+
+	it("never rotates while another mint holds the credential, and answers unavailable", async () => {
+		row = gitlabRow(25 * HOUR);
+		lockFree = false;
+		const fetchImpl = fakeFetch(200, ROTATED);
+		expect(await mint(GITLAB_REPO, fetchImpl)).toMatchObject({ kind: "failed", reason: "unavailable" });
+		expect(locked).toBe(true);
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(writes).toEqual([]);
 	});
 
 	it("keeps the credential active after a rotation with exactly read access", async () => {
