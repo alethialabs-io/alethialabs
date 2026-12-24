@@ -170,7 +170,8 @@ export interface GitopsDeployStatus {
  *   - `refreshing`: the last mint succeeded;
  *   - `pending`: registered, no mint yet;
  *   - `needs_attention`: the last mint was refused, `reason` says why;
- *   - `expires`: the apps repo is on GitLab or Bitbucket, whose credential is not renewed in-cluster.
+ *   - `expires`: the apps repo is on GitLab or Bitbucket and no refresher renews it — no bot credential
+ *     of the org covered it at the last deploy (#9434), so ArgoCD reads it with a person's token.
  */
 export interface GitopsCredentialStatus {
 	state: "refreshing" | "pending" | "needs_attention" | "expires";
@@ -184,12 +185,15 @@ export interface GitopsCredentialStatus {
 export interface GitopsCredentialBindingFacts {
 	lastRefreshAt: Date | null;
 	lastRefreshError: string | null;
+	/** Whether the binding renews the apps repo itself, not only chart repos. Absent reads as false. */
+	coversAppsRepo?: boolean;
 }
 
 /**
- * The credential line for one environment. A GitLab or Bitbucket apps repo is `expires` (only GitHub
- * App tokens are refreshed in-cluster today); otherwise a binding answers from its last refresh, and
- * an environment with no binding has nothing to show.
+ * The credential line for one environment. A GitLab or Bitbucket apps repo is `expires` unless the
+ * binding renews it (it does when one of the org's bot credentials covered it at the deploy, #9434);
+ * otherwise a binding answers from its last refresh, and an environment with no binding has nothing to
+ * show.
  */
 export function gitopsCredentialStatus(
 	mode: "gitops" | "direct",
@@ -199,7 +203,7 @@ export function gitopsCredentialStatus(
 	if (mode !== "gitops") return null;
 	// The apps repo decides first: a binding may exist for a GitHub chart repo alone, and must not hide
 	// that the apps repo's own credential is not renewed.
-	if (appsRepoProvider === "gitlab" || appsRepoProvider === "bitbucket") {
+	if ((appsRepoProvider === "gitlab" || appsRepoProvider === "bitbucket") && binding?.coversAppsRepo !== true) {
 		return { state: "expires", lastRefreshAt: null, reason: null };
 	}
 	if (!binding) return null;
@@ -559,6 +563,7 @@ export async function readGitopsDeployStatus(
 				.select({
 					last_refresh_at: gitopsCredentialBindings.last_refresh_at,
 					last_refresh_error: gitopsCredentialBindings.last_refresh_error,
+					repos: gitopsCredentialBindings.repos,
 				})
 				.from(gitopsCredentialBindings)
 				.where(eq(gitopsCredentialBindings.environment_id, environmentId))
@@ -573,7 +578,11 @@ export async function readGitopsDeployStatus(
 		appsRepo,
 		appsRepoProvider: provider?.ok ? provider.provider : null,
 		credentialBinding: bindingRow
-			? { lastRefreshAt: bindingRow.last_refresh_at, lastRefreshError: bindingRow.last_refresh_error }
+			? {
+					lastRefreshAt: bindingRow.last_refresh_at,
+					lastRefreshError: bindingRow.last_refresh_error,
+					coversAppsRepo: appsRepo !== null && bindingRow.repos.includes(appsRepo),
+				}
 			: null,
 		argocdUrl: clusterRow?.argocd_url ?? null,
 		lastDeployedAt: envRow?.last_deployed_at ?? null,

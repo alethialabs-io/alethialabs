@@ -385,3 +385,42 @@ func TestBuildDeployPayload_GitProvidersSurviveTheRoundTrip(t *testing.T) {
 		t.Errorf("ProjectConfig.GitProviders crossed in the config itself: %v", back.ProjectConfig.GitProviders)
 	}
 }
+
+// TestDeployGitTokens_RenewsInstallationAndBotTokensOnly pins #9434: the repos ArgoCD reads are handed
+// to the in-cluster refresher when their token is a GitHub App installation token or a token from the
+// org's GitLab/Bitbucket bot credential, and never when it is the job owner's OAuth token.
+func TestDeployGitTokens_RenewsInstallationAndBotTokensOnly(t *testing.T) {
+	const oauthChart = "https://bitbucket.org/acme/personal-chart.git"
+	rec := &tokenRecorder{}
+	api := newCovRunAPI()
+	api.gitTokenFn = rec.fn
+	api.gitSources = map[string]string{
+		tokAppsRepo:  "installation",
+		tokChartRepo: "bot",
+		oauthChart:   "",
+	}
+	w := NewWithAPI(Config{Operator: "self", RunnerID: "r-renew"}, api)
+	vc := &types.ProjectConfig{
+		Repositories: types.ProjectRepositoriesConfig{AppsDestinationRepo: tokAppsRepo},
+		AddOns: []types.AddOnInstall{
+			{ID: "c1", Source: "git", ChartRepo: tokChartRepo},
+			{ID: "c2", Source: "git", ChartRepo: oauthChart},
+		},
+	}
+	var stderr strings.Builder
+	_, _, _, appRepos := w.deployGitTokens("renew", vc, &stderr)
+	want := []string{tokAppsRepo, tokChartRepo}
+	if !reflect.DeepEqual(appRepos, want) {
+		t.Errorf("appRepos = %q, want %q", appRepos, want)
+	}
+	for _, source := range []string{"installation", "bot"} {
+		if !renewableInCluster(source) {
+			t.Errorf("renewableInCluster(%q) = false, want true", source)
+		}
+	}
+	for _, source := range []string{"", "oauth", "Bot"} {
+		if renewableInCluster(source) {
+			t.Errorf("renewableInCluster(%q) = true, want false", source)
+		}
+	}
+}

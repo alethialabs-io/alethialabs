@@ -16,6 +16,7 @@ import type {
 import { renameCloudAccount } from "@/app/server/actions/identities";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
+import { GitBotCredentialSection } from "@/components/connectors/git-bot-credential-section";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { GitHubAppSetup } from "@/components/connectors/github-app-setup";
 import {
@@ -409,6 +410,13 @@ export function ConnectorDetailSheet({
 							onDisconnect={onDisconnectConnector}
 						/>
 					</>
+				)}
+
+				{/* GitLab and Bitbucket: the org's bot credential, from which ArgoCD's read tokens are minted
+				    and renewed in-cluster (#9434). Its own section: the person's OAuth link above is a
+				    different thing, and is never written into a cluster for a repo this covers. */}
+				{isGit && (integration.slug === "gitlab" || integration.slug === "bitbucket") && integration.git_bots && (
+					<GitBotCredentialSection provider={integration.slug} credentials={integration.git_bots} denied={denied} />
 				)}
 
 				{/* Cloud accounts (multi-account). Gated on the account list, NOT on `isConnected`: an

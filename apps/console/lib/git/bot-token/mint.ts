@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The read-only token an org's bot credential gives one GitLab or Bitbucket repository (#9434). The
+// GitLab and Bitbucket counterpart of `githubReadTokenForOrg` (lib/git/runtime-token.ts), and called
+// from the same two places: the runner's per-job `git-token` route, and the in-cluster ArgoCD
+// refresher's `gitops/credentials/token` route.
+//
+// GITLAB. The org's group or project access token is served as it is, and rotated here when it is
+// due. A token is due `GITLAB_ROTATE_EVERY_MS` after its last rotation; it is served with an
+// `expires_at` of that moment (or the token's own expiry, if sooner), so each refresher comes back to
+// renew before it, and the first to come back inside `GITLAB_ROTATE_LEAD_MS` of it rotates. Rotation
+// revokes the previous token at once; every refresher sharing the credential is due at the same
+// moment, so they pick up the new one within minutes of each other.
+//
+// The rotation runs inside a transaction holding the credential's row lock, so two concurrent mints
+// never rotate the same token twice — a second rotation with an already-rotated token would make
+// GitLab revoke the whole family. The new token is written in that transaction, before the lock is
+// released.
+//
+// BITBUCKET. Each call mints a fresh two-hour token from the org's OAuth consumer. Its scopes are
+// checked on every mint: a consumer whose permissions were widened after it was saved is refused.
+//
+// Nothing here logs a token.
+
+import { eq, sql } from "drizzle-orm";
+import { getServiceDb } from "@/lib/db";
+import { type GitBotCredentialStatus, gitBotCredentials } from "@/lib/db/schema";
+import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
+import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
+import { resolveGitProvider } from "@/lib/git/provider-host";
+import { log } from "@/lib/observability/log";
+import { BITBUCKET_TOKEN_USERNAME, bitbucketScopeProblem, mintBitbucketToken } from "./bitbucket";
+import {
+	type FetchLike,
+	GITLAB_TOKEN_USERNAME,
+	gitlabExpiryDate,
+	gitlabScopeProblem,
+	rotateGitlabToken,
+} from "./gitlab";
+import { repoPathSegments } from "./repo-path";
+import { findCoveringCredential } from "./store";
+
+/** How often the console rotates a GitLab bot token. */
+export const GITLAB_ROTATE_EVERY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long before a GitLab token is due the console rotates it. Longer than the refresher's own lead
+ * (20 minutes, apps/runner/internal/agent/git_repo_token.go), so the refresher's renewal is the request
+ * that rotates.
+ */
+export const GITLAB_ROTATE_LEAD_MS = 60 * 60 * 1000;
+/**
+ * When a due rotation fails for a reason that may pass, the current token is still served if it is
+ * valid for longer than this, with an `expires_at` this far ahead, so the refresher retries soon.
+ */
+export const GITLAB_RETRY_SERVE_MS = 30 * 60 * 1000;
+
+/** Why a covered repository got no token. */
+export type BotMintFailureReason =
+	/** The provider refused the credential itself (revoked, expired, deleted consumer). */
+	| "revoked"
+	/** The credential holds more than read access, or lost a scope it needs. */
+	| "scope_refused"
+	/** The provider refused the request for another reason only a person can fix. */
+	| "refused"
+	/** The provider did not answer; retrying later may work. */
+	| "unavailable"
+	| "failed";
+
+/** What the bot credential answered for one repository. */
+export type BotTokenOutcome =
+	/** No bot credential of the org covers the repository (or it is not a GitLab/Bitbucket repo). */
+	| { kind: "not_connected" }
+	| { kind: "token"; token: string; username: string; expiresAt: Date }
+	| { kind: "failed"; reason: BotMintFailureReason; message: string };
+
+/** Options a test passes. */
+export interface BotMintOptions {
+	now?: Date;
+	fetchImpl?: FetchLike;
+}
+
+/** Records a failure (and, when `revoked`, the credential's state) on the credential. */
+async function recordFailure(credentialId: string, message: string, revoked: boolean): Promise<void> {
+	const status: GitBotCredentialStatus = revoked ? "revoked" : "active";
+	await getServiceDb()
+		.update(gitBotCredentials)
+		.set(revoked ? { last_error: message, status, updated_at: sql`now()` } : { last_error: message, updated_at: sql`now()` })
+		.where(eq(gitBotCredentials.id, credentialId));
+}
+
+/** Whether `repoUrl` is a GitLab or Bitbucket repository some bot credential could cover. */
+export function botProviderFor(repoUrl: string): { provider: "gitlab" | "bitbucket"; host: string } | null {
+	const resolved = resolveGitProvider(repoUrl, configuredGitProviderHosts());
+	if (!resolved.ok) return null;
+	if (resolved.provider !== "gitlab" && resolved.provider !== "bitbucket") return null;
+	return { provider: resolved.provider, host: resolved.host.toLowerCase() };
+}
+
+/**
+ * Whether one of `orgId`'s ACTIVE bot credentials covers `repoUrl`. Used where a route decides whether
+ * a repository may be renewed in-cluster at all, before any token is minted.
+ */
+export async function botCredentialCovers(orgId: string, repoUrl: string): Promise<boolean> {
+	const target = botProviderFor(repoUrl);
+	const segments = repoPathSegments(repoUrl);
+	if (target === null || segments === null) return false;
+	const credential = await findCoveringCredential(orgId, target.provider, target.host, segments);
+	return credential?.status === "active";
+}
+
+/**
+ * The read token `orgId`'s bot credential gives the GitLab or Bitbucket repository `repoUrl`. See
+ * {@link BotTokenOutcome} for the three answers and the file header for how each provider mints.
+ */
+export async function botReadTokenForOrg(orgId: string, repoUrl: string, opts: BotMintOptions = {}): Promise<BotTokenOutcome> {
+	const target = botProviderFor(repoUrl);
+	const segments = repoPathSegments(repoUrl);
+	if (target === null || segments === null) return { kind: "not_connected" };
+	const credential = await findCoveringCredential(orgId, target.provider, target.host, segments);
+	if (credential === null) return { kind: "not_connected" };
+	if (credential.status === "revoked") {
+		return {
+			kind: "failed",
+			reason: "revoked",
+			message: `The ${target.provider === "gitlab" ? "GitLab" : "Bitbucket"} bot credential for ${credential.namespace} was refused and must be replaced.`,
+		};
+	}
+	return target.provider === "gitlab"
+		? gitlabToken(credential.id, credential.namespace, credential.kind === "gitlab_group_token" ? "group" : "project", opts)
+		: bitbucketToken(credential.id, opts);
+}
+
+/** A failure the GitLab mint records on the credential after its transaction. */
+interface GitlabFailure {
+	reason: BotMintFailureReason;
+	message: string;
+	/** True when GitLab refused the token itself: the credential is marked revoked. */
+	revoked: boolean;
+}
+
+/** What the GitLab transaction decided: the answer, and a failure to record (when there is one). */
+interface GitlabDecision {
+	outcome: BotTokenOutcome;
+	failure: GitlabFailure | null;
+}
+
+/** Maps a failed rotation to the mint's reason. */
+function rotationFailureReason(reason: "revoked" | "forbidden" | "not_found" | "unavailable" | "failed"): BotMintFailureReason {
+	if (reason === "revoked") return "revoked";
+	if (reason === "unavailable") return "unavailable";
+	if (reason === "forbidden" || reason === "not_found") return "refused";
+	return "failed";
+}
+
+/** Serves (and when due, rotates) the GitLab token of credential `id`. See the file header. */
+async function gitlabToken(
+	id: string,
+	namespace: string,
+	owner: "group" | "project",
+	opts: BotMintOptions,
+): Promise<BotTokenOutcome> {
+	const now = opts.now ?? new Date();
+	const gitlabBaseUrl = configuredGitProviderHosts().gitlabBaseUrl;
+	const decision = await getServiceDb().transaction(async (tx): Promise<GitlabDecision> => {
+		const [row] = await tx
+			.select({
+				secret: gitBotCredentials.secret,
+				token_expires_at: gitBotCredentials.token_expires_at,
+				rotated_at: gitBotCredentials.rotated_at,
+				status: gitBotCredentials.status,
+			})
+			.from(gitBotCredentials)
+			.where(eq(gitBotCredentials.id, id))
+			.limit(1)
+			.for("update");
+		if (!row || row.status !== "active") return { outcome: { kind: "not_connected" }, failure: null };
+		const current = decryptSecret(row.secret).token ?? "";
+		const tokenExpiry = row.token_expires_at?.getTime() ?? now.getTime();
+		const due = Math.min((row.rotated_at?.getTime() ?? 0) + GITLAB_ROTATE_EVERY_MS, tokenExpiry);
+		if (current && now.getTime() < due - GITLAB_ROTATE_LEAD_MS) {
+			await tx
+				.update(gitBotCredentials)
+				.set({ last_used_at: now, last_error: null })
+				.where(eq(gitBotCredentials.id, id));
+			return {
+				outcome: { kind: "token", token: current, username: GITLAB_TOKEN_USERNAME, expiresAt: new Date(due) },
+				failure: null,
+			};
+		}
+
+		const rotated = await rotateGitlabToken(
+			{ gitlabBaseUrl, owner, path: namespace, token: current, expiresOn: gitlabExpiryDate(now) },
+			opts.fetchImpl,
+		);
+		if (rotated.ok) {
+			const scopeProblem = gitlabScopeProblem(rotated.value.scopes);
+			// Stored even when its scopes are now wrong: the previous token is already revoked, and this one
+			// is the only copy. It is not served.
+			await tx
+				.update(gitBotCredentials)
+				.set({
+					secret: encryptSecret({ token: rotated.value.token }),
+					token_id: rotated.value.tokenId,
+					token_expires_at: rotated.value.expiresAt,
+					rotated_at: now,
+					last_used_at: now,
+					last_error: scopeProblem,
+					updated_at: sql`now()`,
+				})
+				.where(eq(gitBotCredentials.id, id));
+			if (scopeProblem !== null) {
+				return { outcome: { kind: "failed", reason: "scope_refused", message: scopeProblem }, failure: null };
+			}
+			const nextDue = Math.min(now.getTime() + GITLAB_ROTATE_EVERY_MS, rotated.value.expiresAt.getTime());
+			return {
+				outcome: { kind: "token", token: rotated.value.token, username: GITLAB_TOKEN_USERNAME, expiresAt: new Date(nextDue) },
+				failure: null,
+			};
+		}
+
+		// The rotation failed. A reason that may pass leaves the current token in service while it lasts.
+		const failure: GitlabFailure = {
+			reason: rotationFailureReason(rotated.reason),
+			message: rotated.message,
+			revoked: rotated.reason === "revoked",
+		};
+		if (rotated.reason === "unavailable" && current && tokenExpiry - now.getTime() > GITLAB_RETRY_SERVE_MS) {
+			return {
+				outcome: {
+					kind: "token",
+					token: current,
+					username: GITLAB_TOKEN_USERNAME,
+					expiresAt: new Date(now.getTime() + GITLAB_RETRY_SERVE_MS),
+				},
+				failure,
+			};
+		}
+		return { outcome: { kind: "failed", reason: failure.reason, message: failure.message }, failure };
+	});
+	if (decision.failure !== null) {
+		log.warn("bot-token: the GitLab token was not rotated", { credential_id: id, reason: decision.failure.reason });
+		await recordFailure(id, decision.failure.message, decision.failure.revoked);
+	}
+	return decision.outcome;
+}
+
+/** Mints a Bitbucket token from credential `id`'s consumer. */
+async function bitbucketToken(id: string, opts: BotMintOptions): Promise<BotTokenOutcome> {
+	const db = getServiceDb();
+	const [row] = await db
+		.select({ client_id: gitBotCredentials.client_id, secret: gitBotCredentials.secret })
+		.from(gitBotCredentials)
+		.where(eq(gitBotCredentials.id, id))
+		.limit(1);
+	if (!row || !row.client_id) return { kind: "not_connected" };
+	const clientSecret = decryptSecret(row.secret).client_secret ?? "";
+	const minted = await mintBitbucketToken({ clientId: row.client_id, clientSecret, now: opts.now }, opts.fetchImpl);
+	if (!minted.ok) {
+		const reason: BotMintFailureReason =
+			minted.reason === "revoked" ? "revoked" : minted.reason === "unavailable" ? "unavailable" : "failed";
+		log.warn("bot-token: Bitbucket minted no token", { credential_id: id, reason });
+		await recordFailure(id, minted.message, minted.reason === "revoked");
+		return { kind: "failed", reason, message: minted.message };
+	}
+	const scopeProblem = bitbucketScopeProblem(minted.value.scopes);
+	if (scopeProblem !== null) {
+		await recordFailure(id, scopeProblem, false);
+		return { kind: "failed", reason: "scope_refused", message: scopeProblem };
+	}
+	await db
+		.update(gitBotCredentials)
+		.set({ last_used_at: opts.now ?? new Date(), last_error: null })
+		.where(eq(gitBotCredentials.id, id));
+	return { kind: "token", token: minted.value.token, username: BITBUCKET_TOKEN_USERNAME, expiresAt: minted.value.expiresAt };
+}

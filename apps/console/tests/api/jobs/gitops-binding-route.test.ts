@@ -3,7 +3,8 @@
 // @vitest-environment node
 
 // Pins POST /api/jobs/[id]/gitops-binding (#9423): only the runner that owns a RUNNING DEPLOY job may
-// register its environment's binding, only for github.com repos the job references, the key set must
+// register its environment's binding, only for repos the job references that are github.com or covered
+// by one of the org's GitLab/Bitbucket bot credentials (#9434), the key set must
 // be public, and a call without keys never clears keys already recorded. And DELETE (#9446): the same
 // runner deletes its environment's binding after the deploy removed the refresher, and nobody else.
 
@@ -24,6 +25,12 @@ vi.mock("@/lib/observability/log", () => {
 	const l = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => l };
 	return { log: l };
 });
+
+/** Whether the org's bot credentials cover a repo (#9434). */
+const botCredentialCovers = vi.fn(async (_orgId: string, _repo: string) => false);
+vi.mock("@/lib/git/bot-token/mint", () => ({
+	botCredentialCovers: (orgId: string, repo: string) => botCredentialCovers(orgId, repo),
+}));
 
 vi.mock("@/lib/config/auth", () => ({
 	getGitlabBaseUrl: () => "https://code.acme.example",
@@ -70,6 +77,11 @@ const fakeDb = {
 	},
 };
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb }));
+
+/** The values of the last upsert. A function, so TypeScript does not narrow `inserted` to its reset value. */
+function insertedValues(): Record<string, unknown> | undefined {
+	return inserted?.values;
+}
 
 /** Seeds a job; `overrides` replace job columns. */
 function seed(overrides: Record<string, unknown> = {}, chartRepos: string[] = [CHART]) {
@@ -184,12 +196,35 @@ describe("POST /api/jobs/[id]/gitops-binding", () => {
 		expect(inserted).toBeNull();
 	});
 
-	it("refuses a GitLab or Bitbucket repo: only GitHub App tokens are refreshed in-cluster", async () => {
+	it("refuses a GitLab or Bitbucket repo no bot credential of the org covers", async () => {
 		const gitlab = "https://code.acme.example/acme/apps";
 		seed({}, [gitlab]);
+		botCredentialCovers.mockResolvedValueOnce(false);
 		const res = await post({ repos: [gitlab] });
 		expect(res.status).toBe(422);
+		expect(await res.json()).toMatchObject({ code: "bot_not_connected" });
+		expect(inserted).toBeNull();
+	});
+
+	it("registers a GitLab or Bitbucket repo a bot credential of the job's org covers (#9434)", async () => {
+		for (const repo of ["https://code.acme.example/acme/apps", "https://bitbucket.org/acme/charts"]) {
+			inserted = null;
+			seed({}, [repo]);
+			botCredentialCovers.mockResolvedValueOnce(true);
+			const res = await post({ repos: [repo] });
+			expect(res.status).toBe(200);
+			expect(botCredentialCovers).toHaveBeenLastCalledWith(expect.any(String), repo);
+			expect(insertedValues()).toMatchObject({ repos: [repo] });
+		}
+	});
+
+	it("refuses a repo on a host no git provider is configured at", async () => {
+		const other = "https://git.example.org/acme/apps";
+		seed({}, [other]);
+		const res = await post({ repos: [other] });
+		expect(res.status).toBe(422);
 		expect(await res.json()).toMatchObject({ code: "provider_not_supported" });
+		expect(botCredentialCovers).not.toHaveBeenCalledWith(expect.any(String), other);
 	});
 
 	it.each([

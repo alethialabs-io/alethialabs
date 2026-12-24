@@ -1291,6 +1291,15 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 			"component test (tests/components/clusters/missing-cluster-actions.test.tsx), not on a run this gate performs.",
 	],
 	[
+		"git-bot-credential",
+		"a bot credential is saved only by using it: a GitLab token is rotated against the GitLab instance and a Bitbucket " +
+			"consumer mints a token from bitbucket.org (lib/git/bot-token/store.ts), and its secret is sealed with the instance " +
+			"keyring, which the owner-role connection this file writes through does not hold. A hand-written row would carry a " +
+			"secret the console cannot open and an invented token it would send to GitLab on the next mint. ⚠ The registry's " +
+			"`confirmed` for `connectors.git-bot-credential.remove` rests on the section's component test " +
+			"(tests/components/connectors/git-bot-credential-section.test.tsx), not on a run this gate performs.",
+	],
+	[
 		"connected-git-link",
 		"a git link is the owner's Better Auth `account` row for the provider, holding its OAuth access token, and the console " +
 			"hands that token to the provider when a user asks for repositories (lib/auth/provider-token.ts, " +
