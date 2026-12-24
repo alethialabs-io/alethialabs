@@ -11,8 +11,8 @@ import { Input } from "@repo/ui/input";
 import { Textarea } from "@repo/ui/textarea";
 import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
 import {
+	connectorModuleCommand,
 	connectorSetupCommand,
-	connectorSubjectVar,
 	useConnectorAssets,
 } from "@/components/connectors/connector-assets";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
@@ -84,7 +84,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 		GCP_PROJECT_ID_REGEX,
 	);
 	const terraformCmd = commandWith(
-		`terraform init && terraform apply ${connectorSubjectVar(session.trustSubject)} -var "project_id=YOUR_PROJECT_ID"`,
+		connectorModuleCommand("gcp", "terraform", session.trustSubject, issuerUrl, ['-var "project_id=YOUR_PROJECT_ID"']),
 		"YOUR_PROJECT_ID",
 		projectId,
 		GCP_PROJECT_ID_REGEX,
