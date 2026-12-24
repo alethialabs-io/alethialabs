@@ -328,7 +328,8 @@
 			"failed": "Неуспешен",
 			"cancelled": "Отменен",
 			"current": "Актуален",
-			"outOfDate": "Остарял"
+			"outOfDate": "Остарял",
+			"deployed": "Deploy-нат"
 		},
 		"waiting": "Plan-ът е в опашката. Тръгва, когато някой runner го поеме.",
 		"running": "Изчисляваме какво ще се промени. Обикновено отнема няколко минути — можете да продължите да работите.",
@@ -337,9 +338,17 @@
 		"standing": {
 			"current": "Този plan е за запазения дизайн.",
 			"designChanged": "Дизайнът е запазен след този plan.",
-			"runSince": "След този plan в средата е пускано нещо друго."
+			"runSince": "След този plan в средата е пускано нещо друго.",
+			"deployed": "Този plan беше deploy-нат.",
+			"deployedAt": "Този plan беше deploy-нат {when}."
 		},
 		"standingRan": "{standing} Пуснат е {ran}.",
+		"deployedLinks": {
+			"label": "Къде отиде deploy-ят",
+			"job": "Вижте задачата на deploy-я",
+			"cluster": "Отворете cluster-а",
+			"receipt": "Вижте разписката в Доказателства"
+		},
 		"noSummary": "Този plan не е записал обобщение на промените си.",
 		"loadingResources": "Зареждаме ресурсите на plan-а",
 		"resourcesError": "Списъкът с ресурси не се зареди. Бройките горе идват от самия plan, а в лога на plan-а са всички ресурси.",

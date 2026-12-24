@@ -250,7 +250,9 @@ export type PlanPhase =
 	/** The plan succeeded, and the design was saved after it. */
 	| "design-changed"
 	/** The plan succeeded, and a build, deploy or destroy was queued after it. */
-	| "run-since";
+	| "run-since"
+	/** The plan succeeded, and its own deploy — the only run since — succeeded: it is spent, by being deployed. */
+	| "deployed";
 
 /** The phase of the latest plan from the server's answer. */
 export function planPhase(
@@ -275,7 +277,8 @@ export function planPhase(
 			return "unknown";
 	}
 	if (server.current) return "current";
-	return server.staleReason === "run-since-plan" ? "run-since" : "design-changed";
+	if (server.staleReason !== "run-since-plan") return "design-changed";
+	return server.deployed ? "deployed" : "run-since";
 }
 
 /**
@@ -320,6 +323,7 @@ export interface DeployBlock {
 		| "plan-cancelled"
 		| "design-changed"
 		| "run-since-plan"
+		| "plan-deployed"
 		| "not-reviewed";
 	/**
 	 * The sentence, in English: what tests and logs read. The screen says it in the interface
@@ -505,6 +509,13 @@ export function deployBlock(facts: DeployFacts): DeployBlock | null {
 			return {
 				code: "run-since-plan",
 				reason: "Something ran on this environment since the plan, so the plan no longer describes it. Run the plan again.",
+				fix: "run-plan",
+				jobId: null,
+			};
+		case "deployed":
+			return {
+				code: "plan-deployed",
+				reason: "This plan is deployed. To deploy again, change the design and run a new plan.",
 				fix: "run-plan",
 				jobId: null,
 			};

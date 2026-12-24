@@ -328,7 +328,8 @@
 			"failed": "Failed",
 			"cancelled": "Cancelled",
 			"current": "Current",
-			"outOfDate": "Out of date"
+			"outOfDate": "Out of date",
+			"deployed": "Deployed"
 		},
 		"waiting": "The plan is queued. It starts when a runner picks it up.",
 		"running": "Working out what would change. This usually takes a few minutes; you can keep working.",
@@ -337,9 +338,17 @@
 		"standing": {
 			"current": "This plan is of the saved design.",
 			"designChanged": "The design was saved after this plan ran.",
-			"runSince": "Something ran on this environment after this plan."
+			"runSince": "Something ran on this environment after this plan.",
+			"deployed": "This plan was deployed.",
+			"deployedAt": "This plan was deployed {when}."
 		},
 		"standingRan": "{standing} It ran {ran}.",
+		"deployedLinks": {
+			"label": "Where the deploy went",
+			"job": "View the deploy job",
+			"cluster": "Open the cluster",
+			"receipt": "See the Evidence receipt"
+		},
 		"noSummary": "This plan stored no summary of its changes.",
 		"loadingResources": "Loading the plan's resources",
 		"resourcesError": "The list of resources did not load. The counts above come from the plan itself, and the plan log has every resource.",
