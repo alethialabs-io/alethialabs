@@ -418,7 +418,7 @@ alethia connector alibaba
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--region` | No | Alibaba Cloud region for the RAM provider. Defaults to `cn-hangzhou`. |
+| `--region` | No | Alibaba Cloud region for the RAM provider. Defaults to `eu-central-1` (Frankfurt). |
 | `--role-arn` | No | ARN of a RAM role you already created. Submits it instead of prompting — the flag form of the `--manual` paste. |
 | `--manual` | No | Run the setup script in the Alibaba Cloud Shell and paste the role ARN. |
 | `--terraform` | No | Apply the OpenTofu module instead of running the setup script. |
@@ -453,7 +453,7 @@ the setup script. It provisions the same RAM OIDC provider and role. Authenticat
 ```bash
 cd alethia-alibaba-connector
 tofu init
-tofu apply -var "region=cn-hangzhou" -var "alethia_issuer_url=https://alethialabs.io/api/oidc" \
+tofu apply -var "region=eu-central-1" -var "alethia_issuer_url=https://alethialabs.io/api/oidc" \
   -var "alethia_connector_subject=alethia:connector:org:0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10"
 ```
 
