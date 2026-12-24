@@ -61,6 +61,7 @@ import {
 	type EnvironmentStatus,
 	type IacEnvironment,
 	type PartialDeploy,
+	type PlanDeployed,
 	type ReviewPlan,
 } from "@/lib/canvas/component-status";
 import { attributeDrift, kindForResourceType, type DriftTarget } from "@/lib/canvas/drift-map";
@@ -1141,12 +1142,20 @@ export async function readReviewPlan(
 			current: staleReason === null,
 			staleReason,
 			regionMove,
+			deployed: null,
 		};
 	}
 
 	const designRevision = await readDesignRevision(projectId, actor.orgId, plan.id);
-	const [laterRun] = await db
-		.select({ id: jobs.id })
+	// Two rows are enough to tell "only this plan's own deploy ran" from "something else ran too".
+	const laterRuns = await db
+		.select({
+			id: jobs.id,
+			job_type: jobs.job_type,
+			status: jobs.status,
+			plan_job_id: jobs.plan_job_id,
+			completed_at: jobs.completed_at,
+		})
 		.from(jobs)
 		.where(
 			and(
@@ -1161,7 +1170,9 @@ export async function readReviewPlan(
 				sql`not coalesce(${jobs.plan_job_id} = ${plan.id} and ${jobs.status} in ('QUEUED', 'CLAIMED', 'PROCESSING'), false)`,
 			),
 		)
-		.limit(1);
+		.orderBy(asc(jobs.created_at), asc(jobs.id))
+		.limit(2);
+	const deployed = await readOwnDeploy(db, projectId, envId, plan.id, laterRuns);
 	// The plan's own stored breakdown, through the reader the job page and MCP share
 	// (lib/plan/plan-cost.ts) — not a second copy of it that may never have been written.
 	const totals = readPlanCostTotals(plan.metadata?.cost_breakdown);
@@ -1172,7 +1183,7 @@ export async function readReviewPlan(
 		status: plan.status,
 		planRevision: designRevision,
 		savedRevision,
-		runSincePlan: Boolean(laterRun),
+		runSincePlan: laterRuns.length > 0,
 	});
 	return {
 		environmentId: envId,
@@ -1188,6 +1199,59 @@ export async function readReviewPlan(
 		current: staleReason === null,
 		staleReason,
 		regionMove,
+		deployed,
+	};
+}
+
+/** A job queued after the plan, as {@link readReviewPlan} reads it. */
+interface LaterRun {
+	id: string;
+	job_type: string;
+	status: string;
+	plan_job_id: string | null;
+	completed_at: Date | null;
+}
+
+/**
+ * The plan's own successful deploy, when that is the ONLY run queued after the plan; null otherwise.
+ * Pure: the rows are the read's later runs, at most two of them.
+ *
+ * After a deploy succeeds, the plan it applied is spent, and the staleness rule still says so
+ * (`run-since-plan`). What changes is the sentence: "Something ran on this environment after this
+ * plan" described the plan's own deploy as a stranger's run, and told the person who had just
+ * deployed it that their plan was out of date (2026-12-23). Any other later run — a second deploy, a
+ * build, a destroy, or this plan's deploy failing — keeps the old answer.
+ */
+export function ownSuccessfulDeploy(planJobId: string, laterRuns: readonly LaterRun[]): LaterRun | null {
+	if (laterRuns.length !== 1) return null;
+	const [run] = laterRuns;
+	if (!run || run.job_type !== "DEPLOY" || run.status !== "SUCCESS" || run.plan_job_id !== planJobId) return null;
+	return run;
+}
+
+/**
+ * {@link ReviewPlan.deployed}: the plan's own successful deploy ({@link ownSuccessfulDeploy}), with the
+ * environment's cluster for the board's link to it. Reads the cluster only when there is such a
+ * deploy, so the common read stays as it was.
+ */
+async function readOwnDeploy(
+	db: ReturnType<typeof getServiceDb>,
+	projectId: string,
+	envId: string,
+	planJobId: string,
+	laterRuns: readonly LaterRun[],
+): Promise<PlanDeployed | null> {
+	const run = ownSuccessfulDeploy(planJobId, laterRuns);
+	if (!run) return null;
+	const [cluster] = await db
+		.select({ id: projectCluster.id })
+		.from(projectCluster)
+		.where(and(eq(projectCluster.project_id, projectId), eq(projectCluster.environment_id, envId)))
+		.limit(1);
+	return {
+		jobId: run.id,
+		completedAt: run.completed_at ? run.completed_at.toISOString() : null,
+		clusterId: cluster?.id ?? null,
 	};
 }
 

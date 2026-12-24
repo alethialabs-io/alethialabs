@@ -207,6 +207,22 @@ export function envDestroyHref(
 }
 
 /**
+ * `/{org}/~/clusters?selected={id}` — the clusters list with one cluster's drawer open. The drawer
+ * reads the cluster by id (`clusters.detail`), so the link opens it whichever page its row is on.
+ */
+export function clusterHref(orgSlug: string, clusterId: string): string {
+	return `${globalHref(orgSlug, "clusters")}?selected=${encodeURIComponent(clusterId)}`;
+}
+
+/**
+ * `/{org}/~/evidence?selected={environmentId}&tab=receipt` — the Evidence page with one environment's
+ * drawer open on its signed receipt (the drawer's `?selected=` and `tab` params, evidence-client.tsx).
+ */
+export function evidenceReceiptHref(orgSlug: string, environmentId: string): string {
+	return `${globalHref(orgSlug, "evidence")}?selected=${encodeURIComponent(environmentId)}&tab=receipt`;
+}
+
+/**
  * Picks a slug that doesn't collide with `taken` by appending `-2`, `-3`, …
  * (used by createZone / createProject to keep the per-scope unique constraints).
  */
