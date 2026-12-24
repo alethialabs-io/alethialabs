@@ -483,8 +483,10 @@ grant_project_roles() {
   done
 }
 
-# Creates the pool and its OIDC provider, or updates the provider's attribute condition on a re-run.
-# Sets POOL_EXISTED (1 when the pool was already there).
+# Creates the pool and its OIDC provider, or brings an existing provider to the current issuer,
+# audience, mapping and condition on a re-run, so a re-run after a self-hosted console moved to a new
+# URL (or with --issuer) repairs the trust rather than keeping the old issuer. Sets POOL_EXISTED (1
+# when the pool was already there).
 ensure_pool_and_provider() {
   POOL_EXISTED=0
   if gcloud iam workload-identity-pools describe "${POOL_ID}" --location="global" >/dev/null 2>&1; then
@@ -501,6 +503,9 @@ ensure_pool_and_provider() {
     gcloud iam workload-identity-pools providers update-oidc "${PROVIDER_ID}" \
       --location="global" \
       --workload-identity-pool="${POOL_ID}" \
+      --issuer-uri="${ISSUER_URL}" \
+      --allowed-audiences="${AUDIENCE}" \
+      --attribute-mapping="google.subject=assertion.sub" \
       --attribute-condition="${ATTRIBUTE_CONDITION}" >/dev/null || return $?
   else
     gcloud iam workload-identity-pools providers create-oidc "${PROVIDER_ID}" \
