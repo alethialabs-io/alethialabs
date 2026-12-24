@@ -15,17 +15,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { CONNECTOR_MODULE_ISSUER_VAR } from "@/components/connectors/connector-assets";
+import type { ConnectorSetupCloud } from "@/components/connectors/connector-assets";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const ORG = "0b9f3c3e-6a39-4f7e-9d43-1c2b8e5f7a10";
 const PAIR = `alethia_pair_${"a".repeat(32)}`;
 
-// One setup script per cloud the console offers a keyless setup for, so a cloud added there is
-// covered here without editing this list.
-const SCRIPTS = Object.keys(CONNECTOR_MODULE_ISSUER_VAR).map(
-	(cloud) => `infra/connector/${cloud}/alethia-${cloud}-setup.sh`,
-);
+// One setup script per cloud the console offers a keyless setup for: `satisfies` makes a cloud
+// added to ConnectorSetupCloud a type error here until its script is listed.
+const SETUP_SCRIPTS = {
+	aws: "infra/connector/aws/alethia-aws-setup.sh",
+	azure: "infra/connector/azure/alethia-azure-setup.sh",
+	gcp: "infra/connector/gcp/alethia-gcp-setup.sh",
+	alibaba: "infra/connector/alibaba/alethia-alibaba-setup.sh",
+} satisfies Record<ConnectorSetupCloud, string>;
+const SCRIPTS = Object.values(SETUP_SCRIPTS);
 
 const STUBS = mkdtempSync(join(tmpdir(), "alethia-issuer-"));
 for (const bin of ["aws", "az", "gcloud", "aliyun", "curl", "openssl"]) {
