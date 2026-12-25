@@ -87,7 +87,7 @@ short-lived minted assertion; the token clouds have no federation, so a scoped t
 | `../cloud-connect/cloud-connect.wizard.ts` | **The definitions.** One wizard definition per cloud, all under the wizard id `cloud-connect`, each with one step whose id is the cloud's slug. Field names are `connectCloudAccount`'s own. Also the pure helpers that read a setup script's printed output. |
 | `../cloud-connect/use-connect-wizard.ts` | `useConnectWizard()` — one cloud's form on the wizard engine, wired to `connectCloudAccount` through `useConnectionTest`. Owns the one-round-trip, same-identity-on-retry and field-error placement rules above. |
 | `../cloud-connect/connect-form.tsx` | `ConnectForm` — the frame every cloud's form renders inside: the restored-draft line, where the press stands, the one button, and the Done outcome. |
-| `../cloud-connect/download-file.ts` | `downloadFile()` — downloads a setup script or Terraform module this console serves. |
+| `../cloud-connect/download-file.ts` | `downloadFile()` — downloads a setup script or OpenTofu module this console serves. |
 | `connection-ui.tsx` | **The shared scaffold.** `ConnectSheetShell` (badge + intro + "How this works" popover + hairline sections), `MethodTabs` (segmented setup-method control), `Step`, `ConnectStatus` (verifying / connected / degraded / failed, said once under the form), `StatusCallout`, `InfoNote` and `StoredNote`. Change the look here → every sheet updates. |
 | `{aws,gcp,azure,hetzner,extra-cloud}-connection.tsx` | **Per-cloud forms.** Each takes a `ConnectSession`, runs `useConnectWizard` with its definition, and renders its method choice, setup steps and fields inside `ConnectSheetShell` + `ConnectForm`. Each field sits in the step that produces its value. `extra-cloud-connection.tsx` exports both `AlibabaConnection` (RAM role ARN) and `TokenCloudConnection` (DigitalOcean, Civo). |
 | `api-key-connection.tsx` | The api_key credential form for a pluggable connector, opened from the board. Not a cloud connect. |
@@ -182,7 +182,7 @@ conventions, so the two IDs fully determine the config).
   (`//iam.googleapis.com/projects/<NUMBER>/...`), not the ID, and it can't be derived without already
   being authenticated. The ID separately forms the SA email. The setup script prints both.
 - **Advanced escape hatch:** a "Paste a credential config instead" toggle accepts a full
-  `external_account` config (e.g. `terraform output credential_config`) for custom setups.
+  `external_account` config (e.g. `tofu output credential_config`) for custom setups.
 
 `buildWifConfig` lives in a **pure, dep-free module** precisely so both sides share it — never fork it.
 
@@ -207,7 +207,7 @@ none.
 
 ## Assets pipeline (single source of truth)
 
-Setup scripts, CloudFormation templates, and Terraform modules live once under `infra/connector/*`
+Setup scripts, CloudFormation templates, and OpenTofu modules live once under `infra/connector/*`
 and are **synced** into `apps/console/public/*` by `scripts/sync-connector-assets.mjs` (the `PAIRS`
 list). CI runs `scripts/check-connector-assets.mjs` (the `guards` job) to fail the build if any
 public copy drifts from its source. **Edit the `infra/connector/` source, then `pnpm

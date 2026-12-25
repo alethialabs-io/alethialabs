@@ -164,6 +164,7 @@ func alibabaTerraformFlow(p *Printer, trust trustTarget) (string, error) {
 	fmt.Fprintln(p.Err, "  1. Authenticate to Alibaba (aliyun CLI, or ALICLOUD_ACCESS_KEY / ALICLOUD_SECRET_KEY).")
 	fmt.Fprintf(p.Err, "  2. Run:\n\n     cd %s\n     tofu init\n     tofu apply -var \"region=%s\" -var \"alethia_issuer_url=%s\" -var \"alethia_connector_subject=%s\"\n\n",
 		dir, region, trust.Issuer, trust.Subject)
+	fmt.Fprintln(p.Err, "     (Or Terraform: replace tofu with terraform.)")
 	fmt.Fprintln(p.Err, "  3. Copy the role_arn output below.")
 
 	return promptAlibabaRoleArn()

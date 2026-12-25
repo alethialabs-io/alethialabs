@@ -8,7 +8,7 @@ import { CopyButton } from "@repo/ui/copy-button";
 import { FieldHelp } from "@repo/ui/field-help";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
+import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -129,8 +129,8 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 		subscriptionId,
 		AZURE_GUID_REGEX,
 	);
-	const terraformCmd = commandWith(
-		connectorModuleCommand("azure", "terraform", session.trustSubject, issuerUrl, [
+	const tofuCmd = commandWith(
+		connectorModuleCommand("azure", session.trustSubject, issuerUrl, [
 			'-var "subscription_id=YOUR_SUBSCRIPTION_ID"',
 			...(resourceGroup ? [`-var "resource_group_scope=${resourceGroup}"`] : []),
 		]),
@@ -261,7 +261,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 			howItWorks={
 				<>
 					<p>
-						1. Run the setup script (or apply the Terraform module) — it creates a user-assigned
+						1. Run the setup script (or apply the OpenTofu module) — it creates a user-assigned
 						managed identity in your subscription, adds a federated credential trusting
 						Alethia&apos;s issuer, and grants it a least-privilege role.
 					</p>
@@ -297,13 +297,13 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 						<>
 							<b className="text-foreground">Azure CLI</b> runs a script in Azure Cloud Shell —
 							nothing to install, works from the browser.{" "}
-							<b className="text-foreground">Terraform</b> is for teams that manage infrastructure as
+							<b className="text-foreground">OpenTofu</b> is for teams that manage infrastructure as
 							code: download the module and <code>apply</code> it. Both do the same thing.
 						</>
 					}
 					tabs={[
 						{ id: "cli", label: "Azure CLI", sub: "Quick setup via Cloud Shell", icon: <Terminal className="h-3.5 w-3.5" /> },
-						{ id: "terraform", label: "Terraform / IaC", sub: "Infrastructure as Code", icon: <Terminal className="h-3.5 w-3.5" /> },
+						{ id: "terraform", label: "OpenTofu / IaC", sub: "Infrastructure as Code", icon: <Terminal className="h-3.5 w-3.5" /> },
 					]}
 				/>
 				{method === "cli" ? (
@@ -347,11 +347,12 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 					</div>
 				) : (
 					<div className="space-y-6">
-						<Step n={1} title="Apply the Terraform module">
+						<Step n={1} title="Apply the OpenTofu module">
 							<div className="flex items-start gap-2 overflow-x-auto rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
-								<span className="min-w-0 break-all">{terraformCmd}</span>
-								<CopyButton text={terraformCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
+								<span className="min-w-0 break-all">{tofuCmd}</span>
+								<CopyButton text={tofuCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							<TofuOrTerraformNote />
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
 									type="button"
