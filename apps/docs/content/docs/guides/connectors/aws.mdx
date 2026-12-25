@@ -1,6 +1,6 @@
 ---
 title: Connect an AWS account
-description: Connect an AWS account with a keyless IAM role that trusts the Alethia OIDC issuer, from AWS CloudShell, a Terraform module, or the CLI.
+description: Connect an AWS account with a keyless IAM role that trusts the Alethia OIDC issuer, from AWS CloudShell, an OpenTofu module, or the CLI.
 ---
 
 Connect an AWS account so that Alethia can provision into it. Alethia stores only a role ARN. It
@@ -15,9 +15,9 @@ signs in with a short-lived token, never with an access key.
 
 ## Steps
 
-The **AWS CLI / CloudShell** and **Terraform / IaC** tabs create the same resources.
+The **AWS CLI / CloudShell** and **OpenTofu / IaC** tabs create the same resources.
 
-<Tabs items={["AWS CLI / CloudShell", "Terraform / IaC"]}>
+<Tabs items={["AWS CLI / CloudShell", "OpenTofu / IaC"]}>
   <Tab value="AWS CLI / CloudShell">
     <Steps>
 
@@ -35,18 +35,18 @@ The **AWS CLI / CloudShell** and **Terraform / IaC** tabs create the same resour
 
     </Steps>
   </Tab>
-  <Tab value="Terraform / IaC">
+  <Tab value="OpenTofu / IaC">
     <Steps>
 
     ### Open the connect sheet
     In the console, open **Connectors**, select **Amazon Web Services**, select **Connect**, then
-    choose **Terraform / IaC**.
+    choose **OpenTofu / IaC**.
 
     ### Apply the module
-    Select **Download module** and apply it with the command the sheet shows. The command sets
-    `alethia_connector_subject` to your organization's subject, which the role's trust pins; the
-    module refuses to apply without it. A self-hosted console also sets `issuer_url` to its own
-    issuer.
+    Select **Download module** and apply it with the `tofu` command the sheet shows (or Terraform:
+    replace `tofu` with `terraform`). The command sets `alethia_connector_subject` to your
+    organization's subject, which the role's trust pins; the module refuses to apply without it. A
+    self-hosted console also sets `issuer_url` to its own issuer.
 
     ### Paste the role_arn output
     Paste the `role_arn` output into **IAM Role ARN**, then select **Connect**.

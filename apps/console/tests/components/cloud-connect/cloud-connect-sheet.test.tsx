@@ -240,7 +240,7 @@ describe("GCP is a form with a message per field (B-04)", () => {
 		renderHost();
 		await openGcp();
 		expect(screen.getByRole("button", { name: /gcloud CLI/ })).toHaveAttribute("aria-pressed", "true");
-		expect(screen.getByRole("button", { name: /Terraform/ })).toHaveAttribute("aria-pressed", "false");
+		expect(screen.getByRole("button", { name: /OpenTofu/ })).toHaveAttribute("aria-pressed", "false");
 	});
 });
 
