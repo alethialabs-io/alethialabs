@@ -67,7 +67,9 @@
 #
 # ── INVALIDATION AND RETENTION — a decision, recorded here because it is not obvious.
 #
-# Cached snapshots are RETAINED INDEFINITELY and are never deleted automatically, by anything.
+# Cached snapshots are RETAINED INDEFINITELY: nothing in this template, the sweepers or the reaper
+# deletes one. (In Alethia's own e2e project, .github/workflows/hcloud-image-cache-prune.yml runs
+# the pruner's `--prune-superseded` weekly; it removes only duplicates of a key, never the newest.)
 # A Talos version bump leaves the old image standing on purpose. Reasons, in order:
 #
 #   1. It costs about EUR 0.02/month per image (~1 GB of snapshot at EUR 0.0119/GB/month) against
@@ -76,7 +78,7 @@
 #   2. Rolling `talos_version` BACK is an ordinary debugging move. An automatic sweep would make
 #      every rollback pay the rebuild — and the rebuild is the flake.
 #   3. An automatic, time-based delete in an account shared with prod is the exact blast-radius
-#      shape this repo has been burned by. There is no cron, no TTL and no "older than N days"
+#      shape this repo has been burned by. There is no TTL and no "older than N days"
 #      rule anywhere in the sweep path.
 #
 # Nor does DESTROYING the cluster that built an entry delete it: the entry is shared by every cluster

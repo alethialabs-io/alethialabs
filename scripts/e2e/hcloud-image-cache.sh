@@ -24,8 +24,8 @@
 #
 # ─────────────────────────  R E T E N T I O N   I S   A   C H O I C E  ─────────────────────────
 #
-# Cache entries are RETAINED INDEFINITELY. There is no cron, no TTL, and no "older than N days"
-# rule anywhere — not here and not in the reaper. A Talos version bump leaves the old image
+# The newest entry of every cache key is RETAINED INDEFINITELY. There is no TTL and no "older than
+# N days" rule anywhere — not here and not in the reaper. A Talos version bump leaves the old image
 # standing on purpose:
 #
 #   · an image costs about EUR 0.02/month (~1 GB at EUR 0.0119/GB/month) against 5–15 minutes of
@@ -35,7 +35,12 @@
 #   · the hcloud account is SHARED WITH PROD. An automatic, time-based delete there is the exact
 #     blast-radius shape this repo has been burned by.
 #
-# So reclaiming is manual, and the destructive modes are behind a flag that says what it does.
+# So nothing is deleted for being OLD, and the destructive modes are behind a flag that says what
+# it does. The one scheduled caller is .github/workflows/hcloud-image-cache-prune.yml, which runs
+# `--prune-superseded --yes-delete` weekly in the e2e project: it removes DUPLICATES of a key (a
+# race or a `refresh` left two) and never the newest entry of any key, so every Talos version that
+# was ever cached — and therefore every rollback — keeps its image. Retiring a whole version
+# (`--prune-version`) stays a human decision.
 #
 # ────────────────────────────────  S A F E T Y   M O D E L  ────────────────────────────────
 #
@@ -663,7 +668,8 @@ report_unkeyed "$rows"
 case "$MODE" in
 list)
 	echo
-	echo "  Retention is INDEFINITE and nothing deletes these on a timer — see this file's header."
+	echo "  The newest entry of each key is kept indefinitely; only duplicates are pruned on a timer"
+	echo "  (.github/workflows/hcloud-image-cache-prune.yml, weekly) — see this file's header."
 	echo "  To reclaim duplicates:  $0 --prune-superseded --yes-delete"
 	echo "  To retire a version:    $0 --prune-version <talos-version> --yes-delete"
 	finalize 0
