@@ -6,13 +6,18 @@
 // GitLab and Bitbucket counterpart of the GitHub App installation (#9423): no person's OAuth token is
 // written into a cluster for a repository a bot credential covers.
 //
-// Two kinds (lib/git/bot-token/):
+// Three kinds of credential (lib/git/bot-token/):
 //   - `gitlab_group_token` / `gitlab_project_token`: a GitLab group or project access token (a bot
 //     user, not a person) with exactly the `read_repository` and `self_rotate` scopes. The console
 //     rotates it itself (`POST /{groups|projects}/:id/access_tokens/self/rotate`): once when it is
 //     saved, so the copy the person pasted stops working, and then every day. Each rotation revokes
 //     the previous token, so a token served to a cluster lives about a day, and at most
 //     `GITLAB_TOKEN_LIFETIME_DAYS` if the console stops rotating.
+//   - `gitlab_personal_token`: the personal access token of a DEDICATED bot user — a GitLab account
+//     the customer creates for Alethia alone, with Reporter (or Developer) access to the namespace —
+//     holding the same two scopes. It is how a gitlab.com Free namespace connects, where group and
+//     project access tokens need Premium. Rotated the same way
+//     (`POST /personal_access_tokens/self/rotate`).
 //   - `bitbucket_oauth_consumer`: a private OAuth consumer of a Bitbucket workspace with only the
 //     Repositories: Read permission. The console holds its key and secret and mints a two-hour access
 //     token per request with the client credentials grant; the token acts as the consumer's app user.
@@ -32,6 +37,7 @@ import { gitProvider } from "./enums";
 export const GIT_BOT_TOKEN_KINDS = [
 	"gitlab_group_token",
 	"gitlab_project_token",
+	"gitlab_personal_token",
 	"bitbucket_oauth_consumer",
 ] as const;
 export type GitBotTokenKind = (typeof GIT_BOT_TOKEN_KINDS)[number];
@@ -77,7 +83,7 @@ export const gitBotCredentials = pgTable(
 		check("git_bot_credentials_provider", sql`${t.provider} IN ('gitlab', 'bitbucket')`),
 		check(
 			"git_bot_credentials_token_kind",
-			sql`${t.token_kind} IN ('gitlab_group_token', 'gitlab_project_token', 'bitbucket_oauth_consumer')`,
+			sql`${t.token_kind} IN ('gitlab_group_token', 'gitlab_project_token', 'gitlab_personal_token', 'bitbucket_oauth_consumer')`,
 		),
 		check("git_bot_credentials_status", sql`${t.status} IN ('active', 'revoked')`),
 		check(

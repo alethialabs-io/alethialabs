@@ -29,9 +29,12 @@ type BotProvider = "gitlab" | "bitbucket";
 /** The provider's name, as sentences spell it. */
 const NAMES: Record<BotProvider, string> = { gitlab: "GitLab", bitbucket: "Bitbucket" };
 
+/** Whose GitLab token the form saves: a group's, a project's, or a dedicated bot user's. */
+type GitlabOwner = "group" | "project" | "user";
+
 /** The form's values. GitLab uses owner, namespace and token; Bitbucket namespace, clientId and clientSecret. */
 interface BotFormValues {
-	owner: "group" | "project";
+	owner: GitlabOwner;
 	namespace: string;
 	token: string;
 	clientId: string;
@@ -42,7 +45,7 @@ interface BotFormValues {
 function botFormSchema(provider: BotProvider) {
 	return z
 		.object({
-			owner: z.enum(["group", "project"]),
+			owner: z.enum(["group", "project", "user"]),
 			namespace: z.string(),
 			token: z.string(),
 			clientId: z.string(),
@@ -63,11 +66,20 @@ function botFormSchema(provider: BotProvider) {
 		});
 }
 
-/** How a GitLab bot token is created, as the steps the person follows. */
-const GITLAB_STEPS = [
+/** How a GitLab group or project access token is created, as the steps the person follows. */
+const GITLAB_ACCESS_TOKEN_STEPS = [
+	"Group and project access tokens need GitLab Premium on gitlab.com (any tier on a self-managed GitLab). On gitlab.com Free, choose Bot user instead.",
 	"In GitLab, open the group (or the project) that holds your apps repositories, then Settings → Access tokens → Add new token.",
 	"Role: Reporter. Scopes: read_repository and self_rotate, and nothing else. Any expiry date: Alethia replaces the token at once and then every day.",
 	"Paste the token below with the group or project path, for example acme/platform.",
+];
+
+/** How a dedicated bot user's personal access token is created: the path for every tier, gitlab.com Free included. */
+const GITLAB_BOT_USER_STEPS = [
+	"Create a separate GitLab account used only by Alethia, with an address you control. Never use a person's own account.",
+	"In the group (or the project) that holds your apps repositories, open Manage → Members → Invite members, and add the bot account with the Reporter role.",
+	"Signed in as the bot account, open Edit profile → Personal access tokens → Add new token. Scopes: read_repository and self_rotate, and nothing else. Any expiry date.",
+	"Paste the token below with the group or project path. Alethia uses your own GitLab connection once, to check that the bot account is a Reporter or Developer there and not a Maintainer, Owner or administrator.",
 ];
 
 /** How a Bitbucket bot consumer is created. */
@@ -105,7 +117,9 @@ function BotCredentialRow({
 						? "Group access token"
 						: credential.kind === "gitlab_project_token"
 							? "Project access token"
-							: `OAuth consumer ${credential.clientId ?? ""}`}
+							: credential.kind === "gitlab_personal_token"
+								? "Bot user's personal access token"
+								: `OAuth consumer ${credential.clientId ?? ""}`}
 					{credential.rotatedAt && ` · rotated ${formatRelative(credential.rotatedAt)}`}
 					{credential.lastUsedAt && ` · last used ${formatRelative(credential.lastUsedAt)}`}
 				</p>
@@ -216,7 +230,7 @@ export function GitBotCredentialSection({
 			)}
 
 			<ol className="list-decimal space-y-1 pl-4 text-ui-sm leading-relaxed text-muted-foreground">
-				{(provider === "gitlab" ? GITLAB_STEPS : BITBUCKET_STEPS).map((step) => (
+				{(provider === "bitbucket" ? BITBUCKET_STEPS : owner === "user" ? GITLAB_BOT_USER_STEPS : GITLAB_ACCESS_TOKEN_STEPS).map((step) => (
 					<li key={step}>{step}</li>
 				))}
 			</ol>
@@ -229,6 +243,7 @@ export function GitBotCredentialSection({
 							options={[
 								{ value: "group", label: "Group" },
 								{ value: "project", label: "Project" },
+								{ value: "user", label: "Bot user" },
 							]}
 							value={owner}
 							onChange={(value) => form.setValue("owner", value)}
@@ -240,7 +255,13 @@ export function GitBotCredentialSection({
 						render={({ field }) => (
 							<FormItem>
 								<FormLabel className="text-xs font-medium text-foreground">
-									{provider === "gitlab" ? `${owner === "group" ? "Group" : "Project"} path` : "Workspace"}
+									{provider === "bitbucket"
+										? "Workspace"
+										: owner === "group"
+											? "Group path"
+											: owner === "project"
+												? "Project path"
+												: "Group or project path"}
 								</FormLabel>
 								<FormControl>
 									<Input
@@ -260,7 +281,9 @@ export function GitBotCredentialSection({
 							name="token"
 							render={({ field }) => (
 								<FormItem>
-									<FormLabel className="text-xs font-medium text-foreground">Access token</FormLabel>
+									<FormLabel className="text-xs font-medium text-foreground">
+										{owner === "user" ? "Bot account's personal access token" : "Access token"}
+									</FormLabel>
 									<FormControl>
 										<Input type="password" autoComplete="off" className="h-9 border-border/60 text-sm" {...field} />
 									</FormControl>
@@ -317,7 +340,7 @@ export function GitBotCredentialSection({
 				}
 				revoke={
 					provider === "gitlab"
-						? "revoke the token in GitLab's access token settings, or remove it here."
+						? "revoke the token in GitLab (the group's or project's access tokens, or the bot account's personal access tokens), or remove it here."
 						: "delete the OAuth consumer in Bitbucket, or remove it here."
 				}
 			/>

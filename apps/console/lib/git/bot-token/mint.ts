@@ -6,8 +6,9 @@
 // from the same two places: the runner's per-job `git-token` route, and the in-cluster ArgoCD
 // refresher's `gitops/credentials/token` route.
 //
-// GITLAB. The org's group or project access token is served as it is, and rotated here when it is
-// due. A token is due `GITLAB_ROTATE_EVERY_MS` after its last rotation; it is served with an
+// GITLAB. The org's group or project access token, or its dedicated bot user's personal access
+// token, is served as it is, and rotated here when it is due (the personal one through
+// `POST /personal_access_tokens/self/rotate`). A token is due `GITLAB_ROTATE_EVERY_MS` after its last rotation; it is served with an
 // `expires_at` of that moment (or the token's own expiry, if sooner), so each refresher comes back to
 // renew before it, and the first to come back inside `GITLAB_ROTATE_LEAD_MS` of it rotates. Rotation
 // revokes the previous token at once; every refresher sharing the credential is due at the same
@@ -40,7 +41,9 @@ import { BITBUCKET_TOKEN_USERNAME, bitbucketScopeProblem, mintBitbucketToken } f
 import {
 	type FetchLike,
 	GITLAB_TOKEN_USERNAME,
+	type GitlabTokenOwner,
 	gitlabExpiryDate,
+	gitlabOwnerFor,
 	gitlabScopeProblem,
 	rotateGitlabToken,
 } from "./gitlab";
@@ -194,7 +197,7 @@ export async function botReadTokenForOrg(orgId: string, repoUrl: string, opts: B
 		};
 	}
 	return target.provider === "gitlab"
-		? gitlabToken(credential.id, credential.namespace, credential.kind === "gitlab_group_token" ? "group" : "project", opts)
+		? gitlabToken(credential.id, credential.namespace, gitlabOwnerFor(credential.kind), opts)
 		: bitbucketToken(credential.id, opts);
 }
 
@@ -224,7 +227,7 @@ function rotationFailureReason(reason: "revoked" | "forbidden" | "not_found" | "
 async function gitlabToken(
 	id: string,
 	namespace: string,
-	owner: "group" | "project",
+	owner: GitlabTokenOwner,
 	opts: BotMintOptions,
 ): Promise<BotTokenOutcome> {
 	const now = opts.now ?? new Date();
@@ -256,7 +259,7 @@ async function gitlabToken(
 async function gitlabDecision(
 	id: string,
 	namespace: string,
-	owner: "group" | "project",
+	owner: GitlabTokenOwner,
 	now: Date,
 	opts: BotMintOptions,
 ): Promise<GitlabDecision | null> {

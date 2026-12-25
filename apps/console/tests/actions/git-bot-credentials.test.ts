@@ -13,6 +13,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: { api: {} } }));
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
+vi.mock("@/lib/auth/provider-token", () => ({ providerTokenForUser: vi.fn() }));
 vi.mock("@/lib/git/bot-token/store", () => ({
 	saveGitlabBotCredential: vi.fn(),
 	saveBitbucketBotCredential: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/lib/git/bot-token/store", () => ({
 }));
 
 import { deleteGitBotCredential, saveGitBotCredential } from "@/app/server/actions/git-bot-credentials";
+import { providerTokenForUser } from "@/lib/auth/provider-token";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorize } from "@/lib/authz/guard";
 import {
@@ -84,6 +86,27 @@ describe("saveGitBotCredential", () => {
 			{ resourceName: "Bitbucket acme", reason: "OAuth consumer · replaced the previous credential" },
 		);
 		expect(JSON.stringify(vi.mocked(recordActivity).mock.calls)).not.toContain("CANARY");
+	});
+
+	it("checks a bot user's token with the person's own GitLab token, and names the kind in the record", async () => {
+		vi.mocked(providerTokenForUser).mockResolvedValue("CANARY-person");
+		vi.mocked(saveGitlabBotCredential).mockResolvedValue({
+			ok: true,
+			credential: summary("gitlab", "gitlab_personal_token", "acme/platform"),
+			replaced: false,
+		} as never);
+		await saveGitBotCredential({ provider: "gitlab", owner: "user", namespace: "acme/platform", token: "CANARY-token" });
+		expect(providerTokenForUser).toHaveBeenCalledWith("user-1", "gitlab");
+		expect(saveGitlabBotCredential).toHaveBeenCalledWith(expect.objectContaining({ owner: "user", checkerToken: "CANARY-person" }));
+		expect(vi.mocked(recordActivity).mock.calls[0][3]).toMatchObject({ reason: "bot user's personal access token · new" });
+		expect(JSON.stringify(vi.mocked(recordActivity).mock.calls)).not.toContain("CANARY");
+	});
+
+	it("never reads the person's GitLab token for a group or project token", async () => {
+		vi.mocked(saveGitlabBotCredential).mockResolvedValue({ ok: false, field: "token", message: "refused" });
+		await saveGitBotCredential({ provider: "gitlab", owner: "group", namespace: "acme", token: "t" });
+		expect(providerTokenForUser).not.toHaveBeenCalled();
+		expect(saveGitlabBotCredential).toHaveBeenCalledWith(expect.objectContaining({ checkerToken: null }));
 	});
 
 	it("records nothing when the save was refused", async () => {
