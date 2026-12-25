@@ -16,7 +16,12 @@
 //     every 7 days) — the keys are re-read from the RECORDED issuer's discovery document, and only
 //     when that issuer's host is a managed cloud's OIDC host. The read goes through the SSRF guard,
 //     and its `jwks_uri` must be on the issuer's own host. Any other cluster (Talos, vcluster, a
-//     private endpoint) gets `jwks_stale` until its next deploy records the new keys.
+//     private endpoint) gets `jwks_stale` until its next deploy records the new keys. A re-read waits
+//     JWKS_REFETCH_MIN_INTERVAL_MS after the last one, except when the recorded keys are the deploy's
+//     own in-cluster read (`keysFromDeploy`): an EKS API server publishes its keys under other ids than
+//     the managed issuer signs with, so that miss says nothing about the issuer (#9434).
+//   - At registration the binding route records a managed issuer's published keys beside the deploy's
+//     read (`mergeJwks`), so such a token verifies without any re-read at all.
 //
 // Nothing here logs the token.
 
@@ -48,6 +53,9 @@ const DISCOVERY_MAX_BYTES = 64 * 1024;
 
 /** Time budget for each discovery request. */
 const DISCOVERY_TIMEOUT_MS = 5_000;
+
+/** The most keys a recorded key set holds ({@link gitopsJwksSchema}). */
+export const GITOPS_JWKS_MAX_KEYS = 16;
 
 /** One public JWK: the public members are kept, a private member refuses the whole key. */
 const publicJwkSchema = z
@@ -83,8 +91,29 @@ const publicJwkSchema = z
  * keys, public members only. What it parses to is what `gitops_credential_bindings.jwks` stores.
  */
 export const gitopsJwksSchema = z.object({
-	keys: z.array(publicJwkSchema).min(1).max(16),
+	keys: z.array(publicJwkSchema).min(1).max(GITOPS_JWKS_MAX_KEYS),
 });
+
+/**
+ * The union of the key set a deploy read from inside the cluster and the one its managed issuer
+ * publishes, for a binding to record (#9434). A managed cluster's API server answers
+ * `/openid/v1/jwks` from its own key material, which need not carry the key ids the managed issuer
+ * signs ServiceAccount tokens with; recording both means a token verifies against the recorded keys
+ * without depending on a re-read from the console. The issuer's keys come first and a key id already
+ * present is not added twice; the result is capped at {@link GITOPS_JWKS_MAX_KEYS}.
+ */
+export function mergeJwks(reported: GitopsBindingJwks, issuer: GitopsBindingJwks | null): GitopsBindingJwks {
+	if (issuer === null) return reported;
+	const out: GitopsBindingJwk[] = [];
+	const seen = new Set<string>();
+	for (const key of [...issuer.keys, ...reported.keys]) {
+		const id = key.kid ?? `${key.kty}:${key.n ?? ""}:${key.x ?? ""}:${key.y ?? ""}`;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		out.push(key);
+	}
+	return { keys: out.slice(0, GITOPS_JWKS_MAX_KEYS) };
+}
 
 /**
  * Hosts whose ServiceAccount issuer the console may re-read keys from: the managed clouds' public OIDC
@@ -118,6 +147,14 @@ export interface SaJwtBinding {
 	jwks: GitopsBindingJwks;
 	/** When the key set was last read; a re-read is refused inside {@link JWKS_REFETCH_MIN_INTERVAL_MS}. */
 	jwksFetchedAt: Date | null;
+	/**
+	 * True when the recorded keys are the ones the DEPLOY read from inside the cluster, not a re-read of
+	 * the issuer. A managed cluster's API server may publish its keys under other ids than the managed
+	 * issuer signs with, so a miss against the deploy's read is no evidence that a re-read is pointless:
+	 * the re-read is then made without waiting {@link JWKS_REFETCH_MIN_INTERVAL_MS}. The caller still
+	 * rate-limits it. Absent: false.
+	 */
+	keysFromDeploy?: boolean;
 }
 
 /** Why a token was refused. `jwks_stale`: no recorded key matches and none could be re-read. */
@@ -202,6 +239,7 @@ export async function verifyServiceAccountJwt(
 	}
 
 	const fresh =
+		binding.keysFromDeploy === true ||
 		binding.jwksFetchedAt === null ||
 		now.getTime() - binding.jwksFetchedAt.getTime() >= JWKS_REFETCH_MIN_INTERVAL_MS;
 	if (!issuerAllowsDiscovery(binding.issuer) || !fresh) {
