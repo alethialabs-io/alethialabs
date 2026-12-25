@@ -100,6 +100,12 @@ func awsBackReferenceRoots(rc *tfjson.ResourceChange, before, after map[string]a
 		return awsDefaultNACLSubnets(before, after, sib)
 	case "aws_sqs_queue":
 		return awsSQSQueueAttachments(before, after, sib)
+	case "aws_elasticache_user_group":
+		return awsElastiCacheUserGroupUsers(before, after, sib)
+	case "aws_rds_cluster":
+		return awsRDSClusterInstances(before, after, sib)
+	case "aws_s3_bucket":
+		return awsS3BucketSubresources(before, after, sib)
 	}
 	return nil
 }
