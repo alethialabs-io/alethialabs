@@ -19,6 +19,7 @@
 // The server actions and the validator are stubs; the board's stores, the changeset sink, the
 // mutation contract and the gate are real.
 
+import { formatMonthlyRate } from "@repo/format";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -129,8 +130,10 @@ let planResult: {
 	status: string;
 	job_type: string;
 	error_message: string | null;
-	execution_metadata: { plan_result?: Record<string, unknown> } | null;
+	execution_metadata: { plan_result?: Record<string, unknown>; failure_hint?: string } | null;
 };
+/** What `jobs.logsHead` answers right now: the head of the plan's log. */
+let logsHead: { lines: { id: number; log_chunk: string; stream_type: string; created_at: string }[]; lastId: number; final: boolean };
 
 /** Renders the view on a board whose environment status is `status`. */
 function renderView(status: Partial<EnvironmentStatus> = {}) {
@@ -206,6 +209,8 @@ beforeEach(() => {
 	};
 	h.handlers["canvas.reviewPlan"] = async () => answer;
 	h.handlers["jobs.planResult"] = async () => planResult;
+	logsHead = { lines: [], lastId: 0, final: true };
+	h.handlers["jobs.logsHead"] = async () => logsHead;
 });
 
 describe("ReviewView: the order of the view", () => {
@@ -374,21 +379,54 @@ describe("ReviewView: Deploy is enabled only for a reviewed, current plan", () =
 		expect(within(stepThree).getByRole("button", { name: "Run plan" })).toBeEnabled();
 	});
 
-	it("shows a failed plan's first line and a link to its log", async () => {
+	it("shows a failed plan through the job page's failure summary, and a link to its log", async () => {
 		answer = serverPlan({ status: "FAILED", current: false, staleReason: "plan-not-succeeded" });
+		const raw = "Error: quota exceeded for vCPUs\n  on main.tf line 4";
 		planResult = {
 			status: "FAILED",
 			job_type: "PLAN",
-			error_message: "Error: quota exceeded for vCPUs\n  on main.tf line 4",
-			execution_metadata: null,
+			error_message: raw,
+			// The runner's own classification: the board says it as the job page does (2026-12-23).
+			execution_metadata: { failure_hint: "the account has no vCPU quota left in this region; ask the cloud for more" },
 		};
 		renderView();
 		await untilBlock("plan-failed");
-		expect(await screen.findByText("Error: quota exceeded for vCPUs")).toBeInTheDocument();
+		expect(await screen.findByTestId("failure-advice")).toHaveTextContent(
+			"The account has no vCPU quota left in this region; ask the cloud for more.",
+		);
+		// The runner's raw text is one click away, not the first thing shown.
+		const showRaw = screen.getByRole("button", { name: "Show the raw error" });
+		expect(screen.queryByText(/on main\.tf line 4/)).toBeNull();
+		await userEvent.setup().click(showRaw);
+		expect(screen.getByText(/on main\.tf line 4/)).toBeInTheDocument();
+		// The board has no log beneath the summary; it links the plan's log instead.
+		expect(screen.queryByText("Every line is in the log below.")).toBeNull();
 		expect(screen.getByRole("link", { name: "View the plan log" })).toHaveAttribute(
 			"href",
-			`/acme/~/jobs/${PLAN}`,
+			expect.stringContaining(PLAN),
 		);
+	});
+
+	it("summarises a failed plan's errors from its log, as the job page does", async () => {
+		answer = serverPlan({ status: "FAILED", current: false, staleReason: "plan-not-succeeded" });
+		planResult = { status: "FAILED", job_type: "PLAN", error_message: "tofu plan failed", execution_metadata: null };
+		// One refused IAM policy create, as tofu prints it (tests/app/job-failure-summary.test.tsx).
+		const denied =
+			"Error: creating IAM Policy (alethia-p1): operation error IAM: CreatePolicy, https response error StatusCode: 403, RequestID: 1, api error AccessDenied: User: arn:aws:sts::000000000000:assumed-role/AlethiaDeploy/alethia is not authorized to perform: iam:TagPolicy on resource: policy alethia-p1\n\n  with module.eks[0].aws_iam_policy.p1,\n";
+		logsHead = {
+			lines: denied.split("\n").map((line, i) => ({
+				id: i + 1,
+				log_chunk: line,
+				stream_type: "stderr",
+				created_at: "2026-12-23T10:00:00.000Z",
+			})),
+			lastId: 4,
+			final: true,
+		};
+		renderView();
+		await untilBlock("plan-failed");
+		const causes = await screen.findByRole("list", { name: "Errors by cause" });
+		expect(within(causes).getByRole("listitem")).toHaveTextContent("1× Missing permission iam:TagPolicy");
 	});
 
 	it("unsaved edits disable it even with a recorded, current plan", async () => {
@@ -432,10 +470,23 @@ describe("ReviewView: the plan's cost", () => {
 	// Prod, 2026-12-21: an EKS plan reached Deploy with "not priced" and no reason — the runner had
 	// no INFRACOST_API_KEY. The line now says why, so nobody deploys believing the price is unknown
 	// to everyone.
-	it("an unpriced plan says why it was not priced", async () => {
-		answer = serverPlan({ cost: null, costUnpricedReason: "no_pricing_key" });
+	it("an unpriced plan says why it was not priced, naming the key to a self-hosted runner's owner", async () => {
+		answer = serverPlan({ cost: null, costUnpricedReason: "no_pricing_key", runnerOperator: "self" });
 		renderView();
 		expect(await screen.findByText(/no pricing key \(INFRACOST_API_KEY\)/)).toBeInTheDocument();
+	});
+
+	it("a plan an Alethia-operated runner ran says pricing is unavailable, and names no key the reader cannot set", async () => {
+		answer = serverPlan({ cost: null, costUnpricedReason: "no_pricing_key", runnerOperator: "managed" });
+		renderView();
+		expect(await screen.findByText(/Pricing is unavailable for this plan/)).toBeInTheDocument();
+		expect(screen.queryByText(/INFRACOST_API_KEY/)).toBeNull();
+	});
+
+	it("prices the plan in the estimate style the plan's job page uses", async () => {
+		answer = serverPlan({ cost: { totalMonthly: 212.4, currency: "EUR" } });
+		renderView();
+		expect(await screen.findByText(formatMonthlyRate(212.4, "estimate", "EUR"))).toBeInTheDocument();
 	});
 
 	it("a failed estimate points at the plan log", async () => {

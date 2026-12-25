@@ -120,6 +120,7 @@ import {
 	projectStorageBuckets,
 	projectTopics,
 	projects,
+	runners,
 	user,
 } from "@/lib/db/schema";
 import type { ComponentStatus } from "@/lib/db/schema/enums";
@@ -1109,8 +1110,12 @@ export async function readReviewPlan(
 			status: jobs.status,
 			created_at: jobs.created_at,
 			metadata: jobs.execution_metadata,
+			// Who ran it, for the unpriced line: the pricing key is named only to a self-hosted runner's
+			// owner (lib/plan/cost-estimate.ts, unpricedSentence).
+			runner_operator: runners.operator,
 		})
 		.from(jobs)
+		.leftJoin(runners, eq(jobs.runner_id, runners.id))
 		// The board's plan is the latest APPLY plan: a destroy plan (#7455) is not a plan of the design.
 		.where(and(inEnvironment, eq(jobs.job_type, "PLAN"), eq(jobs.destroy_plan, false)))
 		.orderBy(desc(jobs.created_at), desc(jobs.id))
@@ -1135,6 +1140,7 @@ export async function readReviewPlan(
 			summary: null,
 			cost: null,
 			costUnpricedReason: null,
+			runnerOperator: null,
 			designRevision: null,
 			savedRevision,
 			digest: null,
@@ -1192,6 +1198,7 @@ export async function readReviewPlan(
 		summary: planCounts(plan.metadata?.plan_result),
 		cost,
 		costUnpricedReason: cost ? null : readUnpricedReason(plan.metadata?.cost_estimate),
+		runnerOperator: plan.runner_operator ?? null,
 		designRevision,
 		savedRevision,
 		digest: receiptDigest && SHA256_HEX.test(receiptDigest) ? receiptDigest : null,
