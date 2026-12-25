@@ -13,11 +13,13 @@ import { catalogTools, offeredProvisioningClouds } from "@/lib/ai/tools/compose"
 import { docsTools } from "@/lib/ai/tools/docs";
 import { readTools } from "@/lib/ai/tools/read";
 import { scannerTools } from "@/lib/ai/tools/scanner";
-import { currentActor } from "@/lib/authz/guard";
+import { authorize, currentActor } from "@/lib/authz/guard";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { orgSlugOf } from "@/lib/approvals/http";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
+import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
@@ -83,6 +85,12 @@ export const defaultReadDeps: ReadDeps = {
 		readEnvironmentDesignRevision(await currentActor(), projectId, environmentId),
 	getPlanResult: (jobId) => runInAppTool("get_plan_result", readTools().get_plan_result, { jobId }),
 	planFacts: readPlanFacts,
+	jobEvidence: async (jobId) => {
+		const job = await readPlanResult(jobId);
+		return { job_type: job.job_type, receipt: job.execution_metadata?.verify_receipt ?? null };
+	},
+	// The CLI route's own gate: `view` on the organization (app/api/cli/signing-keys/route.ts).
+	trustedSigningKeys: async () => readTrustedSigningKeys(await authorize("view", { type: "org" })),
 	listServices: () => runInAppTool("list_services", catalogTools().list_services, {}),
 	listServiceOptions: async (provider) =>
 		runInAppTool("list_service_options", catalogTools().list_service_options, { provider: offeredCloud(provider) }),
