@@ -28,6 +28,7 @@ vi.mock("@/lib/db", () => {
 		Object.assign(db, {
 			from: () => db,
 			innerJoin: () => db,
+			leftJoin: () => db,
 			where: () => db,
 			orderBy: () => db,
 			limit: () => db,
@@ -49,10 +50,11 @@ vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/projects/region-move-write", () => ({ readPendingRegionMove: vi.fn(async () => null) }));
 
 import { type PlanCurrencyFacts, planStaleReason, resolveDeployState } from "@/lib/canvas/component-status";
-import { readReviewPlan } from "@/lib/rpc/procedures/canvas";
+import { ownSuccessfulDeploy, readReviewPlan } from "@/lib/rpc/procedures/canvas";
 
 const DIGEST = "d00afee3a0a1aa46d3814c234df364d0ffee658def91126693e00cea6ab0f0c9";
 const QUEUED_AT = new Date("2026-11-17T10:00:00.000Z");
+const DEPLOYED_AT = new Date("2026-11-17T10:20:00.000Z");
 
 /**
  * `execution_metadata.cost_breakdown` in the shape the runner records it — the Go
@@ -83,11 +85,12 @@ const RECORDED_BREAKDOWN = {
 };
 
 /** A PLAN job row as the read selects it. */
-function planRow(over: { status?: string; metadata?: unknown } = {}) {
+function planRow(over: { status?: string; metadata?: unknown; runner_operator?: string | null } = {}) {
 	return {
 		id: "plan-1",
 		status: over.status ?? "SUCCESS",
 		created_at: QUEUED_AT,
+		runner_operator: over.runner_operator === undefined ? "managed" : over.runner_operator,
 		metadata:
 			"metadata" in over
 				? over.metadata
@@ -117,6 +120,10 @@ function queue(input: {
 	savedRevision?: number | null;
 	planRevision?: number | null;
 	laterRun?: boolean;
+	/** The later runs as the read selects them; overrides `laterRun`. */
+	laterRuns?: unknown[];
+	/** The environment's cluster, read only when the plan's own deploy is the one later run. */
+	cluster?: unknown[];
 }) {
 	const revision = (id: number | null | undefined, fallback: number) =>
 		id === null ? [] : [{ id: id ?? fallback }];
@@ -128,8 +135,20 @@ function queue(input: {
 	if (!input.plan) return;
 	h.results.push(
 		revision(input.planRevision, 7),
-		input.laterRun ? [{ id: "deploy-1" }] : [],
+		input.laterRuns ?? (input.laterRun ? [{ id: "deploy-1", job_type: "DEPLOY", status: "SUCCESS", plan_job_id: "plan-0", completed_at: null }] : []),
 	);
+	if (input.cluster) h.results.push(input.cluster);
+}
+
+/** A run queued after the plan, as the read selects it. */
+function laterRun(over: { id?: string; job_type?: string; status?: string; plan_job_id?: string | null; completed_at?: Date | null } = {}) {
+	return {
+		id: over.id ?? "deploy-1",
+		job_type: over.job_type ?? "DEPLOY",
+		status: over.status ?? "SUCCESS",
+		plan_job_id: over.plan_job_id === undefined ? "plan-1" : over.plan_job_id,
+		completed_at: over.completed_at === undefined ? DEPLOYED_AT : over.completed_at,
+	};
 }
 
 beforeEach(() => {
@@ -176,6 +195,33 @@ describe("planStaleReason — the staleness rule", () => {
 	});
 });
 
+describe("ownSuccessfulDeploy — when the run since the plan is the plan's own deploy", () => {
+	const own = { id: "deploy-1", job_type: "DEPLOY", status: "SUCCESS", plan_job_id: "plan-1", completed_at: null };
+
+	it("is the run when it is the only one, a DEPLOY of this plan, and it succeeded", () => {
+		expect(ownSuccessfulDeploy("plan-1", [own])).toBe(own);
+	});
+
+	it("is null with no run since", () => {
+		expect(ownSuccessfulDeploy("plan-1", [])).toBeNull();
+	});
+
+	it("is null when anything else ran too", () => {
+		expect(ownSuccessfulDeploy("plan-1", [own, { ...own, id: "destroy-1", job_type: "DESTROY", plan_job_id: null }])).toBeNull();
+	});
+
+	it.each([
+		["another plan's deploy", { plan_job_id: "plan-0" }],
+		["a deploy with no plan", { plan_job_id: null }],
+		["a failed deploy", { status: "FAILED" }],
+		["a cancelled deploy", { status: "CANCELLED" }],
+		["a build", { job_type: "BUILD" }],
+		["a destroy", { job_type: "DESTROY" }],
+	])("is null for %s", (_name, over) => {
+		expect(ownSuccessfulDeploy("plan-1", [{ ...own, ...over }])).toBeNull();
+	});
+});
+
 describe("resolveDeployState", () => {
 	it("an environment with no deployed fingerprint was never deployed, whatever the design", () => {
 		expect(resolveDeployState(null, "abc")).toBe("never");
@@ -207,12 +253,14 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			summary: { create: 1, update: 1, delete: 1, replace: 0 },
 			cost: { totalMonthly: 250.24, currency: "USD" },
 			costUnpricedReason: null,
+			runnerOperator: "managed",
 			designRevision: "7",
 			savedRevision: "7",
 			digest: DIGEST,
 			current: true,
 			staleReason: null,
 			regionMove: null,
+			deployed: null,
 		});
 		// Guard, plan, saved revision, plan revision, later run: nothing else is read.
 		expect(h.selects).toBe(5);
@@ -228,12 +276,14 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 			summary: null,
 			cost: null,
 			costUnpricedReason: null,
+			runnerOperator: null,
 			designRevision: null,
 			savedRevision: "7",
 			digest: null,
 			current: false,
 			staleReason: "no-plan",
 			regionMove: null,
+			deployed: null,
 		});
 		expect(h.selects).toBe(3);
 	});
@@ -261,6 +311,37 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 	it("a run queued after the plan makes it stale", async () => {
 		queue({ plan: planRow(), laterRun: true });
 		expect(await readReviewPlan("p1", null)).toMatchObject({ current: false, staleReason: "run-since-plan" });
+	});
+
+	it("a run of ANOTHER plan queued after this one leaves it out of date, not deployed", async () => {
+		queue({ plan: planRow(), laterRuns: [laterRun({ plan_job_id: "plan-0" })] });
+		expect(await readReviewPlan("p1", null)).toMatchObject({ staleReason: "run-since-plan", deployed: null });
+		// No cluster read: nothing was deployed from this plan.
+		expect(h.selects).toBe(5);
+	});
+
+	it("this plan's own successful deploy, the only run since, answers it as deployed, with the cluster (2026-12-23)", async () => {
+		queue({ plan: planRow(), laterRuns: [laterRun()], cluster: [{ id: "cluster-1" }] });
+		expect(await readReviewPlan("p1", null)).toMatchObject({
+			current: false,
+			staleReason: "run-since-plan",
+			deployed: { jobId: "deploy-1", completedAt: DEPLOYED_AT.toISOString(), clusterId: "cluster-1" },
+		});
+		expect(h.selects).toBe(6);
+	});
+
+	it("a deployed environment with no cluster row answers no cluster, not a guessed one", async () => {
+		queue({ plan: planRow(), laterRuns: [laterRun()], cluster: [] });
+		expect((await readReviewPlan("p1", null)).deployed).toEqual({
+			jobId: "deploy-1",
+			completedAt: DEPLOYED_AT.toISOString(),
+			clusterId: null,
+		});
+	});
+
+	it("a failed own deploy is not deployed", async () => {
+		queue({ plan: planRow(), laterRuns: [laterRun({ status: "FAILED" })] });
+		expect((await readReviewPlan("p1", null)).deployed).toBeNull();
 	});
 
 	it("a failed plan of the saved design is not current", async () => {
@@ -311,6 +392,14 @@ describe("readReviewPlan (canvas.reviewPlan)", () => {
 		const answer = await readReviewPlan("p1", null);
 		expect(answer.cost).toBeNull();
 		expect(answer.costUnpricedReason).toBe("no_pricing_key");
+	});
+
+	it("answers who operates the plan's runner, so the unpriced line names the pricing key only to its owner", async () => {
+		queue({ plan: planRow({ runner_operator: "self" }) });
+		expect((await readReviewPlan("p1", null)).runnerOperator).toBe("self");
+		h.selects = 0;
+		queue({ plan: planRow({ runner_operator: null }) });
+		expect((await readReviewPlan("p1", null)).runnerOperator).toBeNull();
 	});
 
 	it("a priced plan answers no unpriced reason, whatever the metadata says", async () => {

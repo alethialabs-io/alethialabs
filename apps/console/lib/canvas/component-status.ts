@@ -259,6 +259,12 @@ export interface ReviewPlan {
 	 * is priced, still running, or predates the record.
 	 */
 	costUnpricedReason: PlanCostUnpricedReason | null;
+	/**
+	 * Who operates the runner that ran the plan: `self` for the org's own, `managed` for Alethia's;
+	 * null when no runner is recorded or it is gone. An unpriced plan names the pricing key only for
+	 * `self` (lib/plan/cost-estimate.ts).
+	 */
+	runnerOperator?: "self" | "managed" | null;
 	/** The design revision the plan was queued at; null when there is no plan job. */
 	designRevision: string | null;
 	/** The saved design's revision now. */
@@ -278,6 +284,22 @@ export interface ReviewPlan {
 	 * moved. Null when nothing was applied or the regions agree.
 	 */
 	regionMove?: RegionMove | null;
+	/**
+	 * Set when the only run queued after this plan is the plan's OWN deploy, and it succeeded: the
+	 * plan is spent (`staleReason` is still `run-since-plan`), because it was deployed, not because
+	 * something else ran. Null otherwise.
+	 */
+	deployed?: PlanDeployed | null;
+}
+
+/** The successful deploy of a plan, as the board's review names it ({@link ReviewPlan.deployed}). */
+export interface PlanDeployed {
+	/** The DEPLOY job that applied the plan. */
+	jobId: string;
+	/** ISO timestamp the deploy finished; null when the row carries none. */
+	completedAt: string | null;
+	/** The environment's cluster (`project_cluster.id`); null when the environment has none. */
+	clusterId: string | null;
 }
 
 /**

@@ -328,7 +328,8 @@
 			"failed": "Failed",
 			"cancelled": "Cancelled",
 			"current": "Current",
-			"outOfDate": "Out of date"
+			"outOfDate": "Out of date",
+			"deployed": "Deployed"
 		},
 		"waiting": "The plan is queued. It starts when a runner picks it up.",
 		"running": "Working out what would change. This usually takes a few minutes; you can keep working.",
@@ -337,9 +338,17 @@
 		"standing": {
 			"current": "This plan is of the saved design.",
 			"designChanged": "The design was saved after this plan ran.",
-			"runSince": "Something ran on this environment after this plan."
+			"runSince": "Something ran on this environment after this plan.",
+			"deployed": "This plan was deployed.",
+			"deployedAt": "This plan was deployed {when}."
 		},
 		"standingRan": "{standing} It ran {ran}.",
+		"deployedLinks": {
+			"label": "Where the deploy went",
+			"job": "View the deploy job",
+			"cluster": "Open the cluster",
+			"receipt": "See the Evidence receipt"
+		},
 		"noSummary": "This plan stored no summary of its changes.",
 		"loadingResources": "Loading the plan's resources",
 		"resourcesError": "The list of resources did not load. The counts above come from the plan itself, and the plan log has every resource.",
@@ -354,13 +363,6 @@
 		},
 		"showFewer": "Show fewer",
 		"showAll": "Show all {count} resources",
-		"costAfter": "Cost after this plan:",
-		"notPriced": "not priced. This plan has no cost estimate.",
-		"notPricedBecause": {
-			"no_pricing_key": "not priced. The runner that ran this plan has no pricing key (INFRACOST_API_KEY), so the plan was never sent for a cost estimate. Check the cloud's prices before you deploy.",
-			"estimate_failed": "not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
-			"no_result": "not priced. The cost estimator returned no estimate for this plan. Check the cloud's prices before you deploy."
-		},
 		"regionMove": {
 			"title": "Moving this environment from {from} to {to}",
 			"counted": "{count, plural, one {The plan recreates # resource} other {The plan recreates # resources}} in {to}: each is destroyed in {from} and created again in {to}. Data in them is not moved.",
@@ -538,6 +540,7 @@
 		"planCancelled": "The plan was cancelled before it finished. Run it again.",
 		"designChanged": "The design changed since the plan: it was saved after the plan ran. Run the plan again.",
 		"runSincePlan": "Something ran on this environment since the plan, so the plan no longer describes it. Run the plan again.",
+		"planDeployed": "This plan is deployed. To deploy again, change the design and run a new plan.",
 		"notReviewed": "This plan is current for the saved design, but it has not been confirmed in this session. Check what it lists, then choose Use this plan."
 	}
 }
