@@ -5,7 +5,12 @@
 // status, the same on the board and in the repository selector, and never containing either.
 
 import { describe, expect, it } from "vitest";
-import { gitLinkFailureMessage } from "@/components/connectors/connectors-link-error";
+import {
+	gitLinkFailureMessage,
+	linkCallbackFailureMessage,
+	linkErrorCallbackURL,
+	readLinkCallbackFailure,
+} from "@/components/connectors/connectors-link-error";
 
 /** Every failure shape the tests below hand the function. */
 const FAILURES: unknown[] = [
@@ -55,5 +60,38 @@ describe("gitLinkFailureMessage", () => {
 			(sentence) => !sentence.includes("GitHub") && !sentence.includes("session has ended"),
 		);
 		expect(unnamed).toEqual([]);
+	});
+});
+
+// A link that fails in the OAuth round trip comes back to the board with Better Auth's callback code
+// in `?error=` (2026-12-25: a failed Bitbucket link used to land on Better Auth's own error page).
+describe("the link's callback failure", () => {
+	it("builds an errorCallbackURL that names the provider and keeps the page", () => {
+		expect(linkErrorCallbackURL("https://app.test/acme/~/connectors?view=table", "bitbucket")).toBe(
+			"https://app.test/acme/~/connectors?view=table&link_error=bitbucket",
+		);
+	});
+
+	it("reads the provider and code Better Auth appended, and nothing when there is no failure", () => {
+		expect(readLinkCallbackFailure(new URLSearchParams("link_error=bitbucket&error=unable_to_get_user_info"))).toEqual({
+			provider: "bitbucket",
+			code: "unable_to_get_user_info",
+		});
+		expect(readLinkCallbackFailure(new URLSearchParams("link_error=gitlab"))).toEqual({ provider: "gitlab", code: null });
+		expect(readLinkCallbackFailure(new URLSearchParams("error=x"))).toBeNull();
+		expect(linkCallbackFailureMessage(new URLSearchParams("view=table"))).toBeNull();
+	});
+
+	it("gives each callback cause a sentence by display name, never the code", () => {
+		const say = (q: string) => linkCallbackFailureMessage(new URLSearchParams(q)) ?? "";
+		expect(say("link_error=bitbucket&error=unable_to_get_user_info")).toContain("Bitbucket did not return your account details");
+		expect(say("link_error=bitbucket&error=access_denied")).toContain("access was declined");
+		expect(say("link_error=gitlab&error=state_mismatch")).toContain("GitLab connection took too long");
+		expect(say("link_error=bitbucket&error=account_already_linked_to_different_user")).toContain(
+			"already connected to a different Alethia user",
+		);
+		expect(say("link_error=bitbucket&error=unable_to_get_user_info")).not.toContain("unable_to_get_user_info");
+		// An unknown slug is not echoed from the URL into the sentence.
+		expect(say("link_error=<script>&error=x")).toContain("The git provider could not be connected");
 	});
 });

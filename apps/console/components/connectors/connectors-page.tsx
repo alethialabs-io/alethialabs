@@ -30,7 +30,12 @@ import {
 	type DisconnectTarget,
 } from "@/components/connectors/connectors-disconnect-dialog";
 import { connectorToolbarFacets } from "@/components/connectors/connectors-facets";
-import { gitLinkFailureMessage } from "@/components/connectors/connectors-link-error";
+import {
+	LINK_ERROR_PARAM,
+	gitLinkFailureMessage,
+	linkCallbackFailureMessage,
+	linkErrorCallbackURL,
+} from "@/components/connectors/connectors-link-error";
 import {
 	CONNECTOR_SEARCH_MAX,
 	DEFAULT_CONNECTOR_FILTERS,
@@ -238,6 +243,33 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only deep link
 	}, []);
 
+	// A git link that failed at the provider or in the OAuth callback comes back HERE (the connect
+	// flow's `errorCallbackURL`) with `?link_error=<provider>&error=<code>`. Say why once, then take
+	// the params off the URL so a refresh does not say it again. Before this, a failed Bitbucket
+	// link landed on Better Auth's own error page and the person saw nothing about it.
+	const linkErrorHandledRef = useRef(false);
+	useEffect(() => {
+		if (linkErrorHandledRef.current) return;
+		linkErrorHandledRef.current = true;
+		const message = linkCallbackFailureMessage(new URLSearchParams(searchParams.toString()));
+		if (message === null) return;
+		const provider = searchParams.get(LINK_ERROR_PARAM);
+		captureException(new Error(`git link callback failed: ${searchParams.get("error") ?? "no code"}`), {
+			area: "connectors",
+			provider: provider ?? "unknown",
+		});
+		toast.error(message);
+		router.replace(
+			hrefWithParamPatch(pathname, searchParams.toString(), {
+				[LINK_ERROR_PARAM]: null,
+				error: null,
+				error_description: null,
+			}),
+			{ scroll: false },
+		);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only: the URL the callback returned to
+	}, []);
+
 	// The board for this filter: prefetched by the route for the link's filter, live through the
 	// `connectors` topic (no poll). The selection and the facet counts are the server's.
 	const board = useConnectorsQuery(query);
@@ -347,7 +379,11 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					// `oauth2.link` was deleted in 1.7; generic providers link through linkSocial like any
 					// other. GitHub asks for no extra scope (D7, GIT-G3): repository access comes from the
 					// App, and the link is the person's identity only.
-					const { error } = await authClient.linkSocial({ provider, callbackURL });
+					// A failure in the round trip (the provider, or Better Auth's callback) returns here
+					// with the reason in the URL, which the effect above turns into a toast. Without it,
+					// Better Auth sends the person to its own error page and the board never hears.
+					const errorCallbackURL = linkErrorCallbackURL(callbackURL, provider);
+					const { error } = await authClient.linkSocial({ provider, callbackURL, errorCallbackURL });
 					// A successful link auto-redirects (Better Auth's redirect plugin), so reaching here
 					// with an `error` — or a thrown exception — is always a failure. Hand the FULL error
 					// object to the catch so the report keeps its status and code.
