@@ -175,19 +175,20 @@ export const CONNECTOR_MODULE_ISSUER_VAR: Record<ConnectorSetupCloud, string> = 
 };
 
 /**
- * The `init && apply` command a connect sheet shows for a cloud's connector module: the
- * organization's subject, this instance's issuer, then any cloud-specific `-var` arguments.
- *   connectorModuleCommand("gcp", "terraform", subject, issuer, ['-var "project_id=…"'])
+ * The `tofu init && tofu apply` command a connect sheet shows for a cloud's connector module: the
+ * organization's subject, this instance's issuer, then any cloud-specific `-var` arguments. Always
+ * `tofu`: the product's engine is OpenTofu, and each sheet says once that Terraform users replace
+ * `tofu` with `terraform` (`TofuOrTerraformNote`).
+ *   connectorModuleCommand("gcp", subject, issuer, ['-var "project_id=…"'])
  */
 export function connectorModuleCommand(
 	cloud: ConnectorSetupCloud,
-	tool: "terraform" | "tofu",
 	subject: string | null,
 	issuerUrl: string,
 	vars: readonly string[] = [],
 ): string {
 	const issuerVar = `-var "${CONNECTOR_MODULE_ISSUER_VAR[cloud]}=${issuerUrl}"`;
-	return [`${tool} init && ${tool} apply`, connectorSubjectVar(subject), issuerVar, ...vars].join(" ");
+	return ["tofu init && tofu apply", connectorSubjectVar(subject), issuerVar, ...vars].join(" ");
 }
 
 // Azure needs NO platform app id: the customer's setup script creates a User-Assigned Managed
@@ -196,5 +197,5 @@ export function connectorModuleCommand(
 // (`alethiaIssuerUrl()`) as the other managed clouds — parity with AWS/GCP/Alibaba, no
 // `ALETHIA_AZURE_CLIENT_ID`.
 
-/** Docs base for the connectors guides (per-cloud Terraform/CLI walk-throughs). */
+/** Docs base for the connectors guides (per-cloud OpenTofu/CLI walk-throughs). */
 export const CONNECTOR_DOCS_BASE = "/docs/guides/connectors";

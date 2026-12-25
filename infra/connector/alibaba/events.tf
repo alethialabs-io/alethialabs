@@ -9,7 +9,7 @@
 #
 # NOTE: deploy/verify in a real Alibaba account (ActionTrail + EventBridge + Function Compute must be
 # enabled). The console ingester + the normalized contract are live; this is the in-account forwarder
-# half. `terraform apply` this file alongside main.tf (same `region` provider).
+# half. `tofu apply` this file alongside main.tf (same `region` provider).
 
 # The archive provider that zips the forwarder is declared (bounded) in main.tf: a module may have
 # only one `required_providers` block.
