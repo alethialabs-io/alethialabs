@@ -11,8 +11,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/jobs", () => ({ getJobs: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
-vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn() }));
 vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readPlanResult: vi.fn() }));
+vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
 vi.mock("@/lib/ai/mcp/in-app", () => ({ runInAppTool: vi.fn(async (name: string, tool: string, input: unknown) => ({ name, tool, input })) }));
@@ -53,7 +55,9 @@ import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
 import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
-import { currentActor } from "@/lib/authz/guard";
+import { authorize, currentActor } from "@/lib/authz/guard";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
+import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -158,5 +162,29 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "connectors" })).toBe("/acme%20co/~/connectors");
 		vi.mocked(orgSlugOf).mockResolvedValue(null);
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBeNull();
+	});
+
+	it("reads a job's receipt through readPlanResult, which authorizes the caller for the job", async () => {
+		const receipt = { receipt: { version: "1", plan_sha256: "a".repeat(64) }, algorithm: "none" };
+		vi.mocked(readPlanResult).mockResolvedValueOnce({
+			status: "SUCCESS",
+			job_type: "PLAN",
+			error_message: null,
+			execution_metadata: { verify_receipt: receipt },
+		} as never);
+		expect(await defaultReadDeps.jobEvidence("j1")).toEqual({ job_type: "PLAN", receipt });
+		expect(readPlanResult).toHaveBeenCalledWith("j1");
+
+		vi.mocked(readPlanResult).mockResolvedValueOnce({ status: "SUCCESS", job_type: "BUILD", error_message: null, execution_metadata: null } as never);
+		expect(await defaultReadDeps.jobEvidence("j2")).toEqual({ job_type: "BUILD", receipt: null });
+	});
+
+	it("reads the trusted keys behind the CLI route's own gate: view on the organization", async () => {
+		const actor = { userId: "user-1", orgId: "org-1" };
+		vi.mocked(authorize).mockResolvedValueOnce(actor as never);
+		vi.mocked(readTrustedSigningKeys).mockResolvedValueOnce([]);
+		expect(await defaultReadDeps.trustedSigningKeys()).toEqual([]);
+		expect(authorize).toHaveBeenCalledWith("view", { type: "org" });
+		expect(readTrustedSigningKeys).toHaveBeenCalledWith(actor);
 	});
 });

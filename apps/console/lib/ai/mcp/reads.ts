@@ -26,6 +26,8 @@ import { blockerWire } from "@/lib/deletion/describe";
 import type { PlanIacEngine } from "@/lib/iac-engine/metadata";
 import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
+import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import type { SignedReceipt } from "@/types/jsonb.types";
 import { capList, capObjectLists, jsonBytes, RESULT_FIELD_BYTES } from "./result-cap";
 import { type HandledTool, type HandlerContext, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
@@ -76,6 +78,13 @@ interface JobSummary {
 /** A console page a capped document points to for the whole of it. */
 export type ConsolePage = { kind: "job"; id: string } | { kind: "evidence" } | { kind: "connectors" };
 
+/** A job's evidence receipt as `get_evidence` reads it. */
+export interface JobEvidence {
+	job_type: string;
+	/** The signed receipt the runner stored on the job; null when it carries none. */
+	receipt: SignedReceipt | null;
+}
+
 /** A delete `list_delete_blockers` asks about, as the console dialog's read takes it. */
 export type DeleteBlockersTarget = z.output<typeof deleteBlockersInput>;
 
@@ -100,6 +109,16 @@ export interface ReadDeps {
 	 */
 	designRevision(projectId: string, environmentId: string | undefined): Promise<number>;
 	getPlanResult(jobId: string): Promise<ReadOut<"get_plan_result">>;
+	/**
+	 * The job's evidence receipt; authorizes the caller to view the job, and refuses one it cannot
+	 * see as not found (`readPlanResult`, the read `alethia verify receipt` reaches through the job).
+	 */
+	jobEvidence(jobId: string): Promise<JobEvidence>;
+	/**
+	 * The keys the control plane vouches for (lib/evidence/trusted-keys.ts), the set the CLI's
+	 * `verify receipt` fetches; throws when the caller may not read it.
+	 */
+	trustedSigningKeys(): Promise<VouchedKey[]>;
 	planFacts(jobId: string): Promise<PlanFacts>;
 	listServices(): Promise<InferToolOutput<CatalogToolSet["list_services"]>>;
 	/** The chosen cloud's valid values; refuses a cloud this deployment does not offer. */
@@ -129,6 +148,7 @@ export const READ_TOOL_NAMES = [
 	"list_resources",
 	"get_resource",
 	"get_plan_result",
+	"get_evidence",
 	"catalog",
 	"cidr_for_hosts",
 	"compare_providers",
@@ -416,6 +436,48 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 				verify_result_omitted: omitted,
 				console_url: omitted > 0 ? await consoleUrl(deps, ctx, { kind: "job", id: jobId }) : null,
 				output_keys: result.output_keys,
+			};
+		}),
+
+		get_evidence: served(EXTERNAL_TOOLS.get_evidence, async ({ job_id: jobId }) => {
+			// An id that is not a UUID names no job, exactly like another organization's.
+			if (!uuid.safeParse(jobId).success) throw notFound("job");
+			let evidence: JobEvidence;
+			try {
+				// Authorizes the caller for the job before anything about it is read.
+				evidence = await deps.jobEvidence(jobId);
+			} catch (err) {
+				if (err instanceof ActionRefusal && err.kind === "not-found") throw notFound("job");
+				throw err;
+			}
+			const { receipt } = evidence;
+			if (!receipt) {
+				return {
+					job_id: jobId,
+					job_type: evidence.job_type,
+					has_receipt: false,
+					verdict: null,
+					plan_sha256: null,
+					signature: null,
+					ok: false,
+					receipt: null,
+				};
+			}
+			// A set the caller cannot read is not a refusal of the tool: the verdict degrades to `self`
+			// and says why, as `alethia verify receipt` does when the set is unavailable.
+			const trusted = await deps.trustedSigningKeys().catch((err: unknown) =>
+				err instanceof Error ? err : new Error("the trusted-key set could not be read"),
+			);
+			const { ok, ...signature } = verifyReceiptSignature(receipt, trusted);
+			return {
+				job_id: jobId,
+				job_type: evidence.job_type,
+				has_receipt: true,
+				verdict: receipt.receipt.verdict ?? null,
+				plan_sha256: receipt.receipt.plan_sha256 ?? null,
+				signature,
+				ok,
+				receipt: toJsonObject(receipt),
 			};
 		}),
 
