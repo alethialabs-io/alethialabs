@@ -5,7 +5,8 @@
 // The GitLab and Bitbucket sheets' bot credential section (#9434): it lists the org's credentials with
 // their state, removes one only after a confirmation (Cancel sends nothing — the registry's
 // `connectors.git-bot-credential.remove` rests on this test), refuses an empty form under its fields,
-// and sends exactly the provider's fields.
+// and sends exactly the provider's fields. GitLab offers a third kind, a dedicated bot user's personal
+// access token (the gitlab.com Free path), with its own steps.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -102,6 +103,35 @@ describe("GitBotCredentialSection", () => {
 		expect(await screen.findByText("Enter the group or project path.")).toBeTruthy();
 		expect(screen.getByText("Paste the access token.")).toBeTruthy();
 		expect(h.saveGitBotCredential).not.toHaveBeenCalled();
+	});
+
+	it("names a bot user's personal token in its row", () => {
+		renderSection("gitlab", [credential({ kind: "gitlab_personal_token" })]);
+		expect(screen.getByText(/Bot user's personal access token/)).toBeTruthy();
+	});
+
+	it("says group and project tokens need Premium on gitlab.com, and points Free at a bot user", () => {
+		renderSection("gitlab", []);
+		expect(screen.getByText(/need GitLab Premium on gitlab\.com/)).toBeTruthy();
+	});
+
+	it("shows the bot user's steps and sends owner user for a bot user's token", async () => {
+		renderSection("gitlab", []);
+		fireEvent.click(screen.getByRole("button", { name: "Bot user" }));
+		expect(await screen.findByText(/Create a separate GitLab account used only by Alethia/)).toBeTruthy();
+		expect(screen.getByText(/Never use a person's own account/)).toBeTruthy();
+		expect(screen.queryByText(/need GitLab Premium on gitlab\.com/)).toBeNull();
+		fireEvent.change(screen.getByLabelText("Group or project path"), { target: { value: "acme/platform" } });
+		fireEvent.change(screen.getByLabelText("Bot account's personal access token"), { target: { value: "glpat-x" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save bot credential" }));
+		await waitFor(() =>
+			expect(h.saveGitBotCredential).toHaveBeenCalledWith({
+				provider: "gitlab",
+				owner: "user",
+				namespace: "acme/platform",
+				token: "glpat-x",
+			}),
+		);
 	});
 
 	it("sends a Bitbucket consumer's three fields and nothing of GitLab's", async () => {

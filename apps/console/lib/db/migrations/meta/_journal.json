@@ -1534,6 +1534,13 @@
       "when": 1798125657072,
       "tag": "0218_mysterious_slyde",
       "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1798188691916,
+      "tag": "0219_gitlab_bot_user_token",
+      "breakpoints": true
     }
   ]
 }
