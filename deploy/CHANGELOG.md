@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0-alpha.13](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.12...v1.0.0-alpha.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **auth:** Bitbucket links key the account on its uuid; a failed git link says why on the connectors board ([#10027](https://github.com/alethialabs-io/alethialabs/issues/10027)) ([c1e3bc3](https://github.com/alethialabs-io/alethialabs/commit/c1e3bc318a1eb54fefab1751aa937a42b430b40a))
+* **auth:** GitLab and Bitbucket send and serve their registered /api/auth/oauth2/callback/&lt;id&gt; ([#10022](https://github.com/alethialabs-io/alethialabs/issues/10022)) ([143b433](https://github.com/alethialabs-io/alethialabs/commit/143b4339527c26f4b0d03c05f148b2aedc968ce9))
+
 ## [1.0.0-alpha.12](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.11...v1.0.0-alpha.12) (2026-12-23)
 
 
