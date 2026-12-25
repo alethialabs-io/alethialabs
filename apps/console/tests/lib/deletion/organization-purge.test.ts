@@ -8,16 +8,20 @@
 // environment's, each Fabric's, each runner's), and never throws past a delete that already happened —
 // and that, inside the same transaction, it cancels the org's queued jobs, keeps what a running job
 // still holds (so nothing in the cloud is left without a state object), and records counts only.
+// It also deletes the org's git bot credentials and, after the commit, revokes their GitLab tokens
+// best effort — a revoke that fails never fails the purge, and no secret reaches a log.
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/storage", () => ({ storage: { del: vi.fn() } }));
 vi.mock("@/lib/observability/log", () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/lib/git/bot-token/store", () => ({ revokeStoredGitlabTokens: vi.fn(async () => 0) }));
 
 import { SYSTEM_ACTOR_ID } from "@/lib/authz/system-actor";
-import { authzActivityLog, jobs, projectEnvironments, projectFabrics, projects, runners } from "@/lib/db/schema";
+import { authzActivityLog, gitBotCredentials, jobs, projectEnvironments, projectFabrics, projects, runners } from "@/lib/db/schema";
 import { ORG_PURGE_ACTION, purgeDeletedOrganization, purgeOrganizationRowsIn } from "@/lib/deletion/organization-purge";
 import { log } from "@/lib/observability/log";
+import { revokeStoredGitlabTokens } from "@/lib/git/bot-token/store";
 
 const ORG = "99999999-9999-4999-8999-999999999999";
 const P1 = "11111111-1111-4111-8111-111111111111";
@@ -29,6 +33,12 @@ const RUNNER = "66666666-6666-4666-8666-666666666666";
 
 const JOB_QUEUED = "77777777-7777-4777-8777-777777777777";
 const USER = "88888888-8888-4888-8888-888888888888";
+const CRED_GITLAB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const CRED_BITBUCKET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+/** A sealed secret as the table stores it; its ciphertext must never reach a log. */
+const SEALED = { v: 1, iv: "iv-sealed", tag: "tag-sealed", ct: "ciphertext-that-must-not-be-logged" };
+const GITLAB_ROW = { id: CRED_GITLAB, provider: "gitlab", host: "gitlab.com", secret: SEALED };
+const BITBUCKET_ROW = { id: CRED_BITBUCKET, provider: "bitbucket", host: "bitbucket.org", secret: SEALED };
 
 interface TxRows {
 	projects: unknown[];
@@ -41,15 +51,19 @@ interface TxRows {
 	held?: { projectId: string | null; jobType: string }[];
 	/** The environments mid-deploy or mid-destroy. */
 	running?: { projectId: string }[];
+	/** The org's git bot credentials the DELETE ... RETURNING answers. */
+	credentials?: { id: string; provider: string; host: string; secret: unknown }[];
 }
 
 /**
  * A transaction whose SELECT answers by the table read (environments and Fabrics by the project the
  * test is on, in call order; the running-environment read is told apart by the field it selects),
- * and which records every DELETE, the job cancel and the Activity insert.
+ * and which records every DELETE (the bot-credential one apart, in `credentialDeletes`), the job
+ * cancel and the Activity insert.
  */
 function txWith(rows: TxRows) {
 	const deleted: unknown[] = [];
+	const credentialDeletes: unknown[] = [];
 	const updates: { table: unknown; set: Record<string, unknown> }[] = [];
 	const inserts: { table: unknown; values: Record<string, unknown> }[] = [];
 	let envCall = 0;
@@ -84,12 +98,21 @@ function txWith(rows: TxRows) {
 			},
 		}),
 		delete: (table: unknown) => ({
-			where: async () => {
+			where: () => {
+				if (table === gitBotCredentials) {
+					return {
+						returning: async () => {
+							credentialDeletes.push(table);
+							return rows.credentials ?? [];
+						},
+					};
+				}
 				deleted.push(table);
+				return Promise.resolve();
 			},
 		}),
 	};
-	return { tx, deleted, updates, inserts };
+	return { tx, deleted, credentialDeletes, updates, inserts };
 }
 
 describe("purgeOrganizationRowsIn", () => {
@@ -125,6 +148,7 @@ describe("purgeOrganizationRowsIn", () => {
 			cancelledJobIds: [],
 			deferredProjectIds: [],
 			deferredRunnerIds: [],
+			gitBotCredentialIds: [],
 		});
 		expect(deleted).toEqual([]);
 		expect(inserts).toHaveLength(1);
@@ -204,6 +228,7 @@ describe("purgeOrganizationRowsIn", () => {
 			fabrics: [[]],
 			queued: [{ id: JOB_QUEUED }],
 			held: [{ projectId: P1, jobType: "DESTROY" }],
+			credentials: [GITLAB_ROW],
 		});
 		await purgeOrganizationRowsIn(tx as never, ORG, USER);
 		expect(inserts).toHaveLength(1);
@@ -219,10 +244,28 @@ describe("purgeOrganizationRowsIn", () => {
 		});
 		const reason = String(inserts[0].values.reason);
 		expect(reason).toBe(
-			"1 projects removed · 1 runners removed · 2 state objects removed · 1 queued jobs cancelled · 1 projects and 0 runners kept: a job was running on them",
+			"1 projects removed · 1 runners removed · 2 state objects removed · 1 queued jobs cancelled · 1 git bot credentials removed · 1 projects and 0 runners kept: a job was running on them",
 		);
 		// Counts only: no id of anything purged reaches the record.
-		for (const id of [P1, P2, RUNNER, ENV_A, JOB_QUEUED]) expect(reason).not.toContain(id);
+		for (const id of [P1, P2, RUNNER, ENV_A, JOB_QUEUED, CRED_GITLAB]) expect(reason).not.toContain(id);
+		expect(reason).not.toContain(SEALED.ct);
+	});
+
+	it("deletes the org's git bot credentials in the same transaction, GitLab and Bitbucket alike", async () => {
+		const { tx, credentialDeletes } = txWith({
+			projects: [],
+			runners: [],
+			envs: [],
+			fabrics: [],
+			credentials: [GITLAB_ROW, BITBUCKET_ROW],
+		});
+		const purge = await purgeOrganizationRowsIn(tx as never, ORG);
+		expect(credentialDeletes).toEqual([gitBotCredentials]);
+		expect(purge.gitBotCredentialIds).toEqual([CRED_GITLAB, CRED_BITBUCKET]);
+		// The sealed secrets stay inside the module: nothing returned carries one.
+		expect(JSON.stringify(purge)).not.toContain(SEALED.ct);
+		// Inside the transaction nothing is revoked: that waits for the commit.
+		expect(revokeStoredGitlabTokens).not.toHaveBeenCalled();
 	});
 
 	it("records the purge as the system when no person is named", async () => {
@@ -233,6 +276,81 @@ describe("purgeOrganizationRowsIn", () => {
 });
 
 describe("purgeDeletedOrganization", () => {
+	beforeEach(() => {
+		vi.mocked(revokeStoredGitlabTokens).mockReset();
+		vi.mocked(revokeStoredGitlabTokens).mockResolvedValue(0);
+		vi.mocked(log.warn).mockClear();
+		vi.mocked(log.error).mockClear();
+		vi.mocked(log.info).mockClear();
+	});
+
+	it("revokes the deleted GitLab tokens only after the transaction committed, and never a Bitbucket one", async () => {
+		const { tx } = txWith({ projects: [], runners: [], envs: [], fabrics: [], credentials: [GITLAB_ROW, BITBUCKET_ROW] });
+		const order: string[] = [];
+		const db = {
+			transaction: async <T,>(run: (t: never) => Promise<T>) => {
+				const result = await run(tx as never);
+				order.push("commit");
+				return result;
+			},
+		};
+		vi.mocked(revokeStoredGitlabTokens).mockImplementation(async (tokens) => {
+			order.push("revoke");
+			return tokens.length;
+		});
+		const purge = await purgeDeletedOrganization(db as never, ORG, vi.fn(async () => {}));
+		expect(order).toEqual(["commit", "revoke"]);
+		expect(revokeStoredGitlabTokens).toHaveBeenCalledTimes(1);
+		expect(revokeStoredGitlabTokens).toHaveBeenCalledWith([{ host: "gitlab.com", secret: SEALED }]);
+		expect(purge?.gitBotCredentialIds).toEqual([CRED_GITLAB, CRED_BITBUCKET]);
+		expect(log.warn).not.toHaveBeenCalled();
+	});
+
+	it("does not call the revoke when the org held no GitLab credential", async () => {
+		const { tx } = txWith({ projects: [], runners: [], envs: [], fabrics: [], credentials: [BITBUCKET_ROW] });
+		const db = { transaction: async <T,>(run: (t: never) => Promise<T>) => run(tx as never) };
+		await purgeDeletedOrganization(db as never, ORG, vi.fn(async () => {}));
+		expect(revokeStoredGitlabTokens).not.toHaveBeenCalled();
+	});
+
+	it("does not revoke anything when the transaction failed", async () => {
+		const db = {
+			transaction: async () => {
+				throw new Error("connection reset");
+			},
+		};
+		await purgeDeletedOrganization(db as never, ORG, vi.fn(async () => {}));
+		expect(revokeStoredGitlabTokens).not.toHaveBeenCalled();
+	});
+
+	it("a revoke that throws or is not confirmed does not fail the purge, and logs no secret", async () => {
+		for (const failure of ["throws", "unconfirmed"] as const) {
+			vi.mocked(log.warn).mockClear();
+			const { tx } = txWith({ projects: [], runners: [{ id: RUNNER }], envs: [], fabrics: [], credentials: [GITLAB_ROW] });
+			const db = { transaction: async <T,>(run: (t: never) => Promise<T>) => run(tx as never) };
+			if (failure === "throws") {
+				vi.mocked(revokeStoredGitlabTokens).mockRejectedValueOnce(new Error(`gitlab said no to ${SEALED.ct}`));
+			} else {
+				vi.mocked(revokeStoredGitlabTokens).mockResolvedValueOnce(0);
+			}
+			const removeStates = vi.fn(async () => {});
+			const purge = await purgeDeletedOrganization(db as never, ORG, removeStates);
+			expect(purge?.gitBotCredentialIds).toEqual([CRED_GITLAB]);
+			// The rest of the purge still ran.
+			expect(removeStates).toHaveBeenCalledWith([`runners/${RUNNER}/tofu.tfstate`]);
+			expect(log.warn).toHaveBeenCalledWith(
+				expect.stringContaining("GitLab bot tokens were not"),
+				expect.objectContaining({ orgId: ORG, removed: 1 }),
+			);
+			const logged = JSON.stringify([
+				vi.mocked(log.warn).mock.calls,
+				vi.mocked(log.error).mock.calls,
+				vi.mocked(log.info).mock.calls,
+			]);
+			for (const part of [SEALED.ct, SEALED.iv, SEALED.tag]) expect(logged).not.toContain(part);
+		}
+	});
+
 	it("removes the state objects after the rows' transaction", async () => {
 		const { tx } = txWith({ projects: [], runners: [{ id: RUNNER }], envs: [], fabrics: [] });
 		const removeStates = vi.fn(async () => {});
