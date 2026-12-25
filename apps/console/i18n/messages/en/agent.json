@@ -499,7 +499,9 @@
 				"bot_not_connected": "No GitLab or Bitbucket bot credential of this organization covers this repository any more. Connect one under Connectors, then re-run the deploy.",
 				"bot_credential_revoked": "GitLab or Bitbucket refused the organization's bot credential (revoked, expired or deleted). Save a new one under Connectors; the refresher picks it up on its own.",
 				"bot_scope_refused": "The organization's bot credential has more than read access, so Alethia stopped serving it. Replace it under Connectors with a read-only one.",
-				"bot_credential_refused": "GitLab refused to rotate the organization's bot token. Check it under Connectors, then save a new token."
+				"bot_credential_refused": "GitLab refused to rotate the organization's bot token. Check it under Connectors, then save a new token.",
+				"refresher_silent": "The in-cluster refresher has not renewed the token since the deploy wired it. Either its pod is not running, or Alethia refused or never received its requests. Check the alethia-git-repo-token Deployment's pod and logs in the argocd namespace, then re-run the deploy.",
+				"cluster_keys_missing": "The deploy did not record the cluster's ServiceAccount keys, so Alethia refuses every renewal the refresher asks for. Re-run the deploy; its log says why the keys were not recorded."
 			},
 			"refused": "The last renewal was refused. Re-run the deploy.",
 			"expiresDetail": "For a private GitLab or Bitbucket repository, ArgoCD's token expires a few hours after each deploy unless a bot credential renews it. Connect a GitLab or Bitbucket bot credential under Connectors, then re-run the deploy.",
