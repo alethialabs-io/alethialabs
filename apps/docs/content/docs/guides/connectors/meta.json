@@ -10,6 +10,7 @@
     "managing-connections",
     "git-providers",
     "git-bot-credentials",
+    "gitlab-bot-user",
     "pluggable",
     "chart-repositories",
     "cross-account-secret-managers"
