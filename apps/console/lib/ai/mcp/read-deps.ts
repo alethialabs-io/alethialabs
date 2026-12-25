@@ -7,7 +7,6 @@
 // so does the delete-blocker read, which is the console dialog's own (lib/rpc/procedures/deletion.ts).
 
 import "server-only";
-import { getJobs } from "@/app/server/actions/jobs";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { catalogTools, offeredProvisioningClouds } from "@/lib/ai/tools/compose";
 import { docsTools } from "@/lib/ai/tools/docs";
@@ -19,7 +18,7 @@ import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { orgSlugOf } from "@/lib/approvals/http";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
-import { readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
@@ -57,18 +56,28 @@ async function readDesignWithoutCredentials(projectId: string, environmentId: st
 /** The default read dependencies. */
 export const defaultReadDeps: ReadDeps = {
 	listProjects: () => runInAppTool("list_projects", readTools().list_projects, {}),
-	listJobs: async () =>
-		(await getJobs()).map((j) => ({
-			id: j.id,
-			type: j.job_type,
-			status: j.status,
-			project: j.project_name,
-			project_id: j.project_id,
-			environment_id: j.environment_id,
-			provider: j.cloud_provider,
-			created_at: isoOrNull(j.created_at),
-			completed_at: isoOrNull(j.completed_at),
-		})),
+	// The jobs page's own keyset read: visibility, the project scope and the environment filter in
+	// SQL, `limit + 1` rows, never the whole history (lib/queries/jobs.ts).
+	listJobsPage: async ({ projectId, environmentId, cursor, limit }) => {
+		const page = await readJobsPage(
+			{ projectId, ...(environmentId === undefined ? {} : { envs: [environmentId] }) },
+			{ cursor, limit },
+		);
+		return {
+			items: page.rows.map((j) => ({
+				id: j.id,
+				type: j.job_type,
+				status: j.status,
+				project: j.project_name,
+				project_id: j.project_id,
+				environment_id: j.environment_id,
+				provider: j.cloud_provider,
+				created_at: isoOrNull(j.created_at),
+				completed_at: isoOrNull(j.completed_at),
+			})),
+			nextCursor: page.nextCursor,
+		};
+	},
 	listRunners: () => runInAppTool("list_runners", readTools().list_runners, {}),
 	listClusters: () => runInAppTool("list_clusters", readTools().list_clusters, {}),
 	listConnectors: () => runInAppTool("list_connectors", readTools().list_connectors, {}),

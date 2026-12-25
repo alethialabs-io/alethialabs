@@ -9,11 +9,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/app/server/actions/jobs", () => ({ getJobs: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn() }));
 vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
-vi.mock("@/lib/rpc/procedures/jobs", () => ({ readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
@@ -49,7 +48,6 @@ vi.mock("@/lib/ai/tools/compose", () => ({
 vi.mock("@/lib/ai/tools/docs", () => ({ docsTools: named("search_docs") }));
 vi.mock("@/lib/ai/tools/scanner", () => ({ scannerTools: named("get_scan_result", "compare_providers") }));
 
-import { getJobs } from "@/app/server/actions/jobs";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
@@ -57,7 +55,7 @@ import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
-import { readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -101,33 +99,45 @@ describe("defaultReadDeps — the in-app tools each read runs", () => {
 });
 
 describe("defaultReadDeps — the direct reads", () => {
-	it("lists jobs with the project id, ISO timestamps and the contract's names", async () => {
-		vi.mocked(getJobs).mockResolvedValue([
-			{
-				id: "j1",
-				job_type: "PLAN",
-				status: "SUCCESS",
-				project_name: "api",
-				project_id: "p1",
-				environment_id: "e1",
-				cloud_provider: "aws",
-				created_at: new Date("2026-11-24T10:00:00.000Z"),
-				completed_at: null,
-			},
-		] as never);
-		expect(await defaultReadDeps.listJobs()).toEqual([
-			{
-				id: "j1",
-				type: "PLAN",
-				status: "SUCCESS",
-				project: "api",
-				project_id: "p1",
-				environment_id: "e1",
-				provider: "aws",
-				created_at: "2026-11-24T10:00:00.000Z",
-				completed_at: null,
-			},
-		]);
+	it("pages jobs through the jobs page's keyset read, with the project id, ISO timestamps and the contract's names", async () => {
+		vi.mocked(readJobsPage).mockResolvedValue({
+			rows: [
+				{
+					id: "j1",
+					job_type: "PLAN",
+					status: "SUCCESS",
+					project_name: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					cloud_provider: "aws",
+					created_at: new Date("2026-11-24T10:00:00.000Z"),
+					completed_at: null,
+				},
+			],
+			nextCursor: "next",
+			facets: null,
+			universeEmpty: null,
+		} as never);
+		const cursor = { at: "2026-11-24T10:00:00.000Z", id: "j0" };
+		expect(await defaultReadDeps.listJobsPage({ projectId: "p1", environmentId: "e1", cursor, limit: 20 })).toEqual({
+			items: [
+				{
+					id: "j1",
+					type: "PLAN",
+					status: "SUCCESS",
+					project: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					provider: "aws",
+					created_at: "2026-11-24T10:00:00.000Z",
+					completed_at: null,
+				},
+			],
+			nextCursor: "next",
+		});
+		expect(readJobsPage).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] }, { cursor, limit: 20 });
+		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5 });
+		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined }, { cursor: undefined, limit: 5 });
 	});
 
 	it("reads the design through getProjectAsFormData, without a stored credential, and the revision as the caller", async () => {
