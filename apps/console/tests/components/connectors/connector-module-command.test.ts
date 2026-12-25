@@ -42,14 +42,14 @@ describe("connectorModuleCommand", () => {
 	it.each(CLOUDS)("%s: names the module's own issuer variable with this instance's issuer", (cloud) => {
 		const vars = hostedIssuerVariables(cloud);
 		expect(vars).toEqual([CONNECTOR_MODULE_ISSUER_VAR[cloud]]);
-		const cmd = connectorModuleCommand(cloud, "tofu", SUBJECT, SELF_HOSTED_ISSUER);
+		const cmd = connectorModuleCommand(cloud, SUBJECT, SELF_HOSTED_ISSUER);
 		expect(cmd).toContain(`-var "${vars[0]}=${SELF_HOSTED_ISSUER}"`);
 		expect(cmd).toContain(`-var "alethia_connector_subject=${SUBJECT}"`);
 		expect(cmd.startsWith("tofu init && tofu apply ")).toBe(true);
 	});
 
 	it("keeps the cloud-specific variables after the shared ones", () => {
-		const cmd = connectorModuleCommand("gcp", "terraform", SUBJECT, SELF_HOSTED_ISSUER, ['-var "project_id=p-1"']);
+		const cmd = connectorModuleCommand("gcp", SUBJECT, SELF_HOSTED_ISSUER, ['-var "project_id=p-1"']);
 		expect(cmd.endsWith('-var "project_id=p-1"')).toBe(true);
 	});
 
@@ -67,5 +67,26 @@ describe("connectorModuleCommand", () => {
 			const handBuilt = /(terraform|tofu) apply \$\{/.test(src) ? file : null;
 			expect(handBuilt).toBeNull();
 		}
+	});
+
+	it("says OpenTofu, and names Terraform once, in the note under the command", () => {
+		// The engine is OpenTofu, so the command is `tofu …` and the tab, steps and help say OpenTofu.
+		// Terraform applies the same HCL, which each sheet says exactly once, under its command.
+		const sheets = readdirSync(COMPONENTS)
+			.filter((f) => f.endsWith("-connection.tsx"))
+			.map((f) => [f, readFileSync(`${COMPONENTS}${f}`, "utf8")] as const)
+			.filter(([, src]) => src.includes("connectorModuleCommand("));
+		expect(sheets.map(([f]) => f).sort()).toEqual([
+			"aws-connection.tsx",
+			"azure-connection.tsx",
+			"extra-cloud-connection.tsx",
+			"gcp-connection.tsx",
+		]);
+		for (const [file, src] of sheets) {
+			const notes = src.split("<TofuOrTerraformNote />").length - 1;
+			const otherTerraform = src.split("TofuOrTerraformNote").join("").match(/Terraform/g)?.length ?? 0;
+			expect({ file, notes, otherTerraform }).toEqual({ file, notes: 1, otherTerraform: 0 });
+		}
+		expect(connectorModuleCommand("aws", SUBJECT, HOSTED_ISSUER).startsWith("tofu init && tofu apply ")).toBe(true);
 	});
 });

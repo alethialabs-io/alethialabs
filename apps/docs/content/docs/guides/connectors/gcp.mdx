@@ -1,6 +1,6 @@
 ---
 title: Connect a GCP project
-description: Connect a Google Cloud project with Workload Identity Federation, from Cloud Shell, a Terraform module, or the CLI. No service account key is made.
+description: Connect a Google Cloud project with Workload Identity Federation, from Cloud Shell, an OpenTofu module, or the CLI. No service account key is made.
 ---
 
 Connect a Google Cloud project so that Alethia can provision into it. Your project's Workload
@@ -16,9 +16,9 @@ Identity Pool trusts the Alethia OIDC issuer, so no service account key is ever 
 
 ## Steps
 
-The **gcloud CLI** and **Terraform** tabs create the same resources.
+The **gcloud CLI** and **OpenTofu** tabs create the same resources.
 
-<Tabs items={["gcloud CLI (Cloud Shell)", "Terraform"]}>
+<Tabs items={["gcloud CLI (Cloud Shell)", "OpenTofu"]}>
   <Tab value="gcloud CLI (Cloud Shell)">
     <Steps>
 
@@ -35,16 +35,16 @@ The **gcloud CLI** and **Terraform** tabs create the same resources.
 
     </Steps>
   </Tab>
-  <Tab value="Terraform">
+  <Tab value="OpenTofu">
     <Steps>
 
     ### Open the connect sheet
     In the console, open **Connectors**, select **Google Cloud**, then select **Connect**. Enter the
-    **Project ID** and choose **Terraform**.
+    **Project ID** and choose **OpenTofu**.
 
     ### Apply the module
-    Select **Download module** and run the sheet's command, which sets the variables, with your
-    `gcloud` login.
+    Select **Download module** and run the sheet's `tofu` command, which sets the variables, with
+    your `gcloud` login. Terraform: use `terraform`.
 
     ### Enter the project_number output
     Enter it in **Project number**, then select **Connect**.
