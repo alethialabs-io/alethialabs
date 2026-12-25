@@ -147,6 +147,8 @@ const CREDENTIAL_REASONS = [
 	"bot_credential_revoked",
 	"bot_scope_refused",
 	"bot_credential_refused",
+	"refresher_silent",
+	"cluster_keys_missing",
 ] as const;
 
 /** Narrows a refusal reason from the runner to one the catalogue words. */
