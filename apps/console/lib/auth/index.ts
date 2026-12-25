@@ -64,6 +64,7 @@ import { eq } from "drizzle-orm";
 import { sendSignInCodeEmail } from "@/lib/email/auth-email";
 import { sendWelcomeEmail } from "@/lib/email/notify-email";
 import { log } from "@/lib/observability/log";
+import { bitbucketAccountSubject, getBitbucketUserInfo } from "@/lib/auth/bitbucket-user-info";
 import { subscribeAccountByDefault, subscribeOnSignIn } from "@/lib/release-emails/auto-subscribe";
 
 const cfg = getAuthConfig();
@@ -127,7 +128,16 @@ if (cfg.providers.bitbucket) {
 		authorizationUrl: "https://bitbucket.org/site/oauth2/authorize",
 		tokenUrl: "https://bitbucket.org/site/oauth2/access_token",
 		userInfoUrl: "https://api.bitbucket.org/2.0/user",
+		// The consumer's permissions, not this list, decide what the token may do: Bitbucket
+		// refuses a `scope` that names one the consumer was not granted. So `email` is NOT asked
+		// for here. `/2.0/user/emails` is read with whatever the consumer grants, and a token that
+		// cannot read it still links (lib/auth/bitbucket-user-info.ts).
 		scopes: ["account", "repository"],
+		// `/2.0/user` has no `id`, which is what the plugin keys a plain OAuth account on, so the
+		// default fetch made every Bitbucket link fail with `unable_to_get_user_info`. The account
+		// is keyed on Bitbucket's `uuid`, and the address comes from `/2.0/user/emails`.
+		getUserInfo: (tokens: { accessToken?: string }) => getBitbucketUserInfo(tokens.accessToken),
+		accountSubject: ({ profile }: { profile: unknown }) => bitbucketAccountSubject(profile),
 		// Bitbucket returns `username` (legacy `nickname`) → seeds the org slug.
 		mapProfileToUser: (
 			profile: Record<string, unknown>,
