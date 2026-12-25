@@ -51,6 +51,8 @@ export function deployBlockReason(t: DeployBlockT, block: DeployBlock): string {
 			return t("designChanged");
 		case "run-since-plan":
 			return t("runSincePlan");
+		case "plan-deployed":
+			return t("planDeployed");
 		case "not-reviewed":
 			return t("notReviewed");
 	}
