@@ -7,8 +7,14 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { advertisedSchema, portableJsonSchema, strictClientViolations } from "@/lib/ai/mcp/portable-schema";
-import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
+import {
+	advertisedResultSchema,
+	advertisedSchema,
+	openObjects,
+	portableJsonSchema,
+	strictClientViolations,
+} from "@/lib/ai/mcp/portable-schema";
+import { EXTERNAL_TOOLS, LIST_ITEM_SCHEMAS } from "@/lib/ai/mcp/surface";
 
 const TARGET: { target: "draft-2020-12" } = { target: "draft-2020-12" };
 
@@ -240,5 +246,111 @@ describe("advertisedSchema", () => {
 		const advertised = advertisedSchema(EXTERNAL_TOOLS.get_plan_result.outputSchema);
 		expect(JSON.stringify(advertised["~standard"].jsonSchema.output(TARGET))).not.toContain("$ref");
 		expect(JSON.stringify(advertised["~standard"].jsonSchema.input(TARGET))).not.toContain("$ref");
+	});
+});
+
+// ── a result schema a cached client can still read (2026-12-25) ─────────────────────────────────
+
+/** True when any object schema inside `node` closes itself with `additionalProperties: false`. */
+function closesAnObject(node: unknown): boolean {
+	if (Array.isArray(node)) return node.some(closesAnObject);
+	if (typeof node !== "object" || node === null) return false;
+	return Object.entries(node).some(([key, value]) => (key === "additionalProperties" && value === false) || closesAnObject(value));
+}
+
+/** One item of each `list_resources` kind, every field present. */
+const LIST_ITEMS = {
+	project: { id: "p1", name: "shop", slug: "shop", status: "ACTIVE", provider: "aws", region: "eu-west-1", environment: "prod" },
+	job: {
+		id: "j1",
+		type: "PLAN",
+		status: "SUCCEEDED",
+		project: "shop",
+		environment_id: "e1",
+		provider: "aws",
+		created_at: "2026-12-25T00:00:00.000Z",
+		completed_at: null,
+	},
+	runner: { id: "r1", name: "hosted", operator: "alethia", status: "ONLINE", version: "1.0.0", online: true },
+	cluster: {
+		id: "c1",
+		project_id: "p1",
+		name: "shop",
+		region: "eu-west-1",
+		environment: "prod",
+		status: "ACTIVE",
+		provider: "aws",
+		cluster: { name: "shop-prod", endpoint: "https://k8s.example", version: "1.31", argocd_url: null, status: "ACTIVE" },
+		databases: [{ name: "main", engine: "postgres", endpoint: null }],
+		caches: [{ name: "cache", engine: "redis" }],
+		dns: { domain: "shop.example", enabled: true },
+	},
+	connector: { slug: "github", name: "GitHub", category: "git", status: "connected", connected: true, token_health: null },
+	cloud_identity: { id: "i1", name: "prod", display_id: "123456789012", provider: "aws" },
+} satisfies { [K in keyof typeof LIST_ITEM_SCHEMAS]: z.input<(typeof LIST_ITEM_SCHEMAS)[K]> };
+
+/** A `list_resources` page of `kind`, as the handler answers it. */
+function listPage(kind: keyof typeof LIST_ITEMS) {
+	return { kind, items: [LIST_ITEMS[kind]], truncated: true, next_cursor: "opaque" };
+}
+
+describe("advertisedResultSchema", () => {
+	const KINDS: (keyof typeof LIST_ITEMS)[] = ["project", "job", "runner", "cluster", "connector", "cloud_identity"];
+	const listOutput = EXTERNAL_TOOLS.list_resources.outputSchema;
+
+	it.each(KINDS)("list_resources kind %s: the page passes the strict zod schema and the advertised one", (kind) => {
+		expect(LIST_ITEM_SCHEMAS[kind].safeParse(LIST_ITEMS[kind]).success).toBe(true);
+		expect(listOutput.safeParse(listPage(kind)).success).toBe(true);
+		const advertised = z.fromJSONSchema(advertisedResultSchema(listOutput)["~standard"].jsonSchema.output(TARGET));
+		expect(advertised.safeParse(listPage(kind)).success).toBe(true);
+	});
+
+	it("reproduces the incident: a field added to a result broke the closed document a client had cached", () => {
+		// The list_resources result before #9966: no next_cursor.
+		const before = listOutput.omit({ next_cursor: true });
+		const after = listPage("project");
+		const closed = z.fromJSONSchema(advertisedSchema(before)["~standard"].jsonSchema.output(TARGET));
+		expect(closed.safeParse(after).success).toBe(false);
+		const open = z.fromJSONSchema(advertisedResultSchema(before)["~standard"].jsonSchema.output(TARGET));
+		expect(open.safeParse(after).success).toBe(true);
+	});
+
+	it.each(KINDS)("list_resources kind %s: a field a later deploy adds to an item is still readable", (kind) => {
+		const advertised = z.fromJSONSchema(advertisedResultSchema(listOutput)["~standard"].jsonSchema.output(TARGET));
+		const page = { ...listPage(kind), items: [{ ...LIST_ITEMS[kind], added_later: 1 }] };
+		expect(advertised.safeParse(page).success).toBe(true);
+		// The server itself still refuses it: the contract is not widened, only its advertisement.
+		expect(listOutput.safeParse(page).success).toBe(false);
+	});
+
+	it("advertises no closed object in any tool's result, and keeps every argument schema as it was", () => {
+		const closedResults = Object.entries(EXTERNAL_TOOLS).flatMap(([name, tool]) => {
+			const std = advertisedResultSchema(tool.outputSchema)["~standard"].jsonSchema;
+			return closesAnObject(std.output(TARGET)) || closesAnObject(std.input(TARGET)) ? [name] : [];
+		});
+		expect(closedResults).toEqual([]);
+		const input = advertisedSchema(EXTERNAL_TOOLS.list_resources.inputSchema)["~standard"].jsonSchema.input(TARGET);
+		expect(input).toEqual(portableJsonSchema(zodJsonSchema(EXTERNAL_TOOLS.list_resources.inputSchema, "input")));
+	});
+
+	it("still refuses a wrong type, and validates exactly as the zod schema does", async () => {
+		const advertised = z.fromJSONSchema(advertisedResultSchema(listOutput)["~standard"].jsonSchema.output(TARGET));
+		expect(advertised.safeParse({ ...listPage("runner"), truncated: "yes" }).success).toBe(false);
+		const std = advertisedResultSchema(listOutput)["~standard"];
+		for (const sample of [listPage("cluster"), { ...listPage("job"), extra: 1 }, "not an object"]) {
+			expect(await std.validate(sample)).toEqual(await listOutput["~standard"].validate(sample));
+		}
+	});
+
+	it("openObjects drops only additionalProperties: false, at every depth", () => {
+		const schema = {
+			type: "object",
+			additionalProperties: false,
+			properties: { a: { type: "object", additionalProperties: false }, b: { type: "object", additionalProperties: { type: "string" } } },
+		};
+		expect(openObjects(schema)).toEqual({
+			type: "object",
+			properties: { a: { type: "object" }, b: { type: "object", additionalProperties: { type: "string" } } },
+		});
 	});
 });
