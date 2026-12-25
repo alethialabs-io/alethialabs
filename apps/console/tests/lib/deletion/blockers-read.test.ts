@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe("readDeleteBlockers", () => {
 	it("a project: bound to the org, read-authorized, listed in an owner-scoped transaction", async () => {
-		expect(await readDeleteBlockers({ kind: "project", projectId: P })).toEqual({ subjectId: P, blockers: [], may: {} });
+		expect(await readDeleteBlockers({ kind: "project", projectId: P })).toEqual({ subjectId: P, blockers: [], may: {}, runnerMay: {} });
 		expect(assertProjectInActorOrg).toHaveBeenCalledWith(actor, P);
 		expect(authorizeRead).toHaveBeenCalledWith("view", { type: "project", id: P });
 		expect(listDeleteBlockers).toHaveBeenCalledWith("scoped-tx", { kind: "project", projectId: P });
@@ -97,6 +97,28 @@ describe("readDeleteBlockers", () => {
 		const view = await readDeleteBlockers({ kind: "project", projectId: P });
 		expect(view.may).toEqual({ [P]: { destroy: true, release: false } });
 		expect(pdpCan).toHaveBeenCalledWith(actor, "release", { type: "project", id: P });
+		expect(view.runnerMay).toEqual({});
+	});
+
+	it("tells the reader what they may do per runner that blocks (#9932) — release asked of the runner", async () => {
+		const R = "44444444-4444-4444-8444-444444444444";
+		pdpCan.mockImplementation(async (_a: unknown, action: string) => ({ allowed: action === "release" }));
+		vi.mocked(listDeleteBlockers).mockResolvedValueOnce([
+			{
+				kind: "runner",
+				ref: "eu-runner",
+				runnerId: R,
+				runnerName: "eu-runner",
+				resources: 3,
+				cloudIdentityId: null,
+				resolve: ["destroy", "release"],
+			},
+		]);
+		const view = await readDeleteBlockers({ kind: "organization" });
+		expect(view.runnerMay).toEqual({ [R]: { destroy: false, release: true } });
+		expect(view.may).toEqual({});
+		expect(pdpCan).toHaveBeenCalledWith(actor, "release", { type: "runner", id: R });
+		expect(pdpCan).toHaveBeenCalledWith(actor, "destroy", { type: "runner", id: R });
 	});
 
 });

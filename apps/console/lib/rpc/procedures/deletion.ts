@@ -8,8 +8,8 @@ import "server-only";
 // function the delete actions ask again on confirm — behind the READ permission on the thing being
 // deleted, so a viewer sees what blocks a delete without being able to resolve any of it.
 //
-// It also answers, per project that holds a blocker, whether the reader may destroy or release
-// there: the dialog offers only what the person can do, and says why it offers nothing else
+// It also answers, per project that holds a blocker and per runner that blocks, whether the reader
+// may destroy or release there: the dialog offers only what the person can do, and says why it offers nothing else
 // (canvas, "Release permission states"). The PDP decides; the dialog renders.
 //
 // The organization and the cloud account are the ACTOR's organization's, never the client's: a
@@ -48,6 +48,8 @@ export interface DeleteBlockersView {
 	blockers: DeleteBlocker[];
 	/** Keyed by project id, for every project that holds an environment blocker. */
 	may: Record<string, BlockerPermissions>;
+	/** Keyed by runner id, for every runner that blocks (#9932): whether the reader may destroy or release it. */
+	runnerMay: Record<string, BlockerPermissions>;
 }
 
 /** Whether `actor` may destroy and release in each project that holds one of `blockers`. */
@@ -64,6 +66,31 @@ async function permissionsFor(actor: Actor, blockers: readonly DeleteBlocker[]):
 		}),
 	);
 	return Object.fromEntries(entries);
+}
+
+/** Whether `actor` may destroy and release each runner among `blockers`. */
+async function runnerPermissionsFor(
+	actor: Actor,
+	blockers: readonly DeleteBlocker[],
+): Promise<Record<string, BlockerPermissions>> {
+	const runnerIds = blockers.flatMap((b) => (b.kind === "runner" ? [b.runnerId] : []));
+	const pdp = getPdp();
+	const entries = await Promise.all(
+		runnerIds.map(async (id): Promise<[string, BlockerPermissions]> => {
+			const [destroy, release] = await Promise.all([
+				pdp.can(actor, "destroy", { type: "runner", id }),
+				pdp.can(actor, "release", { type: "runner", id }),
+			]);
+			return [id, { destroy: destroy.allowed, release: release.allowed }];
+		}),
+	);
+	return Object.fromEntries(entries);
+}
+
+/** The view of `blockers` about `subjectId`, with what `actor` may do about each. */
+async function viewOf(actor: Actor, subjectId: string, blockers: DeleteBlocker[]): Promise<DeleteBlockersView> {
+	const [may, runnerMay] = await Promise.all([permissionsFor(actor, blockers), runnerPermissionsFor(actor, blockers)]);
+	return { subjectId, blockers, may, runnerMay };
 }
 
 /** Authorizes the read for `input`'s target and lists its blockers through a client of the right reach. */
@@ -83,7 +110,7 @@ export async function readDeleteBlockers(input: z.output<typeof deleteBlockersIn
 						: { kind: "environment", projectId: input.projectId, environmentId: input.environmentId },
 				),
 			);
-			return { subjectId: input.projectId, blockers, may: await permissionsFor(actor, blockers) };
+			return viewOf(actor, input.projectId, blockers);
 		}
 		case "organization": {
 			const actor = await currentActor();
@@ -94,7 +121,7 @@ export async function readDeleteBlockers(input: z.output<typeof deleteBlockersIn
 			// The service client, because a blocker may sit in another member's project; keyed on this
 			// org's id alone.
 			const blockers = await listDeleteBlockers(getServiceDb(), { kind: "organization", orgId: actor.orgId });
-			return { subjectId: actor.orgId, blockers, may: await permissionsFor(actor, blockers) };
+			return viewOf(actor, actor.orgId, blockers);
 		}
 		case "cloud_account": {
 			const actor = await authorizeRead("view", { type: "cloud_identity", id: input.cloudIdentityId });
@@ -103,7 +130,7 @@ export async function readDeleteBlockers(input: z.output<typeof deleteBlockersIn
 				orgId: actor.orgId,
 				cloudIdentityId: input.cloudIdentityId,
 			});
-			return { subjectId: input.cloudIdentityId, blockers, may: await permissionsFor(actor, blockers) };
+			return viewOf(actor, input.cloudIdentityId, blockers);
 		}
 		default: {
 			const unhandled: never = input;

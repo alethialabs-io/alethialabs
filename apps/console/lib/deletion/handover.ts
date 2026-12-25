@@ -194,3 +194,52 @@ Until you do, nothing manages these resources. Do not run \`tofu destroy\` unles
 them: Alethia will not stop you, and cannot undo it.
 `;
 }
+
+/** What the README says about a runner being handed over (#9932). */
+export interface RunnerHandoverFacts {
+	/** The runner's name. */
+	ref: string;
+	/** The cloud, as the console names it (e.g. "AWS"). */
+	cloud: string;
+	/** The account as the console shows it, or null when unknown. */
+	account: string | null;
+	/** Managed resource instances in the runner's state. */
+	resources: number;
+}
+
+/**
+ * The README of a runner's handover bundle: that its infrastructure keeps running and billing, that
+ * the runner itself keeps working as a registered runner, and how to take over or remove what it
+ * runs on. No personal data — it names the runner and the account, never a person.
+ */
+export function runnerHandoverReadme(f: RunnerHandoverFacts): string {
+	const where = f.account ? `${f.cloud} ${f.account}` : f.cloud;
+	return `# Handover: runner ${f.ref}
+
+Alethia no longer manages this runner's infrastructure and destroyed nothing. Its ${f.resources}
+resources keep running in ${where}, and ${f.cloud} keeps billing you for them. You manage them
+yourself from now on.
+
+The runner itself keeps working: it still connects to Alethia and runs jobs, now listed as a runner
+you registered. Alethia will not update or destroy it any more.
+
+## What is in this bundle
+
+| File | What it is |
+| --- | --- |
+| \`tofu.tfstate\` | The OpenTofu state of the runner's infrastructure, as Alethia last wrote it. It can hold sensitive values: store it like a secret. |
+
+## Take it over
+
+1. Put \`tofu.tfstate\` in a directory with the runner module you want to manage it with, and a
+   \`backend\` block for a backend you control.
+2. Run \`tofu init -migrate-state\`, then \`tofu plan\`. A plan with no changes means the module and
+   the state agree.
+
+## Remove it
+
+Remove the runner from the Runners page in Alethia, then delete its resources in ${f.cloud} — with
+\`tofu destroy\` against this state, or from the cloud's own console. Alethia will not stop you, and
+cannot undo it.
+`;
+}

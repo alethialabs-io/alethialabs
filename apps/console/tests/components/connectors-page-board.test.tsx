@@ -45,7 +45,7 @@ vi.mock("@/lib/rpc/client", async () => {
 			"classification.assignmentsForKind": async () => ({}),
 			"classification.dimensions": async () => [],
 			// Nothing Alethia manages lives in the account (#6927), so the disconnect is not blocked.
-			"deletion.blockers": async () => ({ subjectId: "ci", blockers: [], may: {} }),
+			"deletion.blockers": async () => ({ subjectId: "ci", blockers: [], may: {}, runnerMay: {} }),
 		}).orpc,
 	};
 });
