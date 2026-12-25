@@ -10,8 +10,10 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	type SaJwtBinding,
+	GITOPS_JWKS_MAX_KEYS,
 	gitopsJwksSchema,
 	issuerAllowsDiscovery,
+	mergeJwks,
 	verifyServiceAccountJwt,
 } from "@/lib/gitops/sa-jwt";
 import type { GitopsBindingJwks } from "@/types/jsonb.types";
@@ -150,6 +152,100 @@ describe("verifyServiceAccountJwt", () => {
 	it("is jwks_stale when the re-read fails", async () => {
 		const verdict = await verifyServiceAccountJwt(await token({ kid: "kid-b", key: otherSigner }), binding(), noFetch);
 		expect(verdict).toMatchObject({ ok: false, code: "jwks_stale" });
+	});
+});
+
+// An EKS cluster's two key sets, in the shapes each is published in. The API server's `/openid/v1/
+// jwks` (what the deploy reads from inside the cluster) names a key by Kubernetes' own id, base64url of
+// a SHA-256; the managed issuer's public `<issuer>/keys` names its signing key by a 40-hex id, and the
+// tokens the kubelet projects carry the issuer's id. Only the merged set verifies such a token without
+// a re-read (#9434).
+describe("an EKS-shaped binding (#9434)", () => {
+	const EKS_ISSUER = "https://oidc.eks.eu-west-1.amazonaws.com/id/F2D6CB0D89C9828DF9D6F9D16FE0ABFD";
+	const ISSUER_KID = "ccd0e64ebe79c2997e7141bd5b68ca81a9e0029d";
+	const API_SERVER_KID = "Xk9pY2VudGx5LWEtc2hhMjU2LWtleS1pZC1iYXNlNjR1";
+	const SUB = "system:serviceaccount:argocd:alethia-git-repo-token-76f6293b9649";
+	const AUD = "https://alethialabs.io/api/gitops";
+	let eksSigner: Signer;
+	let issuerKeys: GitopsBindingJwks;
+	let apiServerKeys: GitopsBindingJwks;
+
+	beforeAll(async () => {
+		const signing = await generateKeyPair("RS256");
+		const other = await generateKeyPair("RS256");
+		eksSigner = signing.privateKey;
+		issuerKeys = await keySet(signing.publicKey, ISSUER_KID);
+		apiServerKeys = await keySet(other.publicKey, API_SERVER_KID);
+	});
+
+	/** A token as EKS projects it for the refresher: 600 s, the issuer's kid, the Kubernetes claims. */
+	async function eksToken() {
+		const now = Math.floor(Date.now() / 1000);
+		return new SignJWT({ "kubernetes.io": { namespace: "argocd", serviceaccount: { name: SUB.split(":").at(-1) } } })
+			.setProtectedHeader({ alg: "RS256", kid: ISSUER_KID })
+			.setIssuer(EKS_ISSUER)
+			.setAudience([AUD])
+			.setSubject(SUB)
+			.setIssuedAt(now)
+			.setNotBefore(now)
+			.setExpirationTime(now + 600)
+			.setJti("2f8a")
+			.sign(eksSigner);
+	}
+
+	const eksBinding = (overrides: Partial<SaJwtBinding>): SaJwtBinding => ({
+		issuer: EKS_ISSUER,
+		audience: AUD,
+		subject: SUB,
+		jwks: apiServerKeys,
+		jwksFetchedAt: new Date(),
+		...overrides,
+	});
+
+	it("verifies against the merged keys the binding route records, with no re-read", async () => {
+		const fetchJwks = vi.fn(async () => null);
+		const verdict = await verifyServiceAccountJwt(
+			await eksToken(),
+			eksBinding({ jwks: mergeJwks(apiServerKeys, issuerKeys) }),
+			fetchJwks,
+		);
+		expect(verdict).toEqual({ ok: true, refreshedJwks: null });
+		expect(fetchJwks).not.toHaveBeenCalled();
+	});
+
+	it("re-reads the issuer at once when only the deploy's in-cluster read is recorded", async () => {
+		const fetchJwks = vi.fn(async () => issuerKeys);
+		const verdict = await verifyServiceAccountJwt(await eksToken(), eksBinding({ keysFromDeploy: true }), fetchJwks);
+		expect(verdict).toEqual({ ok: true, refreshedJwks: issuerKeys });
+		expect(fetchJwks).toHaveBeenCalledWith(EKS_ISSUER);
+	});
+
+	it("the in-cluster read alone refuses the token while a re-read is held back, or fails", async () => {
+		expect(await verifyServiceAccountJwt(await eksToken(), eksBinding({}), vi.fn(async () => issuerKeys))).toMatchObject({
+			ok: false,
+			code: "jwks_stale",
+		});
+		expect(
+			await verifyServiceAccountJwt(await eksToken(), eksBinding({ keysFromDeploy: true }), vi.fn(async () => null)),
+		).toMatchObject({ ok: false, code: "jwks_stale" });
+	});
+});
+
+describe("mergeJwks", () => {
+	it("puts the issuer's keys first, adds each key id once, and keeps the reported set when there is no issuer set", () => {
+		const merged = mergeJwks(jwks, { keys: [...otherJwks.keys, ...jwks.keys] });
+		expect(merged.keys.map((k) => k.kid)).toEqual(["kid-b", "kid-a"]);
+		expect(mergeJwks(jwks, null)).toBe(jwks);
+	});
+
+	it("never records more keys than the schema accepts", () => {
+		const many = (prefix: string) => ({
+			keys: Array.from({ length: GITOPS_JWKS_MAX_KEYS }, (_, i) => ({ ...jwks.keys[0], kid: `${prefix}-${i}` })),
+		});
+		const merged = mergeJwks(many("reported"), many("issuer"));
+		expect(merged.keys).toHaveLength(GITOPS_JWKS_MAX_KEYS);
+		expect(merged.keys.every((k) => k.kid?.startsWith("issuer-"))).toBe(true);
+		expect(gitopsJwksSchema.safeParse(merged).success).toBe(true);
 	});
 });
 

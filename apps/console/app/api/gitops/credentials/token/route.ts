@@ -200,6 +200,7 @@ export async function POST(req: Request) {
 				audience: gitopsCredentialBindings.audience,
 				jwks: gitopsCredentialBindings.jwks,
 				jwks_fetched_at: gitopsCredentialBindings.jwks_fetched_at,
+				updated_at: gitopsCredentialBindings.updated_at,
 				repos: gitopsCredentialBindings.repos,
 			})
 			.from(gitopsCredentialBindings)
@@ -209,6 +210,12 @@ export async function POST(req: Request) {
 		// cluster's keys yet: indistinguishable from a token that does not verify (see the file header).
 		if (!binding || binding.issuer === null || binding.jwks === null) {
 			await verifyServiceAccountJwt(jwt, DECOY_BINDING, noJwksFetch);
+			// Logged server-side only (the caller still gets the one answer), and only the binding id the
+			// request named — a UUID — so the next refusal of this kind says which it was.
+			log.warn("gitops-token: refused a refresher token", {
+				binding_id: bindingId,
+				code: binding ? "keys_not_recorded" : "binding_unknown",
+			});
 			return unauthorized();
 		}
 
@@ -216,7 +223,10 @@ export async function POST(req: Request) {
 		// unknown `kid`), so it is limited per binding independently of whether the re-read succeeds.
 		const fetchJwks: IssuerJwksFetcher = async (issuer) => {
 			const allowed = await checkRateLimit(`gitops-jwks:${binding.id}`, 1, JWKS_REFETCH_MIN_INTERVAL_MS);
-			return allowed.ok ? fetchIssuerJwks(issuer) : null;
+			if (!allowed.ok) return null;
+			const keys = await fetchIssuerJwks(issuer);
+			if (keys === null) log.warn("gitops-token: the issuer's keys could not be re-read", { binding_id: binding.id });
+			return keys;
 		};
 		const verdict = await verifyServiceAccountJwt(
 			jwt,
@@ -226,6 +236,10 @@ export async function POST(req: Request) {
 				subject: binding.subject,
 				jwks: binding.jwks,
 				jwksFetchedAt: binding.jwks_fetched_at,
+				// The binding route records the deploy's keys with the same now() as updated_at; a re-read
+				// moves jwks_fetched_at alone.
+				keysFromDeploy:
+					binding.jwks_fetched_at !== null && binding.jwks_fetched_at.getTime() === binding.updated_at.getTime(),
 			},
 			fetchJwks,
 		);

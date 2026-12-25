@@ -9,7 +9,8 @@
 //   1. `{ repos }` — before the deploy stage, so the refresher can be rendered with the binding's id,
 //      audience and ServiceAccount. Answers `{ binding_id, audience, service_account, namespace }`.
 //   2. `{ repos, issuer, jwks }` — after the stage, with the cluster's ServiceAccount issuer and PUBLIC
-//      keys as the deploy read them (`kubectl get --raw`). The token route verifies against these.
+//      keys as the deploy read them (`kubectl get --raw`). For a managed cloud's issuer the keys it
+//      publishes are read here and recorded beside them (#9434). The token route verifies against these.
 // A call without issuer and keys never clears the ones already recorded, so a re-deploy's first call
 // cannot lock out a refresher that is already running. The second call's repos are the ones the deploy
 // actually wired — a subset of the first call's — so the binding names no repo without a Secret (#9446).
@@ -25,7 +26,7 @@
 // person's, which is never renewed in a cluster. Every write is on the service role; the bind-org
 // trigger refuses a row whose environment is in another org.
 
-import { and, eq, sql } from "drizzle-orm";
+import { type SQL, and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
@@ -45,10 +46,11 @@ import {
 	refresherServiceAccount,
 	refresherSubject,
 } from "@/lib/gitops/credential-binding";
-import { gitopsJwksSchema } from "@/lib/gitops/sa-jwt";
+import { fetchIssuerJwks, gitopsJwksSchema, issuerAllowsDiscovery, mergeJwks } from "@/lib/gitops/sa-jwt";
 import { snapshotAppsRepo, snapshotGitChartRepos } from "@/lib/jobs/referenced-repos";
 import { log } from "@/lib/observability/log";
 import { verifyRunnerToken } from "@/lib/runners/auth";
+import type { GitopsBindingJwks } from "@/types/jsonb.types";
 
 /** The job statuses a runner may register a binding under: the deploy is in flight. */
 const RUNNING_STATUSES: ReadonlySet<string> = new Set(["CLAIMED", "PROCESSING"]);
@@ -220,9 +222,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		}
 
 		const subject = refresherSubject(job.environment_id);
-		const keys = body.issuer !== undefined && body.jwks !== undefined
-			? { issuer: body.issuer, jwks: body.jwks, jwks_fetched_at: sql`now()` }
-			: {};
+		let keys: { issuer?: string; jwks?: GitopsBindingJwks; jwks_fetched_at?: SQL } = {};
+		let issuerKeys: "merged" | "unavailable" | "not_managed" | null = null;
+		if (body.issuer !== undefined && body.jwks !== undefined) {
+			// A managed issuer's published keys are recorded beside the ones the deploy read from inside
+			// the cluster: a managed API server need not publish the key ids the issuer signs with, and a
+			// token must not depend on a re-read from the console to verify (#9434).
+			let jwks = body.jwks;
+			if (issuerAllowsDiscovery(body.issuer)) {
+				const published = await fetchIssuerJwks(body.issuer);
+				issuerKeys = published === null ? "unavailable" : "merged";
+				jwks = mergeJwks(body.jwks, published);
+			} else {
+				issuerKeys = "not_managed";
+			}
+			// updated_at and jwks_fetched_at are set by the same now(): the token route reads their equality
+			// as "these keys are the deploy's read" (keysFromDeploy in lib/gitops/sa-jwt.ts).
+			keys = { issuer: body.issuer, jwks, jwks_fetched_at: sql`now()` };
+		}
 		const [row] = await db
 			.insert(gitopsCredentialBindings)
 			.values({
@@ -245,6 +262,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 			binding_id: row.id,
 			repos: repos.length,
 			keys_recorded: body.jwks !== undefined,
+			issuer_keys: issuerKeys,
 		});
 		return NextResponse.json({
 			binding_id: row.id,

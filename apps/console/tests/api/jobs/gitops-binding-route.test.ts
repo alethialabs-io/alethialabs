@@ -32,6 +32,13 @@ vi.mock("@/lib/git/bot-token/mint", () => ({
 	botCredentialCovers: (orgId: string, repo: string) => botCredentialCovers(orgId, repo),
 }));
 
+/** The managed issuer's published keys, as the route re-reads them at registration (#9434). */
+const fetchIssuerJwks = vi.fn(async (_issuer: string): Promise<unknown> => null);
+vi.mock("@/lib/gitops/sa-jwt", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/gitops/sa-jwt")>()),
+	fetchIssuerJwks: (issuer: string) => fetchIssuerJwks(issuer),
+}));
+
 vi.mock("@/lib/config/auth", () => ({
 	getGitlabBaseUrl: () => "https://code.acme.example",
 }));
@@ -168,6 +175,25 @@ describe("POST /api/jobs/[id]/gitops-binding", () => {
 		const res = await post({ repos: [APPS], issuer: "https://oidc.eks.eu-west-1.amazonaws.com/id/X", jwks: JWKS });
 		expect(res.status).toBe(200);
 		expect(inserted?.set).toMatchObject({ issuer: "https://oidc.eks.eu-west-1.amazonaws.com/id/X", jwks: JWKS });
+	});
+
+	it("records a managed issuer's published keys beside the ones the deploy read (#9434)", async () => {
+		const published = { keys: [{ kty: "RSA", kid: "ccd0e64ebe79c2997e7141bd5b68ca81a9e0029d", alg: "RS256", use: "sig", n: "pub", e: "AQAB" }] };
+		fetchIssuerJwks.mockResolvedValueOnce(published);
+		const issuer = "https://oidc.eks.eu-west-1.amazonaws.com/id/X";
+		expect((await post({ repos: [APPS], issuer, jwks: JWKS })).status).toBe(200);
+		expect(fetchIssuerJwks).toHaveBeenCalledWith(issuer);
+		expect(inserted?.set).toMatchObject({ issuer, jwks: { keys: [published.keys[0], JWKS.keys[0]] } });
+	});
+
+	it("records the deploy's keys alone when the managed issuer cannot be read, and never reads an unmanaged one", async () => {
+		fetchIssuerJwks.mockResolvedValueOnce(null);
+		await post({ repos: [APPS], issuer: "https://oidc.eks.eu-west-1.amazonaws.com/id/X", jwks: JWKS });
+		expect(inserted?.set).toMatchObject({ jwks: JWKS });
+		fetchIssuerJwks.mockClear();
+		await post({ repos: [APPS], issuer: "https://203.0.113.10:6443", jwks: JWKS });
+		expect(fetchIssuerJwks).not.toHaveBeenCalled();
+		expect(inserted?.set).toMatchObject({ issuer: "https://203.0.113.10:6443", jwks: JWKS });
 	});
 
 	it("refuses another runner's job", async () => {
