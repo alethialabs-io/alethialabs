@@ -58,7 +58,8 @@
 #
 # Writes into OUT_DIR:
 #   summary.md              the step-summary block (table + coverage)
-#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / CAPACITY / CARRIED / UNSWEPT /
+#   state.env               REDS / SKIPS / JOB_NO_SUMMARY / DIED_EARLY / POST_CAPTURE / CAPACITY / CARRIED / CANCELLED /
+#                           UNSWEPT /
 #                           RESIDUAL / TEARDOWN_UNVERIFIABLE / TEARDOWN_UNMEASURED /
 #                           ENABLED_N / SKIP_N / TOTAL / COV_TITLE / COV_LABEL / RESIDUAL_LABEL /
 #                           DIMENSION / DIMENSION_LABEL / IMAGER_LEAKS
@@ -73,7 +74,7 @@
 #                           (#5645; see imager_leak_rows)
 #   verdicts.json           {schema_version, run_id, run_attempt, dimension, scored, legs:[{cloud,
 #                           status, scored}]} — the per-cloud leg status of EVERY cloud this run
-#                           carries (PASS / FAIL / SKIP / CAPACITY — #9543 / CARRIED — the change gate), scored or not. Read by
+#                           carries (PASS / FAIL / SKIP / CAPACITY — #9543 / CARRIED — the change gate / CANCELLED — #9988), scored or not. Read by
 #                           scripts/programme-fetch.sh for beta predicate B9 (#9249); keyed by cloud
 #                           slug, so a cloud the catalog adds or brings back needs no change here.
 #   ledger.tsv              provider<TAB>verdict<TAB>detail<TAB>bundle — one row per PASS/FAIL leg,
@@ -777,6 +778,12 @@ derive() {
 	# changed since a green run on it within the weekly canary window, so that green is CARRIED. Not
 	# a red, not an inert (unwired) leg; B9 counts it green because the code is the proven code.
 	local carried=""
+	# Legs whose matrix job was CANCELLED before it wrote any summary (#9988): a human (or a run-level
+	# cancel) stopped it before `Capture proof`, which is `always()` and runs even after the T2 step's
+	# own timeout — so a leg with no bundle and a `cancelled` job never reached a verdict at all. Not a
+	# red (run 51666865612's aws leg was cancelled 4 seconds in, and #9988 was filed as "aws RED
+	# (day2)" while the next day2 dispatch passed); not a PASS either, so B9 cannot count it green.
+	local cancelled=""
 	# One `cloud<TAB>status<TAB>scored` row per leg, in table order, for verdicts.json (#9249).
 	local verdict_rows="" scored_flag
 
@@ -864,6 +871,15 @@ derive() {
 				reds="$reds $p"
 				printf '%s\t%s\t%s\t%s\n' "$p" "$status" "$detail" "e2e-proof-${p}-${run_id}" >>"$out/ledger.tsv"
 			fi
+		elif [ "$exists" = "yes" ] && [ "$(job_conclusion "$p")" = "cancelled" ]; then
+			# The job exists, wrote no summary, and was CANCELLED — stopped before the always() capture
+			# could run, so nothing was measured. Same reasoning as the PASS-bundle branch above: only
+			# `failure` files a red, because a cancel is somebody's decision, and filing a red for it
+			# trains the signal into noise. No ledger row: there is no proof to point at. The teardown
+			# axis below still asks this leg, so a cancel that left resources standing stays loud.
+			status="CANCELLED"
+			detail="matrix job was cancelled before it wrote a summary — no verdict, files no red"
+			cancelled="$cancelled $p"
 		elif [ "$exists" = "yes" ]; then
 			# The matrix job exists but emitted no explicit success/failure/skip summary. That is a
 			# failure to report, not evidence that the cloud's gate was off.
@@ -1009,6 +1025,11 @@ derive() {
 			echo "> 🧪 QUARANTINED:${quarantined} — a FAIL under an unexpired entry in \`demos/proofs/quarantine.json\`"
 			echo "> (owner, issue, expiry). Still reported and still FAIL in the parity ledger; no red issue is"
 			echo "> filed. An entry stops quarantining the day it expires, so a flake cannot hide for good."
+		fi
+		if [ -n "${cancelled// /}" ]; then
+			echo
+			echo "> ⏹️ CANCELLED before any verdict:${cancelled} — the matrix job was cancelled before \`Capture proof\`"
+			echo "> ran, so it proves nothing either way. No red issue is filed; the leg is not green."
 		fi
 		if [ -n "${carried// /}" ]; then
 			echo
@@ -1327,6 +1348,8 @@ derive() {
 		echo "QUARANTINED='${quarantined# }'"
 		# Legs the change gate carried rather than ran. NOT a subset of REDS or SKIPS.
 		echo "CARRIED='${carried# }'"
+		# Legs cancelled before they wrote a summary (#9988). NOT a subset of REDS: no issue is filed.
+		echo "CANCELLED='${cancelled# }'"
 		# Legs whose cloud sweep reached NO conclusion — resources may still be billing (#2330).
 		# Orthogonal to REDS on purpose: a green leg can be UNSWEPT (its teardown was killed) and a
 		# red one can be clean (it never provisioned). Exported so the notification step can say
@@ -1368,7 +1391,7 @@ derive() {
 		 matrix_red: ($matrix_red != ""),
 		 legs: [split("\n")[] | select(. != "") | split("\t")
 		   | {cloud: .[0], status: .[1], scored: (.[2] == "true"),
-		      outcome: ({"PASS": "PASS", "FAIL": "FAIL", "CAPACITY": "INCONCLUSIVE", "QUARANTINED": "QUARANTINED", "SKIP": "SKIP"}[.[1]] // "FAIL"),
+		      outcome: ({"PASS": "PASS", "FAIL": "FAIL", "CAPACITY": "INCONCLUSIVE", "CANCELLED": "INCONCLUSIVE", "QUARANTINED": "QUARANTINED", "SKIP": "SKIP"}[.[1]] // "FAIL"),
 		      leak: (.[0] as $c | $leaks | index($c) != null)}]}' \
 		>"$out/verdicts.json"
 
@@ -2595,6 +2618,29 @@ run_self_test() {
 	_a "|hetzner gcp azure alibaba|1" "$(CASE_MATRIX=success _derive "$c")" \
 		"(P4) a CANCELLED job on a passing bundle is not red — only 'failure' is"
 	_a "" "$(_state "$c/out" POST_CAPTURE)" "(P4) and it is not a red below the proof window either"
+
+	# (P4b) #9988: a job CANCELLED before it wrote any summary (run 51666865612, aws cancelled 4s in).
+	#       It used to fall into "matrix job produced no readable explicit summary" and file
+	#       "aws RED (day2)". Cancelled-without-bundle is no verdict: not red, not green.
+	c="$tmp/p4b-cancelled-no-summary"
+	mkdir -p "$c/proofs"
+	write_jobs "$c/jobs.json" aws=cancelled
+	_a "|hetzner gcp azure alibaba|1" "$(CASE_MATRIX=cancelled _derive "$c")" \
+		"(P4b) a job cancelled before any summary files no red and is not an unwired SKIP"
+	_a "aws" "$(_state "$c/out" CANCELLED)" "(P4b) state.env names it as cancelled"
+	_a "" "$(_state "$c/out" JOB_NO_SUMMARY)" "(P4b) and not as a job that failed to report"
+	_a "aws=CANCELLED:INCONCLUSIVE" "$(jq -r '[.legs[] | select(.cloud == "aws") | "\(.cloud)=\(.status):\(.outcome)"] | join(" ")' "$c/out/verdicts.json")" \
+		"(P4b) verdicts.json carries CANCELLED/INCONCLUSIVE, so B9 cannot read the leg as green"
+	_a "0" "$(wc -l <"$c/out/ledger.tsv" | tr -d ' ')" "(P4b) no parity-ledger row: nothing was measured"
+
+	# (P4c) The guard is the CANCEL, not the missing summary: the same layout with a `failure` job is
+	#       still the fail-closed "ran, no summary" red (fixture 4's rule).
+	c="$tmp/p4c-failed-no-summary"
+	mkdir -p "$c/proofs"
+	write_jobs "$c/jobs.json" aws=failure
+	_a "aws|hetzner gcp azure alibaba|1" "$(CASE_MATRIX=failure _derive "$c")" \
+		"(P4c) a FAILED job with no summary is still red"
+	_a "" "$(_state "$c/out" CANCELLED)" "(P4c) and is not listed as cancelled"
 
 	# (P5) The job is red and the payload names NO failed step — a `Set up job` or post-step failure,
 	#      neither of which lands in `steps[]` with a `failure` conclusion. We CAN ask here (P3 covers
