@@ -20,7 +20,22 @@ locals {
     Project     = var.project_name
     ManagedBy   = "opentofu"
   })
+
+  # Private DNS zones and their VNet links take the same tags MINUS any key holding ':'. Azure DNS
+  # tag names "don't support special and Unicode characters" (learn.microsoft.com/azure/
+  # azure-resource-manager/management/tag-resources, Limitations), and the Private DNS provider does
+  # not encode such a key the way public DNS does (`_x003A_`, modules/azure-dns, #9654): it accepts the
+  # create and DROPS the key. MEASURED: azure max-config run 51678444724 — both the zone and the link
+  # read back Environment/ManagedBy/Project/Service only, so the plan right after the apply re-added
+  # `alethia:e2e-run`, `alethia:project-id` and `alethia:environment-id`, every time. Sending exactly
+  # the set Azure keeps is the only config a read agrees with. Nothing is lost that exists today, and
+  # nothing reads these keys here: the e2e sweep finds its handle on the RESOURCE GROUP
+  # (scripts/e2e/azure-cleanup.sh), which deletes this zone with it.
+  dns_tags = { for k, v in local.common_tags : k => v if !strcontains(k, ":") }
 }
+
+# The tenant the runner's identity signs in to — the one Entra auth on the PostgreSQL server uses.
+data "azurerm_client_config" "current" {}
 
 ################################################################################
 # Admin credentials
@@ -41,7 +56,7 @@ resource "azurerm_private_dns_zone" "postgres" {
   name                = "${local.server_name}.private.postgres.database.azure.com"
   resource_group_name = var.resource_group_name
 
-  tags = local.common_tags
+  tags = local.dns_tags
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
@@ -52,7 +67,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
   private_dns_zone_id = one(azurerm_private_dns_zone.postgres[*].id)
   virtual_network_id  = local.vnet_id_from_subnet
 
-  tags = local.common_tags
+  tags = local.dns_tags
 }
 
 locals {
@@ -88,6 +103,12 @@ resource "azurerm_postgresql_flexible_server" "this" {
     content {
       active_directory_auth_enabled = true
       password_auth_enabled         = true
+      # Stated, not left to the service. With Entra auth on, Azure records the tenant it validates
+      # tokens against and reads it back here, but azurerm 5.16.0 declares `tenant_id` optional and
+      # NOT computed — so an unset value planned "tenant_id = <tenant> -> null" on the plan right
+      # after every apply (MEASURED: azure max-config run 51678444724). It is the same tenant Azure
+      # fills in: the one the deploying identity belongs to, which is the subscription's.
+      tenant_id = data.azurerm_client_config.current.tenant_id
     }
   }
 
@@ -169,7 +190,7 @@ resource "azurerm_private_dns_zone" "mysql" {
   name                = "${local.server_name}.private.mysql.database.azure.com"
   resource_group_name = var.resource_group_name
 
-  tags = local.common_tags
+  tags = local.dns_tags
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "mysql" {
@@ -180,7 +201,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "mysql" {
   private_dns_zone_id = one(azurerm_private_dns_zone.mysql[*].id)
   virtual_network_id  = local.vnet_id_from_subnet
 
-  tags = local.common_tags
+  tags = local.dns_tags
 }
 
 resource "azurerm_mysql_flexible_server" "this" {
