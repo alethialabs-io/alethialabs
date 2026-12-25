@@ -10,7 +10,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { JobFailureSummary } from "@/app/(private)/[org]/~/jobs/[id]/job-failure-summary";
+import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { orpc } from "@/lib/rpc/client";
 

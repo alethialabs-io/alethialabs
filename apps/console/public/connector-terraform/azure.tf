@@ -1,4 +1,4 @@
-# Alethia Azure connector — Terraform parity with alethia-azure-setup.sh (keyless, customer-side).
+# Alethia Azure connector — OpenTofu parity with alethia-azure-setup.sh (keyless, customer-side).
 #
 # Azure federation is implemented by Entra ID, but there is NO platform app to register and NO
 # client secret anywhere. This module creates, in YOUR subscription, a User-Assigned Managed
@@ -10,11 +10,12 @@
 # GCP Workload Identity Federation model (no platform Entra app, no `ALETHIA_AZURE_CLIENT_ID`).
 #
 # Usage:
-#   terraform init && terraform apply \
+#   tofu init && tofu apply \
 #     -var "subscription_id=YOUR_SUBSCRIPTION_ID" \
 #     -var "alethia_connector_subject=alethia:connector:org:<organization id>" \
 #     -var "issuer_url=https://alethialabs.io/api/oidc"   # your Alethia console's issuer
-#   terraform output            # tenant_id / subscription_id / client_id
+#   tofu output                 # tenant_id / subscription_id / client_id
+#   (or Terraform: replace `tofu` with `terraform`)
 #
 # Resource-group scope (opt-in): add -var "resource_group_scope=<group>" and the role is assigned on
 # that ONE resource group instead of the subscription, the managed identity stays in its own group

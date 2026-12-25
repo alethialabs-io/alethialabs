@@ -447,8 +447,8 @@ The role ARN is submitted, the connection is verified instantly server-side, and
 
 With `--terraform`, the CLI writes `main.tf` into the target directory (`--dir`) instead of running
 the setup script. It provisions the same RAM OIDC provider and role. Authenticate to Alibaba Cloud
-(the `aliyun` CLI, or `ALICLOUD_ACCESS_KEY` / `ALICLOUD_SECRET_KEY`), apply it, then paste the
-`role_arn` output at the prompt:
+(the `aliyun` CLI, or `ALICLOUD_ACCESS_KEY` / `ALICLOUD_SECRET_KEY`), apply it with OpenTofu (or
+Terraform: replace `tofu` with `terraform`), then paste the `role_arn` output at the prompt:
 
 ```bash
 cd alethia-alibaba-connector

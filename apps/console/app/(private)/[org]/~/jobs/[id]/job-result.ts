@@ -4,8 +4,9 @@
 import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import { z } from "zod";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
+import { readUnpricedReason } from "@/lib/plan/cost-estimate";
 import { readPlanCostTotals } from "@/lib/plan/plan-cost";
-import type { DriftDetail, DriftPosture } from "@/types/jsonb.types";
+import type { DriftDetail, DriftPosture, PlanCostUnpricedReason } from "@/types/jsonb.types";
 
 // WHAT A FINISHED JOB FOUND (#6134), read from the structured result the runner already stored on
 // the job row — `execution_metadata.drift_posture` for a DETECT_DRIFT job, `plan_result` (+
@@ -61,6 +62,19 @@ interface PlanOutcome {
 	counts: { create: number; update: number; delete: number; replace: number };
 	/** The monthly cost change and the total after it, already formatted; null when not stated. */
 	cost: { delta: string | null; total: string | null } | null;
+	/**
+	 * Why the plan has no cost, as the runner recorded it (lib/plan/cost-estimate.ts); null when it is
+	 * priced or records no reason. Meaningful only while `cost` is null.
+	 */
+	unpriced: PlanCostUnpricedReason | null;
+}
+
+/**
+ * A deploy's result: it applied its plan. There is no count to state — the plan job has those — so
+ * the block says where the result is: the cluster, the Evidence receipt, the project's board.
+ */
+interface DeployOutcome {
+	kind: "deploy";
 }
 
 /** A result exists on the job and could not be read. */
@@ -70,7 +84,7 @@ interface UnreadableOutcome {
 }
 
 /** What the result block shows for a job; null when the job carries no structured result. */
-export type JobResult = DriftOutcome | PlanOutcome | UnreadableOutcome | null;
+export type JobResult = DriftOutcome | PlanOutcome | DeployOutcome | UnreadableOutcome | null;
 
 /**
  * The plan's cost line from a stored breakdown: the monthly CHANGE (a signed delta) and the monthly
@@ -113,7 +127,7 @@ function readPlanCounts(raw: unknown): PlanOutcome["counts"] | null {
 	return record.success ? parsePlanJSON(record.data).counts : null;
 }
 
-// The three keys the block reads, each still unvalidated: the column's TYPE is not evidence of its
+// The four keys the block reads, each still unvalidated: the column's TYPE is not evidence of its
 // shape (see the head of this file), so each is validated by its own reader below. `.optional()` is
 // load-bearing: zod 4 REQUIRES a key whose schema is a bare `z.unknown()`, so without it every
 // metadata object missing one of the three failed here and read as "no result".
@@ -121,19 +135,22 @@ const resultKeysSchema = z.object({
 	drift_posture: z.unknown().optional(),
 	plan_result: z.unknown().optional(),
 	cost_breakdown: z.unknown().optional(),
+	cost_estimate: z.unknown().optional(),
 });
 
 /**
  * Reads the structured result of a FINISHED, SUCCESSFUL job. Anything other than a successful
- * DETECT_DRIFT or PLAN has no block (a failure keeps its own error panel), and so does a job whose
+ * DETECT_DRIFT, PLAN or DEPLOY has no block (a failure keeps its own error panel), and so does a job whose
  * metadata carries no result at all. `execution_metadata` is taken as `unknown` on purpose: the
  * column is typed `ExecutionMetadata`, and that type is a promise this function does not rely on.
  */
 export function readJobResult(job: { job_type: string; status: string; execution_metadata: unknown }): JobResult {
 	if (job.status !== "SUCCESS") return null;
+	// A successful deploy's result is that it happened; nothing on the row is read for it.
+	if (job.job_type === "DEPLOY") return { kind: "deploy" };
 	const meta = resultKeysSchema.safeParse(job.execution_metadata);
 	if (!meta.success) return null;
-	const { drift_posture, plan_result, cost_breakdown } = meta.data;
+	const { drift_posture, plan_result, cost_breakdown, cost_estimate } = meta.data;
 
 	if (job.job_type === "DETECT_DRIFT") {
 		if (drift_posture === undefined || drift_posture === null) return null;
@@ -145,7 +162,8 @@ export function readJobResult(job: { job_type: string; status: string; execution
 		if (plan_result === undefined || plan_result === null) return null;
 		const counts = readPlanCounts(plan_result);
 		if (!counts) return { kind: "unreadable", subject: "plan" };
-		return { kind: "plan", counts, cost: readPlanCost(cost_breakdown) };
+		const cost = readPlanCost(cost_breakdown);
+		return { kind: "plan", counts, cost, unpriced: cost ? null : readUnpricedReason(cost_estimate) };
 	}
 
 	return null;

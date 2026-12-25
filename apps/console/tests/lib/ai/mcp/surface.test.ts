@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 26 tools, 14
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 28 tools, 15
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -14,7 +14,7 @@
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
 //   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
-//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 26 CORE
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 28 CORE
 //      tools, so a unit that adds an access tool changes none of them; every access tool is held to
 //      `accessContractViolations` (reads need `read`; a write only requests a change a person
 //      approves; no secret either way), and the change-request plumbing is exercised here directly.
@@ -85,10 +85,11 @@ import { isExternalTool } from "@/lib/ai/tools/registry";
 import { createAccessChangeStore } from "@/lib/approvals/access-change/store";
 import type { Actor } from "@/lib/authz/types";
 
-/** The twelve tools `?readonly` removes, in listing order. */
+/** The thirteen tools `?readonly` removes, in listing order. */
 const WRITE_TOOLS: ExternalToolName[] = [
 	"apply_design_patch",
 	"create_project",
+	"create_environment",
 	"open_change_pull_request",
 	"decide_proposal_change",
 	"place_proposal",
@@ -123,12 +124,12 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
-/** True when a tool is one of the 26 core tools, i.e. not in the `access` group. */
+/** True when a tool is one of the 28 core tools, i.e. not in the `access` group. */
 function isCore(tool: { group: string }): boolean {
 	return tool.group !== ACCESS_GROUP;
 }
 
-/** The 26 core tools, in listing order. */
+/** The 28 core tools, in listing order. */
 function coreTools(): NamedExternalTool[] {
 	return listExternalTools().filter(isCore);
 }
@@ -150,7 +151,7 @@ const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
-		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(26);
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(28);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -174,13 +175,13 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 26 core tools: 13 reads, 12 writes and feedback", () => {
+	it("declares 28 core tools: 14 reads, 13 writes and feedback", () => {
 		const tools = coreTools();
-		expect(tools).toHaveLength(26);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 26));
+		expect(tools).toHaveLength(28);
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 28));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
-		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(13);
+		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(14);
 	});
 
 	it("breaks no contract rule", () => {
@@ -206,6 +207,7 @@ describe("external tool contract — the declared tools", () => {
 		expect(scopeOf).toMatchObject({
 			apply_design_patch: "design",
 			create_project: "design",
+			create_environment: "design",
 			open_change_pull_request: "design",
 			read_proposal: "read",
 			list_delete_blockers: "read",
@@ -244,6 +246,18 @@ describe("external tool contract — the declared tools", () => {
 			.filter((tool) => "idempotency_key" in tool.inputSchema.shape)
 			.map((tool) => tool.name);
 		expect(keyed).toEqual(["apply_design_patch", "create_project", "scan_repo", "plan"]);
+	});
+
+	it("keys create_environment on the project and the name rather than a caller's key", () => {
+		// `(project_id, name)` is unique, so a repeat finds what the first call made and answers
+		// `exists` (lib/ai/mcp/design-deps.ts); it writes a record only, so it is closed-world.
+		expect("idempotency_key" in EXTERNAL_TOOLS.create_environment.inputSchema.shape).toBe(false);
+		expect(EXTERNAL_TOOLS.create_environment.annotations).toEqual({
+			readOnlyHint: false,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		});
 	});
 
 	it("keys open_change_pull_request on the staged state rather than a caller's key", () => {
@@ -506,7 +520,7 @@ describe("external tool contract — schemas", () => {
 		expect(Object.keys(samples).sort()).toEqual(Object.keys(LIST_ITEM_SCHEMAS).sort());
 		const output = EXTERNAL_TOOLS.list_resources.outputSchema;
 		for (const [kind, item] of Object.entries(samples)) {
-			const result = { kind, items: [item], truncated: false };
+			const result = { kind, items: [item], truncated: false, next_cursor: null };
 			expect(output.parse(result)).toEqual(result);
 		}
 		// A field that belongs to no kind is refused rather than dropped.
@@ -515,6 +529,7 @@ describe("external tool contract — schemas", () => {
 				kind: "runner",
 				items: [{ ...samples.runner, token: "secret" }],
 				truncated: false,
+				next_cursor: null,
 			}).success,
 		).toBe(false);
 	});
@@ -643,22 +658,22 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 26 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(26);
+	it("lists all 28 core tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(28);
 	});
 
-	it("lists 14 core tools under readonly, none of them a write", () => {
+	it("lists 15 core tools under readonly, none of them a write", () => {
 		const listed = selectExternalTools({
 			query: { ...UNSCOPED, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
-		expect(listed.filter(isCore)).toHaveLength(14);
+		expect(listed.filter(isCore)).toHaveLength(15);
 		expect(listed.filter((tool) => tool.kind === "write")).toEqual([]);
 		expect(names(listed).filter((name) => WRITE_TOOLS.some((write) => write === name))).toEqual([]);
 		expect(names(listed)).toContain("send_feedback");
 	});
 
-	it("lists a read-scoped token the same 14 tools without readonly", () => {
+	it("lists a read-scoped token the same 15 tools without readonly", () => {
 		const readScope: AgentScope[] = ["read"];
 		expect(names(selectExternalTools({ query: UNSCOPED, scopes: readScope }))).toEqual(
 			names(selectExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES })),
@@ -886,7 +901,7 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 
 // Agent-path QA, 2026-12-24: a model reads only the schema and the description. A job status typed as
 // a bare string gave it nothing to branch on, `stage` promised a step it never reported, and
-// list_resources said "truncated" without saying how to see the rest.
+// list_resources said "truncated" without saying how to see the rest; it now pages by cursor.
 describe("the descriptions a model decides from", () => {
 	/** The enum's values every description of a job status must name. */
 	const JOB_STATUSES = provisionJobStatus.enumValues;
@@ -913,9 +928,9 @@ describe("the descriptions a model decides from", () => {
 		expect(EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage.description).toContain("always null");
 	});
 
-	it("tells a model how to reach items past a truncated list", () => {
-		expect(EXTERNAL_TOOLS.list_resources.description).toContain("when truncated is true");
-		expect(EXTERNAL_TOOLS.list_resources.description).toContain("filter.project_id");
+	it("tells a model how to reach items past a truncated list: the next page's cursor", () => {
+		expect(EXTERNAL_TOOLS.list_resources.description).toContain("when next_cursor is not null, pass it as cursor");
+		expect(EXTERNAL_TOOLS.list_resources.outputSchema.shape.next_cursor.description).toContain("Pass it as cursor");
 	});
 
 	it("says how to change a region, and that AWS and Alibaba refuse a move over resources", () => {

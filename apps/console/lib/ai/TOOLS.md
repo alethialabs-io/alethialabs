@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 46 tools an outside agent
-  is offered over the remote MCP server: 26 core tools and the 20 of the `access` group. All 46 have
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 48 tools an outside agent
+  is offered over the remote MCP server: 28 core tools and the 20 of the `access` group. All 48 have
   a handler and are served under their own names; each core read answers through the in-app tools
   it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx` and the tool pages it links) is checked against
   the contract by `tests/lib/ai/mcp/docs-reference.test.ts`.
@@ -25,18 +25,21 @@ request while the organization's agent access is off (`lib/ai/mcp/actor.ts`). Th
 (`lib/ai/mcp/server.ts`) lists the declared tools, each with its title, annotations, input and output
 schema, answering structured content and the same JSON as text. Their handlers live in three modules:
 
-- **Reads** (`lib/ai/mcp/reads.ts`): `list_resources`, `get_resource`, `get_plan_result`, `catalog`,
-  `cidr_for_hosts`, `compare_providers`, `get_usage`, `search_docs`, `list_delete_blockers`. Each
+- **Reads** (`lib/ai/mcp/reads.ts`): `list_resources`, `get_resource`, `get_plan_result`, `get_evidence`,
+  `catalog`, `cidr_for_hosts`, `compare_providers`, `get_usage`, `search_docs`, `list_delete_blockers`. Each
   runs the in-app tools its
   contract entry names in `replaces` (`lib/ai/mcp/read-deps.ts`), so both agents read through the
   same server actions and PDP verbs; the read reshapes the answer (one tool per question selected by
-  `kind`, money in minor units with a currency, ISO timestamps, an unknown id as a refusal). Three
+  `kind`, money in minor units with a currency, ISO timestamps, an unknown id as a refusal). Four
   reads have no in-app counterpart: a design with its revision, a plan's counts, digest and cost
-  change (`lib/ai/mcp/plan-facts.ts`), and what blocks a delete (`list_delete_blockers`, #8834),
+  change (`lib/ai/mcp/plan-facts.ts`), a job's evidence receipt with a server-side signature verdict
+  (`get_evidence`, the twin of `alethia verify receipt`: `lib/evidence/receipt-verify.ts`), and what
+  blocks a delete (`list_delete_blockers`, #8834),
   which is the console delete dialog's own read (`lib/rpc/procedures/deletion.ts`) with the dialog's
   sentences per row (`lib/deletion/describe.ts`).
 - **Design** (`lib/ai/mcp/design.ts`): `validate_design`, `apply_design_patch`, `create_project`,
-  `open_change_pull_request`. A design is the document the canvas saves (`designSaveSchema`); the writes go through
+  `create_environment`, `open_change_pull_request`. `create_environment` is `alethia project env add`
+  (`lib/environments/add-environment.ts`, which the CLI route calls too). A design is the document the canvas saves (`designSaveSchema`); the writes go through
   `updateProjectDesign` and `tryCreateProject`, and every problem a caller can fix comes back in
   `errors`. A design's revision is the id of its latest design-write audit row; a stale
   `base_revision` is a conflict. A repeated idempotency key answers with the first result, because
@@ -120,6 +123,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `list_resources` | read | read | resources | T/F/T/F | `list_projects`, `list_jobs`, `list_runners`, `list_clusters`, `list_connectors`, `list_cloud_identities` |
 | `get_resource` | read | read | resources | T/F/T/F | `get_project`, `get_job`, `get_drift_posture`, `get_cached_resources`, `get_scan_result` |
 | `get_plan_result` | read | read | operations | T/F/T/F | `get_plan_result` |
+| `get_evidence` | read | read | operations | T/F/T/F | — |
 | `catalog` | read | read | catalog | T/F/T/F | `list_services`, `list_service_options` |
 | `cidr_for_hosts` | read | read | catalog | T/F/T/F | `cidr_for_hosts` |
 | `compare_providers` | read | read | scan | T/F/T/F | `compare_providers` |
@@ -128,6 +132,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `validate_design` | read | read | design | T/F/T/F | — |
 | `apply_design_patch` | design | write | design | F/F/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
+| `create_environment` | design | write | design | F/F/T/F | — |
 | `open_change_pull_request` | design | write | design | F/F/T/T | — |
 | `read_proposal` | read | read | design | T/F/T/F | — |
 | `decide_proposal_change` | design | write | design | F/F/F/F | — |

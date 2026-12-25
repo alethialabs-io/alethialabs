@@ -9,10 +9,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/app/server/actions/jobs", () => ({ getJobs: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
-vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn() }));
 vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
 vi.mock("@/lib/ai/mcp/in-app", () => ({ runInAppTool: vi.fn(async (name: string, tool: string, input: unknown) => ({ name, tool, input })) }));
@@ -47,13 +48,14 @@ vi.mock("@/lib/ai/tools/compose", () => ({
 vi.mock("@/lib/ai/tools/docs", () => ({ docsTools: named("search_docs") }));
 vi.mock("@/lib/ai/tools/scanner", () => ({ scannerTools: named("get_scan_result", "compare_providers") }));
 
-import { getJobs } from "@/app/server/actions/jobs";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
 import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
-import { currentActor } from "@/lib/authz/guard";
+import { authorize, currentActor } from "@/lib/authz/guard";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
+import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -97,33 +99,45 @@ describe("defaultReadDeps — the in-app tools each read runs", () => {
 });
 
 describe("defaultReadDeps — the direct reads", () => {
-	it("lists jobs with the project id, ISO timestamps and the contract's names", async () => {
-		vi.mocked(getJobs).mockResolvedValue([
-			{
-				id: "j1",
-				job_type: "PLAN",
-				status: "SUCCESS",
-				project_name: "api",
-				project_id: "p1",
-				environment_id: "e1",
-				cloud_provider: "aws",
-				created_at: new Date("2026-11-24T10:00:00.000Z"),
-				completed_at: null,
-			},
-		] as never);
-		expect(await defaultReadDeps.listJobs()).toEqual([
-			{
-				id: "j1",
-				type: "PLAN",
-				status: "SUCCESS",
-				project: "api",
-				project_id: "p1",
-				environment_id: "e1",
-				provider: "aws",
-				created_at: "2026-11-24T10:00:00.000Z",
-				completed_at: null,
-			},
-		]);
+	it("pages jobs through the jobs page's keyset read, with the project id, ISO timestamps and the contract's names", async () => {
+		vi.mocked(readJobsPage).mockResolvedValue({
+			rows: [
+				{
+					id: "j1",
+					job_type: "PLAN",
+					status: "SUCCESS",
+					project_name: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					cloud_provider: "aws",
+					created_at: new Date("2026-11-24T10:00:00.000Z"),
+					completed_at: null,
+				},
+			],
+			nextCursor: "next",
+			facets: null,
+			universeEmpty: null,
+		} as never);
+		const cursor = { at: "2026-11-24T10:00:00.000Z", id: "j0" };
+		expect(await defaultReadDeps.listJobsPage({ projectId: "p1", environmentId: "e1", cursor, limit: 20 })).toEqual({
+			items: [
+				{
+					id: "j1",
+					type: "PLAN",
+					status: "SUCCESS",
+					project: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					provider: "aws",
+					created_at: "2026-11-24T10:00:00.000Z",
+					completed_at: null,
+				},
+			],
+			nextCursor: "next",
+		});
+		expect(readJobsPage).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] }, { cursor, limit: 20 });
+		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5 });
+		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined }, { cursor: undefined, limit: 5 });
 	});
 
 	it("reads the design through getProjectAsFormData, without a stored credential, and the revision as the caller", async () => {
@@ -158,5 +172,29 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "connectors" })).toBe("/acme%20co/~/connectors");
 		vi.mocked(orgSlugOf).mockResolvedValue(null);
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBeNull();
+	});
+
+	it("reads a job's receipt through readPlanResult, which authorizes the caller for the job", async () => {
+		const receipt = { receipt: { version: "1", plan_sha256: "a".repeat(64) }, algorithm: "none" };
+		vi.mocked(readPlanResult).mockResolvedValueOnce({
+			status: "SUCCESS",
+			job_type: "PLAN",
+			error_message: null,
+			execution_metadata: { verify_receipt: receipt },
+		} as never);
+		expect(await defaultReadDeps.jobEvidence("j1")).toEqual({ job_type: "PLAN", receipt });
+		expect(readPlanResult).toHaveBeenCalledWith("j1");
+
+		vi.mocked(readPlanResult).mockResolvedValueOnce({ status: "SUCCESS", job_type: "BUILD", error_message: null, execution_metadata: null } as never);
+		expect(await defaultReadDeps.jobEvidence("j2")).toEqual({ job_type: "BUILD", receipt: null });
+	});
+
+	it("reads the trusted keys behind the CLI route's own gate: view on the organization", async () => {
+		const actor = { userId: "user-1", orgId: "org-1" };
+		vi.mocked(authorize).mockResolvedValueOnce(actor as never);
+		vi.mocked(readTrustedSigningKeys).mockResolvedValueOnce([]);
+		expect(await defaultReadDeps.trustedSigningKeys()).toEqual([]);
+		expect(authorize).toHaveBeenCalledWith("view", { type: "org" });
+		expect(readTrustedSigningKeys).toHaveBeenCalledWith(actor);
 	});
 });

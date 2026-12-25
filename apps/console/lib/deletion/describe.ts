@@ -30,7 +30,7 @@ export function blockerFacts(b: DeleteBlocker): string {
 /** Why a blocker blocks, in the canvas's words. */
 export function blockerReason(b: DeleteBlocker): string {
 	if (b.kind === "runner") {
-		return "Alethia deployed this runner and holds its state. Destroy it from Runners first.";
+		return "Alethia deployed this runner and holds its state. Destroy it from Runners, or release it.";
 	}
 	if (b.resolve.includes("wait")) {
 		return "It cannot be released or destroyed until the job finishes. Wait for it, or cancel it from the job.";

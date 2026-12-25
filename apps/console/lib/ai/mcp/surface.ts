@@ -10,6 +10,7 @@ import { SIGN_IN_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sign-in-policy";
 import { SSO_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sso-policy";
 import { PROPOSAL_TOOLS } from "@/lib/ai/mcp/proposal-tools";
 import { isDeniedToolName } from "@/lib/ai/tools/registry";
+import { environmentLifecycle, environmentStage, placementMode } from "@/lib/db/schema/enums";
 import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 
 /**
@@ -595,13 +596,19 @@ export const EXTERNAL_TOOLS = {
 	list_resources: {
 		title: "List resources",
 		description:
-			"List the account's projects, jobs, runners, clusters, connectors or verified cloud identities. Returns ids and summaries; use get_resource for one item in full. Jobs come newest first. There is no next page: when truncated is true, narrow the list with filter.project_id or filter.environment_id, or raise filter.limit (at most 50). Never returns credentials.",
+			"List the account's projects, jobs, runners, clusters, connectors or verified cloud identities. Returns ids and summaries; use get_resource for one item in full. Jobs come newest first. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
 		kind: "read",
 		scope: "read",
 		group: "resources",
 		annotations: READ_ONLY,
 		inputSchema: z.object({
 			kind: z.enum(LIST_KINDS),
+			cursor: z
+				.string()
+				.min(1)
+				.max(1024)
+				.optional()
+				.describe("The next_cursor a previous call returned for the same kind and filter. Leave it out for the first page."),
 			filter: z
 				.object({
 					project_id: z.string().min(1).optional().describe("Only items of this project."),
@@ -626,7 +633,8 @@ export const EXTERNAL_TOOLS = {
 					LIST_ITEM_SCHEMAS.cloud_identity,
 				]),
 			),
-			truncated: z.boolean().describe("True when more items matched than were returned."),
+			truncated: z.boolean().describe("True when more items matched than were returned: next_cursor reads them."),
+			next_cursor: nullableString.describe("Pass it as cursor to read the next page. Null on the last page."),
 		}),
 		replaces: [
 			"list_projects",
@@ -725,6 +733,43 @@ export const EXTERNAL_TOOLS = {
 				.describe("The OpenTofu engine this plan asked for, the one it ran, and why."),
 		}),
 		replaces: ["get_plan_result"],
+	},
+
+	get_evidence: {
+		title: "Get a job's evidence receipt",
+		description:
+			"Read the signed evidence receipt of a PLAN or DEPLOY job and check its signature on the server, as `alethia verify receipt` does. ok is true only when the signature verifies against a key your organization or Alethia vouches for. trust self means the receipt is intact but nobody vouches for its key, which is also what a forged receipt looks like: do not present it as proof. A job without a receipt answers has_receipt false.",
+		kind: "read",
+		scope: "read",
+		group: "operations",
+		annotations: READ_ONLY,
+		inputSchema: z.object({
+			job_id: z.string().min(1).describe("A PLAN or DEPLOY job id, as list_resources returns it."),
+		}),
+		outputSchema: z.object({
+			job_id: z.string(),
+			job_type: z.string(),
+			has_receipt: z.boolean(),
+			verdict: nullableString.describe("The verify verdict the receipt seals: pass, warn or fail. Null without a receipt."),
+			plan_sha256: nullableString.describe("The plan digest the receipt signs. Null without a receipt."),
+			signature: z
+				.object({
+					algorithm: z.string(),
+					key_id: nullableString,
+					verified: z.boolean().describe("The signature matches the receipt under some key; trust says whose."),
+					trust: z
+						.string()
+						.describe(
+							"org (your organization's recorded key), platform (the Alethia platform key), self (intact, but no vouched key) or none (unsigned, or altered after signing).",
+						),
+					reason: z.string(),
+				})
+				.nullable()
+				.describe("Null without a receipt."),
+			ok: z.boolean().describe("True only when the signature verified against a vouched key."),
+			receipt: jsonObject.nullable().describe("The signed receipt as the runner stored it, with its report."),
+		}),
+		replaces: [],
 	},
 
 	catalog: {
@@ -918,6 +963,49 @@ export const EXTERNAL_TOOLS = {
 			status: z.enum(["created", "invalid"]),
 			project_id: nullableString,
 			revision: z.number().int().nonnegative().nullable(),
+			errors: z.array(designError),
+		}),
+		replaces: [],
+	},
+
+	create_environment: {
+		title: "Add an environment",
+		description:
+			"Add an environment to a project, as `alethia project env add` does. No cloud effect: it writes the environment's record, DRAFT until a plan is approved. A shared placement (namespace, the default, or vcluster) lands on the project's default Fabric unless fabric names another; dedicated provisions its own cluster when deployed. Safe to repeat: a name the project already has answers exists with that environment, and creates nothing. A problem you can fix is returned in errors.",
+		kind: "write",
+		scope: "design",
+		group: "design",
+		annotations: RECORD_WRITE,
+		inputSchema: z.object({
+			project_id: z.string().min(1).describe("The project's id, as list_resources returns it."),
+			name: z.string().min(1).max(100).describe("Normalized to a lowercase slug, as the CLI normalizes it."),
+			stage: z.enum(environmentStage.enumValues).optional().describe("Default development."),
+			region: z.string().min(1).optional().describe("Default: the project's region."),
+			placement_mode: z
+				.enum(placementMode.enumValues)
+				.optional()
+				.describe("Default namespace. dedicated owns a new cluster, which costs one when deployed."),
+			fabric: z.string().min(1).optional().describe("The Fabric to place onto, by name. Ignored for dedicated."),
+			namespace: z.string().min(1).optional().describe("The destination namespace of a shared placement. Default: from the name."),
+			lifecycle: z.enum(environmentLifecycle.enumValues).optional().describe("Default persistent."),
+		}),
+		outputSchema: z.object({
+			status: z.enum(["created", "exists", "invalid"]),
+			environment: z
+				.object({
+					id: z.string(),
+					name: z.string(),
+					stage: z.string(),
+					status: z.string(),
+					is_default: z.boolean(),
+					region: nullableString,
+					placement_mode: z.string(),
+					namespace: nullableString,
+					fabric: nullableString,
+					lifecycle: z.string(),
+				})
+				.nullable()
+				.describe("The environment created, or the one of that name the project already has."),
 			errors: z.array(designError),
 		}),
 		replaces: [],

@@ -26,7 +26,7 @@ flowchart TD
 | --- | --- | --- |
 | `org` | The organization | `view`, `edit`, `manage_billing`, `manage_tokens`, `manage_agents` |
 | `project` | An infrastructure application | `view`, `create`, `edit`, `plan`, `deploy`, `destroy`, `audit`, `leave_git_mode`, `release` |
-| `runner` | An execution agent | `view`, `create`, `edit`, `deploy`, `destroy` |
+| `runner` | An execution agent | `view`, `create`, `edit`, `deploy`, `destroy`, `release` |
 | `cloud_identity` | A connected cloud account | `view`, `manage_identities`, `test` |
 | `job` | A provisioning job | `view`, `create`, `edit` |
 | `connector` | A Git or pluggable provider connection | `view`, `manage_connectors` |
@@ -45,6 +45,9 @@ organization's agent policy. `leave_git_mode` switches a project that is managed
 console, so edits no longer go through a pull request. `release` stops Alethia managing an environment
 without destroying anything: its resources keep running in your cloud, and it cannot be undone. An
 agent that asks to release an environment always waits for a person who holds `release` to approve it.
+`runner:release` does the same for a runner that Alethia deployed: Alethia stops managing its
+infrastructure, which keeps running in your cloud. Only a person can release a runner, from the
+console.
 Who may see a cluster is still
 `project:view`; the `cluster` actions are the two [cluster access](/concepts/cluster-access) tiers.
 `license:manage` shows who the instance's license is issued to, checks a license and shows how to
@@ -56,7 +59,7 @@ install one. A role grants it only on an instance with one organization; see
 | Role | Holds |
 | --- | --- |
 | `owner` | Every permission. The creator of an organization, and every Community user in their personal organization, is an owner. |
-| `admin` | Everything except billing, `org:manage_agents`, `license:manage`, `project:leave_git_mode` and `project:release`. |
+| `admin` | Everything except billing, `org:manage_agents`, `license:manage`, `project:leave_git_mode`, `project:release` and `runner:release`. |
 | `operator` | `view`, `create`, `edit`, `plan`, `deploy`, `destroy` and `audit` on projects, runners, jobs and the organization's settings, `view` on connectors, read access to alerts, the Activity log with export, read-only cluster access, and their own support cases. Not cloud identities, members, billing, the fleet or tokens. |
 | `viewer` | `view` on everything, alerts and the Activity log (no export), and their own support cases. |
 

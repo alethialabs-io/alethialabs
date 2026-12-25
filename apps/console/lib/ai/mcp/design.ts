@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The declared DESIGN tools (lib/ai/mcp/surface.ts): `validate_design`, `apply_design_patch`,
-// `create_project` and `open_change_pull_request`. None of them has a cloud effect. A design is the document the console's canvas
+// `create_project`, `create_environment` and `open_change_pull_request`. None of them has a cloud
+// effect. `create_environment` is `alethia project env add`: the same body schema, resolver, verb and
+// insert (lib/environments/add-environment.ts), keyed on the project and the environment's name, so a
+// repeat answers `exists` with what the first call made. A design is the document the console's canvas
 // saves and the CLI's design route applies — `designSaveSchema`, the board's own validator — and the
 // two writes go through the same server actions those surfaces use (`updateProjectDesign`,
 // `tryCreateProject`), which authorize the caller and refuse a credential or a cloud account the
@@ -21,11 +24,13 @@
 import "server-only";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
+import type { AddEnvironmentInput, AddEnvironmentOutcome, EnvironmentWire } from "@/lib/environments/add-environment";
 import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
 import type { ChangePullRequestRequest } from "@/lib/git/change-pr/request";
+import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import { applyJsonPatch, formatPointer } from "./json-patch";
-import { type HandledTool, served } from "./served";
+import { type HandledTool, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
 
 /** One problem with a design, as the design tools return it. */
@@ -71,13 +76,30 @@ export interface DesignDeps {
 	 * staged rows, through the board's writer; authorizes the caller for `edit` on the project, else throws.
 	 */
 	openChangePullRequest(actor: Actor, projectId: string, origin: ChangeOrigin): Promise<ChangePullRequestRequest>;
+	/**
+	 * Adds environment `input` to project `projectId` (an id or a name) through the add
+	 * `alethia project env add` makes (lib/environments/add-environment.ts), after resolving the
+	 * project in the caller's organization and authorizing `edit` on it. A project the caller cannot
+	 * edit reads exactly like one that does not exist.
+	 */
+	createEnvironment(actor: Actor, projectId: string, input: AddEnvironmentInput): Promise<CreateEnvironmentOutcome>;
 }
+
+/**
+ * What adding an environment came to: the project is not one the caller may edit, an environment of
+ * that name was already there, or the add's own outcome.
+ */
+export type CreateEnvironmentOutcome =
+	| { status: "not_found" }
+	| { status: "exists"; environment: EnvironmentWire }
+	| AddEnvironmentOutcome;
 
 /** The declared design tools this module serves. */
 export const DESIGN_TOOL_NAMES = [
 	"validate_design",
 	"apply_design_patch",
 	"create_project",
+	"create_environment",
 	"open_change_pull_request",
 ] as const satisfies readonly ExternalToolName[];
 
@@ -116,6 +138,14 @@ export function mcpOpenedVia(actor: Actor): OpenedVia {
 function writeRefusal(path: string, message: string): DesignProblem {
 	return { path, code: "refused", message, fix: null };
 }
+
+/** The input field each refusal of an environment add is about, as a JSON Pointer. */
+const REFUSAL_PATH = {
+	fabric_not_found: "/fabric",
+	no_fabric: "/placement_mode",
+	namespace_taken: "/namespace",
+	name_taken: "/name",
+} as const;
 
 /** The design tool handlers, over `deps`. */
 export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, HandledTool> {
@@ -185,6 +215,40 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			const { projectId } = created.value;
 			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0;
 			return { status: "created" as const, project_id: projectId, revision, errors: [] };
+		}),
+
+		create_environment: served(EXTERNAL_TOOLS.create_environment, async (input, ctx) => {
+			const { project_id: projectId, ...fields } = input;
+			// The CLI route's own body schema: it normalizes the name to the stored slug and refuses a
+			// name or namespace the server would never accept, each as data the caller can fix.
+			const parsed = addEnvironmentBody.safeParse(fields);
+			if (!parsed.success) {
+				return {
+					status: "invalid" as const,
+					environment: null,
+					errors: parsed.error.issues.map((issue) => ({
+						path: formatPointer(issue.path.map(String)),
+						code: issue.code,
+						message: issue.message,
+						fix: null,
+					})),
+				};
+			}
+			const outcome = await deps.createEnvironment(ctx.actor, projectId, parsed.data);
+			if ("status" in outcome) {
+				if (outcome.status === "not_found") {
+					throw new McpToolRefusal("not_found", "No project with that id is visible to this connection.");
+				}
+				return { status: "exists" as const, environment: outcome.environment, errors: [] };
+			}
+			if (!outcome.ok) {
+				return {
+					status: "invalid" as const,
+					environment: null,
+					errors: [{ path: REFUSAL_PATH[outcome.reason], code: outcome.reason, message: outcome.message, fix: null }],
+				};
+			}
+			return { status: "created" as const, environment: outcome.environment, errors: [] };
 		}),
 
 		open_change_pull_request: served(EXTERNAL_TOOLS.open_change_pull_request, async (input, ctx) => {

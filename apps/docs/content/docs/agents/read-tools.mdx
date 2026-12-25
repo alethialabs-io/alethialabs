@@ -1,6 +1,6 @@
 ---
 title: MCP read tools
-description: The Alethia MCP tools that read projects, designs, jobs, plans, the catalog, usage and the docs, their arguments, and what each returns. None of them changes anything.
+description: The Alethia MCP tools that read projects, designs, jobs, plans, evidence receipts, the catalog, usage and the docs, their arguments, and what each returns. None of them changes anything.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts). Every declared tool has
@@ -14,9 +14,10 @@ connected with `?readonly` still sees them.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
+| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `cursor`, `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | A page of items, and its `next_cursor`. |
 | `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
+| `get_evidence` | `job_id` | The job's signed evidence receipt, and whether its signature verifies against a key your organization or Alethia vouches for, as [`alethia verify receipt`](/reference/cli/verify#alethia-verify-receipt) checks it. `ok` is true only then. |
 | `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
 | `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
 | `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. |

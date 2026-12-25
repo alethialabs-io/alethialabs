@@ -76,9 +76,10 @@ Alethia stops the deploy before it creates anything, and the message names the r
 active, the deploy fails at the cluster. The job page then tells you to run the setup again.
 
 ### Paste the role ARN into Alethia
-The script prints the role ARN at the end; with OpenTofu, run `tofu output role_arn`. It looks like
-`acs:ram::<account>:role/AlethiaProvisioner`. That's the only value Alethia needs (the OIDC-provider ARN
-is derived from it). You can paste the script's whole output: the field keeps only the ARN.
+The script prints the role ARN at the end; with the module, run `tofu output role_arn` (or Terraform:
+replace `tofu` with `terraform`). It looks like `acs:ram::<account>:role/AlethiaProvisioner`. That's the
+only value Alethia needs (the OIDC-provider ARN is derived from it). You can paste the script's whole
+output: the field keeps only the ARN.
 
 </Steps>
 

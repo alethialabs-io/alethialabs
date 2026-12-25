@@ -12,7 +12,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote } from "@/components/connectors/connection-ui";
+import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -167,7 +167,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 		...pairing.args,
 		...accountArgs,
 	]);
-	const tofuCmd = connectorModuleCommand("alibaba", "tofu", session.trustSubject, issuerUrl);
+	const tofuCmd = connectorModuleCommand("alibaba", session.trustSubject, issuerUrl);
 	const cloudShellUrl = "https://shell.alibabacloud.com";
 
 	/** A paste of the script's whole output keeps only the RAM role ARN in it. */
@@ -335,6 +335,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 								<span className="min-w-0 break-all">{tofuCmd}</span>
 								<CopyButton text={tofuCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
+							<TofuOrTerraformNote />
 							<div className="flex flex-wrap items-center gap-3">
 								<Button
 									type="button"

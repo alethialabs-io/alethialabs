@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { handoverBundle, handoverReadme, type HandoverFile, tarArchive } from "@/lib/deletion/handover";
+import { handoverBundle, handoverReadme, type HandoverFile, runnerHandoverReadme, tarArchive } from "@/lib/deletion/handover";
 
 /** A file whose content is `body`. */
 function file(path: string, body: string): HandoverFile {
@@ -85,5 +85,17 @@ describe("handoverReadme", () => {
 		expect(readme).toContain("The module source is not in this bundle");
 		expect(readme).not.toContain("| `module/` |");
 		expect(readme).toContain("running in Civo, and Civo keeps billing you");
+	});
+});
+
+describe("runnerHandoverReadme (#9932)", () => {
+	it("says the infrastructure keeps running and billing, the runner keeps working, and how to take it over or remove it", () => {
+		const readme = runnerHandoverReadme({ ref: "eu-runner", cloud: "AWS", account: "123456789012", resources: 3 });
+		expect(readme).toContain("# Handover: runner eu-runner");
+		expect(readme).toContain("Its 3\nresources keep running in AWS 123456789012, and AWS keeps billing you for them.");
+		expect(readme).toContain("now listed as a runner\nyou registered");
+		expect(readme).toContain("tofu init -migrate-state");
+		expect(readme).toContain("Remove the runner from the Runners page");
+		expect(readme).not.toContain("| `module/` |");
 	});
 });
