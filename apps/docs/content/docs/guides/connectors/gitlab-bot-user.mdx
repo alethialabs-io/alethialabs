@@ -1,0 +1,62 @@
+---
+title: Connect a GitLab bot user
+description: Give ArgoCD a dedicated GitLab bot account's personal access token on gitlab.com Free, where group access tokens need Premium.
+---
+
+On gitlab.com, group and project access tokens need the Premium or Ultimate tier, and a trial group
+cannot create them. On gitlab.com Free, give ArgoCD a dedicated bot user instead: a separate GitLab
+account that only Alethia uses. Alethia rotates its personal access token every day, as it does a
+[group access token](/guides/connectors/git-bot-credentials).
+
+## Before you begin
+
+- You can manage connectors in the Alethia organization.
+- You can invite members to the GitLab group or project that holds your repositories.
+- Your own GitLab account is connected in Alethia. Alethia uses it to check the bot account.
+
+## Connect the bot user
+
+<Callout type="warn">
+Never use a person's own GitLab account. Alethia rotates the token every day, and it refuses an
+account that is yours, an administrator of the GitLab instance, or a Maintainer or Owner of the group.
+</Callout>
+
+1. Create a GitLab account for Alethia only. Use an address that you control, for example
+   `gitlab-bot@acme.example`, and keep its password in a password manager.
+2. Signed in as yourself, open the group (or the project) that holds your repositories. Select
+   **Manage > Members > Invite members**, invite the bot account, and set **Role** to **Reporter**.
+   Do not give it Maintainer or Owner.
+3. Sign in as the bot account. Select its avatar, then **Edit profile > Personal access tokens >
+   Add new token**.
+4. Select the `read_repository` and `self_rotate` scopes, and no other scope. Any expiry date works.
+5. Copy the token, then sign out of the bot account.
+6. In Alethia, open **Connectors** and select **Manage** on the **GitLab** card. If your own GitLab
+   account is not connected, connect it first.
+7. Under **Bot credential for ArgoCD**, select **Bot user**. Enter the group or project path (for
+   example `acme/platform`), paste the token, and select **Save bot credential**.
+
+## What Alethia checks
+
+Before Alethia changes the token, it checks the following:
+
+- The token has exactly the `read_repository` and `self_rotate` scopes.
+- The token does not belong to your own account.
+- The account is active, and is not an administrator of the GitLab instance. GitLab shows this only
+  to administrators, so Alethia can check it only when you are one.
+- The account is a Reporter or a Developer of the group or project, directly or through a parent
+  group. A Maintainer, an Owner or a Guest is refused.
+
+Alethia reads the account and its role with your own GitLab connection, once, when you save. The bot
+token cannot read them itself, because it holds only the two scopes. If a check fails, Alethia does
+not change the token, and the token you pasted still works.
+
+After the checks pass, Alethia rotates the token as it does a group token. The copy you pasted stops
+working, and Alethia rotates the token every day after that.
+
+A bot user's credential covers the repositories under the path that the bot account can read. Give
+the bot account access only to what ArgoCD must read.
+
+## Related
+
+- [Bot credentials for GitLab and Bitbucket](/guides/connectors/git-bot-credentials): how Alethia
+  renews the token, and how to remove it.

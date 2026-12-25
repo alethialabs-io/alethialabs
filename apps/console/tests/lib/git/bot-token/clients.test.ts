@@ -15,8 +15,13 @@ import {
 } from "@/lib/git/bot-token/bitbucket";
 import {
 	GITLAB_TOKEN_USERNAME,
+	type GitlabTokenOwner,
 	gitlabExpiryDate,
+	gitlabKindFor,
+	gitlabOwnerFor,
+	gitlabRotateUrl,
 	gitlabScopeProblem,
+	inspectGitlabTokenSelf,
 	rotateGitlabToken,
 } from "@/lib/git/bot-token/gitlab";
 import { namespaceCovers, normalizeNamespace, repoPathSegments } from "@/lib/git/bot-token/repo-path";
@@ -25,6 +30,57 @@ import { namespaceCovers, normalizeNamespace, repoPathSegments } from "@/lib/git
 function fakeFetch(status: number, body: unknown = {}) {
 	return vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
 }
+
+describe("a dedicated bot user's personal access token", () => {
+	it("rotates through the personal self-rotate endpoint, whatever the path", () => {
+		expect(gitlabRotateUrl("https://gitlab.com/", "user", "acme/platform")).toBe(
+			"https://gitlab.com/api/v4/personal_access_tokens/self/rotate",
+		);
+	});
+
+	it("says a token that is not a personal access token should be saved as a group or project one", async () => {
+		const res = await rotateGitlabToken(
+			{ gitlabBaseUrl: "https://gitlab.com", owner: "user", path: "acme", token: "t", expiresOn: "2026-12-31" },
+			fakeFetch(405),
+		);
+		expect(res).toMatchObject({ ok: false, reason: "not_found" });
+		expect(JSON.stringify(res)).toContain("not a personal access token");
+	});
+
+	it("maps each owner to its stored kind and back", () => {
+		const owners: GitlabTokenOwner[] = ["group", "project", "user"];
+		for (const owner of owners) expect(gitlabOwnerFor(gitlabKindFor(owner))).toBe(owner);
+		expect(gitlabKindFor("user")).toBe("gitlab_personal_token");
+	});
+
+	it("reads the token's id, user and scopes without changing it", async () => {
+		const fetchImpl = fakeFetch(200, { id: 5, user_id: 77, scopes: ["read_repository", "self_rotate"], active: true });
+		const res = await inspectGitlabTokenSelf({ gitlabBaseUrl: "https://gitlab.com", token: "CANARY-pasted" }, fetchImpl);
+		expect(res).toEqual({ ok: true, value: { tokenId: "5", userId: "77", scopes: ["read_repository", "self_rotate"] } });
+		const [url, init] = fetchImpl.mock.calls[0];
+		expect(url).toBe("https://gitlab.com/api/v4/personal_access_tokens/self");
+		expect(init.method).toBe("GET");
+		expect(init.headers).toMatchObject({ "PRIVATE-TOKEN": "CANARY-pasted" });
+	});
+
+	it.each([
+		[401, "revoked"],
+		[403, "forbidden"],
+		[503, "unavailable"],
+	])("maps HTTP %i on inspection to %s, never echoing a token", async (status, reason) => {
+		const res = await inspectGitlabTokenSelf({ gitlabBaseUrl: "https://gitlab.com", token: "t" }, fakeFetch(status, { message: "CANARY-body" }));
+		expect(res).toMatchObject({ ok: false, reason });
+		expect(JSON.stringify(res)).not.toContain("CANARY");
+	});
+
+	it("treats an inactive token as revoked", async () => {
+		const res = await inspectGitlabTokenSelf(
+			{ gitlabBaseUrl: "https://gitlab.com", token: "t" },
+			fakeFetch(200, { id: 5, user_id: 77, scopes: [], active: false }),
+		);
+		expect(res).toMatchObject({ ok: false, reason: "revoked" });
+	});
+});
 
 describe("rotateGitlabToken", () => {
 	const input: Parameters<typeof rotateGitlabToken>[0] = {
