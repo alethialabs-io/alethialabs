@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button } from "@repo/ui/button";
+import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -140,6 +141,10 @@ function CauseRow({ group }: { group: FailureGroup }) {
  * The sentence is the runner's `failure_hint` when it recorded one, else the advice for the first
  * actionable cause read from the log. A failure with no `Error:` block to read shows the raw error as
  * it always did.
+ *
+ * Shared by the job page and the board's review (a failed plan), so one failure reads the same in
+ * both places. `inset` lines it up under the job page's status icon, and `logBelow` points at the log
+ * under it; the board has neither, and links the plan's log instead.
  */
 export function JobFailureSummary({
 	logs,
@@ -148,6 +153,8 @@ export function JobFailureSummary({
 	cloudIdentityId = null,
 	configSnapshot = null,
 	moveTarget = null,
+	inset = true,
+	logBelow = true,
 }: {
 	logs: readonly JobLogEntry[];
 	errorMessage: string | null;
@@ -158,6 +165,10 @@ export function JobFailureSummary({
 	configSnapshot?: unknown;
 	/** The job's project and environment, for "Move to <region>"; null offers no move. */
 	moveTarget?: MoveTarget | null;
+	/** Indents the summary under a status icon, as the job page's header has one. */
+	inset?: boolean;
+	/** Says every line is in the log below: true on the job page, which shows it; the board links it. */
+	logBelow?: boolean;
 }) {
 	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
@@ -171,12 +182,14 @@ export function JobFailureSummary({
 
 	if (summary.groups.length === 0 && advice === null) {
 		return errorMessage ? (
-			<p className="mt-1 max-h-24 overflow-y-auto break-all pl-6 text-ui-xs text-text-tertiary">{errorMessage}</p>
+			<p className={cn("mt-1 max-h-24 overflow-y-auto break-all text-ui-xs text-text-tertiary", inset && "pl-6")}>
+				{errorMessage}
+			</p>
 		) : null;
 	}
 
 	return (
-		<div data-slot="job-failure-summary" className="mt-1 min-w-0 space-y-1.5 pl-6">
+		<div data-slot="job-failure-summary" className={cn("mt-1 min-w-0 space-y-1.5", inset && "pl-6")}>
 			{advice && (
 				<p data-testid="failure-advice" className="text-ui-md text-text-primary">
 					{advice}
@@ -207,7 +220,7 @@ export function JobFailureSummary({
 						{showRaw ? t("hideRaw") : t("showRaw")}
 					</Button>
 				)}
-				<span>{t("everyLine")}</span>
+				{logBelow && <span>{t("everyLine")}</span>}
 			</div>
 			{showRaw && errorMessage && (
 				<p className="max-h-48 overflow-y-auto break-all font-mono text-ui-xs text-text-tertiary">{errorMessage}</p>
