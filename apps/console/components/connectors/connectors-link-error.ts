@@ -34,10 +34,25 @@ const ALREADY_LINKED_CODES: ReadonlySet<string> = new Set([
 	"SOCIAL_ACCOUNT_ALREADY_LINKED",
 	"LINKED_ACCOUNT_ALREADY_EXISTS",
 	"ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER",
+	// The same cause as Better Auth's OAuth callback spells it in `?error=` (dist/oauth2/errors.mjs).
+	"account_already_linked_to_different_user",
 ]);
 
 /** The codes that mean this instance has no OAuth application for the provider. */
-const NOT_ENABLED_CODES: ReadonlySet<string> = new Set(["PROVIDER_NOT_FOUND", "PROVIDER_NOT_CONFIGURED"]);
+const NOT_ENABLED_CODES: ReadonlySet<string> = new Set([
+	"PROVIDER_NOT_FOUND",
+	"PROVIDER_NOT_CONFIGURED",
+	"oauth_provider_not_found",
+]);
+
+/** The callback codes that mean the person said no on the provider's consent screen. */
+const DECLINED_CODES: ReadonlySet<string> = new Set(["access_denied"]);
+
+/** The callback codes that mean the round trip outlived its state (an old tab, a second attempt). */
+const EXPIRED_CODES: ReadonlySet<string> = new Set(["state_not_found", "state_mismatch", "please_restart_the_process"]);
+
+/** The callback codes that mean the provider answered but its account could not be read. */
+const UNREADABLE_ACCOUNT_CODES: ReadonlySet<string> = new Set(["unable_to_get_user_info", "invalid_code"]);
 
 /** The codes that mean there is no signed-in session to attach the provider to. */
 const SIGNED_OUT_CODES: ReadonlySet<string> = new Set(["UNAUTHORIZED", "SESSION_EXPIRED", "SESSION_NOT_FOUND"]);
@@ -55,6 +70,15 @@ export function gitLinkFailureMessage(provider: string, failure: unknown): strin
 	if (code !== null && ALREADY_LINKED_CODES.has(code)) {
 		return `That ${provider} account is already connected to a different Alethia user. Sign in to ${provider} with another account, then try again.`;
 	}
+	if (code !== null && DECLINED_CODES.has(code)) {
+		return `${provider} was not connected because access was declined. Connect again and choose Accept.`;
+	}
+	if (code !== null && EXPIRED_CODES.has(code)) {
+		return `The ${provider} connection took too long and expired. Connect ${provider} again.`;
+	}
+	if (code !== null && UNREADABLE_ACCOUNT_CODES.has(code)) {
+		return `${provider} did not return your account details, so it was not connected. Try again; if it keeps happening, contact support.`;
+	}
 	if (code !== null && NOT_ENABLED_CODES.has(code)) {
 		return `${provider} is not enabled on this instance. Ask the person who runs it to register a ${provider} OAuth application.`;
 	}
@@ -71,4 +95,49 @@ export function gitLinkFailureMessage(provider: string, failure: unknown): strin
 		return `Alethia could not be reached, so ${provider} was not connected. Check your connection and try again.`;
 	}
 	return `${provider} could not be connected. Try again; if it keeps happening, contact support.`;
+}
+
+/** The query parameter the connect flow's `errorCallbackURL` carries: which provider failed. */
+export const LINK_ERROR_PARAM = "link_error";
+
+/**
+ * The `errorCallbackURL` for linking `provider` from the page at `pageURL` (absolute). Better Auth
+ * appends `error=<code>` (and `error_description`) to it when the OAuth round trip fails, so the
+ * person comes back to the page they started on and {@link readLinkCallbackFailure} can say why.
+ * Without one, Better Auth sends them to its own `/api/auth/error` page and the failure is lost.
+ */
+export function linkErrorCallbackURL(pageURL: string, provider: string): string {
+	const url = new URL(pageURL);
+	url.searchParams.set(LINK_ERROR_PARAM, provider);
+	return url.toString();
+}
+
+/**
+ * The failed link a returned URL reports, or null when it reports none: the provider from
+ * {@link LINK_ERROR_PARAM} and Better Auth's `error` code. A `link_error` without an `error` still
+ * counts (with no code), so the person is never left without a word.
+ */
+export function readLinkCallbackFailure(params: URLSearchParams): { provider: string; code: string | null } | null {
+	const provider = params.get(LINK_ERROR_PARAM);
+	if (!provider) return null;
+	const code = params.get("error");
+	return { provider, code: code && code.length > 0 ? code : null };
+}
+
+/** The display names of the providers a link can return for. */
+const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+	github: "GitHub",
+	gitlab: "GitLab",
+	bitbucket: "Bitbucket",
+};
+
+/**
+ * The sentence for the failed link a returned URL reports, or null when it reports none. An
+ * unknown provider slug is named "The git provider" rather than echoed from the URL.
+ */
+export function linkCallbackFailureMessage(params: URLSearchParams): string | null {
+	const failure = readLinkCallbackFailure(params);
+	if (!failure) return null;
+	const name = Object.hasOwn(PROVIDER_NAMES, failure.provider) ? PROVIDER_NAMES[failure.provider] : undefined;
+	return gitLinkFailureMessage(name ?? "The git provider", { status: null, code: failure.code });
 }
