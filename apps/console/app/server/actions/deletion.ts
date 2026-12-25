@@ -4,7 +4,7 @@
 "use server";
 
 // The console's release actions (CON-L14, #6927): download an environment's handover bundle, and
-// release it. What blocks a delete is a READ, so it is on the read router
+// release it; the same two for a runner Alethia deployed (#9932). What blocks a delete is a READ, so it is on the read router
 // (lib/rpc/procedures/deletion.ts), not here.
 
 import { z } from "zod";
@@ -23,6 +23,13 @@ import {
 	releaseRef,
 	releaseRefusal,
 } from "@/lib/deletion/release";
+import {
+	buildRunnerHandover,
+	readRunnerReleaseSubject,
+	releaseRunner,
+	type RunnerReleaseSubject,
+	runnerReleaseRefusal,
+} from "@/lib/deletion/runner-release";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 
 // ── Release (#6927) ──────────────────────────────────────────────────────────────────────────────
@@ -119,6 +126,92 @@ export async function releaseEnvironmentAction(
 						{ reason: input.reason, bundleSha256: input.bundleSha256, approvalId: null },
 						actor.userId,
 					),
+				);
+			} catch (err) {
+				if (err instanceof ReleaseRefusedError) throw new ActionRefusal("conflict", err.message, undefined, err.code);
+				throw err;
+			}
+		},
+	})(raw);
+}
+
+// ── Release a runner (#9932) ─────────────────────────────────────────────────────────────────────
+
+/** The runner a runner-release action is about. */
+const runnerInput = z.object({ runnerId: z.string().uuid() });
+
+/**
+ * Reads the runner in the addressed organization FIRST (another organization's runner reads as not
+ * found, before the PDP is asked about it), then authorizes `runner:release` for the console's
+ * person. As for an environment, only a person's own session releases from here.
+ */
+async function releasableRunner(runnerId: string): Promise<{ actor: Actor; subject: RunnerReleaseSubject }> {
+	const caller = await currentActor();
+	// The service client, keyed on the runner AND the caller's org: the subject joins the cloud
+	// account, which may be another member's connection.
+	const subject = await readRunnerReleaseSubject(getServiceDb(), caller.orgId, runnerId);
+	if (!subject) throw new ActionRefusal("not-found", "Runner not found in this organization.");
+	const actor = await authorizeDeferred("release", { type: "runner", id: runnerId });
+	if (actor.credential !== "session" || actor.ceiling) {
+		throw new ForbiddenError("release", { type: "runner", id: runnerId }, "approval_required");
+	}
+	return { actor, subject };
+}
+
+/**
+ * The handover bundle for a runner Alethia deployed: its tofu state and a README. The state can hold
+ * secrets, so this needs `runner:release`, the same as the release, and is written to Activity.
+ */
+export async function downloadRunnerHandoverBundle(
+	raw: z.input<typeof runnerInput>,
+): Promise<ActionResult<HandoverDownload>> {
+	return defineAction({
+		input: runnerInput,
+		run: async ({ input }) => {
+			const { actor, subject } = await releasableRunner(input.runnerId);
+			const refusal = runnerReleaseRefusal(subject);
+			if (refusal) throw new ActionRefusal("conflict", refusal);
+			const handover = await buildRunnerHandover(subject);
+			recordActivity(actor, "download_handover", { type: "runner", id: subject.runnerId }, {
+				resourceName: subject.runnerName,
+			});
+			return {
+				fileName: handover.fileName,
+				base64: Buffer.from(handover.bundle.bytes).toString("base64"),
+				sha256: handover.bundle.sha256,
+				resources: handover.resources,
+				sizeBytes: handover.bundle.bytes.length,
+			};
+		},
+	})(raw);
+}
+
+/** A runner release: the runner, its typed name, the reason and the bundle's digest. */
+const runnerReleaseInput = runnerInput.extend({
+	confirmRef: z.string().min(1),
+	reason: z.string().trim().min(1, "Say why you are releasing it.").max(500),
+	bundleSha256: z.string().regex(/^[0-9a-f]{64}$/, "Download the handover bundle first."),
+});
+
+/**
+ * Releases a runner Alethia deployed: Alethia stops managing its infrastructure and destroys nothing,
+ * and it no longer blocks deleting the organization or disconnecting its cloud account. Needs
+ * `runner:release`, the typed runner name, a reason, and the digest of the bundle downloaded in the
+ * dialog.
+ */
+export async function releaseRunnerAction(
+	raw: z.input<typeof runnerReleaseInput>,
+): Promise<ActionResult<{ resources: number }>> {
+	return defineAction({
+		input: runnerReleaseInput,
+		run: async ({ input }) => {
+			const { actor, subject } = await releasableRunner(input.runnerId);
+			if (input.confirmRef.trim() !== subject.runnerName) {
+				throw new ActionRefusal("conflict", `Type ${subject.runnerName} to release it.`, undefined, "confirmation_mismatch");
+			}
+			try {
+				return await getServiceDb().transaction((tx) =>
+					releaseRunner(tx, actor, subject, { reason: input.reason, bundleSha256: input.bundleSha256, approvalId: null }),
 				);
 			} catch (err) {
 				if (err instanceof ReleaseRefusedError) throw new ActionRefusal("conflict", err.message, undefined, err.code);
