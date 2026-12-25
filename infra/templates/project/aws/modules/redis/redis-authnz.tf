@@ -73,13 +73,64 @@ resource "time_sleep" "wait_30_seconds" {
   destroy_duration = "40s"
   create_duration  = "20s"
 }
-# Associate tenants to default cluster user_group
+
+# ── User group associations: ONE AT A TIME, after the replication group is available ──────────────
+#
+# Every aws_elasticache_user_group_association is a ModifyUserGroup call. ElastiCache puts the user
+# group in `modifying` and propagates the change to every shard of every replication group that uses
+# it (cluster mode is ON by default, see packages/core/cloud/aws_redis_destructive_defaults_test.go),
+# and it queues a modification that arrives while the group, or the replication group, is still
+# modifying. The provider then waits for the group to return to `active`, by default for 10 minutes.
+#
+# AWS max-config e2e run 51718164777 failed exactly there ("timeout while waiting for state to become
+# 'active' (last state: 'modifying', timeout: 10m0s)") on the password-user association, while run
+# 51684063980 applied the same config cleanly: the wait is timing-dependent, not a config error.
+#
+# So the associations are a CHAIN, each depending on the one before it (the password user first, the
+# IAM tenants after it), every link after module.redis and the settle sleep, and each with a 30m
+# create/delete timeout so one slow propagation is absorbed rather than failing the apply. Two links
+# never modify the group at once, so none waits out another's propagation inside its own timeout.
+# packages/core/cloud/aws_redis_user_group_chain_test.go enforces the chain, the ordering and the
+# timeouts for every association in this file, including one added later.
+#
+# The tenants resource is a for_each, and Tofu runs the instances of one resource concurrently: no
+# depends_on can serialise them against each other. That is safe only while the root never passes
+# redis_tenants (it does not: infra/templates/project/aws/elasticache.tf), and the same test fails the
+# day it does, so whoever wires it has to serialise the tenants first.
+#
+# Neither the depends_on edges nor the timeouts change any value the provider reads back from AWS, so
+# the re-plan after an apply stays empty, a refresh-only check sees nothing new, and the user_ids
+# back-reference rule (packages/core/drift/awsmembers.go) still matches each association it did.
+
+resource "aws_elasticache_user_group_association" "redis_associate_password_user_to_group" {
+  user_group_id = aws_elasticache_user_group.redis_tenants.user_group_id
+  user_id       = aws_elasticache_user.redis_password_user.user_id
+
+  timeouts {
+    create = "30m"
+    delete = "30m"
+  }
+
+  depends_on = [module.redis, aws_elasticache_user_group.redis_tenants, time_sleep.wait_30_seconds]
+}
+
+# Associate tenants to default cluster user_group — the next link, after the password user.
 resource "aws_elasticache_user_group_association" "redis_associate_users_to_tenants_group" {
   for_each      = var.redis_tenants
   user_group_id = aws_elasticache_user_group.redis_tenants.user_group_id
   user_id       = aws_elasticache_user.iam_tenants[each.key].user_id
 
-  depends_on = [module.redis, aws_elasticache_user_group.redis_tenants, time_sleep.wait_30_seconds]
+  timeouts {
+    create = "30m"
+    delete = "30m"
+  }
+
+  depends_on = [
+    module.redis,
+    aws_elasticache_user_group.redis_tenants,
+    time_sleep.wait_30_seconds,
+    aws_elasticache_user_group_association.redis_associate_password_user_to_group,
+  ]
 }
 
 
@@ -120,12 +171,6 @@ resource "aws_elasticache_user" "redis_password_user" {
     type      = "password"
     passwords = [random_password.redis_special_password.result]
   }
-}
-
-resource "aws_elasticache_user_group_association" "redis_associate_password_user_to_group" {
-  user_group_id = aws_elasticache_user_group.redis_tenants.user_group_id
-  user_id       = aws_elasticache_user.redis_password_user.user_id
-  depends_on    = [module.redis, aws_elasticache_user_group.redis_tenants]
 }
 
 module "redis_additional_secrets" {
