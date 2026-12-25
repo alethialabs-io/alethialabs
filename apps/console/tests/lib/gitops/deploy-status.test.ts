@@ -11,6 +11,8 @@ import {
 	assembleGitopsDeployStatus,
 	gitopsCredentialStatus,
 	gitopsStatusReportSchema,
+	REFRESHER_FIRST_RENEWAL_GRACE_MS,
+	REFRESHER_KEYS_GRACE_MS,
 	splitDeployWarnings,
 	type GitopsAssemblyInputs,
 	type GitopsJobFacts,
@@ -440,6 +442,53 @@ describe("gitopsCredentialStatus (#9423)", () => {
 		expect(
 			gitopsCredentialStatus("gitops", "github", { lastRefreshAt: at, lastRefreshError: "repo_not_installed" }),
 		).toEqual({ state: "needs_attention", lastRefreshAt: "2026-12-16T10:00:00.000Z", reason: "repo_not_installed" });
+	});
+
+	it("a binding that never renewed waits only while a working refresher could still be on its way", () => {
+		const registeredAt = new Date("2026-12-25T19:20:00Z");
+		const facts = { lastRefreshAt: null, lastRefreshError: null, coversAppsRepo: true, keysRecorded: true, registeredAt };
+		const after = (ms: number) => new Date(registeredAt.getTime() + ms);
+		// The refresher renews the moment it starts, so inside the grace it is still waiting...
+		expect(gitopsCredentialStatus("gitops", "gitlab", facts, after(REFRESHER_FIRST_RENEWAL_GRACE_MS))?.state).toBe(
+			"pending",
+		);
+		// ...and past it nothing it sent was authenticated, which the token route never records (#9434).
+		expect(gitopsCredentialStatus("gitops", "gitlab", facts, after(REFRESHER_FIRST_RENEWAL_GRACE_MS + 1))).toEqual({
+			state: "needs_attention",
+			lastRefreshAt: null,
+			reason: "refresher_silent",
+		});
+		// A renewal, once recorded, is the answer however long ago the binding was registered.
+		expect(
+			gitopsCredentialStatus("gitops", "github", { ...facts, lastRefreshAt: after(60_000) }, after(24 * 3_600_000))?.state,
+		).toBe("refreshing");
+		// A recorded refusal keeps its own reason.
+		expect(
+			gitopsCredentialStatus("gitops", "github", { ...facts, lastRefreshError: "mint_failed" }, after(24 * 3_600_000))?.reason,
+		).toBe("mint_failed");
+	});
+
+	it("a binding without the cluster's keys is a failure only once no deploy can still be recording them", () => {
+		const registeredAt = new Date("2026-12-25T19:00:00Z");
+		const facts = { lastRefreshAt: null, lastRefreshError: null, keysRecorded: false, registeredAt };
+		// The keys arrive after the deploy stage, so for a deploy's length a missing key set is normal.
+		expect(
+			gitopsCredentialStatus("gitops", "github", facts, new Date(registeredAt.getTime() + 2 * 3_600_000))?.state,
+		).toBe("pending");
+		expect(
+			gitopsCredentialStatus("gitops", "github", facts, new Date(registeredAt.getTime() + REFRESHER_KEYS_GRACE_MS + 1)),
+		).toEqual({ state: "needs_attention", lastRefreshAt: null, reason: "cluster_keys_missing" });
+	});
+
+	it("without the registration facts, a binding that never renewed reads pending", () => {
+		const longAfter = new Date("2027-06-01T00:00:00Z");
+		expect(gitopsCredentialStatus("gitops", "github", { lastRefreshAt: null, lastRefreshError: null }, longAfter)?.state).toBe(
+			"pending",
+		);
+		expect(
+			gitopsCredentialStatus("gitops", "github", { lastRefreshAt: null, lastRefreshError: null, keysRecorded: true, registeredAt: null }, longAfter)
+				?.state,
+		).toBe("pending");
 	});
 
 	it("is wired through assembleGitopsDeployStatus", () => {
