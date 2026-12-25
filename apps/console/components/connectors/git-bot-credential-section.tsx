@@ -76,7 +76,7 @@ const GITLAB_ACCESS_TOKEN_STEPS = [
 
 /** How a dedicated bot user's personal access token is created: the path for every tier, gitlab.com Free included. */
 const GITLAB_BOT_USER_STEPS = [
-	"Create a separate GitLab account used only by Alethia, with an address your team controls. Never use a person's own account.",
+	"Create a separate GitLab account used only by Alethia, with an address you control. Never use a person's own account.",
 	"In the group (or the project) that holds your apps repositories, open Manage → Members → Invite members, and add the bot account with the Reporter role.",
 	"Signed in as the bot account, open Edit profile → Personal access tokens → Add new token. Scopes: read_repository and self_rotate, and nothing else. Any expiry date.",
 	"Paste the token below with the group or project path. Alethia uses your own GitLab connection once, to check that the bot account is a Reporter or Developer there and not a Maintainer, Owner or administrator.",
