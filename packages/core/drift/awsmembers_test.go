@@ -352,7 +352,7 @@ func TestS3ValueShapes(t *testing.T) {
 	for name, v := range map[string]any{
 		"two blocks":      []any{map[string]any{}, map[string]any{}},
 		"not a list":      "x",
-		"a foreign field": []any{map[string]any{"enabled": true, "status": "Enabled"}},
+		"a foreign field": []any{map[string]any{"enabled": true, "versioned": true}},
 		"a string flag":   []any{map[string]any{"enabled": "true"}},
 		"not an object":   []any{"x"},
 	} {
