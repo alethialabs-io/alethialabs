@@ -5,7 +5,7 @@
 
 import { getLinkedProviders } from "@/app/server/actions/identities";
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
-import type { Repository } from "@/app/server/actions/git/types";
+import type { FetchRepositoriesResult, Repository } from "@/app/server/actions/git/types";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
 import { useInvalidationWatchAtLocation } from "@/lib/query/invalidation-watch";
 import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
@@ -19,9 +19,18 @@ import {
 	type ReactNode,
 } from "react";
 
+/** Why a provider's repositories could not be listed: the failed answer, kept for the picker to show. */
+export type RepositoryListFailure = Pick<FetchRepositoriesResult, "error" | "authErrorCode" | "authProvider">;
+
 interface RepositoryContextValue {
 	linkedProviders: PublicGitProvider[];
 	reposByProvider: Record<string, Repository[]>;
+	/**
+	 * A provider whose listing failed, with the reason. Without it a failure read exactly like an
+	 * empty account: the picker showed "No repositories found for this account" while Bitbucket was
+	 * refusing the request.
+	 */
+	failuresByProvider: Record<string, RepositoryListFailure>;
 	loadingProviders: boolean;
 	loadingRepos: boolean;
 	fetchRepos: (provider: PublicGitProvider) => Promise<void>;
@@ -33,12 +42,20 @@ export function useRepositoryContext() {
 	return useContext(RepositoryContext);
 }
 
+/** `record` without `key`. */
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+	return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+}
+
 export function RepositoryProvider({ children }: { children: ReactNode }) {
 	const [linkedProviders, setLinkedProviders] = useState<PublicGitProvider[]>(
 		[],
 	);
 	const [reposByProvider, setReposByProvider] = useState<
 		Record<string, Repository[]>
+	>({});
+	const [failuresByProvider, setFailuresByProvider] = useState<
+		Record<string, RepositoryListFailure>
 	>({});
 	const [loadingProviders, setLoadingProviders] = useState(true);
 	const [loadingRepos, setLoadingRepos] = useState(false);
@@ -56,13 +73,23 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
 			try {
 				const data = await fetchRepositoriesByProvider(provider);
 				if (!data.error) {
+					setFailuresByProvider((prev) => withoutKey(prev, provider));
 					setReposByProvider((prev) => ({
 						...prev,
 						[provider]: data.repositories || [],
 					}));
+				} else {
+					const { error, authErrorCode, authProvider } = data;
+					setFailuresByProvider((prev) => ({
+						...prev,
+						[provider]: { error, authErrorCode, authProvider },
+					}));
 				}
-			} catch {
-				// Silent — individual selectors handle errors
+			} catch (err: unknown) {
+				setFailuresByProvider((prev) => ({
+					...prev,
+					[provider]: { error: err instanceof Error ? err.message : undefined },
+				}));
 			} finally {
 				setLoadingRepos(false);
 			}
@@ -116,6 +143,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
 			value={{
 				linkedProviders,
 				reposByProvider,
+				failuresByProvider,
 				loadingProviders,
 				loadingRepos,
 				fetchRepos,

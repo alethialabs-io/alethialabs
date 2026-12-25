@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
+import { listBitbucketRepositories } from "@/lib/git/bitbucket-repositories";
 
 export async function GET(req: Request) {
 	const { error: authError } = await verifyCliToken(req);
@@ -25,47 +26,12 @@ export async function GET(req: Request) {
 	}
 
 	try {
-		const response = await fetch(
-			"https://api.bitbucket.org/2.0/repositories?role=member&pagelen=100",
-			{
-				headers: {
-					Authorization: `Bearer ${providerToken}`,
-					Accept: "application/json",
-				},
-			}
-		);
-
-		if (!response.ok) {
-			const errBody = await response.text();
-			return NextResponse.json(
-				{ error: `Bitbucket API error: ${response.status} ${errBody}` },
-				{ status: response.status }
-			);
+		// Per workspace: the cross-workspace listing is gone (lib/git/bitbucket-repositories.ts).
+		const listed = await listBitbucketRepositories(providerToken);
+		if (!listed.ok) {
+			return NextResponse.json({ error: listed.message }, { status: listed.status !== null && listed.status >= 400 ? listed.status : 502 });
 		}
-
-		const data = await response.json();
-		const repos = data.values || [];
-
-		const repositories = repos.map(
-			(repo: {
-				uuid: string;
-				name: string;
-				full_name: string;
-				links: { html: { href: string } };
-				is_private: boolean;
-				mainbranch?: { name: string };
-			}) => ({
-				id: repo.uuid,
-				name: repo.name,
-				full_name: repo.full_name,
-				url: repo.links.html.href,
-				private: repo.is_private,
-				default_branch: repo.mainbranch?.name || "main",
-				provider: "bitbucket",
-			})
-		);
-
-		return cliJson(cliRepositoriesResponse, { repositories });
+		return cliJson(cliRepositoriesResponse, { repositories: listed.repositories });
 	} catch (error) {
 		log.error("[CLI] Error fetching Bitbucket repositories", { err: error });
 		return NextResponse.json(
