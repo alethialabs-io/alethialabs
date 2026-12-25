@@ -85,7 +85,7 @@ const ALIBABA_ROLE_ARN = /^acs:ram::\d+:role\/[\w+=,.@-]+$/;
 const GCP_PROJECT_NUMBER = /^\d{1,20}$/;
 
 /**
- * The IAM role ARN in a pasted block — the whole CloudShell output, a `terraform output`, or the
+ * The IAM role ARN in a pasted block — the whole CloudShell output, a `tofu output`, or the
  * ARN alone. `null` when the text holds none.
  */
 export function extractAwsRoleArn(text: string): string | null {
@@ -105,7 +105,7 @@ export interface GcpIds {
 
 /**
  * The project id and number in the GCP setup script's output (`Project ID: …`, `Project Number: …`)
- * or a `terraform output` (`project_id = "…"`). Each value is matched by its own label, never by
+ * or a `tofu output` (`project_id = "…"`). Each value is matched by its own label, never by
  * position; a value with no label stays absent.
  */
 export function parseGcpIds(text: string): GcpIds {
