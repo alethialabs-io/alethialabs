@@ -722,4 +722,10 @@ describe("get_evidence", () => {
 		await expect(call(d, "get_evidence", { job_id: "my-job" })).rejects.toBeInstanceOf(McpToolRefusal);
 		expect(d.jobEvidence).toHaveBeenCalledTimes(1);
 	});
+
+	it("passes on a failure that is not a not-found refusal, rather than calling it a missing job", async () => {
+		const boom = new Error("database unavailable");
+		const d = deps({ jobEvidence: vi.fn(async () => Promise.reject(boom)) });
+		await expect(call(d, "get_evidence", { job_id: JOB })).rejects.toBe(boom);
+	});
 });
