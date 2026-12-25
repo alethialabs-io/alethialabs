@@ -386,9 +386,11 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 test.describe("Deploy jobs — the job detail page", () => {
 	test("a SUCCESS deploy renders its outcome and its short id", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${successJobId}`);
-		await expect(owner.page.getByText("Job completed successfully.")).toBeVisible({
+		// A successful deploy's outcome is its result block, which says the plan was applied.
+		await expect(owner.page.getByRole("region", { name: "Deploy result" })).toBeVisible({
 			timeout: 25_000,
 		});
+		await expect(owner.page.getByText("The plan was applied to this environment. What it produced:")).toBeVisible();
 		// The toolbar's mono id — the anchor that says this is THAT job, not merely a job page.
 		await expect(owner.page.getByText(successJobId.slice(0, 8), { exact: true })).toBeVisible();
 	});
