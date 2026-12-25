@@ -95,7 +95,6 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 
 | Site | Column | Kind | To | From | Guard | Verdict |
 |---|---|---|---|---|---|---|
-| `apps/console/app/api/cli/projects/[id]/environments/route.ts › handlePost` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
 | `apps/console/app/api/jobs/[id]/status/route.ts › move` | `(transitionEnv)` | call:transitionEnv | dynamic: `event context` | — | — | event (dynamic: checked by the type) |
 | `apps/console/app/api/platform/queue/route.ts › POST` | `project_fabrics.status` | rpc:sweep_offline_runners | — | — | — | other column |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed` | `(transitionEnv)` | call:transitionEnv | event `markDestroyed` | — | — | event markDestroyed |
@@ -108,6 +107,7 @@ Declared table: `apps/console/lib/db/env-status.ts (ENV_TRANSITIONS)`.
 | `apps/console/lib/db/programmables.sql › sweep_offline_runners` | `project_fabrics.status` | sql-insert | dynamic: `INSERT … SELECT` | — | — | other column |
 | `apps/console/lib/db/programmables.sql › set_env_status` | `project_environments.status` | sql-update | dynamic: `p_to::public.project_status` | (status tested, no literal) | `id = p_env_id AND status = ANY (p_expected_from::public.project_status[])` | CAS |
 | `apps/console/lib/deletion/release.ts › releaseEnvironment` | `(transitionEnv)` | call:transitionEnv | event `release` | — | — | event release |
+| `apps/console/lib/environments/add-environment.ts › addProjectEnvironment` | `project_environments.status` | insert | `DRAFT` | — | — | initial |
 | `apps/console/lib/jobs/finalize-build.ts › enqueueDeployAfterBuild` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
 | `apps/console/lib/jobs/finalize-build.ts › enqueueBuildAfterProvision` | `(transitionEnv)` | call:transitionEnv | event `enqueueDeploy` | — | — | event enqueueDeploy |
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment` | `(transitionEnv)` | call:transitionEnv | event `deploySuccess` | — | — | event deploySuccess |
