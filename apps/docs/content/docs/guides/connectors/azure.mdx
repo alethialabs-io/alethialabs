@@ -16,9 +16,9 @@ no client secret.
 
 ## Steps
 
-The **Azure CLI** and **Terraform / IaC** tabs create the same resources.
+The **Azure CLI** and **OpenTofu / IaC** tabs create the same resources.
 
-<Tabs items={["Azure CLI", "Terraform / IaC"]}>
+<Tabs items={["Azure CLI", "OpenTofu / IaC"]}>
   <Tab value="Azure CLI">
     <Steps>
 
@@ -35,17 +35,18 @@ The **Azure CLI** and **Terraform / IaC** tabs create the same resources.
 
     </Steps>
   </Tab>
-  <Tab value="Terraform / IaC">
+  <Tab value="OpenTofu / IaC">
     <Steps>
 
     ### Open the connect sheet
     In the console, open **Connectors**, select **Microsoft Azure**, then select **Connect**. Enter
-    the **Subscription ID** and choose **Terraform / IaC**.
+    the **Subscription ID** and choose **OpenTofu / IaC**.
 
     ### Apply the module
-    Download the module from the sheet and apply it with the command the sheet shows. The command
-    sets `alethia_connector_subject` to your organization's subject, which the federated credential
-    pins, and `issuer_url` to this console's issuer.
+    Download the module from the sheet and apply it with the `tofu` command the sheet shows (or
+    Terraform: replace `tofu` with `terraform`). The command sets `alethia_connector_subject` to
+    your organization's subject, which the federated credential pins, and `issuer_url` to this
+    console's issuer.
 
     ### Enter the tenant_id and client_id outputs
     Enter them in **Tenant ID** and **Client ID**, then select **Connect**.

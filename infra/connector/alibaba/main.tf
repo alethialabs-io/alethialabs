@@ -7,8 +7,9 @@
 # "alethia", fixed, so the console can reconstruct it).
 #
 # Usage:
-#   terraform init && terraform apply -var "region=eu-central-1"
-#   terraform output            # role_arn / oidc_provider_arn
+#   tofu init && tofu apply -var "region=eu-central-1"
+#   tofu output                 # role_arn / oidc_provider_arn
+#   (or Terraform: replace `tofu` with `terraform`)
 
 terraform {
   required_providers {
@@ -512,7 +513,7 @@ data "alicloud_ack_service" "ack" {
 }
 
 # ACK's default service roles are made by its first-use authorization, and an account may already hold
-# some of them, so this module does not create them: a Terraform-managed copy of a role that already
+# some of them, so this module does not create them: an OpenTofu-managed copy of a role that already
 # exists fails to create, and one made from "the roles that are missing" would be destroyed on the next
 # plan, once they no longer are. It reports the missing ones instead (a warning, not an error). The Cloud
 # Shell script creates exactly these; so does accepting the prompt at https://cs.console.alibabacloud.com.

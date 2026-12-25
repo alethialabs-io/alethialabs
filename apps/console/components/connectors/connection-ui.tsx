@@ -259,7 +259,7 @@ export interface MethodTab {
 }
 
 /**
- * The setup-method selector (e.g. CloudFormation vs Terraform) — a compact segmented control with a
+ * The setup-method selector (e.g. CloudFormation vs OpenTofu) — a compact segmented control with a
  * "?" popover explaining how to choose. Replaces the two oversized bordered cards. The chosen
  * method is said by `aria-pressed`, not by its fill alone (B-05).
  */
@@ -363,5 +363,19 @@ export function StoredNote({
         </p>
       </div>
     </div>
+  );
+}
+
+/**
+ * The one line each connect sheet shows under its OpenTofu module command. The product's engine is
+ * OpenTofu, so the command says `tofu`; the modules are plain HCL, so Terraform applies them
+ * unchanged with the binary name swapped.
+ */
+export function TofuOrTerraformNote() {
+  return (
+    <p className="max-w-sm text-muted-foreground text-xs">
+      Or Terraform: replace <code className="text-foreground">tofu</code> with{" "}
+      <code className="text-foreground">terraform</code>.
+    </p>
   );
 }
