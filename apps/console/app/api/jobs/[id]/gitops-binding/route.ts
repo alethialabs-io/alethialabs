@@ -46,7 +46,7 @@ import {
 	refresherServiceAccount,
 	refresherSubject,
 } from "@/lib/gitops/credential-binding";
-import { fetchIssuerJwks, gitopsJwksSchema, issuerAllowsDiscovery, mergeJwks } from "@/lib/gitops/sa-jwt";
+import { gitopsJwksSchema, issuerAllowsDiscovery, mergeJwks, readIssuerJwks } from "@/lib/gitops/sa-jwt";
 import { snapshotAppsRepo, snapshotGitChartRepos } from "@/lib/jobs/referenced-repos";
 import { log } from "@/lib/observability/log";
 import { verifyRunnerToken } from "@/lib/runners/auth";
@@ -224,20 +224,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		const subject = refresherSubject(job.environment_id);
 		let keys: { issuer?: string; jwks?: GitopsBindingJwks; jwks_fetched_at?: SQL } = {};
 		let issuerKeys: "merged" | "unavailable" | "not_managed" | null = null;
+		let issuerKeysReason: string | undefined;
 		if (body.issuer !== undefined && body.jwks !== undefined) {
 			// A managed issuer's published keys are recorded beside the ones the deploy read from inside
 			// the cluster: a managed API server need not publish the key ids the issuer signs with, and a
 			// token must not depend on a re-read from the console to verify (#9434).
 			let jwks = body.jwks;
 			if (issuerAllowsDiscovery(body.issuer)) {
-				const published = await fetchIssuerJwks(body.issuer);
-				issuerKeys = published === null ? "unavailable" : "merged";
-				jwks = mergeJwks(body.jwks, published);
+				const published = await readIssuerJwks(body.issuer);
+				issuerKeys = published.ok ? "merged" : "unavailable";
+				if (!published.ok) issuerKeysReason = published.reason;
+				jwks = mergeJwks(body.jwks, published.ok ? published.jwks : null);
 			} else {
 				issuerKeys = "not_managed";
 			}
-			// updated_at and jwks_fetched_at are set by the same now(): the token route reads their equality
-			// as "these keys are the deploy's read" (keysFromDeploy in lib/gitops/sa-jwt.ts).
 			keys = { issuer: body.issuer, jwks, jwks_fetched_at: sql`now()` };
 		}
 		const [row] = await db
@@ -263,6 +263,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 			repos: repos.length,
 			keys_recorded: body.jwks !== undefined,
 			issuer_keys: issuerKeys,
+			issuer_keys_reason: issuerKeysReason,
 		});
 		return NextResponse.json({
 			binding_id: row.id,

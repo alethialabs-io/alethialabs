@@ -36,7 +36,10 @@ vi.mock("@/lib/git/bot-token/mint", () => ({
 const fetchIssuerJwks = vi.fn(async (_issuer: string): Promise<unknown> => null);
 vi.mock("@/lib/gitops/sa-jwt", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/gitops/sa-jwt")>()),
-	fetchIssuerJwks: (issuer: string) => fetchIssuerJwks(issuer),
+	readIssuerJwks: async (issuer: string) => {
+		const jwks = await fetchIssuerJwks(issuer);
+		return jwks === null ? { ok: false, reason: "keys_http", status: 503 } : { ok: true, jwks };
+	},
 }));
 
 vi.mock("@/lib/config/auth", () => ({

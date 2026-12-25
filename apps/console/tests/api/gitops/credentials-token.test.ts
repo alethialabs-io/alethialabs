@@ -16,8 +16,8 @@ const MINTED = "CANARY-ghs-installation-token-41f2";
 
 const verifyServiceAccountJwt = vi.fn();
 vi.mock("@/lib/gitops/sa-jwt", () => ({
-	JWKS_REFETCH_MIN_INTERVAL_MS: 300_000,
-	fetchIssuerJwks: vi.fn(async () => null),
+	JWKS_REREAD_WINDOW_MS: 60_000,
+	readIssuerJwks: vi.fn(async () => ({ ok: false, reason: "not_managed" })),
 	verifyServiceAccountJwt: (...args: unknown[]) => verifyServiceAccountJwt(...args),
 }));
 
@@ -81,8 +81,6 @@ function seedBinding(overrides: Record<string, unknown> = {}) {
 		subject: "system:serviceaccount:argocd:alethia-git-repo-token-0123456789ab",
 		audience: "https://console.example.com/api/gitops",
 		jwks: { keys: [{ kty: "RSA", kid: "a", n: "n", e: "AQAB" }] },
-		jwks_fetched_at: new Date("2026-12-25T19:20:00Z"),
-		updated_at: new Date("2026-12-25T19:20:00Z"),
 		repos: [REPO],
 		...overrides,
 	};
@@ -184,14 +182,14 @@ describe("POST /api/gitops/credentials/token", () => {
 		const [, binding, fetchJwks] = verifyServiceAccountJwt.mock.calls[0] ?? [];
 		expect(binding).toMatchObject({ issuer: "https://decoy.invalid/gitops" });
 		expect(fetchJwks).toBeTypeOf("function");
-		const { fetchIssuerJwks } = await import("@/lib/gitops/sa-jwt");
-		expect(fetchIssuerJwks).not.toHaveBeenCalled();
+		const { readIssuerJwks } = await import("@/lib/gitops/sa-jwt");
+		expect(readIssuerJwks).not.toHaveBeenCalled();
 	});
 
 	it("logs why a refresher was refused before verification, naming only the binding id (#9434)", async () => {
 		bindingRow = null;
 		expect(await answer(await post())).toEqual(UNAUTHORIZED);
-		seedBinding({ issuer: null, jwks: null, jwks_fetched_at: null });
+		seedBinding({ issuer: null, jwks: null });
 		expect(await answer(await post())).toEqual(UNAUTHORIZED);
 		const refusals = logCalls.filter(
 			(c): c is [string, { binding_id: string; code: string }] =>
@@ -202,15 +200,6 @@ describe("POST /api/gitops/credentials/token", () => {
 			{ binding_id: BINDING, code: "keys_not_recorded" },
 		]);
 		expect(JSON.stringify(logCalls)).not.toContain(JWT);
-	});
-
-	it("tells the verifier when the recorded keys are the deploy's own read, not a re-read (#9434)", async () => {
-		await post();
-		expect(verifyServiceAccountJwt.mock.calls[0]?.[1]).toMatchObject({ keysFromDeploy: true });
-		verifyServiceAccountJwt.mockClear();
-		seedBinding({ jwks_fetched_at: new Date("2026-12-25T19:40:00Z") });
-		await post();
-		expect(verifyServiceAccountJwt.mock.calls[0]?.[1]).toMatchObject({ keysFromDeploy: false });
 	});
 
 	it("checks the JWT before it says whether a repo is bound", async () => {

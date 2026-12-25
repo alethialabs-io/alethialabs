@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/net/ssrf-guard", () => ({ safeFetch: h.safeFetch }));
 
-import { fetchIssuerJwks, readCappedText } from "@/lib/gitops/sa-jwt";
+import { readCappedText, readIssuerJwks } from "@/lib/gitops/sa-jwt";
 
 const ISSUER = "https://oidc.eks.eu-west-1.amazonaws.com/id/ABC123";
 const KEYS = { keys: [{ kty: "RSA", kid: "k1", n: "abc", e: "AQAB" }] };
@@ -71,34 +71,34 @@ describe("readCappedText", () => {
 	});
 });
 
-describe("fetchIssuerJwks", () => {
+describe("readIssuerJwks limits", () => {
 	it("asks safeFetch to refuse redirects on both requests and returns the keys", async () => {
 		h.safeFetch
 			.mockResolvedValueOnce(json({ jwks_uri: `${ISSUER}/keys` }))
 			.mockResolvedValueOnce(json(KEYS));
-		const keys = await fetchIssuerJwks(ISSUER);
-		expect(keys?.keys[0]?.kid).toBe("k1");
+		const read = await readIssuerJwks(ISSUER);
+		expect(read).toMatchObject({ ok: true, jwks: { keys: [{ kid: "k1" }] } });
 		expect(h.safeFetch).toHaveBeenCalledTimes(2);
 		for (const call of h.safeFetch.mock.calls) {
 			expect(call[2]).toMatchObject({ refuseRedirects: true });
 		}
 	});
 
-	it("returns null when the fetch refuses (a redirect, a private host)", async () => {
+	it("refuses when the fetch refuses (a redirect, a private host)", async () => {
 		h.safeFetch.mockRejectedValueOnce(new Error("Refusing to follow a redirect."));
-		await expect(fetchIssuerJwks(ISSUER)).resolves.toBeNull();
+		await expect(readIssuerJwks(ISSUER)).resolves.toMatchObject({ ok: false });
 	});
 
-	it("returns null for a key set larger than the cap, without reading it all", async () => {
+	it("refuses a key set larger than the cap, without reading it all", async () => {
 		const body = chunkedBody(16 * 1024, 64); // 1 MiB on offer
 		h.safeFetch
 			.mockResolvedValueOnce(json({ jwks_uri: `${ISSUER}/keys` }))
 			.mockResolvedValueOnce(new Response(body.stream));
-		await expect(fetchIssuerJwks(ISSUER)).resolves.toBeNull();
+		await expect(readIssuerJwks(ISSUER)).resolves.toMatchObject({ ok: false });
 		expect(body.pulled()).toBeLessThan(10);
 	});
 
-	it("returns null when the key set stalls past the deadline", async () => {
+	it("refuses when the key set stalls past the deadline", async () => {
 		vi.useFakeTimers();
 		const stalled = new ReadableStream<Uint8Array>({
 			start(c) {
@@ -108,13 +108,41 @@ describe("fetchIssuerJwks", () => {
 		h.safeFetch
 			.mockResolvedValueOnce(json({ jwks_uri: `${ISSUER}/keys` }))
 			.mockResolvedValueOnce(new Response(stalled));
-		const pending = fetchIssuerJwks(ISSUER);
+		const pending = readIssuerJwks(ISSUER);
 		await vi.advanceTimersByTimeAsync(10_000);
-		await expect(pending).resolves.toBeNull();
+		await expect(pending).resolves.toMatchObject({ ok: false, reason: "keys_unreadable" });
 	});
 
 	it("never fetches for an issuer outside the managed-cloud allowlist", async () => {
-		await expect(fetchIssuerJwks("https://evil.example/issuer")).resolves.toBeNull();
+		await expect(readIssuerJwks("https://evil.example/issuer")).resolves.toEqual({ ok: false, reason: "not_managed" });
 		expect(h.safeFetch).not.toHaveBeenCalled();
+	});
+});
+
+// A failed re-read used to come back as a bare null, so a refresher refused for hours left no trace of
+// which step failed (#10045). Each step now names itself.
+describe("readIssuerJwks", () => {
+	it("returns the keys", async () => {
+		h.safeFetch
+			.mockResolvedValueOnce(json({ jwks_uri: `${ISSUER}/keys` }))
+			.mockResolvedValueOnce(json(KEYS));
+		await expect(readIssuerJwks(ISSUER)).resolves.toMatchObject({ ok: true, jwks: { keys: [{ kid: "k1" }] } });
+	});
+
+	it.each([
+		["the issuer is not a managed cloud's", "https://evil.example/issuer", [], { reason: "not_managed" }],
+		["discovery is unreachable", ISSUER, [new Error("ECONNREFUSED")], { reason: "discovery_unreachable" }],
+		["discovery answers 403", ISSUER, [new Response("no", { status: 403 })], { reason: "discovery_http", status: 403 }],
+		["discovery is not JSON", ISSUER, [new Response("<html>")], { reason: "discovery_not_json" }],
+		["discovery names no jwks_uri", ISSUER, [json({ issuer: ISSUER })], { reason: "discovery_invalid" }],
+		["jwks_uri leaves the issuer's host", ISSUER, [json({ jwks_uri: "https://evil.example/keys" })], { reason: "jwks_uri_off_host" }],
+		["the key set answers 500", ISSUER, [json({ jwks_uri: `${ISSUER}/keys` }), new Response("", { status: 500 })], { reason: "keys_http", status: 500 }],
+		["the key set has a private member", ISSUER, [json({ jwks_uri: `${ISSUER}/keys` }), json({ keys: [{ ...KEYS.keys[0], d: "x" }] })], { reason: "keys_invalid" }],
+	])("names the step when %s", async (_label, issuer, answers, expected) => {
+		for (const a of answers) {
+			if (a instanceof Error) h.safeFetch.mockRejectedValueOnce(a);
+			else h.safeFetch.mockResolvedValueOnce(a);
+		}
+		await expect(readIssuerJwks(issuer)).resolves.toEqual({ ok: false, ...expected });
 	});
 });
