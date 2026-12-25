@@ -50,7 +50,7 @@ import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
 import JobDetailLoading from "./loading";
 import { JOB_DETAIL_SECTIONS, JOB_VIEWPORT_HEIGHT } from "./detail-column";
 import { JobApprovalNotice } from "./job-approval";
-import { JobFailureSummary } from "./job-failure-summary";
+import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { JobLog } from "./job-log";
 import { DeployWarnings, JobOutcome } from "./job-outcome";
 import { JobRunnerLabel } from "./job-runner";
@@ -418,6 +418,7 @@ export function JobDetail({
 								environmentId: job.environment_id,
 								clusterId: job.cluster_id,
 							}}
+							selfHostedRunner={job.runner?.operator === "self"}
 						/>
 					)}
 					{/* A plan somebody has asked to deploy or destroy from: the request waits on a
