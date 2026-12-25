@@ -30,7 +30,7 @@ import { ACCESS_TOOL_NAMES, createAccessHandlers } from "./identity";
 import { defaultProposalDeps } from "./proposal-deps";
 import { createProposalHandlers } from "./proposals";
 import { defaultReadDeps } from "./read-deps";
-import { advertisedSchema } from "./portable-schema";
+import { advertisedResultSchema, advertisedSchema } from "./portable-schema";
 import { createReadHandlers } from "./reads";
 import { toolErrorAnswer } from "./tool-error";
 import { type HandledTool, McpToolRefusal } from "./served";
@@ -206,7 +206,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 				inputSchema: advertisedSchema(tool.inputSchema, async () => {
 					await recordRefusal(actor, { tool: toolName, reason: INVALID_ARGUMENTS, latencyMs: 0 }, refusalLog);
 				}),
-				outputSchema: advertisedSchema(tool.outputSchema),
+				outputSchema: advertisedResultSchema(tool.outputSchema),
 				annotations: tool.annotations,
 			},
 			async (args: unknown) => {
