@@ -249,12 +249,12 @@ export async function POST(req: Request) {
 			},
 			fetchJwks,
 		);
-		// The recorded keys merged with the ones read (never replaced by them), so a re-read cannot take
-		// away a key the deploy recorded.
+		// The deploy's keys unchanged and the issuer's set replaced whole by the one just read: a key the
+		// issuer no longer publishes stops verifying, and no deploy key is ever removed here.
 		if (verdict.refreshedJwks !== null) {
 			log.info("gitops-token: recorded the issuer's re-read keys", {
 				binding_id: binding.id,
-				keys: verdict.refreshedJwks.keys.length,
+				issuer_keys: verdict.refreshedJwks.issuer_keys?.length ?? 0,
 				verified: verdict.ok,
 			});
 			await db

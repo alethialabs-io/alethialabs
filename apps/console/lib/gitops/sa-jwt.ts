@@ -19,11 +19,13 @@
 //     private endpoint) gets `jwks_stale` until its next deploy records the new keys.
 //   - A miss is re-read on the call that sees it. Nothing about the binding's own timestamps holds the
 //     re-read back: the only limit is the caller's per-binding rate limit (JWKS_REREAD_WINDOW_MS), which
-//     is what bounds the outbound requests an unauthenticated caller can cause (#10045). The keys read
-//     are recorded BESIDE the ones already there (`mergeJwks`), never instead of them, so a re-read can
-//     never take away a key the deploy recorded.
+//     is what bounds the outbound requests an unauthenticated caller can cause (#10045).
+//   - A binding keeps two key sets apart (GitopsBindingKeySet): the deploy's in-cluster read, which
+//     only the next deploy replaces, and the issuer's last-read keys, which each read replaces WHOLE.
+//     A token verifies against their union, so a key the issuer stops publishing stops verifying after
+//     the next read, and a re-read never removes a deploy key.
 //   - At registration the binding route records a managed issuer's published keys beside the deploy's
-//     read (`mergeJwks`), so such a token verifies without any re-read at all (#9434).
+//     read, so such a token verifies without any re-read at all (#9434).
 //
 // Nothing here logs the token.
 
@@ -36,7 +38,7 @@ import {
 } from "jose";
 import { z } from "zod";
 import { safeFetch } from "@/lib/net/ssrf-guard";
-import type { GitopsBindingJwk, GitopsBindingJwks } from "@/types/jsonb.types";
+import type { GitopsBindingJwk, GitopsBindingJwks, GitopsBindingKeySet } from "@/types/jsonb.types";
 
 /** The signature algorithms a ServiceAccount token may use. */
 export const SA_JWT_ALGORITHMS = ["RS256", "ES256"] as const;
@@ -59,7 +61,7 @@ const DISCOVERY_MAX_BYTES = 64 * 1024;
 /** Time budget for each discovery request. */
 const DISCOVERY_TIMEOUT_MS = 5_000;
 
-/** The most keys a recorded key set holds ({@link gitopsJwksSchema}). */
+/** The most keys one key set holds — the deploy's read or one issuer read ({@link gitopsJwksSchema}). */
 export const GITOPS_JWKS_MAX_KEYS = 16;
 
 /** One public JWK: the public members are kept, a private member refuses the whole key. */
@@ -93,31 +95,34 @@ const publicJwkSchema = z
 
 /**
  * A cluster's ServiceAccount key set as the deploy reports it or a managed issuer serves it: 1 to 16
- * keys, public members only. What it parses to is what `gitops_credential_bindings.jwks` stores.
+ * keys, public members only. A binding stores one such set from each source ({@link GitopsBindingKeySet}).
  */
 export const gitopsJwksSchema = z.object({
 	keys: z.array(publicJwkSchema).min(1).max(GITOPS_JWKS_MAX_KEYS),
 });
 
+/** The identity of one key for de-duplication: its id AND its material, so no key is ever dropped. */
+function keyIdentity(key: GitopsBindingJwk): string {
+	return [key.kid ?? "", key.kty, key.n ?? "", key.e ?? "", key.crv ?? "", key.x ?? "", key.y ?? ""].join("|");
+}
+
 /**
- * The union of the key set a deploy read from inside the cluster and the one its managed issuer
- * publishes, for a binding to record (#9434). A managed cluster's API server answers
- * `/openid/v1/jwks` from its own key material, which need not carry the key ids the managed issuer
- * signs ServiceAccount tokens with; recording both means a token verifies against the recorded keys
- * without depending on a re-read from the console. The issuer's keys come first and a key id already
- * present is not added twice; the result is capped at {@link GITOPS_JWKS_MAX_KEYS}.
+ * The keys a binding's token is verified against: the deploy's in-cluster read and the managed issuer's
+ * last-read keys, each identical key once (#9434, #10045). A managed cluster's API server answers
+ * `/openid/v1/jwks` from its own key material, which need not carry the key ids the managed issuer signs
+ * ServiceAccount tokens with, so neither set alone is enough. Each set is at most
+ * {@link GITOPS_JWKS_MAX_KEYS} keys, so the union is at most twice that; nothing is evicted here.
  */
-export function mergeJwks(reported: GitopsBindingJwks, issuer: GitopsBindingJwks | null): GitopsBindingJwks {
-	if (issuer === null) return reported;
+export function verificationKeys(stored: GitopsBindingKeySet): GitopsBindingJwks {
 	const out: GitopsBindingJwk[] = [];
 	const seen = new Set<string>();
-	for (const key of [...issuer.keys, ...reported.keys]) {
-		const id = key.kid ?? `${key.kty}:${key.n ?? ""}:${key.x ?? ""}:${key.y ?? ""}`;
+	for (const key of [...(stored.issuer_keys ?? []), ...stored.keys]) {
+		const id = keyIdentity(key);
 		if (seen.has(id)) continue;
 		seen.add(id);
 		out.push(key);
 	}
-	return { keys: out.slice(0, GITOPS_JWKS_MAX_KEYS) };
+	return { keys: out };
 }
 
 /**
@@ -149,20 +154,21 @@ export interface SaJwtBinding {
 	issuer: string;
 	audience: string;
 	subject: string;
-	jwks: GitopsBindingJwks;
+	/** The stored key sets; the token verifies against {@link verificationKeys} of them. */
+	jwks: GitopsBindingKeySet;
 }
 
 /** Why a token was refused. `jwks_stale`: no recorded key matches and none could be re-read. */
 export type SaJwtFailureCode = "jwt_invalid" | "jwks_stale";
 
 /**
- * The verdict on one token. `refreshedJwks` is set when a discovery re-read returned keys: the recorded
- * keys merged with the ones read ({@link mergeJwks}), for the caller to store — whether or not the token
- * then verified, since the issuer's published keys are worth recording either way.
+ * The verdict on one token. `refreshedJwks` is set when a discovery re-read returned keys: the deploy's
+ * keys unchanged, and the issuer keys REPLACED by the ones just read, for the caller to store — whether
+ * or not the token then verified, since the issuer's current keys are worth recording either way.
  */
 export type SaJwtVerdict =
-	| { ok: true; refreshedJwks: GitopsBindingJwks | null }
-	| { ok: false; code: SaJwtFailureCode; message: string; refreshedJwks: GitopsBindingJwks | null };
+	| { ok: true; refreshedJwks: GitopsBindingKeySet | null }
+	| { ok: false; code: SaJwtFailureCode; message: string; refreshedJwks: GitopsBindingKeySet | null };
 
 /**
  * Re-reads an issuer's key set; injected so tests need no network. Null when it could not, or when the
@@ -233,7 +239,7 @@ export async function verifyServiceAccountJwt(
 		return { ok: false, code: "jwt_invalid", message: "the token's algorithm is not allowed", refreshedJwks: null };
 	}
 
-	const first = await verifyWith(token, binding, binding.jwks);
+	const first = await verifyWith(token, binding, verificationKeys(binding.jwks));
 	if (first === null) return { ok: true, refreshedJwks: null };
 	if (!first.noMatchingKey) {
 		return { ok: false, code: "jwt_invalid", message: first.message, refreshedJwks: null };
@@ -246,8 +252,8 @@ export async function verifyServiceAccountJwt(
 	if (read === null) {
 		return { ok: false, code: "jwks_stale", message: "the issuer's keys could not be re-read", refreshedJwks: null };
 	}
-	const refreshed = mergeJwks(binding.jwks, read);
-	const second = await verifyWith(token, binding, refreshed);
+	const refreshed: GitopsBindingKeySet = { keys: binding.jwks.keys, issuer_keys: read.keys };
+	const second = await verifyWith(token, binding, verificationKeys(refreshed));
 	if (second === null) return { ok: true, refreshedJwks: refreshed };
 	return {
 		ok: false,

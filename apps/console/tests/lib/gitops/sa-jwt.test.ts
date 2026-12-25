@@ -5,7 +5,7 @@
 // Pins how a refresher's projected ServiceAccount token is verified (#9423), with real RS256 keys:
 // every claim the file header names refuses in its failing direction, a key set with a private member
 // never parses, and a discovery re-read happens only for a managed issuer — at most once, on the call
-// that misses, and recorded beside the keys already there (#10045).
+// that misses. A read replaces the issuer's key set whole and never touches the deploy's (#10045).
 
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import {
 	GITOPS_JWKS_MAX_KEYS,
 	gitopsJwksSchema,
 	issuerAllowsDiscovery,
-	mergeJwks,
+	verificationKeys,
 	verifyServiceAccountJwt,
 } from "@/lib/gitops/sa-jwt";
 import type { GitopsBindingJwks } from "@/types/jsonb.types";
@@ -133,12 +133,12 @@ describe("verifyServiceAccountJwt", () => {
 	it("an unknown kid on a managed issuer re-reads its keys once, from the RECORDED issuer", async () => {
 		const fetchJwks = vi.fn(async () => otherJwks);
 		const verdict = await verifyServiceAccountJwt(await token({ kid: "kid-b", key: otherSigner }), binding(), fetchJwks);
-		expect(verdict).toEqual({ ok: true, refreshedJwks: mergeJwks(jwks, otherJwks) });
+		expect(verdict).toEqual({ ok: true, refreshedJwks: { keys: jwks.keys, issuer_keys: otherJwks.keys } });
 		expect(fetchJwks).toHaveBeenCalledTimes(1);
 		expect(fetchJwks).toHaveBeenCalledWith(ISSUER);
 	});
 
-	it("records the keys read BESIDE the recorded ones, even when the token still does not verify (#10045)", async () => {
+	it("records the keys read as the issuer's set, beside the deploy's, even when the token still does not verify (#10045)", async () => {
 		const third = await generateKeyPair("RS256");
 		const unrelated = await keySet(third.publicKey, "kid-c");
 		const verdict = await verifyServiceAccountJwt(
@@ -147,12 +147,51 @@ describe("verifyServiceAccountJwt", () => {
 			vi.fn(async () => unrelated),
 		);
 		expect(verdict).toMatchObject({ ok: false, code: "jwks_stale" });
-		expect(verdict.refreshedJwks?.keys.map((k) => k.kid)).toEqual(["kid-c", "kid-a"]);
+		expect(verdict.refreshedJwks).toEqual({ keys: jwks.keys, issuer_keys: unrelated.keys });
 	});
 
-	it("a token signed with a key only the recorded set holds still verifies after a re-read added others", async () => {
-		const verdict = await verifyServiceAccountJwt(await token(), binding({ jwks: mergeJwks(jwks, otherJwks) }), noFetch);
-		expect(verdict).toEqual({ ok: true, refreshedJwks: null });
+	it("a key the issuer stopped publishing stops verifying after the next re-read (#10045)", async () => {
+		// The issuer published kid-b; a later read no longer carries it (kid-c instead).
+		const third = await generateKeyPair("RS256");
+		const later = await keySet(third.publicKey, "kid-c");
+		const missFetch = vi.fn(async () => later);
+		const miss = await verifyServiceAccountJwt(
+			await token({ kid: "kid-c", key: third.privateKey }),
+			binding({ jwks: { keys: jwks.keys, issuer_keys: otherJwks.keys } }),
+			missFetch,
+		);
+		expect(miss).toMatchObject({ ok: true, refreshedJwks: { keys: jwks.keys, issuer_keys: later.keys } });
+		const stored = miss.refreshedJwks;
+		expect(stored).not.toBeNull();
+		const withdrawn = await verifyServiceAccountJwt(
+			await token({ kid: "kid-b", key: otherSigner }),
+			binding({ jwks: stored ?? { keys: [] } }),
+			noFetch,
+		);
+		expect(withdrawn).toMatchObject({ ok: false, code: "jwks_stale" });
+		// The deploy's key is untouched by either read.
+		expect(await verifyServiceAccountJwt(await token(), binding({ jwks: stored ?? { keys: [] } }), noFetch)).toEqual({
+			ok: true,
+			refreshedJwks: null,
+		});
+	});
+
+	it("deploy keys survive an issuer read at the cap (#10045)", async () => {
+		const full = {
+			keys: Array.from({ length: GITOPS_JWKS_MAX_KEYS }, (_, i) => ({ ...otherJwks.keys[0], kid: `issuer-${i}` })),
+		};
+		expect(gitopsJwksSchema.safeParse(full).success).toBe(true);
+		const verdict = await verifyServiceAccountJwt(
+			await token({ kid: "kid-b", key: otherSigner }),
+			binding(),
+			vi.fn(async () => full),
+		);
+		expect(verdict.refreshedJwks?.keys).toEqual(jwks.keys);
+		expect(verdict.refreshedJwks?.issuer_keys).toHaveLength(GITOPS_JWKS_MAX_KEYS);
+		expect(verificationKeys(verdict.refreshedJwks ?? { keys: [] }).keys).toHaveLength(GITOPS_JWKS_MAX_KEYS + 1);
+		expect(
+			await verifyServiceAccountJwt(await token(), binding({ jwks: verdict.refreshedJwks ?? { keys: [] } }), noFetch),
+		).toEqual({ ok: true, refreshedJwks: null });
 	});
 
 	it("is jwks_stale when the re-read fails", async () => {
@@ -211,7 +250,7 @@ describe("an EKS-shaped binding (#9434)", () => {
 		const fetchJwks = vi.fn(async () => null);
 		const verdict = await verifyServiceAccountJwt(
 			await eksToken(),
-			eksBinding({ jwks: mergeJwks(apiServerKeys, issuerKeys) }),
+			eksBinding({ jwks: { keys: apiServerKeys.keys, issuer_keys: issuerKeys.keys } }),
 			fetchJwks,
 		);
 		expect(verdict).toEqual({ ok: true, refreshedJwks: null });
@@ -221,8 +260,7 @@ describe("an EKS-shaped binding (#9434)", () => {
 	it("re-reads the issuer at once when only the deploy's in-cluster read is recorded, keeping that read", async () => {
 		const fetchJwks = vi.fn(async () => issuerKeys);
 		const verdict = await verifyServiceAccountJwt(await eksToken(), eksBinding({}), fetchJwks);
-		expect(verdict).toEqual({ ok: true, refreshedJwks: mergeJwks(apiServerKeys, issuerKeys) });
-		expect(verdict.refreshedJwks?.keys.map((k) => k.kid)).toEqual([ISSUER_KID, API_SERVER_KID]);
+		expect(verdict).toEqual({ ok: true, refreshedJwks: { keys: apiServerKeys.keys, issuer_keys: issuerKeys.keys } });
 		expect(fetchJwks).toHaveBeenCalledWith(EKS_ISSUER);
 	});
 
@@ -233,21 +271,16 @@ describe("an EKS-shaped binding (#9434)", () => {
 	});
 });
 
-describe("mergeJwks", () => {
-	it("puts the issuer's keys first, adds each key id once, and keeps the reported set when there is no issuer set", () => {
-		const merged = mergeJwks(jwks, { keys: [...otherJwks.keys, ...jwks.keys] });
-		expect(merged.keys.map((k) => k.kid)).toEqual(["kid-b", "kid-a"]);
-		expect(mergeJwks(jwks, null)).toBe(jwks);
+describe("verificationKeys", () => {
+	it("is the issuer's keys then the deploy's, each identical key once, and the deploy's alone when never read", () => {
+		const union = verificationKeys({ keys: jwks.keys, issuer_keys: [...otherJwks.keys, ...jwks.keys] });
+		expect(union.keys.map((k) => k.kid)).toEqual(["kid-b", "kid-a"]);
+		expect(verificationKeys({ keys: jwks.keys }).keys).toEqual(jwks.keys);
 	});
 
-	it("never records more keys than the schema accepts", () => {
-		const many = (prefix: string) => ({
-			keys: Array.from({ length: GITOPS_JWKS_MAX_KEYS }, (_, i) => ({ ...jwks.keys[0], kid: `${prefix}-${i}` })),
-		});
-		const merged = mergeJwks(many("reported"), many("issuer"));
-		expect(merged.keys).toHaveLength(GITOPS_JWKS_MAX_KEYS);
-		expect(merged.keys.every((k) => k.kid?.startsWith("issuer-"))).toBe(true);
-		expect(gitopsJwksSchema.safeParse(merged).success).toBe(true);
+	it("keeps two different keys that share an id, so neither source can push the other's key out", () => {
+		const clash = { ...otherJwks.keys[0], kid: "kid-a" };
+		expect(verificationKeys({ keys: jwks.keys, issuer_keys: [clash] }).keys).toHaveLength(2);
 	});
 });
 

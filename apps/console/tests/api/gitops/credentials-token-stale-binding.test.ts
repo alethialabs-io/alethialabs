@@ -10,8 +10,8 @@
 // re-read moved away from `updated_at` and that is less than five minutes old. #10038 re-read at once
 // only when the two timestamps were equal, and otherwise waited five minutes from `jwks_fetched_at` —
 // measured from a write made AFTER the outbound fetch, against a refresher that retries exactly 300 s
-// after its previous attempt began. The re-read also replaced the recorded keys instead of adding to
-// them.
+// after its previous attempt began. The re-read also wrote over the deploy's keys; it now replaces only
+// the issuer's set.
 //
 // Unlike credentials-token.test.ts, the verifier here is the real one (real RS256 keys, real jose),
 // and only the network, the database and the rate limiter are faked.
@@ -165,13 +165,12 @@ beforeEach(() => {
 });
 
 describe("a binding registered before #10038 (#10045)", () => {
-	it("renews on the refresher's next call: the issuer is re-read at once and recorded beside the deploy's keys", async () => {
+	it("renews on the refresher's next call: the issuer is re-read at once and recorded apart from the deploy's keys", async () => {
 		const res = await refresherCall();
 		expect(res.status).toBe(200);
 		expect(await res.json()).toMatchObject({ token: "CANARY-bot-token", username: "oauth2" });
 		expect(network.urls).toEqual([`${EKS_ISSUER}/.well-known/openid-configuration`, `${EKS_ISSUER}/keys`]);
-		const stored = gitopsJwksSchema.parse(updates.find((u) => "jwks" in u)?.jwks);
-		expect(stored.keys.map((k) => k.kid)).toEqual([ISSUER_KID, API_SERVER_KID]);
+		expect(updates.find((u) => "jwks" in u)?.jwks).toEqual({ keys: apiServerKeys.keys, issuer_keys: issuerKeys.keys });
 	});
 
 	it("then verifies from the recorded keys with no further re-read", async () => {

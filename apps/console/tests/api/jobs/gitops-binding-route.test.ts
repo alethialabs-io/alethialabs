@@ -186,7 +186,7 @@ describe("POST /api/jobs/[id]/gitops-binding", () => {
 		const issuer = "https://oidc.eks.eu-west-1.amazonaws.com/id/X";
 		expect((await post({ repos: [APPS], issuer, jwks: JWKS })).status).toBe(200);
 		expect(fetchIssuerJwks).toHaveBeenCalledWith(issuer);
-		expect(inserted?.set).toMatchObject({ issuer, jwks: { keys: [published.keys[0], JWKS.keys[0]] } });
+		expect(inserted?.set).toMatchObject({ issuer, jwks: { keys: JWKS.keys, issuer_keys: published.keys } });
 	});
 
 	it("records the deploy's keys alone when the managed issuer cannot be read, and never reads an unmanaged one", async () => {
