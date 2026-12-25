@@ -302,6 +302,15 @@ describe("generic OAuth (GitLab + Bitbucket)", () => {
 		expect(gl.scopes).toContain("read_repository");
 	});
 
+	it("keeps every generic provider on its registered oauth2 callback", () => {
+		// The OAuth apps are registered with /api/auth/oauth2/callback/<id>; Better Auth 1.7's own
+		// default (/api/auth/callback/<id>) is refused by GitLab and Bitbucket (2026-12-25).
+		const ids = findPlugin("genericOAuth").config.map((c: { providerId: string }) => c.providerId);
+		expect(ids).toEqual(["gitlab", "bitbucket"]);
+		expect(cfgFor("gitlab").redirectURI).toBe("https://app.test/api/auth/oauth2/callback/gitlab");
+		expect(cfgFor("bitbucket").redirectURI).toBe("https://app.test/api/auth/oauth2/callback/bitbucket");
+	});
+
 	it("maps the GitLab username, ignoring non-string values", () => {
 		const gl = cfgFor("gitlab");
 		expect(gl.mapProfileToUser({ username: "gl-user" })).toEqual({ username: "gl-user" });
