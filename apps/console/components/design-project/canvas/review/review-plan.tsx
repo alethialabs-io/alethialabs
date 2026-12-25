@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
@@ -15,7 +16,10 @@ import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { PlanResource } from "@/lib/plan/parse-plan";
 import { footprintOfStatus, type RegionMove, reviewRegionMove } from "@/lib/projects/region-move";
+import type { PlanDeployed } from "@/lib/canvas/component-status";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
+import { clusterHref, evidenceReceiptHref } from "@/lib/routing";
+import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { planCountsSentence } from "./changeset-status";
 import { JobLink } from "./job-link";
 import type { ReviewController } from "./use-review";
@@ -52,7 +56,8 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 	const hasPlan = phase !== "none" && phase !== "loading" && phase !== "unknown";
 	// The primary button of the view is whichever step the person is on: Run plan until there is a
 	// current plan, Deploy after.
-	const planIsNext = phase !== "current" || pendingCount > 0;
+	// A plan that has just been deployed leaves nothing to do next, so neither button is primary.
+	const planIsNext = (phase !== "current" && phase !== "deployed") || pendingCount > 0;
 	// A region change still in the draft is warned about before Run plan saves it; a saved one is
 	// the server's answer (`regionMove`), whichever surface saved it.
 	const env = useEnvironmentStatus();
@@ -218,8 +223,33 @@ function PlanStatus({ review }: { review: ReviewController }) {
 		case "current":
 		case "design-changed":
 		case "run-since":
+		case "deployed":
 			return <PlanResult review={review} />;
 	}
+}
+
+/**
+ * Where a deployed plan's results are: the deploy job, the cluster it runs on, and the environment's
+ * Evidence receipt. The cluster link is left out when the environment has no cluster.
+ */
+function DeployedLinks({ deployed, environmentId }: { deployed: PlanDeployed; environmentId: string }) {
+	const t = useTranslations("design.reviewPlan.deployedLinks");
+	const orgSlug = useActiveOrgSlug();
+	return (
+		<nav aria-label={t("label")} data-testid="plan-deployed-links" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+			<JobLink jobId={deployed.jobId} variant="link">
+				{t("job")}
+			</JobLink>
+			{deployed.clusterId && (
+				<Button variant="link" size="sm" nativeButton={false} render={<Link href={clusterHref(orgSlug, deployed.clusterId)} />}>
+					{t("cluster")}
+				</Button>
+			)}
+			<Button variant="link" size="sm" nativeButton={false} render={<Link href={evidenceReceiptHref(orgSlug, environmentId)} />}>
+				{t("receipt")}
+			</Button>
+		</nav>
+	);
 }
 
 /** One status line: a badge and a sentence. */
@@ -240,8 +270,15 @@ function PlanResult({ review }: { review: ReviewController }) {
 	const formatLocale = useFormatLocale();
 	if (!server) return null;
 	const ran = server.createdAt ? formatRelative(server.createdAt, undefined, formatLocale) : null;
-	const standing =
-		phase === "current"
+	const deployed = phase === "deployed" ? (server.deployed ?? null) : null;
+	const standing = deployed
+		? {
+				badge: <StatusBadge status="succeeded" label={t("badge.deployed")} />,
+				text: deployed.completedAt
+					? t("standing.deployedAt", { when: formatRelative(deployed.completedAt, undefined, formatLocale) })
+					: t("standing.deployed"),
+			}
+		: phase === "current"
 			? { badge: <StatusBadge status="active" label={t("badge.current")} />, text: t("standing.current") }
 			: phase === "design-changed"
 				? {
@@ -258,6 +295,7 @@ function PlanResult({ review }: { review: ReviewController }) {
 	return (
 		<div className="space-y-3">
 			<PlanLine badge={standing.badge} text={ran ? t("standingRan", { standing: standing.text, ran }) : standing.text} />
+			{deployed && <DeployedLinks deployed={deployed} environmentId={server.environmentId} />}
 
 			<p className="text-ui-md" data-testid="plan-counts">
 				{server.summary
