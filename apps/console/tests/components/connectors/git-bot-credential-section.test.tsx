@@ -149,4 +149,12 @@ describe("GitBotCredentialSection", () => {
 			}),
 		);
 	});
+
+	it("walks Bitbucket's current OAuth clients screens, not the retired OAuth consumers ones", () => {
+		renderSection("bitbucket", []);
+		expect(screen.getByText(/Workspace settings → Apps and features → OAuth clients → Add client/)).toBeTruthy();
+		expect(screen.getByText(/Turn on the client credentials grant/)).toBeTruthy();
+		expect(screen.getByText(/Repositories → Read, and nothing else/)).toBeTruthy();
+		expect(screen.queryByText(/OAuth consumers|Add consumer|private consumer/)).toBeNull();
+	});
 });
