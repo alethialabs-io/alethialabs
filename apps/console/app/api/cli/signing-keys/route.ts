@@ -2,19 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { authorizeCli } from "@/lib/authz/guard";
-import { withActorScope } from "@/lib/db";
-import { platformSigningKey } from "@/lib/evidence/platform-key";
-import { getOrgSigningKeys } from "@/lib/queries/signing";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
-import {
-	cliSigningKeysResponse,
-	signingKeyWire,
-} from "@/lib/validations/cli-contract";
-import type { z } from "zod";
-
-/** One entry on the trusted-key wire. */
-type SigningKeyWire = z.infer<typeof signingKeyWire>;
+import { cliSigningKeysResponse } from "@/lib/validations/cli-contract";
 
 /**
  * The trusted-key set for evidence-receipt verification (#2331).
@@ -40,33 +31,8 @@ export async function GET(req: Request) {
 	const { actor } = auth;
 
 	try {
-		const orgKeys = await withActorScope(actor, (tx) => getOrgSigningKeys(tx, actor.orgId));
-
-		const signing_keys: SigningKeyWire[] = orgKeys.map((k) => ({
-			key_id: k.keyId,
-			public_key: k.publicKey,
-			algorithm: k.algorithm,
-			source: "org" as const,
-			provider: k.provider,
-			status: k.status,
-			active: k.active,
-		}));
-
-		// Absent when the deployment configures no signing key — its receipts carry
-		// `algorithm:"none"` and there is genuinely nothing to vouch for.
-		const platform = platformSigningKey();
-		if (platform) {
-			signing_keys.push({
-				key_id: platform.keyId,
-				public_key: platform.publicKey,
-				algorithm: platform.algorithm,
-				source: "platform" as const,
-				provider: null,
-				status: null,
-				active: true,
-			});
-		}
-
+		// The same set the MCP `get_evidence` tool verifies against (lib/evidence/trusted-keys.ts).
+		const signing_keys = await readTrustedSigningKeys(actor);
 		return cliJson(cliSigningKeysResponse, { signing_keys });
 	} catch (err: unknown) {
 		const message =

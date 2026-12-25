@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 26 tools, 14
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 27 tools, 15
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -14,7 +14,7 @@
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
 //   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
-//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 26 CORE
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 27 CORE
 //      tools, so a unit that adds an access tool changes none of them; every access tool is held to
 //      `accessContractViolations` (reads need `read`; a write only requests a change a person
 //      approves; no secret either way), and the change-request plumbing is exercised here directly.
@@ -123,12 +123,12 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
-/** True when a tool is one of the 26 core tools, i.e. not in the `access` group. */
+/** True when a tool is one of the 27 core tools, i.e. not in the `access` group. */
 function isCore(tool: { group: string }): boolean {
 	return tool.group !== ACCESS_GROUP;
 }
 
-/** The 26 core tools, in listing order. */
+/** The 27 core tools, in listing order. */
 function coreTools(): NamedExternalTool[] {
 	return listExternalTools().filter(isCore);
 }
@@ -150,7 +150,7 @@ const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
-		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(26);
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(27);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -174,13 +174,13 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 26 core tools: 13 reads, 12 writes and feedback", () => {
+	it("declares 27 core tools: 14 reads, 12 writes and feedback", () => {
 		const tools = coreTools();
-		expect(tools).toHaveLength(26);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 26));
+		expect(tools).toHaveLength(27);
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 27));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
-		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(13);
+		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(14);
 	});
 
 	it("breaks no contract rule", () => {
@@ -643,22 +643,22 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 26 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(26);
+	it("lists all 27 core tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(27);
 	});
 
-	it("lists 14 core tools under readonly, none of them a write", () => {
+	it("lists 15 core tools under readonly, none of them a write", () => {
 		const listed = selectExternalTools({
 			query: { ...UNSCOPED, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
-		expect(listed.filter(isCore)).toHaveLength(14);
+		expect(listed.filter(isCore)).toHaveLength(15);
 		expect(listed.filter((tool) => tool.kind === "write")).toEqual([]);
 		expect(names(listed).filter((name) => WRITE_TOOLS.some((write) => write === name))).toEqual([]);
 		expect(names(listed)).toContain("send_feedback");
 	});
 
-	it("lists a read-scoped token the same 14 tools without readonly", () => {
+	it("lists a read-scoped token the same 15 tools without readonly", () => {
 		const readScope: AgentScope[] = ["read"];
 		expect(names(selectExternalTools({ query: UNSCOPED, scopes: readScope }))).toEqual(
 			names(selectExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES })),

@@ -727,6 +727,43 @@ export const EXTERNAL_TOOLS = {
 		replaces: ["get_plan_result"],
 	},
 
+	get_evidence: {
+		title: "Get a job's evidence receipt",
+		description:
+			"Read the signed evidence receipt of a PLAN or DEPLOY job and check its signature on the server, as `alethia verify receipt` does. ok is true only when the signature verifies against a key your organization or Alethia vouches for. trust self means the receipt is intact but nobody vouches for its key, which is also what a forged receipt looks like: do not present it as proof. A job without a receipt answers has_receipt false.",
+		kind: "read",
+		scope: "read",
+		group: "operations",
+		annotations: READ_ONLY,
+		inputSchema: z.object({
+			job_id: z.string().min(1).describe("A PLAN or DEPLOY job id, as list_resources returns it."),
+		}),
+		outputSchema: z.object({
+			job_id: z.string(),
+			job_type: z.string(),
+			has_receipt: z.boolean(),
+			verdict: nullableString.describe("The verify verdict the receipt seals: pass, warn or fail. Null without a receipt."),
+			plan_sha256: nullableString.describe("The plan digest the receipt signs. Null without a receipt."),
+			signature: z
+				.object({
+					algorithm: z.string(),
+					key_id: nullableString,
+					verified: z.boolean().describe("The signature matches the receipt under some key; trust says whose."),
+					trust: z
+						.string()
+						.describe(
+							"org (your organization's recorded key), platform (the Alethia platform key), self (intact, but no vouched key) or none (unsigned, or altered after signing).",
+						),
+					reason: z.string(),
+				})
+				.nullable()
+				.describe("Null without a receipt."),
+			ok: z.boolean().describe("True only when the signature verified against a vouched key."),
+			receipt: jsonObject.nullable().describe("The signed receipt as the runner stored it, with its report."),
+		}),
+		replaces: [],
+	},
+
 	catalog: {
 		title: "Service catalog",
 		description:

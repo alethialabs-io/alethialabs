@@ -11,10 +11,22 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/evidence/receipt-verify", () => ({
+	verifyReceiptSignature: vi.fn(() => ({
+		algorithm: "ed25519",
+		key_id: "0123456789abcdef",
+		verified: true,
+		trust: "platform",
+		reason: "signature verified against the Alethia platform key",
+		ok: true,
+	})),
+}));
 
 import { capVerifyReport, createReadHandlers, isoOrNull, type ReadDeps, toJsonObject } from "@/lib/ai/mcp/reads";
 import { jsonBytes, RESULT_FIELD_BYTES } from "@/lib/ai/mcp/result-cap";
-import type { HandlerContext } from "@/lib/ai/mcp/served";
+import { ActionRefusal } from "@/lib/actions/result";
+import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { type HandlerContext, McpToolRefusal } from "@/lib/ai/mcp/served";
 
 const CTX: HandlerContext = {
 	actor: { userId: "user-1", orgId: "org-1", credential: "agent_oauth", credentialRef: "client-1" },
@@ -46,6 +58,8 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		designRevision: unexpected("designRevision"),
 		getPlanResult: unexpected("getPlanResult"),
 		planFacts: unexpected("planFacts"),
+		jobEvidence: unexpected("jobEvidence"),
+		trustedSigningKeys: unexpected("trustedSigningKeys"),
 		listServices: unexpected("listServices"),
 		listServiceOptions: unexpected("listServiceOptions"),
 		cidrForHosts: unexpected("cidrForHosts"),
@@ -644,5 +658,74 @@ describe("the 64 KB cap on unbounded documents", () => {
 		expect(capped.checks.length + omitted).toBe(120);
 		expect(capped.summary).toEqual({ pass: 119, fail: 1 });
 		expect(jsonBytes(doc)).toBeLessThanOrEqual(RESULT_FIELD_BYTES);
+	});
+});
+
+describe("get_evidence", () => {
+	const JOB = "4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04";
+	const RECEIPT = {
+		receipt: { version: "1", plan_sha256: "a".repeat(64), verdict: "pass" },
+		algorithm: "ed25519",
+		key_id: "0123456789abcdef",
+		signature: "c2ln",
+		public_key: "cHVi",
+	};
+
+	it("answers the receipt and the server's signature verdict against the vouched keys", async () => {
+		const keys = [{ key_id: "0123456789abcdef", public_key: "cHVi", source: "platform" }];
+		const d = deps({
+			jobEvidence: vi.fn(async () => ({ job_type: "PLAN", receipt: RECEIPT })),
+			trustedSigningKeys: vi.fn(async () => keys),
+		});
+		expect(await call(d, "get_evidence", { job_id: JOB })).toEqual({
+			job_id: JOB,
+			job_type: "PLAN",
+			has_receipt: true,
+			verdict: "pass",
+			plan_sha256: "a".repeat(64),
+			signature: {
+				algorithm: "ed25519",
+				key_id: "0123456789abcdef",
+				verified: true,
+				trust: "platform",
+				reason: "signature verified against the Alethia platform key",
+			},
+			ok: true,
+			receipt: RECEIPT,
+		});
+		expect(verifyReceiptSignature).toHaveBeenCalledWith(RECEIPT, keys);
+	});
+
+	it("answers has_receipt false for a job that carries none, without reading the keys", async () => {
+		const d = deps({ jobEvidence: vi.fn(async () => ({ job_type: "BUILD", receipt: null })) });
+		expect(await call(d, "get_evidence", { job_id: JOB })).toMatchObject({
+			has_receipt: false,
+			signature: null,
+			ok: false,
+			receipt: null,
+		});
+		expect(d.trustedSigningKeys).not.toHaveBeenCalled();
+	});
+
+	it("verifies against the error, not a refusal, when the caller may not read the key set", async () => {
+		const d = deps({
+			jobEvidence: vi.fn(async () => ({ job_type: "PLAN", receipt: RECEIPT })),
+			trustedSigningKeys: vi.fn(async () => Promise.reject(new Error("Forbidden"))),
+		});
+		await call(d, "get_evidence", { job_id: JOB });
+		expect(verifyReceiptSignature).toHaveBeenLastCalledWith(RECEIPT, expect.objectContaining({ message: "Forbidden" }));
+	});
+
+	it("refuses an id that names no visible job as not found, before reading anything for a non-UUID", async () => {
+		const d = deps({ jobEvidence: vi.fn(async () => Promise.reject(new ActionRefusal("not-found", "Job not found."))) });
+		await expect(call(d, "get_evidence", { job_id: JOB })).rejects.toMatchObject({ code: "not_found" });
+		await expect(call(d, "get_evidence", { job_id: "my-job" })).rejects.toBeInstanceOf(McpToolRefusal);
+		expect(d.jobEvidence).toHaveBeenCalledTimes(1);
+	});
+
+	it("passes on a failure that is not a not-found refusal, rather than calling it a missing job", async () => {
+		const boom = new Error("database unavailable");
+		const d = deps({ jobEvidence: vi.fn(async () => Promise.reject(boom)) });
+		await expect(call(d, "get_evidence", { job_id: JOB })).rejects.toBe(boom);
 	});
 });
