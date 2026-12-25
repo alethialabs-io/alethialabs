@@ -23,6 +23,8 @@ vi.mock("@/app/server/actions/projects", () => ({
 vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(async () => ({ userId: "u1", orgId: "o1" })) }));
 vi.mock("@/lib/git/change-pr/request", () => ({ requestChangePullRequest: vi.fn() }));
+vi.mock("@/lib/cli/project-access", () => ({ resolveCliProjectAuthorized: vi.fn() }));
+vi.mock("@/lib/environments/add-environment", () => ({ addProjectEnvironment: vi.fn(), findEnvironmentByName: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({
 	designKeyHash: vi.fn(),
 	findKeyedDesignWrite: vi.fn(),
@@ -32,6 +34,8 @@ vi.mock("@/lib/ai/mcp/design-store", () => ({
 
 import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
 import { defaultDesignDeps } from "@/lib/ai/mcp/design-deps";
+import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
 import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { authorize } from "@/lib/authz/guard";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
@@ -131,5 +135,40 @@ describe("defaultDesignDeps.openChangePullRequest", () => {
 		expect(result).toMatchObject({ ok: false, reason: "not_found" });
 		expect(authorize).not.toHaveBeenCalled();
 		expect(requestChangePullRequest).not.toHaveBeenCalled();
+	});
+});
+
+describe("defaultDesignDeps.createEnvironment", () => {
+	const ACTOR = { userId: "u1", orgId: "o1", credential: "agent_oauth" as const, credentialRef: "c1" };
+	const INPUT = { name: "staging", stage: "staging" as const, placement_mode: "namespace" as const };
+	const ENV = { id: "e2", name: "staging" } as never;
+
+	it("resolves the project with the CLI route's resolver and verb, and adds through the shared add", async () => {
+		vi.mocked(resolveCliProjectAuthorized).mockResolvedValueOnce({ id: "p1" } as never);
+		vi.mocked(findEnvironmentByName).mockResolvedValueOnce(null);
+		vi.mocked(addProjectEnvironment).mockResolvedValueOnce({ ok: true, environment: ENV });
+		expect(await defaultDesignDeps.createEnvironment(ACTOR, "api", INPUT)).toEqual({ ok: true, environment: ENV });
+		expect(resolveCliProjectAuthorized).toHaveBeenCalledWith(ACTOR, "api", "edit");
+		expect(addProjectEnvironment).toHaveBeenCalledWith(ACTOR, "p1", INPUT);
+	});
+
+	it("answers a project it may not edit as not found, and adds nothing", async () => {
+		vi.mocked(resolveCliProjectAuthorized).mockResolvedValueOnce(null);
+		expect(await defaultDesignDeps.createEnvironment(ACTOR, "p9", INPUT)).toEqual({ status: "not_found" });
+		expect(addProjectEnvironment).not.toHaveBeenCalled();
+	});
+
+	it("answers an environment already of that name, and adds nothing", async () => {
+		vi.mocked(resolveCliProjectAuthorized).mockResolvedValueOnce({ id: "p1" } as never);
+		vi.mocked(findEnvironmentByName).mockResolvedValueOnce(ENV);
+		expect(await defaultDesignDeps.createEnvironment(ACTOR, "p1", INPUT)).toEqual({ status: "exists", environment: ENV });
+		expect(addProjectEnvironment).not.toHaveBeenCalled();
+	});
+
+	it("answers the winner of a concurrent add of the same name", async () => {
+		vi.mocked(resolveCliProjectAuthorized).mockResolvedValueOnce({ id: "p1" } as never);
+		vi.mocked(findEnvironmentByName).mockResolvedValueOnce(null).mockResolvedValueOnce(ENV);
+		vi.mocked(addProjectEnvironment).mockResolvedValueOnce({ ok: false, reason: "name_taken", message: "taken" });
+		expect(await defaultDesignDeps.createEnvironment(ACTOR, "p1", INPUT)).toEqual({ status: "exists", environment: ENV });
 	});
 });

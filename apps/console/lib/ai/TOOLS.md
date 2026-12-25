@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 47 tools an outside agent
-  is offered over the remote MCP server: 27 core tools and the 20 of the `access` group. All 47 have
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 48 tools an outside agent
+  is offered over the remote MCP server: 28 core tools and the 20 of the `access` group. All 48 have
   a handler and are served under their own names; each core read answers through the in-app tools
   it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx` and the tool pages it links) is checked against
   the contract by `tests/lib/ai/mcp/docs-reference.test.ts`.
@@ -38,7 +38,8 @@ schema, answering structured content and the same JSON as text. Their handlers l
   which is the console delete dialog's own read (`lib/rpc/procedures/deletion.ts`) with the dialog's
   sentences per row (`lib/deletion/describe.ts`).
 - **Design** (`lib/ai/mcp/design.ts`): `validate_design`, `apply_design_patch`, `create_project`,
-  `open_change_pull_request`. A design is the document the canvas saves (`designSaveSchema`); the writes go through
+  `create_environment`, `open_change_pull_request`. `create_environment` is `alethia project env add`
+  (`lib/environments/add-environment.ts`, which the CLI route calls too). A design is the document the canvas saves (`designSaveSchema`); the writes go through
   `updateProjectDesign` and `tryCreateProject`, and every problem a caller can fix comes back in
   `errors`. A design's revision is the id of its latest design-write audit row; a stale
   `base_revision` is a conflict. A repeated idempotency key answers with the first result, because
@@ -131,6 +132,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `validate_design` | read | read | design | T/F/T/F | — |
 | `apply_design_patch` | design | write | design | F/F/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
+| `create_environment` | design | write | design | F/F/T/F | — |
 | `open_change_pull_request` | design | write | design | F/F/T/T | — |
 | `read_proposal` | read | read | design | T/F/T/F | — |
 | `decide_proposal_change` | design | write | design | F/F/F/F | — |
