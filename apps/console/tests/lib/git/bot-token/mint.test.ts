@@ -166,6 +166,23 @@ describe("botReadTokenForOrg — GitLab", () => {
 		expect(stored?.values).toMatchObject({ token_id: "7", rotated_at: NOW, last_error: null });
 	});
 
+	it("rotates a dedicated bot user's personal token through the personal self-rotate endpoint", async () => {
+		findCoveringCredential.mockResolvedValue({
+			id: "cred-1",
+			provider: "gitlab",
+			namespace: "acme/platform",
+			kind: "gitlab_personal_token",
+			status: "active",
+		});
+		row = gitlabRow(25 * HOUR);
+		const fetchImpl = fakeFetch(200, ROTATED);
+		expect(await mint(GITLAB_REPO, fetchImpl)).toMatchObject({ kind: "token", token: "CANARY-rotated", username: "oauth2" });
+		const [url, init] = fetchImpl.mock.calls[0];
+		expect(url).toBe("https://code.acme.example/api/v4/personal_access_tokens/self/rotate");
+		expect(init.headers).toMatchObject({ "PRIVATE-TOKEN": "CANARY-current" });
+		expect(sealedFields(writes.find((w) => w.values.secret !== undefined)?.values.secret)).toEqual({ token: "CANARY-rotated" });
+	});
+
 	it("rotates a credential never rotated by the console", async () => {
 		row = gitlabRow(0, { rotated_at: null });
 		const fetchImpl = fakeFetch(200, ROTATED);

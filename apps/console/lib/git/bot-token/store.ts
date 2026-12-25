@@ -8,7 +8,10 @@
 //
 // SAVING VERIFIES BY USING THE CREDENTIAL. A GitLab token is rotated at once, which proves it is
 // valid, belongs to the group or project named and may rotate itself — and replaces the copy the
-// person pasted, so the only live copy is the console's. A Bitbucket consumer mints a token, which
+// person pasted, so the only live copy is the console's. A bot user's personal access token is first
+// read without changing it (its scopes), and its account checked through the saving person's own
+// GitLab link (./gitlab.ts, checkGitlabBotAccount): not their own account, not an administrator, and
+// Reporter or Developer in the namespace — never Maintainer or Owner. Only then is it rotated. A Bitbucket consumer mints a token, which
 // proves its key and secret, and that token must be able to see a private repository of the workspace
 // named, which only a member can (./bitbucket.ts). Either way the scopes are checked against exactly
 // what ArgoCD needs, and a wider credential is refused.
@@ -35,8 +38,11 @@ import { bitbucketScopeProblem, checkBitbucketWorkspace, mintBitbucketToken } fr
 import {
 	type FetchLike,
 	type GitlabTokenOwner,
+	checkGitlabBotAccount,
 	gitlabExpiryDate,
+	gitlabKindFor,
 	gitlabScopeProblem,
+	inspectGitlabTokenSelf,
 	revokeGitlabTokenSelf,
 	rotateGitlabToken,
 } from "./gitlab";
@@ -186,11 +192,56 @@ async function upsertCredential(w: CredentialWrite): Promise<GitBotCredentialSum
 }
 
 /**
- * Saves a GitLab group or project access token for `path`. The token is rotated first (see the file
- * header); a token whose rotated replacement has the wrong scopes is revoked again and refused.
+ * The checks a bot user's personal access token passes before it is rotated: GitLab must describe it
+ * as a personal access token with exactly the two scopes, and its account must look like a dedicated
+ * bot for `namespace` (see ./gitlab.ts). Nothing here changes the token, so every refusal says the
+ * pasted token still works. Null when it passes.
+ */
+async function botUserPreflight(
+	input: { gitlabBaseUrl: string; token: string; namespace: string; checkerToken: string | null },
+	fetchImpl: FetchLike,
+): Promise<GitBotSaveRefusal | null> {
+	const self = await inspectGitlabTokenSelf({ gitlabBaseUrl: input.gitlabBaseUrl, token: input.token }, fetchImpl);
+	if (!self.ok) return { ok: false, field: "token", message: self.message };
+	const scopeProblem = gitlabScopeProblem(self.value.scopes);
+	if (scopeProblem !== null) {
+		return { ok: false, field: "token", message: `${scopeProblem} Alethia did not change the token; revoke it in GitLab.` };
+	}
+	if (input.checkerToken === null) {
+		return {
+			ok: false,
+			field: null,
+			message: `Connect your own GitLab account on this page first. Alethia uses it once, to check the bot account's role in ${input.namespace}.`,
+		};
+	}
+	const account = await checkGitlabBotAccount(
+		{ gitlabBaseUrl: input.gitlabBaseUrl, checkerToken: input.checkerToken, botUserId: self.value.userId, path: input.namespace },
+		fetchImpl,
+	);
+	if (!account.ok) {
+		const fieldName = account.reason === "not_found" ? "namespace" : account.reason === "refused" ? "token" : null;
+		return { ok: false, field: fieldName, message: account.message };
+	}
+	return null;
+}
+
+/**
+ * Saves a GitLab group or project access token for `path`, or a dedicated bot user's personal access
+ * token (`owner: "user"`). A personal token passes {@link botUserPreflight} first, which needs the
+ * saving person's own GitLab token (`checkerToken`). The token is then rotated (see the file header);
+ * a token whose rotated replacement has the wrong scopes is revoked again and refused.
  */
 export async function saveGitlabBotCredential(
-	input: { orgId: string; userId: string; owner: GitlabTokenOwner; path: string; token: string; now?: Date },
+	input: {
+		orgId: string;
+		userId: string;
+		owner: GitlabTokenOwner;
+		path: string;
+		token: string;
+		/** The saving person's own GitLab token; read only for `owner: "user"`. */
+		checkerToken?: string | null;
+		now?: Date;
+	},
 	fetchImpl: FetchLike = fetch,
 ): Promise<GitBotSaveResult> {
 	const namespace = normalizeNamespace("gitlab", input.path);
@@ -202,6 +253,14 @@ export async function saveGitlabBotCredential(
 	const gitlabBaseUrl = configuredGitProviderHosts().gitlabBaseUrl;
 	const token = input.token.trim();
 	if (!token) return { ok: false, field: "token", message: "Paste the access token." };
+
+	if (input.owner === "user") {
+		const refused = await botUserPreflight(
+			{ gitlabBaseUrl, token, namespace, checkerToken: input.checkerToken ?? null },
+			fetchImpl,
+		);
+		if (refused !== null) return refused;
+	}
 
 	const rotated = await rotateGitlabToken(
 		{ gitlabBaseUrl, owner: input.owner, path: namespace, token, expiresOn: gitlabExpiryDate(input.now ?? new Date()) },
@@ -226,7 +285,7 @@ export async function saveGitlabBotCredential(
 		provider: "gitlab",
 		host,
 		namespace,
-		kind: input.owner === "group" ? "gitlab_group_token" : "gitlab_project_token",
+		kind: gitlabKindFor(input.owner),
 		clientId: null,
 		secret: { token: rotated.value.token },
 		tokenId: rotated.value.tokenId,

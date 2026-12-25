@@ -1,0 +1,2 @@
+ALTER TABLE "git_bot_credentials" DROP CONSTRAINT "git_bot_credentials_token_kind";--> statement-breakpoint
+ALTER TABLE "git_bot_credentials" ADD CONSTRAINT "git_bot_credentials_token_kind" CHECK ("git_bot_credentials"."token_kind" IN ('gitlab_group_token', 'gitlab_project_token', 'gitlab_personal_token', 'bitbucket_oauth_consumer'));
