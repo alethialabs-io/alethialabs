@@ -262,6 +262,25 @@ describe("planPhase", () => {
 		[{ status: "CANCELLED", current: false, staleReason: "plan-not-succeeded" }, "cancelled"],
 		[{ current: false, staleReason: "design-changed" }, "design-changed"],
 		[{ current: false, staleReason: "run-since-plan" }, "run-since"],
+		[{ current: false, staleReason: "run-since-plan", deployed: null }, "run-since"],
+		// The plan's own deploy, the only run since, succeeded: it is spent by being deployed.
+		[
+			{
+				current: false,
+				staleReason: "run-since-plan",
+				deployed: { jobId: "deploy-1", completedAt: "2026-12-23T10:00:00.000Z", clusterId: null },
+			},
+			"deployed",
+		],
+		// A design saved since outranks the deploy: the board must say the design moved.
+		[
+			{
+				current: false,
+				staleReason: "design-changed",
+				deployed: { jobId: "deploy-1", completedAt: null, clusterId: null },
+			},
+			"design-changed",
+		],
 		[{}, "current"],
 	])("reads %j as %s", (over, phase) => {
 		expect(planPhase(serverPlan(over), "ready")).toBe(phase);
@@ -316,6 +335,7 @@ describe("deployBlock: why Deploy is disabled", () => {
 			"current",
 			"design-changed",
 			"run-since",
+			"deployed",
 		];
 		const open = phases.filter((phase) => deployBlock(deploy({ gate: NO_PLAN, phase })) === null);
 		expect(open).toEqual([]);
@@ -340,6 +360,7 @@ describe("deployBlock: why Deploy is disabled", () => {
 			"run-plan",
 		],
 		["something ran since", { gate: NO_PLAN, phase: "run-since" }, "run-since-plan", "run-plan"],
+		["the plan is deployed", { gate: NO_PLAN, phase: "deployed" }, "plan-deployed", "run-plan"],
 		[
 			"the cloud is not available",
 			{ refusal: { reason: "cloud-not-offered", message: "Alibaba Cloud is not available here." } },

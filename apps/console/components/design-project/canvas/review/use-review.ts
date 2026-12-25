@@ -196,7 +196,8 @@ export function useReview(scope: ReviewScope): ReviewController {
 		phase === "cancelled" ||
 		phase === "current" ||
 		phase === "design-changed" ||
-		phase === "run-since";
+		phase === "run-since" ||
+		phase === "deployed";
 	const planJobId = server?.planJobId ?? null;
 	const resultQuery = useQuery({
 		...orpc.jobs.planResult.queryOptions({ input: { id: planJobId ?? "" } }),

@@ -65,6 +65,7 @@ const CASES: [string, Partial<DeployFacts>][] = [
 	["plan cancelled", { gate: NO_PLAN, phase: "cancelled" }],
 	["design changed", { gate: NO_PLAN, phase: "design-changed" }],
 	["run since plan", { gate: NO_PLAN, phase: "run-since" }],
+	["plan deployed", { gate: NO_PLAN, phase: "deployed" }],
 	["not reviewed", { gate: NO_PLAN, phase: "current" }],
 ];
 
