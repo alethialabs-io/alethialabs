@@ -13,6 +13,8 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { useState, type ReactNode } from "react";
 import { RegionError } from "@repo/ui/region-error";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
+import { PlanUnpriced } from "@/components/jobs/plan-unpriced";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { PlanResource } from "@/lib/plan/parse-plan";
 import { footprintOfStatus, type RegionMove, reviewRegionMove } from "@/lib/projects/region-move";
@@ -201,10 +203,16 @@ function PlanStatus({ review }: { review: ReviewController }) {
 						badge={<StatusBadge status="failed" label={t("badge.failed")} />}
 						text={t("failed")}
 					/>
-					{review.planError && (
-						<p className="break-words border border-border bg-surface-sunken px-2.5 py-1.5 font-mono text-ui-xs">
-							{review.planError}
-						</p>
+					{/* The same summary the plan's job page shows: the runner's hint or the first cause a
+					    person can act on, the errors grouped by cause, the raw error one click away. */}
+					{review.planFailure && (
+						<JobFailureSummary
+							logs={review.planFailure.logs}
+							errorMessage={review.planFailure.errorMessage}
+							executionMetadata={review.planFailure.executionMetadata}
+							inset={false}
+							logBelow={false}
+						/>
 					)}
 					{server?.planJobId && (
 						<JobLink jobId={server.planJobId} variant="link">
@@ -265,6 +273,7 @@ function PlanLine({ badge, text }: { badge: ReactNode; text: string }) {
 /** A finished plan: whether it is still the one to deploy, its counts, its resources, its cost. */
 function PlanResult({ review }: { review: ReviewController }) {
 	const t = useTranslations("design.reviewPlan");
+	const tCost = useTranslations("jobs.planCost");
 	const { phase, server, resources } = review;
 	const [showAll, setShowAll] = useState(false);
 	const formatLocale = useFormatLocale();
@@ -356,13 +365,14 @@ function PlanResult({ review }: { review: ReviewController }) {
 				</Button>
 			)}
 
+			{/* The estimate style the plan's job page uses: one plan's cost reads one way everywhere. */}
 			<p className="text-ui-md">
-				<span className="text-muted-foreground">{t("costAfter")} </span>
-				{server.cost && server.cost.totalMonthly !== null
-					? formatMonthlyRate(server.cost.totalMonthly, "exact", server.cost.currency)
-					: server.costUnpricedReason
-						? t(`notPricedBecause.${server.costUnpricedReason}`)
-						: t("notPriced")}
+				<span className="text-muted-foreground">{tCost("label")} </span>
+				{server.cost && server.cost.totalMonthly !== null ? (
+					formatMonthlyRate(server.cost.totalMonthly, "estimate", server.cost.currency)
+				) : (
+					<PlanUnpriced reason={server.costUnpricedReason} selfHostedRunner={server.runnerOperator === "self"} />
+				)}
 			</p>
 		</div>
 	);

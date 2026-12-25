@@ -897,7 +897,8 @@ export interface ExecutionMetadata {
 	// FAILED jobs: the runner's classification of why (apps/runner withCapacityFailure /
 	// withAccountSetupFailure / withPermissionFailure) — `cloud_capacity`, `cloud_account_setup`,
 	// `cloud_account_restricted`, `cloud_quota` or `cloud_permission` — and the user's next step as a
-	// clause. Read by the job page's failure summary (jobs/[id]/job-failure-summary.tsx).
+	// clause. Read by the failure summary the job page and the board share
+	// (components/jobs/job-failure-summary.tsx).
 	failure_class?: string;
 	failure_hint?: string;
 	// DEPLOY + DETECT_DRIFT jobs (#574): GitOps wiring outcome + apps-Application health
