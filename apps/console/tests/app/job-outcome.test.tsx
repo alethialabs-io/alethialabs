@@ -194,7 +194,7 @@ describe("JobOutcome — no structured result", () => {
 		["no metadata at all", "DETECT_DRIFT", null],
 		["a drift job from before the posture existed", "DETECT_DRIFT", { cluster_ready: true }],
 		["a plan job with no stored plan", "PLAN", { plan_completed: true }],
-		["a job type that has no result block", "DEPLOY", { drift_posture: IN_SYNC, plan_result: PLAN_RESULT }],
+		["a job type that has no result block", "BUILD", { drift_posture: IN_SYNC, plan_result: PLAN_RESULT }],
 		["metadata that is not an object", "PLAN", "not-an-object"],
 	])("keeps the plain sentence for %s", (_, jobType, metadata) => {
 		renderOutcome(jobType, metadata);
@@ -208,6 +208,56 @@ describe("JobOutcome — no structured result", () => {
 		expect(
 			readJobResult({ job_type: "DETECT_DRIFT", status: "FAILED", execution_metadata: { drift_posture: IN_SYNC } }),
 		).toBeNull();
+	});
+});
+
+// A successful deploy's page said only "Job completed successfully." (2026-12-23): nothing on it led
+// to the cluster it built, the receipt that proves it, or the board it was deployed from.
+describe("JobOutcome — a deploy", () => {
+	const TARGET = { org: "acme", projectSlug: "payments", environmentId: "env-1", clusterId: "cluster-1" };
+
+	it("is a deploy result whatever its metadata holds, including none", () => {
+		for (const metadata of [null, {}, { gitops_status: { manifest_warnings: ["x"] } }]) {
+			expect(readJobResult({ job_type: "DEPLOY", status: "SUCCESS", execution_metadata: metadata })).toEqual({ kind: "deploy" });
+		}
+	});
+
+	it("has no result for a deploy that did not succeed", () => {
+		expect(readJobResult({ job_type: "DEPLOY", status: "FAILED", execution_metadata: null })).toBeNull();
+	});
+
+	it("says it deployed, and links the cluster, the Evidence receipt and the project's board", () => {
+		render(<JobOutcome job={{ job_type: "DEPLOY", status: "SUCCESS", execution_metadata: null }} target={TARGET} />);
+
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Deployed");
+		expect(screen.queryByText("Job completed successfully.")).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open the cluster" })).toHaveAttribute("href", "/acme/~/clusters?selected=cluster-1");
+		expect(screen.getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
+			"href",
+			"/acme/~/evidence?selected=env-1&tab=receipt",
+		);
+		expect(screen.getByRole("link", { name: "Open the project's board" })).toHaveAttribute(
+			"href",
+			"/acme/payments/architecture?environment_id=env-1",
+		);
+	});
+
+	it("leaves out a link it has no target for, rather than pointing somewhere general", () => {
+		render(
+			<JobOutcome
+				job={{ job_type: "DEPLOY", status: "SUCCESS", execution_metadata: null }}
+				target={{ ...TARGET, clusterId: null, projectSlug: null }}
+			/>,
+		);
+		expect(screen.queryByRole("link", { name: "Open the cluster" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "Open the project's board" })).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "See the Evidence receipt" })).toBeInTheDocument();
+	});
+
+	it("shows no links at all without a target", () => {
+		renderOutcome("DEPLOY", null);
+		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Deployed");
+		expect(screen.queryByRole("link")).not.toBeInTheDocument();
 	});
 });
 
