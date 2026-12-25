@@ -193,6 +193,7 @@ describe("buildMcpServer — what is listed", () => {
 		expect(build(["read", "design"]).names.filter((n) => WRITES.includes(n))).toEqual([
 			"apply_design_patch",
 			"create_project",
+			"create_environment",
 			"decide_proposal_change",
 			"place_proposal",
 		]);
