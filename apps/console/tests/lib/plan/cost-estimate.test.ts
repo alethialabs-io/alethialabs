@@ -5,7 +5,7 @@
 // reason only when the runner recorded one in its own shape; anything else is "no reason known".
 
 import { describe, expect, it } from "vitest";
-import { readUnpricedReason } from "@/lib/plan/cost-estimate";
+import { readUnpricedReason, unpricedSentence } from "@/lib/plan/cost-estimate";
 
 describe("readUnpricedReason", () => {
 	it.each(["no_pricing_key", "estimate_failed", "no_result"] as const)("reads %s", (reason) => {
@@ -24,5 +24,24 @@ describe("readUnpricedReason", () => {
 		["unpriced with no reason", { status: "unpriced" }],
 	])("%s answers no reason rather than an invented one", (_name, value) => {
 		expect(readUnpricedReason(value)).toBeNull();
+	});
+});
+
+// The pricing key is an environment variable on the runner. Naming it to someone who does not run
+// the runner (an Alethia-operated one) hands them a step they cannot take (2026-12-23).
+describe("unpricedSentence", () => {
+	it("names the pricing key only to a self-hosted runner's owner", () => {
+		expect(unpricedSentence("no_pricing_key", true)).toBe("no_pricing_key");
+		expect(unpricedSentence("no_pricing_key", false)).toBe("pricing_unavailable");
+	});
+
+	it.each(["estimate_failed", "no_result"] as const)("says %s the same way whoever runs the runner", (reason) => {
+		expect(unpricedSentence(reason, true)).toBe(reason);
+		expect(unpricedSentence(reason, false)).toBe(reason);
+	});
+
+	it("a plan with no recorded reason invents none", () => {
+		expect(unpricedSentence(null, true)).toBe("unknown");
+		expect(unpricedSentence(null, false)).toBe("unknown");
 	});
 });
