@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
 	handlers: {} as Record<string, FakeHandler>,
 	download: vi.fn(),
 	release: vi.fn(),
+	downloadRunner: vi.fn(),
+	releaseRunner: vi.fn(),
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/lib/rpc/client", async () => {
@@ -35,6 +37,8 @@ vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/app/server/actions/deletion", () => ({
 	downloadHandoverBundle: h.download,
 	releaseEnvironmentAction: h.release,
+	downloadRunnerHandoverBundle: h.downloadRunner,
+	releaseRunnerAction: h.releaseRunner,
 }));
 
 import { type DeleteBlockersTarget, useDeleteBlockers } from "@/components/deletion/delete-blockers";
@@ -42,6 +46,7 @@ import { ReleaseDialog } from "@/components/deletion/release-dialog";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const E = "22222222-2222-4222-8222-222222222222";
+const R = "44444444-4444-4444-8444-444444444444";
 
 /** An environment blocker on project `shop`. */
 function env(name: string, over: Partial<Extract<DeleteBlocker, { kind: "environment" }>> = {}): DeleteBlocker {
@@ -61,6 +66,17 @@ function env(name: string, over: Partial<Extract<DeleteBlocker, { kind: "environ
 	};
 }
 
+/** A runner Alethia deployed, still holding resources. */
+const RUNNER: DeleteBlocker = {
+	kind: "runner",
+	ref: "eu-runner",
+	runnerId: R,
+	runnerName: "eu-runner",
+	resources: 3,
+	cloudIdentityId: null,
+	resolve: ["destroy", "release"],
+};
+
 /** Renders the hook's gate and blocked flag for `target`. */
 function Harness({ target }: { target: DeleteBlockersTarget }) {
 	const { gate, blocked } = useDeleteBlockers(target, true, "project");
@@ -78,9 +94,9 @@ function withClient(ui: ReactNode) {
 	return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-/** Serves `view` as the blocker read. */
-function serve(view: Omit<DeleteBlockersView, "subjectId">) {
-	h.handlers["deletion.blockers"] = async () => ({ subjectId: P, ...view });
+/** Serves `view` as the blocker read; no runner permissions unless given. */
+function serve(view: Omit<DeleteBlockersView, "subjectId" | "runnerMay"> & Partial<Pick<DeleteBlockersView, "runnerMay">>) {
+	h.handlers["deletion.blockers"] = async () => ({ subjectId: P, runnerMay: {}, ...view });
 }
 
 beforeEach(() => {
@@ -150,6 +166,33 @@ describe("useDeleteBlockers", () => {
 		withClient(<Harness target={{ kind: "project", projectId: P }} />);
 		expect(await screen.findByText(/needs permissions your role does not have/)).toBeTruthy();
 	});
+
+	it("an owner releases a deployed runner from its row (#9932); Runners stays linked for a destroy", async () => {
+		const user = userEvent.setup();
+		serve({ blockers: [RUNNER], may: {}, runnerMay: { [R]: { destroy: true, release: true } } });
+		withClient(<Harness target={{ kind: "organization" }} />);
+		await screen.findByText("eu-runner");
+		expect(screen.getByText(/Destroy it from Runners, or release it/)).toBeTruthy();
+		expect(screen.getByRole("link", { name: "Open runners" }).getAttribute("href")).toMatch(/\/runners$/);
+		await user.click(screen.getByRole("button", { name: "Release runner" }));
+		expect(await screen.findByText("Release runner eu-runner")).toBeTruthy();
+	});
+
+	it("someone who may destroy a runner but not release it is told why Release is not offered", async () => {
+		serve({ blockers: [RUNNER], may: {}, runnerMay: { [R]: { destroy: true, release: false } } });
+		withClient(<Harness target={{ kind: "organization" }} />);
+		await screen.findByText("eu-runner");
+		expect(screen.queryByRole("button", { name: "Release runner" })).toBeNull();
+		expect(screen.getByText(/Releasing eu-runner needs the Release runners permission/)).toBeTruthy();
+	});
+
+	it("a viewer sees a runner row and is told it can resolve none of it", async () => {
+		serve({ blockers: [RUNNER], may: {} });
+		withClient(<Harness target={{ kind: "organization" }} />);
+		await screen.findByText("eu-runner");
+		expect(screen.queryByRole("button", { name: "Release runner" })).toBeNull();
+		expect(screen.getByText(/Destroying or releasing eu-runner needs permissions your role does not have/)).toBeTruthy();
+	});
 });
 
 describe("ReleaseDialog", () => {
@@ -165,7 +208,12 @@ describe("ReleaseDialog", () => {
 		});
 		h.release.mockResolvedValue({ ok: true, data: { resources: 47 } });
 		withClient(
-			<ReleaseDialog open onOpenChange={() => {}} projectId={P} environmentId={E} environmentRef="shop/prod" resources={47} />,
+			<ReleaseDialog
+				open
+				onOpenChange={() => {}}
+				target={{ kind: "environment", projectId: P, environmentId: E, ref: "shop/prod" }}
+				resources={47}
+			/>,
 		);
 		const releaseButton = screen.getByRole("button", { name: "Release prod" });
 		expect(releaseButton.hasAttribute("disabled")).toBe(true);
@@ -198,7 +246,12 @@ describe("ReleaseDialog", () => {
 			data: { fileName: "b.tar.gz", base64: "AQID", sha256: DIGEST, resources: 47, sizeBytes: 3 },
 		});
 		withClient(
-			<ReleaseDialog open onOpenChange={() => {}} projectId={P} environmentId={E} environmentRef="shop/prod" resources={47} />,
+			<ReleaseDialog
+				open
+				onOpenChange={() => {}}
+				target={{ kind: "environment", projectId: P, environmentId: E, ref: "shop/prod" }}
+				resources={47}
+			/>,
 		);
 		await user.click(screen.getByRole("button", { name: "Download" }));
 		await screen.findByText(/sha256/);
@@ -207,6 +260,46 @@ describe("ReleaseDialog", () => {
 		await user.type(screen.getByRole("textbox", { name: /to confirm/ }), "prod");
 		await user.click(screen.getByRole("button", { name: "Release prod" }));
 		await screen.findByText("Type shop/prod exactly to confirm");
+		expect(h.release).not.toHaveBeenCalled();
+	});
+});
+
+describe("ReleaseDialog — a runner (#9932)", () => {
+	const DIGEST = "5d2f".padEnd(60, "0") + "e11a";
+
+	it("downloads the runner's bundle, then releases it with the reason and its typed name", async () => {
+		const user = userEvent.setup();
+		Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+		h.downloadRunner.mockResolvedValue({
+			ok: true,
+			data: { fileName: "eu-runner-runner-handover.tar.gz", base64: "AQID", sha256: DIGEST, resources: 3, sizeBytes: 3 },
+		});
+		h.releaseRunner.mockResolvedValue({ ok: true, data: { resources: 3 } });
+		withClient(
+			<ReleaseDialog open onOpenChange={() => {}} target={{ kind: "runner", runnerId: R, ref: "eu-runner" }} resources={3} />,
+		);
+		expect(screen.getByText("Release runner eu-runner")).toBeTruthy();
+		const releaseButton = screen.getByRole("button", { name: "Release eu-runner" });
+		expect(releaseButton.hasAttribute("disabled")).toBe(true);
+
+		await user.click(screen.getByRole("button", { name: "Download" }));
+		await screen.findByText(/sha256 5d2f…e11a/);
+		expect(h.downloadRunner).toHaveBeenCalledWith({ runnerId: R });
+		expect(h.download).not.toHaveBeenCalled();
+
+		await user.type(screen.getByRole("textbox", { name: /Say why/ }), "Our own Terraform runs it now");
+		await user.click(screen.getByRole("checkbox"));
+		await user.type(screen.getByRole("textbox", { name: /to confirm/ }), "eu-runner");
+		await user.click(screen.getByRole("button", { name: "Release eu-runner" }));
+
+		await waitFor(() =>
+			expect(h.releaseRunner).toHaveBeenCalledWith({
+				runnerId: R,
+				confirmRef: "eu-runner",
+				reason: "Our own Terraform runs it now",
+				bundleSha256: DIGEST,
+			}),
+		);
 		expect(h.release).not.toHaveBeenCalled();
 	});
 });

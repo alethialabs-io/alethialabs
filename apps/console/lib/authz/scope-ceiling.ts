@@ -82,7 +82,7 @@ export function requiredScopes(action: Action, resource: Resource): readonly Age
 		// credential needs the `destroy` scope to even ask. The ask itself is then held for a person's
 		// approval — scope is the ceiling, not the permission.
 		case "release":
-			return resource === "project" ? ["destroy"] : AGENT_SCOPES;
+			return resource === "project" || resource === "runner" ? ["destroy"] : AGENT_SCOPES;
 		case "test":
 		case "manage_identities":
 		case "manage_members":

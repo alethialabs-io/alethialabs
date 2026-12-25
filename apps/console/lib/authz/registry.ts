@@ -176,7 +176,7 @@ export interface PermissionDef {
 const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents"],
 	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode", "release"],
-	runner: ["view", "create", "edit", "destroy", "deploy"],
+	runner: ["view", "create", "edit", "destroy", "deploy", "release"],
 	cloud_identity: ["view", "manage_identities", "test"],
 	job: ["view", "create", "edit"],
 	connector: ["view", "manage_connectors"],
@@ -210,6 +210,10 @@ const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
 		"Switch a project from git back to the console, so edits no longer go through a pull request",
 	"project:release":
 		"Release a project's environments: Alethia stops managing them and destroys nothing, so their resources keep running in your cloud",
+	// The runner's sibling (#9932): a runner Alethia deployed stops being managed from here, its
+	// infrastructure keeps running in the customer's cloud. Owner-only for the same reasons.
+	"runner:release":
+		"Release a runner Alethia deployed: Alethia stops managing its infrastructure and destroys nothing, so it keeps running in your cloud",
 	"license:manage":
 		"See who this instance's license is issued to, check a license and read how to install it",
 };
@@ -231,6 +235,7 @@ const OWNER_ONLY_KEYS: readonly PermissionKey[] = [
 	"org:manage_agents",
 	"project:leave_git_mode",
 	"project:release",
+	"runner:release",
 	"license:manage",
 ];
 
@@ -250,7 +255,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
  *  CLI roles route and the roles-manager UI). Seeded onto the built-in `role` rows. */
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
-	admin: "Everything except billing, agent policy, the license, taking a project out of git and releasing environments.",
+	admin: "Everything except billing, agent policy, the license, taking a project out of git and releasing environments or runners.",
 	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
 	viewer: "Read-only access.",
 };
@@ -293,8 +298,8 @@ export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 	// Full control, including billing + member management.
 	owner: "*",
 	// Everything except billing, the org's agent policy (`org:manage_agents`), taking a project out
-	// of git (`project:leave_git_mode`) and releasing an environment (`project:release`) — each
-	// owner-only by default; see their entries in ACTIONS.
+	// of git (`project:leave_git_mode`) and releasing an environment or a runner (`project:release`,
+	// `runner:release`) — each owner-only by default; see their entries in ACTIONS.
 	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && !OWNER_ONLY_KEYS.includes(k)),
 	// Operate infrastructure (plan/deploy/destroy + view); not identities/members/billing.
 	// Also read alert config (operators care about ops alerts) but not mutate it, and read +

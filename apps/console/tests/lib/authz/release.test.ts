@@ -59,3 +59,28 @@ describe("project:release (#6927)", () => {
 		expect(project?.relations).toHaveProperty("perm_release");
 	});
 });
+
+describe("runner:release (#9932)", () => {
+	it("is a real permission on the runner, described in plain English", () => {
+		expect(isPermissionKey("runner:release")).toBe(true);
+		const def = PERMISSIONS.find((p) => p.key === "runner:release");
+		expect(def).toMatchObject({ resource: "runner", action: "release" });
+		expect(def?.description).toMatch(/destroys nothing/);
+	});
+
+	it("falls to the owner role only, and is not folded into destroy", () => {
+		expect(keysOf("owner")).toContain("runner:release");
+		expect(keysOf("admin")).not.toContain("runner:release");
+		expect(keysOf("operator")).not.toContain("runner:release");
+		expect(keysOf("viewer")).not.toContain("runner:release");
+		expect(keysOf("operator")).toContain("runner:destroy");
+		expect(keysOf("admin")).toContain("runner:destroy");
+	});
+
+	it("is a destroy-class ask, checked per runner in the ReBAC model", () => {
+		expect(requiredScopes("release", "runner")).toEqual(["destroy"]);
+		expect(toCheck("runner", "release", { orgId: "o-1", id: "r-1" })).toEqual({ object: "runner:r-1", relation: "can_release" });
+		const runner = buildAuthorizationModel().type_definitions.find((t) => t.type === "runner");
+		expect(runner?.relations).toHaveProperty("can_release");
+	});
+});
