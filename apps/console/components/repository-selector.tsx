@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { coerceEnum } from "@/lib/coerce";
-import { gitLinkFailureMessage } from "@/components/connectors/connectors-link-error";
+import {
+  LINK_ERROR_PARAM,
+  gitLinkFailureMessage,
+  linkCallbackFailureMessage,
+  linkErrorCallbackURL,
+} from "@/components/connectors/connectors-link-error";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -180,6 +185,28 @@ function sayGitHubAppReturn(tryAgain: string): void {
   if (notice.tone === "success") toast.success(notice.sentence, options);
   else if (notice.tone === "info") toast.info(notice.sentence, options);
   else toast.error(notice.sentence, options);
+}
+
+/** The one toast id every selector on a page shares, so a failed link's return is said once. */
+const LINK_RETURN_TOAST = "git-link-return";
+
+/**
+ * Says why a provider link started from this selector failed, once, when the OAuth round trip
+ * returned here through the link's `errorCallbackURL` (`?link_error=<provider>&error=<code>`), and
+ * removes those params from the address so a refresh does not say it again. The sentence is the
+ * one the connectors board shows for the same failure. Before this, a failed link left the picker
+ * for Better Auth's own error page and the person never came back to the form they were filling.
+ */
+function sayLinkReturn(): void {
+  const url = new URL(window.location.href);
+  const message = linkCallbackFailureMessage(url.searchParams);
+  if (message === null) return;
+  console.error("git link callback failed:", url.searchParams.get("error") ?? "no code");
+  url.searchParams.delete(LINK_ERROR_PARAM);
+  url.searchParams.delete("error");
+  url.searchParams.delete("error_description");
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  toast.error(message, { id: LINK_RETURN_TOAST });
 }
 
 /**
@@ -516,6 +543,7 @@ export function RepositorySelector({
   const sayInstallReturn = useEffectEvent(() => sayGitHubAppReturn(t("tryAgain")));
   useEffect(() => {
     sayInstallReturn();
+    sayLinkReturn();
   }, []);
 
   const handleProviderChange = async (provider: PublicGitProvider) => {
@@ -536,7 +564,11 @@ export function RepositorySelector({
       // stay server-configured.
       // GitHub asks for no extra scope (D7, GIT-G3): repositories come from the org's App, and the
       // link is the person's identity only.
-      const { error } = await authClient.linkSocial({ provider: providerName, callbackURL });
+      // A failure in the round trip (the provider, or Better Auth's callback) returns to this same
+      // page with the reason in the URL, which `sayLinkReturn` turns into a toast. Without it,
+      // Better Auth sends the person to its own error page and the picker never hears.
+      const errorCallbackURL = linkErrorCallbackURL(callbackURL, providerName);
+      const { error } = await authClient.linkSocial({ provider: providerName, callbackURL, errorCallbackURL });
 
       // The whole error object, so the sentence can be chosen from its status and code.
       if (error) throw error;
