@@ -38,3 +38,26 @@ func TestAzureProvider_MySQLReachesTheTemplate(t *testing.T) {
 		t.Errorf("azure_db_engine_version = %q, which Azure MySQL does not accept", version)
 	}
 }
+
+// TestServiceBusDurationIsTheSpellingServiceBusReadsBack pins the canonical TimeSpan form. Any other
+// spelling of the same span planned a change right after every apply — PT345600S read back as P4D in
+// azure max-config run 51678444724 — so each case here is what Service Bus returns for that input.
+func TestServiceBusDurationIsTheSpellingServiceBusReadsBack(t *testing.T) {
+	cases := map[int]string{
+		0:       "PT0S",
+		20:      "PT20S",
+		60:      "PT1M",
+		90:      "PT1M30S",
+		120:     "PT2M",
+		3600:    "PT1H",
+		86400:   "P1D",
+		90061:   "P1DT1H1M1S",
+		345600:  "P4D",
+		1209600: "P14D",
+	}
+	for in, want := range cases {
+		if got := serviceBusDuration(in); got != want {
+			t.Errorf("serviceBusDuration(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

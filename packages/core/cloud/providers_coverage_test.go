@@ -700,8 +700,9 @@ func TestAzureBuilders_ServiceBusQueues(t *testing.T) {
 	if q["lock_duration"] != "PT20S" {
 		t.Errorf("lock_duration = %v, want PT20S", q["lock_duration"])
 	}
-	if q["default_message_ttl"] != "PT120S" {
-		t.Errorf("default_message_ttl = %v, want PT120S", q["default_message_ttl"])
+	// Canonical TimeSpan form, the spelling Service Bus reads back — PT120S would plan a change.
+	if q["default_message_ttl"] != "PT2M" {
+		t.Errorf("default_message_ttl = %v, want PT2M", q["default_message_ttl"])
 	}
 	// delay_seconds is no longer emitted, and asserting its ABSENCE is the point (#1994). It was
 	// dropped at the module boundary on every run — the module's typed `queues` object never named
