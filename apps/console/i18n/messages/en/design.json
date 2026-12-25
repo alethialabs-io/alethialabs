@@ -547,6 +547,7 @@
 		"planCancelled": "The plan was cancelled before it finished. Run it again.",
 		"designChanged": "The design changed since the plan: it was saved after the plan ran. Run the plan again.",
 		"runSincePlan": "Something ran on this environment since the plan, so the plan no longer describes it. Run the plan again.",
+		"planDeployed": "This plan is deployed. To deploy again, change the design and run a new plan.",
 		"notReviewed": "This plan is current for the saved design, but it has not been confirmed in this session. Check what it lists, then choose Use this plan."
 	}
 }
