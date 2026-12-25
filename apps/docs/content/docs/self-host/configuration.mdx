@@ -48,6 +48,9 @@ Email sign-in always works. Each OAuth provider you configure adds a button to t
 | GitLab | `GITLAB_APPLICATION_ID`, `GITLAB_SECRET` | `https://<domain>/api/auth/oauth2/callback/gitlab` |
 | Bitbucket | `BITBUCKET_KEY`, `BITBUCKET_SECRET` | `https://<domain>/api/auth/oauth2/callback/bitbucket` |
 
+The GitLab and Bitbucket callback URLs include `/oauth2/`. Register them exactly as shown. The
+console sends these URLs to the provider, and the provider refuses a sign-in when they differ.
+
 To send sign-in codes by email, see [Email](/self-host/email).
 
 ## GitHub App

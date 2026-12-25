@@ -22,6 +22,7 @@ import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
 import { dynamicRegistrationPolicy } from "@/lib/auth/dcr-policy";
 import { agentConsentAlignment } from "@/lib/auth/agent-consent-alignment";
 import { githubSignInProvider } from "@/lib/auth/github-provider";
+import { genericOAuthRedirectURI } from "@/lib/auth/generic-oauth-callback";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
 import { assertNewAccountAllowed, signupChallengePlugins } from "@/lib/auth/signup-guard";
@@ -82,12 +83,19 @@ if (cfg.providers.google) {
 
 // Self-hosted GitLab + Bitbucket via the generic OAuth plugin (registered only
 // when configured). Scopes mirror the git provider link scopes.
+//
+// `redirectURI` keeps the callback at the address the OAuth apps are REGISTERED with,
+// `/api/auth/oauth2/callback/<id>`: Better Auth 1.7 would otherwise send its core `/callback/<id>`,
+// which GitLab and Bitbucket refuse (2026-12-25). Better Auth sends this one on the authorize request
+// AND the token exchange; app/api/auth/oauth2/callback/[providerId]/route.ts serves it. See
+// lib/auth/generic-oauth-callback.ts.
 const genericOAuthConfigs = [];
 if (cfg.providers.gitlab) {
 	genericOAuthConfigs.push({
 		providerId: "gitlab",
 		clientId: cfg.providers.gitlab.clientId,
 		clientSecret: cfg.providers.gitlab.clientSecret,
+		redirectURI: genericOAuthRedirectURI(cfg.baseURL, "gitlab"),
 		authorizationUrl: `${getGitlabBaseUrl()}/oauth/authorize`,
 		tokenUrl: `${getGitlabBaseUrl()}/oauth/token`,
 		userInfoUrl: `${getGitlabBaseUrl()}/api/v4/user`,
@@ -115,6 +123,7 @@ if (cfg.providers.bitbucket) {
 		providerId: "bitbucket",
 		clientId: cfg.providers.bitbucket.clientId,
 		clientSecret: cfg.providers.bitbucket.clientSecret,
+		redirectURI: genericOAuthRedirectURI(cfg.baseURL, "bitbucket"),
 		authorizationUrl: "https://bitbucket.org/site/oauth2/authorize",
 		tokenUrl: "https://bitbucket.org/site/oauth2/access_token",
 		userInfoUrl: "https://api.bitbucket.org/2.0/user",
@@ -616,7 +625,9 @@ function stringMember(value: unknown, key: string): string | null {
  *
  * - `/sign-in/email-otp`, and `/email-otp/verify-email` when it signs in after verifying: email code.
  * - `/callback/:id`: every OAuth provider, the native ones and the generic OAuth ones (GitLab,
- *   Bitbucket) alike, which 1.7 serves from the one core callback. `/sign-in/social` creates a
+ *   Bitbucket) alike, which 1.7 serves from the one core callback. The generic ones' registered
+ *   address, `/api/auth/oauth2/callback/<id>`, is handed to this endpoint in-process
+ *   (app/api/auth/oauth2/callback/[providerId]/route.ts), so it is matched here as `/callback/:id`. `/sign-in/social` creates a
  *   session only for an ID token posted to it, and names the provider in its body.
  * - `/passkey/verify-authentication`: a passkey (the `@better-auth/passkey` plugin).
  * - `/sso/callback/:providerId` (OIDC) and `/sso/saml2/sp/acs/:providerId` (SAML): single sign-on
