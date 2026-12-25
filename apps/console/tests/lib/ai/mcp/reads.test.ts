@@ -26,6 +26,7 @@ import { capVerifyReport, createReadHandlers, isoOrNull, type ReadDeps, toJsonOb
 import { jsonBytes, RESULT_FIELD_BYTES } from "@/lib/ai/mcp/result-cap";
 import { ActionRefusal } from "@/lib/actions/result";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { encodeListCursor } from "@/lib/ai/mcp/list-cursor";
 import { encodeKeysetCursor } from "@/lib/queries/keyset";
 import { type HandlerContext, McpToolRefusal } from "@/lib/ai/mcp/served";
 
@@ -211,6 +212,54 @@ describe("list_resources", () => {
 		expect((await call(d, "list_resources", { kind: "cloud_identity" })).items).toEqual([
 			{ id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
 		]);
+	});
+
+	it("pages runners, clusters, connectors and cloud identities by each item's own key", async () => {
+		const runner = { id: "r1", name: "r", operator: "managed" as const, status: null, version: null, online: false };
+		const cluster = {
+			id: "c1",
+			project_id: "p1",
+			name: "api",
+			region: null,
+			environment: null,
+			status: "ACTIVE",
+			provider: null,
+			cluster: null,
+			databases: [],
+			caches: [],
+			dns: null,
+		};
+		const connector = { slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: null };
+		const d = deps({
+			listRunners: vi.fn(async () => ({ runners: [runner, { ...runner, id: "r2" }] })),
+			listClusters: vi.fn(async () => ({ clusters: [cluster, { ...cluster, id: "c2" }] })),
+			listConnectors: vi.fn(async () => ({ connectors: [connector, { ...connector, slug: "gitlab", name: "GitLab" }] })),
+			listCloudIdentities: vi.fn(async () => ({
+				identities: [
+					{ id: "ci1", name: "prod", displayId: "1", provider: "aws" },
+					{ id: "ci2", name: "dev", displayId: "2", provider: "aws" },
+				],
+			})),
+		});
+		const second = async (kind: string, key: string) => {
+			const first = await call(d, "list_resources", { kind, filter: { limit: 1 } });
+			expect(first).toMatchObject({ truncated: true });
+			const next = await call(d, "list_resources", { kind, cursor: first.next_cursor, filter: { limit: 1 } });
+			expect(next).toMatchObject({ truncated: false, next_cursor: null });
+			return z.array(z.record(z.string(), z.unknown())).parse(next.items).map((item) => item[key]);
+		};
+		expect(await second("runner", "id")).toEqual(["r2"]);
+		expect(await second("cluster", "id")).toEqual(["c2"]);
+		expect(await second("connector", "slug")).toEqual(["gitlab"]);
+		expect(await second("cloud_identity", "id")).toEqual(["ci2"]);
+	});
+
+	it("refuses a job cursor whose position is not a job page position, before reading the jobs", async () => {
+		const d = deps({ listJobsPage: vi.fn() });
+		await expect(
+			call(d, "list_resources", { kind: "job", cursor: encodeListCursor("job", "not-a-keyset-position") }),
+		).rejects.toMatchObject({ code: "invalid_input" });
+		expect(d.listJobsPage).not.toHaveBeenCalled();
 	});
 
 	it("answers a missing display id as null", async () => {

@@ -21,6 +21,8 @@ describe("the list cursor", () => {
 		expect(decodeListCursor("not a cursor!", "job")).toBeNull();
 		expect(decodeListCursor(Buffer.from("[").toString("base64url"), "job")).toBeNull();
 		expect(decodeListCursor(encodeListCursor("job", ""), "job")).toBeNull();
+		expect(decodeListCursor(Buffer.from(JSON.stringify({ kind: "job" })).toString("base64url"), "job")).toBeNull();
+		expect(decodeListCursor(Buffer.from(JSON.stringify(["l1", "job"])).toString("base64url"), "job")).toBeNull();
 	});
 });
 
