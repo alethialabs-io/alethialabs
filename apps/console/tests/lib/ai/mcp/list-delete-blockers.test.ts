@@ -184,7 +184,7 @@ describe("list_delete_blockers — what it answers", () => {
 					project_id: null,
 					status: null,
 					facts: "Runner deployed by Alethia · 3 resources",
-					reason: "Alethia deployed this runner and holds its state. Destroy it from Runners first.",
+					reason: "Alethia deployed this runner and holds its state. Destroy it from Runners, or release it.",
 					may_destroy: null,
 					may_release: null,
 				},
