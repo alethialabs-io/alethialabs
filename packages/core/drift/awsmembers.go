@@ -336,9 +336,6 @@ func corsRuleKey(v any, configuration bool) (string, bool) {
 		age = s
 	}
 	parts = append(parts, []string{age})
-	b, err := json.Marshal(parts)
-	if err != nil {
-		return "", false
-	}
+	b, _ := json.Marshal(parts) // a [][]string always encodes
 	return string(b), true
 }

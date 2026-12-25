@@ -318,6 +318,33 @@ func TestAWSMembersNeedTheSameModuleAndBothViews(t *testing.T) {
 	if got := awsRDSClusterInstances(rdsClusterValues([]any{rdsInst1ID}, "true"), ca, sib); got != nil {
 		t.Errorf("a non-boolean recorded setting: %v", got)
 	}
+	if got := awsRDSClusterInstances(rdsClusterValues([]any{rdsInst1ID}, true), rdsClusterValues([]any{rdsInst1ID}, nil), sib); got != nil {
+		t.Errorf("a non-boolean refreshed setting: %v", got)
+	}
+	// An unchanged setting is not this rule's to dismiss; the members still are.
+	if got := awsRDSClusterInstances(rdsClusterValues([]any{}, false), ca, sib); strings.Join(got, ",") != "cluster_members" {
+		t.Errorf("an unchanged setting: %v", got)
+	}
+	renamedCluster := rdsClusterValues([]any{rdsInst1ID}, false)
+	renamedCluster["cluster_identifier"] = "rds-renamed"
+	if got := awsRDSClusterInstances(cb, renamedCluster, sib); got != nil {
+		t.Errorf("a changed cluster_identifier: %v", got)
+	}
+	// The instance is new to state: only the refreshed view holds it.
+	fresh := &stateIndex{refreshed: map[string]stateObject{rdsInst1: inst}, recorded: map[string]stateObject{}}
+	if got := awsRDSClusterInstances(cb, ca, siblingScope{st: fresh, provider: awsProv, module: rdsMod}); got != nil {
+		t.Errorf("an instance missing from the recorded view vouched for the cluster: %v", got)
+	}
+	// The instance was recorded in ANOTHER cluster and has joined this one.
+	otherRec := rdsInstance(rdsInst1ID, false)
+	otherRec["cluster_identifier"] = "rds-other"
+	joined := &stateIndex{
+		refreshed: map[string]stateObject{rdsInst1: inst},
+		recorded:  map[string]stateObject{rdsInst1: awsObj("aws_rds_cluster_instance", rdsMod, otherRec)},
+	}
+	if got := awsRDSClusterInstances(cb, ca, siblingScope{st: joined, provider: awsProv, module: rdsMod}); got != nil {
+		t.Errorf("an instance recorded in another cluster vouched for this one: %v", got)
+	}
 }
 
 // TestS3ValueShapes pins the readers' refusals.
@@ -403,6 +430,18 @@ func TestS3ValueShapes(t *testing.T) {
 		if got != (name == "control") {
 			t.Errorf("cors configuration %s: dismissed=%v", name, got)
 		}
+	}
+	otherBucket := sameViews(map[string]stateObject{s3CORS: awsObj("aws_s3_bucket_cors_configuration", s3Mod, map[string]any{"bucket": "other-bucket", "cors_rule": []any{corsConfigured()}})})
+	if awsS3CORS([]any{}, []any{corsInline()}, s3BucketNam, siblingScope{st: otherBucket, provider: awsProv, module: s3Mod}) {
+		t.Error("a CORS configuration for another bucket vouched for this one")
+	}
+	if awsS3CORS([]any{}, []any{"x"}, s3BucketNam, sib) {
+		t.Error("an unreadable inline CORS rule was accepted")
+	}
+	nonString := corsInline()
+	nonString["allowed_methods"] = []any{5.0}
+	if _, ok := corsRuleKey(nonString, false); ok {
+		t.Error("a non-string method was accepted")
 	}
 	if awsS3BucketSubresources(map[string]any{"bucket": "a"}, map[string]any{"bucket": "b"}, sib) != nil {
 		t.Error("a renamed bucket was read")
