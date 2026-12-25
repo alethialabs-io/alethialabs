@@ -394,6 +394,9 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 			responses: [
 				ok(cliRepositoriesResponse, "The repositories."),
 				{ status: 400, description: "`X-Provider-Token` is missing." },
+				...(provider.slug === "bitbucket"
+					? [{ status: 502, description: "Bitbucket did not answer, or sent an answer that could not be read; `error` says which." }]
+					: []),
 				serverError,
 			],
 		}),
