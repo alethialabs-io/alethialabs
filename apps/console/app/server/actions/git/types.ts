@@ -24,18 +24,6 @@ export interface GitLabRepo {
 	default_branch?: string;
 }
 
-/**
- * Type for Bitbucket repository returned by the Bitbucket API. This is used to type the response when creating a new repository via the Bitbucket API.
- */
-export interface BitbucketRepo {
-	uuid: string;
-	name: string;
-	full_name: string;
-	is_private: boolean;
-	mainbranch?: { name: string };
-	links: { html: { href: string } };
-}
-
 export interface Repository {
 	id: string;
 	name: string;

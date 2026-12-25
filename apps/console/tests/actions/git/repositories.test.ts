@@ -100,6 +100,12 @@ const bbRepo = {
 	mainbranch: { name: "trunk" },
 	links: { html: { href: "https://bitbucket.org/team/svc" } },
 };
+/** Bitbucket per workspace: `/2.0/user/workspaces` names "team", whose listing holds `bbRepo`. */
+function bitbucketAnswer(u: string) {
+	return u.startsWith("https://api.bitbucket.org/2.0/user/workspaces")
+		? res({ values: [{ administrator: true, type: "workspace_access", workspace: { slug: "team" } }] })
+		: res({ values: [bbRepo] });
+}
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -162,7 +168,7 @@ describe("fetchAllRepositories", () => {
 	it("maps Bitbucket repos and tolerates a missing values array", async () => {
 		vi.mocked(getLinkedProviders).mockResolvedValue(["bitbucket"] as never);
 		vi.mocked(getValidProviderToken).mockResolvedValue("bb-token");
-		fetchMock.mockResolvedValue(res({ values: [bbRepo] }));
+		fetchMock.mockImplementation((u: string) => Promise.resolve(bitbucketAnswer(u)));
 
 		const r = await fetchAllRepositories();
 		expect(r.repositories[0]).toEqual({
@@ -184,7 +190,7 @@ describe("fetchAllRepositories", () => {
 		vi.mocked(getValidProviderToken).mockResolvedValue("tok");
 		fetchMock.mockImplementation((u: string) =>
 			Promise.resolve(
-				u.includes("bitbucket") ? res({ values: [bbRepo] }) : res([glRepo]),
+				u.includes("bitbucket") ? bitbucketAnswer(u) : res([glRepo]),
 			),
 		);
 
