@@ -33,16 +33,24 @@
 // THE RECORD. One `authz_activity_log` row, written in the same transaction, so it exists exactly
 // when the purge committed. Counts only — no names, no ids of what went.
 //
+// GIT BOT CREDENTIALS. `git_bot_credentials.org_id` carries no foreign key either, so the org's GitLab
+// and Bitbucket bot credentials are deleted in the same transaction. The console holds the only copy
+// of a GitLab bot token, so after the commit it revokes each one, best effort, through
+// revokeStoredGitlabTokens (lib/git/bot-token/store.ts): a revoke that fails is logged without the
+// token and never fails the delete — the token then lapses at its expiry. A Bitbucket consumer has no
+// revoke API; it is deleted in Bitbucket. The sealed secrets never leave this module.
+//
 // Cloud accounts (`cloud_identities`) are NOT removed here: disconnecting one has its own path
 // (lib/cloud-providers/connections.ts) and is left to it.
 
 import { and, eq, inArray, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
-import { authzActivityLog, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
+import { authzActivityLog, gitBotCredentials, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { SYSTEM_ACTOR_ID } from "@/lib/authz/system-actor";
 import { log } from "@/lib/observability/log";
 import { runnerStateKey } from "@/lib/storage/tofu-state";
+import { revokeStoredGitlabTokens, type StoredGitlabToken } from "@/lib/git/bot-token/store";
 import { projectStateKeys, removeStateCopies } from "./state-copies";
 
 /** What a purge removed, what it cancelled, and what it left in place because a job still holds it. */
@@ -56,6 +64,14 @@ export interface OrganizationPurge {
 	deferredProjectIds: string[];
 	/** Self-operated runners kept, because a runner-lifecycle job of the org is held. */
 	deferredRunnerIds: string[];
+	/** The org's git bot credentials (GitLab and Bitbucket) the purge deleted. */
+	gitBotCredentialIds: string[];
+}
+
+/** A purge, and the GitLab tokens of the bot credentials it deleted, to revoke after the commit. */
+interface PurgeOutcome {
+	purge: OrganizationPurge;
+	gitlabTokens: StoredGitlabToken[];
 }
 
 /** Job statuses under which a runner holds the job: it may be changing the cloud right now. */
@@ -77,6 +93,7 @@ export function purgeReason(purge: OrganizationPurge): string {
 		`${purge.runnerIds.length} runners removed`,
 		`${purge.stateKeys.length} state objects removed`,
 		`${purge.cancelledJobIds.length} queued jobs cancelled`,
+		`${purge.gitBotCredentialIds.length} git bot credentials removed`,
 	];
 	if (purge.deferredProjectIds.length > 0 || purge.deferredRunnerIds.length > 0) {
 		parts.push(
@@ -111,6 +128,15 @@ export async function purgeOrganizationRowsIn(
 	orgId: string,
 	actorId: string = SYSTEM_ACTOR_ID,
 ): Promise<OrganizationPurge> {
+	return (await purgeRowsIn(tx, orgId, actorId)).purge;
+}
+
+/**
+ * The purge itself (see purgeOrganizationRowsIn), which also deletes the org's git bot credentials and
+ * answers the GitLab tokens among them, sealed, so the caller can revoke them once the transaction
+ * has committed.
+ */
+async function purgeRowsIn(tx: Tx, orgId: string, actorId: string): Promise<PurgeOutcome> {
 	const orgProjects = await tx.select({ id: projects.id }).from(projects).where(eq(projects.org_id, orgId));
 	const orgRunners = await tx
 		.select({ id: runners.id })
@@ -159,6 +185,16 @@ export async function purgeOrganizationRowsIn(
 	for (const id of runnerIds) keys.add(runnerStateKey(id));
 	if (projectIds.length > 0) await tx.delete(projects).where(inArray(projects.id, projectIds));
 	if (runnerIds.length > 0) await tx.delete(runners).where(inArray(runners.id, runnerIds));
+	// No job reads a bot credential while it runs (the mint is per request), so none is deferred.
+	const removedCredentials = await tx
+		.delete(gitBotCredentials)
+		.where(eq(gitBotCredentials.org_id, orgId))
+		.returning({
+			id: gitBotCredentials.id,
+			provider: gitBotCredentials.provider,
+			host: gitBotCredentials.host,
+			secret: gitBotCredentials.secret,
+		});
 
 	const purge: OrganizationPurge = {
 		projectIds,
@@ -167,6 +203,7 @@ export async function purgeOrganizationRowsIn(
 		cancelledJobIds: cancelled.map((j) => j.id),
 		deferredProjectIds: allProjectIds.filter((id) => deferred.has(id)),
 		deferredRunnerIds: runnerJobHeld ? orgRunners.map((r) => r.id) : [],
+		gitBotCredentialIds: removedCredentials.map((c) => c.id),
 	};
 	await tx.insert(authzActivityLog).values({
 		org_id: orgId,
@@ -178,12 +215,40 @@ export async function purgeOrganizationRowsIn(
 		decision: true,
 		reason: purgeReason(purge),
 	});
-	return purge;
+	const gitlabTokens = removedCredentials
+		.filter((c) => c.provider === "gitlab")
+		.map((c) => ({ host: c.host, secret: c.secret }));
+	return { purge, gitlabTokens };
+}
+
+/**
+ * Revokes, best effort, the GitLab tokens of the bot credentials a committed purge of `orgId` deleted.
+ * Never throws, and logs no token: the org is already gone, and an unrevoked token lapses at its expiry.
+ */
+async function revokePurgedGitlabTokens(orgId: string, tokens: readonly StoredGitlabToken[]): Promise<void> {
+	if (tokens.length === 0) return;
+	try {
+		const confirmed = await revokeStoredGitlabTokens(tokens);
+		if (confirmed < tokens.length) {
+			log.warn("deletion: a deleted organization's GitLab bot tokens were not all revoked; they lapse at their expiry", {
+				orgId,
+				removed: tokens.length,
+				revoked: confirmed,
+			});
+		}
+	} catch (error) {
+		log.warn("deletion: a deleted organization's GitLab bot tokens were not revoked; they lapse at their expiry", {
+			orgId,
+			removed: tokens.length,
+			error: error instanceof Error ? error.name : "unknown",
+		});
+	}
 }
 
 /**
  * Purges what organization `orgId` left behind once its delete went through: its project and runner
- * rows in one transaction, then the state objects they named. Never throws — the organization is
+ * rows and its git bot credentials in one transaction, then — best effort — the GitLab tokens of those
+ * credentials, then the state objects the rows named. Never throws — the organization is
  * already gone, so a failure here is logged with the org id, not reported as a failed delete. What
  * it deferred is logged too, so an operator can finish it once the job that held it has ended.
  */
@@ -193,9 +258,9 @@ export async function purgeDeletedOrganization(
 	removeStates: (keys: readonly string[]) => Promise<void> = removeStateCopies,
 	actorId: string = SYSTEM_ACTOR_ID,
 ): Promise<OrganizationPurge | null> {
-	let purge: OrganizationPurge;
+	let outcome: PurgeOutcome;
 	try {
-		purge = await db.transaction((tx) => purgeOrganizationRowsIn(tx, orgId, actorId));
+		outcome = await db.transaction((tx) => purgeRowsIn(tx, orgId, actorId));
 	} catch (error) {
 		log.error("deletion: a deleted organization's projects and runners were not removed", {
 			orgId,
@@ -203,6 +268,8 @@ export async function purgeDeletedOrganization(
 		});
 		return null;
 	}
+	const { purge, gitlabTokens } = outcome;
+	await revokePurgedGitlabTokens(orgId, gitlabTokens);
 	if (purge.deferredProjectIds.length > 0 || purge.deferredRunnerIds.length > 0) {
 		log.warn("deletion: a deleted organization's purge kept rows a running job holds", {
 			orgId,

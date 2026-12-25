@@ -106,6 +106,9 @@ allow:
   - mutation: revokeGitlabTokenSelf
     surface: apps/console/lib/git/bot-token/store.ts
     reason: not a control — saving a GitLab bot credential rotates the pasted token to check it, and when the rotated token's scopes are wider than read access the save revokes that just-minted token (one the person never saw) before refusing (#9434)
+  - mutation: revokeStoredGitlabTokens
+    surface: apps/console/lib/deletion/organization-purge.ts
+    reason: not a control — after an organization delete (already confirmed by its owner through the org-delete typed dialog, `org.delete`) commits, the purge revokes the deleted org's GitLab bot tokens best-effort so they do not outlive the org; nobody clicks this call
   # Call sites the census may see that are NOT a destructive control a person clicks. Each needs a
   # reason; an empty reason is refused. Each must also name a file that exists, a mutation that
   # occurs in it and a call site the scan finds — an exemption that suppresses nothing is refused
