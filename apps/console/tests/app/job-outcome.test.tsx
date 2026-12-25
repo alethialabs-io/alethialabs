@@ -169,6 +169,38 @@ describe("JobOutcome — a plan", () => {
 		expect(screen.queryByText(/Monthly cost change|Estimated total/)).not.toBeInTheDocument();
 	});
 
+	// One plan read "not priced because…" on the board and nothing on its job page (2026-12-23).
+	it("says why an unpriced plan has no cost, as the board does", () => {
+		renderOutcome("PLAN", { plan_result: PLAN_RESULT, cost_estimate: { status: "unpriced", reason: "estimate_failed" } });
+		expect(screen.getByTestId("plan-unpriced")).toHaveTextContent(
+			/^Cost after this plan: not priced\. The cost estimate for this plan failed/,
+		);
+	});
+
+	it("names the pricing key only when the org's own runner ran the plan", () => {
+		const job = {
+			job_type: "PLAN",
+			status: "SUCCESS",
+			execution_metadata: { plan_result: PLAN_RESULT, cost_estimate: { status: "unpriced", reason: "no_pricing_key" } },
+		};
+		const { unmount } = render(<JobOutcome job={job} selfHostedRunner />);
+		expect(screen.getByTestId("plan-unpriced")).toHaveTextContent(/INFRACOST_API_KEY/);
+		unmount();
+		render(<JobOutcome job={job} />);
+		expect(screen.getByTestId("plan-unpriced")).toHaveTextContent(/Pricing is unavailable for this plan/);
+		expect(screen.getByTestId("plan-unpriced")).not.toHaveTextContent(/INFRACOST_API_KEY/);
+	});
+
+	it("a plan with no recorded reason says only that it has no estimate", () => {
+		renderOutcome("PLAN", { plan_result: PLAN_RESULT });
+		expect(screen.getByTestId("plan-unpriced")).toHaveTextContent("This plan has no cost estimate.");
+	});
+
+	it("a priced plan has no unpriced line", () => {
+		renderOutcome("PLAN", { plan_result: PLAN_RESULT, cost_breakdown: { currency: "USD", totalMonthlyCost: "10" } });
+		expect(screen.queryByTestId("plan-unpriced")).toBeNull();
+	});
+
 	it("falls back to dollars for a currency code Intl would throw on", () => {
 		const result = readJobResult({
 			job_type: "PLAN",

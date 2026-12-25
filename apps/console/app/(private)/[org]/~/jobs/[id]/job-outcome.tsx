@@ -9,6 +9,7 @@ import { CheckCircle2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "next-intl";
+import { PlanUnpriced } from "@/components/jobs/plan-unpriced";
 import { clusterHref, envHref, evidenceReceiptHref } from "@/lib/routing";
 import type { DriftDetail, DriftPosture } from "@/types/jsonb.types";
 import { DRIFT_PREVIEW_COUNT, type JobResult, readDeployWarnings, readJobResult } from "./job-result";
@@ -111,9 +112,19 @@ function DriftResult({ posture }: { posture: DriftPosture }) {
 	);
 }
 
-/** A plan job's result: the change total as the finding, the per-action counts, and the cost line. */
-function PlanResult({ result }: { result: Extract<NonNullable<JobResult>, { kind: "plan" }> }) {
+/**
+ * A plan job's result: the change total as the finding, the per-action counts, and the cost line —
+ * or, for an unpriced plan, the board's sentence saying why it has none.
+ */
+function PlanResult({
+	result,
+	selfHostedRunner,
+}: {
+	result: Extract<NonNullable<JobResult>, { kind: "plan" }>;
+	selfHostedRunner: boolean;
+}) {
 	const t = useTranslations("jobs.outcome");
+	const tCost = useTranslations("jobs.planCost");
 	const { counts, cost } = result;
 	const total = counts.create + counts.update + counts.delete + counts.replace;
 	const finding =
@@ -148,6 +159,11 @@ function PlanResult({ result }: { result: Extract<NonNullable<JobResult>, { kind
 							})}
 						</>
 					)}
+				</p>
+			)}
+			{!cost && (
+				<p data-testid="plan-unpriced" className="mt-0.5 text-ui-sm text-text-tertiary">
+					{tCost("label")} <PlanUnpriced reason={result.unpriced} selfHostedRunner={selfHostedRunner} />
 				</p>
 			)}
 		</ResultFrame>
@@ -277,10 +293,13 @@ export function DeployWarnings({ job }: { job: { job_type: string; execution_met
 export function JobOutcome({
 	job,
 	target = null,
+	selfHostedRunner = false,
 }: {
 	job: { job_type: string; status: string; execution_metadata: unknown };
 	/** Where the job's results live, for a deploy's links; null shows a deploy's result without them. */
 	target?: JobOutcomeTarget | null;
+	/** True when the org's own runner ran the job: an unpriced plan then names the pricing key. */
+	selfHostedRunner?: boolean;
 }) {
 	const t = useTranslations("jobs");
 	const result = readJobResult(job);
@@ -306,5 +325,9 @@ export function JobOutcome({
 	}
 
 	if (result.kind === "deploy") return <DeployResult target={target} />;
-	return result.kind === "drift" ? <DriftResult posture={result.posture} /> : <PlanResult result={result} />;
+	return result.kind === "drift" ? (
+		<DriftResult posture={result.posture} />
+	) : (
+		<PlanResult result={result} selfHostedRunner={selfHostedRunner} />
+	);
 }
