@@ -82,11 +82,11 @@ const GITLAB_BOT_USER_STEPS = [
 	"Paste the token below with the group or project path. Alethia uses your own GitLab connection once, to check that the bot account is a Reporter or Developer there and not a Maintainer, Owner or administrator.",
 ];
 
-/** How a Bitbucket bot consumer is created. */
+/** How a Bitbucket bot OAuth client (Bitbucket's former "OAuth consumer") is created. */
 const BITBUCKET_STEPS = [
-	"In Bitbucket, open the workspace's settings → OAuth consumers → Add consumer.",
-	"Tick “This is a private consumer”. Enter any callback URL (it is not used). Permissions: Repositories → Read, and nothing else.",
-	"Paste the consumer's key and secret below with the workspace slug, as in bitbucket.org/<workspace>.",
+	"In Bitbucket, open Workspace settings → Apps and features → OAuth clients → Add client.",
+	"Turn on the client credentials grant. If Bitbucket asks for a callback URL, enter any URL (it is not used). Permissions: Repositories → Read, and nothing else.",
+	"Paste the client's Key as the consumer key and its Secret as the consumer secret below, with the workspace slug, as in bitbucket.org/<workspace>.",
 ];
 
 /** One saved credential: what it covers, its state, and Remove. */
@@ -336,12 +336,12 @@ export function GitBotCredentialSection({
 				stored={
 					provider === "gitlab"
 						? "the bot token, encrypted at rest (AES-GCM). Alethia rotates it every day; each rotation revokes the previous token, and none lives longer than 7 days. Clusters get it read-only."
-						: "the consumer's key and secret, the secret encrypted at rest (AES-GCM). Clusters only ever get a two-hour, read-only token minted from it."
+						: "the OAuth client's key and secret, the secret encrypted at rest (AES-GCM). Clusters only ever get a two-hour, read-only token minted from it."
 				}
 				revoke={
 					provider === "gitlab"
 						? "revoke the token in GitLab (the group's or project's access tokens, or the bot account's personal access tokens), or remove it here."
-						: "delete the OAuth consumer in Bitbucket, or remove it here."
+						: "delete the OAuth client in Bitbucket, or remove it here."
 				}
 			/>
 
