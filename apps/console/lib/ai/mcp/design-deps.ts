@@ -18,6 +18,8 @@ import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import type { DesignDeps } from "./design";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
+import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
 import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "./design-store";
 
 /** The default design dependencies. */
@@ -65,5 +67,21 @@ export const defaultDesignDeps: DesignDeps = {
 	createProject: async ({ design, keyHash }) => {
 		const created = await tryCreateProject(design, { idempotencyKey: keyHash });
 		return created.ok ? { ok: true, value: { projectId: created.project.id } } : { ok: false, error: created.error };
+	},
+	createEnvironment: async (actor, projectId, input) => {
+		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,
+		// with `edit` held to the token's ceiling. A refusal reads as an absence.
+		const project = await resolveCliProjectAuthorized(actor, projectId, "edit");
+		if (!project) return { status: "not_found" };
+		// A repeated call finds what the first one created, and creates nothing.
+		const existing = await findEnvironmentByName(project.id, input.name);
+		if (existing) return { status: "exists", environment: existing };
+		const outcome = await addProjectEnvironment(actor, project.id, input);
+		if (!outcome.ok && outcome.reason === "name_taken") {
+			// Lost a race with a concurrent add of the same name: answer what won.
+			const winner = await findEnvironmentByName(project.id, input.name);
+			if (winner) return { status: "exists", environment: winner };
+		}
+		return outcome;
 	},
 };
