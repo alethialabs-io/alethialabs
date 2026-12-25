@@ -1,6 +1,6 @@
 ---
 title: MCP change tools
-description: The Alethia MCP tools that change designs, decide scan proposals, scan repositories, plan and cancel jobs, their arguments, and what each returns. None of them changes your cloud.
+description: The Alethia MCP tools that change designs, add environments, decide scan proposals, scan repositories, plan and cancel jobs, their arguments, and what each returns. None of them changes your cloud.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts). Every declared tool has
@@ -18,6 +18,7 @@ A problem you can fix comes back in `errors`, not as a tool error.
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
+| `create_environment` | `design` | `project_id`, `name`, and optional `stage`, `region`, `placement_mode`, `fabric`, `namespace`, `lifecycle`, as [`alethia project env add`](/reference/cli/project#alethia-project-env) takes them | `status` (`created`, `exists` or `invalid`) and the `environment`. A name the project already has answers `exists`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid`, `conflict` or `pull_request_opened`) and the new `revision`. |
 | `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
 

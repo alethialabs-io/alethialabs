@@ -79,7 +79,7 @@ export function serverInstructions(listed: ReadonlySet<string>): string {
 
 	const resourceReads = present(["list_resources", "get_resource"]);
 	const otherReads = present(["catalog", "cidr_for_hosts", "get_usage", "search_docs"]);
-	const designWrites = present(["create_project", "apply_design_patch"]);
+	const designWrites = present(["create_project", "create_environment", "apply_design_patch"]);
 	const reading = [
 		...(resourceReads.length > 0
 			? [
@@ -94,7 +94,7 @@ export function serverInstructions(listed: ReadonlySet<string>): string {
 		...(has("validate_design") ? ["validate_design checks a design without saving it."] : []),
 		...(designWrites.length > 0
 			? [
-					`${namesInProse(designWrites)} ${designWrites.length > 1 ? "change" : "changes"} designs only, never the cloud; a design problem comes back in errors.`,
+					`${namesInProse(designWrites)} ${designWrites.length > 1 ? "change" : "changes"} designs and environments only, never the cloud; a problem you can fix comes back in errors.`,
 				]
 			: []),
 		"A refused call returns its reason; a token sees only the tools its scopes allow.",
