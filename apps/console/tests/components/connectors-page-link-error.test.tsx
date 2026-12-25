@@ -80,7 +80,7 @@ const bitbucket: ConnectorWithConnection = {
 	updated_at: null,
 	connected: false,
 	connection_details: null,
-	group: "git",
+	group: "source",
 };
 
 /** Settles the board on the Bitbucket connector, which this instance can link. */
