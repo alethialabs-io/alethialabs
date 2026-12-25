@@ -92,24 +92,36 @@ describe("a caught error reaches the logger under `err`", () => {
 		expect(logError).toHaveBeenCalledWith("[CLI] Error reading the GitHub App installation", { err: failure });
 	});
 
-	it.each([
-		["gitlab", "GitLab"],
-		["bitbucket", "Bitbucket"],
-	] as const)("from the CLI %s repository listing", async (provider, name) => {
+	it("from the CLI gitlab repository listing", async () => {
 		const failure = new TypeError("fetch failed");
 		vi.stubGlobal("fetch", () => Promise.reject(failure));
-		const routes = {
-			gitlab: () => import("@/app/api/cli/repositories/gitlab/route"),
-			bitbucket: () => import("@/app/api/cli/repositories/bitbucket/route"),
-		};
-		const { GET } = await routes[provider]();
+		const { GET } = await import("@/app/api/cli/repositories/gitlab/route");
 		const res = await GET(
-			new Request(`https://console.local/api/cli/repositories/${provider}`, {
+			new Request("https://console.local/api/cli/repositories/gitlab", {
 				headers: { "X-Provider-Token": "provider-token" },
 			}),
 		);
 		expect(res.status).toBe(500);
-		expect(logError).toHaveBeenCalledWith(`[CLI] Error fetching ${name} repositories`, {
+		expect(logError).toHaveBeenCalledWith("[CLI] Error fetching GitLab repositories", {
+			err: failure,
+		});
+	});
+
+	// A Bitbucket that does not answer is an answered 502 with its reason now
+	// (lib/git/bitbucket-repositories.ts), so the unexpected throw here is one mid-read.
+	it("from the CLI bitbucket repository listing", async () => {
+		const failure = new TypeError("body stream failed");
+		vi.stubGlobal("fetch", () =>
+			Promise.resolve({ ok: true, status: 200, text: () => Promise.reject(failure) }),
+		);
+		const { GET } = await import("@/app/api/cli/repositories/bitbucket/route");
+		const res = await GET(
+			new Request("https://console.local/api/cli/repositories/bitbucket", {
+				headers: { "X-Provider-Token": "provider-token" },
+			}),
+		);
+		expect(res.status).toBe(500);
+		expect(logError).toHaveBeenCalledWith("[CLI] Error fetching Bitbucket repositories", {
 			err: failure,
 		});
 	});

@@ -33,7 +33,11 @@ import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
-import type { GitHubPickerState, Repository } from "@/app/server/actions/git/types";
+import type {
+  FetchRepositoriesResult,
+  GitHubPickerState,
+  Repository,
+} from "@/app/server/actions/git/types";
 import { githubAppInstallHref } from "@/components/connectors/connectors-query";
 import {
   GITHUB_APP_PARAM,
@@ -108,6 +112,22 @@ const PROVIDER_LABEL: Record<PublicGitProvider, string> = {
   gitlab: "GitLab",
   bitbucket: "Bitbucket",
 };
+
+/**
+ * The provider to offer a reconnect for, when a failed listing says the link itself is the problem
+ * (expired, refused, or no token); null otherwise.
+ */
+function recoveryProviderOf(
+  failure: Pick<FetchRepositoriesResult, "authErrorCode" | "authProvider">,
+): PublicGitProvider | null {
+  const { authErrorCode, authProvider } = failure;
+  if (!authErrorCode || !authProvider) return null;
+  return authErrorCode === "token_expired" ||
+    authErrorCode === "unauthorized" ||
+    authErrorCode === "missing_token"
+    ? authProvider
+    : null;
+}
 
 /**
  * Where a provider link returns to: the page the user linked FROM. Absolute, because Better Auth
@@ -339,14 +359,31 @@ export function RepositorySelector({
     : sharedCtx
       ? sharedCtx.loadingRepos || ownFetchingRepos
       : ownFetchingRepos;
-  const [error, setError] = useState<string | null>(null);
+  const [ownError, setError] = useState<string | null>(null);
   // GitHub's list through the org's App (GIT-G3): why it is what it is. Null for every other provider,
   // for an instance with no App, and while nothing has been fetched.
   const [githubApp, setGitHubApp] = useState<GitHubPickerState | null>(null);
   const githubState = selectedProvider === "github" ? githubApp : null;
   const githubPrompt = githubAppPrompt(t, githubState);
-  const [authRecoveryProvider, setAuthRecoveryProvider] =
+  const [ownAuthRecoveryProvider, setAuthRecoveryProvider] =
     useState<PublicGitProvider | null>(null);
+  // The provider this instance last fetched for itself (the refresh button, a provider switch).
+  const [ownAnsweredFor, setOwnAnsweredFor] = useState<PublicGitProvider | null>(null);
+  // A shared context's failed listing for this provider, so a refused request reads as its reason
+  // and not as "No repositories found for this account". This instance's own answer wins.
+  const ctxFailure =
+    sharedCtx && selectedProvider && !ctxRepos && ownAnsweredFor !== selectedProvider
+      ? sharedCtx.failuresByProvider[selectedProvider]
+      : undefined;
+  const ctxRecoveryProvider = ctxFailure ? recoveryProviderOf(ctxFailure) : null;
+  const authRecoveryProvider = ownAuthRecoveryProvider ?? ctxRecoveryProvider;
+  const error =
+    ownError ??
+    (ctxFailure
+      ? ctxRecoveryProvider
+        ? t("authFailed", { provider: PROVIDER_LABEL[ctxRecoveryProvider] })
+        : (ctxFailure.error ?? t("fetchFailed"))
+      : null);
   const [showLinkOptions, setShowLinkOptions] = useState(false);
   const [isManual, setIsManual] = useState(false);
   const [open, setOpen] = useState(false);
@@ -380,17 +417,10 @@ export function RepositorySelector({
     let recoveryProvider: PublicGitProvider | null = null;
     return fetchRepositoriesByProvider(providerName)
       .then((data) => {
+        setOwnAnsweredFor(providerName);
         if (data.error) {
-          if (
-            data.authErrorCode &&
-            data.authProvider &&
-            (data.authErrorCode === "token_expired" ||
-              data.authErrorCode === "unauthorized" ||
-              data.authErrorCode === "missing_token")
-          ) {
-            setAuthRecoveryProvider(data.authProvider);
-            recoveryProvider = data.authProvider;
-          }
+          recoveryProvider = recoveryProviderOf(data);
+          if (recoveryProvider) setAuthRecoveryProvider(recoveryProvider);
           throw new Error(data.error);
         }
         setRepositories(data.repositories || []);

@@ -168,8 +168,10 @@ export interface GitopsDeployStatus {
 /**
  * The in-cluster git credential refresher's state for one environment (#9423):
  *   - `refreshing`: the last mint succeeded;
- *   - `pending`: registered, no mint yet;
- *   - `needs_attention`: the last mint was refused, `reason` says why;
+ *   - `pending`: registered, no mint yet, and still inside the window in which a working refresher
+ *     makes its first one;
+ *   - `needs_attention`: the last mint was refused, `reason` says why — or no mint was ever made and
+ *     that window has passed (`refresher_silent`, `cluster_keys_missing`);
  *   - `expires`: the apps repo is on GitLab or Bitbucket and no refresher renews it — no bot credential
  *     of the org covered it at the last deploy (#9434), so ArgoCD reads it with a person's token.
  */
@@ -187,7 +189,32 @@ export interface GitopsCredentialBindingFacts {
 	lastRefreshError: string | null;
 	/** Whether the binding renews the apps repo itself, not only chart repos. Absent reads as false. */
 	coversAppsRepo?: boolean;
+	/**
+	 * Whether the deploy recorded the cluster's ServiceAccount issuer and keys on the binding (its
+	 * second registration call). Without them the token route answers every refresher request 401,
+	 * which it never records. Absent: unknown, and the silence checks below are skipped.
+	 */
+	keysRecorded?: boolean;
+	/** When a deploy last registered the binding (`updated_at`). Absent or null: unknown. */
+	registeredAt?: Date | null;
 }
+
+/**
+ * How long after the deploy records the cluster's keys a working refresher has made its first
+ * renewal. The refresher renews every repo the moment it starts (apps/runner/internal/agent/
+ * git_repo_token.go: a repo with no schedule yet is due at once), so this only has to cover pulling
+ * the runner image, scheduling the pod and one `unauthorized` retry (300 s, app/api/gitops/
+ * credentials/token/route.ts). Past it, "waiting" is no longer true: every request so far was refused
+ * before authentication — which the token route deliberately never records — or never arrived.
+ */
+export const REFRESHER_FIRST_RENEWAL_GRACE_MS = 15 * 60 * 1000;
+
+/**
+ * How long a binding may lack the cluster's keys before that is a failure rather than a deploy still
+ * in flight: the first registration call comes before the deploy stage and the keys after it, and a
+ * deploy is stopped at two hours (apps/runner/internal/agent/runner.go).
+ */
+export const REFRESHER_KEYS_GRACE_MS = 3 * 60 * 60 * 1000;
 
 /**
  * The credential line for one environment. A GitLab or Bitbucket apps repo is `expires` unless the
@@ -199,6 +226,7 @@ export function gitopsCredentialStatus(
 	mode: "gitops" | "direct",
 	appsRepoProvider: string | null,
 	binding: GitopsCredentialBindingFacts | null,
+	now: Date = new Date(),
 ): GitopsCredentialStatus | null {
 	if (mode !== "gitops") return null;
 	// The apps repo decides first: a binding may exist for a GitHub chart repo alone, and must not hide
@@ -211,7 +239,24 @@ export function gitopsCredentialStatus(
 	if (binding.lastRefreshError) {
 		return { state: "needs_attention", lastRefreshAt, reason: binding.lastRefreshError };
 	}
-	return { state: lastRefreshAt ? "refreshing" : "pending", lastRefreshAt, reason: null };
+	if (lastRefreshAt) return { state: "refreshing", lastRefreshAt, reason: null };
+	const silence = refresherSilence(binding, now);
+	if (silence !== null) return { state: "needs_attention", lastRefreshAt: null, reason: silence };
+	return { state: "pending", lastRefreshAt: null, reason: null };
+}
+
+/**
+ * Why a binding that has never renewed is past waiting for, or null while it may still be on its way.
+ * See {@link REFRESHER_FIRST_RENEWAL_GRACE_MS} and {@link REFRESHER_KEYS_GRACE_MS}.
+ */
+function refresherSilence(
+	binding: GitopsCredentialBindingFacts,
+	now: Date,
+): "refresher_silent" | "cluster_keys_missing" | null {
+	if (binding.keysRecorded === undefined || !binding.registeredAt) return null;
+	const waited = now.getTime() - binding.registeredAt.getTime();
+	if (!binding.keysRecorded) return waited > REFRESHER_KEYS_GRACE_MS ? "cluster_keys_missing" : null;
+	return waited > REFRESHER_FIRST_RENEWAL_GRACE_MS ? "refresher_silent" : null;
 }
 
 /** The empty read model — an environment that has never been deployed. */
@@ -564,6 +609,8 @@ export async function readGitopsDeployStatus(
 					last_refresh_at: gitopsCredentialBindings.last_refresh_at,
 					last_refresh_error: gitopsCredentialBindings.last_refresh_error,
 					repos: gitopsCredentialBindings.repos,
+					issuer: gitopsCredentialBindings.issuer,
+					updated_at: gitopsCredentialBindings.updated_at,
 				})
 				.from(gitopsCredentialBindings)
 				.where(eq(gitopsCredentialBindings.environment_id, environmentId))
@@ -582,6 +629,8 @@ export async function readGitopsDeployStatus(
 					lastRefreshAt: bindingRow.last_refresh_at,
 					lastRefreshError: bindingRow.last_refresh_error,
 					coversAppsRepo: appsRepo !== null && bindingRow.repos.includes(appsRepo),
+					keysRecorded: bindingRow.issuer !== null,
+					registeredAt: bindingRow.updated_at,
 				}
 			: null,
 		argocdUrl: clusterRow?.argocd_url ?? null,

@@ -159,6 +159,57 @@ export function advertisedSchema(schema: z.ZodObject, onInvalid?: () => Promise<
 	};
 }
 
+// ── a result schema a cached client can still read ──────────────────────────────────────────────
+//
+// WHY. Zod serialises every `z.object` in a result as `additionalProperties: false`, and every
+// `z.strictObject` the same way. A client validates `structuredContent` against the output schema it
+// read at `tools/list`, and claude.ai keeps that list for the life of a connection. So adding ONE field
+// to a result was a breaking change: on 2026-12-25 #9966 added `next_cursor` to `list_resources`, and
+// every connection that had listed the tools before the deploy refused every `list_resources` answer
+// ("Structured content does not match the tool's output schema: data must NOT have additional
+// properties"), for every kind.
+//
+// WHAT CHANGES. Only the advertised RESULT document: every object in it is left open. A result is
+// still parsed by the strict zod schema twice on the server (`served`, then the SDK through
+// `~standard.validate`), so the server can return neither more nor other than the contract says; what
+// a client is told is only that a later version may add fields, which is how the contract grows.
+// Argument schemas keep `additionalProperties: false`: an unknown argument is still refused.
+
+/** `node` with `additionalProperties: false` removed from every object schema at every depth. */
+export function openObjects(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(openObjects);
+	if (!isNode(node)) return node;
+	return Object.fromEntries(
+		Object.entries(node)
+			.filter(([key, value]) => !(key === "additionalProperties" && value === false))
+			.map(([key, value]) => [key, openObjects(value)]),
+	);
+}
+
+/** {@link openObjects} for a root schema node. */
+function openRoot(root: SchemaNode): SchemaNode {
+	const opened = openObjects(root);
+	return isNode(opened) ? opened : root;
+}
+
+/**
+ * What the SDK is handed for a tool's OUTPUT schema: {@link advertisedSchema}, with every object in the
+ * advertised document left open (see above), so a field added to a result in a later deploy does not
+ * make a client that cached the earlier tool list refuse the answer. Validation is unchanged.
+ */
+export function advertisedResultSchema(schema: z.ZodObject): StandardSchemaWithJSON {
+	const base = advertisedSchema(schema)["~standard"];
+	return {
+		"~standard": {
+			...base,
+			jsonSchema: {
+				input: (options) => openRoot(base.jsonSchema.input(options)),
+				output: (options) => openRoot(base.jsonSchema.output(options)),
+			},
+		},
+	};
+}
+
 // ── the strict-client rules, as a check ──────────────────────────────────────────────────────────
 
 /** A tool name the Gemini API accepts in a function declaration (its `FunctionDeclaration.name`:

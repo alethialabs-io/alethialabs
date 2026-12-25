@@ -6,8 +6,8 @@
 import { getOwner } from "@/lib/auth/owner";
 import { getGitlabBaseUrl } from "@/lib/config/auth";
 import { getLinkedProviders, getValidProviderToken } from "../identities";
+import { listBitbucketRepositories } from "@/lib/git/bitbucket-repositories";
 import {
-	BitbucketRepo,
 	FetchRepositoriesResult,
 	GitLabRepo,
 	Repository,
@@ -133,32 +133,9 @@ export async function fetchAllRepositories(): Promise<{
 							);
 						}
 					} else if (provider === "bitbucket") {
-						const res = await fetch(
-							"https://api.bitbucket.org/2.0/repositories?role=member&pagelen=100",
-							{
-								headers: {
-									Authorization: `Bearer ${token}`,
-									Accept: "application/json",
-								},
-							},
-						);
-						if (res.ok) {
-							const data = await res.json();
-							allRepos.push(
-								...(data.values || []).map(
-									(repo: BitbucketRepo) => ({
-										id: repo.uuid,
-										name: repo.name,
-										full_name: repo.full_name,
-										url: repo.links.html.href,
-										private: repo.is_private,
-										default_branch:
-											repo.mainbranch?.name || "main",
-										provider: "bitbucket" as const,
-									}),
-								),
-							);
-						}
+						const listed = await listBitbucketRepositories(token);
+						if (listed.ok) allRepos.push(...listed.repositories);
+						else log.warn("Bitbucket repositories not listed", { status: listed.status, reason: listed.message });
 					}
 				} catch (err) {
 					log.error(`Error fetching ${provider} repos`, { err, provider });
@@ -362,44 +339,17 @@ export async function fetchRepositoriesByProvider(
 				};
 			}
 		} else if (provider === "bitbucket") {
-			const res = await fetch(
-				"https://api.bitbucket.org/2.0/repositories?role=member&pagelen=100",
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-						Accept: "application/json",
-					},
-				},
-			);
-			if (res.ok) {
-				const data = await res.json();
-				allRepos.push(
-					...(data.values || []).map((repo: BitbucketRepo) => ({
-						id: repo.uuid,
-						name: repo.name,
-						full_name: repo.full_name,
-						url: repo.links.html.href,
-						private: repo.is_private,
-						default_branch: repo.mainbranch?.name || "main",
-						provider: "bitbucket" as const,
-					})),
-				);
-			} else {
-				const errorBody = await res.text();
-				const isExpired =
-					res.status === 401 &&
-					errorBody.includes("OAuth2 access token expired");
+			// Per workspace: the cross-workspace listing is gone (lib/git/bitbucket-repositories.ts).
+			const listed = await listBitbucketRepositories(token);
+			if (!listed.ok) {
 				return {
 					repositories: [],
-					error: `Failed to fetch Bitbucket repos: ${errorBody}`,
-					authErrorCode: isExpired
-						? "token_expired"
-						: res.status === 401
-							? "unauthorized"
-							: undefined,
-					authProvider: res.status === 401 ? provider : undefined,
+					error: listed.message,
+					authErrorCode: listed.authErrorCode,
+					authProvider: listed.authErrorCode ? provider : undefined,
 				};
 			}
+			allRepos.push(...listed.repositories);
 		}
 
 		return { repositories: allRepos };
