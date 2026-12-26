@@ -78,6 +78,9 @@ function noun(resourceType: string): string {
 const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContext) => Predicate> = {
 	// ee/src/enforced-sso/owner-bypass.ts: an owner entered by email code while SSO is enforced.
 	sso_owner_bypass: () => ({ lead: "entered with an email code while", target: "single sign-on is enforced" }),
+	// app/server/actions/evidence-exceptions.ts: a verification exception ended before its expiry.
+	"verify_exception.created": (row, ctx) => ({ lead: "deployed with a verification exception:", target: resourcePhrase(row, ctx) }),
+	"verify_exception.ended": (row, ctx) => ({ lead: "ended the verification exception on", target: resourcePhrase(row, ctx) }),
 	// app/server/actions/sso-enforcement.ts.
 	sso_enforcement_on: () => ({ lead: "enforced", target: "single sign-on" }),
 	sso_enforcement_off: () => ({ lead: "stopped enforcing", target: "single sign-on" }),
