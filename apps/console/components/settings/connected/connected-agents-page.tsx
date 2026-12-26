@@ -89,7 +89,7 @@ export function ConnectedAgentsPage({ orgSlug }: { orgSlug: string }) {
 
 	const disconnect = useActionMutation(disconnectAgent, {
 		invalidates: [orpc.agents.connected.key()],
-		successMessage: () => `${disconnecting?.name ?? "The app"} disconnected.`,
+		outcome: { on: "screen" },
 		onSuccess: () => replaceParams(selectionPatch(null)),
 	});
 

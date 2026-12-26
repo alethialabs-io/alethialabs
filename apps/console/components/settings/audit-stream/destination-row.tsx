@@ -74,6 +74,7 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 
 	const revalidate = useActionMutation(revalidateAuditStreamDestination, {
 		invalidates: keys,
+		outcome: { on: "screen" }, // the row's status shows the check's answer
 		// The check's refusal (the address now resolves privately, the plan lapsed) stays on the row.
 		onRefusal: (error) => setRefusal(error.message),
 		onEntitlement: (_feature, message) => setRefusal(message),
@@ -84,11 +85,12 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 	});
 	const toggle = useActionMutation(setAuditStreamDestinationEnabled, {
 		invalidates: keys,
+		outcome: { on: "screen" },
 		onEntitlement: (_feature, message) => setRefusal(message),
 	});
 	const remove = useActionMutation(deleteAuditStreamDestination, {
 		invalidates: keys,
-		successMessage: t("deleted", { name: dest.name }),
+		outcome: { on: "screen" },
 	});
 
 	const badge = badgeOf(dest, locale);

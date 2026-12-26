@@ -137,7 +137,7 @@ describe("ProviderSheet — a refused save", () => {
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
 
 		await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-		expect(toastSuccess).toHaveBeenCalledWith("Provider updated");
+		expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 });

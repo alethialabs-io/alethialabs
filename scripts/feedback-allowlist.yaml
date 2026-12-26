@@ -27,7 +27,7 @@
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
   F1: 48
-  F2: 166
+  F2: 115
   F3: 13
   F4: 7
   F5: 190
@@ -439,10 +439,6 @@ entries:
     count: 2
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/settings/access/access-manager.tsx
-    count: 2
-    lifts: "#10094"
-  - rule: F2
     file: apps/console/components/settings/activity/activity-log.tsx
     count: 1
     lifts: "#10094"
@@ -451,59 +447,7 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/settings/audit-stream/destination-row.tsx
-    count: 3
-    lifts: "#10094"
-  - rule: F2
     file: apps/console/components/settings/audit-stream/destination-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/billing/billing-panel.tsx
-    count: 3
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/billing/payment-methods-card.tsx
-    count: 4
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/connected/connected-agents-page.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/general/design-source.tsx
-    count: 4
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/general/org-general.tsx
-    count: 3
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/general/project-general.tsx
-    count: 2
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/members/invite-member-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/members/members-table.tsx
-    count: 6
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/preview/preview-settings.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/roles/role-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/roles/roles-manager.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/scim/connection-sheet.tsx
     count: 1
     lifts: "#10094"
   - rule: F2
@@ -515,16 +459,8 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/settings/scim/revoke-credential-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
     file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
     count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/sso-group-mapping/claim-group-dialog.tsx
-    count: 2
     lifts: "#10094"
   - rule: F2
     file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
@@ -547,43 +483,7 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/settings/sso/provider-sheet.tsx
-    count: 3
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/sso/sso-manager.tsx
-    count: 4
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/teams/create-team-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/teams/manage-team-dialog.tsx
-    count: 2
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/teams/rename-team-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/teams/teams-list.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
     file: apps/console/components/settings/tokens/create-token-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/tokens/edit-token-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/tokens/revoke-token-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/usage/ai-spend-limits.tsx
     count: 1
     lifts: "#10094"
   - rule: F2
