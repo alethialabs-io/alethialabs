@@ -5,7 +5,7 @@
 //
 // The console is the control plane and must NEVER be tricked into calling an internal
 // address on behalf of a user. Alert channels store an arbitrary customer webhook URL
-// (any Slack/Discord/self-hosted host), so an allowlist is impossible — instead this
+// (any chat service or self-hosted host), so an allowlist is impossible — instead this
 // module fails closed against private/internal address space:
 //
 //   1. Scheme must be https:.

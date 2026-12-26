@@ -18,7 +18,10 @@ import type {
 	DeliveryDTO,
 	PolicyDTO,
 } from "@/app/server/actions/alerts";
-import { CHANNEL_TYPE_ORDER } from "@/components/alerts/channel-meta";
+import {
+	CHANNEL_TYPE_DISPLAY_ORDER,
+	CHANNEL_TYPE_ORDER,
+} from "@/components/alerts/channel-meta";
 import {
 	CHANNEL_STATUS_VALUES,
 	channelStatusKey,
@@ -54,6 +57,7 @@ function channel(over: Partial<ChannelDTO> & { id: string }): ChannelDTO {
 		recipients: [],
 		has_secret: true,
 		last_verified_at: null,
+		retired_reason: null,
 		...over,
 	};
 }
@@ -165,10 +169,16 @@ const deadDelivery = delivery({
 const DELIVERIES: DeliveryDTO[] = [sentDelivery, failedDelivery, deadDelivery];
 
 describe("drift guards", () => {
-	it("orders every alert_channel_type from the DB enum", () => {
-		expect([...CHANNEL_TYPE_ORDER].sort()).toEqual(
+	it("displays every alert_channel_type from the DB enum, retired ones included", () => {
+		expect([...CHANNEL_TYPE_DISPLAY_ORDER].sort()).toEqual(
 			[...alertChannelType.enumValues].sort(),
 		);
+	});
+
+	it("offers only the creatable types in the add gallery", () => {
+		expect(CHANNEL_TYPE_ORDER).not.toContain("slack");
+		expect(CHANNEL_TYPE_ORDER).not.toContain("rocketchat");
+		expect(CHANNEL_TYPE_ORDER).not.toContain("discord");
 	});
 
 	it("labels every alert_delivery_status the DB enum can produce", () => {

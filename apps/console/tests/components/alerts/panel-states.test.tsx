@@ -28,6 +28,7 @@ vi.mock("@/app/server/actions/alerts", () => ({
 	togglePolicy: vi.fn(),
 	updateChannel: vi.fn(),
 	updatePolicy: vi.fn(),
+	rotateChannelSecret: vi.fn(),
 	verifyChannel: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -65,6 +66,7 @@ const channel: ChannelDTO = {
 	recipients: ["ops@e2e.test"],
 	has_secret: false,
 	last_verified_at: null,
+	retired_reason: null,
 };
 
 const hub: AlertsHub = {
@@ -244,7 +246,7 @@ describe("the inline policy editor tracks dirty state", () => {
 		id: "33333333-3333-4333-8333-333333333333",
 		name: "Deploy failures",
 		description: null,
-		event_patterns: ["system.job.failed"],
+		event_patterns: ["system.deploy.failed"],
 		is_security: false,
 		severity: "warning",
 		match: {},

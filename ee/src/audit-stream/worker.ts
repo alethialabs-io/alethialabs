@@ -277,6 +277,10 @@ async function announceStateChange(
     resource_type: "audit_stream_destination",
     resource_id: dest.id,
     reason,
+    // One identity for the destination's condition, so an on-call destination opens one incident
+    // when it fails and the return to active resolves it (lib/alerts/channels/pagerduty.ts).
+    subject_key: `audit-stream:${dest.id}`,
+    resolved: to === "active",
   });
   try {
     await deps.emailOrgOwners(dest.orgId, notice);

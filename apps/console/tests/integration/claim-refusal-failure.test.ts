@@ -10,7 +10,7 @@
 // redeploy the refusal asks for could not be started. For both claim-time refusals (a DEPLOY with an
 // OCI BYO chart to a runner without the BYO marker capability, and a snapshot whose signature does not
 // verify) this pins: the job FAILED with its reason, the environment FAILED, the promotion FAILED and
-// a new promotion into the target accepted, and the `system.job.failed` alert raised.
+// a new promotion into the target accepted, and the `system.deploy.failed` alert raised.
 
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
@@ -188,7 +188,7 @@ describeIfDb("a claim-time refusal fails the job like a runner-reported failure"
 		expect(await anotherPromotionIsAccepted(seeded)).toBe(true);
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			ORG,
-			"system.job.failed",
+			"system.deploy.failed",
 			expect.objectContaining({ job_id: seeded.deployId, job_type: "DEPLOY", severity: "critical" }),
 		);
 	});
@@ -207,7 +207,7 @@ describeIfDb("a claim-time refusal fails the job like a runner-reported failure"
 		expect(await anotherPromotionIsAccepted(seeded)).toBe(true);
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			ORG,
-			"system.job.failed",
+			"system.deploy.failed",
 			expect.objectContaining({ job_id: seeded.deployId, job_type: "DEPLOY" }),
 		);
 	});

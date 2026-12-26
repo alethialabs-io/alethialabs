@@ -733,8 +733,14 @@ export const cliInvitationResponse = z.object({ invitation: invitationWire });
 export const cliTeamResponse = z.object({ team: teamWire });
 /** GET /api/cli/channels result. */
 export const cliChannelsResponse = z.object({ channels: z.array(channelWire) });
-/** POST /api/cli/channels + POST /api/cli/channels/:id/verify result. */
-export const cliChannelResponse = z.object({ channel: channelWire });
+/**
+ * POST /api/cli/channels + POST /api/cli/channels/:id/verify result. `signing_secret` is present only
+ * on the create of a webhook: Alethia generated it, and this is the one time it is returned.
+ */
+export const cliChannelResponse = z.object({
+	channel: channelWire,
+	signing_secret: z.string().optional(),
+});
 /** GET /api/cli/alerts result. */
 export const cliAlertRulesResponse = z.object({
 	alert_rules: z.array(alertRuleWire),
