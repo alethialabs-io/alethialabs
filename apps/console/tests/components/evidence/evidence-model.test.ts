@@ -14,13 +14,15 @@ import {
 	compareEnvRows,
 	envExceptions,
 	envSortText,
+	inForceOf,
 	isEnding,
 	matchesSearch,
+	shownReceipt,
 	stateKeysOf,
 } from "@/components/evidence/evidence-derive";
 import { closePatch, envParam, openPatch, readView, selectPatch } from "@/components/evidence/evidence-url";
 import { checkKey, controlsOf, isCheckKey, todoCloud } from "@/lib/evidence/check-names";
-import type { EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import type { SignedReceipt, VerifyReport, VerifyStatus } from "@/types/jsonb.types";
 
@@ -111,6 +113,23 @@ function exception(environmentId: string | null, expiry: string | null, active =
 	};
 }
 
+/** The apply in force as the read carries it (S1), optionally admitted by an approval (S5). */
+function applied(sealed: SignedReceipt, approval: EvidenceApplied["approval"] = null): EvidenceApplied {
+	return {
+		jobId: "job-applied",
+		jobType: "DEPLOY",
+		verdict: sealed.receipt.verdict,
+		evaluatedAt: "2026-12-01T10:00:00.000Z",
+		hasReceipt: true,
+		summary: sealed.receipt.report.summary,
+		report: sealed.receipt.report,
+		receipt: sealed,
+		appliedAt: "2026-12-01T10:07:00.000Z",
+		appliedBy: "Ada",
+		approval,
+	};
+}
+
 const drifted = { inSync: false, drifted: 2, scannedAt: "2026-12-25T10:00:00.000Z", details: [] };
 const inSync = { inSync: true, drifted: 0, scannedAt: "2026-12-25T10:00:00.000Z", details: [] };
 
@@ -170,6 +189,33 @@ describe("evidence-derive — attention and order", () => {
 	});
 });
 
+describe("evidence-derive — the apply in force", () => {
+	it("is the read's `applied` when it was read; null there is not second-guessed", () => {
+		const before = report("pass");
+		const sealed = receipt(before);
+		expect(inForceOf(row({ applied: applied(sealed) }))?.jobId).toBe("job-applied");
+		// The latest verdict is a deploy with a receipt, but the read said nothing was applied in force.
+		expect(inForceOf(row({ verify: verify(before, sealed), applied: null }))).toBeNull();
+	});
+
+	it("falls back to the latest verdict only when the row was read without it, and never to a failed one", () => {
+		const before = report("pass");
+		expect(inForceOf(row({ verify: verify(before, receipt(before)) }))?.jobId).toBe("job-d");
+		expect(inForceOf(row({ verify: verify(report("fail"), receipt(report("fail"))) }))).toBeNull();
+		expect(inForceOf(row({ verify: verify(before) }))).toBeNull();
+	});
+
+	it("the shown receipt is the apply in force's, else the latest verdict's own", () => {
+		const plan = receipt(report("pass"));
+		const deploy = receipt(report("pass"));
+		expect(shownReceipt(row({ verify: verify(report("fail"), null), applied: applied(deploy) }))?.jobId).toBe("job-applied");
+		expect(shownReceipt(row({ verify: { ...verify(report("pass")), receipt: plan, hasReceipt: true }, applied: null }))?.jobId).toBe(
+			"job-p",
+		);
+		expect(shownReceipt(row())).toBeNull();
+	});
+});
+
 describe("chain-model — what the chain draws", () => {
 	it("never verified: no steps, and the one action is to preview a deploy", () => {
 		const m = chainModel(row(), NOW);
@@ -192,6 +238,35 @@ describe("chain-model — what the chain draws", () => {
 		expect(m.failed?.id).toBe("KEYLESS-001");
 		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "notHappened", "notHappened"]);
 		expect(m.steps[1]?.node).toBe("stop");
+		expect(m.stillRuns).toEqual([]);
+	});
+
+	it("a stopped deploy over an apply in force: the attempt, then the whole chain of what still runs", () => {
+		const fail = report("fail", [["KEYLESS-001", "fail"]]);
+		const before = report("pass");
+		const sealed = receipt(before, report("pass"));
+		const approval = { approvedBy: "Grace", decidedAt: "2026-12-01T09:00:00.000Z" };
+		const m = chainModel(row({ verify: verify(fail), applied: applied(sealed, approval), drift: inSync }), NOW);
+		expect(m.truth).toBe("stopped");
+		expect(m.stillRunsAt).toBe("2026-12-01T10:07:00.000Z");
+		expect(m.stillRuns.map((s) => s.kind)).toEqual([
+			"planned",
+			"checkedBefore",
+			"approved",
+			"applied",
+			"checkedAfter",
+			"keptChecking",
+		]);
+		const approved = m.stillRuns[2];
+		expect(approved?.kind === "approved" && approved.by).toBe("Grace");
+	});
+
+	it("a newer plan that passed does not replace the apply in force: the chain is the apply's, with no approval step when none was recorded", () => {
+		const before = report("pass");
+		const m = chainModel(row({ verify: verify(report("pass")), applied: applied(receipt(before)) }), NOW);
+		expect(m.truth).toBe("appliedSigned");
+		expect(m.truthAt).toBe("2026-12-01T10:07:00.000Z");
+		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "applied"]);
 	});
 
 	it("an applied, signed deploy that kept matching: five steps, signed truth, no action", () => {

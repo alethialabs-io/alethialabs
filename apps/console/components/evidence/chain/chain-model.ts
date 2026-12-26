@@ -6,17 +6,17 @@
 // it returns keys and values, and `env-chain.tsx` turns them into the interface language, so the
 // derivation is unit-tested without rendering.
 //
-// ON TODAY'S DATA (build plan PR 2). The row carries the latest PLAN/DEPLOY that has a verdict, its
-// signed receipt, the drift posture and the exceptions in force. So the chain draws what those hold:
-// Planned (the receipt's plan digest), Checked before apply (the receipt's plan report, else the
-// job's), Applied (a DEPLOY's receipt: runner, key), Checked after apply (the receipt's `post_apply`)
-// and Kept checking (the drift posture). The approval step and "still runs what was approved on …"
-// need the chain read (S1 + S5) and are not drawn until it ships — a step that cannot be true is not
-// drawn at all, rather than drawn empty.
+// TWO CHAINS, NEVER MIXED (S1, S5). The row carries the latest attempt (`verify`: the newest PLAN or
+// DEPLOY with a verdict) and the apply in force (`applied`: the newest successful DEPLOY that sealed a
+// receipt, with the approval that admitted it when one did). When the latest attempt stopped on a
+// failed check it changed nothing, so the page draws the attempt AND, under it, the chain of what still
+// runs. Otherwise the chain is the apply in force (else the latest plan, when nothing was applied). The
+// approval step is drawn only when an approval was recorded: a console deploy needs none, and a step
+// that cannot be true is not drawn at all rather than drawn empty.
 
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import type { DriftDetail, SignedReceipt, VerifyControlResult, VerifyReport } from "@/types/jsonb.types";
-import { isEnding, soonestEnding } from "../evidence-derive";
+import { type InForce, inForceOf, isEnding, soonestEnding } from "../evidence-derive";
 
 /** The one primary action a state offers (SPEC §1 table). */
 export type PrimaryAction = "seeFailed" | "reviewChanges" | "reviewException" | "previewDeploy";
@@ -51,6 +51,7 @@ export type ChainStep =
 			exceptionJobId: string | null;
 	  }
 	| { kind: "notHappened"; node: "ghost"; step: "approval" | "apply" }
+	| { kind: "approved"; node: StepNode; at: string | null; by: string | null }
 	| { kind: "applied"; node: StepNode; at: string; jobId: string; receipt: SignedReceipt }
 	| { kind: "checkedAfter"; node: StepNode; at: string | null; report: VerifyReport; rejudged: string[] }
 	| { kind: "keptChecking"; node: StepNode; at: string }
@@ -63,6 +64,13 @@ export interface ChainModel {
 	truthAt: string | null;
 	primary: PrimaryAction | null;
 	steps: ChainStep[];
+	/**
+	 * When the latest attempt stopped: the chain of the apply that still runs, drawn under it (S1).
+	 * Empty when nothing was applied with a receipt, or when the attempt did not stop.
+	 */
+	stillRuns: ChainStep[];
+	/** When the apply that still runs was applied (for its heading). */
+	stillRunsAt: string | null;
 	/** The exception that ends first, when one is in force. */
 	exceptionJobId: string | null;
 	/** The first failing control of the latest attempt, when the deploy stopped. */
@@ -99,95 +107,140 @@ export function rejudgedAfterApply(before: VerifyReport | null, after: VerifyRep
 	return after.controls.filter((c) => deferred.has(c.id) && c.status === "pass").map((c) => c.id);
 }
 
+/** The steps of an apply: approved (when recorded), applied, checked after apply. */
+function appliedSteps(live: InForce, before: VerifyReport | null): ChainStep[] {
+	const steps: ChainStep[] = [];
+	if (live.approval) steps.push({ kind: "approved", node: "done", at: live.approval.decidedAt, by: live.approval.approvedBy });
+	steps.push({ kind: "applied", node: "done", at: live.at, jobId: live.jobId, receipt: live.receipt });
+	const post = live.receipt.receipt.post_apply;
+	if (post) {
+		steps.push({
+			kind: "checkedAfter",
+			node: verdictNode(post.verdict),
+			at: post.evaluated_at ?? null,
+			report: post.report,
+			rejudged: rejudgedAfterApply(before, post.report),
+		});
+	}
+	return steps;
+}
+
+/** The whole chain of the apply in force: planned, checked before apply, the apply's steps, drift. */
+function inForceSteps(row: EvidenceListRow, live: InForce, exceptionJobId: string | null): ChainStep[] {
+	const sealed = live.receipt.receipt;
+	const before = sealed.report;
+	return [
+		{ kind: "planned", node: "done", at: sealed.evaluated_at ?? live.at, jobId: live.jobId, digest: sealed.plan_sha256 || null },
+		{
+			kind: "checkedBefore",
+			node: verdictNode(before.verdict),
+			at: sealed.evaluated_at ?? live.at,
+			report: before,
+			failed: firstFailure(before),
+			exceptionJobId: sealed.exception ? exceptionJobId : null,
+		},
+		...appliedSteps(live, before),
+		...driftSteps(row),
+	];
+}
+
+/** The drift step: kept checking, or the break, or nothing when drift was never checked. */
+function driftSteps(row: EvidenceListRow): ChainStep[] {
+	const drift = row.drift;
+	if (!drift) return [];
+	if (!drift.inSync) {
+		return [{ kind: "driftBreak", node: "break", at: drift.scannedAt, count: drift.drifted, resources: drift.details }];
+	}
+	return [{ kind: "keptChecking", node: "done", at: drift.scannedAt }];
+}
+
 /** Derives the chain for one environment row at `now` (epoch ms). */
 export function chainModel(row: EvidenceListRow, now: number): ChainModel {
 	const v = row.verify;
 	const ending = soonestEnding(row.exceptions);
 	const exceptionJobId = ending?.jobId ?? row.exceptions[0]?.jobId ?? null;
-	const before = planReport(row);
-	const failed = firstFailure(before);
+	const none = { stillRuns: [], stillRunsAt: null };
 
 	if (row.destroyed) {
-		return { truth: "destroyed", truthAt: null, primary: null, steps: [], exceptionJobId: null, failed: null };
+		return { truth: "destroyed", truthAt: null, primary: null, steps: [], exceptionJobId: null, failed: null, ...none };
 	}
-	if (!v) {
+	const live = inForceOf(row);
+	if (!v && !live) {
+		return { truth: "never", truthAt: null, primary: "previewDeploy", steps: [], exceptionJobId: null, failed: null, ...none };
+	}
+
+	// The latest attempt stopped before apply: draw the attempt, then what still runs.
+	if (v && v.verdict === "fail") {
+		const before = planReport(row);
+		const failed = firstFailure(before);
+		const steps: ChainStep[] = [
+			{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null },
+		];
+		if (before) {
+			steps.push({ kind: "checkedBefore", node: "stop", at: v.evaluatedAt, report: before, failed, exceptionJobId: null });
+		}
+		// Checks are fail-closed: nothing after the check ran. Said in words, not left blank.
+		steps.push({ kind: "notHappened", node: "ghost", step: "approval" });
+		steps.push({ kind: "notHappened", node: "ghost", step: "apply" });
 		return {
-			truth: "never",
-			truthAt: null,
-			primary: "previewDeploy",
-			steps: [],
-			exceptionJobId: null,
-			failed: null,
+			truth: "stopped",
+			truthAt: v.evaluatedAt,
+			primary: "seeFailed",
+			steps,
+			exceptionJobId,
+			failed,
+			stillRuns: live ? inForceSteps(row, live, exceptionJobId) : [],
+			stillRunsAt: live?.at ?? null,
 		};
 	}
 
-	const steps: ChainStep[] = [];
-	const receipt = v.receipt;
-	steps.push({
-		kind: "planned",
-		node: "done",
-		at: receipt?.receipt.evaluated_at ?? v.evaluatedAt,
-		jobId: v.jobId,
-		digest: receipt?.receipt.plan_sha256 ?? null,
-	});
+	const drift = row.drift;
+	const drifted = Boolean(drift && !drift.inSync);
+	const endingSoon = Boolean(ending && isEnding(ending, now));
+	const primary: PrimaryAction | null = drifted ? "reviewChanges" : endingSoon ? "reviewException" : null;
+
+	if (live) {
+		const truth: TruthKey = drifted
+			? "drifted"
+			: endingSoon
+				? "ending"
+				: live.receipt.algorithm === "none"
+					? "appliedUnsigned"
+					: row.signature && !row.signature.verified
+						? "appliedAltered"
+						: "appliedSigned";
+		const truthAt = drifted ? (drift?.scannedAt ?? null) : endingSoon ? (ending?.expiry ?? null) : live.at;
+		return { truth, truthAt, primary, steps: inForceSteps(row, live, exceptionJobId), exceptionJobId, failed: null, ...none };
+	}
+
+	// Nothing applied with a receipt: the latest plan's chain.
+	if (!v) {
+		return { truth: "never", truthAt: null, primary: "previewDeploy", steps: [], exceptionJobId: null, failed: null, ...none };
+	}
+	const before = planReport(row);
+	const steps: ChainStep[] = [
+		{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null },
+	];
 	if (before) {
 		steps.push({
 			kind: "checkedBefore",
 			node: verdictNode(before.verdict),
-			at: receipt?.receipt.evaluated_at ?? v.evaluatedAt,
+			at: v.evaluatedAt,
 			report: before,
-			failed,
-			exceptionJobId: receipt?.receipt.exception || row.exceptions.length > 0 ? exceptionJobId : null,
+			failed: null,
+			exceptionJobId: v.receipt?.receipt.exception || row.exceptions.length > 0 ? exceptionJobId : null,
 		});
 	}
-
-	if (v.verdict === "fail") {
-		// Checks are fail-closed: nothing after the check ran. Said in words, not left blank.
-		steps.push({ kind: "notHappened", node: "ghost", step: "approval" });
-		steps.push({ kind: "notHappened", node: "ghost", step: "apply" });
-		return { truth: "stopped", truthAt: v.evaluatedAt, primary: "seeFailed", steps, exceptionJobId, failed };
-	}
-
-	const applied = v.jobType === "DEPLOY" && receipt !== null;
-	if (applied) {
-		steps.push({ kind: "applied", node: "done", at: v.evaluatedAt, jobId: v.jobId, receipt });
-		const post = receipt.receipt.post_apply;
-		if (post) {
-			steps.push({
-				kind: "checkedAfter",
-				node: verdictNode(post.verdict),
-				at: post.evaluated_at ?? null,
-				report: post.report,
-				rejudged: rejudgedAfterApply(before, post.report),
-			});
-		}
-	}
-
-	const drift = row.drift;
-	if (drift && !drift.inSync) {
-		steps.push({ kind: "driftBreak", node: "break", at: drift.scannedAt, count: drift.drifted, resources: drift.details });
-	} else if (drift) {
-		steps.push({ kind: "keptChecking", node: "done", at: drift.scannedAt });
-	}
-
-	const truth: TruthKey =
-		drift && !drift.inSync
-			? "drifted"
-			: ending && isEnding(ending, now)
-				? "ending"
-				: applied
-					? receipt.algorithm === "none"
-						? "appliedUnsigned"
-						: row.signature && !row.signature.verified
-							? "appliedAltered"
-							: "appliedSigned"
-					: v.verdict === "pass"
-						? "planPassed"
-						: v.verdict === "warn"
-							? "planWarned"
-							: "planNotEvaluable";
-	const primary: PrimaryAction | null =
-		truth === "drifted" ? "reviewChanges" : truth === "ending" ? "reviewException" : null;
-	const truthAt = truth === "drifted" ? (drift?.scannedAt ?? null) : truth === "ending" ? (ending?.expiry ?? null) : v.evaluatedAt;
-	return { truth, truthAt, primary, steps, exceptionJobId, failed };
+	steps.push(...driftSteps(row));
+	const truth: TruthKey = drifted
+		? "drifted"
+		: endingSoon
+			? "ending"
+			: v.verdict === "pass"
+				? "planPassed"
+				: v.verdict === "warn"
+					? "planWarned"
+					: "planNotEvaluable";
+	const truthAt = drifted ? (drift?.scannedAt ?? null) : endingSoon ? (ending?.expiry ?? null) : v.evaluatedAt;
+	return { truth, truthAt, primary, steps, exceptionJobId, failed: null, ...none };
 }

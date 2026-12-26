@@ -5,6 +5,7 @@ import "server-only";
 
 import { z } from "zod";
 import { authorize, currentActor } from "@/lib/authz/guard";
+import { shownReceipt } from "@/components/evidence/evidence-derive";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
@@ -77,16 +78,17 @@ export async function readOrgEvidence(
  * a refusal of the page — every verdict degrades to `self` and says why, never to "trusted".
  */
 async function withSignatureVerdicts(page: EvidencePosturePage): Promise<EvidencePosturePage> {
-	if (!page.rows.some((r) => r.verify?.receipt)) return page;
+	if (!page.rows.some((r) => shownReceipt(r))) return page;
 	const trusted = await authorize("view", { type: "org" })
 		.then((actor) => readTrustedSigningKeys(actor))
 		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
 	return {
 		...page,
 		rows: page.rows.map((row) => {
-			const receipt = row.verify?.receipt;
-			if (!receipt) return row;
-			const v = verifyReceiptSignature(receipt, trusted);
+			// The receipt the page shows: the apply in force, else the latest verdict's (a plan's).
+			const shown = shownReceipt(row);
+			if (!shown) return row;
+			const v = verifyReceiptSignature(shown.receipt, trusted);
 			return { ...row, signature: { ok: v.ok, verified: v.verified, trust: v.trust, keyId: v.key_id } };
 		}),
 	};

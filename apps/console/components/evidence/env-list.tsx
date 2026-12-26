@@ -17,7 +17,7 @@ import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { planReport, firstFailure } from "./chain/chain-model";
-import { type Attention, soonestEnding } from "./evidence-derive";
+import { type Attention, inForceOf, soonestEnding } from "./evidence-derive";
 import { useCheckName } from "./modals/evidence-dialog";
 
 /** The marker each attention state draws (grayscale tiers). */
@@ -159,8 +159,9 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	const checkName = useCheckName();
 	const v = row.verify;
 	if (row.destroyed) return <>{t("destroyed")}</>;
-	if (!v) return <>{t("never")}</>;
-	if (row.attention === "stopped") {
+	const live = inForceOf(row);
+	if (!v && !live) return <>{t("never")}</>;
+	if (row.attention === "stopped" && v) {
 		const failed = firstFailure(planReport(row));
 		return (
 			<>
@@ -174,12 +175,20 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	if (row.drift && !row.drift.inSync) {
 		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
 	}
-	const day = formatDate(v.evaluatedAt, "date", undefined, locale);
 	const parts: string[] = [];
-	const applied = v.jobType === "DEPLOY" && v.receipt;
-	if (applied && v.receipt?.algorithm === "none") parts.push(t("appliedUnsigned", { day }));
-	else if (applied) parts.push(t("matches", { day }));
-	else parts.push(t("planChecked", { day }));
+	if (live) {
+		const day = formatDate(live.at, "date", undefined, locale);
+		// "Matches" only once a drift check has said so; before that it is only what was applied.
+		parts.push(
+			live.receipt.algorithm === "none"
+				? t("appliedUnsigned", { day })
+				: row.drift?.inSync
+					? t("matches", { day })
+					: t("appliedSigned", { day }),
+		);
+	} else if (v) {
+		parts.push(t("planChecked", { day: formatDate(v.evaluatedAt, "date", undefined, locale) }));
+	}
 	if (!row.drift) parts.push(t("driftNever"));
 	const ending = soonestEnding(row.exceptions);
 	if (ending?.expiry) parts.push(t("withException", { day: formatDate(ending.expiry, "date", undefined, locale) }));

@@ -53,7 +53,8 @@
 			"planChecked": "Last plan checked {day}, nothing applied with a receipt",
 			"driftNever": "drift never checked",
 			"withException": "with an exception until {day}",
-			"vulns": "{count, plural, one {# critical or high vulnerability} other {# critical or high vulnerabilities}} in running images"
+			"vulns": "{count, plural, one {# critical or high vulnerability} other {# critical or high vulnerabilities}} in running images",
+			"appliedSigned": "Applied {day} with a signed receipt"
 		}
 	},
 	"checks": {
@@ -190,7 +191,12 @@
 		"deleted": "deleted outside Alethia",
 		"changedAttrs": "changed: {names}",
 		"moreResources": "and {count} more",
-		"reviewChanges": "Review the changes"
+		"reviewChanges": "Review the changes",
+		"approved": "Approved",
+		"approvedBy": "Approved by {name}.",
+		"approvedSomeone": "Approved; the approver's name is not on record.",
+		"stillRuns": "Still runs what was applied on {day}",
+		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds."
 	},
 	"truth": {
 		"stopped": {

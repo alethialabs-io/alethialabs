@@ -17,7 +17,8 @@
 // else is "In line" and carries no marker.
 
 import { compareSortText } from "@/lib/queries/keyset";
-import type { EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { SignedReceipt, VerifyReport } from "@/types/jsonb.types";
 
 /** Grayscale-first semantic tone (the design-canvas scan cards read it too). */
 export type Tone = "good" | "warn" | "bad" | "unknown" | "muted";
@@ -59,6 +60,46 @@ export function isEnding(w: EvidenceWaiver, now: number): boolean {
 	if (!w.active || !w.expiry) return false;
 	const end = Date.parse(w.expiry);
 	return Number.isFinite(end) && end > now && end - now <= ENDING_WITHIN_MS;
+}
+
+/** The apply in force for an environment: what runs now, and the receipt that proves it. */
+export interface InForce {
+	jobId: string;
+	/** When it was applied. */
+	at: string;
+	receipt: SignedReceipt;
+	/** The report the apply was judged with before it ran. */
+	report: VerifyReport;
+	appliedBy: string | null;
+	approval: EvidenceApplied["approval"];
+}
+
+/**
+ * The apply in force (S1). The read's `applied` when it was read — null there means nothing was ever
+ * applied with a receipt, and is not second-guessed. A row read without it (an older payload) falls
+ * back to its latest verdict when that was a deploy that sealed a receipt and did not fail.
+ */
+export function inForceOf(row: EvidenceEnvRow): InForce | null {
+	if (row.applied !== undefined) {
+		const a = row.applied;
+		return a
+			? { jobId: a.jobId, at: a.appliedAt, receipt: a.receipt, report: a.receipt.receipt.report, appliedBy: a.appliedBy, approval: a.approval }
+			: null;
+	}
+	const v = row.verify;
+	if (v?.jobType !== "DEPLOY" || !v.receipt || v.verdict === "fail") return null;
+	return { jobId: v.jobId, at: v.evaluatedAt, receipt: v.receipt, report: v.receipt.receipt.report, appliedBy: null, approval: null };
+}
+
+/**
+ * The receipt an environment's Receipt window shows, and so the one whose signature the server
+ * decides: the apply in force, else the latest verdict's own (a plan's receipt).
+ */
+export function shownReceipt(row: EvidenceEnvRow): { jobId: string; receipt: SignedReceipt } | null {
+	const live = inForceOf(row);
+	if (live) return { jobId: live.jobId, receipt: live.receipt };
+	const v = row.verify;
+	return v?.receipt ? { jobId: v.jobId, receipt: v.receipt } : null;
 }
 
 /** Whether the row's latest plan or deploy was stopped by a failed check. */

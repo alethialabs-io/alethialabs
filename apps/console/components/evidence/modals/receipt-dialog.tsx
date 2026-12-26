@@ -21,6 +21,7 @@ import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { rekorEntryUrl } from "@/lib/evidence/rekor-url";
 import type { EvidenceListRow, ReceiptSignature } from "@/lib/queries/evidence-posture";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import { inForceOf, shownReceipt } from "../evidence-derive";
 import { downloadReceipt } from "../receipt-download";
 import {
 	EvidenceDialog,
@@ -88,11 +89,13 @@ export function ReceiptDialog({
 	const t = useTranslations("evidence.receipt");
 	const locale = useFormatLocale();
 	const checkName = useCheckName();
-	const verify = row.verify;
-	const signed = verify?.receipt ?? null;
+	// The apply in force, else the latest verdict's own receipt — the one the server judged the
+	// signature of (`shownReceipt`, lib/rpc/procedures/evidence.ts), so the statement matches it.
+	const shown = shownReceipt(row);
+	const live = inForceOf(row);
 	const back = fromHistory ? { label: t("backToHistory"), onBack: onBackToHistory } : undefined;
 
-	if (!verify || !signed) {
+	if (!shown) {
 		return (
 			<EvidenceDialog onClose={onClose}>
 				<EvidenceDialogHeader provider={row.provider} title={t("titleNone")} scope={scope} back={back} />
@@ -103,11 +106,13 @@ export function ReceiptDialog({
 		);
 	}
 
+	const signed = shown.receipt;
+	const jobId = shown.jobId;
 	const body = signed.receipt;
 	const statement = receiptStatement(signed, row.signature);
-	const at = body.evaluated_at ?? verify.evaluatedAt;
+	const isDeploy = live?.jobId === jobId;
+	const at = (isDeploy ? live?.at : undefined) ?? body.evaluated_at ?? row.verify?.evaluatedAt ?? null;
 	const day = formatDate(at, "date", undefined, locale);
-	const isDeploy = verify.jobType === "DEPLOY";
 	const post = body.post_apply;
 	const rekor = signed.rekor;
 	const exception = body.exception;
@@ -115,7 +120,7 @@ export function ReceiptDialog({
 	/** Saves the receipt, saying where it went — or that it could not be saved. */
 	const download = () => {
 		try {
-			const fileName = downloadReceipt(signed, verify.jobId);
+			const fileName = downloadReceipt(signed, jobId);
 			toast.success(t("saved", { fileName }));
 		} catch {
 			toast.error(t("saveFailed"));
@@ -163,7 +168,7 @@ export function ReceiptDialog({
 				<FactGroup label={t("groupHappened")}>
 					<Fact term={t("ran")}>
 						{isDeploy ? t("ranDeploy") : t("ranPlan")}{" "}
-						<MonoId value={verify.jobId} keep={4} copy={false} />
+						<MonoId value={jobId} keep={4} copy={false} />
 					</Fact>
 					<Fact term={t("when")}>{formatDate(at, "datetime", undefined, locale)}</Fact>
 					{body.runner ? <Fact term={t("runner")}>{body.runner}</Fact> : null}

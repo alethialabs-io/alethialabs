@@ -25,6 +25,7 @@ import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { projectHref } from "@/lib/routing";
 import type { VerifyControlResult, VerifyReport } from "@/types/jsonb.types";
 import { planReport } from "../chain/chain-model";
+import { inForceOf } from "../evidence-derive";
 import type { CheckPhase } from "../evidence-url";
 import {
 	EvidenceDialog,
@@ -65,14 +66,23 @@ export function resultOf(control: VerifyControlResult, excepted: ReadonlySet<str
 
 /** The controls an exception covers on this row: sealed into the receipt, or in force now. */
 export function exceptedControls(row: EvidenceListRow): Set<string> {
-	const ids = new Set<string>(row.verify?.receipt?.receipt.exception?.controls ?? []);
+	const ids = new Set<string>([
+		...(inForceOf(row)?.receipt.receipt.exception?.controls ?? []),
+		...(row.verify?.receipt?.receipt.exception?.controls ?? []),
+	]);
 	for (const w of row.exceptions) for (const c of w.controls) ids.add(c);
 	return ids;
 }
 
-/** The report a phase shows: the plan's before the apply (and on a stopped attempt), the applied one after. */
+/**
+ * The report a phase shows. `attempt`: the latest plan, the one that stopped. `before`: the report the
+ * apply in force was judged with before it ran (else the latest plan's, when nothing was applied).
+ * `after`: the apply in force re-checked against the state it produced.
+ */
 export function reportFor(row: EvidenceListRow, phase: CheckPhase): VerifyReport | null {
-	if (phase === "after") return row.verify?.receipt?.receipt.post_apply?.report ?? null;
+	const live = inForceOf(row);
+	if (phase === "after") return live?.receipt.receipt.post_apply?.report ?? null;
+	if (phase === "before" && live) return live.report;
 	return planReport(row);
 }
 
@@ -110,8 +120,14 @@ export function ChecksDialog({
 	const locale = useFormatLocale();
 	const report = reportFor(row, phase);
 	const excepted = exceptedControls(row);
-	const hasAfter = Boolean(row.verify?.receipt?.receipt.post_apply);
-	const at = row.verify?.receipt?.receipt.evaluated_at ?? row.verify?.evaluatedAt ?? null;
+	const live = inForceOf(row);
+	const hasAfter = Boolean(live?.receipt.receipt.post_apply);
+	const at =
+		phase === "attempt" || !live
+			? (row.verify?.evaluatedAt ?? null)
+			: phase === "after"
+				? (live.receipt.receipt.post_apply?.evaluated_at ?? live.at)
+				: (live.receipt.receipt.evaluated_at ?? live.at);
 	const day = at ? formatDate(at, "date", undefined, locale) : "";
 
 	const rows: CheckRow[] = (report?.controls ?? []).map((c) => ({
