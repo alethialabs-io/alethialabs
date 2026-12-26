@@ -21,6 +21,8 @@ vi.mock("@/lib/crypto/secrets", () => ({ encryptSecret: vi.fn() }));
 vi.mock("@/lib/connectors/verify", () => ({
 	verifyConnectorCredential: vi.fn(),
 }));
+// The test-organization flag is its own read; no organization is flagged unless a test says so.
+vi.mock("@/lib/test-org/is-test-org", () => ({ isTestOrganization: vi.fn(async () => false) }));
 
 import {
 	deleteConnectorCredential,
@@ -33,6 +35,8 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/verify";
 import { encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb, withScope } from "@/lib/db";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 
 /**
  * A drizzle-ish chain: every builder method returns the chain, and each terminal
@@ -126,7 +130,7 @@ describe("saveConnectorCredential", () => {
 
 	it("is a typed forbidden refusal when the caller lacks manage_connectors", async () => {
 		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("manage_connectors", { type: "connector" }));
-		const r = await save("vault", { address: "a", token: "t" });
+		const r = await save("generic-cr", { username: "a", password: "t" });
 		expect(r).toEqual({ ok: false, error: { kind: "forbidden", message: expect.any(String) } });
 		expect(pingConnector).not.toHaveBeenCalled();
 	});
@@ -145,14 +149,14 @@ describe("saveConnectorCredential", () => {
 	});
 
 	it("reports a missing required field UNDER that field, before touching the DB or the provider", async () => {
-		// vault requires `address` (plain) + `token` (secret); omit the token.
-		const r = await save("vault", { address: "https://v" });
+		// generic-cr requires `username` (plain) + `password` (secret); omit the password.
+		const r = await save("generic-cr", { username: "robot" });
 		expect(r).toEqual({
 			ok: false,
 			error: {
 				kind: "validation",
-				message: "Vault Token is required.",
-				fields: { "fields.token": ["Vault Token is required."] },
+				message: "Password / Token is required.",
+				fields: { "fields.password": ["Password / Token is required."] },
 			},
 		});
 		expect(pingConnector).not.toHaveBeenCalled();
@@ -161,8 +165,8 @@ describe("saveConnectorCredential", () => {
 
 	it("is a not-found refusal when the connector is missing from the catalog", async () => {
 		dbh.setQueue([[]]); // catalog lookup → no row
-		const r = await save("vault", { address: "https://v", token: "s3cret" });
-		expect(r).toEqual({ ok: false, error: { kind: "not-found", message: "Connector not in catalog: vault" } });
+		const r = await save("generic-cr", { username: "robot", password: "s3cret" });
+		expect(r).toEqual({ ok: false, error: { kind: "not-found", message: "Connector not in catalog: generic-cr" } });
 		expect(dbh.spies.values).not.toHaveBeenCalled();
 	});
 
@@ -171,14 +175,14 @@ describe("saveConnectorCredential", () => {
 		vi.mocked(encryptSecret).mockReturnValue("ENC" as never);
 		dbh.setQueue([[{ id: "conn-1" }], []]); // catalog row, then insert result
 
-		const fields = { address: "https://v", token: "s3cret" };
-		const r = await save("vault", fields);
+		const fields = { username: "robot", password: "s3cret" };
+		const r = await save("generic-cr", fields);
 
 		expect(r).toEqual({ ok: true, data: { verified: true, message: "pong" } });
 		// Ping receives the FULL (unencrypted) field set.
-		expect(pingConnector).toHaveBeenCalledWith("vault", fields);
+		expect(pingConnector).toHaveBeenCalledWith("generic-cr", fields);
 		// Only the secret field is encrypted; the plain field is not.
-		expect(encryptSecret).toHaveBeenCalledWith({ token: "s3cret" });
+		expect(encryptSecret).toHaveBeenCalledWith({ password: "s3cret" });
 		// The written row stores plain fields in clear, the encrypted blob, scope=org, verified.
 		const values = dbh.spies.values.mock.calls[0][0] as {
 			scope: string;
@@ -189,7 +193,7 @@ describe("saveConnectorCredential", () => {
 		expect(values.scope).toBe("org");
 		expect(values.org_id).toBe("org-1");
 		expect(values.is_verified).toBe(true);
-		expect(values.credentials.fields).toEqual({ address: "https://v" });
+		expect(values.credentials.fields).toEqual({ username: "robot" });
 		expect(values.credentials.secret).toBe("ENC");
 		expect(dbh.spies.onConflictDoUpdate).toHaveBeenCalled();
 	});
@@ -199,7 +203,7 @@ describe("saveConnectorCredential", () => {
 		vi.mocked(encryptSecret).mockReturnValue("ENC" as never);
 		dbh.setQueue([[{ id: "conn-1" }], []]);
 
-		const r = await save("vault", { address: "https://v", token: "s3cret" });
+		const r = await save("generic-cr", { username: "robot", password: "s3cret" });
 		expect(r).toEqual({ ok: true, data: { verified: false, message: undefined } });
 		const values = dbh.spies.values.mock.calls[0][0] as { is_verified: boolean };
 		expect(values.is_verified).toBe(false);
@@ -212,7 +216,7 @@ describe("saveConnectorCredential", () => {
 			throw new Error("no key configured");
 		});
 		dbh.setQueue([[{ id: "conn-1" }]]);
-		const r = await save("vault", { address: "https://v", token: "s3cret" });
+		const r = await save("generic-cr", { username: "robot", password: "s3cret" });
 		expect(r).toEqual({ ok: false, error: { kind: "unexpected", ref: expect.any(String) } });
 		expect(JSON.stringify(r)).not.toContain("no key configured");
 		expect(dbh.spies.values).not.toHaveBeenCalled();
@@ -247,12 +251,64 @@ describe("saveConnectorCredential — a connector on a cloud that is not offered
 		expect(dbh.spies.values).not.toHaveBeenCalled();
 	});
 
-	it("saves it once the operator setting offers Alibaba", async () => {
-		vi.mocked(pingConnector).mockResolvedValue({ ok: true } as never);
+	it("once the operator setting offers Alibaba, the cloud check passes — and the store is refused only as a coming-soon stub", async () => {
+		// catalog row, the cloud catalog, then "does this org already have it?" → no.
 		dbh.setQueue([[{ id: "conn-kms" }], CATALOG, []]);
 		const r = await withHiddenClouds(["alibaba"], () => save("alibaba-kms-xacct"));
+		expect(r).toEqual({
+			ok: false,
+			error: { kind: "conflict", message: expect.stringContaining("not offered in this release") },
+		});
+		expect(pingConnector).not.toHaveBeenCalled();
+		expect(dbh.spies.values).not.toHaveBeenCalled();
+	});
+});
+
+// A connector the catalog does not list (`listed: false`, lib/connectors/listing.ts) is not offered
+// for a new connection: the board drops it, and the save refuses it by the same rule. Vault is one.
+describe("saveConnectorCredential — a connector the catalog does not list", () => {
+	const save = () => saveConnectorCredential({ slug: "vault", fields: { address: "https://v", token: "s3cret" } });
+
+	it("refuses a new connection with a conflict, before pinging or writing anything", async () => {
+		dbh.setQueue([[{ id: "conn-vault" }], [], []]); // catalog row, cloud catalog, no existing credential
+		const r = await save();
+		expect(r).toEqual({
+			ok: false,
+			error: { kind: "conflict", message: "HashiCorp Vault is not offered in this release, so a new connection cannot be added." },
+		});
+		expect(pingConnector).not.toHaveBeenCalled();
+		expect(dbh.spies.values).not.toHaveBeenCalled();
+		expect(isTestOrganization).toHaveBeenCalledWith("org-1");
+	});
+
+	it("re-saves a credential the organization already has — managing it is not adding it", async () => {
+		vi.mocked(pingConnector).mockResolvedValue({ ok: true } as never);
+		vi.mocked(encryptSecret).mockReturnValue("ENC" as never);
+		dbh.setQueue([[{ id: "conn-vault" }], [], [{ id: "cred-1" }], []]);
+		const r = await save();
 		expect(r).toMatchObject({ ok: true });
 		expect(dbh.spies.values).toHaveBeenCalledTimes(1);
+		expect(isTestOrganization).not.toHaveBeenCalled();
+	});
+
+	it("saves it for a test organization, so staff can still test it", async () => {
+		vi.mocked(pingConnector).mockResolvedValue({ ok: true } as never);
+		vi.mocked(encryptSecret).mockReturnValue("ENC" as never);
+		vi.mocked(isTestOrganization).mockResolvedValueOnce(true);
+		dbh.setQueue([[{ id: "conn-vault" }], [], [], []]);
+		const r = await save();
+		expect(r).toMatchObject({ ok: true });
+		expect(dbh.spies.values).toHaveBeenCalledTimes(1);
+	});
+
+	it("saves it when the operator setting offers it again, without asking about the organization", async () => {
+		vi.mocked(pingConnector).mockResolvedValue({ ok: true } as never);
+		vi.mocked(encryptSecret).mockReturnValue("ENC" as never);
+		dbh.setQueue([[{ id: "conn-vault" }], [], []]);
+		const r = await withHiddenConnectors(["vault"], save);
+		expect(r).toMatchObject({ ok: true });
+		expect(dbh.spies.values).toHaveBeenCalledTimes(1);
+		expect(isTestOrganization).not.toHaveBeenCalled();
 	});
 });
 

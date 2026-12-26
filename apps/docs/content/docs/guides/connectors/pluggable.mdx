@@ -1,11 +1,11 @@
 ---
-title: Connect a DNS, secrets, registry or observability tool
-description: Connect Cloudflare, HashiCorp Vault, Docker Hub, Datadog and other tools with an API key, so a project uses them instead of the cloud's own service.
+title: Connect a DNS or registry tool
+description: Connect Cloudflare, Docker Hub, GitHub Container Registry or another registry with an API key or token, so a project can use it.
 ---
 
-Connect a tool you already run, so that a project uses it instead of the cloud's own service. For
-example, Cloudflare instead of Route 53, or Vault instead of AWS Secrets Manager. These connectors
-sign in with an API key or token.
+Connect a tool you already run, so that a project can use it. For example, Cloudflare instead of
+Route 53 for DNS, or Docker Hub for a private image your services pull. These connectors sign in
+with an API key or token.
 
 ## Before you begin
 
@@ -17,25 +17,28 @@ sign in with an API key or token.
 | Group | Provider | Credential | Settings |
 | --- | --- | --- | --- |
 | **DNS** | Cloudflare | API Token (Zone:DNS:Edit) | Zone ID, Proxy records through Cloudflare |
-| **Secrets** | HashiCorp Vault | Vault Address, Vault Token | KV Mount Path, KV Version |
-| **Secrets** | Generic (Vault-compatible) | Endpoint Address, API Token | KV Mount Path, KV Version |
-| **Secrets** | Doppler | API Token | Project, Config |
-| **Secrets** | Infisical | Machine Identity Client ID and Client Secret | Host, Workspace ID, Project Slug, Environment, Folder Path |
-| **Secrets** | 1Password | Service Account Token | Vault UUID |
 | **Registries** | Docker Hub | Username, Access Token | Namespace / Organization |
 | **Registries** | GitHub Container Registry | Username, Personal Access Token | — |
-| **Registries** | GitHub Enterprise Container Registry | Username, Personal Access Token | Registry URL |
-| **Registries** | GitLab Container Registry | Username, Token | Registry URL |
-| **Registries** | Quay, Harbor, Generic Registry | Username, password or token | Registry URL |
-| **Registries** | DigitalOcean Container Registry | API Token | — |
-| **Registries** | Scaleway Container Registry | Secret Key | Registry URL |
-| **Observability** | Datadog | API Key, Application Key | Datadog Site |
-| **Observability** | Grafana Cloud | Instance ID / Username, API Token | Remote Write URL |
+| **Registries** | Other registry | Username, password or token | Registry URL |
+
+**Other registry** works with any registry that speaks the Docker Registry HTTP API: Quay, Harbor,
+GitLab, DigitalOcean, Scaleway, a GitHub Enterprise host, or your own.
 
 Private Helm chart sources are a separate group: see
-[Chart repositories](/guides/connectors/chart-repositories). Cloud registries and secret managers in
-another cloud account are listed as **Coming soon**; see
-[Cross-account secret managers](/guides/connectors/cross-account-secret-managers).
+[Chart repositories](/guides/connectors/chart-repositories).
+
+Project secrets and cluster observability need no connector. A project keeps its secrets in the
+cloud's own secret manager (in-cluster Vault on Hetzner), and the add-on catalogue ships
+Prometheus, Loki, Tempo and the OpenTelemetry collector.
+
+### Providers that are not offered
+
+Alethia still has code for more providers: Vault, Doppler, Infisical, 1Password and Vault-compatible
+secret stores, Datadog and Grafana Cloud, and the vendor-specific registries and chart registries
+that **Other registry** and **OCI chart registry** already cover. The **Connectors** page does not
+offer them, and you cannot add a new connection to one. If your organization connected one before
+it was removed from the list, its card stays, so you can manage or remove it, and projects that use
+it keep working.
 
 ## Steps
 
@@ -61,14 +64,13 @@ credential when it first pulls with it.
 
 ### Use it in a project
 On the canvas, pick the provider for the component:
-[DNS](/guides/design-project/dns), [Secrets](/guides/design-project/secrets),
-[Container registry](/guides/design-project/container-registry) or
-[Observability](/guides/design-project/observability).
+[DNS](/guides/design-project/dns) or
+[Container registry](/guides/design-project/container-registry).
 
 </Steps>
 
-When the project deploys, the runner adds the provider's module to the plan and leaves out the
-cloud's own resource for that component. Observability has no cloud default, so it only adds.
+When the project deploys, Cloudflare replaces the cloud's own DNS for that project. A registry
+connector gives the cluster a pull credential for that registry.
 
 ## How the credential reaches the runner
 

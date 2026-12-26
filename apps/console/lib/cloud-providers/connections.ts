@@ -10,7 +10,10 @@ import { persistableErrorText } from "@/lib/errors";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities, projects } from "@/lib/db/schema";
 import { encryptSecret } from "@/lib/crypto/secrets";
-import { assertCloudOffered } from "@/lib/cloud-providers/availability";
+import { assertCloudOffered, CloudNotOfferedError } from "@/lib/cloud-providers/availability";
+import { identityWasConfigured } from "@/lib/cloud-providers/identity-configured";
+import { assertConnectorOffered, ConnectorNotOfferedError } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 import type { ConnectableCloudSlug } from "@/lib/cloud-providers/generated/catalog";
 import { probeHealth, type HealthStatus } from "@/lib/cloud-providers/health";
 import { deriveOidcProviderArn } from "@/lib/cloud-providers/session/alibaba";
@@ -43,6 +46,12 @@ import { buildWifConfig, GCP_PROJECT_ID_REGEX } from "./gcp-wif";
  * complete one, so a pending row that predates a change of the offered set cannot be finished.
  * Reading, re-verifying, renaming and disconnecting an account are not restricted, so an account
  * on a cloud that is no longer offered can still be inspected and removed.
+ *
+ * WHICH CLOUDS, FOR THIS ORGANIZATION. A cloud the connectors catalog does not list (Alibaba while it
+ * is parked, `listed: false` in packages/core/categories/catalog.json) is still offered by the
+ * deployment, so its existing accounts keep planning and deploying, but a new account on it is
+ * accepted only for an organization that already has one, or a test organization
+ * (`assertCloudListedFor`, lib/connectors/listing.ts). Both `initIdentity` and every `save*` ask it.
  */
 
 /** Every cloud an account can exist for: the catalog's full list, offered or not. */
@@ -119,6 +128,7 @@ export async function initIdentity(
 	provider: CloudProvider,
 ): Promise<InitResult> {
 	assertCloudOffered(provider);
+	await assertCloudListedFor(scope, provider);
 	const db = getServiceDb();
 	const [existing] = await db
 		.select()
@@ -419,7 +429,41 @@ async function loadIdentity(scope: ConnScope, identityId: string) {
 async function loadIdentityToSave(scope: ConnScope, identityId: string) {
 	const identity = await loadIdentity(scope, identityId);
 	assertCloudOffered(identity.provider);
+	await assertCloudListedFor(scope, identity.provider);
 	return identity;
+}
+
+/**
+ * Throws `CloudNotOfferedError` unless a new account on `provider` is offered to this organization:
+ * the connectors catalog lists the cloud (or the operator setting offers it again), the organization
+ * already has a configured account on it, or it is a test organization (lib/connectors/listing.ts).
+ * The same error as a cloud the deployment does not offer, so every route that maps that refusal —
+ * the console actions, `/api/cli/providers/<cloud>/init` — maps this one too. A listed cloud costs no
+ * query.
+ */
+export async function assertCloudListedFor(scope: ConnScope, provider: string): Promise<void> {
+	try {
+		await assertConnectorOffered({
+			slug: provider,
+			name: provider,
+			// A cloud's own availability was decided by `assertCloudOffered`; `coming_soon` is a
+			// catalog-card state and does not refuse an account the deployment offers.
+			status: "active",
+			alreadyConnected: async () => {
+				// The org's accounts, matched on provider here rather than in SQL: `provider` is a plain
+				// string (a pairing input or a row's own value), and the column is an enum.
+				const rows = await getServiceDb()
+					.select({ provider: cloudIdentities.provider, credentials: cloudIdentities.credentials })
+					.from(cloudIdentities)
+					.where(eq(cloudIdentities.org_id, scope.orgId));
+				return rows.some((r) => r.provider === provider && identityWasConfigured(r.provider, r.credentials));
+			},
+			testOrganization: () => isTestOrganization(scope.orgId),
+		});
+	} catch (err) {
+		if (err instanceof ConnectorNotOfferedError) throw new CloudNotOfferedError(provider);
+		throw err;
+	}
 }
 
 // --- AWS ---
