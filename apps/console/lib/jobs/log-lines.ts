@@ -4,7 +4,7 @@
 // A job log's LINES, from its chunks. A `job_logs` row is what the runner buffered in about a
 // second (apps/runner/internal/agent/logger.go), so one row can hold many lines, and the Log tab
 // numbers, finds and draws lines. The rule is one, and the server's find, window read and download
-// use it too (lib/jobs/log-reads.ts, app/api/jobs/[id]/logs/download/route.ts): a chunk minus ONE
+// use it too (lib/jobs/log-reads.ts, app/api/stream/jobs/[id]/download/route.ts): a chunk minus ONE
 // trailing newline, split on newlines.
 
 /** The fields of a log row a line is cut from. */

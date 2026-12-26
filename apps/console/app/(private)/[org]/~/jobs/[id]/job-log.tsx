@@ -682,7 +682,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 	);
 
 	const newLines = leftAt === null ? 0 : Math.max(0, lines.length - leftAt);
-	const download = jobId ? `/api/jobs/${jobId}/logs/download` : null;
+	const download = jobId ? `/api/stream/jobs/${jobId}/download` : null;
 
 	/** The blocks of a stretch of lines, cut at fixed places in the WHOLE log so their memos hold. */
 	const blocksOf = (from: number, to: number) => {
