@@ -25,13 +25,13 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 **Measured** means every state works and the evidence is recorded in the entry's `measurements`: loading, empty, error, every filter and its URL state (a reload and a shared link restore the same view), and the page's performance figures.
 
-**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision: the gap carries `waived_on` and the log has a `waived` line on that date.
+**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision that the gap is a deliberate exception (for example, console-only by design): the gap carries `waived_on` and a `reason`, and the log has a `waived` line on that date. A waived gap is not an open gap; the status line counts waivers separately.
 
 **Beta is ready** when every page is frozen and every parity gap is closed or waived. The back end alone is not enough: each page's CLI and MCP counterpart is part of done.
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 14 open parity gaps; 1 waived by founder ruling (deliberate exceptions, not gaps).
 
 By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measuring 0 · frozen 0 · tutorial-done 0.
 
@@ -42,7 +42,7 @@ By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measur
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
 | [Approvals](#approvals) | `/[org]/~/approvals` | free | `building` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
-| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
+| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 0 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
 | [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
 | [Usage](#usage) | `/[org]/~/usage` | free | `audited` | n/a | 2 | 3 | 0 |
@@ -197,7 +197,7 @@ Log:
 
 Parity gaps:
 
-- [ ] CLI connects clouds only: no CLI or MCP to connect a git provider.
+- [x] CLI connects clouds only: no CLI or MCP to connect a git provider. (waived 2026-12-26) — Console-only by design: signing in to a git provider is a browser OAuth flow, and no agent tool takes a credential, by design. `connector connect github` prints the console link instead.
 - [x] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors. (closed)
 - [x] No CLI to rename a cloud account. (closed)
 
@@ -207,6 +207,7 @@ Log:
 - 2026-12-26 · designing — Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending.
 - 2026-12-26 · parity — #10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health.
 - 2026-12-26 · catalogue-settled — Catalogue settled by research (#10068, #10069). Offered: AWS, Google Cloud, Azure, Hetzner; GitHub, GitLab, Bitbucket; Cloudflare; Docker Hub, GitHub Container Registry, Other registry; Helm repository, OCI chart registry. Not offered (code kept, an org that connected one keeps it, test orgs see them): quay, harbor, docr, scaleway-cr, gitlab-cr, ghcr-enterprise, the four vendor OCI chart rows, vault, doppler, infisical, generic, onepassword, datadog, grafana, every coming_soon stub, and Alibaba while parked (still deployable for orgs that have it).
+- 2026-12-26 · waived — Founder ruling 2026-12-26: connecting a git provider is console-only by design, not a parity gap. Its sign-in is a browser OAuth flow, no agent tool takes a credential by design, and the CLI prints the console link.
 
 <a id="alerts"></a>
 

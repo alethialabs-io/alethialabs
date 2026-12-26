@@ -384,7 +384,9 @@
       "parity_gaps": [
         {
           "gap": "CLI connects clouds only: no CLI or MCP to connect a git provider.",
-          "status": "open"
+          "status": "waived",
+          "waived_on": "2026-12-26",
+          "reason": "Console-only by design: signing in to a git provider is a browser OAuth flow, and no agent tool takes a credential, by design. `connector connect github` prints the console link instead."
         },
         {
           "gap": "No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.",
@@ -429,6 +431,11 @@
           "date": "2026-12-26",
           "event": "catalogue-settled",
           "note": "Catalogue settled by research (#10068, #10069). Offered: AWS, Google Cloud, Azure, Hetzner; GitHub, GitLab, Bitbucket; Cloudflare; Docker Hub, GitHub Container Registry, Other registry; Helm repository, OCI chart registry. Not offered (code kept, an org that connected one keeps it, test orgs see them): quay, harbor, docr, scaleway-cr, gitlab-cr, ghcr-enterprise, the four vendor OCI chart rows, vault, doppler, infisical, generic, onepassword, datadog, grafana, every coming_soon stub, and Alibaba while parked (still deployable for orgs that have it)."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "waived",
+          "note": "Founder ruling 2026-12-26: connecting a git provider is console-only by design, not a parity gap. Its sign-in is a browser OAuth flow, no agent tool takes a credential by design, and the CLI prints the console link."
         }
       ]
     },
