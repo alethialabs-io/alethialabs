@@ -33,7 +33,7 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
 
-By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
+By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measuring 0 · frozen 0 · tutorial-done 0.
 
 | Page | Route | Plan | Stage | List standard | CLI | MCP | Open gaps |
 |---|---|---|---|---|---|---|---|
@@ -41,7 +41,7 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
 | [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
-| [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
+| [Evidence](#evidence) | `/[org]/~/evidence` | free | `building` | compliant | 2 | 3 | 1 |
 | [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
 | [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
@@ -159,13 +159,14 @@ Log:
 ### Evidence
 
 - Route: `/[org]/~/evidence`
-- Section: org · Plan: free · Stage: `audited`
+- Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet
+- Overlays: receipt dialog, checks dialog, drift dialog (redeploy step), exception dialog
 - CLI: `verify show`, `verify receipt`
 - MCP (remote): `get_evidence`
 - MCP (local): `verify_show`, `verify_receipt`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md) · Measurements: not measured · Tutorial: not written
+- Issues: #10095 · PRs: #10097
 
 Parity gaps:
 
@@ -174,6 +175,8 @@ Parity gaps:
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · design-approved — Founder approved design B (environment list plus chain of custody), with C's plain-language check names; the windows approved in content, to be raised in quality, and Renew ships in beta.
+- 2026-12-26 · building — #10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew.
 
 <a id="connectors"></a>
 

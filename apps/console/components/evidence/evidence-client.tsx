@@ -2,97 +2,61 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The Evidence surface — the org-wide "keep proving it" roll-up, and the reference
-// implementation of the console filter standard: a URL-synced zustand filter store
-// feeds a filter-in-key TanStack query (server-side filtering), the table dims while
-// a refetch is in flight. No result count beside the Environments heading: the console carries no
-// list counts (#7481; the status facet's option counts are where the numbers live). The posture table
-// pages on the console list standard (#7755): `useKeysetList` walks the server's pages of PROJECT
-// GROUPS, ordered worst-first over the whole filtered roll-up before the cut (lib/queries/
-// evidence-posture.ts), and `ListFooter` pulls the next one. The recorded-waivers panel below it is a
-// list of its own, read page by page too (evidence-waivers.tsx). Read-only: the data is produced by
-// the PLAN/DEPLOY + drift jobs.
+// The Evidence page (chain of custody, approved 2026-12-26): the environment list on the left, the
+// selected environment's chain on the right, and the windows over both. It answers three questions —
+// "is anything out of line, and what do I do?", "prove production is what we approved", and "what has
+// never been verified?" — without a page title, a count or a stat strip.
 //
-// FOUR RENDERS, NEVER CONFUSED (#6126): the rows (or onboarding / no-match when there are none);
-// the skeleton while the read has not answered; the refusal when the read router said FORBIDDEN;
-// and the region error, with a retry, when the read failed. The first paint is the route's
-// prefetched data, so the skeleton only shows when that prefetch did not land. A refresh that fails
-// behind rows keeps the rows and says they may be out of date.
+// THE LIST is the console list standard, both halves: the filters are server-side (`evidence.page`
+// filters, orders attention-first and pages on the server; facets are counted over the unfiltered
+// universe) and the paging is a keyset walk (`useKeysetList` + `ListFooter`). The filters are a
+// URL-synced zustand store (`search`, `state`, `project`, `cloud`).
+//
+// THE VIEW is the address too (components/evidence/evidence-url.ts): `env=` selects an environment
+// (default: the first row), `open=` and its params open a window. Selecting a row and opening a window
+// PUSH a history entry, so Back returns to what was there; a change inside a window (a segment)
+// REPLACES it. The address is written with the History API, not a router navigation, so the server
+// route does not re-render; Next keeps `useSearchParams` in step with those calls.
+//
+// FOUR RENDERS, NEVER CONFUSED: the panes (or onboarding / no-match); the skeleton while the read has
+// not answered; the refusal when the read router said FORBIDDEN; the region error, with a retry, when
+// the read failed. A refresh that fails behind rows keeps them and says they may be out of date.
 
 import { ORPCError } from "@orpc/client";
-import { useParams, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { toast } from "sonner";
-import { ListFooter } from "@/components/list/list-footer";
-import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
-import { SectionHeading } from "@repo/ui/section-heading";
 import { RegionError } from "@repo/ui/region-error";
+import { cn } from "@repo/ui/utils";
+import { Activity, Cloud, FolderGit2 } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { ListFooter } from "@/components/list/list-footer";
+import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { DEFAULT_EVIDENCE_FILTERS } from "@/components/evidence/evidence-query";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import type { EvidenceWaiver } from "@/lib/queries/evidence";
-import type { EvidenceGroupRow } from "@/lib/queries/evidence-posture";
+import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { useEvidenceQuery } from "@/lib/query/use-evidence-query";
-import {
-	hrefWithParamPatch,
-	type ParamPatch,
-	selectionFromUrl,
-	selectionPatch,
-} from "@/lib/query/view-url-params";
+import { hrefWithParamPatch, type ParamPatch } from "@/lib/query/view-url-params";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useEvidenceFilters } from "@/lib/stores/use-evidence-filters";
-import { EvidenceDrawer } from "./drawer/evidence-drawer";
-import type { EvidenceEnvRow } from "./evidence-derive";
+import { EnvChain } from "./chain/env-chain";
+import { EnvList } from "./env-list";
 import { EVIDENCE_EMPTY_CARD, EvidenceForbidden, EvidenceOnboarding } from "./evidence-empty";
-import { EvidenceFunnel } from "./evidence-funnel";
+import { isStateKey } from "./evidence-derive";
 import { EvidenceSkeleton } from "./evidence-skeleton";
-import { EvidenceTable } from "./evidence-table";
-import { EvidenceWaivers } from "./evidence-waivers";
-import { downloadReceipt } from "./receipt-download";
+import { closePatch, envParam, type ModalKey, openPatch, readView, selectPatch } from "./evidence-url";
+import { EvidenceModals } from "./modals/evidence-modals";
 
-/** The URL param holding the open drawer's tab (R6 C-32). */
-const EVIDENCE_TAB_PARAM = "tab";
+/** The params a filter change makes meaningless: the selection belongs to the old result. */
+const FILTER_RESET_PARAMS = ["env", "open", "phase", "check", "mode", "job", "from"] as const;
 
-/** The drawer's tabs, in order; anything else in the URL falls back to the row's default. */
-const DRAWER_TABS = ["report", "receipt", "drift", "security"] as const;
-
-/** Narrows a URL value to one of the drawer's tabs. */
-function isDrawerTab(value: string | null): value is (typeof DRAWER_TABS)[number] {
-	return DRAWER_TABS.some((t) => t === value);
-}
-
-/**
- * Applies a param patch to the address bar in place — `history.replaceState`, not a router
- * navigation, so opening a drawer does not re-render the server route; Next keeps
- * `useSearchParams` in step with the native call.
- */
-function patchUrl(patch: ParamPatch): void {
-	window.history.replaceState(
-		null,
-		"",
-		hrefWithParamPatch(window.location.pathname, window.location.search, patch),
-	);
-}
-
-/** The default drawer tab for a row — Report if verified, else Receipt, else Drift. */
-function defaultTab(row: EvidenceEnvRow): string {
-	if (row.verify?.report) return "report";
-	if (row.verify?.receipt) return "receipt";
-	return "drift";
-}
-
-/** The loaded row a `?selected=` id names, with its project's in-force waivers — or null. */
-function findDrawerRow(
-	groups: readonly EvidenceGroupRow[],
-	environmentId: string | null,
-): { row: EvidenceEnvRow; waivers: EvidenceWaiver[] } | null {
-	for (const g of groups) {
-		const row = g.rows.find((r) => r.environmentId === environmentId);
-		if (row) return { row, waivers: g.waivers };
-	}
-	return null;
+/** Writes a param patch to the address: a new history entry (`push`) or in place (`replace`). */
+function writeUrl(patch: ParamPatch, how: "push" | "replace"): void {
+	const href = hrefWithParamPatch(window.location.pathname, window.location.search, patch);
+	if (how === "push") window.history.pushState(null, "", href);
+	else window.history.replaceState(null, "", href);
 }
 
 /** Whether a read failed because the read router REFUSED it (a typed FORBIDDEN, lib/rpc/base.ts). */
@@ -100,58 +64,38 @@ function isForbiddenRead(error: unknown): boolean {
 	return error instanceof ORPCError && error.defined && error.code === "FORBIDDEN";
 }
 
+/** The row `env=` names among the loaded rows, else the first row. */
+function selectedRow(rows: readonly EvidenceListRow[], env: string | null): EvidenceListRow | null {
+	if (env) {
+		const hit = rows.find((r) => envParam(r) === env);
+		if (hit) return hit;
+	}
+	return rows[0] ?? null;
+}
+
 /** The Evidence page client (data comes hydrated from the route's prefetch). */
 export function EvidenceClient() {
 	const { org } = useParams<{ org: string }>();
 	const t = useTranslations("evidence.page");
+	const tf = useTranslations("evidence.facets");
 	const filters = useEvidenceFilters((s) => s.filters);
 	const set = useEvidenceFilters((s) => s.set);
 	const reset = useEvidenceFilters((s) => s.reset);
 	const { inputRef, shortcut } = useListSearchShortcut();
-	const urlRead = useFilterUrlSync(useEvidenceFilters, DEFAULT_EVIDENCE_FILTERS);
+	const urlRead = useFilterUrlSync(useEvidenceFilters, DEFAULT_EVIDENCE_FILTERS, undefined, {
+		retiredParams: ["stages", "status", "providers", "selected", "tab"],
+		resetParams: FILTER_RESET_PARAMS,
+	});
 	const list = useEvidenceQuery(urlRead);
-	const { rows: groups, facets, universeEmpty, isPlaceholderData } = list;
+	const { rows, facets, universeEmpty, isPlaceholderData } = list;
 	const { isError, error, refetch } = list.query;
-
-	// Row interaction. The open drawer (`?selected=`) and its tab are URL state (R6 C-32), so a link to an
-	// environment's evidence opens on it and Back/refresh keep what was open.
 	const searchParams = useSearchParams();
-	const drawerId = selectionFromUrl(searchParams);
-	const urlTab = searchParams.get(EVIDENCE_TAB_PARAM);
+	const view = readView(searchParams);
+	// One clock per render pass of the page: "ends in 2 days" and the markers agree with each other.
+	const [now] = useState(() => Date.now());
 
-	// The drawer opens on a LOADED row (a row of a page the walk has read), with the in-force waivers
-	// of its project — which the group carries, so the drawer needs nothing the page does not hold.
-	const drawer = findDrawerRow(groups, drawerId);
-	const drawerRow = drawer?.row ?? null;
-	const drawerTab = isDrawerTab(urlTab) ? urlTab : drawerRow ? defaultTab(drawerRow) : "report";
-
-	/** Opens the detail drawer — every row opens it; empty tabs show explained states. */
-	const openDrawer = (row: EvidenceEnvRow) => {
-		patchUrl({ ...selectionPatch(row.environmentId), [EVIDENCE_TAB_PARAM]: defaultTab(row) });
-	};
-
-	/**
-	 * Saves the row's signed receipt and says what happened: the file name once the browser has
-	 * been handed the file, or that it could not be saved — never "downloaded" for a save that threw.
-	 */
-	const download = (row: EvidenceEnvRow) => {
-		if (!row.verify?.receipt) return;
-		// The shared `Toaster` (mounted bottom-center in `app/layout.tsx`) replaces the
-		// fixed-position z-index-95 div this page used to hand-roll — one toast surface, one
-		// dismiss affordance, one place in the layer scale.
-		try {
-			const fileName = downloadReceipt(row.verify.receipt, row.verify.jobId);
-			toast.success(t("receiptSaved", { fileName }));
-		} catch {
-			toast.error(t("receiptFailed"));
-		}
-	};
-
-	// No first page yet (or it failed): `facets` and `universeEmpty` land with page one only.
 	if (facets === null || universeEmpty === null) {
-		// A refusal is its own render: not empty, not a failure, and not worth a retry.
 		if (isError && isForbiddenRead(error)) return <EvidenceForbidden />;
-		// A failed read must not render as a blank page or fall through to onboarding.
 		if (isError) {
 			return (
 				<RegionError
@@ -161,81 +105,100 @@ export function EvidenceClient() {
 				/>
 			);
 		}
-		// Not answered yet: the page's own shape, never an empty state.
 		return <EvidenceSkeleton />;
 	}
 
+	if (universeEmpty) return <EvidenceOnboarding org={org} />;
+
 	const activeFilters = countActiveFilters(filters, DEFAULT_EVIDENCE_FILTERS);
-	const filtersActive = activeFilters > 0;
-	const onboarding = universeEmpty;
+	const selected = selectedRow(rows, view.env);
+	const select = (row: EvidenceListRow) => writeUrl(selectPatch(envParam(row)), "push");
+	const open = (modal: ModalKey, extra: Record<string, string> = {}) => {
+		const env = selected ? { env: envParam(selected) } : {};
+		writeUrl({ ...env, ...openPatch(modal, extra) }, "push");
+	};
 
 	return (
 		<div className="pb-20">
-			{onboarding ? (
-				<EvidenceOnboarding org={org} />
+			<ListToolbar
+				search={{
+					value: filters.search,
+					onChange: (value) => set("search", value),
+					placeholder: t("searchPlaceholder"),
+					inputRef,
+					shortcut,
+				}}
+				facets={[
+					{
+						label: tf("state"),
+						icon: Activity,
+						options: facets.stateOptions.map((o) => ({
+							value: o.value,
+							label: isStateKey(o.value) ? tf(`stateOption.${o.value}`) : o.label,
+							count: o.count,
+						})),
+						value: filters.state,
+						onChange: (next) => set("state", next),
+					},
+					{
+						label: tf("project"),
+						icon: FolderGit2,
+						options: facets.projectOptions.map((o) => ({ value: o.value, label: o.label, count: o.count })),
+						value: filters.project,
+						onChange: (next) => set("project", next),
+					},
+					{
+						label: tf("cloud"),
+						icon: Cloud,
+						options: facets.cloudOptions.map((o) => ({ value: o.value, label: o.label, count: o.count })),
+						value: filters.cloud,
+						onChange: (next) => set("cloud", next),
+					},
+				]}
+				reset={{ count: activeFilters, onReset: reset }}
+			/>
+
+			{isError ? (
+				<StaleRefreshNotice
+					slot="evidence-stale"
+					className="mb-2.5 rounded-md border px-3 py-1.5"
+					onRetry={() => void refetch()}
+				/>
+			) : null}
+
+			{rows.length === 0 ? (
+				<FilterEmpty className={EVIDENCE_EMPTY_CARD} noun={t("noun")} onClear={reset} />
 			) : (
-				<>
-					{/* One row: search, the Cloud / Stage / Status funnel (the page's `extra`), Reset · N. */}
-					<ListToolbar
-						search={{
-							value: filters.search,
-							onChange: (value) => set("search", value),
-							placeholder: t("searchPlaceholder"),
-							inputRef,
-							shortcut,
-						}}
-						extra={
-							<EvidenceFunnel
-								statusOptions={facets.statusOptions}
-								stageOptions={facets.stageOptions}
-								providerOptions={facets.providerOptions}
-							/>
-						}
-						reset={{ count: activeFilters, onReset: reset }}
-					/>
-
-					{isError && (
-						// A refresh failed behind rows that are still the last good answer: keep them.
-						// The console's one stale-refresh line (R6 C-35), as the runners grid and the tables say it.
-						<StaleRefreshNotice
-							slot="evidence-stale"
-							className="mb-2.5 rounded-md border px-3 py-1.5"
-							onRetry={() => void refetch()}
-						/>
+				<div
+					aria-busy={isPlaceholderData || undefined}
+					className={cn(
+						"grid min-w-0 overflow-hidden rounded-lg border border-border bg-surface transition-opacity lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]",
+						isPlaceholderData && "opacity-60",
 					)}
-					<div
-						className={
-							isPlaceholderData
-								? "opacity-60 transition-opacity"
-								: "transition-opacity"
-						}
-					>
-						<SectionHeading className="mb-2.5" level={2} title={t("environments")} />
-
-						{groups.length === 0 && filtersActive ? (
-							<FilterEmpty className={EVIDENCE_EMPTY_CARD} noun={t("noun")} onClear={reset} />
-						) : (
-							<>
-								<EvidenceTable groups={groups} onOpen={openDrawer} />
-								<ListFooter list={list} />
-							</>
-						)}
-
-						<div className="mt-6">
-							<EvidenceWaivers org={org} />
-						</div>
+				>
+					<div className="min-w-0 border-b border-border lg:border-r lg:border-b-0">
+						<EnvList
+							rows={rows}
+							selectedId={selected?.id ?? null}
+							now={now}
+							onSelect={select}
+							footer={<ListFooter list={list} />}
+						/>
 					</div>
-				</>
+					<div className="min-w-0 px-6 py-6 lg:px-8">
+						{selected ? <EnvChain key={selected.id} row={selected} org={org} now={now} onOpen={open} /> : null}
+					</div>
+				</div>
 			)}
 
-			<EvidenceDrawer
+			<EvidenceModals
+				row={selected}
 				org={org}
-				row={drawerRow}
-				waivers={drawer?.waivers ?? []}
-				tab={drawerTab}
-				onTab={(tab) => patchUrl({ [EVIDENCE_TAB_PARAM]: tab })}
-				onClose={() => patchUrl({ ...selectionPatch(null), [EVIDENCE_TAB_PARAM]: null })}
-				onDownload={download}
+				view={view}
+				now={now}
+				onClose={() => writeUrl(closePatch(), "push")}
+				onOpen={open}
+				onPatch={(patch) => writeUrl(patch, "replace")}
 			/>
 		</div>
 	);

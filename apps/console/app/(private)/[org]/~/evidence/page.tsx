@@ -29,13 +29,13 @@ function isEvidenceRead(query: Pick<Query, "queryKey" | "state">): boolean {
 }
 
 /**
- * Evidence route — the org-wide day-2 "keep proving it" roll-up (#6126, ADR 0005 D1). Decodes the
- * link's filters (the URL half of the filter standard) and prefetches EXACTLY the two reads the
- * client asks for on first paint — the first page of the `evidence.page` posture walk for those
- * filters, under the infinite key `useKeysetList` reads (#7755), and the first page of the
- * `evidence.waivers` log — in-process through the read router, so the tenant is the org this
- * address names, and a shared filtered link hydrates into the view it shows. Later pages of either
- * are the browser's.
+ * Evidence route — the chain of custody (#6126, ADR 0005 D1; rebuilt 2026-12-26). Decodes the link's
+ * filters (the URL half of the filter standard) and prefetches EXACTLY the read the client asks for on
+ * first paint — the first page of the `evidence.page` environment list for those filters, under the
+ * infinite key `useKeysetList` reads (#7755) — in-process through the read router, so the tenant is
+ * the org this address names, and a shared filtered link hydrates into the view it shows. The
+ * selected environment's chain and any open window are drawn from that page's rows. Later pages are
+ * the browser's.
  *
  * Awaited, because the first paint IS the data; `loading.tsx` covers the window. A prefetch that
  * fails is not dehydrated: the client then shows its skeleton, reads once more in the browser, and
@@ -51,36 +51,18 @@ export default async function EvidenceRoute({
 	const input = normalizeEvidenceQuery(filtersFromSearchParams(await searchParams));
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
-	await Promise.all([
-		queryClient.prefetchInfiniteQuery(
-			rpc.evidence.page.infiniteOptions({
-				input: (cursor: string | null) => (cursor === null ? input : { ...input, cursor }),
-				initialPageParam: null,
-				getNextPageParam: (last) => last.nextCursor,
-				retry: false,
-			}),
-		),
-		queryClient.prefetchInfiniteQuery({ ...waiversFirstPage(rpc), retry: false }),
-	]);
+	await queryClient.prefetchInfiniteQuery(
+		rpc.evidence.page.infiniteOptions({
+			input: (cursor: string | null) => (cursor === null ? input : { ...input, cursor }),
+			initialPageParam: null,
+			getNextPageParam: (last) => last.nextCursor,
+			retry: false,
+		}),
+	);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isEvidenceRead })}>
 			<EvidenceClient />
 		</HydrationBoundary>
 	);
-}
-
-/**
- * The recorded-waivers log's first page as an infinite query, built the way `useKeysetList` builds it
- * (lib/query/use-keyset-list.ts) for `EvidenceWaivers`' one stable query `{}`: the cursor is the page
- * param, so the key is the filter alone and the client reads this entry on hydration instead of
- * fetching on mount (B1 — the panel painted its pending lines until hydration after #7529 gave the
- * log its own read).
- */
-function waiversFirstPage(rpc: ReturnType<typeof serverOrpc>) {
-	return rpc.evidence.waivers.infiniteOptions({
-		input: (cursor: string | null) => (cursor === null ? {} : { cursor }),
-		initialPageParam: null,
-		getNextPageParam: (last) => last.nextCursor,
-	});
 }

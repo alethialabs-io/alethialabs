@@ -57,6 +57,8 @@ import type {
 export interface EvidenceVerify {
 	/** The job whose Plan tab renders the full report + downloadable signed receipt. */
 	jobId: string;
+	/** Whether that job was a plan or a deploy: a stopped PLAN changed nothing; a DEPLOY applied. */
+	jobType: "PLAN" | "DEPLOY";
 	verdict: VerifyStatus;
 	/** When the report was produced (job creation time, ISO). */
 	evaluatedAt: string;
@@ -130,6 +132,8 @@ const SECURITY_SCANNER_ADDON = "trivy-operator";
 /** A recorded verification waiver (an authorized, time-boxed control override). */
 export interface EvidenceWaiver {
 	jobId: string;
+	/** The environment the exception's deploy ran in; null for an org-level job. */
+	environmentId: string | null;
 	projectName: string | null;
 	environmentName: string | null;
 	controls: string[];
@@ -226,6 +230,7 @@ function waiverScope(orgId: string, projectIds: readonly string[]): SQL | undefi
 /** The projection both waiver reads select: the override, its labels, its time and its verdict. */
 const waiverColumns = {
 	jobId: jobs.id,
+	environmentId: jobs.environment_id,
 	override: jobs.verify_override,
 	projectName: projects.project_name,
 	environmentName: projectEnvironments.name,
@@ -236,6 +241,7 @@ const waiverColumns = {
 /** A waiver read's row, as {@link waiverColumns} selects it. */
 interface WaiverRead {
 	jobId: string;
+	environmentId: string | null;
 	override: VerifyOverrideInput | null;
 	projectName: string | null;
 	environmentName: string | null;
@@ -252,6 +258,7 @@ function toWaiver(w: WaiverRead): EvidenceWaiver {
 	const o = w.override;
 	return {
 		jobId: w.jobId,
+		environmentId: w.environmentId,
 		projectName: w.projectName,
 		environmentName: w.environmentName,
 		controls: o?.controls ?? [],
@@ -345,6 +352,7 @@ export async function queryOrgEvidence(
 			.selectDistinctOn([jobs.environment_id], {
 				environmentId: jobs.environment_id,
 				jobId: jobs.id,
+				jobType: jobs.job_type,
 				meta: jobs.execution_metadata,
 				createdAt: jobs.created_at,
 			})
@@ -427,6 +435,7 @@ export async function queryOrgEvidence(
 			v && report
 				? {
 						jobId: v.jobId,
+						jobType: v.jobType === "DEPLOY" ? "DEPLOY" : "PLAN",
 						verdict: report.verdict,
 						evaluatedAt: v.createdAt.toISOString(),
 						hasReceipt: Boolean(meta?.verify_receipt),

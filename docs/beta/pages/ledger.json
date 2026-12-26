@@ -256,7 +256,7 @@
       "covers": [],
       "section": "org",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -268,7 +268,10 @@
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet"
+          "receipt dialog",
+          "checks dialog",
+          "drift dialog (redeploy step)",
+          "exception dialog"
         ],
         "notes": []
       },
@@ -291,9 +294,13 @@
           "status": "open"
         }
       ],
-      "design": null,
-      "issues": [],
-      "prs": [],
+      "design": "management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md)",
+      "issues": [
+        10095
+      ],
+      "prs": [
+        10097
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -302,6 +309,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved design B (environment list plus chain of custody), with C's plain-language check names; the windows approved in content, to be raised in quality, and Renew ships in beta."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "building",
+          "stage": "building",
+          "note": "#10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew."
         }
       ]
     },
