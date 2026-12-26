@@ -12,8 +12,8 @@
 		"body": "This organization only admits verified addresses. Verify {email}, then open the invitation link again."
 	},
 	"failed": {
-		"title": "We couldn't load this invitation",
-		"body": "Something went wrong on our side or with the connection. Your invitation is unchanged."
+		"title": "Couldn't load this invitation",
+		"body": "The problem is on our side or with the connection. Your invitation is unchanged."
 	},
 	"tryAgain": "Try again",
 	"declined": {
@@ -33,10 +33,10 @@
 	"goToAlethia": "Go to Alethia",
 	"errors": {
 		"notRecipient": "This invitation was sent to a different address than the one you're signed in with.",
-		"gone": "This invitation is no longer valid — it has expired, been used, or been withdrawn.",
+		"gone": "This invitation is no longer valid. It has expired, been used, or been withdrawn.",
 		"verify": "Verify your email address before answering this invitation.",
 		"noSeats": "This organization has no free seats. Ask the person who invited you to make room.",
-		"acceptFailed": "We couldn't accept the invitation. Try again.",
-		"declineFailed": "We couldn't decline the invitation. Try again."
+		"acceptFailed": "Couldn't accept the invitation. Try again.",
+		"declineFailed": "Couldn't decline the invitation. Try again."
 	}
 }
