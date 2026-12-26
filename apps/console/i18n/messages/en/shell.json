@@ -128,7 +128,7 @@
 		"askAi": "Ask AI"
 	},
 	"realtime": {
-		"paused": "Live updates paused — retrying",
+		"paused": "Live updates paused. What you see may be out of date.",
 		"connecting": "Connecting…"
 	},
 	"notifications": {
@@ -360,5 +360,10 @@
 		"unconfirmed": "Couldn't confirm that the change was made. Check before trying again.",
 		"unexpected": "Couldn't complete that. The problem is on Alethia's side. Try again.",
 		"staleClient": "Couldn't save. Alethia was updated. Reload, then try again."
+	},
+	"banner": {
+		"offline": "You're offline. Changes can't be saved until the connection is back.",
+		"newVersion": "Alethia was updated. Reload to get the new version. Your unsaved changes are kept on this page until you reload.",
+		"reload": "Reload"
 	}
 }
