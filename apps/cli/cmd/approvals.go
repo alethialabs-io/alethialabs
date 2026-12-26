@@ -335,7 +335,7 @@ func viewOfApproval(a api.ApprovalRequest) approvalView {
 
 // Table returns the requests as csv rows, so Printer.Result has a csv form for the list.
 func (r approvalsListResult) Table() ui.TableSpec {
-	return ui.TableSpec{Columns: approvalsColumns, Rows: approvalRows(r.Approvals, ui.FormatCSV)}
+	return ui.TableSpec{Columns: approvalsColumns, Rows: approvalRequestRows(r.Approvals, ui.FormatCSV)}
 }
 
 // print writes the list on p in p's format; for a person, the next page's cursor goes on stderr.
@@ -351,7 +351,7 @@ func (r approvalsListResult) print(p *Printer, q approvalsListQuery) error {
 		ui.MutedTo(p.Out, msg)
 		return nil
 	}
-	if err := p.Table(ui.TableSpec{Columns: approvalsColumns, Rows: approvalRows(r.Approvals, p.Format)}, r.Approvals); err != nil {
+	if err := p.Table(ui.TableSpec{Columns: approvalsColumns, Rows: approvalRequestRows(r.Approvals, p.Format)}, r.Approvals); err != nil {
 		return err
 	}
 	if r.NextCursor != nil && *r.NextCursor != "" {
@@ -360,8 +360,8 @@ func (r approvalsListResult) print(p *Printer, q approvalsListQuery) error {
 	return nil
 }
 
-// approvalRows projects each request into table cells.
-func approvalRows(approvals []approvalView, outFmt string) [][]string {
+// approvalRequestRows projects each request into table cells.
+func approvalRequestRows(approvals []approvalView, outFmt string) [][]string {
 	rows := make([][]string, len(approvals))
 	for i, a := range approvals {
 		id := a.ID
