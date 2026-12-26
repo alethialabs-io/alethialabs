@@ -10,8 +10,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
-vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn() }));
-vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn(), authorizeQuiet: vi.fn() }));
+vi.mock("@/lib/approvals/http", () => ({
+	orgSlugOf: vi.fn(),
+	approvePath: (id: string) => `/approve/${id}`,
+	approvePathForOrg: vi.fn(async (_org: string, id: string) => `/acme/~/approvals?selected=${id}`),
+}));
+vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
+vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
+vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
@@ -53,7 +60,9 @@ import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
 import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
-import { authorize, currentActor } from "@/lib/authz/guard";
+import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
+import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 
@@ -196,5 +205,48 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.trustedSigningKeys()).toEqual([]);
 		expect(authorize).toHaveBeenCalledWith("view", { type: "org" });
 		expect(readTrustedSigningKeys).toHaveBeenCalledWith(actor);
+	});
+
+	it("lists approval requests through the approvals page's read, over the projects the caller may view", async () => {
+		const actor = { userId: "u1", orgId: "org-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValue(actor as never);
+		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p1", "p2"]);
+		const row = { id: "a1" };
+		vi.mocked(queryApprovalsPage).mockResolvedValue({ rows: [row], nextCursor: "next" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue("acme");
+		const cursor = { at: "2026-12-26T10:00:00.000Z", id: "a0" };
+
+		const all = await defaultReadDeps.listApprovalsPage({ projectId: undefined, environmentId: undefined, status: ["pending"], cursor, limit: 5 });
+		expect(authorizeQuiet).toHaveBeenCalledWith("view", { type: "org" });
+		expect(queryApprovalsPage).toHaveBeenLastCalledWith("tx", "org-1", ["p1", "p2"], { status: ["pending"], environment: undefined }, { cursor, limit: 5 });
+		expect(all).toEqual({ items: [{ id: "a1", approve_path: "/acme/~/approvals?selected=a1" }], nextCursor: "next" });
+
+		// A project narrows the viewable set and never widens it; without a slug the legacy path answers.
+		vi.mocked(orgSlugOf).mockResolvedValue(null);
+		const one = await defaultReadDeps.listApprovalsPage({ projectId: "p2", environmentId: "e1", status: undefined, cursor: undefined, limit: 5 });
+		expect(queryApprovalsPage).toHaveBeenLastCalledWith("tx", "org-1", ["p2"], { status: undefined, environment: ["e1"] }, { cursor: undefined, limit: 5 });
+		expect(one.items).toEqual([{ id: "a1", approve_path: "/approve/a1" }]);
+		await defaultReadDeps.listApprovalsPage({ projectId: "elsewhere", environmentId: undefined, status: undefined, cursor: undefined, limit: 5 });
+		expect(vi.mocked(queryApprovalsPage).mock.lastCall?.[2]).toEqual([]);
+
+		// An empty page reads no slug.
+		vi.mocked(orgSlugOf).mockClear();
+		vi.mocked(queryApprovalsPage).mockResolvedValue({ rows: [], nextCursor: null } as never);
+		expect(await defaultReadDeps.listApprovalsPage({ projectId: undefined, environmentId: undefined, status: undefined, cursor: undefined, limit: 5 })).toEqual({
+			items: [],
+			nextCursor: null,
+		});
+		expect(orgSlugOf).not.toHaveBeenCalled();
+	});
+
+	it("reads one approval request through the decision sheet's read, or null when the caller cannot see it", async () => {
+		const actor = { userId: "u1", orgId: "org-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValue(actor as never);
+		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p1"]);
+		vi.mocked(readApprovalDetail).mockResolvedValue({ id: "a1", note: "n" } as never);
+		expect(await defaultReadDeps.getApproval("a1")).toEqual({ id: "a1", note: "n", approve_path: "/acme/~/approvals?selected=a1" });
+		expect(readApprovalDetail).toHaveBeenLastCalledWith("tx", "org-1", ["p1"], "a1");
+		vi.mocked(readApprovalDetail).mockResolvedValue(null);
+		expect(await defaultReadDeps.getApproval("a2")).toBeNull();
 	});
 });

@@ -287,6 +287,26 @@ const LIST_ITEMS = {
 	},
 	connector: { slug: "github", name: "GitHub", category: "git", status: "connected", connected: true, token_health: null, health: "connected" },
 	cloud_identity: { id: "i1", name: "prod", display_id: "123456789012", provider: "aws" },
+	approval: {
+		id: "a1",
+		status: "pending",
+		operation: "deploy",
+		project_id: "p1",
+		project: "shop",
+		environment_id: "e1",
+		environment: "prod",
+		plan_job_id: "j1",
+		digest_prefix: "abcd1234",
+		requested_by: "Ada",
+		requested_through: "agent_oauth",
+		requested_through_name: "Claude Code",
+		created_at: "2026-12-26T10:00:00Z",
+		expires_at: "2026-12-26T11:00:00Z",
+		decided_at: null,
+		decided_by: null,
+		consumed_job_id: null,
+		approve_url: "https://console.example/acme/~/approvals?selected=a1",
+	},
 } satisfies { [K in keyof typeof LIST_ITEM_SCHEMAS]: z.input<(typeof LIST_ITEM_SCHEMAS)[K]> };
 
 /** A `list_resources` page of `kind`, as the handler answers it. */
@@ -295,7 +315,7 @@ function listPage(kind: keyof typeof LIST_ITEMS) {
 }
 
 describe("advertisedResultSchema", () => {
-	const KINDS: (keyof typeof LIST_ITEMS)[] = ["project", "job", "runner", "cluster", "connector", "cloud_identity"];
+	const KINDS: (keyof typeof LIST_ITEMS)[] = ["project", "job", "runner", "cluster", "connector", "cloud_identity", "approval"];
 	const listOutput = EXTERNAL_TOOLS.list_resources.outputSchema;
 
 	it.each(KINDS)("list_resources kind %s: the page passes the strict zod schema and the advertised one", (kind) => {

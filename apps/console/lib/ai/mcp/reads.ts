@@ -28,6 +28,7 @@ import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import type { ApprovalDetail, ApprovalListItem } from "@/lib/queries/approvals";
 import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
 import { decodeListCursor, encodeListCursor, seekPage } from "./list-cursor";
 import { capList, capObjectLists, jsonBytes, RESULT_FIELD_BYTES } from "./result-cap";
@@ -77,6 +78,12 @@ export interface JobSummary {
 	completed_at: string | null;
 }
 
+/** One approval request as the approvals page lists it, with the console path where a person decides it. */
+export type ApprovalSummary = ApprovalListItem & { approve_path: string };
+
+/** One approval request as the decision sheet reads it, with the same path. */
+export type ApprovalRecord = ApprovalDetail & { approve_path: string };
+
 /** A console page a capped document points to for the whole of it. */
 export type ConsolePage = { kind: "job"; id: string } | { kind: "evidence" } | { kind: "connectors" };
 
@@ -104,6 +111,20 @@ export interface ReadDeps {
 		cursor: KeysetPosition | undefined;
 		limit: number;
 	}): Promise<{ items: JobSummary[]; nextCursor: string | null }>;
+	/**
+	 * One page of the approval requests the caller may see, newest first: the approvals page's own
+	 * keyset read (`queryApprovalsPage`), over the projects the caller may view, narrowed to a project,
+	 * an environment (both UUIDs) and statuses. READ-ONLY: nothing reachable from here decides one.
+	 */
+	listApprovalsPage(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		status: string[] | undefined;
+		cursor: KeysetPosition | undefined;
+		limit: number;
+	}): Promise<{ items: ApprovalSummary[]; nextCursor: string | null }>;
+	/** Approval request `id` as the decision sheet reads it, or null when the caller cannot see it. */
+	getApproval(id: string): Promise<ApprovalRecord | null>;
 	listRunners(): Promise<ReadOut<"list_runners">>;
 	listClusters(): Promise<ReadOut<"list_clusters">>;
 	listConnectors(): Promise<ReadOut<"list_connectors">>;
@@ -288,10 +309,34 @@ function deleteBlockersTarget(input: z.output<(typeof EXTERNAL_TOOLS)["list_dele
 	}
 }
 
+/** An approval request under the contract's names, with the absolute page where a person decides it. */
+function approvalSummary(a: ApprovalSummary, ctx: HandlerContext) {
+	return {
+		id: a.id,
+		status: a.status,
+		operation: a.operation,
+		project_id: a.project_id,
+		project: a.project_name,
+		environment_id: a.environment_id,
+		environment: a.environment_name,
+		plan_job_id: a.plan_job_id,
+		digest_prefix: a.digest_prefix,
+		requested_by: a.requester_name,
+		requested_through: a.requester_credential,
+		requested_through_name: a.requester_credential_name,
+		created_at: a.created_at,
+		expires_at: a.expires_at,
+		decided_at: a.decided_at,
+		decided_by: a.approver_name,
+		consumed_job_id: a.consumed_job_id,
+		approve_url: new URL(a.approve_path, ctx.appOrigin).toString(),
+	};
+}
+
 /** The declared read handlers, over `deps`. */
 export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, HandledTool> {
 	return {
-		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, cursor, filter }) => {
+		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, cursor, filter }, ctx) => {
 			const projectId = filter?.project_id;
 			const limit = filter?.limit ?? DEFAULT_LIST_LIMIT;
 			const position = cursor === undefined ? undefined : (decodeListCursor(cursor, kind) ?? undefined);
@@ -324,6 +369,33 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					return {
 						kind,
 						items: page.items.map(({ project_id: _projectId, ...job }) => job),
+						truncated: next !== null,
+						next_cursor: next,
+					};
+				}
+				case "approval": {
+					const environmentId = filter?.environment_id;
+					// An id that is not a UUID names no project or environment: no request matches it.
+					if ((projectId && !uuid.safeParse(projectId).success) || (environmentId && !uuid.safeParse(environmentId).success)) {
+						return { kind, items: [], truncated: false, next_cursor: null };
+					}
+					let after: KeysetPosition | undefined;
+					if (position !== undefined) {
+						after = decodeKeysetCursor(position, "uuid") ?? undefined;
+						if (after === undefined) throw badCursor();
+					}
+					// The approvals page's own read, paged in the database, newest first.
+					const page = await deps.listApprovalsPage({
+						projectId,
+						environmentId,
+						status: filter?.status,
+						cursor: after,
+						limit,
+					});
+					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
+					return {
+						kind,
+						items: page.items.map((a) => approvalSummary(a, ctx)),
 						truncated: next !== null,
 						next_cursor: next,
 					};
@@ -437,6 +509,20 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 							truncated: inventory.omitted > 0,
 							omitted: inventory.omitted,
 							console_url: inventory.omitted > 0 ? await consoleUrl(deps, ctx, { kind: "connectors" }) : null,
+						},
+					};
+				}
+				case "approval": {
+					// An id that is not a UUID names no request, exactly like another organization's.
+					if (!uuid.safeParse(id).success) throw notFound("approval request");
+					const approval = await deps.getApproval(id);
+					if (!approval) throw notFound("approval request");
+					return {
+						kind,
+						resource: {
+							...approvalSummary(approval, ctx),
+							note: approval.note,
+							decision_reason: approval.decision_reason,
 						},
 					};
 				}

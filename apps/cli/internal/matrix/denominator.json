@@ -16,6 +16,8 @@
     "alethia alerts delete",
     "alethia alerts list",
     "alethia apply",
+    "alethia approvals get",
+    "alethia approvals list",
     "alethia approve",
     "alethia audit-stream create",
     "alethia audit-stream delete",
