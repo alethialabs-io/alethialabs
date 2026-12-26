@@ -41,6 +41,7 @@ import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { applyDriftScan } from "@/lib/alerts/drift-alerts";
 import { resolveJobSuccess } from "@/lib/alerts/job-failure";
 import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
+import { checkRunnerMinutesThreshold } from "@/lib/billing/runner-minutes-alert";
 import { reportJobUsageOnce } from "@/lib/billing/meter";
 import { getServiceDb } from "@/lib/db";
 import {
@@ -336,6 +337,9 @@ export async function PUT(
 						{ job_id: jobId, provider: job.provider ?? undefined },
 					);
 				}
+				// A finished job adds to the period's managed runner minutes: crossing 80% or 100% of the
+				// included minutes is told once (lib/billing/runner-minutes-alert.ts). Best-effort.
+				void checkRunnerMinutesThreshold(job.org_id);
 				// FAILED's alerts are raised by recordJobFailed below, with the rest of a failure's side
 				// effects — the same helper the claim-time refusals call.
 				if (status === "SUCCESS") {
