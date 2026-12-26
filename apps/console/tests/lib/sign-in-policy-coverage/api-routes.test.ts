@@ -3,8 +3,8 @@
 
 // @vitest-environment node
 
-// The sign-in policy gate on the routes that resolve their own scope (EDN-S4c): the job log stream
-// and the two support attachment routes. Each asks `requestSignInPolicyDecision` about the request's
+// The sign-in policy gate on the routes that resolve their own scope (EDN-S4c): the job log stream,
+// the job log download and the two support attachment routes. Each asks `requestSignInPolicyDecision` about the request's
 // session for the org the row belongs to, and answers a step-up with the 403
 // `{ code: "sign_in_policy", step_up, href }`. The gate is a stub answering `sso` (the real
 // evaluators are EDN-E5 and EDN-E9); the personal org and a build with no gate read no session.
@@ -53,6 +53,7 @@ vi.mock("@/lib/jobs/visibility", () => ({ isJobVisible: h.isJobVisible }));
 vi.mock("@/lib/realtime", () => ({ getRealtimeTransport: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { get: h.storageGet, put: vi.fn() } }));
 
+import { GET as downloadJobLog } from "@/app/api/jobs/[id]/logs/download/route";
 import { GET as streamJob } from "@/app/api/stream/jobs/[id]/route";
 import { GET as downloadAttachment } from "@/app/api/support/attachments/[id]/route";
 import { POST as uploadAttachment } from "@/app/api/support/cases/[id]/attachments/route";
@@ -117,11 +118,16 @@ function gateAsksForSso(): void {
 
 const params = { params: Promise.resolve({ id: ID }) };
 
-/** The three routes, each with what it does once it is past the gate. */
+/** The routes, each with what it does once it is past the gate. */
 const ROUTES = [
 	{
 		name: "the job log stream",
 		call: () => streamJob(new Request(`https://x/api/stream/jobs/${ID}`), params),
+		passed: () => h.isJobVisible.mock.calls.length > 0,
+	},
+	{
+		name: "the job log download",
+		call: () => downloadJobLog(new Request(`https://x/api/jobs/${ID}/logs/download`), params),
 		passed: () => h.isJobVisible.mock.calls.length > 0,
 	},
 	{

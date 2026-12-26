@@ -33,6 +33,7 @@ const ASKS_ITSELF: readonly string[] = [
 	"lib/realtime/reauth.ts",
 	// The routes that call `getActiveScope` themselves, about the request's session (EDN-S4c).
 	"app/api/stream/jobs/[id]/route.ts",
+	"app/api/jobs/[id]/logs/download/route.ts",
 	"app/api/support/cases/[id]/attachments/route.ts",
 	"app/api/support/attachments/[id]/route.ts",
 	// The MCP consent screen leaves out an org whose policy the session does not meet (EDN-S4d).
