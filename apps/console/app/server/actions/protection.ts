@@ -21,6 +21,7 @@ import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 // action, so a security helper exported from here to make it testable would widen the RPC surface.
 import { assertEnvInProject } from "@/lib/promotions/env-ownership";
 import type { ApproverSpec } from "@/types/jsonb.types";
+import { sentence } from "@/i18n/sentences";
 
 /** The editable protection-rule fields for an environment. */
 export interface ProtectionRulesInput {
@@ -96,7 +97,7 @@ async function writeProtectionRules(
 		// A foreign environment is already refused above; this is the second wall. If `setWhere`
 		// filtered the update out, `.returning()` is empty — surface that instead of handing back
 		// `undefined` as though nothing had been asked for.
-		if (!row) throw new ActionRefusal("not-found", "Unknown environment for this project");
+		if (!row) throw new ActionRefusal("not-found", sentence("unknownEnvironmentInProject"));
 		return null;
 	});
 }

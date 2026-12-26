@@ -53,6 +53,7 @@ import {
 	type SsoWriteRefusal,
 	updateSsoProviderAs,
 } from "@/lib/sso/provider-writes";
+import { sentence } from "@/i18n/sentences";
 
 /** OIDC or SAML — `unknown` when neither config is present (a broken/partial row). */
 export type SsoProviderType = "oidc" | "saml" | "unknown";
@@ -229,7 +230,7 @@ async function ownedProvider(actor: Actor, id: string) {
 		.from(ssoProvider)
 		.where(and(eq(ssoProvider.id, id), eq(ssoProvider.organizationId, actor.orgId)))
 		.limit(1);
-	if (!row) throw new ActionRefusal("not-found", "Provider not found");
+	if (!row) throw new ActionRefusal("not-found", sentence("identityProviderNotFoundBare"));
 	return row;
 }
 

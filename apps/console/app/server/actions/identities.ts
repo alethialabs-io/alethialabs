@@ -27,6 +27,7 @@ import { getOwner } from "@/lib/auth/owner";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { orgHasLiveInstallation } from "@/lib/git/github-app/connector-state";
+import { sentence } from "@/i18n/sentences";
 
 // Git provider tokens live in Better Auth's `account` table (Phase D full
 // consolidation). Better Auth captures them on link and refreshes them on
@@ -378,7 +379,7 @@ async function runConnectCloudAccount(input: z.output<typeof connectCloudAccount
 	const { actor, identity } = await authorizeIdentity(input.identityId);
 	const provider = providerOf(input);
 	if (identity.provider !== provider) {
-		throw new ActionRefusal("conflict", "That connect session belongs to a different cloud. Close the sheet and start again.");
+		throw new ActionRefusal("conflict", sentence("connectSessionOtherCloud"));
 	}
 	return toVerifyResult(await offeredOnly(() => saveConnection(actor, identity.id, input)));
 }
