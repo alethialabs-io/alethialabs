@@ -54,16 +54,32 @@ function pending(overrides: Record<string, unknown> = {}) {
 /** A current plan, as the binding reads it: succeeded, nothing since, no newer plan. */
 const currentPlan = (): unknown[][] => [[{ status: "SUCCESS", created_at: NOW, plan_sha256: DIGEST, execution_metadata: null, destroy_plan: false }], [], []];
 
-function setup(approval: unknown[], opts: { differentApprover?: boolean; plan?: unknown[][]; envName?: string } = {}) {
+/** A plan job's metadata whose plan creates `n` resources: the full-review check's read of the counts. */
+const planOf = (n: number): unknown[] => [
+	{
+		execution_metadata: {
+			plan_result: {
+				resource_changes: Array.from({ length: n }, (_, i) => ({ type: "aws_s3_bucket", name: `b${i}`, address: `aws_s3_bucket.b${i}`, change: { actions: ["create"] } })),
+			},
+		},
+	},
+];
+
+function setup(
+	approval: unknown[],
+	opts: { differentApprover?: boolean; plan?: unknown[][]; envName?: string; stage?: string; resources?: number } = {},
+) {
+	// The binding reads the plan job three times; the full-review check reads its counts fourth.
+	const plan = [...(opts.plan ?? currentPlan()), ...(opts.resources === undefined ? [] : [planOf(opts.resources)])];
 	return fakeExecutor(
 		new Map<unknown, unknown[][]>([
 			[applyApprovals, [approval]],
-			[jobs, opts.plan ?? currentPlan()],
+			[jobs, plan],
 			[
 				orgAgentPolicy,
 				[opts.differentApprover ? [{ agent_access_enabled: true, agents_may_not_apply_to_production: false, require_different_approver: true, approval_ttl_minutes: 60 }] : []],
 			],
-			[projectEnvironments, [[{ stage: "staging", name: opts.envName ?? "staging" }]]],
+			[projectEnvironments, [[{ stage: opts.stage ?? "staging", name: opts.envName ?? "staging" }]]],
 		]),
 		new Map<unknown, unknown[][]>([[applyApprovals, [[{ ...pending(), status: "approved" }]]]]),
 	);
@@ -203,11 +219,67 @@ describe("what can be decided", () => {
 		const destroyPlan = (): unknown[][] => [[{ status: "SUCCESS", created_at: NOW, plan_sha256: DIGEST, execution_metadata: null, destroy_plan: true }], [], []];
 		const wrong = setup([destroy], { plan: destroyPlan(), envName: "production-eu" });
 		expect(
-			await codeOf(decideApproval(wrong.db, decider(), APPROVAL, { decision: "approve", confirmEnvironmentName: "production" }, NOW)),
+			await codeOf(decideApproval(wrong.db, decider(), APPROVAL, { decision: "approve", confirmEnvironmentName: "production", fullReview: true }, NOW)),
 		).toBe("confirmation_mismatch");
 		const right = setup([destroy], { plan: destroyPlan(), envName: "production-eu" });
 		expect(
-			(await decideApproval(right.db, decider(), APPROVAL, { decision: "approve", confirmEnvironmentName: "production-eu" }, NOW)).ok,
+			(await decideApproval(right.db, decider(), APPROVAL, { decision: "approve", confirmEnvironmentName: "production-eu", fullReview: true }, NOW))
+				.ok,
 		).toBe(true);
+	});
+});
+
+// The approved final design (2026-12-26 §2): a destroy or project delete, a plan over 25 resources, or a
+// production second-person review is approved only in the full review. The rule is the SERVER's: the
+// inbox hides its Approve button, but an approve that did not come from the review route is refused here.
+describe("approved only in the full review", () => {
+	const destroyPlan = (): unknown[][] => [[{ status: "SUCCESS", created_at: NOW, plan_sha256: DIGEST, execution_metadata: null, destroy_plan: true }], [], []];
+
+	it("a destroy without the review's acknowledgement is refused before the typed name is even checked", async () => {
+		const f = setup([pending({ operation: "destroy" })], { plan: destroyPlan(), envName: "perf" });
+		expect(
+			await codeOf(decideApproval(f.db, decider(), APPROVAL, { decision: "approve", confirmEnvironmentName: "perf" }, NOW)),
+		).toBe("full_review_required");
+		expect(f.writes).toEqual([]);
+	});
+
+	it("a destroy can always be DENIED outside the review", async () => {
+		const f = setup([pending({ operation: "destroy" })], { plan: destroyPlan(), envName: "perf" });
+		expect((await decideApproval(f.db, decider(), APPROVAL, { decision: "reject" }, NOW)).ok).toBe(true);
+	});
+
+	it("a plan over 25 resources is refused outside the review, and approved from it", async () => {
+		const outside = setup([pending()], { resources: 26 });
+		expect(await codeOf(decideApproval(outside.db, decider(), APPROVAL, { decision: "approve" }, NOW))).toBe("full_review_required");
+		expect(outside.writes).toEqual([]);
+		const review = setup([pending()], { resources: 26 });
+		expect((await decideApproval(review.db, decider(), APPROVAL, { decision: "approve", fullReview: true }, NOW)).ok).toBe(true);
+	});
+
+	it("exactly 25 resources is approved where it is shown", async () => {
+		const f = setup([pending()], { resources: 25 });
+		expect((await decideApproval(f.db, decider(), APPROVAL, { decision: "approve" }, NOW)).ok).toBe(true);
+	});
+
+	it("production under the second-approver rule is refused outside the review, for the second person", async () => {
+		enterprise.current = fakeEnterprisePolicy(true).policy;
+		const outside = setup([pending()], { differentApprover: true, stage: "production", envName: "prod" });
+		expect(await codeOf(decideApproval(outside.db, decider(), APPROVAL, { decision: "approve" }, NOW))).toBe("full_review_required");
+		const review = setup([pending()], { differentApprover: true, stage: "production", envName: "prod" });
+		expect((await decideApproval(review.db, decider(), APPROVAL, { decision: "approve", fullReview: true }, NOW)).ok).toBe(true);
+	});
+
+	it("production without the rule (core) is approved where it is shown", async () => {
+		const f = setup([pending()], { stage: "production", envName: "prod" });
+		expect((await decideApproval(f.db, decider(), APPROVAL, { decision: "approve" }, NOW)).ok).toBe(true);
+	});
+
+	it("the acknowledgement grants nothing: a blocked request is still refused with it", async () => {
+		const fake = fakeEnterprisePolicy(true);
+		enterprise.current = fake.policy;
+		const f = setup([pending()], { differentApprover: true, resources: 30 });
+		expect(
+			await codeOf(decideApproval(f.db, decider("session", REQUESTER), APPROVAL, { decision: "approve", fullReview: true }, NOW)),
+		).toBe("self_approval");
 	});
 });

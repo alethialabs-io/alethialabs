@@ -69,6 +69,7 @@ describe("decideApplyApproval", () => {
 		["policy_refused", "conflict"],
 		["not_pending", "conflict"],
 		["confirmation_mismatch", "conflict"],
+		["full_review_required", "conflict"],
 	];
 	it.each(CODES)("returns the engine's %s refusal as a %s carrying its code and sentence", async (code, kind) => {
 		decideApproval.mockRejectedValue(new ApprovalError(code, `Refused: ${code}.`));
@@ -94,7 +95,24 @@ describe("decideApplyApproval", () => {
 			{},
 			expect.objectContaining({ sessionId: "s1", actor: expect.objectContaining({ credential: "session" }) }),
 			ID,
-			{ decision: "reject", confirmEnvironmentName: undefined },
+			{ decision: "reject", confirmEnvironmentName: undefined, reason: undefined, fullReview: false },
 		);
+	});
+
+	// The full review's acknowledgement (approvals final design 2026-12-26 §2) is a literal `true`, sent
+	// only by the review route; anything else is not an acknowledgement and is rejected as input.
+	it("passes the full review's acknowledgement through only as `true`", async () => {
+		decideApproval.mockResolvedValue({ ok: false, error: new ApprovalError("not_pending", "That approval expired.") });
+		await decideApplyApproval({ approvalId: ID, decision: "approve", fullReview: true });
+		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: true }));
+		await decideApplyApproval({ approvalId: ID, decision: "approve" });
+		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: false }));
+	});
+
+	it("rejects an acknowledgement that is not the literal `true`, before the engine is asked", async () => {
+		const loose: unknown = { approvalId: ID, decision: "approve", fullReview: "yes" };
+		const result = await decideApplyApproval(loose as never);
+		expect(result.ok).toBe(false);
+		expect(decideApproval).not.toHaveBeenCalled();
 	});
 });

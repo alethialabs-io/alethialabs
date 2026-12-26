@@ -10,7 +10,11 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@repo/ui/breadcrumb";
+import { useQuery } from "@tanstack/react-query";
+import { approvalTitle } from "@/components/approvals/approval-vocabulary";
+import { useApprovalWords } from "@/components/approvals/approval-words";
 import { JOB_TYPES } from "@/lib/jobs/format";
+import { orpc } from "@/lib/rpc/client";
 import { buildCrumbs } from "@/components/shell/breadcrumb-trail";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { useSupportCasesQuery } from "@/lib/query/use-support-cases-query";
@@ -54,6 +58,7 @@ const CRUMB_KEYS = {
 	"Overview": "overview",
 	"Job": "job",
 	"Case": "case",
+	"Request": "request",
 	"Approvals": "approvals",
 	"Architecture": "architecture",
 	"Classification": "classification",
@@ -67,6 +72,36 @@ const CRUMB_KEYS = {
 } as const;
 
 type CrumbLabel = keyof typeof CRUMB_KEYS;
+
+/** A UUID: the only id the request reads accept. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The request a full-review pathname names (`/{org}/~/approvals/<id>`, `…/changes/<id>`), else null. */
+function reviewOf(pathname: string): { id: string; kind: "approval" | "access" } | null {
+	const m = /^\/[^/]+\/~\/approvals\/(changes\/)?([^/]+)$/.exec(pathname);
+	if (!m || !UUID.test(m[2])) return null;
+	return { id: m[2], kind: m[1] ? "access" : "approval" };
+}
+
+/**
+ * The title of the request a full review is about, read from the same cache entry the page reads (so no
+ * second fetch); `fallback` until it is loaded or when it cannot be read. Mounted only on a review route.
+ */
+function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
+	const words = useApprovalWords();
+	const { data: approval } = useQuery({
+		...orpc.approvals.get.queryOptions({ input: { id: review.id } }),
+		enabled: review.kind === "approval",
+		retry: false,
+	});
+	const { data: change } = useQuery({
+		...orpc.approvals.accessChanges.get.queryOptions({ input: { id: review.id } }),
+		enabled: review.kind === "access",
+		retry: false,
+	});
+	if (review.kind === "approval") return approval?.approval.id === review.id ? approvalTitle(approval.approval, words) : fallback;
+	return change?.request.id === review.id ? change.request.feature_label : fallback;
+}
 
 /** Narrows a crumb label to one the catalogue translates. */
 function isCrumbLabel(label: string): label is CrumbLabel {
@@ -104,6 +139,10 @@ export function HeaderBreadcrumbs() {
 		[cases],
 	);
 
+	// A request's full review: its last crumb is the request's title ({@link ReviewCrumbName}), never its
+	// id. The trail itself carries the "Request" fallback.
+	const review = reviewOf(pathname);
+
 	const crumbs = useMemo(
 		() => buildCrumbs(pathname, jobLabel, caseLabel),
 		[pathname, jobLabel, caseLabel],
@@ -140,7 +179,11 @@ export function HeaderBreadcrumbs() {
 								</BreadcrumbLink>
 							) : (
 								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px]">
-									{text(crumb.label)}
+									{review && i === crumbs.length - 1 ? (
+										<ReviewCrumbName review={review} fallback={text(crumb.label)} />
+									) : (
+										text(crumb.label)
+									)}
 								</BreadcrumbPage>
 							)}
 						</BreadcrumbItem>
