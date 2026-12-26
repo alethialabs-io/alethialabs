@@ -385,7 +385,7 @@ export function InviteMemberDialog({
               </ul>
 
               <DialogFooter>
-                <Button type="submit" disabled={invite.isPending}>
+                <Button type="submit" pending={invite.isPending}>
                   <UserPlus className="h-4 w-4" />
                   {invite.isPending ? t("sending") : t("send", { count: fields.length })}
                 </Button>

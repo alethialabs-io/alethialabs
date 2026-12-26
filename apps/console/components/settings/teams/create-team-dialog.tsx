@@ -120,7 +120,7 @@ export function CreateTeamDialog({
 						>
 							{t("cancel")}
 						</Button>
-						<Button type="submit" size="sm" disabled={create.isPending} aria-busy={create.isPending}>
+						<Button type="submit" size="sm" pending={create.isPending}>
 							{create.isPending ? t("creating") : t("create")}
 						</Button>
 					</DialogFooter>

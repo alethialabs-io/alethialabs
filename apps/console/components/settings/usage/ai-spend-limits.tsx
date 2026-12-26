@@ -99,7 +99,8 @@ export function AiSpendLimits({
 					size="sm"
 					variant="outline"
 					className="mt-[18px] rounded-none"
-					disabled={!isDirty || save.isPending}
+					disabled={!isDirty}
+					pending={save.isPending}
 				>
 					{save.isPending ? t("saving") : t("saveLimits")}
 				</Button>
