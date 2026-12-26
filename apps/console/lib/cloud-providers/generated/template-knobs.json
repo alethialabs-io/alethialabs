@@ -28,10 +28,10 @@
 			"dead": 1
 		},
 		"civo": {
-			"declared": 17,
-			"reachable": 15,
+			"declared": 18,
+			"reachable": 16,
 			"settable": 2,
-			"dead": 0
+			"dead": 1
 		},
 		"gcp": {
 			"declared": 110,
@@ -7049,7 +7049,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"declaredAt": "infra/templates/project/civo/variables.tf:106",
 			"readBy": [
 				"civo"
 			],
@@ -7069,7 +7069,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"declaredAt": "infra/templates/project/civo/variables.tf:106",
 			"readBy": [
 				"civo"
 			],
@@ -7090,7 +7090,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"declaredAt": "infra/templates/project/civo/variables.tf:106",
 			"readBy": [
 				"civo"
 			],
@@ -7238,6 +7238,24 @@
 			"ownedByProvider": true,
 			"typed": true,
 			"default": false
+		},
+		{
+			"cloud": "civo",
+			"component": "dns",
+			"name": "dns_hosted_zone",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Existing Civo DNS domain id, used when cloud_dns_enabled is false. Reported on the dns_zone_id output so the rest of the platform reads one name either way.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"readBy": [],
+			"reportedByOutput": true,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": ""
 		},
 		{
 			"cloud": "civo",

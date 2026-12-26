@@ -20,7 +20,7 @@ provisioned.
 | alibaba | 67 | 46 | 11 | 1 |
 | aws | 170 | 134 | 63 | 0 |
 | azure | 101 | 74 | 33 | 1 |
-| civo | 17 | 15 | 2 | 0 |
+| civo | 18 | 16 | 2 | 1 |
 | gcp | 110 | 90 | 38 | 0 |
 | hetzner | 40 | 30 | 8 | 1 |
 
@@ -39,7 +39,7 @@ by no resource or module argument — the shape a raw variable count cannot tell
 | cache | 0 / 6 | 5 / 18 | 3 / 6 | — | 3 / 11 | — |
 | cluster | 9 / 18 | 20 / 31 | 14 / 22 | 0 / 6 | 13 / 23 | 6 / 15 |
 | database | 0 / 8 | 4 / 11 | 8 / 16 | — | 10 / 17 | — |
-| dns | 1 / 5 | 7 / 16 | 4 / 8 | 1 / 3 | 3 / 7 | 2 / 5 |
+| dns | 1 / 5 | 7 / 16 | 4 / 8 | 1 / 4 | 3 / 7 | 2 / 5 |
 | network | 1 / 6 | 3 / 6 | 0 / 5 | 0 / 4 | 2 / 7 | 0 / 6 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | — | 2 / 4 | — |
 | platform | 0 / 9 | 0 / 21 | 0 / 10 | 0 / 1 | 0 / 10 | 0 / 5 |
@@ -67,6 +67,7 @@ Each cell is **settable / declared**. A `—` means the cloud declares nothing t
 |---|---|---|---|
 | alibaba | dns | `alidns_managed_certificate` | infra/templates/project/alibaba/variables.tf:287 |
 | azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf:645 |
+| civo | dns | `dns_hosted_zone` | infra/templates/project/civo/variables.tf:100 |
 | hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf:250 |
 
 ## Provider ceilings

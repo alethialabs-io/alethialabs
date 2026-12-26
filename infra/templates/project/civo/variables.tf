@@ -97,6 +97,12 @@ variable "dns_main_domain" {
   default     = ""
 }
 
+variable "dns_hosted_zone" {
+  description = "Existing Civo DNS domain id, used when cloud_dns_enabled is false. Reported on the dns_zone_id output so the rest of the platform reads one name either way."
+  type        = string
+  default     = ""
+}
+
 variable "buckets" {
   description = <<-EOT
     Civo Object Store buckets. Each becomes one civo_object_store, all sharing one
