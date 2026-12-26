@@ -323,6 +323,10 @@
       },
       "cli": [
         "connector list",
+        "connector show",
+        "connector connect",
+        "connector rename",
+        "connector disconnect",
         "connector aws",
         "connector azure",
         "connector gcp",
@@ -333,7 +337,9 @@
         "github app status",
         "repo list",
         "provider status",
-        "provider verify"
+        "provider verify",
+        "agent connections list",
+        "agent connections revoke"
       ],
       "mcp": {
         "remote": [
@@ -341,10 +347,12 @@
         ],
         "local": [
           "connector_list",
+          "connector_show",
           "cloud_inventory",
           "repo_list",
           "provider_status",
-          "provider_verify"
+          "provider_verify",
+          "agent_connections_list"
         ]
       },
       "parity_gaps": [
@@ -354,22 +362,29 @@
         },
         {
           "gap": "No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.",
-          "status": "open"
+          "status": "closed"
         },
         {
           "gap": "No CLI to rename a cloud account.",
-          "status": "open"
+          "status": "closed"
         },
         {
           "gap": "No CLI and no MCP to list or revoke connected-agent grants.",
+          "status": "closed"
+        },
+        {
+          "gap": "The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.",
           "status": "open"
         }
       ],
       "design": "Direction A, \"Your connections\" (founder sign-off 2026-12-26): one table of connections under quiet group rows, a centred Add connection picker, manage in the same modal",
       "issues": [
-        10055
+        10055,
+        10064
       ],
       "prs": [
+        10065,
+        10071,
         10073
       ],
       "measurements": null,
@@ -386,6 +401,11 @@
           "event": "designing",
           "stage": "designing",
           "note": "Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "parity",
+          "note": "#10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health."
         },
         {
           "date": "2026-12-26",
@@ -1486,10 +1506,12 @@
       "plan": "free",
       "stage": "audited",
       "web": {
-        "list_standard": "non-compliant",
-        "filter_stores": [],
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useClassificationFilters"
+        ],
         "list_decisions": [],
-        "url_state": "hand-rolled ?search / ?selected around useState and history.replaceState, outside createFilterStore and the list-standard ledger",
+        "url_state": "search and the selected dimension in the URL through createFilterStore",
         "loading": "ok",
         "empty": "unmeasured",
         "error": "ok",
@@ -1521,7 +1543,9 @@
       ],
       "design": null,
       "issues": [],
-      "prs": [],
+      "prs": [
+        10053
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -1802,15 +1826,13 @@
         "filter_stores": [],
         "list_decisions": [],
         "url_state": "code in the path",
-        "loading": "missing",
+        "loading": "ok",
         "empty": "n/a",
         "error": "unmeasured",
         "overlays": [
           "dialog"
         ],
-        "notes": [
-          "(public)/gift/[code], (public)/pass/[code] and (public)/redeem have no loading.tsx."
-        ]
+        "notes": []
       },
       "cli": [],
       "mcp": {
@@ -1820,7 +1842,9 @@
       "parity_gaps": [],
       "design": null,
       "issues": [],
-      "prs": [],
+      "prs": [
+        10053
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [

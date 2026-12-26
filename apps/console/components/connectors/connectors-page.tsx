@@ -64,7 +64,7 @@ import {
 	DISCONNECT_PARAM,
 	RETIRED_PARAMS,
 	paramForDisconnect,
-	legacyFilterPatch,
+	retiredParamsPatch,
 	parseDisconnect,
 } from "@/components/connectors/connectors-url";
 import { ConnectorManageView } from "@/components/connectors/connector-manage";
@@ -177,7 +177,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	useEffect(() => {
 		if (legacyHandled.current) return;
 		legacyHandled.current = true;
-		const patch = legacyFilterPatch(searchParams);
+		const patch = retiredParamsPatch(searchParams);
 		if (patch) patchFilters(patch);
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only: the link the page arrived on
 	}, []);

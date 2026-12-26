@@ -84,6 +84,9 @@ const SEED_CREDENTIALS = {
 	digitalocean: { self_managed: true },
 	hetzner: { self_managed: true },
 	civo: { self_managed: true },
+	// OVHcloud is its own class: a project id plus a service-account client id (no secret, which is
+	// stored encrypted and would be a fabricated ciphertext here).
+	ovh: { ovh_project_id: "0000000000000000000000000000e2e0", client_id: "EU.e2e00000000000" },
 } satisfies Record<SeedProvider, CloudCredentials>;
 
 /** The credential `seedCloudIdentity` writes for a provider. See {@link SEED_CREDENTIALS}. */
@@ -113,7 +116,8 @@ export function seedAccountId(provider: SeedProvider): string | null {
 		case "digitalocean":
 		case "hetzner":
 		case "civo":
-			// No account id: a self-managed token cloud stores no credential, so nothing was ever
+		case "ovh":
+			// No account id (for OVHcloud: no save path or probe exists yet to have verified one): a self-managed token cloud stores no credential, so nothing was ever
 			// authenticated as anything. `verified_account_id` is nullable and this is the honest null.
 			return null;
 		default: {

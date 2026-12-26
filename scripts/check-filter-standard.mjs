@@ -2399,6 +2399,175 @@ const LIST_RULE_ADVICE = {
 	"keyset-builder": "The procedure must read through a `query*Page` builder in lib/queries/ that returns `nextCursor` (lib/queries/keyset.ts).",
 };
 
+// ── hand-rolled URL filters: the store's job, done outside it ────────────────────────────────
+//
+// WHY THIS EXISTS. Every rule above starts from something the standard's own machinery leaves
+// behind — a `createFilterStore` call, a `<DataTable>`, a `useKeysetList(` — so a page that skips
+// ALL of it is invisible to them. Settings › Classification did exactly that until 2026-12-26: it
+// mirrored `?search=` into a `useState` by hand, wrote it back with `history.replaceState`, and
+// read its rail unpaged, and this file reported every surface conforming because it was not one.
+// The audit that found it had to read the page.
+//
+// THE RULE (`url-filter`). A CLIENT module under the console roots is a hand-rolled URL filter
+// when ALL THREE hold, each a structural fact about its own text:
+//
+//   (1) it READS the address bar's params — a `useSearchParams(` call;
+//   (2) it WRITES the address bar — `history.replaceState(` / `history.pushState(`, or
+//       `router.replace(` / `router.push(`;
+//   (3) it handles a FILTER-LIKE param itself — either
+//         (a) a param accessor (`.get` `.getAll` `.has` `.set` `.append` `.delete`) on a binding of
+//             `useSearchParams()` / `new URLSearchParams(…)` (or on any `.searchParams`), whose
+//             argument is a filter-like name ({@link URL_FILTER_PARAMS}): a string literal, or an
+//             identifier the module binds to one (`const SEARCH_PARAM = "search"`); or
+//         (b) a call to a page-local filter codec — a function named `<x>Filter(s)FromUrl`,
+//             `<x>Filter(s)Patch`, `<x>Filter(s)ToUrl` (`agentFiltersFromUrl`, `agentFiltersPatch`):
+//             the same job moved one file away.
+//
+// It FAILS on Classification as it was (`searchParams.get(SEARCH_PARAM)` with
+// `const SEARCH_PARAM = "search"`, plus `history.replaceState`) and on Settings › Connected agents
+// (`agentFiltersFromUrl(searchParams)` + `replaceState(… agentFiltersPatch(next))`).
+//
+// THE BOUNDARY, stated both ways so nobody infers it.
+//   * NOT read: the selected row and the time window. `?selected=` and `?range=` are VIEW state
+//     with their own sanctioned codec (`lib/query/view-url-params.ts`: `selectionFromUrl`,
+//     `selectionPatch`, `rangeFromUrl`, `rangePatch`), so a master/detail page that writes only its
+//     selection with `history.replaceState` — Roles, Classification after the fix — is correct and
+//     passes. `tab`, `step`, `org`, `next`, `code` and other navigation params are not filters and
+//     are not in the name set.
+//   * NOT read: the sanctioned implementation itself ({@link URL_FILTER_SANCTIONED}) — the hook and
+//     the codecs ARE the place this is supposed to happen — and clause (3a) is not read in a module
+//     that calls `useFilterUrlSync(`: its filters are the store's, and a legacy param it reads to
+//     keep an old link working (`?type=cloud` on Connectors) is `retiredParams` territory. Clause
+//     (3b), a page-local filter codec, is read everywhere.
+//   * NOT read: a server component. An RSC that parses `searchParams` to prefetch is the URL→RSC
+//     variant the README blesses, and it writes nothing.
+//   * The name set is a closed list of the filter params the console's own stores write. A page
+//     filtering under a name outside it (`?colour=`) passes (3a) unless it routes through a
+//     `…FiltersFromUrl` codec. Over-reporting would be one line of review; this boundary is the
+//     price of not flagging every `searchParams.get("next")` in a sign-in flow.
+//   * A finding is ONE per module, not per site: the subject is "this page owns its URL by hand",
+//     and the fix (a filter store) removes every site at once.
+//
+// THE DEBT is {@link URL_FILTER_DEBT}: a module that cannot be fixed in place yet, each row with an
+// OPEN issue, a date and the mechanism. Checked in both directions like `FILTER_STANDARD_DEBT`: a
+// row whose module no longer exists, or no longer hand-rolls, fails — deleting the row is what
+// proves the fix.
+
+/**
+ * Filter-like URL param names: the free text, the sort, and the plural facet keys the console's own
+ * filter stores write. Singular nouns are left out on purpose — `?provider=` (the sign-in form's SSO
+ * hint), `?type=`, `?project=`, `?state=` (an OAuth callback) name ONE thing a flow was handed, not a
+ * filter over a list — with `status` the one singular kept, because no flow uses it otherwise.
+ */
+export const URL_FILTER_PARAMS = new Set([
+	"search", "q", "query", "filter", "filters", "sort", "order", "dir", "status",
+	"statuses", "states", "kinds", "types", "stages", "providers", "clouds", "categories",
+	"severities", "outcomes", "actors", "projects", "groups", "roles", "teams", "effects",
+]);
+
+/** The modules that ARE the URL half of the filter standard — where reading/writing filter params belongs. */
+const URL_FILTER_SANCTIONED = new Set([
+	"apps/console/hooks/use-filter-url-sync.ts",
+	"apps/console/lib/query/filter-url-codec.ts",
+	"apps/console/lib/query/view-url-params.ts",
+]);
+
+/**
+ * Modules that hand-roll their URL filters and are KNOWN to, each until an open issue removes it.
+ * Fixing (or deleting) the module deletes its row in the same commit.
+ *
+ * @type {Record<string, {owner: string, decided: string, why: string}>}
+ */
+export const URL_FILTER_DEBT = {};
+
+/** A URL write: history in place, or the router. */
+const URL_WRITE = /\b(?:history\s*\.\s*(?:replaceState|pushState)|router\s*\.\s*(?:replace|push))\s*\(/;
+
+/** A page-local filter codec call — the hand-rolled job moved one file away. */
+const FILTER_CODEC_CALL = /\b[a-z]\w*Filters?(?:FromUrl|Patch|ToUrl|ToParams|FromParams)\s*\(/;
+
+/** A param accessor call: its receiver, then a literal or identifier argument. */
+const PARAM_ACCESS =
+	/([A-Za-z_$][\w$]*|\.searchParams)\s*\.\s*(?:get|getAll|has|set|append|delete)\s*\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([A-Za-z_$][\w$]*))\s*[,)]/g;
+
+/**
+ * Whether one module hand-rolls its URL filters — see the section header for the three clauses and
+ * the boundary.
+ *
+ * @param {string} file repo-relative
+ * @param {string} text comment-stripped
+ * @returns {boolean}
+ */
+export function handRollsUrlFilters(file, text) {
+	if (URL_FILTER_SANCTIONED.has(file) || !isClientModule(file, text)) return false;
+	if (!/\buseSearchParams\s*\(/.test(text) || !URL_WRITE.test(text)) return false;
+	if (FILTER_CODEC_CALL.test(text)) return true;
+	// A module on the standard owns its filter params through the hook; a legacy param it reads to
+	// keep an old link working is the hook's `retiredParams` business, not a second filter language.
+	if (/\buseFilterUrlSync\s*\(/.test(text)) return false;
+	// The bindings a param accessor may be called on: `useSearchParams()` and `new URLSearchParams(…)`.
+	const receivers = new Set(
+		[...text.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:useSearchParams\s*\(|new\s+URLSearchParams\s*\()/g)].map((m) => m[1]),
+	);
+	// Identifiers the module binds to a string literal: `const SEARCH_PARAM = "search"`.
+	/** @type {Map<string, string>} */
+	const literals = new Map();
+	for (const m of text.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(?:"([^"\n]*)"|'([^'\n]*)')/g)) literals.set(m[1], m[2] ?? m[3] ?? "");
+	for (const m of text.matchAll(PARAM_ACCESS)) {
+		if (m[1] !== ".searchParams" && !receivers.has(m[1])) continue;
+		const name = m[2] ?? m[3] ?? (m[4] !== undefined ? literals.get(m[4]) : undefined);
+		if (name !== undefined && URL_FILTER_PARAMS.has(name)) return true;
+	}
+	return false;
+}
+
+/**
+ * Every console module that hand-rolls its URL filters.
+ *
+ * @param {Map<string, string>} sources comment-stripped
+ * @returns {string[]} repo-relative, sorted
+ */
+export function measureUrlFilters(sources) {
+	return [...sources].filter(([file, text]) => handRollsUrlFilters(file, text)).map(([file]) => file).sort();
+}
+
+/**
+ * The `url-filter` gate: every finding declared in the debt, every debt row still a finding, both ways.
+ *
+ * @param {string[]} findings modules {@link measureUrlFilters} returned
+ * @param {Set<string>} modules every module the scan read
+ * @param {typeof URL_FILTER_DEBT} [debt] injectable so `--self-test` drives both directions
+ * @returns {string[]}
+ */
+export function checkUrlFilters(findings, modules, debt = URL_FILTER_DEBT) {
+	/** @type {string[]} */
+	const problems = [];
+	for (const file of findings) {
+		if (debt[file] !== undefined) continue;
+		problems.push(
+			`${file}: hand-rolls filter params in the URL (\`useSearchParams\` + a URL write + a filter-like param it ` +
+				"reads or writes itself). Put the filters in a `createFilterStore` store and mirror them with " +
+				"`useFilterUrlSync` (lib/query/README.md → \"Server-side filters\"); a selected row is `selectionPatch`, " +
+				"not a filter. Rule `url-filter`.",
+		);
+	}
+	const found = new Set(findings);
+	for (const [file, row] of Object.entries(debt)) {
+		if (!modules.has(file)) {
+			problems.push(
+				`URL_FILTER_DEBT names \`${file}\`, which is not a console module in this tree (${row.owner}). It was deleted ` +
+					"or moved — delete or move the row in the same commit.",
+			);
+		} else if (!found.has(file)) {
+			problems.push(
+				`URL_FILTER_DEBT still declares \`${file}\`, which no longer hand-rolls its URL filters (${row.owner}). ` +
+					"Delete the row: an entry that outlives its finding silently excuses the next one.",
+			);
+		}
+	}
+	return problems;
+}
+
 // ── the scan ─────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -3385,6 +3554,68 @@ export function positiveControl() {
 		}
 	}
 
+	problems.push(...urlFilterControls());
+
+	return problems;
+}
+
+/**
+ * The `url-filter` rule, driven in both directions. The flagged fixtures are written as the two real
+ * pages that motivated it were written (Classification before 2026-12-26, Connected agents), not as
+ * the matcher reads; each clean one differs from a flagged one by exactly the clause under test.
+ *
+ * @returns {string[]} one line per broken control
+ */
+function urlFilterControls() {
+	/** @type {string[]} */
+	const problems = [];
+	const PAGE = "apps/console/components/things/things-manager.tsx";
+	const HAND_ROLLED = [
+		'"use client";',
+		'const SEARCH_PARAM = "search";',
+		"export function ThingsManager() {",
+		"\tconst searchParams = useSearchParams();",
+		"\tconst urlSearch = searchParams.get(SEARCH_PARAM) ?? \"\";",
+		"\tconst write = (s) => window.history.replaceState(null, \"\", hrefWithParamPatch(location.pathname, location.search, { [SEARCH_PARAM]: s }));",
+		"\treturn null;",
+		"}",
+	].join("\n");
+	/** @type {[string, string, boolean][]} what, text, expected */
+	const cases = [
+		["Classification's shape (a const-bound `search` param + `history.replaceState`)", HAND_ROLLED, true],
+		["a literal `?statuses=` read with `router.replace`", HAND_ROLLED.replace("searchParams.get(SEARCH_PARAM)", 'searchParams.get("statuses")').replace("window.history.replaceState(null, \"\", ", "router.replace("), true],
+		[
+			"Connected agents' shape (a page-local `…FiltersFromUrl` / `…FiltersPatch` codec)",
+			'"use client";\nexport function P() { const sp = useSearchParams(); const f = agentFiltersFromUrl(sp); const set = (n) => window.history.replaceState(null, "", agentFiltersPatch(n)); return null; }',
+			true,
+		],
+		["the same page writing nothing (clause 2 absent)", HAND_ROLLED.replace(/\twindow[^\n]*|\tconst write[^\n]*/, ""), false],
+		["the same page reading no params hook (clause 1 absent)", HAND_ROLLED.replace("useSearchParams()", "readParams()"), false],
+		["a selection-only master/detail (`?selected=` through `selectionFromUrl`)", HAND_ROLLED.replace("searchParams.get(SEARCH_PARAM)", "selectionFromUrl(searchParams)"), false],
+		["a navigation param that is not a filter (`?next=`)", HAND_ROLLED.replace('"search"', '"next"'), false],
+		["a `.get(\"search\")` on a Map, not on the params", HAND_ROLLED.replace("searchParams.get(SEARCH_PARAM)", "cache.get(SEARCH_PARAM)"), false],
+		["a page on the standard (calls `useFilterUrlSync`) reading a legacy param", `${HAND_ROLLED}\nconst urlRead = useFilterUrlSync(useThingsFilters, DEFAULTS);`, false],
+		["a server module", HAND_ROLLED.replace('"use client";', ""), false],
+	];
+	for (const [what, text, want] of cases) {
+		const file = what === "a server module" ? PAGE.replace(".tsx", ".ts") : PAGE;
+		if (handRollsUrlFilters(file, text) !== want) {
+			problems.push(`url-filter: ${what} — expected ${want ? "a finding" : "no finding"}, got the opposite.`);
+		}
+	}
+	if (handRollsUrlFilters("apps/console/hooks/use-filter-url-sync.ts", HAND_ROLLED)) {
+		problems.push("url-filter: the sanctioned hook itself was flagged.");
+	}
+
+	// The debt, both directions.
+	const modules = new Set([PAGE, "apps/console/components/other.tsx"]);
+	const ROW = { owner: "#0", decided: "2026-12-26", why: "x" };
+	if (checkUrlFilters([PAGE], modules, {}).length !== 1) problems.push("url-filter: an undeclared finding did not fail the gate.");
+	if (checkUrlFilters([PAGE], modules, { [PAGE]: ROW }).length !== 0) problems.push("url-filter: a declared finding still failed the gate.");
+	if (checkUrlFilters([], modules, { [PAGE]: ROW }).length !== 1) problems.push("url-filter: a debt row that outlived its finding did not fail.");
+	if (checkUrlFilters([], modules, { "apps/console/components/gone.tsx": ROW }).length !== 1) {
+		problems.push("url-filter: a debt row naming a module that is gone did not fail.");
+	}
 	return problems;
 }
 
@@ -3428,6 +3659,11 @@ function main() {
 	}
 
 	const scanned = scan(fsIo(REPO_ROOT));
+	// The `url-filter` gate: a page writing filter params into the URL outside the store, which no
+	// rule above can see because it starts from the store. Its debt names real console modules, so
+	// it runs over the real tree only, never inside the fixture scans.
+	const urlFilters = measureUrlFilters(scanned.sources);
+	scanned.problems.push(...checkUrlFilters(urlFilters, new Set(scanned.sources.keys())));
 	if (args.json) {
 		console.log(
 			JSON.stringify(
@@ -3456,6 +3692,7 @@ function main() {
 						keysetBuilders: [...scanned.keysetBuilders].sort(),
 						ledger: scanned.ledger.entries,
 					},
+					urlFilters: { findings: urlFilters, debt: URL_FILTER_DEBT },
 					problems: scanned.problems,
 				},
 				null,
@@ -3502,6 +3739,10 @@ function main() {
 			`declared in ${LIST_LEDGER_DIR}/ as ${bounded}/${LIST_STANDARD_CEILINGS.bounded} bounded decision(s); ` +
 			`${scanned.keysetBuilders.size} keyset builder(s). ` +
 			"F5 is gated there, not by `FILTER_STANDARD_DEBT`.",
+	);
+	console.log(
+		`  URL FILTERS: ${urlFilters.length} module(s) write filter params into the URL outside a filter store, each ` +
+			`declared in \`URL_FILTER_DEBT\` with its open issue (${Object.values(URL_FILTER_DEBT).map((r) => r.owner).join(", ") || "none"}).`,
 	);
 	const declared = Object.entries(FILTER_STANDARD_DEBT);
 	if (declared.length > 0) {

@@ -1,5 +1,15 @@
 # @repo/ui
 
+## 0.10.0
+
+### Minor Changes
+
+- 7856c0a: Add `CommandLine`: one shell command with a `$` prompt and a copy button. The prompt is never copied. The line truncates, or wraps with `wrap`.
+
+### Patch Changes
+
+- 854a223: OVHcloud is listed as a hidden cloud: its catalog entry, provider label and mark.
+
 ## 0.9.0
 
 ### Minor Changes

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The CLI wire contract for an organization's connections: the JSON `GET /api/cli/connections` and
-// `GET /api/cli/connections/:id` answer and `alethia connector list` / `alethia connector show`
-// decode.
+// The CLI wire contract for an organization's connections — `/api/cli/connections` behind `alethia
+// connector list|show|connect|rename|disconnect` — and for a person's own connected agents —
+// `/api/cli/agent-connections` behind `alethia agent connections list|revoke`.
 //
 // `lib/validations/cli-contract.ts` re-exports this module and spreads the two maps below into its
 // own, so this feature's schemas live here and the shared contract file is only joined. A route
@@ -89,19 +89,102 @@ export type ConnectionWire = z.infer<typeof connectionWire>;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 /** GET /api/cli/connections result: every connection of the organization the caller may see. */
-export const cliConnectionsResponse = z.object({ connections: z.array(connectionWire) });
+export const cliConnectionsResponse = z.object({
+	connections: z.array(connectionWire),
+	/**
+	 * The organization's Connectors page in the console. A connection that is made in a browser — a
+	 * git sign-in, the GitHub App's install — is handed off there with `?connect=<provider>`.
+	 */
+	connectors_url: z.string(),
+});
 
 /** GET /api/cli/connections/:id result. */
 export const cliConnectionResponse = z.object({ connection: connectionWire });
+
+/** The most fields a connector's credential has; the catalogue's largest has a handful. */
+const MAX_CREDENTIAL_FIELDS = 32;
+
+/**
+ * POST /api/cli/connections body: store an API-key connector's credential for the organization, the
+ * console connect form's write (`saveConnectorCredential`). `fields` are the catalogue's
+ * `credential.fields` by key; which of them are secret, and which are required, is the catalogue's
+ * and the action checks it. The CLI reads secret values from a prompt, stdin or the environment,
+ * never from a flag. No answer repeats a value.
+ */
+export const connectionConnectBody = z
+	.object({
+		slug: z.string().trim().min(1).max(100),
+		fields: z
+			.record(z.string().min(1).max(64), z.string().max(16_384))
+			.refine((f) => Object.keys(f).length <= MAX_CREDENTIAL_FIELDS),
+	})
+	.strict();
+
+/** What storing a credential came to. Never a value. */
+export const connectionConnectedWire = z.object({
+	provider: z.string(),
+	/** Whether the provider accepted the credential when it was checked. It is stored either way. */
+	verified: z.boolean(),
+	/** The provider's own words when it did not, or null. */
+	message: z.string().nullable(),
+});
+
+/** POST /api/cli/connections result. */
+export const cliConnectionConnectedResponse = z.object({ connected: connectionConnectedWire });
+
+/** PATCH /api/cli/connections/:id body: a cloud account's new name, as the console's rename takes it. */
+export const connectionRenameBody = z.object({ name: z.string() }).strict();
+
+/** PATCH /api/cli/connections/:id result. */
+export const cliConnectionRenamedResponse = z.object({ renamed: z.object({ id: z.string(), name: z.string() }) });
+
+/** DELETE /api/cli/connections/:id result: the API-key connector whose stored credential was removed. */
+export const cliConnectionDisconnectedResponse = z.object({
+	disconnected: z.object({ id: z.string(), provider: z.string() }),
+});
+
+/**
+ * One of the caller's OWN connected agents: an OAuth grant they gave an agent app in this
+ * organization (Settings → Connected agents). Never a token.
+ */
+export const agentConnectionWire = z.object({
+	/** The grant's id: what `alethia agent connections revoke` takes. */
+	id: z.string(),
+	client_id: z.string(),
+	/** The app's name, as the console shows it. */
+	name: z.string(),
+	/** Whether the app arrived through its own published metadata document. */
+	verified: z.boolean(),
+	scopes: z.array(z.string()),
+	/** The projects it may reach; null means every project in the organization. */
+	project_ids: z.array(z.string()).nullable(),
+	connected_at: z.string(),
+});
+
+/** GET /api/cli/agent-connections result. */
+export const cliAgentConnectionsResponse = z.object({ agent_connections: z.array(agentConnectionWire) });
+
+/** DELETE /api/cli/agent-connections/:id result. */
+export const cliAgentConnectionRevokedResponse = z.object({ revoked: z.object({ id: z.string() }) });
 
 /** This feature's entries in `cliContract`, keyed by the Go struct name each one mirrors. */
 export const connectionsCliContract = {
 	ConnectionsResponse: cliConnectionsResponse,
 	ConnectionResponse: cliConnectionResponse,
+	ConnectionConnectedResponse: cliConnectionConnectedResponse,
+	ConnectionRenamedResponse: cliConnectionRenamedResponse,
+	ConnectionDisconnectedResponse: cliConnectionDisconnectedResponse,
+	AgentConnectionsResponse: cliAgentConnectionsResponse,
+	AgentConnectionRevokedResponse: cliAgentConnectionRevokedResponse,
 } as const;
 
 /** The fixture file in packages/core/api/testdata/ that each entry above is generated into. */
 export const connectionsCliFixtures: Record<keyof typeof connectionsCliContract, string> = {
 	ConnectionsResponse: "connections.json",
 	ConnectionResponse: "connection.json",
+	ConnectionConnectedResponse: "connection_connected.json",
+	ConnectionRenamedResponse: "connection_renamed.json",
+	ConnectionDisconnectedResponse: "connection_disconnected.json",
+	AgentConnectionsResponse: "agent_connections.json",
+	AgentConnectionRevokedResponse: "agent_connection_revoked.json",
 };

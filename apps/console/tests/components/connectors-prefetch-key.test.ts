@@ -3,7 +3,7 @@
 
 // #6124 (RUBRIC B1), carried into the 2026-12-26 redesign: the route prefetches EXACTLY the key the
 // connections list asks for on first paint, so the first paint is a cache hit. The route builds its
-// input from the URL (`filterStateFromUrl` + `legacyFilterPatch` → `normalizeConnectionQuery`); the
+// input from the URL (`filterStateFromUrl` + `retiredParamsPatch` → `normalizeConnectionQuery`); the
 // page builds its input from the filter store once `useFilterUrlSync` has read the same URL into it
 // and the legacy patch has been applied. Both must land on one infinite key — for a pristine link, a
 // filtered one and an OLD link (`?type=cloud`, `?groups=`, `?health=`). The board is a second key
@@ -11,21 +11,21 @@
 
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONNECTION_FILTERS, normalizeConnectionQuery } from "@/components/connectors/connections";
-import { legacyFilterPatch } from "@/components/connectors/connectors-url";
+import { retiredParamsPatch } from "@/components/connectors/connectors-url";
 import { filterStateFromUrl, filtersFromUrl, paramReader } from "@/lib/query/filter-url-codec";
 import { orpc } from "@/lib/rpc/client";
 
 /** The input the ROUTE prefetches for a link's query string. */
 function routeInput(qs: string) {
 	const reader = paramReader(Object.fromEntries(new URLSearchParams(qs)));
-	return normalizeConnectionQuery({ ...filterStateFromUrl(reader, DEFAULT_CONNECTION_FILTERS), ...legacyFilterPatch(reader) });
+	return normalizeConnectionQuery({ ...filterStateFromUrl(reader, DEFAULT_CONNECTION_FILTERS), ...retiredParamsPatch(reader) });
 }
 
 /** The input the PAGE asks with once the URL is read into its store and the legacy patch applied. */
 function pageInput(qs: string) {
 	const url = new URLSearchParams(qs);
 	const fromUrl = filtersFromUrl(url, DEFAULT_CONNECTION_FILTERS);
-	return normalizeConnectionQuery({ ...DEFAULT_CONNECTION_FILTERS, ...fromUrl, ...legacyFilterPatch(url) });
+	return normalizeConnectionQuery({ ...DEFAULT_CONNECTION_FILTERS, ...fromUrl, ...retiredParamsPatch(url) });
 }
 
 /** The infinite query key `useKeysetList` reads for a given filter (lib/query/use-keyset-list.ts). */

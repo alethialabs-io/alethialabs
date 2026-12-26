@@ -2,10 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import {
+	classificationQueryFromUrl,
+	type NormalizedClassificationQuery,
+} from "@/components/classification/classification-filters";
 import { ClassificationManager } from "@/components/classification/classification-manager";
 import { ClassificationNoAccess } from "@/components/classification/classification-no-access";
 import { settledReadOf } from "@/components/settings/members/people-reads";
 import { getQueryClient } from "@/lib/query/client";
+import { paramReader } from "@/lib/query/filter-url-codec";
+import { selectionFromUrl } from "@/lib/query/view-url-params";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
@@ -19,28 +25,46 @@ export async function generateMetadata() {
 
 /**
  * `/{org}/~/settings/classification` — the org's classification taxonomy (#6129, the jobs slice's
- * shape). Prefetched in-process through the read router: the unsearched taxonomy (the key every
- * picker shares), the edit decision that decides which controls render, and the coverage panel of
- * the dimension the page opens on (the first) — so the first paint carries all three and the
- * browser fetches nothing on mount (B1). A viewer the taxonomy read refuses (`org:view`) gets the
- * no-access render as their own state, not the blank slate (B4).
+ * shape). Prefetched in-process through the read router: the FIRST PAGE of the rail's walk —
+ * unsearched, and for the link's `?search=` — under the infinite key `useKeysetList` builds, the
+ * edit decision that decides which controls render, and the coverage panel of the dimension the page
+ * opens on (the link's `?selected=` when the page holds it, else the first) — so the first paint
+ * carries all three and the browser fetches nothing on mount (B1). A viewer the taxonomy read
+ * refuses (`org:view`) gets the no-access render as their own state, not the blank slate (B4).
  */
-export default async function ClassificationSettingsPage() {
+export default async function ClassificationSettingsPage({
+	searchParams,
+}: {
+	searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+	const params = paramReader(await searchParams);
+	const filtered = classificationQueryFromUrl(params);
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
-	const taxonomy = rpc.classification.dimensions.queryOptions({ input: {}, retry: retryUnlessRefused });
+	/** The first page of one search's walk, under the infinite key `useKeysetList` reads. */
+	const railOptions = (filter: NormalizedClassificationQuery) =>
+		rpc.classification.dimensionsPage.infiniteOptions({
+			input: (cursor: string | null) => (cursor === null ? filter : { ...filter, cursor }),
+			initialPageParam: null,
+			getNextPageParam: (last) => last.nextCursor,
+			retry: retryUnlessRefused,
+		});
+	const linked = railOptions(filtered);
 	await Promise.all([
-		queryClient.prefetchQuery(taxonomy),
+		queryClient.prefetchInfiniteQuery(railOptions({})),
+		filtered.search ? queryClient.prefetchInfiniteQuery(linked) : undefined,
 		queryClient.prefetchQuery(rpc.classification.canEdit.queryOptions({ input: undefined, staleTime: 5 * 60_000 })),
 	]);
-	if (readRefusalOf(queryClient.getQueryState(taxonomy.queryKey)?.error) === "forbidden") {
+	if (readRefusalOf(queryClient.getQueryState(linked.queryKey)?.error) === "forbidden") {
 		return <ClassificationNoAccess />;
 	}
-	const first = queryClient.getQueryData(taxonomy.queryKey)?.[0];
-	if (first) {
+	const rows = queryClient.getQueryData(linked.queryKey)?.pages[0]?.rows ?? [];
+	const selectedId = selectionFromUrl(params);
+	const opensOn = rows.find((d) => d.id === selectedId) ?? rows[0];
+	if (opensOn) {
 		await queryClient.prefetchQuery(
 			rpc.classification.dimensionBreakdown.queryOptions({
-				input: { dimensionId: first.id },
+				input: { dimensionId: opensOn.id },
 				retry: retryUnlessRefused,
 			}),
 		);

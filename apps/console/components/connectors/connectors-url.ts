@@ -65,7 +65,7 @@ function statesFromHealth(health: readonly string[]): string[] {
  * The filters an old link carried (`?type=cloud`, `?groups=`, `?health=`), as a store patch, or null
  * when it carried none. The new params win: a link with both `kind=` and `groups=` keeps `kind=`.
  */
-export function legacyFilterPatch(params: ParamGetter): Partial<ConnectionFilters> | null {
+export function retiredParamsPatch(params: ParamGetter): Partial<ConnectionFilters> | null {
 	const patch: Partial<ConnectionFilters> = {};
 	if (params.get("kind") === null) {
 		const kinds = params.get("type") === "cloud" ? ["clouds"] : kindsFromGroups(list(params, "groups"));

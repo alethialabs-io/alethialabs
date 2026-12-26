@@ -97,6 +97,7 @@ describe("ProviderIcon", () => {
 			"alibaba",
 			"hetzner",
 			"civo",
+			"ovh",
 		];
 
 		const missing: string[] = [];
@@ -179,7 +180,7 @@ describe("ProviderIcon", () => {
 
 	// Trademark terms outrank the grayscale preference (2026-12-21): AWS §9 forbids changing a
 	// logo's colour, and the other owners say the same, so no mark is ever filtered.
-	it.each(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo", "github", "gitlab", "bitbucket", "google"])(
+	it.each(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo", "ovh", "github", "gitlab", "bitbucket", "google"])(
 		"draws %s with no filter, desaturation or opacity",
 		(slug) => {
 			const { container } = render(<ProviderIcon provider={slug} />);

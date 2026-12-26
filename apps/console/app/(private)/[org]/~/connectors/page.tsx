@@ -5,7 +5,7 @@ import { cloudListLabel } from "@repo/cloud-catalog";
 import { HydrationBoundary, type Query, dehydrate } from "@tanstack/react-query";
 import { ConnectorsPage } from "@/components/connectors/connectors-page";
 import { DEFAULT_CONNECTION_FILTERS, normalizeConnectionQuery } from "@/components/connectors/connections";
-import { legacyFilterPatch } from "@/components/connectors/connectors-url";
+import { retiredParamsPatch } from "@/components/connectors/connectors-url";
 import { getQueryClient } from "@/lib/query/client";
 import { filterStateFromUrl, paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
@@ -51,7 +51,7 @@ export default async function ConnectorsRoute({
 }) {
 	const { org: orgSlug } = await params;
 	const reader = paramReader(await searchParams);
-	const filters = { ...filterStateFromUrl(reader, DEFAULT_CONNECTION_FILTERS), ...legacyFilterPatch(reader) };
+	const filters = { ...filterStateFromUrl(reader, DEFAULT_CONNECTION_FILTERS), ...retiredParamsPatch(reader) };
 	const input = normalizeConnectionQuery(filters);
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();

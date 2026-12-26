@@ -421,6 +421,16 @@ EQUAL the measured one, both ways: a new site in a declared module fails, and so
 that overstates what is left. Bounded files sit under a ceiling in the script
 (`LIST_STANDARD_CEILINGS`).
 
+**A page that skips the machinery is read too (`url-filter`).** Every rule above starts from
+something the standard leaves behind — a `createFilterStore` call, a `DataTable`, a `useKeysetList`
+— so a page that hand-rolls `?search=` with `useSearchParams` and `history.replaceState` around a
+`useState` mirror was invisible to all of them (Settings › Classification, until 2026-12-26). The
+guard now flags a client module that reads the params, writes the URL, and handles a filter-like
+param itself (a literal or const-bound `search`/`statuses`/… read off the params, or a page-local
+`…FiltersFromUrl`/`…FiltersPatch` codec). `?selected=` and `?range=` through
+`lib/query/view-url-params.ts` are view state and pass. A module that cannot be fixed in place is a
+dated row in `URL_FILTER_DEBT` with its open issue, checked both ways.
+
 ## Realtime
 
 Job **logs** stream over Postgres `LISTEN`/`NOTIFY` → SSE on their own route and are unchanged.

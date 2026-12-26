@@ -1,0 +1,17 @@
+{
+	"agent_connections": [
+		{
+			"id": "string",
+			"client_id": "string",
+			"name": "string",
+			"verified": false,
+			"scopes": [
+				"string"
+			],
+			"project_ids": [
+				"string"
+			],
+			"connected_at": "string"
+		}
+	]
+}

@@ -13,7 +13,7 @@ import {
 	DISCONNECT_PARAM,
 	RETIRED_PARAMS,
 	paramForDisconnect,
-	legacyFilterPatch,
+	retiredParamsPatch,
 	parseDisconnect,
 } from "@/components/connectors/connectors-url";
 import { STEP_PARAM, WIZARD_PARAM } from "@/lib/query/view-url-params";
@@ -21,28 +21,28 @@ import { STEP_PARAM, WIZARD_PARAM } from "@/lib/query/view-url-params";
 /** A param reader over a query string. */
 const params = (query: string) => new URLSearchParams(query);
 
-describe("legacyFilterPatch — an old link lands on the same filter", () => {
+describe("retiredParamsPatch — an old link lands on the same filter", () => {
 	it("reads ?type=cloud as the Clouds kind", () => {
-		expect(legacyFilterPatch(params("type=cloud"))).toEqual({ kind: ["clouds"] });
+		expect(retiredParamsPatch(params("type=cloud"))).toEqual({ kind: ["clouds"] });
 	});
 
 	it("reads ?groups= as kinds, chart repositories folded into registries", () => {
-		expect(legacyFilterPatch(params("groups=source,chart_repos,registries,nonsense"))).toEqual({
+		expect(retiredParamsPatch(params("groups=source,chart_repos,registries,nonsense"))).toEqual({
 			kind: ["source", "registries"],
 		});
 	});
 
 	it("reads ?health= as State buckets, dropping buckets the list has no rows for", () => {
-		expect(legacyFilterPatch(params("health=connected,attention,coming_soon"))).toEqual({ state: ["healthy", "attention"] });
-		expect(legacyFilterPatch(params("health=disconnected"))).toBeNull();
+		expect(retiredParamsPatch(params("health=connected,attention,coming_soon"))).toEqual({ state: ["healthy", "attention"] });
+		expect(retiredParamsPatch(params("health=disconnected"))).toBeNull();
 	});
 
 	it("lets the new params win over the old ones", () => {
-		expect(legacyFilterPatch(params("kind=agents&groups=clouds&state=attention&health=connected"))).toBeNull();
+		expect(retiredParamsPatch(params("kind=agents&groups=clouds&state=attention&health=connected"))).toBeNull();
 	});
 
 	it("is null for a link that carries none, and ?view= is simply retired", () => {
-		expect(legacyFilterPatch(params("view=cards"))).toBeNull();
+		expect(retiredParamsPatch(params("view=cards"))).toBeNull();
 		expect(RETIRED_PARAMS).toEqual(expect.arrayContaining(["view", "type", "groups", "health", "vendors"]));
 	});
 });

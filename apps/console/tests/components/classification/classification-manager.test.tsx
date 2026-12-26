@@ -4,7 +4,8 @@
 // #6828 — Settings · Classification, the P3 findings:
 //   F-27  a viewer who cannot edit sees a read-only blank slate and a create button disabled WITH
 //         its reason, never an invitation to templates they are not shown;
-//   F-28  the search and the selected dimension are URL state, and the count is the count pill;
+//   F-28  the search and the selected dimension are URL state (the search through the filter store
+//         and `useFilterUrlSync`, the rail through the keyset contract), and no count is drawn;
 //   F-14  a refused quick-add keeps what was typed;
 //   F-29  a dimension can be reordered from the keyboard (move up / move down).
 
@@ -71,6 +72,11 @@ function dimension(id: string, label: string, values: string[] = []) {
 	};
 }
 
+/** One keyset page of the rail holding `rows` — what `classification.dimensionsPage` answers. */
+function page(rows: unknown[], universeEmpty = rows.length === 0) {
+	return { rows, nextCursor: null, facets: null, universeEmpty };
+}
+
 /** Renders the manager over a fresh client. */
 function renderManager(ui: ReactElement = <ClassificationManager />) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -81,7 +87,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	h.calls.length = 0;
 	h.search = "";
-	h.handlers["classification.dimensions"] = async () => [];
+	h.handlers["classification.dimensionsPage"] = async () => page([]);
 	h.handlers["classification.canEdit"] = async () => true;
 	h.handlers["classification.dimensionBreakdown"] = async () => [];
 });
@@ -123,30 +129,65 @@ describe("an editor's blank slate", () => {
 describe("URL state (F-28)", () => {
 	it("a link's ?search= is in the box and asked for at once", async () => {
 		h.search = "search=env";
-		h.handlers["classification.dimensions"] = async () => [dimension("env", "Environment")];
+		h.handlers["classification.dimensionsPage"] = async () => page([dimension("env", "Environment")]);
 		renderManager();
 		expect(screen.getByRole("textbox", { name: "Search dimensions & values" })).toHaveValue("env");
 		await screen.findByRole("heading", { name: "Environment" });
-		const reads = h.calls.filter((c) => c.path === "classification.dimensions").map((c) => c.input);
-		expect(reads).toEqual([{ search: "env" }]);
+		const reads = h.calls.filter((c) => c.path === "classification.dimensionsPage").map((c) => c.input);
+		// The link's search lands at once (`urlRead`), never after the typing debounce. The render
+		// before `useFilterUrlSync` reads the link asks the pristine page, which the route prefetches
+		// beside the link's (the same two first pages every list route hands down).
+		expect(reads.map((r) => JSON.parse(JSON.stringify(r)))).toContainEqual({ search: "env" });
+		expect(reads.length).toBeLessThanOrEqual(2);
 	});
 
 	it("a link's ?selected= opens that dimension", async () => {
 		h.search = "selected=team";
-		h.handlers["classification.dimensions"] = async () => [
+		h.handlers["classification.dimensionsPage"] = async () => page([
 			dimension("env", "Environment"),
 			dimension("team", "Team"),
-		];
+		]);
 		renderManager();
 		expect(await screen.findByRole("heading", { name: "Team" })).toBeInTheDocument();
 		expect(screen.queryByRole("heading", { name: "Environment" })).toBeNull();
 	});
 
+	it("a link's ?value= opens that value's usage drill inside the selected dimension", async () => {
+		h.search = "selected=team&value=team-core";
+		h.handlers["classification.valueBreakdown"] = async () => [];
+		h.handlers["classification.dimensionsPage"] = async () => page([
+			dimension("env", "Environment", ["dev"]),
+			dimension("team", "Team", ["core"]),
+		]);
+		renderManager();
+		expect(await screen.findByRole("dialog", { name: "core" })).toBeInTheDocument();
+	});
+
+	it("a ?value= that is not in the selected dimension opens nothing", async () => {
+		h.search = "selected=env&value=team-core";
+		h.handlers["classification.dimensionsPage"] = async () => page([
+			dimension("env", "Environment", ["dev"]),
+			dimension("team", "Team", ["core"]),
+		]);
+		renderManager();
+		await screen.findByRole("heading", { name: "Environment" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("a search that matches nothing in a taxonomy that exists is the filtered empty, with a way back", async () => {
+		h.search = "search=zzz";
+		h.handlers["classification.dimensionsPage"] = async () => page([], false);
+		renderManager();
+		expect(await screen.findByText("No dimensions or values match “zzz”.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+		expect(screen.queryByText("Start your taxonomy")).toBeNull();
+	});
+
 	it("draws no list-size count (the list standard, #7481)", async () => {
-		h.handlers["classification.dimensions"] = async () => [
+		h.handlers["classification.dimensionsPage"] = async () => page([
 			dimension("env", "Environment"),
 			dimension("team", "Team"),
-		];
+		]);
 		const { container } = renderManager();
 		await screen.findByRole("heading", { name: "Environment" });
 		expect(container.querySelector('[data-slot="count-pill"]')).toBeNull();
@@ -157,7 +198,7 @@ describe("URL state (F-28)", () => {
 describe("quick-add (F-14)", () => {
 	it("a refused add keeps what was typed; a successful one clears it", async () => {
 		const user = userEvent.setup();
-		h.handlers["classification.dimensions"] = async () => [dimension("env", "Environment", ["dev"])];
+		h.handlers["classification.dimensionsPage"] = async () => page([dimension("env", "Environment", ["dev"])]);
 		h.createValue.mockResolvedValueOnce({
 			ok: false,
 			error: { kind: "conflict", message: "That value already exists." },
@@ -181,10 +222,10 @@ describe("quick-add (F-14)", () => {
 describe("keyboard reorder (F-29)", () => {
 	it("moves a dimension down with its arrow, and the first one has no way up", async () => {
 		const user = userEvent.setup();
-		h.handlers["classification.dimensions"] = async () => [
+		h.handlers["classification.dimensionsPage"] = async () => page([
 			dimension("env", "Environment"),
 			dimension("team", "Team"),
-		];
+		]);
 		renderManager();
 		await screen.findByRole("heading", { name: "Environment" });
 		expect(await screen.findByRole("button", { name: "Move Environment up" })).toBeDisabled();
@@ -194,7 +235,7 @@ describe("keyboard reorder (F-29)", () => {
 	});
 
 	it("each value row has its own pair", async () => {
-		h.handlers["classification.dimensions"] = async () => [dimension("env", "Environment", ["dev", "prod"])];
+		h.handlers["classification.dimensionsPage"] = async () => page([dimension("env", "Environment", ["dev", "prod"])]);
 		renderManager();
 		const heading = await screen.findByRole("heading", { name: "Environment" });
 		const pane = heading.closest<HTMLElement>(".rounded-lg");

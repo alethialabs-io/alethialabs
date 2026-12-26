@@ -115,6 +115,10 @@ const CONNECT_COPY: Record<ConnectableCloudSlug, ConnectCopy> = {
 		title: "Connect Civo",
 		description: "Connect with a scoped API token, encrypted at rest.",
 	},
+	ovh: {
+		title: "Connect OVHcloud",
+		description: "Connect with an OVHcloud service account scoped to one Public Cloud project.",
+	},
 };
 
 /** The clouds a connect may be opened for: the server's answer, or the build-time list until then. */
