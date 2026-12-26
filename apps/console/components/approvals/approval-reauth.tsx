@@ -29,11 +29,11 @@ import {
 	AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
 import { Button } from "@repo/ui/button";
+import { notify } from "@repo/ui/notify";
 import { cn } from "@repo/ui/utils";
 import { LogIn } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import { useSecondsClock } from "@/components/jobs/columns";
 import { dateLocaleFor } from "@/i18n/locales";
 import { DECIDER_SESSION_MAX_AGE_MS } from "@/lib/approvals/session-age";
@@ -109,7 +109,7 @@ export function useReauthReturn(id: string, freshUntil: string | null | undefine
 		if (!store || store.getItem(RETURN_KEY) !== id) return;
 		if (!freshUntil || Date.parse(freshUntil) <= Date.now()) return;
 		store.removeItem(RETURN_KEY);
-		toast.success(t("back"));
+		notify.done(t("back"), { subject: `approvals:reauth:${id}` });
 	}, [id, freshUntil, t]);
 }
 
