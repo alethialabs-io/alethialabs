@@ -31,7 +31,7 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 18 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 16 open parity gaps.
 
 By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
 
@@ -42,7 +42,7 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
 | [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 1 | 2 | 1 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
-| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 12 | 6 | 3 |
+| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
 | [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
 | [Usage](#usage) | `/[org]/~/usage` | free | `audited` | n/a | 2 | 3 | 0 |
@@ -60,7 +60,7 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Settings › Access](#settings-access) | `/[org]/~/settings/access` | enterprise | `audited` | compliant | 3 | 1 | 0 |
 | [Settings › Agents](#settings-agents) | `/[org]/~/settings/agents` | free | `audited` | n/a | none | none | 1 |
 | [Settings › Service tokens](#settings-tokens) | `/[org]/~/settings/tokens` | free | `audited` | compliant | 3 | 1 | 0 |
-| [Settings › Connected agents](#settings-connected) | `/[org]/~/settings/connected` | free | `audited` | non-compliant | none | none | 1 |
+| [Settings › Connected agents](#settings-connected) | `/[org]/~/settings/connected` | free | `audited` | non-compliant | 2 | 1 | 1 |
 | [Settings › Single Sign-On](#settings-sso) | `/[org]/~/settings/sso` | enterprise | `audited` | bounded | 31 | 21 | 0 |
 | [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | non-compliant | 4 | 2 | 1 |
 | [Settings › Activity](#settings-activity) | `/[org]/~/settings/activity` | free | `audited` | compliant | 10 | 7 | 1 |
@@ -185,21 +185,23 @@ Log:
 - Note: Card/table ViewToggle: the founder wants one view only.
 - Note: 42 catalogue rows (packages/core/categories/catalog.json: 32 providers + 10 built-in), 11 of them coming_soon stubs.
 - Note: Row badges ("1 account", "Connected") are to go: no unneeded information.
-- CLI: `connector list`, `connector aws`, `connector azure`, `connector gcp`, `connector hetzner`, `connector alibaba`, `connector remove`, `cloud inventory`, `github app status`, `repo list`, `provider status`, `provider verify`
+- CLI: `connector list`, `connector show`, `connector connect`, `connector rename`, `connector disconnect`, `connector aws`, `connector azure`, `connector gcp`, `connector hetzner`, `connector alibaba`, `connector remove`, `cloud inventory`, `github app status`, `repo list`, `provider status`, `provider verify`
 - MCP (remote): `list_resources`
-- MCP (local): `connector_list`, `cloud_inventory`, `repo_list`, `provider_status`, `provider_verify`
+- MCP (local): `connector_list`, `connector_show`, `cloud_inventory`, `repo_list`, `provider_status`, `provider_verify`
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: #10064 · PRs: #10065, #10071
 
 Parity gaps:
 
 - [ ] CLI connects clouds only: no CLI or MCP to connect a git provider.
-- [ ] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.
-- [ ] No CLI to rename a cloud account.
+- [x] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors. (closed)
+- [x] No CLI to rename a cloud account. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · designing — Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending.
+- 2026-12-26 · parity — #10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health.
 
 <a id="alerts"></a>
 
@@ -533,18 +535,21 @@ Log:
 - Web: list standard non-compliant; URL state: hand-rolled ?q / ?status / selection via history.replaceState, outside createFilterStore and the list-standard ledger; loading ok, empty unmeasured, error ok
 - Overlays: sheet (ManageAgentSheet)
 - Note: Being folded into Connectors (the founder: no duplicate pages).
-- CLI: none
+- CLI: `agent connections list`, `agent connections revoke`
 - MCP (remote): none
-- MCP (local): none
+- MCP (local): `agent_connections_list`
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: #10064 · PRs: #10071
 
 Parity gaps:
 
-- [ ] No CLI and no MCP to list or revoke connected-agent grants.
+- [x] No CLI and no MCP to list or revoke connected-agent grants. (closed)
+- [ ] The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit. To move into Connectors as part of that page's redesign.
+- 2026-12-26 · parity — #10064: `alethia agent connections list` and `revoke` read and disconnect the caller's own grants through the page's own read and action (session only; a service token is refused), and the local MCP offers the list. The original gap is closed; the remote-MCP read and an MCP revoke remain, recorded as a new gap.
 
 <a id="settings-sso"></a>
 
