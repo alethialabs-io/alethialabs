@@ -26,7 +26,7 @@
 #
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
-  F1: 49
+  F1: 48
   F2: 166
   F3: 13
   F4: 7
@@ -227,10 +227,6 @@ entries:
     lifts: "#10094"
   - rule: F1
     file: apps/console/hooks/use-support-toasts.ts
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/lib/actions/use-action-mutation.ts
     count: 1
     lifts: "#10094"
   - rule: F2

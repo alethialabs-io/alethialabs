@@ -316,7 +316,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
               onOpenChange={setShowRemoveDialog}
               title={t("removeTitle", { name: runner.name })}
               description={t("removeDescription")}
-              confirmLabel={t("remove")}
+              confirmLabel={t("removeConfirm")}
               pendingLabel={t("removing")}
               severity={{ level: "confirm" }}
               mutation={confirmableRemove}
