@@ -122,8 +122,8 @@
 		"disabling": "Изключване…",
 		"signingSecretGenerated": "Alethia генерира тайната за подписване и я показва веднъж, след като каналът бъде добавен. Заявките се подписват по Standard Webhooks (<code>webhook-signature</code>).",
 		"rotateSecret": "Смяна на тайната за подписване",
-		"retiredType": "Дестинации от тип {name} вече не се предлагат, затова Alethia изключи тази. Историята на доставките се пази. Изтрийте я и добавете имейл, webhook, PagerDuty или чат дестинация.",
-		"retiredTeamsUrl": "Microsoft спря webhooks на конекторите на Office 365 през май 2026 г., затова Alethia изключи тази дестинация. В Teams създайте workflow от шаблона \"Send webhook alerts to a channel\", поставете неговия URL по-горе, запазете и изпратете тест."
+		"retiredType": "Дестинации от тип {name} вече не се предлагат, затова тази дестинация е изключена. Историята на доставките се пази. Изтрийте я и добавете имейл, webhook, PagerDuty или чат дестинация.",
+		"retiredTeamsUrl": "Microsoft спря webhooks на конекторите на Office 365 през май 2026 г., затова тази дестинация е изключена. В Teams създайте workflow от шаблона \"Send webhook alerts to a channel\", поставете неговия URL по-горе, запазете и изпратете тест."
 	},
 	"types": {
 		"slack": {
