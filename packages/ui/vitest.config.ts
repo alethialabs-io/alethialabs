@@ -118,6 +118,13 @@ export default defineConfig({
 				// Authored behaviour: the primitives' own words, English by default and the app's
 				// language under a provider. tests/ui-words.test.tsx proves both.
 				"src/ui-words.tsx",
+				// Authored behaviour (#10094): the feedback system's primitives. tests/notify.test.tsx,
+				// inline-status, notice and system-banner prove each; sonner.tsx is the stack's host.
+				"src/notify.tsx",
+				"src/inline-status.tsx",
+				"src/notice.tsx",
+				"src/system-banner.tsx",
+				"src/sonner.tsx",
 			],
 			// These shadcn/Radix wrappers are deliberately proved through the composed-component
 			// suites that mount them, rather than counted in the authored-logic unit badge. Naming
