@@ -276,6 +276,7 @@ function OpenDuplicateProjectDialog({
 	// answer against the org's project names — and the overview's grid, so the copy is there when
 	// the dialog closes whether or not the change stream is up.
 	const duplicate = useActionMutation(duplicateAction, {
+		outcome: { on: "screen" },
 		invalidates: [
 			orpc.overview.projects.key(),
 			orpc.workspace.projects.key(),

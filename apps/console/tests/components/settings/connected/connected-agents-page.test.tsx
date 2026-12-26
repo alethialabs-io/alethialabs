@@ -266,7 +266,7 @@ describe("ConnectedAgentsPage — the manage sheet and Disconnect", () => {
 		const confirm = await screen.findByRole("alertdialog", { name: "Disconnect Cursor?" });
 		expect(within(confirm).getByText(/Cursor loses access to acme right away\. Its requests waiting for approval can't be used\./)).toBeTruthy();
 		expect(disconnectAgent).not.toHaveBeenCalled();
-		fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect" }));
+		fireEvent.click(within(confirm).getByRole("button", { name: "Disconnect app" }));
 		await waitFor(() => expect(disconnectAgent).toHaveBeenCalledWith({ grantId: CURSOR.grantId }));
 		await waitFor(() => expect(window.location.search).toBe(""));
 	});

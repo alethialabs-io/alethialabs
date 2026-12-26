@@ -71,7 +71,7 @@ export function GitBannerView({ projectId, state }: { projectId: string; state: 
 		return retrySync(input);
 	}, {
 		invalidates: [gitBoardKey()],
-		successMessage: "Sync queued again",
+		outcome: { on: "elsewhere", say: () => "Sync queued again" },
 	});
 	const target = designTarget(state.management);
 	if (!target) return null;

@@ -9,9 +9,11 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import type { InlineStatusHandle } from "@repo/ui/inline-status";
+import { type NotifyView, notify } from "@repo/ui/notify";
+import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useId, useRef } from "react";
 import type { FieldValues } from "react-hook-form";
-import { toast } from "sonner";
 import {
 	ROOT_SERVER_ERROR,
 	type ValidationTarget,
@@ -23,9 +25,10 @@ import {
 	type ActionError,
 	type ActionResult,
 	type FieldErrors,
-	describeActionError,
 	toActionFailure,
 } from "@/lib/actions/result";
+import type { RegionNoticeHandle } from "@/lib/actions/region-notice";
+import { isVersionSkewed } from "@/lib/actions/version-skew";
 import { endSession, isSessionEnded } from "@/lib/stores/use-session-state";
 
 /** An optimistic patch: apply `update` to the cached value at `key` before the server answers. */
@@ -33,6 +36,30 @@ export interface OptimisticPatch<V> {
 	key: QueryKey;
 	update: (current: unknown, variables: V) => unknown;
 }
+
+/**
+ * Which row of the feedback decision table a successful action is on (SPEC §2, §5.3). Every caller
+ * states it, so a reviewer can read the claim and `pnpm check:feedback` (F2) can count the callers that
+ * have not made it yet.
+ *
+ * - `screen`    the changed thing is the message: a row changed, a switch flipped, a dialog closed onto
+ *               the new name. Nothing is shown. This is the strong default.
+ * - `inline`    an explicit-save form: its {@link InlineStatusHandle} says "Saving…", then "Saved", or
+ *               the failure, beside the button.
+ * - `elsewhere` the result is off-screen (an e-mail sent, a deploy queued from another page): a short
+ *               toast, with View when there is a place to see it.
+ * - `undoable`  a removal the control cannot reverse in place: a toast with Undo, whose `undo` is a
+ *               SERVER-SIDE reversal returning an `ActionResult` (never a delayed commit).
+ */
+export type Outcome<T, V> =
+	| { on: "screen" }
+	| { on: "inline"; status: InlineStatusHandle }
+	| { on: "elsewhere"; say: (data: T, variables: V) => string; view?: (data: T, variables: V) => NotifyView | undefined }
+	| {
+			on: "undoable";
+			say: (data: T, variables: V) => string;
+			undo: (data: T, variables: V) => Promise<ActionResult<unknown>>;
+	  };
 
 /** Options for {@link useActionMutation}. */
 export interface ActionMutationOptions<T, V, F extends FieldValues = FieldValues> {
@@ -61,8 +88,33 @@ export interface ActionMutationOptions<T, V, F extends FieldValues = FieldValues
 	 * twice. Omit it and the refusal is toasted like any other failure.
 	 */
 	onRefusal?: (error: RefusalError) => void;
-	/** A success toast, only when the outcome is not otherwise visible on screen. */
+	/**
+	 * Which row of the decision table success is on (see {@link Outcome}). Required by
+	 * `pnpm check:feedback` (F2); optional in the type only while the ledger's last callers move to it.
+	 */
+	outcome?: Outcome<T, V>;
+	/**
+	 * DEPRECATED, and refused by `pnpm check:feedback` (F2): read as `outcome: { on: "elsewhere" }`.
+	 * Most callers that used it were toasting what the screen already showed; they declare
+	 * `{ on: "screen" }` instead and show nothing. Deleted once the ledger reaches zero.
+	 */
 	successMessage?: string | ((data: T) => string);
+	/**
+	 * The failure surface of a dialog or form region (SPEC §2 row 6): a problem that is not the person's
+	 * goes into the region's notice above the footer instead of a toast, and the dialog stays open.
+	 */
+	region?: RegionNoticeHandle;
+	/**
+	 * The de-duplication key of this action's toasts, from its variables, e.g. `(v) => "invite:" + v.email`.
+	 * A second toast on the same subject replaces the first. Defaults to one key per hook instance.
+	 */
+	subject?: (variables: V) => string;
+	/**
+	 * The failure sentence when the optimistic value has snapped back on screen, naming the reversal
+	 * (SPEC §5.1): "Couldn't turn on auto-heal for api-prod. It's off again." Used for the failures that
+	 * are not the person's (network, unexpected) in place of the generic sentence.
+	 */
+	failureSay?: (variables: V) => string;
 	/** Called with `false` on success: pass a dialog's or sheet's `onOpenChange`. */
 	closes?: (open: false) => void;
 	/** Runs after a successful action and its invalidation have been issued. */
@@ -104,7 +156,8 @@ function isBrowserOffline(): boolean {
  *   (`onRefusal`), everything else → one toast with a human message (never raw validator text,
  *   F013);
  * - offers **Retry** on that toast when trying again is safe and could help (#7741): an
- *   `unexpected` server failure, and a `network` failure where nothing was sent. Retry re-invokes
+ *   `unexpected` server failure, and a `network` failure where nothing was sent while the browser is
+ *   online (offline, the system banner owns the condition). Retry re-invokes
  *   this mutation with the same variables, through the same double-submit guard as `submit`. A
  *   refusal, a validation or entitlement message, and a `network` failure whose request DID leave
  *   the browser get no Retry: the first three would only be refused again, and the last may
@@ -129,6 +182,8 @@ export function useActionMutation<T, V, F extends FieldValues = FieldValues>(
 	options: ActionMutationOptions<T, V, F>,
 ): ActionMutation<T, V> {
 	const queryClient = useQueryClient();
+	const t = useTranslations("shell.outcome");
+	const instance = useId();
 	/** Set synchronously by `submit`, because `isPending` only changes on the next render. */
 	const inFlight = useRef(false);
 	/**
@@ -149,10 +204,13 @@ export function useActionMutation<T, V, F extends FieldValues = FieldValues>(
 				if (!result.ok) throw new ActionFailure(result.error);
 				return result.data;
 			} catch (thrown) {
-				throw toActionFailure(thrown, true);
+				// A rejected call while the server runs a newer build is the deployment, not the network.
+				throw toActionFailure(thrown, true, isVersionSkewed());
 			}
 		},
 		onMutate: async (variables) => {
+			if (options.outcome?.on === "inline") options.outcome.status.pending();
+			options.region?.clear();
 			const entries: Snapshot["entries"] = [];
 			for (const patch of options.optimistic ?? []) {
 				await queryClient.cancelQueries({ queryKey: patch.key });
@@ -171,24 +229,34 @@ export function useActionMutation<T, V, F extends FieldValues = FieldValues>(
 			}
 			// Next's control flow (a redirect) is rethrown by `toActionFailure` and is not a failure.
 			if (!(failure instanceof ActionFailure)) return;
-			handleFailure(failure.error, options, () => submitRef.current(variables));
+			const subject = options.subject?.(variables) ?? instance;
+			handleFailure(failure.error, options, {
+				retry: () => submitRef.current(variables),
+				check: () => {
+					// Re-read what the server holds; the screen then shows whether the change landed.
+					for (const queryKey of invalidatedKeys(options, undefined, variables)) {
+						void queryClient.invalidateQueries({ queryKey });
+					}
+				},
+				raise: (problem) => raise(problem, options, subject),
+				sentences: {
+					offline: t("offline"),
+					unconfirmed: t("unconfirmed"),
+					unexpected: t("unexpected"),
+					staleClient: t("staleClient"),
+				},
+				failureSay: options.failureSay?.(variables),
+			});
 		},
 		onSuccess: (data, variables) => {
-			const message =
-				typeof options.successMessage === "function"
-					? options.successMessage(data)
-					: options.successMessage;
-			if (message) toast.success(message);
+			const subject = options.subject?.(variables) ?? instance;
+			announceSuccess(outcomeOf(options), data, variables, subject);
 			options.closes?.(false);
 			options.onSuccess?.(data, variables);
 		},
 		onSettled: (data, _error, variables) => {
 			inFlight.current = false;
-			const keys =
-				typeof options.invalidates === "function"
-					? options.invalidates(data, variables)
-					: options.invalidates;
-			for (const queryKey of keys) {
+			for (const queryKey of invalidatedKeys(options, data, variables)) {
 				void queryClient.invalidateQueries({ queryKey });
 			}
 		},
@@ -210,9 +278,78 @@ export function useActionMutation<T, V, F extends FieldValues = FieldValues>(
 	return { ...mutation, submit };
 }
 
-/** The toast's Retry action, re-invoking the failed mutation with its variables. */
-function retryAction(retry: () => void): { action: { label: string; onClick: () => void } } {
-	return { action: { label: "Retry", onClick: retry } };
+/** The keys an action declared, for its data and variables. */
+function invalidatedKeys<T, V, F extends FieldValues>(
+	options: ActionMutationOptions<T, V, F>,
+	data: T | undefined,
+	variables: V,
+): QueryKey[] {
+	return typeof options.invalidates === "function" ? options.invalidates(data, variables) : options.invalidates;
+}
+
+/** The declared outcome, reading the deprecated `successMessage` as `elsewhere`; `screen` when neither. */
+export function outcomeOf<T, V, F extends FieldValues>(options: ActionMutationOptions<T, V, F>): Outcome<T, V> {
+	if (options.outcome) return options.outcome;
+	const legacy = options.successMessage;
+	if (legacy === undefined) return { on: "screen" };
+	return { on: "elsewhere", say: (data) => (typeof legacy === "function" ? legacy(data) : legacy) };
+}
+
+/** Shows what a success is owed, by its outcome row: nothing, "Saved", a toast, or an Undo toast. */
+function announceSuccess<T, V>(outcome: Outcome<T, V>, data: T, variables: V, subject: string): void {
+	switch (outcome.on) {
+		case "screen":
+			return;
+		case "inline":
+			outcome.status.saved();
+			return;
+		case "elsewhere": {
+			const say = outcome.say(data, variables);
+			if (say) notify.done(say, { subject, view: outcome.view?.(data, variables) });
+			return;
+		}
+		case "undoable":
+			notify.undoable(outcome.say(data, variables), { subject, undo: () => outcome.undo(data, variables) });
+	}
+}
+
+/** A failure to show, with at most one way forward. */
+export interface RaisedProblem {
+	say: string;
+	retry?: () => void;
+	check?: () => void;
+	reference?: string;
+}
+
+/**
+ * Puts a failure on the one surface the options give it (SPEC §5.3): the region's notice, else the
+ * explicit-save form's inline status, else a persistent toast (row 7, or row 8 with Check).
+ */
+function raise<T, V, F extends FieldValues>(
+	problem: RaisedProblem,
+	options: ActionMutationOptions<T, V, F>,
+	subject: string,
+): void {
+	if (options.region) {
+		options.region.show({ say: problem.say, reference: problem.reference, retry: problem.retry });
+		return;
+	}
+	const outcome = options.outcome;
+	if (outcome?.on === "inline") {
+		outcome.status.failed(problem.say);
+		return;
+	}
+	notify.problem(problem.say, { subject, retry: problem.retry, check: problem.check, ref: problem.reference });
+}
+
+/** What {@link handleFailure} needs from the hook: the ways forward, the surface and the sentences. */
+interface FailureContext {
+	retry: () => void;
+	check: () => void;
+	raise: (problem: RaisedProblem) => void;
+	sentences: { offline: string; unconfirmed: string; unexpected: string; staleClient: string };
+	/** The caller's sentence naming a reversal on screen, used for failures not the person's. */
+	failureSay?: string;
 }
 
 /** Writes a `validation` result to the caller's form or target; `summary` is its own sentence. */
@@ -233,26 +370,37 @@ function applyValidation<F extends FieldValues>(
 	}
 }
 
-/** The toast policy: one treatment per error kind; `retry` re-runs the failed call. */
-function handleFailure<T, V, F extends FieldValues>(
+/**
+ * The failure policy: one treatment per error kind (SPEC §5.3). Validation goes to the form, an
+ * entitlement to the caller's upgrade surface, a lost session to the session-ended dialog, a refusal
+ * to the caller's inline alert; everything else is raised once, on the surface `raise` picks.
+ *
+ * Retry is offered only where trying again is safe and could help: an `unexpected` failure, and a
+ * `network` failure where nothing was sent while the browser is ONLINE. While it is offline the
+ * system banner already says so and owns the condition, so the sentence offers no Retry. A call that
+ * was sent and got no answer may already have applied: its way forward is Check, which re-reads the
+ * data. A `stale-client` failure says Alethia was updated; the banner offers the reload.
+ */
+export function handleFailure<T, V, F extends FieldValues>(
 	error: ActionError,
 	options: ActionMutationOptions<T, V, F>,
-	retry: () => void,
+	context: FailureContext,
 ): void {
+	const { raise: show, sentences, failureSay } = context;
 	switch (error.kind) {
 		case "validation":
 			if (options.form) {
 				applyValidation(options.form, error.fields, error.message);
 				return;
 			}
-			toast.error(error.message);
+			show({ say: error.message });
 			return;
 		case "entitlement":
 			if (options.onEntitlement) {
 				options.onEntitlement(error.feature, error.message);
 				return;
 			}
-			toast.error(error.message);
+			show({ say: error.message });
 			return;
 		case "unauthenticated":
 			endSession();
@@ -264,15 +412,19 @@ function handleFailure<T, V, F extends FieldValues>(
 				options.onRefusal(error);
 				return;
 			}
-			toast.error(describeActionError(error));
+			show({ say: error.message });
 			return;
 		case "network":
-			// Offline before the call, or a call that got no answer: the sentence says which. Only
-			// the first is safe to retry — an unanswered call may already have applied.
-			if (error.sent) toast.error(describeActionError(error));
-			else toast.error(describeActionError(error), retryAction(retry));
+			if (error.sent) {
+				show({ say: failureSay ?? sentences.unconfirmed, check: context.check });
+				return;
+			}
+			show({ say: failureSay ?? sentences.offline, retry: isBrowserOffline() ? undefined : context.retry });
+			return;
+		case "stale-client":
+			show({ say: sentences.staleClient });
 			return;
 		case "unexpected":
-			toast.error(describeActionError(error), retryAction(retry));
+			show({ say: failureSay ?? sentences.unexpected, retry: context.retry, reference: error.ref });
 	}
 }

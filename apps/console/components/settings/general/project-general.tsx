@@ -125,7 +125,7 @@ function ProjectGeneralForm({
     // Every key that shows this project's name: this page, and the shell's list (the switcher,
     // breadcrumbs, palette and project list read `workspace.projects`).
     invalidates: [orpc.settings.project.key(), orpc.workspace.projects.key()],
-    successMessage: t("updatedToast"),
+    outcome: { on: "screen" },
     // The SERVER's refusal (a name another project holds) lands under the name field; a message
     // about anything else lands in the form's root error rather than nowhere.
     form: { instance: form, fields: ["name"] },
@@ -140,7 +140,7 @@ function ProjectGeneralForm({
     // The project is gone, so its own reads would only refetch into a 404; the shell's list is
     // what still shows it.
     invalidates: [orpc.workspace.projects.key()],
-    successMessage: t("deletedToast"),
+    outcome: { on: "elsewhere", say: () => t("deletedToast") },
     onSuccess: () => router.push(`/${orgSlug}`),
   });
 

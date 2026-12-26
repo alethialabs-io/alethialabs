@@ -265,7 +265,7 @@ export function RolesManager() {
 
 	const removal = useActionMutation(deleteRole, {
 		invalidates: ROLE_READS,
-		successMessage: t("deleted"),
+		outcome: { on: "screen" },
 		onSuccess: ({ id }) => {
 			if (selectedId === id) setSelectedId("");
 		},

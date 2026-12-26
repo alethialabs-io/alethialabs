@@ -181,12 +181,10 @@ describe("IacNode", () => {
 				environmentId: "env-1",
 			}),
 		);
-		// The mutation's confirmation, and the trigger held while the card waits to leave the board.
-		await waitFor(() =>
-			expect(toast.success).toHaveBeenCalledWith(
-				"IaC source detached — this environment falls back to the built-in template.",
-			),
-		);
+		// No toast (the card leaving the board is the confirmation, #10094); the trigger is held while
+		// the card waits to leave.
+		await waitFor(() => expect(screen.getByTitle("Detach IaC source")).toBeDisabled());
+		expect(toast.success).not.toHaveBeenCalled();
 		expect(screen.getByTitle("Detach IaC source")).toBeDisabled();
 	});
 

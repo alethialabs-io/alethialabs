@@ -92,6 +92,7 @@ function Placement({ projectId, changeset }: { projectId: string; changeset: Pro
 	const tDecision = useTranslations("design.proposalDecision");
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const place = useActionMutation(placeProposalAction, {
+		outcome: { on: "screen" },
 		invalidates: [projectProposalQuery(projectId).queryKey],
 		onSuccess: (result) => {
 			if (result.ok) writeChangeset(client, projectId, result.changeset);
@@ -232,6 +233,7 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 	const close = useCloseInspector();
 	const { decide, decideMany, pending, message } = useProposalDecisions(projectId);
 	const setAside = useActionMutation(setProposalAsideAction, {
+		outcome: { on: "screen" },
 		invalidates: [projectProposalQuery(projectId).queryKey],
 		closes: () => board.view.getState().setSubject(null),
 	});

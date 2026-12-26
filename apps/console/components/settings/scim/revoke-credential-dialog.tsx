@@ -46,7 +46,7 @@ export function RevokeCredentialDialog({ target, onClose }: { target: RevokeTarg
 	const locale = useLocale();
 	const revoke = useActionMutation(revokeScimCredential, {
 		invalidates: [orpc.scim.key()],
-		successMessage: t("success"),
+		outcome: { on: "screen" },
 	});
 	const used = target?.credential.lastUsedAt
 		? t("lastUsed", { when: formatRelative(target.credential.lastUsedAt, undefined, dateLocaleFor(locale)) })

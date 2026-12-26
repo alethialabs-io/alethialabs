@@ -51,7 +51,7 @@ export function MissingClusterActions({
 	const [confirming, setConfirming] = useState(false);
 	const mark = useActionMutation(markEnvironmentDestroyedAction, {
 		invalidates: [orpc.clusters.key(), orpc.environments.key(), orpc.workspace.environments.key()],
-		successMessage: t("marked", { name: environmentName }),
+		outcome: { on: "screen" },
 	});
 	const board = projectSlug ? envHref(orgSlug, projectSlug, environmentId) : null;
 

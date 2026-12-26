@@ -194,7 +194,7 @@ describe("PreviewSettings", () => {
 				repo_name: "shop",
 			}),
 		});
-		expect(toast.success).toHaveBeenCalledWith("Preview settings saved.");
+		expect(toast.success).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 	});
 
 	it("refuses a non-https repository URL, saying which hosts an https:// URL may use", async () => {

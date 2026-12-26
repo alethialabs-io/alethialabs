@@ -237,12 +237,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	];
 	const resume = useActionMutation(resumeSubscriptionPlan, {
 		invalidates: planChanged,
-		successMessage: t("resumed"),
+		outcome: { on: "screen" },
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const cancel = useActionMutation(cancelSubscriptionPlan, {
 		invalidates: planChanged,
-		successMessage: t("cancelScheduled"),
+		outcome: { on: "screen" },
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const pending = resume.isPending || cancel.isPending;
@@ -566,6 +566,7 @@ function PastDueNotice({
 	const openPortal = useActionMutation(openBillingPortal, {
 		// Leaving for the provider's portal changes nothing this page has cached.
 		invalidates: [],
+		outcome: { on: "screen" }, // the browser leaves for the portal
 		onSuccess: (data) => window.location.assign(data.url),
 	});
 	return (

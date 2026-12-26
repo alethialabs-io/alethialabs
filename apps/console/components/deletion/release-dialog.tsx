@@ -95,18 +95,18 @@ export function ReleaseDialog({ open, onOpenChange, target, resources }: Release
 		saveBundle(data);
 		setBundle(data);
 	};
-	const downloadEnvironment = useActionMutation(downloadHandoverBundle, { invalidates: [], onSuccess: onDownloaded });
-	const downloadRunner = useActionMutation(downloadRunnerHandoverBundle, { invalidates: [], onSuccess: onDownloaded });
+	const downloadEnvironment = useActionMutation(downloadHandoverBundle, { outcome: { on: "screen" }, invalidates: [], onSuccess: onDownloaded });
+	const downloadRunner = useActionMutation(downloadRunnerHandoverBundle, { outcome: { on: "screen" }, invalidates: [], onSuccess: onDownloaded });
 	const releaseEnvironment = useActionMutation(releaseEnvironmentAction, {
 		// The environment is RELEASED now: every list that showed it as a blocker, or as live, moves.
 		invalidates: [orpc.deletion.key(), orpc.environments.key()],
-		successMessage: t("released", { ref: releaseRef }),
+		outcome: { on: "screen" },
 		closes: () => onOpenChange(false),
 	});
 	const releaseRunner = useActionMutation(releaseRunnerAction, {
 		// The runner is no longer deployed by Alethia: it leaves the blocker list, and Runners shows it as registered.
 		invalidates: [orpc.deletion.key(), orpc.runners.key()],
-		successMessage: t("released", { ref: releaseRef }),
+		outcome: { on: "screen" },
 		closes: () => onOpenChange(false),
 	});
 	const download = isRunner ? downloadRunner : downloadEnvironment;

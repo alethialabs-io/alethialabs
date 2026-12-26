@@ -102,6 +102,7 @@ export function ProposalNotice({ projectId }: { projectId: string }) {
 	const board = useBoard();
 	useProposalReconcile(projectId);
 	const setAside = useActionMutation(setProposalAsideAction, {
+		outcome: { on: "screen" },
 		invalidates: [projectProposalQuery(projectId).queryKey],
 	});
 	return (

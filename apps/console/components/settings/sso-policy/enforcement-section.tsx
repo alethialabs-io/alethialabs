@@ -133,6 +133,7 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 	const nothingConnected = noVerified && providers.length === 0;
 
 	const switchSso = useActionMutation(setSsoEnforcement, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoEnforcement.key()],
 		// A no-op (another owner already switched it) closes the dialog with no toast: the badge then
 		// shows the true state.
@@ -289,7 +290,9 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 				description={turnOnDescription(orgName, providerLabel, locale)}
 				confirmLabel={t("confirmOnLabel")}
 				pendingLabel={t("turningOn")}
-				severity={{ level: "confirm" }}
+				// Rung 3 of the confirmation ladder (#10094): it can lock members out, so the organization's
+				// name is typed, and the gate below is the numbered list of who would be locked out.
+				severity={{ level: "destroy", subject: orgName, consequences: [] }}
 				// Not blocking: an owner may lock people out on purpose (owners themselves are never listed).
 				gate={
 					lockout ? (
