@@ -14,7 +14,10 @@
 //
 // WHAT IS MATCHED, in every file this reads (comments are stripped first; strings are not):
 //   · a call of `toast(` or `toast.<method>(` — `error`, `warning`, `info`, `success`, `message`,
-//     `promise`, any method, across line breaks — whose ARGUMENT LIST contains `.message` as a
+//     `promise`, any method, across line breaks — or of `notify.done(`, `notify.problem(` or
+//     `notify.undoable(` (`@repo/ui/notify`, which replaces sonner in screens, #10094: without it,
+//     moving a call from sonner to notify would carry a raw message past this guard unseen) —
+//     whose ARGUMENT LIST contains `.message` as a
 //     property read (`e.message`, `err?.message`, `error.message ?? "…"`, `(e as Error).message`,
 //     a `.message` inside a `toast.promise` option's callback). The argument list is the text between
 //     the call's `(` and its matching `)`, with strings and template literals honoured, so a
@@ -28,8 +31,10 @@
 //     text we wrote). The source text cannot tell the two apart, so each such call is a ledger entry
 //     with its reason — that is the point of the ledger, and why it is checked in both directions;
 //   · the word `message` in a string (`"see the message below"`) or a bare identifier `message`;
-//   · `toast` bound to another name (`import { toast as notify }`), and any toast library's call not
-//     spelled `toast`;
+//   · `toast` bound to another name (`import { toast as say }`), `notify` bound to another name, and
+//     any toast library's call not spelled `toast`;
+//   · a message that does not reach a toast: a `Notice`'s children, a `RegionNotice`'s `say`, a form
+//     error. Those are region surfaces, and what they show is a review question;
 //   · tests, e2e, `lib/` and every directory outside app/, components/ and hooks/ — the rule is about
 //     what a page renders, and the spec scopes it to those three.
 // The comment stripper is the tokenizer from check-single-keydown.mjs: an apostrophe in JSX text can
@@ -173,8 +178,12 @@ export function callArguments(code, open) {
 	return null;
 }
 
-/** A toast call: `toast(` or `toast.<method>(`, not a property of something else (`x.toast(`). */
-const TOAST_CALL = /(?<![\w$.])toast\s*(?:\.\s*[A-Za-z_$][\w$]*\s*)?\(/g;
+/**
+ * A toast call: `toast(` or `toast.<method>(`, or `notify.done|problem|undoable(`, not a property of
+ * something else (`x.toast(`, `x.notify.done(`).
+ */
+const TOAST_CALL =
+	/(?<![\w$.])(?:toast\s*(?:\.\s*[A-Za-z_$][\w$]*\s*)?|notify\s*\.\s*(?:done|problem|undoable)\s*)\(/g;
 /** A `.message` property read (optional chaining and `!` included), not `.messages` or `.messageId`. */
 const MESSAGE_READ = /(?:\?\.|\.)\s*message(?![\w$])/;
 
@@ -329,6 +338,9 @@ function selfTest() {
 		["inside a nested call's arguments", "toast.error(String(e.message));", 1],
 		["two calls on one line", "toast.error(a.message); toast.info(b.message);", 2],
 		["a spaced method", "toast . error ( e.message );", 1],
+		["notify.problem with a raw message", "notify.problem(e.message, { subject: \"x\" });", 1],
+		["notify.done with a raw message", "notify.done(`Saved: ${err?.message}`, { subject: \"x\" });", 1],
+		["notify.undoable with a raw message", "notify.undoable(e.message, { subject: \"x\", undo });", 1],
 		// Negative controls: these must stay silent.
 		["toast.message with a literal is a method, not a read", 'toast.message("Saved.");', 0],
 		["toast.message(CONSTANT)", "toast.message(SETUP_PROCESSING_MESSAGE);", 0],
@@ -342,6 +354,9 @@ function selfTest() {
 		["a line comment", "// toast.error(e.message)", 0],
 		["a block comment", "/* toast.error(e.message) */ const a = 1;", 0],
 		["another receiver's toast method", "ui.toast(e.message);", 0],
+		["notify.dismiss reads no message", "notify.dismiss(e.message);", 0],
+		["another receiver's notify", "ui.notify.problem(e.message, { subject: \"x\" });", 0],
+		["notify.problem with a catalogue sentence", 'notify.problem(t("failed"), { subject: "x" });', 0],
 		["an identifier ending in toast", "mytoast(e.message);", 0],
 	];
 	let failed = 0;

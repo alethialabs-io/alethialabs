@@ -240,21 +240,21 @@ function EnvironmentsBody({
 
 	const approve = useActionMutation(approvePromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: t("toastApproved"),
+		outcome: { on: "screen" },
 	});
 	const reject = useActionMutation(rejectPromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: t("toastRejected"),
+		outcome: { on: "screen" },
 	});
 	const cancel = useActionMutation(cancelPromotion, {
 		invalidates: [orpc.environments.key()],
-		successMessage: t("toastCancelled"),
+		outcome: { on: "screen" },
 	});
 	const remove = useActionMutation(
 		(env: EnvRow) => deleteEnvironment({ projectId, environmentId: env.id }),
 		{
 			invalidates: environmentReads,
-			successMessage: (deleted) => t("toastDeleted", { name: deleted.name }),
+			outcome: { on: "screen" },
 			// Shown in the dialog, which stays open on a refusal, and so not toasted as well.
 			onRefusal: (error) => setDeleteRefusal(error.message),
 		},

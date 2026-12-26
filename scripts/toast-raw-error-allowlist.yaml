@@ -34,6 +34,3 @@ entries:
   - file: apps/console/components/org/pending-paid-setup.ts
     count: 2
     reason: "outcome.message and refused[].message are typed results of our setup actions, not errors"
-  - file: apps/console/components/org/create-org-sheet.tsx
-    count: 1
-    reason: "intent.message is the sentence createNewOrgSubscriptionIntent wrote for a refused purchase (a typed result, not an error)"
