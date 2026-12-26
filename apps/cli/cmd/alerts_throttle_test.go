@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/charmbracelet/huh"
 )
 
@@ -99,5 +100,38 @@ func TestRunChannelsCreate_ACSVWriteFailureIsReturned(t *testing.T) {
 	}
 	if strings.Contains(said.String(), "whsec_abc") {
 		t.Errorf("the secret was printed although the row was not: %q", said.String())
+	}
+}
+
+// TestAskAlertDraft_AnInvalidThrottleAnswerIsRefused pins that a throttle answer that is not a
+// number of seconds, 0 or more, is refused after the form rather than sent to the control plane.
+func TestAskAlertDraft_AnInvalidThrottleAnswerIsRefused(t *testing.T) {
+	prev := runHuhForm
+	t.Cleanup(func() { runHuhForm = prev })
+	runHuhForm = func(...*huh.Group) error { return nil }
+
+	draft := alertDraft{Name: "r", Events: []string{"system.deploy.failed"}, ChannelIDs: []string{"ch1"},
+		Severity: "warning", ThrottleSeconds: -5}
+	if _, err := askAlertDraft(draft, nil, true); err == nil {
+		t.Fatal("a negative throttle answer was accepted")
+	}
+}
+
+// noChannelClient answers a channel create with no channel in it.
+type noChannelClient struct{ *fakeClient }
+
+// CreateChannel returns a result that carries no channel.
+func (noChannelClient) CreateChannel(string, string, map[string]interface{}) (*api.CreatedChannel, error) {
+	return &api.CreatedChannel{}, nil
+}
+
+// TestRunChannelsCreate_AnAnswerWithNoChannelIsAnError pins that a create the control plane
+// answered without a channel is reported as an error, not printed as a success.
+func TestRunChannelsCreate_AnAnswerWithNoChannelIsAnError(t *testing.T) {
+	var out strings.Builder
+	p := &Printer{Out: &out, Err: &out, Format: "json"}
+	draft := channelDraft{Name: "hook", Type: "webhook", URL: "https://hooks.example.com"}
+	if err := runChannelsCreate(noChannelClient{&fakeClient{}}, p, draft, false); err == nil {
+		t.Fatalf("an answer with no channel was reported as a success: %q", out.String())
 	}
 }
