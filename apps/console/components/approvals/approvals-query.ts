@@ -1,23 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The approvals list's filter model (the console filter standard, lib/query/README.md). Pure and
-// client-safe: the store shape, the defaults, and the normalizer whose output IS the list's key.
+// The approvals inbox's filter shape (approvals final design 2026-12-26 §7): which tab, the search and
+// the three facets. Shared by the filter store, the route's server prefetch and the client, so the
+// server and the browser build the SAME read key from the same link.
 //
-// THE DEFAULT VIEW IS "WAITING" (spec §1.3). `status` defaults to `["pending"]`, so a bare
-// `/{org}/~/approvals` opens on exactly the requests a person has to decide, and the Status facet
-// shows it as a real, clearable selection. Clearing it is a choice the link carries (`?status=`,
-// empty), so "every request" is shareable too. Because the default is a selection, "Reset" returns
-// to Waiting, and "Clear filters" (the no-match state's way back) clears the status as well.
+//   /{org}/~/approvals?view=others|decided&search=…&operation=…&through=…&environment=…
+//                     &selected=<approval id> | &change=<access change id>
+//
+// `view` is omitted for Waiting on you; the credential facet is written `through` in the URL.
 
 import { filterStateFromUrl, type ParamReader } from "@/lib/query/filter-url-codec";
 
+/** The inbox's tabs, as the URL writes them. */
+export const INBOX_TABS = ["mine", "others", "decided"] as const;
+
+/** One inbox tab. */
+export type InboxTab = (typeof INBOX_TABS)[number];
+
+/** The URL param that names an open access change (a plan approval is `selected`). */
+export const CHANGE_PARAM = "change";
+
+/** The URL params the filters write under a name other than their own. */
+export const APPROVALS_PARAM_NAMES = { credential: "through" } as const;
+
 /** The store-held filter selections (a type alias — the factory's Record constraint). */
 export type ApprovalsFilters = {
+	/** The tab: `mine` (Waiting on you, the default), `others`, `decided`. */
+	view: string;
 	search: string;
-	/** Effective statuses (`APPROVAL_STATUSES`); the default is Waiting. */
-	status: string[];
-	/** `deploy` / `destroy`. */
+	/** `deploy` / `destroy` / `release` / `delete_project` / `access`. */
 	operation: string[];
 	/** Requested through: credential kinds. */
 	credential: string[];
@@ -25,28 +37,19 @@ export type ApprovalsFilters = {
 	environment: string[];
 };
 
-/** The view a bare link opens on: Waiting requests, nothing else selected. */
+/** The view a bare link opens on: Waiting on you, nothing else selected. */
 export const DEFAULT_APPROVALS_FILTERS: ApprovalsFilters = {
+	view: "mine",
 	search: "",
-	status: ["pending"],
 	operation: [],
 	credential: [],
 	environment: [],
 };
 
-/** Every filter cleared, the status included: the no-match state's "Clear filters". */
-export const CLEARED_APPROVALS_FILTERS: ApprovalsFilters = {
-	search: "",
-	status: [],
-	operation: [],
-	credential: [],
-	environment: [],
-};
-
-/** The list's normalized read input: the whole of its key (the cursor is the page param, not here). */
-export interface ApprovalsListQuery {
+/** The inbox's normalized read input: the whole of its key (the cursor is the page param, not here). */
+export interface ApprovalsInboxQuery {
+	view: InboxTab;
 	search?: string;
-	status?: string[];
 	operation?: string[];
 	credential?: string[];
 	environment?: string[];
@@ -57,16 +60,19 @@ function sorted(values: readonly string[]): string[] | undefined {
 	return values.length ? [...values].sort() : undefined;
 }
 
+/** The tab a URL value names; an unknown value opens Waiting on you. */
+export function inboxTabOf(value: string): InboxTab {
+	return INBOX_TABS.find((tab) => tab === value) ?? "mine";
+}
+
 /**
  * Builds the stable read input from the selections: arrays sorted, empties dropped, the search
- * trimmed. The route's server component and the browser build the SAME object from the same link.
+ * trimmed, the tab narrowed. The route's server component and the browser build the SAME object.
  */
-export function normalizeApprovalsQuery(filters: ApprovalsFilters): ApprovalsListQuery {
+export function normalizeApprovalsQuery(filters: ApprovalsFilters): ApprovalsInboxQuery {
+	const query: ApprovalsInboxQuery = { view: inboxTabOf(filters.view) };
 	const search = filters.search.trim();
-	const query: ApprovalsListQuery = {};
 	if (search) query.search = search;
-	const status = sorted(filters.status);
-	if (status) query.status = status;
 	const operation = sorted(filters.operation);
 	if (operation) query.operation = operation;
 	const credential = sorted(filters.credential);
@@ -76,19 +82,22 @@ export function normalizeApprovalsQuery(filters: ApprovalsFilters): ApprovalsLis
 	return query;
 }
 
-/** The normalized query a link describes — what the route prefetches and the client settles on. */
-export function approvalsQueryFromUrl(params: ParamReader): ApprovalsListQuery {
-	return normalizeApprovalsQuery(filterStateFromUrl(params, DEFAULT_APPROVALS_FILTERS));
+/** The selections a link describes. */
+export function approvalsFiltersFromUrl(params: ParamReader): ApprovalsFilters {
+	return filterStateFromUrl(params, DEFAULT_APPROVALS_FILTERS, APPROVALS_PARAM_NAMES);
 }
 
-/** True when the selections are exactly the default view (Waiting, nothing else). */
-export function isDefaultApprovalsView(filters: ApprovalsFilters): boolean {
+/** The normalized query a link describes — what the route prefetches and the client settles on. */
+export function approvalsQueryFromUrl(params: ParamReader): ApprovalsInboxQuery {
+	return normalizeApprovalsQuery(approvalsFiltersFromUrl(params));
+}
+
+/** How many of the facets and the search hold a value (the tab is not a filter). */
+export function activeApprovalFilters(filters: ApprovalsFilters): number {
 	return (
-		filters.search.trim() === "" &&
-		filters.status.length === 1 &&
-		filters.status[0] === "pending" &&
-		filters.operation.length === 0 &&
-		filters.credential.length === 0 &&
-		filters.environment.length === 0
+		(filters.search.trim() ? 1 : 0) +
+		(filters.operation.length ? 1 : 0) +
+		(filters.credential.length ? 1 : 0) +
+		(filters.environment.length ? 1 : 0)
 	);
 }

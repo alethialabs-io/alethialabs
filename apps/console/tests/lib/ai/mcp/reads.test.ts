@@ -855,6 +855,10 @@ describe("approval requests — read-only, the approvals page's own read", () =>
 		approver_user_id: null,
 		approver_name: null,
 		consumed_job_id: null,
+		plan_counts: null,
+		verify_verdict: null,
+		verify_warnings: 0,
+		outcome: null,
 		approve_path: `/acme/~/approvals?selected=${A1}`,
 	};
 	const ITEM = {

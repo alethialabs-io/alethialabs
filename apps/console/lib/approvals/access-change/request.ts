@@ -23,9 +23,9 @@ import { ACCESS_FEATURE_LABEL } from "./vocabulary";
 const ACCESS_CHANGE_TTL_DAYS = 7;
 
 /**
- * The most requests one org may have waiting at once. The approvals surface lists every waiting
- * request without paging (components/approvals/access-change-panel.tsx), so this is its bound, and it
- * keeps an agent in a loop from burying the people who decide.
+ * The most requests one org may have waiting at once. The approvals inbox merges every waiting access
+ * change into its expiry-ordered tabs (lib/queries/approvals-inbox.ts), so this bounds that merge, and
+ * it keeps an agent in a loop from burying the people who decide.
  */
 export const ACCESS_CHANGE_PENDING_MAX = 25;
 
