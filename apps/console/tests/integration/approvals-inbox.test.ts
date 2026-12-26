@@ -82,8 +82,12 @@ function inbox(view: InboxView, filter: InboxFilter = {}, cursor?: string | null
 /** The ids of a page's rows, in order. */
 const idsOf = (rows: InboxRow[]) => rows.map((r) => r.id);
 
-/** Inserts a PLAN job carrying `meta` and returns its id. */
-async function planJob(project: string, environment: string, meta: ExecutionMetadata = {}): Promise<string> {
+/**
+ * Inserts a PLAN job carrying `meta`, `ageMinutes` old, and returns its id. A waiting request stays
+ * waiting only while its plan is current (lib/approvals/binding.ts): no run on the environment since,
+ * and no newer succeeded plan — so each environment's live requests share its ONE newest plan.
+ */
+async function planJob(project: string, environment: string, meta: ExecutionMetadata = {}, ageMinutes = 300): Promise<string> {
 	const [job] = await getServiceDb()
 		.insert(jobs)
 		.values({
@@ -95,7 +99,7 @@ async function planJob(project: string, environment: string, meta: ExecutionMeta
 			status: "SUCCESS",
 			plan_sha256: DIGEST,
 			execution_metadata: meta,
-			created_at: new Date(Date.now() - 300 * MINUTE),
+			created_at: new Date(Date.now() - ageMinutes * MINUTE),
 		})
 		.returning({ id: jobs.id });
 	return job.id;
@@ -130,6 +134,9 @@ describeIfDb("approvals inbox", () => {
 		// Agents are kept off production, so the production agent request is rule-blocked.
 		await db.insert(orgAgentPolicy).values({ org_id: ORG, agents_may_not_apply_to_production: true });
 
+		// The plan the decided requests were bound to, before the run that used one of them (−201 min).
+		const planOld = await planJob(projectA, stagingA, {}, 400);
+		// The current plan of staging A, made after that run: both waiting requests there are bound to it.
 		const counted = await planJob(projectA, stagingA, {
 			plan_result: {
 				resource_changes: [
@@ -141,8 +148,7 @@ describeIfDb("approvals inbox", () => {
 				],
 			},
 			verify_result: { verdict: "warn", catalog_version: "test", provider: "aws", summary: { pass: 10, fail: 0, warn: 2, not_evaluable: 0 }, controls: [] },
-		});
-		const planA = await planJob(projectA, stagingA);
+		}, 60);
 		const planProd = await planJob(projectA, productionA);
 		const planB = await planJob(projectB, stagingB);
 		const now = Date.now();
@@ -152,11 +158,11 @@ describeIfDb("approvals inbox", () => {
 			.values([
 				// Waiting, created in the reverse of their expiry order, so the order under test is expiry's.
 				{ ...base, project_id: projectA, environment_id: stagingA, plan_job_id: counted, operation: "deploy", requester_credential: "cli_session", created_at: new Date(now - 1 * MINUTE), expires_at: new Date(now + 9 * MINUTE) },
-				{ ...base, project_id: projectA, environment_id: stagingA, plan_job_id: planA, operation: "deploy", requester_credential: "service_token", created_at: new Date(now - 30 * MINUTE), expires_at: new Date(now + 50 * MINUTE) },
+				{ ...base, project_id: projectA, environment_id: stagingA, plan_job_id: counted, operation: "deploy", requester_credential: "service_token", created_at: new Date(now - 30 * MINUTE), expires_at: new Date(now + 50 * MINUTE) },
 				{ ...base, project_id: projectB, environment_id: stagingB, plan_job_id: planB, operation: "deploy", requester_credential: "cli_session", created_at: new Date(now - 5 * MINUTE), expires_at: new Date(now + 20 * MINUTE) },
 				{ ...base, project_id: projectA, environment_id: productionA, plan_job_id: planProd, operation: "deploy", requester_credential: "agent_oauth", requester_credential_ref: CLIENT_ID, created_at: new Date(now - 2 * MINUTE), expires_at: new Date(now + 40 * MINUTE) },
 				// Decided.
-				{ ...base, project_id: projectA, environment_id: stagingA, plan_job_id: planA, operation: "destroy", requester_credential: "cli_session", status: "rejected", approver_user_id: PERSON, decided_at: new Date(now - 100 * MINUTE), decision_reason: "not now", created_at: new Date(now - 110 * MINUTE), expires_at: new Date(now - 50 * MINUTE) },
+				{ ...base, project_id: projectA, environment_id: stagingA, plan_job_id: planOld, operation: "destroy", requester_credential: "cli_session", status: "rejected", approver_user_id: PERSON, decided_at: new Date(now - 100 * MINUTE), decision_reason: "not now", created_at: new Date(now - 110 * MINUTE), expires_at: new Date(now - 50 * MINUTE) },
 			])
 			.returning({ id: applyApprovals.id });
 		[ids.soonA, ids.laterA, ids.onB, ids.blockedProd, ids.rejected] = rows.map((r) => r.id);
@@ -186,7 +192,7 @@ describeIfDb("approvals inbox", () => {
 				...base,
 				project_id: projectA,
 				environment_id: stagingA,
-				plan_job_id: planA,
+				plan_job_id: planOld,
 				operation: "deploy",
 				requester_credential: "cli_session",
 				status: "consumed",
