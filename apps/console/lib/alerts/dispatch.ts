@@ -80,7 +80,12 @@ export async function deliverOne(delivery: AlertDelivery): Promise<void> {
 	}
 
 	try {
-		await getChannelSender(channel.type).send(channel, claimed.context);
+		// The delivery's id is the message id a receiver sees on every retry (`webhook-id`).
+		await getChannelSender(channel.type).send(channel, claimed.context, {
+			id: claimed.id,
+			eventKey: claimed.event_key,
+			occurredAt: claimed.created_at,
+		});
 		await db
 			.update(alertDeliveries)
 			.set({

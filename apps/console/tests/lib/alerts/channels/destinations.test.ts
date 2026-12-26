@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/crypto/secrets", () => ({ decryptSecret: vi.fn() }));
+vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+
+import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { pagerdutySender, dedupKey } from "@/lib/alerts/channels/pagerduty";
+import { msteamsSender, teamsMessage } from "@/lib/alerts/channels/msteams";
+import { webhookBody } from "@/lib/alerts/channels/webhook";
+import { getChannelSender } from "@/lib/alerts/channels";
+import {
+	CREATABLE_CHANNEL_TYPES,
+	isRetiredTeamsUrl,
+	RETIRED_TEAMS_URL_MESSAGE,
+} from "@/lib/alerts/destination-types";
+import { emitJobFailureAlert, jobFailureAlertKey } from "@/lib/alerts/job-failure";
+import { decryptSecret } from "@/lib/crypto/secrets";
+import type { AlertChannel } from "@/lib/db/schema";
+
+/** A channel row; only the fields the senders read matter. */
+function channel(over: Partial<AlertChannel> = {}): AlertChannel {
+	const now = new Date();
+	return {
+		id: "c1",
+		org_id: "org-1",
+		type: "pagerduty",
+		name: "On-call",
+		config: { recipients: [] },
+		secret: { v: 1, iv: "", tag: "", data: "" },
+		enabled: true,
+		is_verified: true,
+		last_verified_at: null,
+		retired_reason: null,
+		retired_at: null,
+		owners_notified_at: null,
+		created_by: "u1",
+		created_at: now,
+		updated_at: now,
+		...over,
+	};
+}
+
+const fetchSpy = vi.fn();
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	fetchSpy.mockResolvedValue(new Response("{}", { status: 202 }));
+	vi.stubGlobal("fetch", fetchSpy);
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe("destination types", () => {
+	it("offers neither Slack, Rocket.Chat nor Discord", () => {
+		for (const t of ["slack", "rocketchat", "discord"]) {
+			expect(CREATABLE_CHANNEL_TYPES).not.toContain(t);
+		}
+	});
+
+	it("a retired type has a sender that refuses, so a stray delivery fails loudly", async () => {
+		await expect(getChannelSender("slack").send(channel({ type: "slack" }), { title: "x" }, {
+			id: "d1",
+			eventKey: "system.deploy.failed",
+			occurredAt: new Date(),
+		})).rejects.toThrow(/no longer offered/i);
+	});
+
+	it("recognises a retired Office 365 connector URL and not a Workflows URL", () => {
+		expect(isRetiredTeamsUrl("https://contoso.webhook.office.com/webhookb2/a/IncomingWebhook/b/c")).toBe(true);
+		expect(isRetiredTeamsUrl("https://outlook.office.com/webhook/abc")).toBe(true);
+		expect(
+			isRetiredTeamsUrl("https://prod-01.westeurope.logic.azure.com/workflows/abc/triggers/manual/paths/invoke"),
+		).toBe(false);
+		expect(isRetiredTeamsUrl("not a url")).toBe(false);
+	});
+});
+
+describe("PagerDuty", () => {
+	it("keys the incident on the event's subject, so its resolve closes the same incident", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({ routingKey: "rk" });
+		const ctx = { title: "Audit stream failing", subject_key: "audit-stream:dest-1" };
+		await pagerdutySender.send(channel(), ctx, { id: "d1", eventKey: "k", occurredAt: new Date() });
+		await pagerdutySender.send(channel(), { ...ctx, title: "Audit stream active", resolved: true }, {
+			id: "d2",
+			eventKey: "k",
+			occurredAt: new Date(),
+		});
+		const bodies = fetchSpy.mock.calls.map((c) => JSON.parse(String(c[1].body)));
+		expect(bodies[0]).toMatchObject({ event_action: "trigger", dedup_key: "alethia:audit-stream:dest-1" });
+		expect(bodies[1]).toMatchObject({ event_action: "resolve", dedup_key: "alethia:audit-stream:dest-1" });
+		expect(bodies[1].payload).toBeUndefined();
+	});
+
+	it("falls back to the resource when the event names no subject", () => {
+		expect(dedupKey({ title: "t", resource_type: "cluster", resource_id: "k1" })).toBe("alethia:cluster:k1");
+	});
+});
+
+describe("Microsoft Teams", () => {
+	it("sends one Adaptive Card, with a button only for an absolute link", () => {
+		const msg = teamsMessage({
+			title: "Deploy failed",
+			severity: "critical",
+			project_id: "p1",
+			environment_id: "e1",
+			link: "https://console.example/acme/~/jobs/j1",
+		});
+		expect(msg.type).toBe("message");
+		const json = JSON.stringify(msg);
+		expect(json).toContain('"contentType":"application/vnd.microsoft.card.adaptive"');
+		expect(json).toContain('"version":"1.4"');
+		expect(json).toContain('"Action.OpenUrl"');
+		expect(json).toContain('"Environment"');
+		expect(JSON.stringify(teamsMessage({ title: "x", link: "/acme/~/jobs" }))).not.toContain("Action.OpenUrl");
+	});
+
+	it("refuses to post to a retired connector URL, saying what to create", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({ url: "https://contoso.webhook.office.com/webhookb2/x" });
+		await expect(
+			msteamsSender.send(channel({ type: "teams" }), { title: "x" }, { id: "d", eventKey: "k", occurredAt: new Date() }),
+		).rejects.toThrow(RETIRED_TEAMS_URL_MESSAGE);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("webhook payload", () => {
+	it("carries a type, a stable id and the time the event happened, and keeps the old fields", () => {
+		const at = new Date("2026-12-26T10:00:00Z");
+		const body: unknown = JSON.parse(webhookBody(channel({ type: "webhook" }), { title: "Deploy failed" }, {
+			id: "d-1",
+			eventKey: "system.deploy.failed",
+			occurredAt: at,
+		}));
+		expect(body).toMatchObject({
+			type: "system.deploy.failed",
+			id: "d-1",
+			timestamp: at.toISOString(),
+			data: { title: "Deploy failed" },
+			// The earlier fields stay so a receiver built on them keeps working.
+			channel: "On-call",
+			event: { title: "Deploy failed" },
+		});
+	});
+});
+
+describe("job failure alerts", () => {
+	it("raises a key per lifecycle job type, and nothing for probes, scans, drift checks or PR plans", () => {
+		expect(jobFailureAlertKey("DEPLOY", false)).toBe("system.deploy.failed");
+		expect(jobFailureAlertKey("DESTROY", false)).toBe("system.destroy.failed");
+		expect(jobFailureAlertKey("PLAN", false)).toBe("system.plan.failed");
+		expect(jobFailureAlertKey("PLAN", true)).toBeNull();
+		for (const t of ["CLUSTER_PROBE", "DRIFT_CHECK", "SCAN", "CHART_SCAN"]) {
+			expect(jobFailureAlertKey(t, false)).toBeNull();
+		}
+	});
+
+	it("emits the failure under its own key with the environment", () => {
+		emitJobFailureAlert({
+			jobId: "j1",
+			jobType: "DESTROY",
+			orgId: "org-1",
+			projectId: "p1",
+			environmentId: "e1",
+			pullRequestPlan: false,
+		});
+		expect(emitAlertEventSafe).toHaveBeenCalledWith(
+			"org-1",
+			"system.destroy.failed",
+			expect.objectContaining({ title: "Destroy failed", severity: "critical", environment_id: "e1", job_id: "j1" }),
+		);
+		vi.mocked(emitAlertEventSafe).mockClear();
+		emitJobFailureAlert({
+			jobId: "j2",
+			jobType: "DRIFT_CHECK",
+			orgId: "org-1",
+			projectId: "p1",
+			environmentId: null,
+			pullRequestPlan: false,
+		});
+		expect(emitAlertEventSafe).not.toHaveBeenCalled();
+	});
+});

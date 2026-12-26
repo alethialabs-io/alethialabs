@@ -85,10 +85,10 @@ describe("raisePlatformAbuseAlert", () => {
 		await vi.waitFor(() => expect(log.error).toHaveBeenCalledTimes(2));
 	});
 
-	it("both keys are live events in the alert catalog's platform group", () => {
+	it("both keys are events in the alert catalog's platform group", () => {
 		const platform = CATEGORIES.find((c) => c.id === "platform");
 		for (const key of [COST_GUARD_FAILED_OPEN_EVENT, FREE_AI_PAUSED_EVENT]) {
-			expect(platform?.events.find((e) => e.key === key)?.live).toBe(true);
+			expect(platform?.events.some((e) => e.key === key)).toBe(true);
 		}
 	});
 });

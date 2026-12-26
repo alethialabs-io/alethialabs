@@ -426,7 +426,7 @@
       "covers": [],
       "section": "org",
       "plan": "pro",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "bounded",
         "filter_stores": [
@@ -475,8 +475,10 @@
           "status": "open"
         }
       ],
-      "design": null,
-      "issues": [],
+      "design": "Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26)",
+      "issues": [
+        10087
+      ],
       "prs": [],
       "measurements": null,
       "tutorial": null,
@@ -486,6 +488,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved mockup A with C and B, the 17-event catalogue and the destination list (email, webhook, PagerDuty, Microsoft Teams, Google Chat, Mattermost; Slack, Rocket.Chat and Discord removed)."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "building",
+          "stage": "building",
+          "note": "#10087 repair first: failed jobs alert by job type (deploy, destroy, plan); only events that fire are listed, Platform health only to the operator org; the AI-credit alert fires once per threshold per week; Slack, Rocket.Chat and Discord destinations turned off and kept, owners emailed once; Teams posts Adaptive Cards to a Workflows webhook and refuses retired connector URLs; webhooks signed per Standard Webhooks with a server-made secret shown once; email only to members; PagerDuty resolves where the source reports recovery."
         }
       ]
     },

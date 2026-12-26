@@ -88,7 +88,7 @@ async function seed(orgId: string) {
 		.returning({ id: alertChannels.id });
 	const [rule] = await db
 		.insert(alertRules)
-		.values({ org_id: orgId, name: "original", event_patterns: ["system.job.failed"], created_by: orgId })
+		.values({ org_id: orgId, name: "original", event_patterns: ["system.deploy.failed"], created_by: orgId })
 		.returning({ id: alertRules.id });
 	await db.insert(alertRuleChannels).values({ rule_id: rule.id, channel_id: channel.id });
 	return { channelId: channel.id, ruleId: rule.id };
@@ -216,7 +216,7 @@ describeIfDb("alert writes addressed by id resolve the row within the addressed 
 		it("create: binding another org's channel is refused and creates no policy", async () => {
 			const b = await seed(ORG_B);
 			const name = `cross-${randomUUID().slice(0, 8)}`;
-			const input = { name, event_patterns: ["system.job.failed"], channels: [{ id: b.channelId }] };
+			const input = { name, event_patterns: ["system.deploy.failed"], channels: [{ id: b.channelId }] };
 			expect(await asA(() => createPolicy(input))).toEqual(notFound("One or more channels are invalid."));
 			const created = await getServiceDb().select().from(alertRules).where(eq(alertRules.name, name));
 			expect(created).toEqual([]);
@@ -225,7 +225,7 @@ describeIfDb("alert writes addressed by id resolve the row within the addressed 
 		it("create (control): binding the org's own channel creates the policy in the org", async () => {
 			const a = await seed(ORG_A);
 			const result = await asA(() =>
-				createPolicy({ name: "mine", event_patterns: ["system.job.failed"], channels: [{ id: a.channelId }] }),
+				createPolicy({ name: "mine", event_patterns: ["system.deploy.failed"], channels: [{ id: a.channelId }] }),
 			);
 			expect(result.ok).toBe(true);
 			if (!result.ok) return;

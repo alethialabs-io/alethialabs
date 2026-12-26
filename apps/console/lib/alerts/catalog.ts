@@ -9,8 +9,15 @@
 //   authz.<resource>.<action>.<allowed|denied>  — every PDP decision (emitted from the
 //                                                  single enforceDecision chokepoint)
 //   system.<domain>.<event>                      — lifecycle events
-// `live: false` events are configurable now but won't fire until their emitter ships
-// (Phase 2/3+). `authz.*` keys are the security/governance half (advancedAlerting-gated).
+//
+// THE CATALOG LISTS ONLY WHAT FIRES. An event with no emitter is not listed: a customer could pick
+// it and wait forever. Two groups are not a customer's at all and are kept out of what a customer is
+// served ({@link catalogFor}): Platform health is Alethia's own operator paging, delivered only to the
+// org named by ALETHIA_PLATFORM_ALERT_ORG_ID, and support cases are already in the bell and in email.
+// Each removed key is also removed from existing rules by the migration that removed it, so a policy
+// never stores a pattern the picker cannot show.
+//
+// `authz.*` keys are the security/governance half (advancedAlerting-gated).
 
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 
@@ -23,8 +30,7 @@ export type CategoryIcon =
 	| "Fingerprint"
 	| "CircleDollarSign"
 	| "Cpu"
-	| "LogIn"
-	| "LifeBuoy";
+	| "LogIn";
 
 export interface CatalogEvent {
 	/** Stable display id (e.g. "deploy.failed"). */
@@ -34,8 +40,6 @@ export interface CatalogEvent {
 	label: string;
 	/** The project's 3-tier severity — the category conveys the domain. */
 	severity: AlertSeverity;
-	/** Whether an emitter exists today; false = selectable but inert for now. */
-	live: boolean;
 }
 
 export interface CatalogCategory {
@@ -45,40 +49,47 @@ export interface CatalogCategory {
 	events: CatalogEvent[];
 }
 
-const ev = (
-	id: string,
-	key: string,
-	label: string,
-	severity: AlertSeverity,
-	live = false,
-): CatalogEvent => ({ id, key, label, severity, live });
+const ev = (id: string, key: string, label: string, severity: AlertSeverity): CatalogEvent => ({
+	id,
+	key,
+	label,
+	severity,
+});
 
-export const CATEGORIES: CatalogCategory[] = [
+/** The emit keys of a failed lifecycle job, by job type (lib/alerts/job-failure.ts emits them). */
+export const JOB_FAILURE_KEYS = {
+	DEPLOY: "system.deploy.failed",
+	DESTROY: "system.destroy.failed",
+	PLAN: "system.plan.failed",
+} as const;
+
+/** The key of the included-usage threshold alert (lib/billing/ai-spend-alert.ts). */
+export const USAGE_THRESHOLD_KEY = "system.usage.threshold";
+
+/** The events a customer organization can alert on. */
+const CUSTOMER_CATEGORIES: CatalogCategory[] = [
 	{
 		id: "deploy",
 		label: "Deploy & drift",
 		icon: "Boxes",
 		events: [
-			ev("deploy.started", "system.job.started", "Deploy started", "info", true),
-			ev("deploy.succeeded", "system.job.succeeded", "Deploy succeeded", "info", true),
-			ev("deploy.failed", "system.job.failed", "Deploy failed", "critical", true),
-			ev("job.cancelled", "system.job.cancelled", "Job cancelled", "warning", true),
-			ev("orphan.risk", "system.project.orphan_risk", "Possible orphaned resources", "critical", true),
-			ev("destroy.requested", "system.job.destroy_requested", "Destroy requested", "warning", true),
-			ev("destroy.completed", "system.project.destroyed", "Destroy completed", "warning", true),
-			ev("reap.gave_up", "system.project.reap_gave_up", "Auto-teardown gave up", "critical", true),
-			ev("drift.detected", "system.project.drift", "Drift detected", "warning"),
+			ev("deploy.started", "system.job.started", "Deploy started", "info"),
+			ev("deploy.succeeded", "system.job.succeeded", "Deploy succeeded", "info"),
+			// One key per lifecycle job type. Probes, scans, drift checks and a pull request's candidate
+			// plan raise none of these (lib/alerts/job-failure.ts).
+			ev("deploy.failed", JOB_FAILURE_KEYS.DEPLOY, "Deploy failed", "critical"),
+			ev("destroy.failed", JOB_FAILURE_KEYS.DESTROY, "Destroy failed", "critical"),
+			ev("plan.failed", JOB_FAILURE_KEYS.PLAN, "Plan failed", "warning"),
+			ev("job.cancelled", "system.job.cancelled", "Job cancelled", "warning"),
+			ev("orphan.risk", "system.project.orphan_risk", "Possible orphaned resources", "critical"),
+			ev("destroy.requested", "system.job.destroy_requested", "Destroy requested", "warning"),
+			ev("destroy.completed", "system.project.destroyed", "Destroy completed", "warning"),
+			ev("reap.gave_up", "system.project.reap_gave_up", "Auto-teardown gave up", "critical"),
 			// A drift scan or probe newly found the cluster deleted outside Alethia (#6736). Raised
 			// once per finding (lib/clusters/missing.ts); nothing changes the environment's status.
-			ev("cluster.missing", "system.project.cluster_missing", "Cluster missing", "critical", true),
-			ev(
-				"cluster.unreachable",
-				"system.project.cluster_unreachable",
-				"Cluster unreachable",
-				"critical",
-				true,
-			),
-			ev("status.conflict", "system.project.status_conflict", "Environment status conflict", "warning", true),
+			ev("cluster.missing", "system.project.cluster_missing", "Cluster missing", "critical"),
+			ev("cluster.unreachable", "system.project.cluster_unreachable", "Cluster unreachable", "critical"),
+			ev("status.conflict", "system.project.status_conflict", "Environment status conflict", "warning"),
 		],
 	},
 	{
@@ -86,10 +97,9 @@ export const CATEGORIES: CatalogCategory[] = [
 		label: "Policy (PDP)",
 		icon: "ShieldCheck",
 		events: [
-			ev("policy.denied", "authz.*.*.denied", "Action denied", "warning", true),
-			ev("policy.sensitive", "authz.*.destroy.allowed", "Sensitive action allowed", "warning", true),
-			ev("policy.override", "authz.policy.override", "Policy overridden", "critical"),
-			ev("policy.rule_changed", "authz.role.edit", "Role permissions changed", "warning", true),
+			ev("policy.denied", "authz.*.*.denied", "Action denied", "warning"),
+			ev("policy.sensitive", "authz.*.destroy.allowed", "Sensitive action allowed", "warning"),
+			ev("policy.rule_changed", "authz.role.edit", "Role permissions changed", "warning"),
 		],
 	},
 	{
@@ -97,20 +107,14 @@ export const CATEGORIES: CatalogCategory[] = [
 		label: "Access & roles (RBAC)",
 		icon: "KeyRound",
 		events: [
-			ev("access.granted", "authz.grant.assign", "Grant added", "info", true),
-			ev("access.revoked", "authz.grant.revoke", "Grant revoked", "warning", true),
-			ev("role.created", "authz.role.create", "Role created", "info", true),
-			ev("role.changed", "authz.role.edit", "Role permissions changed", "warning", true),
-			ev("role.deleted", "authz.role.delete", "Role deleted", "warning", true),
-			ev("sso.changed", "authz.sso.edit", "SSO provider updated", "warning", true),
-			ev("sso.deleted", "authz.sso.delete", "SSO provider removed", "warning", true),
-			ev(
-				"sso.domain_verified",
-				"authz.sso.domain_verified",
-				"SSO domain verified",
-				"info",
-				true,
-			),
+			ev("access.granted", "authz.grant.assign", "Grant added", "info"),
+			ev("access.revoked", "authz.grant.revoke", "Grant revoked", "warning"),
+			ev("role.created", "authz.role.create", "Role created", "info"),
+			ev("role.changed", "authz.role.edit", "Role permissions changed", "warning"),
+			ev("role.deleted", "authz.role.delete", "Role deleted", "warning"),
+			ev("sso.changed", "authz.sso.edit", "SSO provider updated", "warning"),
+			ev("sso.deleted", "authz.sso.delete", "SSO provider removed", "warning"),
+			ev("sso.domain_verified", "authz.sso.domain_verified", "SSO domain verified", "info"),
 		],
 	},
 	{
@@ -118,10 +122,9 @@ export const CATEGORIES: CatalogCategory[] = [
 		label: "Members",
 		icon: "Users",
 		events: [
-			ev("member.invited", "system.member.invited", "Member invited", "info", true),
-			ev("member.joined", "system.member.joined", "Member joined", "info", true),
-			ev("member.removed", "system.member.removed", "Member removed", "warning", true),
-			ev("member.suspended", "system.member.suspended", "Member suspended", "warning"),
+			ev("member.invited", "system.member.invited", "Member invited", "info"),
+			ev("member.joined", "system.member.joined", "Member joined", "info"),
+			ev("member.removed", "system.member.removed", "Member removed", "warning"),
 		],
 	},
 	{
@@ -129,46 +132,40 @@ export const CATEGORIES: CatalogCategory[] = [
 		label: "Cloud identities",
 		icon: "Fingerprint",
 		events: [
-			ev("identity.connected", "system.identity.connected", "Identity connected", "info", true),
-			ev("identity.rotated", "system.identity.rotated", "Credentials rotated", "info"),
-			ev("identity.revoked", "system.identity.revoked", "Identity revoked", "warning", true),
-			ev("credential.expiring", "system.connector.token_failed", "Credential expiring / failed", "warning", true),
+			ev("identity.connected", "system.identity.connected", "Identity connected", "info"),
+			ev("identity.revoked", "system.identity.revoked", "Identity revoked", "warning"),
+			// Raised when a git credential is REJECTED at use (lib/connectors/health.ts); nothing
+			// predicts an expiry, so the label says what is detected.
+			ev("credential.rejected", "system.connector.token_failed", "Git credential rejected", "warning"),
 		],
 	},
 	{
-		id: "cost",
-		label: "Cost",
+		id: "usage",
+		label: "Usage",
 		icon: "CircleDollarSign",
 		events: [
-			ev("budget.threshold", "system.cost.budget_threshold", "Budget threshold crossed", "warning", true),
-			ev("spend.spike", "system.cost.spend_spike", "Spend spike", "warning"),
-			ev("overage.started", "system.cost.overage", "Overage started", "info"),
+			// The organization's included AI credits for the week crossed 80% or 100%
+			// (lib/billing/ai-spend-alert.ts). Delivered once per threshold per week.
+			ev("usage.threshold", USAGE_THRESHOLD_KEY, "Included AI credits threshold crossed", "warning"),
 		],
 	},
 	{
 		id: "workers",
 		label: "Workers & runners",
 		icon: "Cpu",
-		events: [
-			ev("worker.unhealthy", "system.runner.offline", "Worker unhealthy", "warning", true),
-			ev("worker.stalled", "system.runner.stalled", "Worker stalled", "warning"),
-			ev("runner.exhausted", "system.runner.exhausted", "Runner minutes exhausted", "warning"),
-		],
+		events: [ev("runner.offline", "system.runner.offline", "Runner offline", "warning")],
 	},
 	{
 		id: "auth",
 		label: "Authentication",
 		icon: "LogIn",
 		events: [
-			ev("sso.failed", "system.auth.sso_failed", "SSO sign-in failed", "warning"),
-			ev("login.new_device", "system.auth.new_device", "New-device sign-in", "info"),
-			ev("login.blocked", "system.auth.login_blocked", "Sign-in blocked", "warning"),
 			// Enforced single sign-on (EDN-E5): an owner switching it on or off
 			// (app/server/actions/sso-enforcement.ts), and an owner entering by email code while it is
 			// on (ee/src/enforced-sso/owner-bypass.ts), raised once per session.
-			ev("sso.enforcement_on", "system.sso.enforcement_on", "Single sign-on enforced", "warning", true),
-			ev("sso.enforcement_off", "system.sso.enforcement_off", "Single sign-on no longer enforced", "warning", true),
-			ev("sso.owner_bypass", "system.sso.owner_bypass", "Owner entered without single sign-on", "warning", true),
+			ev("sso.enforcement_on", "system.sso.enforcement_on", "Single sign-on enforced", "warning"),
+			ev("sso.enforcement_off", "system.sso.enforcement_off", "Single sign-on no longer enforced", "warning"),
+			ev("sso.owner_bypass", "system.sso.owner_bypass", "Owner entered without single sign-on", "warning"),
 		],
 	},
 	{
@@ -184,10 +181,13 @@ export const CATEGORIES: CatalogCategory[] = [
 				"system.audit_stream.state_changed",
 				"Audit-log stream state changed",
 				"warning",
-				true,
 			),
 		],
 	},
+];
+
+/** Alethia's own operator paging. Served only to the operator org (see {@link catalogFor}). */
+const OPERATOR_CATEGORIES: CatalogCategory[] = [
 	{
 		id: "platform",
 		label: "Platform health",
@@ -196,36 +196,34 @@ export const CATEGORIES: CatalogCategory[] = [
 			// Raised by the loop supervisor (lib/observability/heartbeats.ts) when a background loop
 			// stops succeeding within N× its interval; recovered clears it. Routed to the operator org
 			// via ALETHIA_PLATFORM_ALERT_ORG_ID. Throttled to one per degraded episode.
-			ev("platform.loop_degraded", "system.platform.loop_degraded", "Background loop degraded", "critical", true),
-			ev("platform.loop_recovered", "system.platform.loop_recovered", "Background loop recovered", "info", true),
+			ev("platform.loop_degraded", "system.platform.loop_degraded", "Background loop degraded", "critical"),
+			ev("platform.loop_recovered", "system.platform.loop_recovered", "Background loop recovered", "info"),
 			// Raised by the purchase flow (lib/billing/payment-alert.ts) when a subscription it cancelled, or
 			// tried to, is not proven settled: a refund that failed, a payment still processing after the
 			// cancel, payments it could not read or recognise, an invoice it could not void, or a cancel it
 			// could not confirm. That purchase is refused; nothing records it for the next one, so this alert
 			// is what a person acts on. Routed the same way.
-			ev("platform.payment_needs_support", "system.platform.payment_needs_support", "Customer payment needs manual review", "critical", true),
+			ev("platform.payment_needs_support", "system.platform.payment_needs_support", "Customer payment needs manual review", "critical"),
 			// Raised by the abuse ceilings (lib/abuse/platform-alert.ts, REL-L11): a cost guard whose count
 			// query failed and admitted the request anyway (the free job quota, the free AI pool), and the
 			// free AI pool reaching its global daily ceiling. Routed the same way, latched per process.
-			ev("platform.cost_guard_failed_open", "system.platform.cost_guard_failed_open", "Cost guard failed open", "critical", true),
-			ev("platform.free_ai_paused", "system.platform.free_ai_paused", "Free AI paused at its daily ceiling", "warning", true),
-		],
-	},
-	{
-		id: "support",
-		label: "Support",
-		icon: "LifeBuoy",
-		events: [
-			ev("support.opened", "system.support.case.opened", "Support case opened", "info", true),
-			ev("support.replied", "system.support.case.replied", "Support case reply", "info", true),
-			ev("support.resolved", "system.support.case.resolved", "Support case resolved", "info", true),
-			ev("support.reopened", "system.support.case.reopened", "Support case reopened", "warning", true),
-			ev("support.closed", "system.support.case.closed", "Support case closed", "info", true),
-			// Emitter ships with the staff assignment write-path (P2).
-			ev("support.assigned", "system.support.case.assigned", "Support case assigned", "info"),
+			ev("platform.cost_guard_failed_open", "system.platform.cost_guard_failed_open", "Cost guard failed open", "critical"),
+			ev("platform.free_ai_paused", "system.platform.free_ai_paused", "Free AI paused at its daily ceiling", "warning"),
 		],
 	},
 ];
+
+/** Every category, the operator's included: the platform-paging setup script derives its rules from this. */
+export const CATEGORIES: CatalogCategory[] = [...CUSTOMER_CATEGORIES, ...OPERATOR_CATEGORIES];
+
+/**
+ * The catalog an organization's policy editor is served: the customer events, plus Platform health
+ * only for the operator org (ALETHIA_PLATFORM_ALERT_ORG_ID), the one org those events are routed to.
+ */
+export function catalogFor(orgId: string): CatalogCategory[] {
+	const operatorOrg = process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+	return operatorOrg && orgId === operatorOrg ? CATEGORIES : CUSTOMER_CATEGORIES;
+}
 
 export const ALL_EVENTS: CatalogEvent[] = CATEGORIES.flatMap((c) => c.events);
 const KEY_LABEL = new Map(ALL_EVENTS.map((e) => [e.key, e.label]));

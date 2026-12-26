@@ -276,7 +276,7 @@ async function expectFailedWithUpdateReason(seeded: { jobId: string; envId: stri
 	expect(env.status).toBe("FAILED");
 	expect(emitAlertEventSafe).toHaveBeenCalledWith(
 		ORG,
-		"system.job.failed",
+		"system.deploy.failed",
 		expect.objectContaining({ job_id: seeded.jobId, job_type: "DEPLOY" }),
 	);
 }

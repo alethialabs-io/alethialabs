@@ -50,7 +50,7 @@ const PAGE = 50;
 function ledger(n: number): DeliveryDTO[] {
 	return Array.from({ length: n }, (_, i): DeliveryDTO => ({
 		id: `d${i}`,
-		event_key: "system.job.failed",
+		event_key: "system.deploy.failed",
 		title: `Delivery ${i}`,
 		status: i % 3 === 0 ? "failed" : "sent",
 		attempts: 1,

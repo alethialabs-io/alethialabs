@@ -11,6 +11,7 @@ import type { Path } from "react-hook-form";
 import { z } from "zod";
 import type { ChannelDTO } from "@/app/server/actions/alerts";
 import { CHANNEL_TYPE_META } from "@/components/alerts/channel-meta";
+import { isCreatableChannelType } from "@/lib/alerts/destination-types";
 import { alertChannelType } from "@/lib/db/schema/enums";
 import type { ChannelInput } from "@/lib/validations/alerts";
 
@@ -30,7 +31,6 @@ function channelFields(m: ChannelFormMessages) {
 		name: z.string().trim().min(1, m.nameRequired).max(120),
 		recipients: z.array(z.string().email()),
 		url: z.string(),
-		signingSecret: z.string(),
 		routingKey: z.string(),
 	});
 }
@@ -94,11 +94,10 @@ export function channelEditSchema(m: ChannelFormMessages) {
 
 /** The add sheet's starting values. */
 export const NEW_CHANNEL_FORM: ChannelFormValues = {
-	type: "slack",
-	name: CHANNEL_TYPE_META.slack.name,
+	type: "email",
+	name: CHANNEL_TYPE_META.email.name,
 	recipients: [],
 	url: "",
-	signingSecret: "",
 	routingKey: "",
 };
 
@@ -106,7 +105,7 @@ export const NEW_CHANNEL_FORM: ChannelFormValues = {
 export function channelFieldOf(path: string): Path<ChannelFormValues> | null {
 	const [head, sub] = path.split(".");
 	if (head === "name" || head === "recipients") return head;
-	if (head === "secret" && (sub === "url" || sub === "signingSecret" || sub === "routingKey"))
+	if (head === "secret" && (sub === "url" || sub === "routingKey"))
 		return sub;
 	return null;
 }
@@ -121,26 +120,27 @@ export function channelFormFrom(c: ChannelDTO): ChannelFormValues {
 		name: c.name,
 		recipients: c.recipients,
 		url: "",
-		signingSecret: "",
 		routingKey: "",
 	};
 }
 
-/** The server action's channel input for validated form values. */
+/**
+ * The server action's channel input for validated form values. A webhook's signing secret is not an
+ * input: Alethia generates it. A retired type is never submitted — its editor is read-only — so one
+ * here is a programming error.
+ */
 export function toChannelInput(values: ChannelFormValues, enabled: boolean): ChannelInput {
-	const cred = CHANNEL_TYPE_META[values.type].credential;
+	const type = values.type;
+	if (!isCreatableChannelType(type)) throw new Error(`a ${type} destination can no longer be saved`);
+	const cred = CHANNEL_TYPE_META[type].credential;
 	return {
-		type: values.type,
+		type,
 		name: values.name.trim(),
 		enabled,
 		recipients: cred === "email" ? values.recipients : undefined,
 		secret:
 			cred === "url"
-				? {
-						url: values.url.trim() || undefined,
-						signingSecret:
-							values.type === "webhook" ? values.signingSecret.trim() || undefined : undefined,
-					}
+				? { url: values.url.trim() || undefined }
 				: cred === "routingKey"
 					? { routingKey: values.routingKey.trim() || undefined }
 					: undefined,

@@ -21,7 +21,7 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 }));
 
 import { getProjects } from "@/app/server/actions/projects";
-import { CATEGORIES } from "@/lib/alerts/catalog";
+import { catalogFor } from "@/lib/alerts/catalog";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
@@ -54,7 +54,7 @@ describe("alerts.settings", () => {
 			advancedAlerting: true,
 			canManage: true,
 			encryptionConfigured: false,
-			categories: CATEGORIES,
+			categories: catalogFor("org-1"),
 		});
 		expect(settings.conditionOptions.projects).toEqual([{ value: "p-1", label: "payments" }]);
 		expect(settings.conditionOptions.jobTypes.length).toBeGreaterThan(0);

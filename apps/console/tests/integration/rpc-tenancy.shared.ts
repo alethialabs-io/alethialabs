@@ -320,7 +320,7 @@ export async function runRpcTenancySuite(opts: {
 			const seedAlerting = async (orgId: string): Promise<{ rule: string; channel: string }> => {
 				const [rule] = await db
 					.insert(alertRules)
-					.values({ org_id: orgId, name: `it-6125 ${orgId.slice(0, 8)}`, event_patterns: ["system.job.failed"], created_by: W })
+					.values({ org_id: orgId, name: `it-6125 ${orgId.slice(0, 8)}`, event_patterns: ["system.deploy.failed"], created_by: W })
 					.returning({ id: alertRules.id });
 				const [channel] = await db
 					.insert(alertChannels)

@@ -49,6 +49,8 @@ const claim = (over: Record<string, unknown> = {}) => ({
 	attempts: 0,
 	max_attempts: 3,
 	context: { title: "x" },
+	event_key: "system.deploy.failed",
+	created_at: new Date("2026-12-26T10:00:00Z"),
 	...over,
 });
 
@@ -85,7 +87,7 @@ describe("deliverOne — channel gone / disabled → dead", () => {
 	});
 
 	it("marks dead when the channel is disabled", async () => {
-		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: false, type: "slack" } });
+		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: false, type: "webhook" } });
 		await deliverOne(claim() as never);
 		expect(sets.at(-1)).toMatchObject({ status: "dead", last_error: "channel disabled" });
 	});
@@ -93,12 +95,14 @@ describe("deliverOne — channel gone / disabled → dead", () => {
 
 describe("deliverOne — send outcomes", () => {
 	it("marks sent on a successful send", async () => {
-		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: true, type: "slack" } });
+		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: true, type: "webhook" } });
 		const sender = mockSender(async () => {});
 		await deliverOne(claim() as never);
+		// The delivery's id, key and time are the message identity a receiver sees on every retry.
 		expect(sender.send).toHaveBeenCalledWith(
-			{ id: "c1", enabled: true, type: "slack" },
+			{ id: "c1", enabled: true, type: "webhook" },
 			{ title: "x" },
+			{ id: "d1", eventKey: "system.deploy.failed", occurredAt: new Date("2026-12-26T10:00:00Z") },
 		);
 		expect(sets.at(-1)).toMatchObject({ status: "sent", attempts: 1, last_error: null, next_attempt_at: null });
 	});
@@ -106,7 +110,7 @@ describe("deliverOne — send outcomes", () => {
 	it("marks failed + schedules a backoff retry when under max attempts", async () => {
 		const { sets } = mockDb({
 			claimed: claim({ attempts: 0, max_attempts: 3 }),
-			channel: { id: "c1", enabled: true, type: "slack" },
+			channel: { id: "c1", enabled: true, type: "webhook" },
 		});
 		mockSender(async () => {
 			throw new Error("boom");
@@ -124,7 +128,7 @@ describe("deliverOne — send outcomes", () => {
 	it("marks dead (no retry) once attempts hit max_attempts", async () => {
 		const { sets } = mockDb({
 			claimed: claim({ attempts: 2, max_attempts: 3 }), // this attempt = 3 = max
-			channel: { id: "c1", enabled: true, type: "slack" },
+			channel: { id: "c1", enabled: true, type: "webhook" },
 		});
 		mockSender(async () => {
 			throw new Error("boom");

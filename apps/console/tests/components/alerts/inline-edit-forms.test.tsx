@@ -38,6 +38,7 @@ vi.mock("@/app/server/actions/alerts", () => ({
 	addChannel: vi.fn(),
 	deleteChannel: vi.fn(),
 	setChannelEnabled: vi.fn(),
+	rotateChannelSecret: vi.fn(),
 	verifyChannel: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -60,7 +61,7 @@ const policy: PolicyDTO = {
 	id: "11111111-1111-4111-8111-111111111111",
 	name: "Deploy failures",
 	description: null,
-	event_patterns: ["system.job.failed"],
+	event_patterns: ["system.deploy.failed"],
 	is_security: false,
 	severity: "warning",
 	match: {},
@@ -83,6 +84,7 @@ function channel(id: string, name: string, type: ChannelDTO["type"]): ChannelDTO
 		recipients: type === "email" ? ["ops@e2e.test"] : [],
 		has_secret: type !== "email",
 		last_verified_at: null,
+		retired_reason: null,
 	};
 }
 
@@ -152,7 +154,7 @@ describe("the inline policy editor is the create form", () => {
 			id: policy.id,
 			name: "Deploy failures v2",
 			enabled: true,
-			event_patterns: ["system.job.failed"],
+			event_patterns: ["system.deploy.failed"],
 		});
 	});
 });

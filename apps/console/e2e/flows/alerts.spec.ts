@@ -302,7 +302,7 @@ test.describe("Alerts — a channel's detail", () => {
 		policyName = `e2e-userof-${Date.now()}`;
 		await seedRule(owner, {
 			name: policyName,
-			eventPatterns: ["system.job.failed"],
+			eventPatterns: ["system.deploy.failed"],
 			enabled: true,
 			channelIds: [ch.id],
 		});
@@ -633,7 +633,7 @@ test.describe("Alerts — a policy's detail", () => {
 		policyName = `e2e-edit-pol-${Date.now()}`;
 		await seedRule(owner, {
 			name: policyName,
-			eventPatterns: ["system.job.failed"],
+			eventPatterns: ["system.deploy.failed"],
 			enabled: true,
 			channelIds: [ch.id],
 		});
@@ -659,7 +659,7 @@ test.describe("Alerts — a policy's detail", () => {
 		const subject = `e2e-dis-pol-${Date.now()}`;
 		await seedRule(
 			{ userId: team.userId!, orgId: team.orgId! },
-			{ name: subject, eventPatterns: ["system.job.failed"], enabled: true },
+			{ name: subject, eventPatterns: ["system.deploy.failed"], enabled: true },
 		);
 		await gotoAlerts(team.page, team.orgSlug!);
 		const { policies } = sections(team.page);
@@ -684,7 +684,7 @@ test.describe("Alerts — a policy's detail", () => {
 		const paused = `e2e-paused-pol-${Date.now()}`;
 		await seedRule(
 			{ userId: team.userId!, orgId: team.orgId! },
-			{ name: paused, eventPatterns: ["system.job.failed"], enabled: false },
+			{ name: paused, eventPatterns: ["system.deploy.failed"], enabled: false },
 		);
 		await gotoAlerts(team.page, team.orgSlug!);
 		const { policies } = sections(team.page);
@@ -717,7 +717,7 @@ test.describe("Alerts — a policy's detail", () => {
 		const doomed = `e2e-del-pol-${Date.now()}`;
 		await seedRule(
 			{ userId: team.userId!, orgId: team.orgId! },
-			{ name: doomed, eventPatterns: ["system.job.failed"], enabled: true },
+			{ name: doomed, eventPatterns: ["system.deploy.failed"], enabled: true },
 		);
 		await gotoAlerts(team.page, team.orgSlug!);
 		const { policies } = sections(team.page);
@@ -794,7 +794,7 @@ test.describe("Alerts — the delivery ledger and its activity* filters", () => 
 		await seedDelivery(owner, {
 			status: "failed",
 			title: "e2e failed event",
-			eventKey: "system.job.failed",
+			eventKey: "system.deploy.failed",
 			attempts: 3,
 			lastError: "endpoint returned 500",
 		});
