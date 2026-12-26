@@ -216,8 +216,8 @@ func TestApprovalsCmd_GetJSONCSVAndTable(t *testing.T) {
 func TestApprovalsCmd_GetWithoutAnIDAndNobodyToAskExits9(t *testing.T) {
 	e := newApprovalsEnv(t)
 	_, errOut, code := e.run("approvals", "get", "--no-input")
-	if code != clierr.ExitUsage || !strings.Contains(errOut, "approval id") {
-		t.Errorf("exit %d, want %d\n%s", code, clierr.ExitUsage, errOut)
+	if code != clierr.ExitInputRequired || !strings.Contains(errOut, "approval id") {
+		t.Errorf("exit %d, want %d\n%s", code, clierr.ExitInputRequired, errOut)
 	}
 	if len(e.queries) != 0 || len(e.gets) != 0 {
 		t.Errorf("nobody to ask, yet the control plane was called: %v %v", e.queries, e.gets)
