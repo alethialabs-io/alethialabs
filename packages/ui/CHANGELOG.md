@@ -1,5 +1,12 @@
 # @repo/ui
 
+## 0.11.0
+
+### Minor Changes
+
+- 2ef411e: Dialog: framed `lg` (680 px) and `xl` (880 px) sizes, whose header and footer draw as bars around a new `DialogBody` that scrolls on its own.
+- 687f18c: notify, the one way to tell a person an action's result (done, undoable, problem), the toast stack bottom-left with de-duplication and pause-on-hover, and the InlineStatus, Notice and SystemBanner primitives.
+
 ## 0.10.0
 
 ### Minor Changes
