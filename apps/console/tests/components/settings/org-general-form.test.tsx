@@ -217,7 +217,7 @@ describe("F015 — a save is one save, however many clicks", () => {
 			expect(button).toHaveTextContent("Saving…");
 		}
 		await act(async () => finish({ ok: true, data: { name: "Acme", slug: "acme" } }));
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(saveButtons()[0]).not.toHaveTextContent("Saving…"));
 		expect(saveOrgGeneral).toHaveBeenCalledTimes(1);
 	});
 });
@@ -238,9 +238,9 @@ describe("F040 — a save refreshes every place that shows the org", () => {
 		await user.type(name, "Acme Corp");
 		await user.click(saveButtons()[0]);
 
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Organization updated."));
+		await waitFor(() => expect(client.getQueryState(orpc.settings.org.queryKey())?.isInvalidated).toBe(true));
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ name: "Acme Corp" }));
-		expect(client.getQueryState(orpc.settings.org.queryKey())?.isInvalidated).toBe(true);
+		expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 		expect(client.getQueryState(orpc.workspace.context.queryKey())?.isInvalidated).toBe(true);
 		// The saved value is the new baseline: Save is disabled again.
 		for (const button of saveButtons()) expect(button).toBeDisabled();
@@ -268,7 +268,8 @@ describe("F040 — a save refreshes every place that shows the org", () => {
 		renderOrgGeneral();
 		await user.type(screen.getByRole("textbox", { name: "Description" }), "x");
 		await user.click(saveButtons()[0]);
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+		await waitFor(() => expect(saveOrgGeneral).toHaveBeenCalled());
+		await waitFor(() => expect(saveButtons()[0]).not.toHaveTextContent("Saving…"));
 		expect(replace).not.toHaveBeenCalled();
 	});
 });

@@ -115,7 +115,7 @@ describe("removing a registered runner", () => {
 		expect(dialog.textContent).toContain("Remove runner \u201Cbuild-box\u201D?");
 		expect(dialog.textContent).not.toContain("database");
 		expect(removeRunner.mutate).not.toHaveBeenCalled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Remove runner" }));
 		expect(removeRunner.mutate).toHaveBeenCalledWith("r1", expect.anything());
 	});
 });

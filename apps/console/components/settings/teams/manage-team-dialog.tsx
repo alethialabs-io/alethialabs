@@ -73,11 +73,11 @@ export function ManageTeamDialog({
 
 	const add = useActionMutation(
 		({ userId }: { userId: string }) => addTeamMember({ teamId: team.id, userId }),
-		{ invalidates: ROSTER_READS, onSuccess: () => setSelected("") },
+		{ invalidates: ROSTER_READS, outcome: { on: "screen" }, onSuccess: () => setSelected("") },
 	);
 	const remove = useActionMutation(
 		({ userId }: { userId: string }) => removeTeamMember({ teamId: team.id, userId }),
-		{ invalidates: ROSTER_READS, successMessage: t("removedToast") },
+		{ invalidates: ROSTER_READS, outcome: { on: "screen" } },
 	);
 	const removingUserId = remove.isPending ? remove.variables?.userId : undefined;
 

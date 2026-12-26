@@ -19,7 +19,7 @@ const { toast } = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn() 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast }));
 
-import { ConfirmAction, type ConfirmSeverity } from "@/components/confirm/confirm-action";
+import { ConfirmAction, type ConfirmSeverity, focusReturnTarget } from "@/components/confirm/confirm-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 
@@ -366,5 +366,77 @@ describe("ConfirmAction at the destroy severity", () => {
 		);
 
 		expect(screen.getByRole("button", { name: "Delete channel" })).toBeDisabled();
+	});
+});
+
+// #10094, the confirmation ladder: rung 2 types the subject with no list, and focus opens on Cancel
+// for a yes/no question, on the field for a typed one, and returns to the opener on close.
+describe("ConfirmAction at the typed rung", () => {
+	it("asks for the name with no consequence list, and opens on the field", async () => {
+		const user = userEvent.setup();
+		const action = vi.fn<DeleteAction>(async (input) => ({ ok: true, data: input }));
+		render(
+			<MutationHarness
+				action={action}
+				variables={{ id: "p-1" }}
+				onOpenChange={vi.fn()}
+				severity={{ level: "typed", subject: "okta" }}
+			/>,
+			{ wrapper: Wrapper },
+		);
+		expect(document.querySelector('[data-slot="confirm-consequences"]')).toBeNull();
+		const confirm = screen.getByRole("button", { name: "Delete channel" });
+		expect(confirm).toBeDisabled();
+		const field = screen.getByRole("textbox");
+		await waitFor(() => expect(field).toHaveFocus());
+		await user.type(field, "okta");
+		expect(confirm).toBeEnabled();
+	});
+});
+
+describe("ConfirmAction focus", () => {
+	it("a yes/no question opens on Cancel, never on the destructive button", async () => {
+		render(<RunHarness run={vi.fn()} onOpenChange={vi.fn()} />);
+		await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+	});
+
+	it("returns focus to the opener, else to the menu's button when the opener unmounted", () => {
+		const opener = document.createElement("button");
+		const menuButton = document.createElement("button");
+		document.body.append(opener, menuButton);
+		expect(focusReturnTarget({ trigger: opener, menuButton })).toBe(opener);
+		opener.remove();
+		expect(focusReturnTarget({ trigger: opener, menuButton })).toBe(menuButton);
+		menuButton.remove();
+		expect(focusReturnTarget({ trigger: opener, menuButton })).toBe(true);
+	});
+
+	it("gives focus back to the button that opened it when Cancel closes it", async () => {
+		const user = userEvent.setup();
+		/** A trigger that opens the dialog, as a page does. */
+		function Opener() {
+			const [open, setOpen] = useState(false);
+			return (
+				<>
+					<button type="button" onClick={() => setOpen(true)}>
+						Remove logo…
+					</button>
+					<ConfirmAction
+						open={open}
+						onOpenChange={setOpen}
+						title="Remove the logo?"
+						description="This can't be undone."
+						confirmLabel="Remove logo"
+						severity={{ level: "confirm" }}
+						run={vi.fn()}
+					/>
+				</>
+			);
+		}
+		render(<Opener />);
+		const trigger = screen.getByRole("button", { name: "Remove logo…" });
+		await user.click(trigger);
+		await user.click(await screen.findByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(trigger).toHaveFocus());
 	});
 });

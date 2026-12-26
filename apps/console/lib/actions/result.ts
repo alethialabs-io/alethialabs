@@ -32,6 +32,12 @@ export type ActionError =
 	 * The server never returns this kind. Only the client raises it, in {@link toActionFailure}.
 	 */
 	| { kind: "network"; sent: boolean }
+	/**
+	 * The call failed while the server was running a newer build than this page (a deploy
+	 * mid-session). Raised only by the client, in {@link toActionFailure}, from the realtime
+	 * handshake's build id: the truth is "Alethia was updated; reload", not a network failure.
+	 */
+	| { kind: "stale-client" }
 	| { kind: "unexpected"; ref: string };
 
 // `code` on a refusal kind is OPTIONAL and DOMAIN-OWNED: a machine-readable reason a domain attaches
@@ -95,12 +101,11 @@ export class ActionFailure extends Error {
 	}
 }
 
-/** Shown when the browser was offline before the call: no request was made. */
-export const NETWORK_OFFLINE_MESSAGE = "You appear to be offline. Nothing was changed.";
+/** The browser was offline before the call: no request was made. */
+export const NETWORK_OFFLINE_MESSAGE = "Nothing was changed because you're offline. Nothing was sent.";
 
-/** Shown when a call that was sent got no server answer: the change may or may not have applied. */
-export const NETWORK_UNCONFIRMED_MESSAGE =
-	"We couldn't confirm that change. Check it before trying again.";
+/** A call that was sent got no server answer: the change may or may not have applied. */
+export const NETWORK_UNCONFIRMED_MESSAGE = "Couldn't confirm that the change was made. Check before trying again.";
 
 /**
  * True when `thrown` is Next's own control flow (a redirect, `notFound()`, an HTTP fallback) and
@@ -125,16 +130,23 @@ export function isFrameworkControlFlow(thrown: unknown): boolean {
  *
  * - An `ActionFailure` is returned as it is.
  * - Next's control flow is rethrown, so an action that redirects still navigates.
+ * - With `stale` (the realtime handshake saw a newer build), it is `stale-client`.
  * - Everything else is a call that got no server answer (the browser went offline, a proxy
- *   answered instead of the app, the page is older than the deployment) and becomes `network`.
+ *   answered instead of the app) and becomes `network`.
  */
-export function toActionFailure(thrown: unknown, sent: boolean): ActionFailure {
+export function toActionFailure(thrown: unknown, sent: boolean, stale = false): ActionFailure {
 	if (thrown instanceof ActionFailure) return thrown;
 	if (isFrameworkControlFlow(thrown)) throw thrown;
+	// A page older than the deployment: its server action ids no longer exist on the server.
+	if (stale) return new ActionFailure({ kind: "stale-client" });
 	return new ActionFailure({ kind: "network", sent });
 }
 
-/** A one-line human description of an action error, for logs and the fallback toast. */
+/**
+ * A one-line ENGLISH description of an action error, for logs and `ActionFailure.message`. What a
+ * person reads comes from the catalogue (`shell.outcome`, through `useActionMutation`), so it follows
+ * the interface language; these sentences are the English of the same facts.
+ */
 export function describeActionError(error: ActionError): string {
 	switch (error.kind) {
 		case "validation":
@@ -148,8 +160,10 @@ export function describeActionError(error: ActionError): string {
 			return error.message;
 		case "network":
 			return error.sent ? NETWORK_UNCONFIRMED_MESSAGE : NETWORK_OFFLINE_MESSAGE;
+		case "stale-client":
+			return "Couldn't save. Alethia was updated. Reload, then try again.";
 		case "unexpected":
-			return `Something went wrong on our side. Reference: ${error.ref}`;
+			return `Couldn't complete that. The problem is on Alethia's side. Try again. Reference: ${error.ref}`;
 	}
 }
 

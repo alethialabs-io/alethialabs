@@ -84,7 +84,7 @@ describe("AI spend limits (F047)", () => {
 				perUserWeeklyCapCredits: null,
 			}),
 		);
-		await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Spend limits saved."));
+		expect(toast.success).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 	});
 
 	it("disables Save while the save is in flight (the double-submit guard)", async () => {

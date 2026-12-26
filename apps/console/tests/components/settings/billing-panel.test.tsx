@@ -203,10 +203,8 @@ describe("BillingPanel", () => {
 		fireEvent.click(await screen.findByRole("button", { name: /cancel plan/i }));
 		fireEvent.click(await screen.findByRole("button", { name: /confirm cancellation/i }));
 		await waitFor(() => expect(cancelPlan).toHaveBeenCalledWith({}));
-		await waitFor(() =>
-			expect(toast.success).toHaveBeenCalledWith("Subscription will cancel at the period end."),
-		);
-		expect(fetchWorkspace).toHaveBeenCalled();
+		await waitFor(() => expect(fetchWorkspace).toHaveBeenCalled());
+		expect(toast.success).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 	});
 
 	it("a refused cancel shows the server's sentence", async () => {

@@ -128,7 +128,7 @@ export function ConnectionSheet({
 	const locale = useLocale();
 	const disconnect = useActionMutation(decommissionScimConnection, {
 		invalidates: [orpc.scim.key()],
-		successMessage: () => t("disconnected", { name: confirmed ? connectionLabel(confirmed) : t("theConnection") }),
+		outcome: { on: "screen" },
 		onSuccess: () => onClose(),
 	});
 
@@ -200,7 +200,7 @@ export function ConnectionSheet({
 					name: confirmed ? connectionLabel(confirmed) : t("theIdp"),
 					org: orgName,
 				})}
-				confirmLabel={t("disconnect")}
+				confirmLabel={t("disconnectConfirm")}
 				pendingLabel={t("disconnecting")}
 				severity={{
 					level: "destroy",

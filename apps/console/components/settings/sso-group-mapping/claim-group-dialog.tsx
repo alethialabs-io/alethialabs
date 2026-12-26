@@ -117,7 +117,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 		invalidates: [orpc.ssoGroupMapping.key()],
 		form: { instance: form, fields: ["ssoProviderId", "claimValue", "label"] },
 		onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
-		successMessage: t("added"),
+		outcome: { on: "screen" },
 		closes: () => onDone(),
 	});
 	const errors = form.formState.errors;
@@ -224,7 +224,7 @@ function RenameForm({ group, onDone }: { group: ClaimGroupRow; onDone: () => voi
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		form: { instance: form, fields: ["label"] },
 		onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
-		successMessage: t("renamed"),
+		outcome: { on: "screen" },
 		closes: () => onDone(),
 	});
 	return (

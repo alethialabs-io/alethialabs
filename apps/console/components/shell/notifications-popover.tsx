@@ -5,12 +5,13 @@
 import { Bell, ClipboardList, LifeBuoy } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
+import { setStackHidden } from "@repo/ui/notify";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RegionError } from "@repo/ui/region-error";
 import {
@@ -132,8 +133,12 @@ export function NotificationsPopover() {
     support.markAllRead();
   }
 
+  // While the bell is open the toast stack beside it is hidden and its timers wait (SPEC §5.4): the
+  // bell holds the durable copy of what the toasts said. Unmounting open must not leave it hidden.
+  useEffect(() => () => setStackHidden(false), []);
+
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => setStackHidden(open)}>
       <PopoverTrigger
         render={
           <Button

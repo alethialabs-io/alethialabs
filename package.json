@@ -45,6 +45,7 @@
     "check:secure-context-apis": "node scripts/check-secure-context-apis.mjs",
     "check:single-keydown": "node scripts/check-single-keydown.mjs",
     "check:toast-raw-error": "node scripts/check-toast-raw-error.mjs",
+    "check:feedback": "node scripts/check-feedback.mjs",
     "check:vocabulary": "node scripts/check-vocabulary.mjs",
     "check:bg-tone": "node scripts/check-bg-tone.mjs",
     "check:cloud-availability": "node scripts/check-cloud-availability.mjs",
