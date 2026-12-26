@@ -23,7 +23,7 @@ import (
 // a prefix of another's.
 func govSelectFixture() []govRef {
 	return []govRef{
-		{ID: "3f1c8a2b", Name: "Ops Slack", Label: "Ops Slack · slack · verified · 3f1c8a2b"},
+		{ID: "3f1c8a2b", Name: "Ops Webhook", Label: "Ops Webhook · webhook · verified · 3f1c8a2b"},
 		{ID: "3f1c9d4e", Name: "Ops Email", Label: "Ops Email · email · unverified · 3f1c9d4e"},
 		{ID: "aa0011bb", Name: "On-call", Label: "On-call · pagerduty · verified · aa0011bb"},
 	}
@@ -47,16 +47,16 @@ func TestResolveGovRef_ResolvesByIdNameAndPrefix(t *testing.T) {
 		want  string
 	}{
 		{"exact id", "3f1c8a2b", "3f1c8a2b"},
-		{"exact name", "Ops Slack", "3f1c8a2b"},
-		{"name, different case", "ops slack", "3f1c8a2b"},
+		{"exact name", "Ops Webhook", "3f1c8a2b"},
+		{"name, different case", "ops webhook", "3f1c8a2b"},
 		{"id, different case", "3F1C8A2B", "3f1c8a2b"},
 		{"unambiguous id prefix", "3f1c8", "3f1c8a2b"},
 		{"unambiguous name prefix", "On-c", "aa0011bb"},
-		// "Ops Slack" is an exact NAME and also a prefix of nothing else; the point of this case
+		// "Ops Webhook" is an exact NAME and also a prefix of nothing else; the point of this case
 		// is the tier ORDER — an exact match must be taken before the prefix tier is consulted at
-		// all, or "Ops Slack" would collide with "Ops Email" at the prefix tier and be reported
+		// all, or "Ops Webhook" would collide with "Ops Email" at the prefix tier and be reported
 		// as ambiguous.
-		{"exact name wins over the prefix tier", "Ops Slack", "3f1c8a2b"},
+		{"exact name wins over the prefix tier", "Ops Webhook", "3f1c8a2b"},
 		{"surrounding whitespace is not part of the query", "  On-call  ", "aa0011bb"},
 	}
 	refs := govSelectFixture()
@@ -85,7 +85,7 @@ func TestResolveGovRef_AmbiguityIsRefusedAndNamesTheCandidates(t *testing.T) {
 	if err == nil {
 		t.Fatal("a prefix matching two records resolved to one of them")
 	}
-	for _, want := range []string{"Ops Slack", "Ops Email"} {
+	for _, want := range []string{"Ops Webhook", "Ops Email"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name candidate %q: %v", want, err)
 		}
@@ -190,16 +190,16 @@ func TestResolveGovRef_AnEmptyArgumentIsNoArgument(t *testing.T) {
 // TestGovRefsFromChannels pins what the picker shows and what the matcher can match on.
 func TestGovRefsFromChannels(t *testing.T) {
 	refs := govRefsFromChannels([]api.Channel{
-		{ID: "3f1c8a2bdeadbeef", Name: "Ops Slack", Type: "slack", IsVerified: true},
+		{ID: "3f1c8a2bdeadbeef", Name: "Ops Webhook", Type: "webhook", IsVerified: true},
 		{ID: "aa0011bb", Name: "On-call", Type: "pagerduty"},
 	})
 	if len(refs) != 2 {
 		t.Fatalf("got %d refs, want 2", len(refs))
 	}
-	if refs[0].ID != "3f1c8a2bdeadbeef" || refs[0].Name != "Ops Slack" {
+	if refs[0].ID != "3f1c8a2bdeadbeef" || refs[0].Name != "Ops Webhook" {
 		t.Errorf("the id and name a caller can match on were not carried: %+v", refs[0])
 	}
-	for _, want := range []string{"Ops Slack", "slack", "verified", "3f1c8a2b…"} {
+	for _, want := range []string{"Ops Webhook", "webhook", "verified", "3f1c8a2b…"} {
 		if !strings.Contains(refs[0].Label, want) {
 			t.Errorf("label %q is missing %q", refs[0].Label, want)
 		}
@@ -216,7 +216,7 @@ func TestGovRefsFromChannels(t *testing.T) {
 func TestGovRefsFromAlertRules(t *testing.T) {
 	refs := govRefsFromAlertRules([]api.AlertRule{{
 		ID: "a1b2c3d4", Name: "Job failures", Severity: "critical",
-		EventPatterns: []string{"system.job.failed", "system.job.timeout"},
+		EventPatterns: []string{"system.deploy.failed", "system.job.timeout"},
 		ChannelIDs:    []string{"ch1"},
 	}})
 	if len(refs) != 1 {
@@ -279,17 +279,17 @@ func TestGovBullet(t *testing.T) {
 // entries a trailing separator would otherwise produce.
 func TestSplitList(t *testing.T) {
 	cases := map[string][]string{
-		"a@x.com,b@x.com":   {"a@x.com", "b@x.com"},
-		"a@x.com, b@x.com":  {"a@x.com", "b@x.com"},
-		"a@x.com b@x.com":   {"a@x.com", "b@x.com"},
-		"a@x.com;b@x.com":   {"a@x.com", "b@x.com"},
-		"a@x.com,":          {"a@x.com"},
-		",,a@x.com,,":       {"a@x.com"},
-		"  a@x.com  ":       {"a@x.com"},
-		"":                  nil,
-		"   ":               nil,
-		"a@x.com\nb@x.com":  {"a@x.com", "b@x.com"},
-		"system.job.failed": {"system.job.failed"},
+		"a@x.com,b@x.com":      {"a@x.com", "b@x.com"},
+		"a@x.com, b@x.com":     {"a@x.com", "b@x.com"},
+		"a@x.com b@x.com":      {"a@x.com", "b@x.com"},
+		"a@x.com;b@x.com":      {"a@x.com", "b@x.com"},
+		"a@x.com,":             {"a@x.com"},
+		",,a@x.com,,":          {"a@x.com"},
+		"  a@x.com  ":          {"a@x.com"},
+		"":                     nil,
+		"   ":                  nil,
+		"a@x.com\nb@x.com":     {"a@x.com", "b@x.com"},
+		"system.deploy.failed": {"system.deploy.failed"},
 	}
 	for input, want := range cases {
 		got := splitList(input)
