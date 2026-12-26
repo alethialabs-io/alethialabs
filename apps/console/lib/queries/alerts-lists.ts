@@ -83,6 +83,7 @@ export function toChannelDTO(row: typeof alertChannels.$inferSelect): ChannelDTO
 		enabled: row.enabled,
 		is_verified: row.is_verified,
 		recipients: row.config.recipients ?? [],
+		audience: row.config.audience ?? null,
 		has_secret: Boolean(row.secret),
 		last_verified_at: row.last_verified_at?.toISOString() ?? null,
 		retired_reason: row.retired_reason ?? null,

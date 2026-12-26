@@ -1431,6 +1431,12 @@ export interface RepoDigest {
 export interface AlertChannelConfig {
 	// email channel: who receives the alert.
 	recipients?: string[];
+	/**
+	 * email channel: send to a group of members resolved at each send instead of `recipients`.
+	 * `owners_and_admins` is the organization's owners and admins (lib/alerts/recipients.ts), the
+	 * destination the recommended rules use (lib/alerts/recommended.ts).
+	 */
+	audience?: "owners_and_admins";
 }
 
 // alert_rules.match — field-equality narrowing of an event type. Empty = "all

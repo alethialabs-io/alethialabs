@@ -86,6 +86,7 @@
 		"deleteConfirm": "Delete channel",
 		"deleting": "Deleting…",
 		"noRecipients": "No recipients",
+		"ownersAndAdmins": "Owners and admins",
 		"endpointConfigured": "Endpoint configured",
 		"notConfigured": "Not configured",
 		"name": "Channel name",

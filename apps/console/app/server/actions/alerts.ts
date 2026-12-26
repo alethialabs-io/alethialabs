@@ -31,6 +31,7 @@ import {
 	newDestinationSecret,
 	rotatedDestinationSecret,
 } from "@/lib/alerts/destination-write";
+import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION } from "@/lib/alerts/recommended";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -65,6 +66,8 @@ export interface ChannelDTO {
 	enabled: boolean;
 	is_verified: boolean;
 	recipients: string[];
+	/** Set for a destination whose recipients are resolved at each send ("Owners and admins"). */
+	audience?: "owners_and_admins" | null;
 	has_secret: boolean;
 	last_verified_at: string | null;
 	/** Set when Alethia switched this destination off (a retired type, or a retired Teams URL). */
@@ -297,6 +300,17 @@ async function rewriteChannel({ id, ...data }: z.output<typeof updateChannelInpu
 	if (stored.type !== data.type) {
 		throw new ActionRefusal("conflict", "A destination's type cannot be changed. Create a new destination instead.");
 	}
+	// "Owners and admins" has no list to edit — its recipients are resolved at each send — so only
+	// its name and whether it is on change.
+	if (stored.config.audience) {
+		const [kept] = await db
+			.update(alertChannels)
+			.set({ name: data.name, enabled: data.enabled, updated_at: new Date() })
+			.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, actor.orgId)))
+			.returning({ id: alertChannels.id });
+		if (!kept) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+		return kept;
+	}
 	const refusal = await destinationRefusal(actor.orgId, draftOf(data));
 	if (refusal) {
 		throw new FieldRefusal({ [data.type === "email" ? "recipients" : "secret.url"]: [refusal] }, refusal);
@@ -527,6 +541,96 @@ function channelDestinationPresent(data: ChannelInput): boolean {
 	if (data.type === "email") return (data.recipients?.length ?? 0) > 0;
 	if (data.type === "pagerduty") return Boolean(data.secret?.routingKey);
 	return Boolean(data.secret?.url);
+}
+
+// ── Recommended rules ───────────────────────────────────────────────────────────
+
+/** What turning on the recommended rules did. */
+export interface RecommendedRulesOutcome {
+	/** The rules created now (a recommended rule the org already has, by name, is left alone). */
+	created: string[];
+	/** The "Owners and admins" destination they send to. */
+	destinationId: string;
+}
+
+/**
+ * Turns on the recommended rules (lib/alerts/recommended.ts) with one click: finds or creates the
+ * "Owners and admins" email destination, then creates each recommended rule the org does not have
+ * yet, bound to it. All or nothing: when the org has no room for every missing rule, nothing is
+ * created. Each rule is an ordinary rule afterwards.
+ */
+export async function turnOnRecommendedRules(): Promise<ActionResult<RecommendedRulesOutcome>> {
+	return defineAction({
+		input: z.object({}),
+		run: async () => {
+			const actor = await managingActor();
+			const outcome = await getServiceDb().transaction(async (tx) => {
+				const existing = await tx
+					.select({ name: alertRules.name })
+					.from(alertRules)
+					.where(eq(alertRules.org_id, actor.orgId));
+				const missing = missingRecommendedRules(existing.map((r) => r.name));
+
+				const [found] = await tx
+					.select({ id: alertChannels.id })
+					.from(alertChannels)
+					.where(
+						and(
+							eq(alertChannels.org_id, actor.orgId),
+							eq(alertChannels.type, "email"),
+							sql`${alertChannels.config}->>'audience' = 'owners_and_admins'`,
+							isNull(alertChannels.retired_reason),
+						),
+					)
+					.limit(1);
+				let destinationId = found?.id;
+				if (!destinationId) {
+					await assertRoomFor(tx, "channels", actor.orgId);
+					const [made] = await tx
+						.insert(alertChannels)
+						.values({
+							org_id: actor.orgId,
+							type: "email",
+							name: OWNERS_AND_ADMINS_DESTINATION,
+							config: { audience: "owners_and_admins" },
+							is_verified: true,
+							created_by: actor.userId,
+						})
+						.returning({ id: alertChannels.id });
+					destinationId = made.id;
+				}
+				if (missing.length === 0) return { created: [], destinationId };
+
+				await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`alerts-cap:policies:${actor.orgId}`}, 0))`);
+				if (existing.length + missing.length > ALERT_POLICIES_MAX) {
+					throw new ActionRefusal(
+						"conflict",
+						`Turning on the recommended rules needs room for ${missing.length} more, and this organization can configure at most ${ALERT_POLICIES_MAX} rules. Delete ${existing.length + missing.length - ALERT_POLICIES_MAX} first.`,
+					);
+				}
+				const rules = await tx
+					.insert(alertRules)
+					.values(
+						missing.map((r) => ({
+							org_id: actor.orgId,
+							name: r.name,
+							description: r.description,
+							event_patterns: r.event_patterns,
+							match: r.match,
+							severity: r.severity,
+							created_by: actor.userId,
+						})),
+					)
+					.returning({ id: alertRules.id, name: alertRules.name });
+				await tx
+					.insert(alertRuleChannels)
+					.values(rules.map((r) => ({ rule_id: r.id, channel_id: destinationId })));
+				return { created: rules.map((r) => r.name), destinationId };
+			});
+			invalidateOrgRules(actor.orgId);
+			return outcome;
+		},
+	})({});
 }
 
 // ── Policies ────────────────────────────────────────────────────────────────────
