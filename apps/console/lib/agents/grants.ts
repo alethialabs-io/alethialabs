@@ -16,6 +16,7 @@
 // requests the app left waiting for the person (`voidRequestsOfDisconnectedAgent`), so a disconnect is
 // the answer to a burst of bad requests from one misbehaving agent (approvals final design §1).
 
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { type AgentAppIdentity, agentAppIdentity } from "@/lib/agents/catalog";
 import type { AgentScope } from "@/lib/approvals/types";
@@ -106,7 +107,7 @@ async function voidRequestsOfDisconnectedAgent(db: Tx, orgId: string, userId: st
 	if (stillLive) return;
 	// `expires_at > created_at` is a table check, so a request created in this very millisecond keeps
 	// one millisecond of window, already in the past by the time anyone reads it.
-	await db
+	const voidedApprovals = await db
 		.update(applyApprovals)
 		.set({
 			status: APPLY_APPROVAL_EVENTS.expire.to,
@@ -121,8 +122,9 @@ async function voidRequestsOfDisconnectedAgent(db: Tx, orgId: string, userId: st
 				eq(applyApprovals.requester_credential, "agent_oauth"),
 				eq(applyApprovals.requester_credential_ref, clientId),
 			),
-		);
-	await db
+		)
+		.returning({ id: applyApprovals.id });
+	const voidedChanges = await db
 		.update(accessChangeRequests)
 		.set({
 			status: "expired",
@@ -137,7 +139,11 @@ async function voidRequestsOfDisconnectedAgent(db: Tx, orgId: string, userId: st
 				eq(accessChangeRequests.requester_credential, "agent_oauth"),
 				eq(accessChangeRequests.requester_credential_ref, clientId),
 			),
-		);
+		)
+		.returning({ id: accessChangeRequests.id });
+	// Nobody is waiting on a request that ended: its "Waiting on a person" alert resolves as expired.
+	for (const { id } of voidedApprovals) resolveApprovalWaiting(orgId, "apply", id, "expired");
+	for (const { id } of voidedChanges) resolveApprovalWaiting(orgId, "access_change", id, "expired");
 }
 
 /**
