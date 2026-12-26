@@ -425,6 +425,11 @@ entries:
     lifts: "#10094"
     lane: evidence
   - rule: F2
+    file: apps/console/components/evidence/modals/exception-dialog.tsx
+    count: 1
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
     file: apps/console/components/projects/duplicate-project-dialog.tsx
     count: 1
     lifts: "#10094"
