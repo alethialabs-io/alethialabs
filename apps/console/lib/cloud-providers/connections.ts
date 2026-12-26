@@ -190,6 +190,15 @@ function toStatus(
 				apiTokenSet: !!c.token,
 				selfManaged: !!c.self_managed,
 			};
+		case "ovh":
+			// The console has no save path for an OVHcloud service account yet (#10062), so an OVH
+			// row is at most a pending connection: the project id is all it can carry.
+			return {
+				...base,
+				projectId: c.ovh_project_id ?? undefined,
+				clientId: c.client_id ?? undefined,
+				selfManaged: !!c.self_managed,
+			};
 	}
 }
 

@@ -123,6 +123,26 @@
 			}
 		},
 		{
+			"brand": "OVHcloud",
+			"owner": "OVH SAS",
+			"files": [
+				"packages/assets/static/ovh/favicon_16x16.png",
+				"packages/assets/static/ovh/favicon_32x32.png",
+				"packages/assets/static/ovh/favicon_48x48.png",
+				"packages/assets/static/ovh/favicon_64x64.png",
+				"packages/assets/static/ovh/favicon_128x128.png"
+			],
+			"source": "https://www.ovhcloud.com/apple-touch-icon.png",
+			"retrieved": "2026-12-26",
+			"guidelines": "not located on 2026-12-26",
+			"notes": "The 180x180 apple-touch-icon ovhcloud.com serves (white mark on the #000E9C tile), downscaled to the favicon sizes with macOS sips; not altered otherwise.",
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "No term permitting alteration was found on the owner's pages on 2026-12-26; treated as forbidden, the default for a trademark."
+			}
+		},
+		{
 			"brand": "DigitalOcean",
 			"owner": "DigitalOcean, LLC",
 			"files": [
