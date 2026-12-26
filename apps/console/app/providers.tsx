@@ -12,6 +12,8 @@ import { tenantSegment } from "@/lib/rpc/client";
 import { AnalyticsProvider } from "@/components/providers/analytics-provider";
 import { LocaleRuntime } from "@/components/i18n/locale-runtime";
 import { ConsoleUiWords } from "@/components/i18n/console-ui-words";
+import { Toaster } from "@repo/ui/sonner";
+import { ToastUndoShortcut } from "@/components/feedback/toast-undo-shortcut";
 import { legalUrl } from "@/lib/legal";
 
 /**
@@ -24,6 +26,8 @@ import { legalUrl } from "@/lib/legal";
  * LocaleRuntime puts Zod's messages, the shared schemas' messages and the date controls into the
  * interface language.
  * ConsoleUiWords gives the shared `@repo/ui` primitives their own words in the interface language.
+ * The toast host sits inside it, so a toast's Undo, Retry and Close follow the interface language too;
+ * it is bottom-left, above the bell (feedback system, #10094).
  */
 export function Providers({ children }: { children: React.ReactNode }) {
 	const queryClient = getQueryClient(tenantSegment(usePathname()));
@@ -34,6 +38,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 					<AnalyticsProvider>
 						<LocaleRuntime>{children}</LocaleRuntime>
 					</AnalyticsProvider>
+					{/* closeButton serves the toast.* calls not yet moved to notify; notify draws its own. */}
+					<Toaster closeButton />
+					<ToastUndoShortcut />
 					{/* Bottom-right: bottom-left sits on top of the sidebar profile. */}
 					{process.env.NODE_ENV === "development" ? (
 						<ReactQueryDevtools
