@@ -864,21 +864,22 @@ export function MembersTable() {
   const roleChange = useActionMutation(
     ({ memberId, role }: { memberId: string; role: OrgRole }) =>
       viaAuth(() => authClient.organization.updateMemberRole({ memberId, role })),
-    { invalidates: MEMBERS_READS, successMessage: t("roleUpdated") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const removal = useActionMutation(
     ({ memberId }: { memberId: string }) =>
       viaAuth(() => authClient.organization.removeMember({ memberIdOrEmail: memberId })),
-    { invalidates: MEMBERS_READS, successMessage: t("memberRemoved") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const cancellation = useActionMutation(
     ({ invitationId }: { invitationId: string }) =>
       viaAuth(() => authClient.organization.cancelInvitation({ invitationId })),
-    { invalidates: MEMBERS_READS, successMessage: t("invitationRevoked") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const suspension = useActionMutation(setMemberSuspended, {
     invalidates: MEMBERS_READS,
-    successMessage: (d) => (d.suspended ? t("memberSuspended") : t("memberReactivated")),
+    // The row's status pill changes in place.
+    outcome: { on: "screen" },
   });
   // Re-sending repeats the invitation at its role: Better Auth refreshes the pending row's expiry and
   // sends the email again rather than creating a second invitation.
@@ -887,7 +888,7 @@ export function MembersTable() {
       viaAuth(() => authClient.organization.inviteMember({ email, role, resend: true })),
     {
       invalidates: MEMBERS_READS,
-      successMessage: t("invitationResent"),
+      outcome: { on: "elsewhere", say: () => t("invitationResent") },
     },
   );
   const bulk = useActionMutation(
@@ -899,7 +900,7 @@ export function MembersTable() {
     },
     {
       invalidates: MEMBERS_READS,
-      successMessage: (d) => t("rowsUpdated", { count: d.done }),
+      outcome: { on: "elsewhere", say: (d) => t("rowsUpdated", { count: d.done }) },
       onSuccess: () => setSelected(new Set()),
     },
   );
