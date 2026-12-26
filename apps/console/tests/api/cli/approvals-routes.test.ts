@@ -71,6 +71,10 @@ function row(over: Partial<ApprovalListItem> = {}): ApprovalListItem {
 		approver_user_id: null,
 		approver_name: null,
 		consumed_job_id: null,
+		plan_counts: null,
+		verify_verdict: null,
+		verify_warnings: 0,
+		outcome: null,
 		...over,
 	};
 }
