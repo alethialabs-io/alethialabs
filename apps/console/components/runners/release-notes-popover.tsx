@@ -21,7 +21,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 
 /** Fetches the markdown renderer's chunk (streamdown and its unified pipeline). */
 function loadReleaseNotesMarkdown() {
@@ -97,11 +97,10 @@ export function ReleaseNotesPopover({
     if (!runnerId) return;
     updateRunner.mutate(runnerId, {
       onSuccess: ({ jobId }) => {
-        toast.success(t("queued"), {
-          action: {
-            label: t("viewJob"),
-            onClick: () => router.push(globalHref(orgSlug, `jobs/${jobId}`)),
-          },
+        // The update runs as a job elsewhere (row 3), with a way to it.
+        notify.done(t("queued"), {
+          subject: `runner-update:${runnerId}`,
+          view: { onSelect: () => router.push(globalHref(orgSlug, `jobs/${jobId}`)) },
         });
         setOpen(false);
       },

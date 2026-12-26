@@ -36,7 +36,7 @@ import { MonitorCog, Plus, UserPlus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import type { IssuedScimCredential } from "@/app/server/actions/scim";
 import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { useSsoProvidersQuery } from "@/lib/query/use-sso-query";
@@ -204,9 +204,8 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 					setIssued(null);
 					if (done) {
 						const name = done.name ?? t("theIdp");
-						toast.success(t("connected", { name }), {
-							description: t("connectedDescription", { where: done.name ?? t("yourIdp") }),
-						});
+						// Provisioning starts in the identity provider, so the next step is elsewhere (row 3).
+						notify.done(t("connected", { name, where: done.name ?? t("yourIdp") }), { subject: `scim:${name}` });
 					}
 				}}
 			/>

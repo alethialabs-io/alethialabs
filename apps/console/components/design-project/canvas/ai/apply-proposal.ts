@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { AiProposalParsed } from "@/lib/ai/proposal";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
@@ -12,7 +12,7 @@ import { nodeIndex } from "@/lib/canvas/store/use-board";
 /**
  * A proposal's config patch under the cluster one-writer rule (#5267, #5291): on a cluster, a patch
  * setting `node_size` also clears `instance_types`, and one pinning a type also clears `node_size` —
- * exactly what the inspector and the CLI write. A patch naming both is refused with a toast and
+ * exactly what the inspector and the CLI write. A patch naming both is refused with a problem and
  * skipped (null), as the CLI refuses it. Patches to any other kind pass through unchanged.
  */
 function sizedPatch(
@@ -23,7 +23,7 @@ function sizedPatch(
 	if (node?.data.kind !== "cluster") return patch;
 	const result = applySizingOneWriter(patch);
 	if (!result.ok) {
-		toast.error(result.error);
+		notify.problem(result.error, { subject: `proposal-size:${nodeId}` });
 		return null;
 	}
 	// The rule clears a size with `null` (the CLI upserts, so it must be explicit); the canvas holds
@@ -56,8 +56,10 @@ export function applyProposal(proposal: AiProposalParsed): void {
 			const moved = board.document
 				.getState()
 				.setNodeIdentity(action.nodeId, action.cloudIdentityId, provider);
+			// Not a failure, but something the person must notice and may want to change, so it stays
+			// until it is read (SPEC §2 rule 3); one message per node.
 			for (const w of moved) {
-				toast.warning(w.message);
+				notify.problem(w.message, { subject: `proposal-machine:${action.nodeId}` });
 			}
 		} else if (action.kind === "update_config") {
 			const patch = sizedPatch(action.nodeId, action.patch);
