@@ -13,7 +13,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -237,7 +237,7 @@ describe("the log hook is told whether the job has finished", () => {
 });
 
 describe("what a job's page says beyond its status", () => {
-	it("a plan somebody asked to deploy from shows the request as a wait on a person", () => {
+	it("a plan somebody asked to deploy from shows the request as a wait on a person", async () => {
 		renderPage({
 			data: job({
 				approval: {
@@ -253,6 +253,8 @@ describe("what a job's page says beyond its status", () => {
 				},
 			}),
 		});
+		// The tab asks for the full review first; with no review to read it falls back to the notice.
+		await waitFor(() => expect(document.querySelector('[data-slot="job-approval"]')).not.toBeNull());
 		const notice = document.querySelector('[data-slot="job-approval"]');
 		expect(notice).toHaveTextContent("Waiting for approval");
 		expect(notice).toHaveTextContent("waiting for a person to approve it");
