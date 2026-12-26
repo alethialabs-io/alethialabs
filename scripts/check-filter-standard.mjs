@@ -302,6 +302,17 @@ const ANCHORS = [
  * of these score NOT MEASURED on F7 — the honest verdict for a behaviour nothing ran.
  */
 export const F7_UNDRIVEN = /** @type {const} */ ({
+	queryInboxPage: {
+		file: "apps/console/lib/queries/approvals-inbox.ts",
+		owner: "#10098",
+		why:
+			"it merges two tables (plan approvals and access changes) under the viewer's authorization answers, so " +
+			"driving it through the recording db would need the PDP, the agent policy and both reads faked — and its " +
+			"facet pass is not its own: it is `approvalFacets(tx, org, projects)`, the same pass the DRIVEN " +
+			"`queryApprovalsPage` issues, whose signature takes no filter, plus `accessChangeFacetCounts(db, org)`, " +
+			"which takes none either. tests/integration/approvals-inbox.test.ts asserts against real Postgres that " +
+			"the facets do not move under an operation, environment or credential filter.",
+	},
 	queryProjectsPage: {
 		file: "apps/console/lib/queries/projects.ts",
 		owner: "#7486",
