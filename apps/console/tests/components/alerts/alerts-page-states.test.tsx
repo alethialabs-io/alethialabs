@@ -27,12 +27,16 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/server/actions/alerts", () =>
 	Object.fromEntries(
 		[
+			"acknowledgeAlerts",
 			"addChannel",
 			"createPolicy",
 			"deleteChannel",
 			"deletePolicy",
+			"reopenAlerts",
+			"resolveAlerts",
 			"rotateChannelSecret",
 			"setChannelEnabled",
+			"snoozeAlerts",
 			"togglePolicy",
 			"updateChannel",
 			"updatePolicy",
@@ -68,6 +72,7 @@ const EMPTY_PAGE = { rows: [], universeEmpty: true, facets: { status: [], kinds:
 
 /** An empty first page of the delivery ledger — a keyset page since #7489. */
 const EMPTY_LEDGER = { rows: [], nextCursor: null, facets: { status: [] }, universeEmpty: true };
+const NO_OPEN_ALERTS = { rows: [], nextCursor: null, facets: { severity: [], project: [], signal: [] }, universeEmpty: true };
 
 /** Renders the hub over a fresh client; `seed` puts answers in the cache first, as the prefetch does. */
 function renderHub(seed?: (client: QueryClient) => void) {
@@ -101,6 +106,7 @@ beforeEach(() => {
 	h.handlers["alerts.policies"] = async () => EMPTY_PAGE;
 	h.handlers["alerts.channels"] = async () => EMPTY_PAGE;
 	h.handlers["alerts.deliveries"] = async () => EMPTY_LEDGER;
+	h.handlers["alerts.open"] = async () => NO_OPEN_ALERTS;
 });
 
 describe("AlertsPage — the settings read's four answers", () => {
@@ -153,6 +159,11 @@ describe("AlertsPage — first paint from the prefetched cache (B1)", () => {
 			for (const list of ["policies", "channels"]) {
 				client.setQueryData([["alerts", list], { input: {}, type: "query" }], EMPTY_PAGE);
 			}
+			// Open now is an infinite query holding its first page, as the route prefetches it.
+			client.setQueryData([["alerts", "open"], { input: { view: "open" }, type: "infinite" }], {
+				pages: [NO_OPEN_ALERTS],
+				pageParams: [null],
+			});
 			// The ledger is an infinite query holding its first page, as the route prefetches it.
 			client.setQueryData([["alerts", "deliveries"], { input: {}, type: "infinite" }], {
 				pages: [EMPTY_LEDGER],

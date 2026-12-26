@@ -356,5 +356,58 @@
 		"copy": "Copy secret",
 		"verify": "Your receiver verifies <code>webhook-signature</code> with it, as Standard Webhooks describes, and refuses a <code>webhook-timestamp</code> older than a few minutes.",
 		"done": "I've copied it"
+	},
+	"open": {
+		"title": "Open now",
+		"listLabel": "Open alerts",
+		"asideReachedEveryone": "Every open alert reached everyone on its rule.",
+		"asideMissed": "Every open alert reached someone. {n, plural, one {# alert missed a destination.} other {# alerts missed a destination.}}",
+		"loadFailed": "Couldn't load the open alerts",
+		"freshTitle": "Nothing is watching yet",
+		"freshBody": "Alerts appear here the moment a rule matches. Turn on the recommended rules below to start.",
+		"quietTitle": "Nothing is wrong right now",
+		"quietBody": "Every alert has resolved. New ones appear here the moment a rule matches.",
+		"aboutAlerting": "Alerting",
+		"missed": "missed",
+		"someone": "someone",
+		"stateAcknowledged": "Acknowledged by {who} {when}",
+		"stateSnoozed": "Snoozed until {until}",
+		"stateRepeats": "{n} events since {since}, sent once",
+		"select": "Select {title}",
+		"previewLabel": "Preview",
+		"acknowledge": "Acknowledge",
+		"snooze": "Snooze",
+		"snooze4h": "Snooze 4 hours",
+		"resolve": "Resolve",
+		"snoozeFor": {
+			"1h": "1 hour",
+			"4h": "4 hours",
+			"morning": "Tomorrow morning",
+			"monday": "Monday morning"
+		},
+		"snoozeNote": "Nothing is sent about it until then. If it is still open, it wakes up and tells everyone again.",
+		"acknowledged": "{n, plural, one {Alert acknowledged} other {# alerts acknowledged}}",
+		"snoozed": "{n, plural, one {Alert snoozed until {until}} other {# alerts snoozed until {until}}}",
+		"bulkLabel": "Selected alerts",
+		"selected": "{n} selected",
+		"clearSelection": "Clear selection",
+		"resolvedTitle": "Resolved in the last 7 days",
+		"resolvedLoadFailed": "Couldn't load the resolved alerts",
+		"resolvedNone": "No alert resolved in the last 7 days.",
+		"resolvedReason": {
+			"auto": "Resolved on its own",
+			"person": "Resolved by a person",
+			"rule": "Ended by a rule change"
+		},
+		"severity": {
+			"critical": "Critical",
+			"warning": "Warning",
+			"info": "Info"
+		},
+		"told": {
+			"sent": "{name} took it {when}",
+			"pending": "{name} still trying",
+			"failed": "{name} missed it {when}"
+		}
 	}
 }

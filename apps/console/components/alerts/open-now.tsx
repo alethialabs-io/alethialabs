@@ -1,0 +1,456 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Alerts page · Open now (alerts final design §1 A + C, §3, §5; P2-1). The org's unresolved alerts on
+// top of the page, latest activity first, each saying where it is, who was told, and where it stands.
+//
+// - The list is a `listbox` with ONE tab stop (roving tabindex). `j`/`k`/arrows move the focus, `↵`
+//   or a click opens the in-place preview, `a` acknowledges, `s` snoozes 4 hours, `e` resolves, `x`
+//   selects, `Esc` closes the preview. The keys are answered only while focus is inside the list, so
+//   they never fire while someone types in the filter or a dialog.
+// - Every key is also a visible button: row actions show on hover or focus; on the focused row they
+//   move into the preview, with their key next to them.
+// - Acknowledge and snooze come with Undo (a server-side reopen); resolve does not, because a
+//   resolved alert is closed at its on-call destinations too and cannot be reopened in place.
+// - Resolved alerts of the last 7 days sit behind one disclosure, keyset-paged like every list.
+// - Nothing sits there for nothing: no count, no banner; the aside appears only when there are open
+//   alerts, and the bulk bar only while something is selected.
+
+import { formatDate, formatRelative } from "@repo/format";
+import { Button } from "@repo/ui/button";
+import { Checkbox } from "@repo/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { EmptyState } from "@repo/ui/empty";
+import { notify } from "@repo/ui/notify";
+import { RegionError } from "@repo/ui/region-error";
+import { SectionHeading } from "@repo/ui/section-heading";
+import { Skeleton } from "@repo/ui/skeleton";
+import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
+import { cn } from "@repo/ui/utils";
+import { Bell, Check, ChevronRight, Clock } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { acknowledgeAlerts, reopenAlerts, resolveAlerts, snoozeAlerts } from "@/app/server/actions/alerts";
+import { ListFooter } from "@/components/list/list-footer";
+import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
+import { snoozeChoices } from "@/lib/alerts/triage";
+import { dateLocaleFor } from "@/i18n/locales";
+import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import type { AlertSeverity } from "@/lib/db/schema/enums";
+import { alertsKeys } from "@/lib/query/use-alerts-query";
+import { useKeysetList } from "@/lib/query/use-keyset-list";
+import type { OpenAlertRow } from "@/lib/queries/alerts-open";
+import { orpc } from "@/lib/rpc/client";
+
+/** How a severity reads as a dot: shape and luminance, never a hue (§5). */
+const SEVERITY_TIER: Record<AlertSeverity, StatusTier> = { critical: "failed", warning: "caution", info: "idle" };
+
+/** The Open now section: the unresolved alerts, their preview and triage, and the resolved disclosure. */
+export function OpenNow({ canManage }: { canManage: boolean }) {
+	const t = useTranslations("alerts.open");
+	const locale = dateLocaleFor(useLocale());
+	const open = useKeysetList(orpc.alerts.open, { view: "open" as const });
+	const [historyOpen, setHistoryOpen] = useState(false);
+	const resolved = useKeysetList(orpc.alerts.open, { view: "resolved" as const }, { enabled: historyOpen });
+	const [focus, setFocus] = useState(-1);
+	const [previewId, setPreviewId] = useState<string | null>(null);
+	const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+	const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+	const invalidates = alertsKeys();
+	const reopen = useActionMutation(reopenAlerts, { invalidates });
+	/** Offers Undo for a triage that changed `ids`; Undo reopens them (its failure is the hook's toast). */
+	const offerUndo = (subject: string, message: string, ids: string[]) =>
+		ids.length > 0 &&
+		notify.undoable(message, {
+			subject: `${subject}:${ids.join(",")}`,
+			undo: () => reopen.mutateAsync({ ids }).catch(() => undefined),
+		});
+	const ack = useActionMutation(acknowledgeAlerts, {
+		invalidates,
+		onSuccess: (r) => offerUndo("alerts-ack", t("acknowledged", { n: r.changed.length }), r.changed),
+	});
+	const snooze = useActionMutation(snoozeAlerts, {
+		invalidates,
+		onSuccess: (r, v) =>
+			offerUndo(
+				"alerts-snooze",
+				t("snoozed", { n: r.changed.length, until: formatDate(v.until, "datetime", undefined, locale) }),
+				r.changed,
+			),
+	});
+	// Resolve has no Undo: the row leaving the list is the confirmation, and a resolve also closes
+	// the incident at on-call destinations, which a reopen here would not bring back.
+	const resolve = useActionMutation(resolveAlerts, { invalidates });
+
+	const rows = open.rows;
+	const missed = useMemo(() => rows.filter((a) => a.told.some((d) => d.outcome === "failed")).length, [rows]);
+
+	/** Acknowledges `ids`. */
+	const acknowledge = (ids: string[]) => ack.mutate({ ids });
+	/** Snoozes `ids` until `until`. */
+	const snoozeUntil = (ids: string[], until: Date) => snooze.mutate({ ids, until: until.toISOString() });
+	/** Resolves `ids`. */
+	const resolveIds = (ids: string[]) => resolve.mutate({ ids });
+
+	/** Moves the roving focus to row `i` (clamped) and focuses it. */
+	const moveTo = (i: number) => {
+		if (rows.length === 0) return;
+		const next = Math.max(0, Math.min(rows.length - 1, i));
+		setFocus(next);
+		rowRefs.current[next]?.focus();
+	};
+
+	/** The list's keys (§5): answered only while focus is on a row. */
+	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (event.metaKey || event.ctrlKey || event.altKey) return;
+		const current = rows[focus];
+		const key = event.key;
+		const handled = () => {
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		if (key === "j" || key === "ArrowDown") return handled(), moveTo(focus + 1);
+		if (key === "k" || key === "ArrowUp") return handled(), moveTo(focus - 1);
+		if (key === "Home") return handled(), moveTo(0);
+		if (key === "End") return handled(), moveTo(rows.length - 1);
+		if (key === "Escape" && previewId) return handled(), setPreviewId(null);
+		if (!current) return;
+		if (key === "Enter") return handled(), setPreviewId(previewId === current.id ? null : current.id);
+		if (key === "x" && canManage) return handled(), toggle(current.id);
+		if (!canManage) return;
+		if (key === "a" && current.status === "open") return handled(), acknowledge([current.id]);
+		if (key === "s") return handled(), snoozeUntil([current.id], snoozeChoices(new Date())[1].until);
+		if (key === "e" && resolvableByHand(current)) return handled(), resolveIds([current.id]);
+	};
+
+	/** Adds or removes `id` from the selection. */
+	const toggle = (id: string) =>
+		setSelected((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+
+	// The list's one tab stop: the focused row, or the first when that row has left the list.
+	const tabStop = focus >= 0 && focus < rows.length ? focus : 0;
+
+	/** Runs a bulk action over the selection, then clears it. */
+	const onSelection = (run: (ids: string[]) => void) => {
+		run(chosen);
+		setSelected(new Set());
+	};
+
+	const chosen = rows.filter((a) => selected.has(a.id)).map((a) => a.id);
+
+	const aside =
+		rows.length > 0 ? (missed > 0 ? t("asideMissed", { n: missed }) : t("asideReachedEveryone")) : undefined;
+
+	return (
+		<section aria-labelledby="alerts-open-now" className="space-y-3">
+			<SectionHeading id="alerts-open-now" title={t("title")} description={aside} />
+			{open.isPending ? (
+				<div className="space-y-2" aria-busy="true">
+					<Skeleton className="h-14 w-full" />
+					<Skeleton className="h-14 w-full" />
+				</div>
+			) : open.query.isError && rows.length === 0 ? (
+				<RegionError title={t("loadFailed")} onRetry={() => void open.query.refetch()} />
+			) : rows.length === 0 ? (
+				open.universeEmpty ? (
+					<EmptyState className="border" icon={<Bell />} title={t("freshTitle")} description={t("freshBody")} />
+				) : (
+					<EmptyState className="border" icon={<Check />} title={t("quietTitle")} description={t("quietBody")} />
+				)
+			) : (
+				<div
+					role="listbox"
+					aria-label={t("listLabel")}
+					onKeyDown={onKeyDown}
+					className={cn("divide-y divide-border rounded-md border border-border", open.isPlaceholderData && "opacity-60")}
+				>
+					{rows.map((a, i) => (
+						<OpenAlertItem
+							key={a.id}
+							alert={a}
+							ref={(el) => {
+								rowRefs.current[i] = el;
+							}}
+							tabIndex={i === tabStop ? 0 : -1}
+							focused={focus === i}
+							previewing={previewId === a.id}
+							selected={selected.has(a.id)}
+							canManage={canManage}
+							onFocus={() => setFocus(i)}
+							onOpen={() => setPreviewId(previewId === a.id ? null : a.id)}
+							onToggle={() => toggle(a.id)}
+							onAcknowledge={() => acknowledge([a.id])}
+							onSnooze={(until) => snoozeUntil([a.id], until)}
+							onResolve={() => resolveIds([a.id])}
+						/>
+					))}
+				</div>
+			)}
+			{rows.length > 0 && <ListFooter list={open} />}
+
+			{canManage && chosen.length > 0 && (
+				<div
+					role="toolbar"
+					aria-label={t("bulkLabel")}
+					className="sticky bottom-3 z-10 flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2"
+				>
+					<span className="text-ui-sm text-muted-foreground">{t("selected", { n: chosen.length })}</span>
+					<Button size="sm" variant="ghost" onClick={() => onSelection(acknowledge)}>
+						{t("acknowledge")}
+					</Button>
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={() => onSelection((ids) => snoozeUntil(ids, snoozeChoices(new Date())[1].until))}
+					>
+						{t("snooze4h")}
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => onSelection(resolveIds)}>
+						{t("resolve")}
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+						{t("clearSelection")}
+					</Button>
+				</div>
+			)}
+
+			{!open.isPending && !open.universeEmpty && (
+				<Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
+					<CollapsibleTrigger asChild>
+						<Button variant="ghost" size="sm" aria-expanded={historyOpen}>
+							<ChevronRight className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")} aria-hidden />
+							{t("resolvedTitle")}
+						</Button>
+					</CollapsibleTrigger>
+					<CollapsibleContent className="space-y-2 pt-2">
+						{resolved.isPending ? (
+							<Skeleton className="h-10 w-full" />
+						) : resolved.query.isError && resolved.rows.length === 0 ? (
+							<RegionError title={t("resolvedLoadFailed")} onRetry={() => void resolved.query.refetch()} />
+						) : resolved.rows.length === 0 ? (
+							<p className="text-ui-sm text-muted-foreground">{t("resolvedNone")}</p>
+						) : (
+							<>
+								<ul className="divide-y divide-border rounded-md border border-border">
+									{resolved.rows.map((a) => (
+										<li key={a.id} data-list-item className="flex items-center gap-3 px-3 py-2 text-ui-sm">
+											<StatusBadge status={a.severity} tier={SEVERITY_TIER[a.severity]} showLabel={false} />
+											<span className="font-medium">{a.title}</span>
+											<Where alert={a} />
+											<span className="ml-auto text-muted-foreground">
+												{t(`resolvedReason.${a.resolvedReason === "person" ? "person" : a.resolvedReason === "rule_changed" ? "rule" : "auto"}`)}
+												{" · "}
+												{formatRelative(a.resolvedAt, undefined, locale)}
+											</span>
+										</li>
+									))}
+								</ul>
+								<ListFooter list={resolved} />
+							</>
+						)}
+					</CollapsibleContent>
+				</Collapsible>
+			)}
+		</section>
+	);
+}
+
+/** Whether a person may resolve `alert`: the built-in Destination failing alert ends when the
+ * destination delivers again, never by hand. */
+function resolvableByHand(alert: OpenAlertRow): boolean {
+	return alert.signal !== DESTINATION_FAILING_KEY;
+}
+
+/** "project / environment", or "Alerting" for an alert about alerting itself. */
+function Where({ alert }: { alert: OpenAlertRow }) {
+	const t = useTranslations("alerts.open");
+	const where = [alert.projectName, alert.environmentName].filter(Boolean).join(" / ");
+	return <span className="truncate text-muted-foreground">{where || t("aboutAlerting")}</span>;
+}
+
+/** One row of the list, with its hover actions and, when previewing, its preview. */
+function OpenAlertItem({
+	alert: a,
+	ref,
+	tabIndex,
+	focused,
+	previewing,
+	selected,
+	canManage,
+	onFocus,
+	onOpen,
+	onToggle,
+	onAcknowledge,
+	onSnooze,
+	onResolve,
+}: {
+	alert: OpenAlertRow;
+	ref: (el: HTMLDivElement | null) => void;
+	tabIndex: number;
+	focused: boolean;
+	previewing: boolean;
+	selected: boolean;
+	canManage: boolean;
+	onFocus: () => void;
+	onOpen: () => void;
+	onToggle: () => void;
+	onAcknowledge: () => void;
+	onSnooze: (until: Date) => void;
+	onResolve: () => void;
+}) {
+	const t = useTranslations("alerts.open");
+	const locale = dateLocaleFor(useLocale());
+	const resolvable = resolvableByHand(a);
+	const state =
+		a.status === "acknowledged"
+			? t("stateAcknowledged", { who: a.acknowledgedBy ?? t("someone"), when: formatRelative(a.acknowledgedAt, undefined, locale) })
+			: a.status === "snoozed"
+				? t("stateSnoozed", { until: formatDate(a.snoozedUntil, "datetime", undefined, locale) })
+				: a.events > 1
+					? t("stateRepeats", { n: a.events, since: formatRelative(a.firstAt, undefined, locale) })
+					: null;
+	return (
+		<div data-list-item>
+			<div
+				ref={ref}
+				role="option"
+				aria-selected={focused}
+				tabIndex={tabIndex}
+				onFocus={onFocus}
+				onClick={onOpen}
+				className={cn(
+					"group flex cursor-pointer items-start gap-3 px-3 py-2.5 outline-none focus-visible:bg-muted",
+					selected && "bg-muted",
+				)}
+			>
+				{canManage && (
+					// The checkbox stops the row's click, so ticking it does not also open the preview.
+					<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="pt-0.5">
+						<Checkbox checked={selected} onCheckedChange={onToggle} aria-label={t("select", { title: a.title })} />
+					</span>
+				)}
+				<div className="min-w-0 flex-1 space-y-1">
+					<div className="flex items-center gap-2">
+						<StatusBadge
+							status={a.severity}
+							tier={SEVERITY_TIER[a.severity]}
+							showLabel={false}
+							aria-label={t(`severity.${a.severity}`)}
+						/>
+						<span className="font-medium">{a.title}</span>
+					</div>
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm">
+						<Where alert={a} />
+						{a.told.length > 0 && <span className="text-muted-foreground">·</span>}
+						{a.told.map((d) => (
+							<span key={d.channelId} className="text-muted-foreground">
+								{d.name}
+								{d.outcome === "failed" && <span className="text-foreground"> {t("missed")}</span>}
+							</span>
+						))}
+						{state && <span className="text-muted-foreground">· {state}</span>}
+					</div>
+				</div>
+				{canManage && !previewing && (
+					// The actions stop the row's click, so pressing one does not also open the preview.
+					<span
+						onClick={(e) => e.stopPropagation()}
+						onKeyDown={(e) => e.stopPropagation()}
+						className="flex items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+					>
+						{a.status === "open" && (
+							<Button size="xs" variant="outline" onClick={onAcknowledge}>
+								{t("acknowledge")}
+							</Button>
+						)}
+						<SnoozeMenu onSnooze={onSnooze} iconOnly />
+						{resolvable && (
+							<Button size="icon-xs" variant="ghost" onClick={onResolve} aria-label={t("resolve")}>
+								<Check className="size-3.5" aria-hidden />
+							</Button>
+						)}
+					</span>
+				)}
+				<span className="w-20 shrink-0 text-right text-ui-sm text-muted-foreground">
+					{formatRelative(a.lastAt, undefined, locale)}
+				</span>
+			</div>
+			{previewing && (
+				<section aria-label={t("previewLabel")} className="space-y-3 border-t border-border bg-muted/40 px-3 py-3 text-ui-sm">
+					{a.summary && <p>{a.summary}</p>}
+					{a.told.length > 0 && (
+						<p className="text-muted-foreground">
+							{a.told
+								.map((d) =>
+									t(`told.${d.outcome}`, { name: d.name, when: formatRelative(d.at, undefined, locale) }),
+								)
+								.join(" · ")}
+						</p>
+					)}
+					{canManage && (
+						<div className="flex flex-wrap items-center gap-2">
+							{a.status === "open" && (
+								<Button size="sm" onClick={onAcknowledge}>
+									{t("acknowledge")}
+									<kbd className="ml-2 text-ui-xs text-muted-foreground">a</kbd>
+								</Button>
+							)}
+							<SnoozeMenu onSnooze={onSnooze} />
+							{resolvable && (
+								<Button size="sm" variant="ghost" onClick={onResolve}>
+									{t("resolve")}
+									<kbd className="ml-2 text-ui-xs text-muted-foreground">e</kbd>
+								</Button>
+							)}
+						</div>
+					)}
+				</section>
+			)}
+		</div>
+	);
+}
+
+/** The snooze menu: 1 hour, 4 hours, tomorrow morning, Monday morning. */
+function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: Date) => void; iconOnly?: boolean }) {
+	const t = useTranslations("alerts.open");
+	const locale = dateLocaleFor(useLocale());
+	const [choices, setChoices] = useState(() => snoozeChoices(new Date()));
+	return (
+		<DropdownMenu onOpenChange={(o) => o && setChoices(snoozeChoices(new Date()))}>
+			<DropdownMenuTrigger asChild>
+				{iconOnly ? (
+					<Button size="icon-xs" variant="ghost" aria-label={t("snooze")}>
+						<Clock className="size-3.5" aria-hidden />
+					</Button>
+				) : (
+					<Button size="sm" variant="ghost">
+						{t("snooze")}
+						<kbd className="ml-2 text-ui-xs text-muted-foreground">s</kbd>
+					</Button>
+				)}
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				{choices.map((c) => (
+					<DropdownMenuItem key={c.id} onSelect={() => onSnooze(c.until)}>
+						<span>{t(`snoozeFor.${c.id}`)}</span>
+						<span className="ml-auto pl-4 text-muted-foreground">{formatDate(c.until, "datetime", undefined, locale)}</span>
+					</DropdownMenuItem>
+				))}
+				<p className="max-w-64 px-2 py-1.5 text-ui-xs text-muted-foreground">{t("snoozeNote")}</p>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}

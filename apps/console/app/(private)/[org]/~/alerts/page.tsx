@@ -97,6 +97,7 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
 		queryClient.prefetchQuery(rpc.alerts.policies.queryOptions({ input: filtered.policies })),
 		queryClient.prefetchQuery(rpc.alerts.channels.queryOptions({ input: filtered.channels })),
 		queryClient.prefetchInfiniteQuery(deliveriesFirstPage(rpc, filtered.activity)),
+		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc)),
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isAlertsRead })}>
@@ -112,6 +113,20 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
  */
 function deliveriesFirstPage(rpc: ReturnType<typeof serverOrpc>, query: NormalizedActivityQuery) {
 	return rpc.alerts.deliveries.infiniteOptions({
+		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
+		initialPageParam: null,
+		getNextPageParam: (last) => last.nextCursor,
+	});
+}
+
+/**
+ * The Open now list's first page as an infinite query, keyed exactly as
+ * `useKeysetList(orpc.alerts.open, { view: "open" })` asks for it (components/alerts/open-now.tsx),
+ * so the page paints what is wrong on first paint. The resolved disclosure reads only when opened.
+ */
+function openAlertsFirstPage(rpc: ReturnType<typeof serverOrpc>) {
+	const query = { view: "open" as const };
+	return rpc.alerts.open.infiniteOptions({
 		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
 		initialPageParam: null,
 		getNextPageParam: (last) => last.nextCursor,

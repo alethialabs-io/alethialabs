@@ -35,6 +35,7 @@ import {
 import type { AlertsHub } from "@/components/alerts/alerts-hub";
 import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
 import { ChannelsPanel } from "@/components/alerts/channels-panel";
+import { OpenNow } from "@/components/alerts/open-now";
 import { PoliciesPanel } from "@/components/alerts/policies-panel";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
@@ -159,6 +160,9 @@ export function AlertsPage() {
 			{lapse !== null && !lapse.viewerReadOnly ? (
 				<ReadOnlyStrip body={NOTICE.readOnlyAlerts} canRestore={lapse.canRestore} />
 			) : null}
+
+			{/* Open now sits on top (final design §1 A): what is wrong, before how you get told. */}
+			<OpenNow canManage={(settings.data?.canManage ?? false) && !(settings.data?.readOnly ?? false)} />
 
 			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
 				<SectionHeading

@@ -74,6 +74,7 @@ import {
 	queryAlertDeliveriesPage,
 	queryAlertPoliciesPage,
 } from "@/lib/queries/alerts-lists";
+import { queryOpenAlertsPage } from "@/lib/queries/alerts-open";
 import { queryApprovalsPage } from "@/lib/queries/approvals";
 import { queryServiceTokensPage } from "@/lib/queries/service-tokens";
 import { queryMembersPage } from "@/lib/queries/members";
@@ -151,6 +152,18 @@ const DRIVEN: Record<string, Driver> = {
 		module: "@/lib/queries/alerts-lists",
 		filtered: () => queryAlertDeliveriesPage(ORG, { search: `${NEEDLE}-delivery` }),
 		unfiltered: () => queryAlertDeliveriesPage(ORG),
+	},
+	// Alerts P2-1: the Open now list. Its scope is the org AND the view (unresolved, or resolved in
+	// the last 7 days), which the facet pass keeps; the search and the facets are the client's.
+	queryOpenAlertsPage: {
+		module: "@/lib/queries/alerts-open",
+		filtered: () =>
+			queryOpenAlertsPage(
+				ORG,
+				{ view: "open", search: `${NEEDLE}-alert`, signal: [`${NEEDLE}-signal`] },
+				{ limit: 50 },
+			),
+		unfiltered: () => queryOpenAlertsPage(ORG, { view: "open" }, { limit: 50 }),
 	},
 	// AGT-L2: the approvals list takes the viewer's scoped transaction rather than opening one, so
 	// the recording db is handed in as that transaction; the project list is the viewer's scope.

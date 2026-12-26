@@ -36,6 +36,7 @@ import type { AlertChannelType, AlertSeverity } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
 import type { AlertEventContext, AlertResolvedReason } from "@/types/jsonb.types";
 import { dispatchDeliveries } from "./dispatch";
+import { DESTINATION_FAILING_KEY } from "./signals";
 
 /** The destination types told about every resolve, whatever the rule says: their incident must close. */
 export const ALWAYS_TOLD_ON_RESOLVE: ReadonlySet<AlertChannelType> = new Set<AlertChannelType>(["pagerduty"]);
@@ -192,7 +193,9 @@ export function resolveAlertSafe(
 }
 
 /** A person's change to one alert, refused when the alert is not in a state it applies to. */
-export type AlertChange = { ok: true; alert: Alert } | { ok: false; reason: "not_found" | "resolved" };
+export type AlertChange =
+	| { ok: true; alert: Alert }
+	| { ok: false; reason: "not_found" | "resolved" | "ends_itself" };
 
 /** Reads an alert of the org, or null. */
 async function alertOf(orgId: string, alertId: string): Promise<Alert | null> {
@@ -272,9 +275,23 @@ export async function resolveAlertByPerson(orgId: string, alertId: string, userI
 			resolved_reason: "person",
 			updated_at: new Date(),
 		})
-		.where(and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved")))
+		.where(
+			and(
+				eq(alerts.id, alertId),
+				eq(alerts.org_id, orgId),
+				ne(alerts.status, "resolved"),
+				// Destination failing ends when the destination delivers again: resolving it by hand
+				// would only hide a destination that is still not delivering until its next failure.
+				ne(alerts.signal, DESTINATION_FAILING_KEY),
+			),
+		)
 		.returning();
-	if (!row) return refusalOf(orgId, alertId);
+	if (!row) {
+		const current = await alertOf(orgId, alertId);
+		if (current && current.status !== "resolved" && current.signal === DESTINATION_FAILING_KEY)
+			return { ok: false, reason: "ends_itself" };
+		return { ok: false, reason: current ? "resolved" : "not_found" };
+	}
 	await tellResolved([row], {});
 	return { ok: true, alert: row };
 }

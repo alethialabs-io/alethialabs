@@ -13,7 +13,7 @@ import { authorize } from "@/lib/authz/guard";
 import { ACTIONS, RESOURCES } from "@/lib/authz/registry";
 import type { Actor } from "@/lib/authz/types";
 import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
-import { provisionJobType } from "@/lib/db/schema/enums";
+import { alertSeverity, provisionJobType } from "@/lib/db/schema/enums";
 import {
 	type AlertChannelsPage,
 	type AlertChannelsQuery,
@@ -28,7 +28,18 @@ import {
 import { queryRuleStats, type RuleStats } from "@/lib/alerts/rule-stats";
 import { getServiceDb } from "@/lib/db";
 import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
-import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
+import {
+	type OpenAlertFacets,
+	type OpenAlertRow,
+	type OpenAlertsFilter,
+	queryOpenAlertsPage,
+} from "@/lib/queries/alerts-open";
+import {
+	KEYSET_DEFAULT_LIMIT,
+	type KeysetListPage,
+	type KeysetPageRequest,
+	keysetPageInput,
+} from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
 
 /** Selectable values for the policy "conditions" (match) filters. */
@@ -175,6 +186,19 @@ export async function readRuleStats(): Promise<RuleStats[]> {
 }
 
 /**
+ * One keyset page of the Alerts page's Open now list (lib/queries/alerts-open.ts): the unresolved
+ * alerts, or the ones resolved in the last 7 days, with who was told. `view_alerts`.
+ */
+export async function readOpenAlertsPage({
+	cursor,
+	limit = KEYSET_DEFAULT_LIMIT,
+	...filter
+}: OpenAlertsFilter & Partial<KeysetPageRequest>): Promise<KeysetListPage<OpenAlertRow, OpenAlertFacets>> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return queryOpenAlertsPage(actor.orgId, filter, { cursor, limit });
+}
+
+/**
  * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes its panel's NORMALIZED query
  * (`components/alerts/alerts-query.ts`), so the key the route prefetches and the key the panel asks
  * for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
@@ -191,6 +215,18 @@ export const alertsRouter = {
 	deliveries: query
 		.input(z.object({ search, status: values, ...keysetPageInput() }))
 		.handler(({ input }) => readAlertDeliveriesPage(input)),
+	open: query
+		.input(
+			z.object({
+				view: z.enum(["open", "resolved"]),
+				search,
+				severity: z.array(z.enum(alertSeverity.enumValues)).max(3).optional(),
+				project: z.array(z.uuid()).max(50).optional(),
+				signal: values,
+				...keysetPageInput(),
+			}),
+		)
+		.handler(({ input }) => readOpenAlertsPage(input)),
 	feed: query.handler(() => readAlertsFeed()),
 	ruleStats: query.handler(() => readRuleStats()),
 };
