@@ -163,6 +163,8 @@ export type ShellJob = Pick<
 	| "environment_stage"
 	| "cloud_provider"
 	| "runner_id"
+	// Who started it: the toasts follow only the viewer's own jobs (SPEC §2 row 12, #10094).
+	| "user_id"
 >;
 
 /**
@@ -187,6 +189,7 @@ export async function readRecentJobs(): Promise<ShellJob[]> {
 				error_message: jobs.error_message,
 				project_id: jobs.project_id,
 				runner_id: jobs.runner_id,
+				user_id: jobs.user_id,
 				project_name: projects.project_name,
 				project_slug: projects.slug,
 				environment_name: projectEnvironments.name,

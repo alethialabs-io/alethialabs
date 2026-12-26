@@ -10,7 +10,7 @@
 //
 //   notify.done(say, { subject, view? })        row 3 / 10 / 12: it worked, and the result is elsewhere
 //   notify.undoable(say, { subject, undo })     row 2: a removal the control cannot reverse in place
-//   notify.problem(say, { subject, retry?, check?, ref? })   rows 7 / 8: a one-click action failed
+//   notify.problem(say, { subject, retry?, check?, ref?, view? })   rows 7 / 8 / 12: a one-click action failed, or your job did
 //   notify.afterNavigation(…)                   any of the above, shown once after a hard navigation
 //
 // What the module decides so no caller can:
@@ -72,6 +72,8 @@ export interface ProblemOptions {
 	check?: () => void;
 	/** The support reference of an unexpected failure, shown on its own selectable line. */
 	ref?: string;
+	/** Where the failure can be read (a job you started that failed off-page, row 12). Used only when there is no Retry or Check. */
+	view?: NotifyView;
 }
 
 /** Everything one toast renders. */
@@ -432,6 +434,7 @@ export const notify = {
 			retry: options.retry,
 			check: options.retry ? undefined : options.check,
 			reference: options.ref,
+			view: options.view,
 		});
 	},
 	/**
