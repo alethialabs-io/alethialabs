@@ -47,6 +47,7 @@ import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
+import { notify } from "@repo/ui/notify";
 import { copyText } from "@repo/ui/copy-text";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import {
@@ -83,7 +84,6 @@ import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
 import { currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
@@ -297,8 +297,8 @@ function LoadedPane({
 
 	/** Copies `text` and says so in a toast: a menu closes, so the screen cannot show it. */
 	const copy = async (text: string, done: string) => {
-		if (await copyText(text)) toast.success(done);
-		else toast.error(t("copyFailed"));
+		if (await copyText(text)) notify.done(done, { subject: `jobs:copy:${job.id}` });
+		else notify.problem(t("copyFailed"), { subject: `jobs:copy:${job.id}` });
 	};
 
 	const primaryControl = (() => {

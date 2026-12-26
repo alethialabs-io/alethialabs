@@ -339,7 +339,7 @@
 		"copyId": "Copy job ID",
 		"linkCopied": "Link copied",
 		"idCopied": "Job ID copied",
-		"copyFailed": "Couldn't copy — select and copy it by hand",
+		"copyFailed": "Couldn't copy it. Select it and copy it by hand.",
 		"viewInputs": "View inputs",
 		"openEvidence": "Open in Evidence",
 		"openProject": "Open project",
