@@ -7,8 +7,14 @@
 // skeleton and a `RegionError` here as those reads ship.
 
 import { EmptyState } from "@repo/ui/empty";
+import { RegionError } from "@repo/ui/region-error";
 
 /** Nothing to show in this window yet, and why. */
 export function WindowEmpty({ title, description }: { title: string; description: string }) {
 	return <EmptyState level={3} title={title} description={description} className="border-0 py-10" />;
+}
+
+/** The window's own read failed: what failed, and a retry. The page behind is untouched. */
+export function WindowError({ title, description, onRetry }: { title: string; description: string; onRetry: () => void }) {
+	return <RegionError title={title} description={description} onRetry={onRetry} />;
 }
