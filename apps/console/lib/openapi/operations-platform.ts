@@ -523,6 +523,43 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/alerts/raised",
+		operationId: "listRaisedAlerts",
+		tag: "Alerts",
+		summary: "List raised alerts",
+		description:
+			"One page of the alerts the organization's rules raised, latest activity first, with the console's keyset cursor. Each carries where it stands (`open`, `acknowledged`, `snoozed`, `resolved`), how many times it fired, what it is about and `console_path`, where a person acts on it. Read-only: no API acknowledges, snoozes or resolves an alert.",
+		permission: { action: "view_alerts", resource: "alert" },
+		query: [
+			{
+				name: "status",
+				description: "Only alerts in these statuses: `open`, `acknowledged`, `snoozed`, `resolved`. Repeat it or separate values with commas. Omitted: every status.",
+				schema: z.string(),
+			},
+			{ name: "project", description: "Only alerts about this project, by id.", schema: z.string() },
+			{ name: "environment", description: "Only alerts about this environment, by id.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50. A larger value is refused, not clamped.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [uncontracted("`alerts`, one page, and `next_cursor`, null on the last page."), badRequest, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/alerts/raised/{id}",
+		operationId: "getRaisedAlert",
+		tag: "Alerts",
+		summary: "Get a raised alert",
+		description: "One alert with its summary and `console_path`. Read-only.",
+		permission: { action: "view_alerts", resource: "alert" },
+		pathParameters: { id: "The alert's id, as `GET /api/cli/alerts/raised` lists it." },
+		responses: [
+			uncontracted("`alert`, the alert in full, with `console_path`."),
+			{ status: 404, description: "The organization has no alert by that id." },
+			serverError,
+		],
+	},
+	{
+		method: "get",
 		path: "/api/cli/channels",
 		operationId: "listChannels",
 		tag: "Alerts",
