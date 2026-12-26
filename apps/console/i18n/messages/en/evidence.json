@@ -8,169 +8,512 @@
 		"description": "We couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
 		"retry": "Try again"
 	},
-	"page": {
-		"receiptSaved": "Receipt saved as {fileName}",
-		"receiptFailed": "Couldn't save the receipt. Try again.",
-		"loadFailedTitle": "Couldn't load evidence",
-		"loadFailedDescription": "Something went wrong fetching your environment evidence. Check your connection and try again.",
-		"searchPlaceholder": "Filter by project or environment…",
-		"environments": "Environments",
-		"noun": "environments"
-	},
-	"funnel": {
-		"cloud": "Cloud",
-		"stage": "Stage",
-		"status": "Status"
-	},
-	"statusFacet": {
-		"failing": "Failing",
-		"drifted": "Drifted",
-		"vulns": "Crit / high vulns",
-		"waived": "Active waivers",
-		"unverified": "Not verified",
-		"notEvaluable": "Not evaluable",
-		"driftUnknown": "Drift unknown",
-		"securityUnknown": "Unscanned"
-	},
 	"empty": {
 		"title": "No environments yet",
 		"description": "Evidence appears once a project provisions its first environment. Create a project to start proving your infrastructure.",
 		"create": "Create a project",
 		"subject": "evidence"
 	},
-	"marks": {
-		"notVerified": "Not verified",
-		"verified": "Verified",
-		"warnings": "Warnings",
-		"failing": "Failing",
-		"notEvaluable": "Not evaluable",
-		"notScanned": "Not scanned",
-		"inSync": "In sync",
-		"drifted": "{count} drifted",
-		"critical": "{count} critical",
-		"high": "{count} high",
-		"low": "{count} low",
-		"clean": "Clean",
-		"anchored": "Anchored",
-		"signed": "Signed",
-		"unsigned": "Unsigned",
-		"notScannedNoScanner": "Not scanned · no Trivy Operator",
-		"scanPending": "Scan pending",
-		"noReports": "No reports yet",
-		"destroyed": "Destroyed"
+	"page": {
+		"loadFailedTitle": "Couldn't load evidence",
+		"loadFailedDescription": "Something went wrong fetching your environment evidence. Check your connection and try again.",
+		"searchPlaceholder": "Filter by project or environment…",
+		"noun": "environments"
 	},
-	"table": {
-		"environment": "Environment",
-		"verify": "Verify",
-		"drift": "Drift",
-		"security": "Security",
-		"receipt": "Receipt",
-		"checked": "Checked",
-		"openDetail": "Open detail"
+	"facets": {
+		"state": "State",
+		"project": "Project",
+		"cloud": "Cloud",
+		"stateOption": {
+			"stopped": "Deploy stopped",
+			"drift": "Drifted",
+			"exception": "With an exception",
+			"never": "Never verified",
+			"matches": "In line"
+		}
 	},
-	"help": {
-		"verify": {
-			"title": "Verification",
-			"body": "Between plan and apply, the elench gate checks the plan for keyless access, least-privilege IAM, and OIDC-subject-bound trust. A hard failure blocks the apply. “Not verified” means no plan has run the gate against this environment yet."
+	"list": {
+		"label": "Environments",
+		"needsAttention": "Needs attention",
+		"inLine": "In line",
+		"allInLine": "All in line",
+		"marker": {
+			"stopped": "Stopped",
+			"drifted": "Drifted",
+			"ending": "Ends {days}d",
+			"never": "Never"
+		},
+		"line": {
+			"destroyed": "Torn down. Nothing runs here any more.",
+			"never": "Never verified. No plan or deploy has been checked here yet.",
+			"stopped": "The last deploy stopped: {check} failed {when}.",
+			"drifted": "{count, plural, one {# resource} other {# resources}} changed outside Alethia, found {when}.",
+			"appliedUnsigned": "Applied {day}, receipt not signed",
+			"matches": "Matches what was applied on {day}",
+			"planChecked": "Last plan checked {day}, nothing applied with a receipt",
+			"driftNever": "drift never checked",
+			"withException": "with an exception until {day}",
+			"vulns": "{count, plural, one {# critical or high vulnerability} other {# critical or high vulnerabilities}} in running images",
+			"appliedSigned": "Applied {day} with a signed receipt"
+		}
+	},
+	"checks": {
+		"keyless": {
+			"name": "Keyless credentials",
+			"meaning": "No static cloud keys are created.",
+			"todo": {
+				"aws": "Remove the aws_iam_access_key and let workloads assume a role through OIDC federation. Then plan again.",
+				"gcp": "Remove the google_service_account_key and use Workload Identity. Then plan again.",
+				"azure": "Remove the application or service principal password and add a federated identity credential. Then plan again.",
+				"alibaba": "Remove the alicloud_ram_access_key and use RRSA (AssumeRoleWithOIDC). Then plan again.",
+				"hetzner": "Remove the static key from the design and use the cloud's federated identity. Then plan again.",
+				"other": "Remove the static key from the design and use the cloud's federated identity. Then plan again."
+			}
+		},
+		"fed": {
+			"name": "Federation bound to a subject",
+			"meaning": "Federated trust names who may use it.",
+			"todo": {
+				"aws": "Add a StringEquals condition on the token's sub claim to the role's trust policy, naming the one workload. Then plan again.",
+				"gcp": "Set an attribute_condition on the workload identity pool provider. Then plan again.",
+				"azure": "Set an exact subject on the federated identity credential, never a wildcard. Then plan again.",
+				"alibaba": "Add an oidc:sub condition with StringEquals to the RAM role's trust policy. Then plan again.",
+				"hetzner": "Bind the federated trust to one exact subject. Then plan again.",
+				"other": "Bind the federated trust to one exact subject. Then plan again."
+			}
+		},
+		"lp": {
+			"name": "Least privilege",
+			"meaning": "No admin-level or wildcard grants.",
+			"todo": {
+				"aws": "Replace the wildcard or administrator policy with the actions and resources the workload uses. Then plan again.",
+				"gcp": "Bind only the roles the deployer needs, such as roles/container.admin and roles/iam.serviceAccountUser, instead of roles/owner or roles/editor. Then plan again.",
+				"azure": "Assign a narrower role than Owner or Contributor, scoped to the resource group it needs. Then plan again.",
+				"alibaba": "Replace the admin or wildcard RAM policy with the actions the workload uses. Then plan again.",
+				"hetzner": "Grant only the permissions the workload uses. Then plan again.",
+				"other": "Grant only the permissions the workload uses. Then plan again."
+			}
+		},
+		"fw": {
+			"name": "Servers behind a firewall",
+			"meaning": "Every server has a firewall in front of it.",
+			"todo": {
+				"aws": "Put a firewall in front of every server. Then plan again.",
+				"gcp": "Put a firewall in front of every server. Then plan again.",
+				"azure": "Put a firewall in front of every server. Then plan again.",
+				"alibaba": "Put a firewall in front of every server. Then plan again.",
+				"hetzner": "Attach an hcloud_firewall to every server, by firewall_ids or a firewall attachment. Then plan again.",
+				"other": "Put a firewall in front of every server. Then plan again."
+			}
+		},
+		"ssh": {
+			"name": "No world-open SSH",
+			"meaning": "SSH is not open to the whole internet.",
+			"todo": {
+				"aws": "Limit SSH to the addresses that need it. Then plan again.",
+				"gcp": "Limit SSH to the addresses that need it. Then plan again.",
+				"azure": "Limit SSH to the addresses that need it. Then plan again.",
+				"alibaba": "Limit SSH to the addresses that need it. Then plan again.",
+				"hetzner": "Limit the firewall rule for port 22 to the addresses that need it, or remove it. Then plan again.",
+				"other": "Limit SSH to the addresses that need it. Then plan again."
+			}
+		},
+		"matches": {
+			"name": "Matches what was deployed",
+			"meaning": "The last drift check found the cloud as the apply left it."
+		},
+		"vulns": {
+			"name": "No critical or high vulnerabilities",
+			"meaning": "The image scan of what runs found none."
+		}
+	},
+	"chain": {
+		"scope": "{env} · {cloud} · {region}",
+		"more": "More actions for this environment",
+		"copyLink": "Copy link to this chain",
+		"openProject": "Open project",
+		"checkDriftNow": "Check drift now",
+		"recheckQueued": "Drift check queued. The chain updates when it finishes.",
+		"linkCopied": "Link copied",
+		"linkCopyFailed": "Couldn't copy the link. Copy it from the address bar.",
+		"chainLabel": "Chain of custody",
+		"ghostSteps": "Planned · Checked before apply · Applied and signed · Checked after apply · Kept checking",
+		"lastRecorded": "Last recorded {when}.",
+		"primary": {
+			"seeFailed": "See what failed",
+			"reviewChanges": "Review the changes",
+			"reviewException": "Review the exception",
+			"previewDeploy": "Preview a deploy"
+		},
+		"sr": {
+			"done": "Step done",
+			"failed": "Step failed",
+			"warn": "Step passed with a warning",
+			"notHappened": "Did not happen",
+			"break": "Break: drift starts here"
+		},
+		"planned": "Planned",
+		"plannedBody": "Plan digest {digest}.",
+		"plannedNoDigest": "No plan digest was recorded.",
+		"stoppedBefore": "Stopped before apply",
+		"checkedBefore": "Checked before apply",
+		"stopBody": "{check} failed. Checks are fail-closed, so nothing ran.",
+		"allPassed": "{count, plural, one {The check passed} other {All # checks passed}}: {names}.",
+		"someNotPassed": "{pass} of {total} passed, {warn} with a warning, {gap} couldn't be judged.",
+		"showChecks": "Show checks",
+		"exceptionTag": "Passed with an exception · view",
+		"approvalSkipped": "Approval",
+		"applySkipped": "Deploy",
+		"didNotHappen": "Did not happen.",
+		"appliedUnsigned": "Applied, not signed",
+		"appliedSigned": "Applied and signed",
+		"appliedBody": {
+			"platform": "Applied by {runner}. The receipt is signed with Alethia's runner key, and the signature matches.",
+			"org": "Applied by {runner}. The receipt is signed with your organization's key, and the signature matches.",
+			"self": "Applied by {runner}. The receipt is signed with a key nobody vouches for.",
+			"unsigned": "Applied by {runner}. The runner had no signing key, so the receipt is not signed.",
+			"altered": "Applied by {runner}. The receipt's signature does not match it."
+		},
+		"aRunner": "a runner",
+		"openReceipt": "Open receipt",
+		"checkedAfter": "Checked after apply",
+		"afterBody": {
+			"pass": "Run again against the applied state: everything passed.",
+			"fail": "Run again against the applied state: a check failed.",
+			"warn": "Run again against the applied state: passed with a warning.",
+			"not_evaluable": "Run again against the applied state: some checks couldn't be judged."
+		},
+		"rejudged": "{names} couldn't be judged on the plan and passed here.",
+		"keptChecking": "Kept checking",
+		"keptBody": "The last drift check, {when}, found it as applied.",
+		"changedOutside": "Changed outside Alethia",
+		"breakBody": "{count, plural, one {# resource} other {# resources}} no longer match the apply.",
+		"deleted": "deleted outside Alethia",
+		"changedAttrs": "changed: {names}",
+		"moreResources": "and {count} more",
+		"reviewChanges": "Review the changes",
+		"approved": "Approved",
+		"approvedBy": "Approved by {name}.",
+		"approvedSomeone": "Approved; the approver's name is not on record.",
+		"stillRuns": "Still runs what was applied on {day}",
+		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds.",
+		"history": "History"
+	},
+	"truth": {
+		"stopped": {
+			"title": "The last deploy stopped before it changed anything.",
+			"why": "{check} failed on the plan of {when}. Checks are fail-closed, so nothing ran."
+		},
+		"drifted": {
+			"title": "{count, plural, one {# resource} other {# resources}} changed outside Alethia.",
+			"why": "The drift check of {when} found them. The rest still matches the apply."
+		},
+		"ending": {
+			"title": "Runs with an exception that ends on {when}.",
+			"why": "After that, the next deploy stops on the excepted check unless the design is fixed."
+		},
+		"never": {
+			"title": "Nothing to prove yet.",
+			"why": "No plan or deploy has been checked in this environment."
+		},
+		"destroyed": {
+			"title": "This environment was torn down.",
+			"why": "Its receipts stay on record; nothing runs here to check."
+		},
+		"appliedSigned": {
+			"title": "Runs what was applied on {when}.",
+			"why": "The checks passed and the receipt is signed."
+		},
+		"appliedUnsigned": {
+			"title": "Runs what was applied on {when}.",
+			"why": "The checks passed, but the receipt is not signed."
+		},
+		"appliedAltered": {
+			"title": "Runs what was applied on {when}.",
+			"why": "The checks passed, but the receipt's signature doesn't match it."
+		},
+		"planPassed": {
+			"title": "The last plan passed every check on {when}.",
+			"why": "No apply with a receipt is on record yet."
+		},
+		"planWarned": {
+			"title": "The last plan passed with a warning on {when}.",
+			"why": "No apply with a receipt is on record yet."
+		},
+		"planNotEvaluable": {
+			"title": "The last plan couldn't be fully judged on {when}.",
+			"why": "Some checks need the applied state to decide."
 		},
 		"drift": {
-			"title": "Drift",
-			"body": "A refresh-only plan compares the live cloud against the state Alethia provisioned. “In sync” means nothing diverged; a count means that many managed resources changed outside Alethia. “Not scanned” means no drift scan has run yet."
-		},
-		"security": {
-			"title": "Security scan",
-			"body": "Reads Trivy-Operator vulnerability reports from the cluster and rolls up critical / high / medium / low findings. “Not scanned · no Trivy Operator” means the add-on isn’t installed on that environment — scanning is opt-in on every plan; add Trivy Operator from the environment’s add-ons. “Scan pending” and “No reports yet” mean it is installed and has not reported yet. Never a silent all-clear."
-		},
-		"receipt": {
-			"title": "Evidence receipt",
-			"body": "On every apply, Alethia seals a receipt binding the exact plan (SHA-256), the verdict, and the control-catalog version. Signed with an ed25519 key it becomes tamper-evident and verifiable offline. “—” means no apply has sealed one yet."
-		},
-		"waiver": {
-			"title": "Waiver",
-			"body": "An authorized, time-boxed pass of a specific failing control so a fail-closed apply can proceed deliberately — recorded with who, why, and when it expires, and sealed into the receipt as an exception."
+			"never": "Drift has never been checked.",
+			"matched": "The last drift check, {last}, matched.",
+			"changed": "The last drift check found changes."
 		}
 	},
-	"waivers": {
-		"heading": "Recorded waivers",
-		"viewJob": "View job",
-		"active": "Active",
-		"expired": "Expired",
-		"expiresPrefix": "Expires",
-		"noExpiry": "No expiry",
-		"loadFailedTitle": "Couldn't load the waivers",
-		"loadFailedDescription": "The recorded waivers could not be read.",
-		"emptyTitle": "No waivers",
-		"emptyDescription": "Every apply cleared the gate without an override.",
-		"refreshFailed": "Couldn't refresh — showing earlier waivers",
-		"tryAgain": "Try again",
-		"colWaived": "Waived",
-		"colReason": "Reason",
-		"colRecorded": "Recorded",
-		"colStatus": "Status"
+	"receipt": {
+		"backToHistory": "History",
+		"titleNone": "Receipt",
+		"emptyTitle": "No receipt yet",
+		"emptyDescription": "A receipt is sealed when a plan or deploy is checked here.",
+		"saved": "Saved as {fileName}",
+		"saveFailed": "Couldn't save the file. Try again.",
+		"titleApply": "Receipt · apply of {day}",
+		"titlePlan": "Receipt · plan of {day}",
+		"badgeUnsigned": "Not signed",
+		"badgeAltered": "Doesn't match",
+		"badgeSigned": "Signed",
+		"statement": {
+			"platform": {
+				"title": "Signed with Alethia's runner key.",
+				"detail": "The signature matches this receipt, so nothing in it has changed since {day}. It shows that Alethia recorded this apply. It does not hold up against Alethia itself: that needs a key your organization holds, which receipts can't be signed with yet."
+			},
+			"org": {
+				"title": "Signed with your organization's key.",
+				"detail": "The signature matches this receipt and binds it to a key your organization registered, so nothing in it has changed since {day}."
+			},
+			"self": {
+				"title": "Signed, with a key nobody vouches for.",
+				"detail": "The signature matches the key inside the receipt, but neither Alethia nor your organization registered that key, so it doesn't show who signed."
+			},
+			"unsigned": {
+				"title": "Not signed.",
+				"detail": "The runner had no signing key, so this receipt carries no signature. It records what ran on {day}, but nothing shows it wasn't changed afterwards."
+			},
+			"altered": {
+				"title": "The signature doesn't match this receipt.",
+				"detail": "The receipt was changed after it was signed, or signed with another key. Don't rely on it as proof."
+			}
+		},
+		"groupHappened": "What happened",
+		"ran": "What ran",
+		"ranDeploy": "Deploy job",
+		"ranPlan": "Plan job",
+		"when": "When",
+		"runner": "Runner",
+		"groupBinds": "What binds it",
+		"digest": "Plan digest",
+		"checks": "Checks",
+		"verdict": {
+			"pass": "Passed before apply",
+			"fail": "Failed before apply",
+			"warn": "Passed with a warning before apply",
+			"not_evaluable": "Partly judged before apply"
+		},
+		"afterApply": "after apply: {verdict}",
+		"showChecks": "Show checks",
+		"exception": "Exception",
+		"exceptionEnds": "Ends {when}",
+		"groupPublic": "Public record",
+		"log": "Transparency log",
+		"logEntry": "Entry {index} in the public log",
+		"open": "Open",
+		"opensNewTab": "(opens in a new tab)",
+		"groupDetail": "Signature and versions",
+		"signature": "Signature",
+		"versions": "Versions",
+		"versionsValue": "OpenTofu {tofu} · checks {catalog}",
+		"receiptVersion": "Receipt format",
+		"howTitle": "How to check this yourself",
+		"how1": "Download the receipt and the public key. You don't need an Alethia account.",
+		"how2": "Any Ed25519 tool can check that the signature matches the receipt's canonical JSON under that key.",
+		"how3": "The transparency log entry shows the receipt was recorded publicly at the time it says.",
+		"downloadKey": "Download public key",
+		"download": "Download receipt",
+		"historicalMissingTitle": "That receipt is not in the history",
+		"historicalMissingDescription": "Open it again from History."
 	},
-	"drawer": {
-		"eyebrow": "Evidence detail",
-		"viewJob": "View job",
-		"report": "Report",
-		"receipt": "Receipt",
-		"drift": "Drift",
-		"learnMore": "Learn more",
-		"security": "Security"
-	},
-	"driftTab": {
-		"emptyTitle": "No drift scan recorded",
-		"emptyDescription": "Drift posture appears once a refresh-only plan runs against this environment and compares the cloud with the provisioned state.",
-		"inSync": "In sync — no managed resource has drifted. Scanned {when}.",
-		"diverged": "{count, plural, one {# resource diverged from the provisioned state. Scanned {when}.} other {# resources diverged from the provisioned state. Scanned {when}.}}"
-	},
-	"reportTab": {
-		"blindSpot": "Blind spot",
-		"emptyTitle": "No verification report yet",
-		"emptyDescription": "Evidence is generated when a plan runs against this environment — the verify gate evaluates every control over the plan and records the verdict here.",
-		"openProject": "Open project",
-		"controls": "Controls",
-		"activeWaivers": "Active waivers touching this environment",
-		"viewJob": "View job"
-	},
-	"receiptTab": {
-		"emptyTitle": "No receipt sealed",
-		"emptyDescription": "Receipts are produced when a verified plan is applied — a signed receipt attests the verdict is reproducible given the same plan.",
-		"signed": "Signed receipt",
-		"unsigned": "Unsigned receipt",
-		"download": "Download",
-		"signingKey": "signing key",
-		"runnerHeld": "runner-held",
-		"signature": "signature",
-		"receiptVersion": "receipt version",
-		"catalog": "catalog",
-		"provider": "provider",
-		"evaluated": "evaluated",
-		"transparencyLog": "transparency log",
-		"anchored": "anchored",
-		"anchoredTitle": "Anchored in a transparency log",
-		"anchoredBody": "This receipt’s digest was entered into an append-only Rekor log (entry <code>#{index}</code>), so any third party can confirm offline that it existed and was not altered — no callback to Alethia.",
-		"viewLogEntry": "View log entry",
-		"sealedException": "Sealed exception",
-		"enableTitle": "Enable signed receipts",
-		"enableBody": "Set an ed25519 signing key on the runner and every future receipt becomes tamper-evident and verifiable offline — even the platform key upgrades “trust the database row” to “cryptographically bound to this plan”.",
-		"howToEnable": "How to enable signing",
-		"disclaimer": "A receipt attests that this verdict is reproducible given the same plan — not a proof of compliance. The signing key is held by the runner that executed the job; anchor it with a customer-controlled key or a transparency log to strengthen the root of trust."
-	},
-	"securityTab": {
-		"absentTitle": "Not scanned: no Trivy Operator",
-		"absentDescription": "Security findings come from the Trivy Operator add-on's vulnerability reports. This environment does not have it, so nothing has been scanned. It is available on every plan: add it from the environment's add-ons and deploy, and its first reports appear here.",
-		"openToAdd": "Open the environment to add it",
-		"pendingTitle": "Scan pending",
-		"notScannedTitle": "Not scanned",
-		"pendingDescription": "Trivy Operator is installed on this environment. It scans the cluster's workloads in the background; the next deploy or drift check reads its reports.",
-		"notScannedDescription": "No security scan has been recorded for this environment.",
-		"summary": "{mark} — {count, plural, one {# report} other {# reports}} read {when}.",
-		"noReports": "Trivy Operator is installed but has not written a vulnerability report yet. That is not an all-clear: it scans in the background, and the next deploy or drift check reads what it found.",
+	"checksWindow": {
+		"matchesNever": "Drift has never been checked here.",
+		"matchesYes": "The last drift check, {when}, found it as applied.",
+		"matchesNo": "{count, plural, one {# resource} other {# resources}} changed outside Alethia.",
+		"vulnsNever": "No image scan is on record.",
+		"vulnsCounts": "{critical} critical and {high} high in running images.",
+		"result": {
+			"passed": "Passed",
+			"failed": "Failed",
+			"excepted": "Failed · excepted",
+			"notJudged": "Couldn't be judged",
+			"warning": "Passed · warning"
+		},
+		"titleAfter": "Checks after the apply of {day}",
+		"titleBefore": "Checks on the plan of {day}",
+		"phaseLabel": "Which checks",
+		"phaseBefore": "Before apply",
+		"phaseAfter": "After apply",
+		"stoppedTitle": "The deploy stopped before it changed anything.",
+		"stoppedDetail": "{count, plural, one {One check failed} other {# checks failed}}, and checks are fail-closed. What runs now was not changed.",
+		"emptyTitle": "No checks recorded",
+		"emptyDescription": "These checks run on every plan.",
+		"blindSpot": "No check here sees resources created outside this plan, permission boundaries, or organization policies. A pass means the plan holds none of the patterns listed, not that the cloud is compliant.",
+		"openDesign": "Open the design",
+		"found": "Found",
+		"lookedAt": "Looked at",
+		"whyNot": "Why not",
+		"coverage": "Not covered",
+		"exception": "Exception",
+		"exceptionUntil": "Until {when}.",
+		"exceptionOpen": "Open-ended.",
+		"viewException": "View exception",
+		"toClose": "To close it:",
+		"whatToDo": "What to do:",
+		"controlLine": "Control {id} · {severity}",
 		"severity": {
-			"critical": "Critical",
-			"high": "High",
-			"medium": "Medium",
-			"low": "Low"
+			"high": "high severity",
+			"medium": "medium severity",
+			"low": "low severity"
+		},
+		"deployWithException": "Deploy with an exception…"
+	},
+	"driftWindow": {
+		"recheckQueued": "Drift check queued. This updates when it finishes.",
+		"titleNever": "Drift",
+		"neverTitle": "Drift never checked",
+		"neverDescription": "A drift check compares what Alethia deployed with what runs in the cloud.",
+		"checkNow": "Check now",
+		"redeployTitle": "Redeploy to restore",
+		"back": "Back",
+		"redeployLead": "A redeploy puts back what the design says, undoing the {count, plural, one {# resource} other {# resources}} changed outside Alethia.",
+		"stage": {
+			"plan": {
+				"title": "Plan",
+				"detail": "Alethia plans the design against what runs now. The plan shows each change before anything happens."
+			},
+			"checks": {
+				"title": "Checks",
+				"detail": "The plan is checked like every plan. A failed check stops it before it changes anything."
+			},
+			"review": {
+				"title": "Review and apply",
+				"detail": "You review the plan on its job page and start the deploy. If an approval is required, the deploy waits for it."
+			}
+		},
+		"keepChange": "To keep a change instead, put it in the design. The next plan then matches it.",
+		"planRedeploy": "Plan the redeploy",
+		"titleInSync": "Matches the apply",
+		"title": "Changed outside Alethia",
+		"badgeInSync": "In sync",
+		"badgeDrifted": "{count, plural, one {# resource} other {# resources}}",
+		"verdictInSync": "The last drift check found the cloud as the apply left it.",
+		"verdictDrifted": "{count, plural, one {# resource} other {# resources}} no longer match the apply.",
+		"lastCheck": "Last check",
+		"resourcesLabel": "{count, plural, one {Changed resource} other {Changed resources}}",
+		"deleted": "Deleted outside Alethia",
+		"changedAttrs": "Changed: {names}",
+		"changedUnknown": "Changed; the attributes weren't recorded.",
+		"honesty": "Only the names of changed attributes are kept, never their values: values can hold secrets. A drift check compares what Alethia deployed with the cloud. It can't see resources created there by other means.",
+		"recheck": "Re-check now",
+		"redeploy": "Redeploy to restore…",
+		"firstDetected": "First detected",
+		"sinceApply": "Since the apply"
+	},
+	"exceptionWindow": {
+		"title": "Exception",
+		"emptyTitle": "No exception in force",
+		"emptyDescription": "It may have ended. Ended exceptions stay in the receipts they were sealed into.",
+		"badgeEnding": "Ending soon",
+		"badgeInForce": "In force",
+		"inForceUntil": "In force until {when}.",
+		"inForceOpen": "In force, with no end set.",
+		"endsRelative": "It ends {when}.",
+		"check": "Check",
+		"found": "Found",
+		"why": "Why",
+		"recorded": "Recorded",
+		"sealed": "Sealed into",
+		"sealedValue": "The receipt of this deploy.",
+		"openReceipt": "Open receipt",
+		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed.",
+		"close": "Close",
+		"end": "End exception…",
+		"endTitle": "End this exception",
+		"back": "Back",
+		"endLead": "Ending it takes effect now and cannot be undone.",
+		"endDetail": "Nothing changes in the running environment. The next deploy stops on this check unless the design is fixed. The exception stays on record, with who ended it and why.",
+		"noteLabel": "Note (optional)",
+		"notePlaceholder": "Why it ends now, for the activity log",
+		"endConfirm": "End exception",
+		"endedToast": "Exception ended",
+		"new": {
+			"title": "Deploy with an exception",
+			"badgeFailed": "Failed",
+			"nothingTitle": "Nothing to make an exception for",
+			"nothingDescription": "The latest attempt on this environment did not stop on a failed check.",
+			"whatLabel": "What you are excepting",
+			"controlsRequired": "Choose at least one check.",
+			"whyLabel": "Why it is acceptable",
+			"whyPlaceholder": "For example: the bucket is replaced next week, tracked in the migration plan",
+			"whyHelp": "Anyone who reads the receipt sees this.",
+			"reasonRequired": "Say why. Anyone who reads the receipt sees it.",
+			"reasonTooLong": "Keep it under 500 characters.",
+			"howLongLabel": "How long",
+			"preset": {
+				"24": "24 hours",
+				"72": "3 days",
+				"168": "7 days"
+			},
+			"presetCustom": "Custom",
+			"endsAtLabel": "Ends at (your time)",
+			"endRequired": "Choose when it ends.",
+			"capDays": "{count, plural, one {# day} other {# days}}",
+			"capHours": "{count, plural, one {# hour} other {# hours}}",
+			"endsLine": "Ends {when}. Your organization allows up to {cap}.",
+			"capLine": "Your organization allows up to {cap}.",
+			"lengthRefused": {
+				"invalid": "Choose when it ends.",
+				"too-short": "An exception lasts at least an hour.",
+				"over-cap": "That is past your organization's maximum of {cap}."
+			},
+			"happensLabel": "What happens",
+			"happens": {
+				"queued": {
+					"title": "A deploy is queued",
+					"body": "The same reviewed plan, with this exception."
+				},
+				"checked": {
+					"title": "The checks run again",
+					"body": "The checks you except are recorded as excepted, not passed."
+				},
+				"sealed": {
+					"title": "Sealed into the receipt",
+					"body": "The exception and your reason are signed with the deploy."
+				}
+			},
+			"recordedAsYou": "Recorded as you",
+			"cancel": "Cancel",
+			"submit": "Queue deploy",
+			"submitEnds": "Queue deploy · ends {when}",
+			"queuedToast": "Deploy queued with an exception"
 		}
+	},
+	"ticks": {
+		"sentence": "{count, plural, one {# drift check} other {# drift checks}}, oldest first: {matched} matched, {changed} found changes.",
+		"tickMatched": "{when}: matched",
+		"tickChanged": "{when}: {count, plural, one {# change} other {# changes}} found",
+		"summaryMatched": "{count, plural, one {# check matched} other {# checks matched}}",
+		"summaryChanged": "{matched} matched, then {changed} found changes"
+	},
+	"historyWindow": {
+		"title": "History",
+		"loading": "Loading the applies",
+		"errorTitle": "The history could not be read",
+		"errorDescription": "The page behind is unaffected. Try again.",
+		"emptyTitle": "No applies with a receipt yet",
+		"emptyDescription": "Each successful deploy that seals a receipt is listed here, newest first.",
+		"inForce": "In force",
+		"deployedBy": "Deployed by {name}",
+		"deployedSomeone": "Deployed by a removed account",
+		"approvedBy": "approved by {name}",
+		"approvedSomeone": "approved",
+		"noApproval": "no approval needed",
+		"verdict": {
+			"pass": "checks passed",
+			"fail": "checks failed",
+			"warn": "checks warned",
+			"not_evaluable": "checks not evaluable"
+		},
+		"signedMatches": "signed",
+		"altered": "signature does not match",
+		"notSigned": "not signed",
+		"receipt": "Receipt"
 	}
 }

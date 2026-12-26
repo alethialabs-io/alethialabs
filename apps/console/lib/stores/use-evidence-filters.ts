@@ -15,5 +15,6 @@ import { createFilterStore } from "@/lib/stores/create-filter-store";
 export const useEvidenceFilters = createFilterStore<EvidenceFilters>({
 	name: "evidence-filters",
 	defaults: DEFAULT_EVIDENCE_FILTERS,
-	version: 1,
+	// 2: the filters became `state` / `project` / `cloud` (the chain-of-custody page, 2026-12-26).
+	version: 2,
 });

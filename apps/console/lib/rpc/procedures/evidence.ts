@@ -4,9 +4,19 @@
 import "server-only";
 
 import { z } from "zod";
-import { currentActor } from "@/lib/authz/guard";
+import { authorize, currentActor } from "@/lib/authz/guard";
+import { shownReceipt } from "@/components/evidence/evidence-derive";
+import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
+import {
+	environmentVisible,
+	type EvidenceDriftCheck,
+	type EvidenceHistoryPage,
+	queryEvidenceDriftChecks,
+	queryEvidenceHistoryPage,
+} from "@/lib/queries/evidence-history";
 import { type EvidencePosturePage, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
 import {
 	KEYSET_DEFAULT_LIMIT,
@@ -27,20 +37,20 @@ const filterList = z.array(z.string().max(64)).max(32).optional();
 
 /**
  * The posture table's input: its filters (the normalized query, `normalizeEvidenceQuery`) and the
- * paging half — an opaque keyset text cursor over `(group sort text, project id)` and a limit that
- * counts project groups (lib/queries/evidence-posture.ts). Every filter is optional — omitted means
+ * paging half — an opaque keyset text cursor over `(row sort text, environment id)` and a limit that
+ * counts environments (lib/queries/evidence-posture.ts). Every filter is optional — omitted means
  * "no filter". Values are plain strings because they are whatever a link carried; the builder narrows
  * them to the known keys, so input cannot widen a filter.
  */
 const evidencePageInput = z.object({
-	/** Case-insensitive match over project / environment / region / provider. */
+	/** Case-insensitive match over project / environment / region / cloud. */
 	search: z.string().max(200).optional(),
-	/** Restrict to these stages (production/staging/development). */
-	stages: filterList,
-	/** Restrict to these statuses (OR semantics). */
-	status: filterList,
-	/** Restrict to these provider facet keys (cloud slugs or "other"). */
-	providers: filterList,
+	/** Restrict to these states (stopped / drift / exception / never / matches; OR semantics). */
+	state: filterList,
+	/** Restrict to these project ids. */
+	project: filterList,
+	/** Restrict to these cloud facet keys (cloud slugs or "other"). */
+	cloud: filterList,
 	...keysetTextPageInput("uuid"),
 });
 
@@ -62,7 +72,33 @@ export async function readOrgEvidence(
 	const { cursor, limit = KEYSET_DEFAULT_LIMIT, ...filters } = input;
 	const actor = await currentActor();
 	const projectIds = await viewableProjectIds(actor);
-	return queryEvidencePosturePage(actor.orgId, projectIds, filters, { cursor, limit });
+	const page = await queryEvidencePosturePage(actor.orgId, projectIds, filters, { cursor, limit });
+	return withSignatureVerdicts(page);
+}
+
+/**
+ * Decides, on the server, whether each receipt on the page is signed, whether its signature matches,
+ * and whose key it is bound to (S6): `verifyReceiptSignature` over the trusted-key set, the same pair
+ * `alethia verify receipt` and the MCP `get_evidence` tool use, so the page can say "Signed with
+ * Alethia's runner key … the signature matches" only when that is true. The set is read once per
+ * page under the CLI route's own gate (`view` on the organization); a set that cannot be read is not
+ * a refusal of the page — every verdict degrades to `self` and says why, never to "trusted".
+ */
+async function withSignatureVerdicts(page: EvidencePosturePage): Promise<EvidencePosturePage> {
+	if (!page.rows.some((r) => shownReceipt(r))) return page;
+	const trusted = await authorize("view", { type: "org" })
+		.then((actor) => readTrustedSigningKeys(actor))
+		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
+	return {
+		...page,
+		rows: page.rows.map((row) => {
+			// The receipt the page shows: the apply in force, else the latest verdict's (a plan's).
+			const shown = shownReceipt(row);
+			if (!shown) return row;
+			const v = verifyReceiptSignature(shown.receipt, trusted);
+			return { ...row, signature: { ok: v.ok, verified: v.verified, trust: v.trust, keyId: v.key_id } };
+		}),
+	};
 }
 
 /**
@@ -84,6 +120,54 @@ export async function readOrgEvidenceWaivers(
 	return queryEvidenceWaiversPage(actor.orgId, projectIds, { cursor: input.cursor, limit: input.limit });
 }
 
+/** One environment's history: the environment, and the paging half over its applies. */
+const evidenceHistoryInput = z.object({ environmentId: z.string().uuid(), ...keysetPageInput("uuid") });
+
+/**
+ * One page of an environment's earlier applies, newest first (S8, lib/queries/evidence-history.ts), over the projects the reader may view — the same
+ * visibility as {@link readOrgEvidence}. Each apply carries the server's signature verdict (S6),
+ * decided against the trusted-key set read once for the page.
+ */
+export async function readEnvironmentHistory(input: z.infer<typeof evidenceHistoryInput>): Promise<EvidenceHistoryPage> {
+	const actor = await currentActor();
+	const projectIds = await viewableProjectIds(actor);
+	const page = await queryEvidenceHistoryPage(actor.orgId, projectIds, input.environmentId, {
+		cursor: input.cursor,
+		limit: input.limit,
+	});
+	if (page.rows.length === 0) return page;
+	const trusted = await authorize("view", { type: "org" })
+		.then((a) => readTrustedSigningKeys(a))
+		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
+	return {
+		...page,
+		rows: page.rows.map((row) => {
+			const v = verifyReceiptSignature(row.receipt, trusted);
+			return { ...row, signature: { ok: v.ok, verified: v.verified, trust: v.trust, keyId: v.key_id } };
+		}),
+	};
+}
+
+/** The environment a drift-check read is about. */
+const driftChecksInput = z.object({ environmentId: z.string().uuid() });
+
+/** An environment's drift checks, and which environment they are for (null when not the reader's to see). */
+export interface EvidenceDriftChecksRead {
+	environmentId: string | null;
+	checks: EvidenceDriftCheck[];
+}
+
+/** An environment's recent drift checks, oldest first, for the tick strip (S7); same visibility. */
+export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChecksInput>): Promise<EvidenceDriftChecksRead> {
+	const actor = await currentActor();
+	const projectIds = await viewableProjectIds(actor);
+	if (!(await environmentVisible(actor.orgId, projectIds, input.environmentId))) return { environmentId: null, checks: [] };
+	return {
+		environmentId: input.environmentId,
+		checks: await queryEvidenceDriftChecks(actor.orgId, projectIds, input.environmentId),
+	};
+}
+
 /**
  * The evidence domain's reads (ADR 0005 D1, #6126). `page` backs `/{org}/~/evidence`'s posture
  * table, keyset-paged (#7755): the route prefetches its first page in-process for the link's filters
@@ -93,4 +177,6 @@ export async function readOrgEvidenceWaivers(
 export const evidenceRouter = {
 	page: query.input(evidencePageInput).handler(({ input }) => readOrgEvidence(input)),
 	waivers: query.input(evidenceWaiversInput).handler(({ input }) => readOrgEvidenceWaivers(input)),
+	history: query.input(evidenceHistoryInput).handler(({ input }) => readEnvironmentHistory(input)),
+	driftChecks: query.input(driftChecksInput).handler(({ input }) => readEnvironmentDriftChecks(input)),
 };

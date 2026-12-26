@@ -42,6 +42,7 @@ function readRow(n: number, createdAt: Date, active = true) {
 		override: { controls: ["KEYLESS-001"], reason: `reason ${n}`, by: "ada@example.test" },
 		projectName: "payments",
 		environmentName: "prod",
+		environmentId: null,
 		createdAt,
 		active,
 	};

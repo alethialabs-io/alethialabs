@@ -32,6 +32,13 @@ type Override struct {
 	// Expiry is when the waiver stops applying. A zero value means no expiry
 	// (discouraged; the Phase-1 workflow requires a bounded expiry).
 	Expiry time.Time `json:"expiry"`
+	// EndedBy identifies the principal who ended the waiver before its expiry, when one did.
+	EndedBy string `json:"ended_by,omitempty"`
+	// EndedAt is when the waiver was ended early. A non-nil EndedAt at or before now means the
+	// waiver no longer applies, whatever Expiry says: ending is a one-way door.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+	// EndedNote is the optional reason given for ending it.
+	EndedNote string `json:"ended_note,omitempty"`
 }
 
 // Covers reports whether this override currently waives a given control ID.
@@ -41,6 +48,9 @@ func (ov *Override) Covers(id string) bool {
 		return false
 	}
 	if !ov.Expiry.IsZero() && time.Now().After(ov.Expiry) {
+		return false
+	}
+	if ov.EndedAt != nil && !time.Now().Before(*ov.EndedAt) {
 		return false
 	}
 	// The fail-closed apply backstop (ControlPlanUnavailable) may be waived ONLY by an
