@@ -48,9 +48,9 @@ vi.mock("@/lib/db", () => ({
 	}),
 }));
 
-import { GET } from "@/app/api/jobs/[id]/logs/download/route";
+import { GET } from "@/app/api/stream/jobs/[id]/download/route";
 
-const call = (id = ID) => GET(new Request(`https://x/api/jobs/${id}/logs/download`), { params: Promise.resolve({ id }) });
+const call = (id = ID) => GET(new Request(`https://x/api/stream/jobs/${id}/download`), { params: Promise.resolve({ id }) });
 
 beforeEach(() => {
 	h.owner = "u-1";
@@ -61,7 +61,7 @@ beforeEach(() => {
 	h.visible = true;
 });
 
-describe("GET /api/jobs/:id/logs/download", () => {
+describe("GET /api/stream/jobs/:id/download", () => {
 	it("sends the whole log as a text file, one line per log line", async () => {
 		h.batches = [[{ id: 1, log_chunk: "Initializing…" }, { id: 2, log_chunk: "Apply complete!\n" }]];
 		const res = await call();

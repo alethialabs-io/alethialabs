@@ -53,7 +53,7 @@ vi.mock("@/lib/jobs/visibility", () => ({ isJobVisible: h.isJobVisible }));
 vi.mock("@/lib/realtime", () => ({ getRealtimeTransport: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { get: h.storageGet, put: vi.fn() } }));
 
-import { GET as downloadJobLog } from "@/app/api/jobs/[id]/logs/download/route";
+import { GET as downloadJobLog } from "@/app/api/stream/jobs/[id]/download/route";
 import { GET as streamJob } from "@/app/api/stream/jobs/[id]/route";
 import { GET as downloadAttachment } from "@/app/api/support/attachments/[id]/route";
 import { POST as uploadAttachment } from "@/app/api/support/cases/[id]/attachments/route";

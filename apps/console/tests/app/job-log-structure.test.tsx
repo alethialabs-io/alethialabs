@@ -105,7 +105,8 @@ describe("find over the whole log (Jobs S7)", () => {
 		const input = screen.getByRole("textbox", { name: "Find in the whole log" });
 		fireEvent.change(input, { target: { value: "plan:" } });
 		await waitFor(() => expect(h.find).toHaveBeenCalledWith({ id: "job-1", text: "plan:" }));
-		await screen.findByText("1 match");
+		// The find count, and the folded phase's match count beside its header.
+		await screen.findAllByText("1 match");
 		fireEvent.keyDown(input, { key: "Enter" });
 		expect(screen.getByText("1 of 1")).toBeInTheDocument();
 		expect(screen.getByText("Plan: 3 to add, 0 to change, 0 to destroy.")).toBeInTheDocument();
@@ -118,7 +119,8 @@ describe("find over the whole log (Jobs S7)", () => {
 		renderLog();
 		const input = screen.getByRole("textbox", { name: "Find in the whole log" });
 		fireEvent.change(input, { target: { value: "far" } });
-		await screen.findByText("1 match");
+		// The find count, and the folded phase's match count beside its header.
+		await screen.findAllByText("1 match");
 		await act(async () => {
 			fireEvent.keyDown(input, { key: "Enter" });
 		});
@@ -142,7 +144,7 @@ describe("find over the whole log (Jobs S7)", () => {
 describe("the strip", () => {
 	it("downloads the whole log from the download route", () => {
 		renderLog();
-		expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/api/jobs/job-1/logs/download");
+		expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/api/stream/jobs/job-1/download");
 	});
 
 	it("wrap is a toggle, kept on this browser", () => {
