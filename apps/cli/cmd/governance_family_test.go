@@ -105,10 +105,10 @@ func govFamLists() map[string]map[string]any {
 		}},
 		"/api/cli/alerts": {"alert_rules": []map[string]any{
 			{"id": "ar1", "name": "Job failures", "severity": "critical", "enabled": true,
-				"event_patterns": []string{"system.job.failed"}, "channel_ids": []string{"ch1"}},
+				"event_patterns": []string{"system.deploy.failed"}, "channel_ids": []string{"ch1"}},
 		}},
 		"/api/cli/channels": {"channels": []map[string]any{
-			{"id": "ch1", "name": "Ops Slack", "type": "slack", "is_verified": true, "enabled": true},
+			{"id": "ch1", "name": "Ops on-call", "type": "webhook", "is_verified": true, "enabled": true},
 		}},
 		"/api/cli/classification/dimensions": {"dimensions": []map[string]any{
 			{"id": "d1", "key": "tier", "label": "Tier", "applies_to": []string{"project_environment"},
@@ -133,7 +133,7 @@ func govFamCreated() map[string]map[string]any {
 			"effect": "allow", "role": "viewer", "resource_type": "org"}},
 		"/api/cli/alerts":   {"alert_rule": map[string]any{"id": "ar2", "name": "Denials", "severity": "warning", "enabled": true}},
 		"/api/cli/channels": {"channel": map[string]any{"id": "ch2", "name": "Pager", "type": "pagerduty", "has_secret": true, "enabled": true}},
-		"/api/cli/channels/ch1/verify": {"channel": map[string]any{"id": "ch1", "name": "Ops Slack", "type": "slack",
+		"/api/cli/channels/ch1/verify": {"channel": map[string]any{"id": "ch1", "name": "Ops on-call", "type": "webhook",
 			"is_verified": true, "enabled": true}},
 		"/api/cli/classification/assignments": {"assignments": []map[string]any{}},
 		"/api/cli/tokens": {"id": "tok2", "name": "ci", "token_prefix": "alethia_sat_gov", "token": govFamTokenValue,
@@ -195,9 +195,8 @@ func govFamResetFlags() {
 	grantPrincipalType, grantPrincipalID, grantEffect = "user", "", "allow"
 	grantRoleID, grantPermission, grantResourceType, grantResourceID = "", "", "org", ""
 	ssoGetDomain = ""
-	alertEventPatterns, alertChannelRefs, alertSeverity = nil, nil, "warning"
+	alertEventPatterns, alertChannelRefs, alertSeverity, alertThrottle = nil, nil, "warning", defaultAlertThrottleSeconds
 	channelType, channelRecipients, channelURL = "", nil, ""
-	channelSigningSecret, channelSigningSecretStdin = "", false
 	channelRoutingKey, channelRoutingKeyStdin = "", false
 	tokenCreateName, tokenCreateExpires = "", 0
 	hygCliConfirmResetFlags()
@@ -299,15 +298,15 @@ func govFamMutations() []govFamMutation {
 		{"grants remove", govKindGrant, "deleted", "g1",
 			[]string{"grants", "remove", "g1", "--yes"}, http.MethodDelete, "/api/cli/grants/g1"},
 		{"alerts create", govKindAlertRule, "created", "ar2",
-			[]string{"alerts", "create", "Denials", "--event", "authz.*.denied", "--channel", "Ops Slack"}, http.MethodPost, "/api/cli/alerts"},
+			[]string{"alerts", "create", "Denials", "--event", "authz.*.denied", "--channel", "Ops on-call"}, http.MethodPost, "/api/cli/alerts"},
 		{"alerts delete", govKindAlertRule, "deleted", "ar1",
 			[]string{"alerts", "delete", "Job failures", "--yes"}, http.MethodDelete, "/api/cli/alerts/ar1"},
 		{"channels create", govKindChannel, "created", "ch2",
 			[]string{"channels", "create", "Pager", "--type", "pagerduty", "--routing-key", govFamSecret}, http.MethodPost, "/api/cli/channels"},
 		{"channels verify", govKindChannel, "updated", "ch1",
-			[]string{"channels", "verify", "Ops Slack"}, http.MethodPost, "/api/cli/channels/ch1/verify"},
+			[]string{"channels", "verify", "Ops on-call"}, http.MethodPost, "/api/cli/channels/ch1/verify"},
 		{"channels delete", govKindChannel, "deleted", "ch1",
-			[]string{"channels", "delete", "Ops Slack", "--yes"}, http.MethodDelete, "/api/cli/channels/ch1"},
+			[]string{"channels", "delete", "Ops on-call", "--yes"}, http.MethodDelete, "/api/cli/channels/ch1"},
 		{"classification assign", govKindClassification, "updated", "e1",
 			[]string{"classification", "assign", "project_environment", "e1", "tier", "gold"}, http.MethodPost, "/api/cli/classification/assignments"},
 		{"classification unassign", govKindClassification, "deleted", "e1",
@@ -520,23 +519,24 @@ func govFamRefusals() []govFamRefusalCase {
 		{"sso get: nobody named", []string{"sso", "get"}, clierr.ExitInputRequired, []string{"--domain", "alethia sso list"}},
 		{"sso get: unknown domain", []string{"sso", "get", "--domain", "nope.example"}, clierr.ExitNotFound, []string{`no SSO provider named "nope.example"`}},
 		{"alerts create: no name", []string{"alerts", "create"}, clierr.ExitInputRequired, []string{"an alert rule name is required"}},
-		{"alerts create: no event", []string{"alerts", "create", "r", "--channel", "Ops Slack"}, clierr.ExitInputRequired, []string{"--event"}},
+		{"alerts create: no event", []string{"alerts", "create", "r", "--channel", "Ops on-call"}, clierr.ExitInputRequired, []string{"--event"}},
 		{"alerts create: no channel", []string{"alerts", "create", "r", "--event", "e"}, clierr.ExitInputRequired, []string{"--channel", "alethia channels list"}},
 		{"alerts create: an unknown channel", []string{"alerts", "create", "r", "--event", "e", "--channel", "nope"}, clierr.ExitNotFound, []string{`no channel matches "nope"`}},
-		{"alerts create: a bad severity", []string{"alerts", "create", "r", "--event", "e", "--channel", "Ops Slack", "--severity", "loud"}, clierr.ExitUsage, []string{`--severity "loud" is not one of`}},
+		{"alerts create: a bad severity", []string{"alerts", "create", "r", "--event", "e", "--channel", "Ops on-call", "--severity", "loud"}, clierr.ExitUsage, []string{`--severity "loud" is not one of`}},
 		{"alerts delete: nobody named", []string{"alerts", "delete"}, clierr.ExitInputRequired, []string{"no alert rule given", "alethia alerts list"}},
 		{"alerts delete: unconfirmed", []string{"alerts", "delete", "Job failures"}, clierr.ExitInputRequired, []string{"pass --yes"}},
 		{"channels create: no name", []string{"channels", "create"}, clierr.ExitInputRequired, []string{"a channel name is required"}},
 		{"channels create: no type", []string{"channels", "create", "Pager"}, clierr.ExitInputRequired, []string{"--type is required"}},
 		{"channels create: no destination", []string{"channels", "create", "Pager", "--type", "pagerduty"}, clierr.ExitInputRequired, []string{"--routing-key", "--routing-key-stdin"}},
 		{"channels create: a bad type", []string{"channels", "create", "Pager", "--type", "carrier-pigeon", "--url", "https://x.example"}, clierr.ExitUsage, []string{`--type "carrier-pigeon" is not one of`}},
-		{"channels create: two secrets on one stdin", []string{"channels", "create", "Pager", "--type", "pagerduty", "--routing-key-stdin", "--signing-secret-stdin"}, clierr.ExitUsage, []string{"both read stdin"}},
+		{"channels create: a type no longer offered", []string{"channels", "create", "Chat", "--type", "slack", "--url", "https://x.example"}, clierr.ExitUsage, []string{"no longer offered", "Microsoft Teams"}},
+		{"channels create: the signing secret is not a flag", []string{"channels", "create", "Hook", "--type", "webhook", "--url", "https://x.example", "--signing-secret", "s"}, clierr.ExitUsage, []string{"signing-secret"}},
+		{"alerts create: a negative throttle", []string{"alerts", "create", "r", "--event", "e", "--channel", "Ops on-call", "--throttle", "-1"}, clierr.ExitUsage, []string{"--throttle -1 is below 0"}},
 		{"channels create: one secret named twice", []string{"channels", "create", "Pager", "--type", "pagerduty", "--routing-key", "k", "--routing-key-stdin"}, clierr.ExitUsage, []string{"both name the routing key"}},
-		{"channels create: the signing secret named twice", []string{"channels", "create", "Hook", "--type", "webhook", "--url", "https://x.example", "--signing-secret", "s", "--signing-secret-stdin"}, clierr.ExitUsage, []string{"both name the signing secret"}},
-		{"channels create: an empty signing secret on stdin", []string{"channels", "create", "Hook", "--type", "webhook", "--url", "https://x.example", "--signing-secret-stdin"}, clierr.ExitInputRequired, []string{"--signing-secret-stdin was given and stdin was empty"}},
+		{"channels create: an empty routing key on stdin", []string{"channels", "create", "Pager", "--type", "pagerduty", "--routing-key-stdin"}, clierr.ExitInputRequired, []string{"--routing-key-stdin was given and stdin was empty"}},
 		{"token create: a dry run with no name", []string{"token", "create", "--dry-run"}, clierr.ExitInputRequired, []string{"--name is required"}},
 		{"channels verify: unknown", []string{"channels", "verify", "nope"}, clierr.ExitNotFound, []string{`no channel matches "nope"`, "alethia channels list"}},
-		{"channels delete: unconfirmed", []string{"channels", "delete", "Ops Slack"}, clierr.ExitInputRequired, []string{"pass --yes", "alethia channels delete ch1 --yes"}},
+		{"channels delete: unconfirmed", []string{"channels", "delete", "Ops on-call"}, clierr.ExitInputRequired, []string{"pass --yes", "alethia channels delete ch1 --yes"}},
 		{"classification show: nothing named", []string{"classification", "show"}, clierr.ExitInputRequired, []string{"alethia classification dimensions"}},
 		{"classification assign: one argument", []string{"classification", "assign", "project_environment"}, clierr.ExitUsage, []string{"accepts between 2 and 4 arg(s)"}},
 		{"classification assign: an unknown dimension", []string{"classification", "assign", "project_environment", "e1", "nope", "gold"}, clierr.ExitNotFound, []string{`no classification dimension "nope"`}},
@@ -619,9 +619,9 @@ func TestGovFamily_AControlPlaneRefusalKeepsItsClassAndItsWords(t *testing.T) {
 		{"a plan limit on grants", "POST /api/cli/grants", govFamRefusal{http.StatusPaymentRequired, "Access management requires an Enterprise license."},
 			[]string{"grants", "add", "--principal", "ada@example.com", "--role", "owner"}, clierr.ExitLimited, []string{"Access management requires an Enterprise license.", "alethia billing"}},
 		{"a plan limit on alerts", "POST /api/cli/alerts", govFamRefusal{http.StatusPaymentRequired, "Alerts require a Pro plan or higher."},
-			[]string{"alerts", "create", "r", "--event", "e", "--channel", "Ops Slack"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
+			[]string{"alerts", "create", "r", "--event", "e", "--channel", "Ops on-call"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
 		{"a plan limit on channels", "POST /api/cli/channels", govFamRefusal{http.StatusPaymentRequired, "Alerts require a Pro plan or higher."},
-			[]string{"channels", "create", "Ops", "--type", "slack", "--url", "https://x.example"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
+			[]string{"channels", "create", "Ops", "--type", "webhook", "--url", "https://x.example"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
 		{"a plan limit on a list", "GET /api/cli/grants", govFamRefusal{http.StatusPaymentRequired, "Access management requires an Enterprise license."},
 			[]string{"grants", "list"}, clierr.ExitLimited, []string{"Access management requires an Enterprise license.", "alethia billing"}},
 		// Whatever the control plane says about creating a team is shown as it said it.
@@ -803,7 +803,7 @@ func TestGovFamily_ARefusedTokenPrintsNoCredential(t *testing.T) {
 	}
 }
 
-// TestGovFamily_AChannelSecretIsReadFromStdin drives both secret flags: the secret piped in
+// TestGovFamily_AChannelSecretIsReadFromStdin drives the secret flag: the secret piped in
 // reaches the control plane in the request, and is on neither stream, with the request log on.
 func TestGovFamily_AChannelSecretIsReadFromStdin(t *testing.T) {
 	cases := []struct {
@@ -812,7 +812,6 @@ func TestGovFamily_AChannelSecretIsReadFromStdin(t *testing.T) {
 		key  string
 	}{
 		{"routing key", []string{"channels", "create", "Pager", "--type", "pagerduty", "--routing-key-stdin"}, "routing_key"},
-		{"signing secret", []string{"channels", "create", "Hook", "--type", "webhook", "--url", "https://x.example/hook", "--signing-secret-stdin"}, "signing_secret"},
 	}
 	for _, tc := range cases {
 		for _, format := range []string{ui.FormatTable, ui.FormatJSON} {
@@ -932,7 +931,7 @@ func TestGovFamily_ARecordlessSuccessIsAnError(t *testing.T) {
 	t.Run("channels verify", func(t *testing.T) {
 		s := &govFamServer{refuse: map[string]govFamRefusal{"POST /api/cli/channels/ch1/verify": {http.StatusOK, ""}}}
 		run := govFamEnv(t, s)
-		code, stdout, stderr := govFamRun(t, run, "channels", "verify", "Ops Slack", "--no-input")
+		code, stdout, stderr := govFamRun(t, run, "channels", "verify", "Ops on-call", "--no-input")
 		if code != clierr.ExitUnclassified || stdout != "" || !strings.Contains(stderr, "returned no channel") {
 			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}

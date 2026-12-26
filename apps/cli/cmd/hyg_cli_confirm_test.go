@@ -457,7 +457,7 @@ func hygCliConfirmEnv(t *testing.T) (*hygCliConfirmServer, func(args ...string) 
 		// list only ever DELETEs a channel or a grant).
 		case p == "/api/cli/channels" && r.Method == http.MethodPost:
 			_ = enc.Encode(map[string]interface{}{"channel": map[string]interface{}{
-				"id": "ch1", "type": "slack", "name": "ops", "enabled": true, "is_verified": true,
+				"id": "ch1", "type": "teams", "name": "ops", "enabled": true, "is_verified": true,
 				"created_at": "2026-01-01T00:00:00Z",
 			}})
 		case p == "/api/cli/grants" && r.Method == http.MethodPost:

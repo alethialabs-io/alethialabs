@@ -592,7 +592,7 @@ func projResetFlags() {
 	projectPlanDestroy = false
 	envReleaseReason, envReleaseOut, envReleaseDownloadOnly = "", "", false
 	envReleaseYes, envReleaseNoWait, envReleaseTimeout = false, false, 0
-	channelType, channelURL, channelSigningSecret, channelRoutingKey = "", "", "", ""
+	channelType, channelURL, channelRoutingKey = "", "", ""
 	channelRecipients = nil
 	_ = projectComponentCmd.PersistentFlags().Set("project", "")
 	_ = projectEnvCmd.PersistentFlags().Set("project", "")
@@ -1150,7 +1150,7 @@ func TestProj_ChannelsCreateVerify(t *testing.T) {
 	h := projEnv(t, s)
 
 	if h.run("channels", "create", "ops", "--type", "webhook", "--url", "https://x/y",
-		"--signing-secret", "s3cr3t", "--output", "json") {
+		"--output", "json") {
 		t.Error("channels create exited fatally")
 	}
 	if h.run("channels", "create", "mail", "--type", "email", "--recipient", "a@x.com",

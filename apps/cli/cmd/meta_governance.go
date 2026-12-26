@@ -13,7 +13,7 @@ import "github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
 // TestMeta_TheRegistryAndTheTreeAgree fails on a runnable command with no entry.
 //
 // The examples use literal names — a member ada@example.com, a team called platform, a channel
-// called "Ops Slack" — so each one can be run as written against things of that name. None carries
+// called "Ops on-call" — so each one can be run as written against things of that name. None carries
 // a value that has to be copied out of another command's output.
 var metaGovernance = []cmdmeta.Meta{
 	{Path: "alethia org", Group: groupOrganization},
@@ -211,15 +211,16 @@ var metaGovernance = []cmdmeta.Meta{
 	{
 		Path: "alethia alerts create", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: `alethia alerts create "Job failures" --event system.job.failed --channel "Ops Slack" --severity critical`, Note: "Send every failed job to one channel"},
-			{Cmd: "alethia alerts create", Note: "Be asked for the name, the events, the channels and the severity"},
+			{Cmd: `alethia alerts create "Deploy failures" --event system.deploy.failed --channel "Ops on-call" --severity critical`, Note: "Send every failed deploy to one channel"},
+			{Cmd: `alethia alerts create "Plan failures" --event system.plan.failed --channel "Ops on-call" --throttle 900`, Note: "Deliver at most once every 15 minutes"},
+			{Cmd: "alethia alerts create", Note: "Be asked for the name, the events, the channels, the severity and the throttle"},
 		},
 	},
 	{
 		Path: "alethia alerts delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: `alethia alerts delete "Job failures"`, Note: "Delete a rule by name; you are asked first"},
-			{Cmd: `alethia alerts delete "Job failures" --yes`, Note: "Delete a rule from a script"},
+			{Cmd: `alethia alerts delete "Deploy failures"`, Note: "Delete a rule by name; you are asked first"},
+			{Cmd: `alethia alerts delete "Deploy failures" --yes`, Note: "Delete a rule from a script"},
 		},
 	},
 	{Path: "alethia channels", Group: groupOrganization},
@@ -233,7 +234,7 @@ var metaGovernance = []cmdmeta.Meta{
 	{
 		Path: "alethia channels create", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: `alethia channels create "Ops Slack" --type slack --url https://hooks.slack.com/services/T000/B000/XXXX`, Note: "A Slack channel"},
+			{Cmd: `alethia channels create "Ops on-call" --type webhook --url https://hooks.example.com/alethia`, Note: "A webhook channel; its signing secret is printed once"},
 			{Cmd: `alethia channels create "On-call" --type email --recipient oncall@example.com`, Note: "An email channel"},
 			{Cmd: `alethia channels create "Pager" --type pagerduty --routing-key-stdin`, Note: "A PagerDuty channel, with the routing key piped in on stdin"},
 		},
@@ -242,14 +243,14 @@ var metaGovernance = []cmdmeta.Meta{
 	{
 		Path: "alethia channels verify", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: `alethia channels verify "Ops Slack"`, Note: "Send one test event and mark the channel verified"},
+			{Cmd: `alethia channels verify "Ops on-call"`, Note: "Send one test event and mark the channel verified"},
 		},
 	},
 	{
 		Path: "alethia channels delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: `alethia channels delete "Ops Slack"`, Note: "Delete a channel by name; you are asked first"},
-			{Cmd: `alethia channels delete "Ops Slack" --yes`, Note: "Delete a channel from a script"},
+			{Cmd: `alethia channels delete "Ops on-call"`, Note: "Delete a channel by name; you are asked first"},
+			{Cmd: `alethia channels delete "Ops on-call" --yes`, Note: "Delete a channel from a script"},
 		},
 	},
 	{Path: "alethia classification", Group: groupOrganization},

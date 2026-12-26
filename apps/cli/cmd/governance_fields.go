@@ -17,9 +17,9 @@ import (
 // question in an interactive form, as a key on the wire, and as a row in the docs. Nothing made
 // those four agree here, and they had already drifted:
 //
-//   - `channels create --type` advertised its types as "webhook, email, slack, pagerduty, …". The
-//     ellipsis hid FIVE — rocketchat, discord, teams, mattermost, googlechat — so a user could
-//     only discover more than half the product's chat integrations by reading the console.
+//   - `channels create --type` advertised its types with a trailing ellipsis that hid more than
+//     half of them, so a user could only discover the product's chat integrations by reading the
+//     console.
 //   - `alerts create --severity` took free text with a default of "warning" and no list at all.
 //   - `channels verify`, `channels delete` and `alerts delete` each demanded an opaque id whose
 //     only source was another command's table, and the docs stood an ellipsis in for it.
@@ -51,10 +51,8 @@ const (
 	fieldKeyChannelType       = "channel-type"
 	fieldKeyChannelRecipient  = "channel-recipient"
 	fieldKeyChannelURL        = "channel-url"
-	fieldKeyChannelSecret     = "channel-signing-secret"
 	fieldKeyChannelRoutingKey = "channel-routing-key"
 
-	fieldKeyChannelSecretStdin     = "channel-signing-secret-stdin"
 	fieldKeyChannelRoutingKeyStdin = "channel-routing-key-stdin"
 	fieldKeyChannelRef             = "channel-ref"
 
@@ -62,6 +60,7 @@ const (
 	fieldKeyAlertEvent    = "alert-event"
 	fieldKeyAlertChannel  = "alert-channel"
 	fieldKeyAlertSeverity = "alert-severity"
+	fieldKeyAlertThrottle = "alert-throttle"
 	fieldKeyAlertRef      = "alert-ref"
 
 	fieldKeyPromotionRef = "promotion-ref"
@@ -190,25 +189,8 @@ var govFields = []govField{
 		Command:     "alethia channels create",
 		Key:         fieldKeyChannelURL,
 		Title:       "Webhook URL",
-		Description: "Where a webhook or chat channel posts; the endpoint is called before the channel is saved",
+		Description: "Where a webhook or chat channel posts; for Microsoft Teams, a Teams Workflows webhook URL. The endpoint is called before the channel is saved",
 		Flag:        "url",
-		Page:        docsNotificationsPage,
-	},
-	{
-		Command:     "alethia channels create",
-		Key:         fieldKeyChannelSecret,
-		Title:       "Signing secret",
-		Description: "Optional shared secret the receiver checks the delivery signature against",
-		Flag:        "signing-secret",
-		Page:        docsNotificationsPage,
-	},
-	{
-		Command:     "alethia channels create",
-		Key:         fieldKeyChannelSecretStdin,
-		Title:       "Signing secret from stdin",
-		Description: "Read the signing secret from stdin instead of a flag value, which lands in shell history",
-		Flag:        "signing-secret-stdin",
-		Bool:        true,
 		Page:        docsNotificationsPage,
 	},
 	{
@@ -258,7 +240,7 @@ var govFields = []govField{
 		Command:     "alethia alerts create",
 		Key:         fieldKeyAlertEvent,
 		Title:       "Event patterns",
-		Description: "Which event keys fire it, e.g. system.job.failed or authz.*.denied",
+		Description: "Which event keys fire it, e.g. system.deploy.failed or authz.*.denied",
 		Flag:        "event",
 		Page:        docsNotificationsPage,
 	},
@@ -276,6 +258,14 @@ var govFields = []govField{
 		Title:       "Severity",
 		Description: "How loud the delivery is; one of the alert_severity values",
 		Flag:        "severity",
+		Page:        docsNotificationsPage,
+	},
+	{
+		Command:     "alethia alerts create",
+		Key:         fieldKeyAlertThrottle,
+		Title:       "Throttle",
+		Description: "The least number of seconds between two deliveries of this rule; 0 delivers every match",
+		Flag:        "throttle",
 		Page:        docsNotificationsPage,
 	},
 	{
@@ -482,17 +472,46 @@ func govGroupCommands(root *cobra.Command) []*cobra.Command {
 // ── the closed sets ───────────────────────────────────────────────────────────────────────────
 //
 // Both come from packages/core/types, which is generated from the drizzle enum SSOT. Through the
-// generated slices and not a literal list here, because a hand-written list of a finite known set
-// stops covering silently: `--type`'s help text was such a list, it named four of the nine
-// channel types, and it ended in an ellipsis that told the reader nothing about the other five.
+// generated constants and not string literals, because a hand-written list of a finite known set
+// stops covering silently: `--type`'s help text was such a list, and it ended in an ellipsis that
+// told the reader nothing about most of the set.
 //
-// Both slices are also what the forms offer and what the validators accept, so a channel type
-// added to the schema reaches the flag help, the picker and the refusal message together.
+// Both slices are also what the forms offer and what the validators accept, so the flag help, the
+// picker and the refusal message say the same thing.
 
-// channelTypeNames is every alert_channel_type value, in schema order.
+// creatableChannelTypes are the alert_channel_type values a new channel may be created with, in
+// the order the console offers them.
+//
+// A SUBSET of the enum, on purpose. The enum still carries slack, rocketchat and discord because
+// channels of those types already exist and stay listed (disabled); the control plane refuses to
+// create new ones. Listing them is the read path's business — `channels list` prints whatever type
+// a row carries — and offering them here would offer a choice the server refuses.
+var creatableChannelTypes = []types.AlertChannelType{
+	types.AlertChannelTypeEmail,
+	types.AlertChannelTypeWebhook,
+	types.AlertChannelTypePagerduty,
+	types.AlertChannelTypeTeams,
+	types.AlertChannelTypeGooglechat,
+	types.AlertChannelTypeMattermost,
+}
+
+// retiredChannelTypes are the alert_channel_type values that may still be listed but can no longer
+// be created. A --type naming one is refused with the control plane's own sentence.
+var retiredChannelTypes = []types.AlertChannelType{
+	types.AlertChannelTypeSlack,
+	types.AlertChannelTypeRocketchat,
+	types.AlertChannelTypeDiscord,
+}
+
+// errRetiredChannelTypeText is the control plane's refusal for a retired channel type, repeated
+// here so a scripted caller reads the same sentence without a round trip.
+const errRetiredChannelTypeText = "Slack, Rocket.Chat and Discord destinations are no longer offered. " +
+	"Use email, a webhook, PagerDuty, Microsoft Teams, Google Chat or Mattermost."
+
+// channelTypeNames is every channel type `channels create` accepts, in the console's order.
 func channelTypeNames() []string {
-	out := make([]string, len(types.AllAlertChannelTypes))
-	for i, t := range types.AllAlertChannelTypes {
+	out := make([]string, len(creatableChannelTypes))
+	for i, t := range creatableChannelTypes {
 		out[i] = string(t)
 	}
 	return out

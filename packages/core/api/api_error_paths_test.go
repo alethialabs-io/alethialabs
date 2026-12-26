@@ -132,7 +132,7 @@ func TestWrappers_SurfaceTheirOwnContextOnFailure(t *testing.T) {
 			return err
 		}},
 		{"CreateAlertRule", "failed to create alert rule", func(c *Client) error {
-			_, err := c.CreateAlertRule("r", []string{"job.*"}, []string{"ch-1"}, "warning")
+			_, err := c.CreateAlertRule("r", []string{"job.*"}, []string{"ch-1"}, "warning", 300)
 			return err
 		}},
 		{"DeleteAlertRule", "failed to delete alert rule", func(c *Client) error {

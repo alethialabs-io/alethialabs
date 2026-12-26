@@ -148,7 +148,7 @@ func TestGovCmd_UnknownRecordIsFatal(t *testing.T) {
 func TestGovCmd_AlertsCreateNamesItsChannel(t *testing.T) {
 	run := govCmdEnv(t)
 	if err := run("alerts", "create", "Job failures",
-		"--event", "system.job.failed", "--channel", "ops", "--severity", "critical",
+		"--event", "system.deploy.failed", "--channel", "ops", "--severity", "critical",
 		"--output", "json", "--no-input"); err != nil {
 		t.Fatalf("alerts create naming its channel: %v", err)
 	}
@@ -270,9 +270,9 @@ func TestGovCmd_FleetSetScriptedWithoutAProviderIsFatal(t *testing.T) {
 func TestGovCmd_ChannelsCreateFromTheFormReachesTheControlPlane(t *testing.T) {
 	run := govCmdEnv(t)
 	miscTTY(t)
-	name := authFormKey(authFormType("Ops Slack"), tea.KeyEnter)
-	name = authFormKey(name, tea.KeyDown, tea.KeyDown, tea.KeyEnter) // webhook → email → slack
-	url := authFormKey(authFormType("https://hooks.slack.com/services/XXX"), tea.KeyEnter)
+	name := authFormKey(authFormType("Ops Teams"), tea.KeyEnter)
+	name = authFormKey(name, tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyEnter) // email → webhook → pagerduty → teams
+	url := authFormKey(authFormType("https://hooks.example.com/teams"), tea.KeyEnter)
 	authFormAnswer(t,
 		&authFormScript{keys: name},
 		&authFormScript{keys: url},
@@ -333,7 +333,7 @@ func TestGovCmd_ARecordlessSuccessIsReportedNotDereferenced(t *testing.T) {
 	hygCliConfirmClearYes(t, fleetSetCmd)
 	cases := [][]string{
 		{"channels", "verify", "ch1"},
-		{"channels", "create", "Ops", "--type", "slack", "--url", "https://x/y"},
+		{"channels", "create", "Ops", "--type", "webhook", "--url", "https://x/y"},
 		{"alerts", "create", "r", "--event", "e", "--channel", "ch1"},
 		{"fleet", "set", "aws", "--warm-min", "2"},
 	}
