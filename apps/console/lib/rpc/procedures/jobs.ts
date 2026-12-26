@@ -8,11 +8,12 @@ import { and, asc, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { JOB_FINISHED_STATUSES, JOB_LOG_SETTLE_MS } from "@/components/jobs/job-log-contract";
 import { ActionRefusal } from "@/lib/actions/result";
+import { type ApprovalDeciders, readApprovalDeciders } from "@/lib/approvals/deciders";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor, BulkCheck } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
-import { getServiceDb, withScope } from "@/lib/db";
+import { getServiceDb, withActorScope, withScope } from "@/lib/db";
 import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
@@ -33,6 +34,7 @@ import {
 	keysetPageInput,
 } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
+import { type ApprovalSheet, readApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { jobsPageInput } from "@/lib/rpc/inputs/jobs";
 
 // THE JOBS DOMAIN'S READS (ADR 0005 D1, #6121). The bodies live here, not in a `"use server"`
@@ -109,13 +111,18 @@ export async function readJob(jobId: string) {
 }
 
 /**
- * The request to deploy or destroy from a reviewed plan, as the plan's own page shows it: what was
- * asked for, where the request stands, and until when a person can still decide it. The requester's
- * note is deliberately not here — it is untrusted text and this page has no use for it.
+ * The request to deploy or destroy from a reviewed plan, as the plan's page and the deploy it started
+ * show it: what was asked for, where the request stands, and until when a person can still decide it.
+ * Who asked, the requester's note and who decided are the Approval tab's own read
+ * (`jobs.approvalReview`), which only that tab pays for.
  */
 export interface JobApproval {
 	/** The request's id: the approvals page opens its decision sheet from it (`approvalsPath`). */
 	id: string;
+	/** The reviewed plan the request is for. */
+	plan_job_id: string | null;
+	/** The plan file's SHA-256 the run is bound to (seam S0). A digest, not a secret: the agent shows it too. */
+	plan_sha256: string;
 	operation: (typeof applyApprovals.$inferSelect)["operation"];
 	status: (typeof applyApprovals.$inferSelect)["status"];
 	requested_at: string;
@@ -280,11 +287,21 @@ export async function readJobDetail(jobId: string) {
 			.limit(1);
 		if (!row) return null;
 		let approval: JobApproval | null = null;
-		if (row.job.job_type === "PLAN" && row.job.status === "SUCCESS") {
-			// Reached only for a job the reader may see; the approval rows follow their plan (RLS).
+		// A succeeded plan reads the newest request made from it; a deploy or destroy reads the request
+		// it consumed (Jobs S2). Reached only for a job the reader may see; the approval rows follow
+		// their plan (RLS).
+		const requestOf =
+			row.job.job_type === "PLAN" && row.job.status === "SUCCESS"
+				? eq(applyApprovals.plan_job_id, jobId)
+				: row.job.approval_id
+					? eq(applyApprovals.id, row.job.approval_id)
+					: null;
+		if (requestOf) {
 			const [request] = await tx
 				.select({
 					id: applyApprovals.id,
+					plan_job_id: applyApprovals.plan_job_id,
+					plan_sha256: applyApprovals.plan_sha256,
 					operation: applyApprovals.operation,
 					status: applyApprovals.status,
 					created_at: applyApprovals.created_at,
@@ -293,12 +310,14 @@ export async function readJobDetail(jobId: string) {
 					consumed_job_id: applyApprovals.consumed_job_id,
 				})
 				.from(applyApprovals)
-				.where(eq(applyApprovals.plan_job_id, jobId))
+				.where(requestOf)
 				.orderBy(desc(applyApprovals.created_at))
 				.limit(1);
 			if (request) {
 				approval = {
 					id: request.id,
+					plan_job_id: request.plan_job_id,
+					plan_sha256: request.plan_sha256,
 					operation: request.operation,
 					status: request.status,
 					requested_at: request.created_at.toISOString(),
@@ -563,6 +582,50 @@ export function toJobsQuery(input: JobsPageFilters, now: Date = new Date()): Job
  * The readers the procedures below serve. The handlers call THROUGH this object, so a test of the
  * transport (tests/lib/rpc/route.test.ts) can stand in for the database without replacing the module.
  */
+/** What the Approval tab reads for a job's request (Jobs S2, S5). */
+export interface JobApprovalReview {
+	/** The request as Approvals' decision sheet reads it, and what the reader may do with it. */
+	sheet: ApprovalSheet;
+	/** Who can decide it, while it waits; null once it is decided or past its time. */
+	deciders: ApprovalDeciders | null;
+	/** The organization's approval window in minutes: how long the request was open for. */
+	window_minutes: number;
+}
+
+/**
+ * The Approval tab's read for job `jobId`: the request the job is about (its plan's newest, or the one
+ * a deploy consumed), through the same sheet Approvals decides with. Null when the job is not visible
+ * or has no request.
+ */
+async function readJobApprovalReview(jobId: string): Promise<JobApprovalReview | null> {
+	const job = await readJobDetail(jobId);
+	if (!job?.approval) return null;
+	const sheet = await readApprovalSheet(job.approval.id);
+	if (!sheet) return null;
+	const { approval } = sheet;
+	const window_minutes = Math.round((new Date(approval.expires_at).getTime() - new Date(approval.created_at).getTime()) / 60_000);
+	if (approval.status !== "pending") return { sheet, deciders: null, window_minutes };
+	const actor = await authorize("view", { type: "org" });
+	const deciders = await withActorScope(actor, (tx) =>
+		readApprovalDeciders(
+			tx,
+			actor,
+			{
+				org_id: actor.orgId,
+				project_id: approval.project_id,
+				environment_id: approval.environment_id,
+				plan_job_id: approval.plan_job_id,
+				operation: approval.operation,
+				requester_credential: approval.requester_credential,
+				requester_credential_ref: approval.requester_credential_ref,
+				requester_user_id: approval.requester_user_id,
+			},
+			sheet.approveBlock,
+		),
+	);
+	return { sheet, deciders, window_minutes };
+}
+
 export const jobsReaders = {
 	page: readJobsPage,
 	detail: readJobDetail,
@@ -572,6 +635,7 @@ export const jobsReaders = {
 	logsHead: readJobLogsHead,
 	logFind: findInJobLog,
 	logWindow: readJobLogWindow,
+	approvalReview: readJobApprovalReview,
 	project: readProjectJobs,
 };
 
@@ -606,6 +670,8 @@ export const jobsRouter = {
 	logWindow: query
 		.input(byJob.extend({ from: z.number().int().min(1), limit: z.number().int().min(1).max(LOG_WINDOW_MAX_LINES).default(LOG_WINDOW_MAX_LINES) }))
 		.handler(({ input }) => jobsReaders.logWindow(input.id, input.from, input.limit)),
+	/** The request a job is about, as the Approval tab shows it, with who can decide it (Jobs S2, S5). */
+	approvalReview: query.input(byJob).handler(({ input }) => jobsReaders.approvalReview(input.id)),
 	/** One project's jobs. */
 	project: query
 		.input(z.object({ projectId: z.uuid() }))

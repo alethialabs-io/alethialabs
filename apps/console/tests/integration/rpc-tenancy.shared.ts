@@ -194,6 +194,8 @@ export async function runRpcTenancySuite(opts: {
 		activityX: randomUUID(),
 		activityY: randomUUID(),
 		approvalX: "",
+		approvalPlanX: "",
+		approvalPlanY: "",
 		approvalY: "",
 		grantX: "",
 		grantY: "",
@@ -521,7 +523,7 @@ export async function runRpcTenancySuite(opts: {
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
-			const seedAgents = async (orgId: string, org: Org): Promise<{ approval: string; grant: string }> => {
+			const seedAgents = async (orgId: string, org: Org): Promise<{ approval: string; plan: string; grant: string }> => {
 				const env = org === "x" ? seeded.envX : seeded.envY;
 				const project = org === "x" ? seeded.projectX : seeded.projectY;
 				const plan = await seedJob(W, orgId, {
@@ -558,10 +560,10 @@ export async function runRpcTenancySuite(opts: {
 					.insert(agentOauthGrants)
 					.values({ consent_id: c.id, org_id: orgId, user_id: U, client_id: clientId, scopes: ["read"] })
 					.returning({ id: agentOauthGrants.id });
-				return { approval: a.id, grant: g.id };
+				return { approval: a.id, plan, grant: g.id };
 			};
-			({ approval: seeded.approvalX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
-			({ approval: seeded.approvalY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
+			({ approval: seeded.approvalX, plan: seeded.approvalPlanX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
+			({ approval: seeded.approvalY, plan: seeded.approvalPlanY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
 			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.

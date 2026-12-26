@@ -82,6 +82,9 @@ export interface Seeded {
 	activityY: string;
 	/** AGT-L2: one approval per org, on its project's default environment (W requested, W denied). */
 	approvalX: string;
+	/** The plan each org's seeded approval was requested from (the Jobs Approval tab's read). */
+	approvalPlanX: string;
+	approvalPlanY: string;
 	approvalY: string;
 	/** AGT-L2: one connected agent of the CALLER U per org — a grant is only ever its own person's. */
 	grantX: string;

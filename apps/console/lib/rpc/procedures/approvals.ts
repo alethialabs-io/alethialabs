@@ -53,8 +53,11 @@ async function readApprovalsPage(
 	);
 }
 
-/** The decision sheet's read for approval `id`, or null when the viewer cannot see it. */
-async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
+/**
+ * The decision sheet's read for approval `id`, or null when the viewer cannot see it. Also the Jobs
+ * page's Approval tab's (`jobs.approvalReview`), so the two cannot disagree about who may decide.
+ */
+export async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 	const actor = await authorizeQuiet("view", { type: "org" });
 	const projectIds = await viewableProjectIds(actor);
 	const approval = await withActorScope(actor, (tx) => readApprovalDetail(tx, actor.orgId, projectIds, id));
