@@ -3,19 +3,37 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
+import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
-import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
 
 /**
- * The loading form of the approvals list, in the boxes it renders: the one-row `ListToolbar` (a
- * search and the four facets: Status, Operation, Requested through, Environment; no count and no
- * description) and the table with its six columns. Synchronous: it reads nothing.
+ * The loading form of the approvals inbox, in the boxes it renders: the one-row `ListToolbar` (a search
+ * and the three facets: Operation, Environment, Requested through; no count), then the rail (its tabs
+ * and rows) beside the open request. Synchronous: it reads nothing.
  */
 export function ApprovalsSkeleton() {
 	return (
-		<SkeletonRoot className="space-y-6" data-skeleton="approvals" inert>
-			<ListToolbarSkeleton facets={4} />
-			<DataTableSkeleton columns={6} rows={6} />
+		<SkeletonRoot className="space-y-4" data-skeleton="approvals" inert>
+			<ListToolbarSkeleton facets={3} />
+			<div className="grid items-start gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+				<div className="space-y-px overflow-hidden rounded-md border">
+					<div className="border-b p-2">
+						<Skeleton className="h-8 w-full" />
+					</div>
+					{Array.from({ length: 6 }, (_, i) => (
+						<div key={i} className="space-y-2 p-4">
+							<Skeleton className="h-4 w-3/4" />
+							<Skeleton className="h-3 w-1/2" />
+						</div>
+					))}
+				</div>
+				<div className="hidden space-y-4 rounded-md border p-5 lg:block">
+					<Skeleton className="h-6 w-2/3" />
+					<Skeleton className="h-4 w-1/2" />
+					<Skeleton className="h-32 w-full" />
+					<Skeleton className="h-10 w-full" />
+				</div>
+			</div>
 		</SkeletonRoot>
 	);
 }
