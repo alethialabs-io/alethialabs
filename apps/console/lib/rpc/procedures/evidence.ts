@@ -4,7 +4,10 @@
 import "server-only";
 
 import { z } from "zod";
-import { currentActor } from "@/lib/authz/guard";
+import { authorize, currentActor } from "@/lib/authz/guard";
+import { shownReceipt } from "@/components/evidence/evidence-derive";
+import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
 import { type EvidencePosturePage, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
@@ -27,20 +30,20 @@ const filterList = z.array(z.string().max(64)).max(32).optional();
 
 /**
  * The posture table's input: its filters (the normalized query, `normalizeEvidenceQuery`) and the
- * paging half — an opaque keyset text cursor over `(group sort text, project id)` and a limit that
- * counts project groups (lib/queries/evidence-posture.ts). Every filter is optional — omitted means
+ * paging half — an opaque keyset text cursor over `(row sort text, environment id)` and a limit that
+ * counts environments (lib/queries/evidence-posture.ts). Every filter is optional — omitted means
  * "no filter". Values are plain strings because they are whatever a link carried; the builder narrows
  * them to the known keys, so input cannot widen a filter.
  */
 const evidencePageInput = z.object({
-	/** Case-insensitive match over project / environment / region / provider. */
+	/** Case-insensitive match over project / environment / region / cloud. */
 	search: z.string().max(200).optional(),
-	/** Restrict to these stages (production/staging/development). */
-	stages: filterList,
-	/** Restrict to these statuses (OR semantics). */
-	status: filterList,
-	/** Restrict to these provider facet keys (cloud slugs or "other"). */
-	providers: filterList,
+	/** Restrict to these states (stopped / drift / exception / never / matches; OR semantics). */
+	state: filterList,
+	/** Restrict to these project ids. */
+	project: filterList,
+	/** Restrict to these cloud facet keys (cloud slugs or "other"). */
+	cloud: filterList,
 	...keysetTextPageInput("uuid"),
 });
 
@@ -62,7 +65,33 @@ export async function readOrgEvidence(
 	const { cursor, limit = KEYSET_DEFAULT_LIMIT, ...filters } = input;
 	const actor = await currentActor();
 	const projectIds = await viewableProjectIds(actor);
-	return queryEvidencePosturePage(actor.orgId, projectIds, filters, { cursor, limit });
+	const page = await queryEvidencePosturePage(actor.orgId, projectIds, filters, { cursor, limit });
+	return withSignatureVerdicts(page);
+}
+
+/**
+ * Decides, on the server, whether each receipt on the page is signed, whether its signature matches,
+ * and whose key it is bound to (S6): `verifyReceiptSignature` over the trusted-key set, the same pair
+ * `alethia verify receipt` and the MCP `get_evidence` tool use, so the page can say "Signed with
+ * Alethia's runner key … the signature matches" only when that is true. The set is read once per
+ * page under the CLI route's own gate (`view` on the organization); a set that cannot be read is not
+ * a refusal of the page — every verdict degrades to `self` and says why, never to "trusted".
+ */
+async function withSignatureVerdicts(page: EvidencePosturePage): Promise<EvidencePosturePage> {
+	if (!page.rows.some((r) => shownReceipt(r))) return page;
+	const trusted = await authorize("view", { type: "org" })
+		.then((actor) => readTrustedSigningKeys(actor))
+		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
+	return {
+		...page,
+		rows: page.rows.map((row) => {
+			// The receipt the page shows: the apply in force, else the latest verdict's (a plan's).
+			const shown = shownReceipt(row);
+			if (!shown) return row;
+			const v = verifyReceiptSignature(shown.receipt, trusted);
+			return { ...row, signature: { ok: v.ok, verified: v.verified, trust: v.trust, keyId: v.key_id } };
+		}),
+	};
 }
 
 /**
