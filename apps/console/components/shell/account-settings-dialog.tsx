@@ -8,7 +8,6 @@ import { Calendar, Mail, Shield, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { z } from "zod";
 import { PRIVACY_RESPONSE_DAYS } from "@/app/server/actions/privacy/response-period";
 import { requestMyErasure } from "@/app/server/actions/privacy/self-serve";
@@ -19,6 +18,9 @@ import { formatDate } from "@repo/format";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/avatar";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
+import { InlineStatus, useInlineStatus } from "@repo/ui/inline-status";
+import { Notice } from "@repo/ui/notice";
+import { notify } from "@repo/ui/notify";
 import {
 	Dialog,
 	DialogContent,
@@ -137,6 +139,10 @@ export function AccountSettingsDialog({
 	});
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [requesting, setRequesting] = useState(false);
+	// Why the erasure request could not be made, inside the confirmation, which stays open (row 6).
+	const [erasureProblem, setErasureProblem] = useState<string | null>(null);
+	// The profile form's explicit save says "Saving…", "Saved" or why not beside its button (row 1).
+	const profileStatus = useInlineStatus();
 
 	const {
 		register,
@@ -149,18 +155,19 @@ export function AccountSettingsDialog({
 	});
 
 	/**
-	 * Persists the new display name, then toasts. better-auth signals the session change, and
-	 * `useViewer()` follows the live session from then on, so the shell shows the new name.
+	 * Persists the new display name and says so beside the Save button. better-auth signals the session
+	 * change, and `useViewer()` follows the live session from then on, so the shell shows the new name.
 	 */
 	const onSubmit = handleSubmit(async (values) => {
+		profileStatus.pending();
 		try {
 			const res = await authClient.updateUser({ name: values.name });
 			// better-auth answers a refusal as `{ error }` rather than throwing; it is a failure.
 			if (res.error) throw new Error(res.error.message ?? "Profile update refused");
-			toast.success(t("profileUpdated"));
 			reset({ name: values.name });
+			profileStatus.saved();
 		} catch {
-			toast.error(t("profileUpdateFailed"));
+			profileStatus.failed(t("profileUpdateFailed"));
 		}
 	});
 
@@ -168,23 +175,25 @@ export function AccountSettingsDialog({
 	 * Opens the erasure request for the signed-in user and says what happened — a request with a
 	 * reference that was sent to the privacy inbox, never a deletion. A second press while one is
 	 * open gets the existing reference back. A deployment with no privacy contact opens nothing, and
-	 * the toast says so rather than implying anyone was told. Answers `false` only when the request
-	 * could not be made at all, which keeps the confirmation open to try again.
+	 * the message says so rather than implying anyone was told. Answers `false` only when the request
+	 * could not be made at all, which keeps the confirmation open, with the reason inside it.
 	 */
 	const onRequestErasure = async (): Promise<boolean> => {
 		setRequesting(true);
+		setErasureProblem(null);
 		try {
 			const result = await requestMyErasure();
+			// The request goes to the privacy inbox, so its result is elsewhere (SPEC §2 row 3).
 			if (result.outcome === "already_open") {
-				toast.info(t("erasure.alreadyOpen", { reference: result.reference }));
+				notify.done(t("erasure.alreadyOpen", { reference: result.reference }), { subject: "account:erasure" });
 			} else if (result.outcome === "opened") {
-				toast.success(t("erasure.opened", { reference: result.reference }));
+				notify.done(t("erasure.opened", { reference: result.reference }), { subject: "account:erasure" });
 			} else {
-				toast.error(t("erasure.noContact"));
+				notify.problem(t("erasure.noContact"), { subject: "account:erasure" });
 			}
 			return true;
 		} catch {
-			toast.error(t("erasure.failed"));
+			setErasureProblem(t("erasure.failed"));
 			return false;
 		} finally {
 			setRequesting(false);
@@ -285,7 +294,7 @@ export function AccountSettingsDialog({
 									id="account-name"
 									placeholder={t("namePlaceholder")}
 									className="h-9 text-sm"
-									{...register("name")}
+									{...register("name", { onChange: () => profileStatus.reset() })}
 								/>
 								{errors.name && (
 									<p className="text-xs text-destructive">
@@ -309,14 +318,17 @@ export function AccountSettingsDialog({
 								</p>
 							</div>
 						</div>
-						<Button
-							type="submit"
-							size="sm"
-							className="h-9 text-xs font-medium"
-							disabled={isSubmitting || !isDirty}
-						>
-							{isSubmitting ? t("saving") : t("save")}
-						</Button>
+						<div className="flex items-center gap-3">
+							<Button
+								type="submit"
+								size="sm"
+								className="h-9 text-xs font-medium"
+								disabled={isSubmitting || !isDirty}
+							>
+								{isSubmitting ? t("saving") : t("save")}
+							</Button>
+							<InlineStatus status={profileStatus} />
+						</div>
 					</form>
 
 					{user ? <SignInSecuritySection userId={user.id} open={open} onStep={security.setStep} /> : null}
@@ -393,7 +405,17 @@ export function AccountSettingsDialog({
 			/>
 			<ConfirmAction
 				open={confirmOpen}
-				onOpenChange={setConfirmOpen}
+				onOpenChange={(next) => {
+					if (!next) setErasureProblem(null);
+					setConfirmOpen(next);
+				}}
+				notice={
+					erasureProblem && (
+						<Notice tone="problem" raised>
+							{erasureProblem}
+						</Notice>
+					)
+				}
 				title={t("delete.confirmTitle")}
 				description={
 					user?.email

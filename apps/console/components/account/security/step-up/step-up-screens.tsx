@@ -22,7 +22,7 @@
 
 import { Button } from "@repo/ui/button";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { minutesInEnglishWords } from "@/components/settings/sign-in-policy/minutes-in-words";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { authClient } from "@/lib/auth/client";
@@ -80,8 +80,11 @@ export function StepUpSecondFactor({ org, message, back, personalHref, factors, 
 					submitLabel="Continue"
 					onProved={(proof) => {
 						if (proof.via === "code" && proof.proof.recoveryCodesLeft !== null) {
+							// Few left asks for something (regenerate them), so it stays until read (rule 3).
 							const said = recoveryCodeUsedMessage(proof.proof.recoveryCodesLeft);
-							toast.info(said.title, { description: said.description });
+							if (said.description)
+								notify.problem(`${said.title} ${said.description}`, { subject: "account:recovery-codes" });
+							else notify.done(said.title, { subject: "account:recovery-codes" });
 						}
 						hardNavigate(back);
 					}}
@@ -177,8 +180,8 @@ export function StepUpEnrol({ org, message, back, personalHref, email, passkeyOn
 				) : null}
 				<AddPasskey
 					submitLabel="Add a passkey"
+					// No toast: the page it returns to is reloaded, which would drop one (row 1 there).
 					onAdded={() => {
-						toast.success("Passkey added");
 						hardNavigate(back);
 					}}
 					onNeedsProof={() => setView("prove")}
