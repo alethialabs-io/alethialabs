@@ -26,6 +26,7 @@ import {
 import type {
 	AlertChannelConfig,
 	AlertChannelRetiredReason,
+	AlertDeliveryAttemptOutcome,
 	AlertEventContext,
 	AlertResolvedReason,
 	AlertRuleMatch,
@@ -219,3 +220,35 @@ export type Alert = typeof alerts.$inferSelect;
 export type NewAlert = typeof alerts.$inferInsert;
 export type AlertDelivery = typeof alertDeliveries.$inferSelect;
 export type NewAlertDelivery = typeof alertDeliveries.$inferInsert;
+
+// One try at sending one delivery (S2): what happened, how long it took, and the status the
+// destination answered. A delivery is tried up to its max_attempts (5) over about 30 minutes, then
+// given up (status `dead`), which raises the built-in "Destination failing" alert
+// (lib/alerts/builtin.ts). `request_excerpt` is a redacted one-line summary — the destination
+// type, the event key and the title — never a URL, a header, a signature or a body.
+export const alertDeliveryAttempts = pgTable(
+	"alert_delivery_attempts",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		delivery_id: uuid()
+			.notNull()
+			.references(() => alertDeliveries.id, { onDelete: "cascade" }),
+		org_id: uuid().notNull(),
+		attempt: integer().notNull(),
+		outcome: text().$type<AlertDeliveryAttemptOutcome>().notNull(),
+		// The destination's HTTP status, when it answered; null for a refusal before any request
+		// (no URL, the outbound guard) or a network failure.
+		status_code: integer(),
+		latency_ms: integer().notNull(),
+		error: text(),
+		request_excerpt: text(),
+		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		uniqueIndex("idx_alert_delivery_attempts_delivery").on(t.delivery_id, t.attempt),
+		index("idx_alert_delivery_attempts_org_created").on(t.org_id, t.created_at),
+	],
+);
+
+export type AlertDeliveryAttempt = typeof alertDeliveryAttempts.$inferSelect;
+export type NewAlertDeliveryAttempt = typeof alertDeliveryAttempts.$inferInsert;
