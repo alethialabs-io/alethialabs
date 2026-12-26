@@ -55,7 +55,7 @@ const dialect = new PgDialect();
 /**
  * A drizzle-ish chain; each `await` resolves the next seeded result set. Records every `.where()`
  * and `.limit()` argument, in the order the queries were BUILT — which for `readJobsPage` is rows,
- * then (on the first page) facets.
+ * then (on the first page) facets, then the pinned attention and running passes.
  */
 function mockDb(resultSets: unknown[][]) {
 	const wheres: unknown[] = [];
@@ -110,9 +110,10 @@ describe("job visibility follows project visibility, in every jobs read", () => 
 		["readJobLogsHead", () => readJobLogsHead("job-1"), [[{ id: "job-1" }], []], 1],
 		["readProjectJobs", () => readProjectJobs("proj-1"), [[]], 1],
 		["readJobDetail", () => readJobDetail("job-1"), [[{ job: { id: "job-1", job_type: "DEPLOY", status: "QUEUED", project_id: null, environment_id: null, config_snapshot: {} } }]], 1],
-		// Both passes: the rows AND the facet counts, or a hidden project's name leaks as a facet and
-		// its jobs are counted.
-		["readJobsPage", () => readJobsPage({}), [[], []], 2],
+		// Every pass: the rows, the facet counts (or a hidden project's name leaks as a facet and its
+		// jobs are counted), and the first page's two pinned passes — Needs attention and Running now
+		// — which would otherwise draw a hidden project's failure above the list.
+		["readJobsPage", () => readJobsPage({}), [[], [], [], []], 4],
 	] as const)("%s filters by the reader's visible projects", async (_name, run, sets, jobsQueries) => {
 		const { wheres } = mockDb(sets.map((s) => [...s]));
 		await run();
@@ -409,9 +410,11 @@ describe("readJobsPage", () => {
 		["a limit that is not a count", Number.NaN, 51],
 		["zero", 0, 51],
 	])("%s (%s) reads limit + 1 = %s rows", async (_name, limit, expected) => {
-		const { limits } = mockDb([[], []]);
+		const { limits } = mockDb([[], [], [], []]);
 		await readJobsPage({}, { limit });
-		expect(limits).toEqual([expected]);
+		// The rows pass reads the page plus one; the first page's pinned passes (attention, then
+		// running) read their own fixed caps, whatever page size was asked.
+		expect(limits).toEqual([expected, 50, 50]);
 	});
 
 	it("a later page runs the rows pass alone and answers no facets", async () => {
