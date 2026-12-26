@@ -161,7 +161,14 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 		if (key === "k" || key === "ArrowUp") return handled(), moveTo(focus - 1);
 		if (key === "Home") return handled(), moveTo(0);
 		if (key === "End") return handled(), moveTo(rows.length - 1);
+		if (key === "?") return handled(), overlay.go({ keys: "1" });
 		if (key === "Escape" && previewId) return handled(), setPreviewId(null);
+		if (key === "Escape") {
+			handled();
+			const active = event.currentTarget.ownerDocument.activeElement;
+			if (active instanceof HTMLElement) active.blur();
+			return;
+		}
 		if (!current) return;
 		if (key === "Enter") return handled(), setPreviewId(previewId === current.id ? null : current.id);
 		if (key === "x" && canManage) return handled(), toggle(current.id);
@@ -285,6 +292,7 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 							onFocus={() => setFocus(i)}
 							onOpen={() => setPreviewId(previewId === a.id ? null : a.id)}
 							onDetails={() => overlay.go({ alert: a.id })}
+							onShortcuts={() => overlay.go({ keys: "1" })}
 							onToggle={() => toggle(a.id)}
 							onAcknowledge={() => acknowledge([a.id])}
 							onSnooze={(until) => snoozeUntil([a.id], until)}
@@ -398,6 +406,7 @@ function OpenAlertItem({
 	onSnooze,
 	onResolve,
 	onDetails,
+	onShortcuts,
 }: {
 	alert: OpenAlertRow;
 	ref: (el: HTMLDivElement | null) => void;
@@ -406,6 +415,8 @@ function OpenAlertItem({
 	previewing: boolean;
 	/** Opens the alert's detail (`?alert=`). */
 	onDetails: () => void;
+	/** Opens the keyboard shortcut list (`?keys=1`). */
+	onShortcuts: () => void;
 	selected: boolean;
 	canManage: boolean;
 	onFocus: () => void;
@@ -520,6 +531,10 @@ function OpenAlertItem({
 						)}
 						<Button size="sm" variant="ghost" onClick={onDetails}>
 							{t("details")}
+						</Button>
+						<Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={onShortcuts}>
+							{t("shortcuts")}
+							<kbd className="ml-2 text-ui-xs text-muted-foreground">?</kbd>
 						</Button>
 					</div>
 				</section>

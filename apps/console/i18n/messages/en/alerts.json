@@ -416,7 +416,8 @@
 		"noMatchTitle": "No alert matches these filters",
 		"noMatchBody": "Clear them to see every open alert.",
 		"clearFilters": "Clear filters",
-		"details": "Details"
+		"details": "Details",
+		"shortcuts": "Shortcuts"
 	},
 	"map": {
 		"title": "How you get told",
@@ -746,6 +747,24 @@
 				"dead": "Given up"
 			},
 			"close": "Close"
+		}
+	},
+	"keys": {
+		"title": "Keyboard shortcuts",
+		"description": "On the Open now list.",
+		"onlyOnFocus": "They work only while a row of the list has focus, so they never fire while you type. Every one is also a button in the row's preview.",
+		"close": "Close",
+		"does": {
+			"next": "Next alert",
+			"previous": "Previous alert",
+			"open": "Open or close the preview",
+			"acknowledge": "Acknowledge",
+			"snooze": "Snooze for 4 hours",
+			"resolve": "Resolve",
+			"select": "Select, to act on several at once",
+			"filter": "Filter alerts",
+			"list": "This list",
+			"close": "Close the preview, or leave the list"
 		}
 	}
 }

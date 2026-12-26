@@ -19,6 +19,7 @@ import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { RuleDialogs } from "@/components/alerts/rule-dialog";
 import { DestinationDialogs } from "@/components/alerts/destination-dialogs";
 import { AlertDetailDialogs } from "@/components/alerts/alert-detail-dialogs";
+import { KeysDialog } from "@/components/alerts/keys-dialog";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -106,6 +107,7 @@ export function AlertsPage() {
 			<AlertDetailDialogs canManage={hub.canManage} />
 			<RuleDialogs hub={hub} />
 			<DestinationDialogs hub={hub} />
+			<KeysDialog canManage={hub.canManage} />
 		</div>
 	);
 }
