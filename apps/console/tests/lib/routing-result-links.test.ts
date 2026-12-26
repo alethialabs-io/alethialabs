@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { SELECTION_PARAM } from "@/lib/query/view-url-params";
+import { readView } from "@/components/evidence/evidence-url";
 import { clusterHref, evidenceReceiptHref } from "@/lib/routing";
 
 describe("clusterHref", () => {
@@ -21,13 +22,14 @@ describe("clusterHref", () => {
 });
 
 describe("evidenceReceiptHref", () => {
-	it("is the Evidence page with the environment's drawer open on its receipt", () => {
-		expect(evidenceReceiptHref("acme", "env-1")).toBe("/acme/~/evidence?selected=env-1&tab=receipt");
+	it("is the Evidence page with the environment selected and its Receipt window open", () => {
+		expect(evidenceReceiptHref("acme", "env-1")).toBe("/acme/~/evidence?env=env-1&open=receipt");
 	});
 
-	it("opens the drawer through the params the page reads", () => {
+	it("opens the window through the params the page reads", () => {
 		const url = new URL(evidenceReceiptHref("acme", "env&1"), "https://x.test");
-		expect(url.searchParams.get(SELECTION_PARAM)).toBe("env&1");
-		expect(url.searchParams.get("tab")).toBe("receipt");
+		const view = readView(url.searchParams);
+		expect(view.env).toBe("env&1");
+		expect(view.open).toBe("receipt");
 	});
 });
