@@ -43,8 +43,7 @@ export function ReleaseEmailsSetting({ open }: ReleaseEmailsSettingProps) {
 	const change = useActionMutation((subscribed: boolean) => setReleaseEmails({ subscribed }), {
 		invalidates: [key],
 		optimistic: [{ key, update: (current, subscribed) => withSubscribed(current, subscribed) }],
-		successMessage: (next) =>
-			next.subscribed ? t("on") : t("off"),
+		outcome: { on: "screen" }, // the switch shows it
 	});
 
 	if (!data?.available) return null;

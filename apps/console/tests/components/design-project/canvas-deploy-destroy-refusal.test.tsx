@@ -260,8 +260,8 @@ describe("Canvas Save", () => {
 
 		await user.click(screen.getByRole("button", { name: "Save" }));
 
-		await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Design saved"));
-		expect(isBoardDirty()).toBe(false);
+		await vi.waitFor(() => expect(isBoardDirty()).toBe(false));
+		expect(toastSuccess).not.toHaveBeenCalled(); // the screen is the confirmation (#10094)
 		expect(toastError).not.toHaveBeenCalled();
 	});
 });
@@ -332,6 +332,7 @@ describe("the double-submit guard", () => {
 
 		expect(saveDesign).toHaveBeenCalledTimes(1);
 		settle({ ok: true, data: { environmentId: "env-1" } });
-		await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Design saved"));
+		await vi.waitFor(() => expect(isBoardDirty()).toBe(false));
+		expect(saveDesign).toHaveBeenCalledTimes(1);
 	});
 });

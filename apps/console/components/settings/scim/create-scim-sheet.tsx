@@ -82,6 +82,7 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 	const provider = typedName.trim() || t("yourIdp");
 
 	const create = useActionMutation(createScimConnection, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.scim.key()],
 		form: { instance: form, fields: ["name", "authMode", "expiresInDays", "scopes"] },
 		onRefusal: (error) => setRefusal(error.message),

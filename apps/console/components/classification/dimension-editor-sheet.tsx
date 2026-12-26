@@ -245,12 +245,7 @@ export function DimensionEditorSheet({
 
 	const save = useActionMutation(saveDimension, {
 		invalidates: classificationReadKeys(),
-		successMessage: (): string => {
-			if (isEdit) return "Dimension updated.";
-			return staged.length > 0
-				? `Created “${form.getValues("label")}” with ${staged.length} values.`
-				: "Dimension created.";
-		},
+		outcome: { on: "screen" }, // the dimension and its values appear in the list
 		// Each message under the field it is about; a message about anything the sheet does not
 		// render as a field (a staged value, the form as a whole) in the root error above the
 		// footer. The old handler mapped three names and dropped the rest, so Save did nothing
