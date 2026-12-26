@@ -1484,6 +1484,24 @@ export const PROVIDERS: Record<ConnectableCloudSlug, CloudProviderMeta> = {
 			"registryService": "—",
 			"secretsService": "—",
 			"storageService": "Object Store"
+		},
+		"ovh": {
+			"slug": "ovh",
+			"name": "OVHcloud",
+			"shortName": "OVHcloud",
+			"icon": "/ovh/favicon_64x64.png",
+			"clusterService": "Managed Kubernetes Service",
+			"networkName": "vRack private network",
+			"dnsService": "OVHcloud DNS",
+			"certService": "Let's Encrypt",
+			"dbService": "Managed Databases",
+			"cacheService": "Managed Databases for Valkey",
+			"nosqlService": "—",
+			"queueService": "—",
+			"topicService": "—",
+			"registryService": "Managed Private Registry",
+			"secretsService": "—",
+			"storageService": "Object Storage"
 		}
 	};
 
@@ -1498,7 +1516,8 @@ export const CONNECTABLE_CLOUDS: readonly ConnectableCloudSlug[] = [
 		"alibaba",
 		"digitalocean",
 		"hetzner",
-		"civo"
+		"civo",
+		"ovh"
 	];
 
 /**
@@ -1513,7 +1532,8 @@ export const CLOUD_AVAILABILITY: Record<ConnectableCloudSlug, CloudAvailability>
 		"alibaba": "available",
 		"digitalocean": "hidden",
 		"hetzner": "available",
-		"civo": "hidden"
+		"civo": "hidden",
+		"ovh": "hidden"
 	};
 
 export interface RegionMeta {
