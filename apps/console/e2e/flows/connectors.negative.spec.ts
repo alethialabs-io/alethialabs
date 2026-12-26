@@ -71,12 +71,12 @@ test.describe("Connectors — connect-flow validation", () => {
 	});
 
 	test("the api-key flow reports the SECOND missing field once the first is filled", async ({ owner }) => {
-		await owner.page.goto(`/${owner.orgSlug}/~/connectors?connect=datadog`, { waitUntil: "commit" });
-		const window = owner.page.getByRole("dialog", { name: "Connect Datadog" });
-		await expect(window.getByLabel(/^API Key/)).toBeVisible({ timeout: 60_000 });
-		await window.getByLabel(/^API Key/).fill("dd-fake-api-key");
+		await owner.page.goto(`/${owner.orgSlug}/~/connectors?connect=dockerhub`, { waitUntil: "commit" });
+		const window = owner.page.getByRole("dialog", { name: "Connect Docker Hub" });
+		await expect(window.getByLabel(/^Username/)).toBeVisible({ timeout: 60_000 });
+		await window.getByLabel(/^Username/).fill("e2e-fake-user");
 		await window.getByRole("button", { name: "Connect", exact: true }).click();
-		await expect(window.getByText("Application Key is required.")).toBeVisible();
+		await expect(window.getByText("Access Token is required.")).toBeVisible();
 	});
 });
 
@@ -98,12 +98,12 @@ test.describe("Connectors — member permissions (read-only)", () => {
 		team,
 	}) => {
 		const owners = await openPicker(team.page, team.orgSlug);
-		await searchPicker(owners, "Datadog");
-		await expect(owners.getByRole("option", { name: /Datadog/ })).toBeEnabled();
+		await searchPicker(owners, "Docker Hub");
+		await expect(owners.getByRole("option", { name: /Docker Hub/ })).toBeEnabled();
 
 		const members = await openPicker(member.page, member.orgSlug);
-		await searchPicker(members, "Datadog");
-		const denied = members.getByRole("option", { name: /Datadog/ });
+		await searchPicker(members, "Docker Hub");
+		const denied = members.getByRole("option", { name: /Docker Hub/ });
 		await expect(denied).toBeVisible();
 		await expect(denied).toHaveAccessibleDescription(/doesn't allow this/);
 	});

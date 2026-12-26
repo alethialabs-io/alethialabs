@@ -35,6 +35,8 @@ import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availabilit
 import { identityWasConfigured } from "@/lib/cloud-providers/identity-configured";
 import { needsTrustUpgrade } from "@/lib/cloud-providers/trust-upgrade";
 import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup";
+import { connectorOffered, offerDependsOnTestOrganization } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 import { keylessReadiness, workloadSubjectFor } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { type GitBotCredentialSummary, listGitBotCredentials } from "@/lib/git/bot-token/store";
@@ -131,6 +133,12 @@ function accountStatus(status: string): CloudAccountStatus {
  * that is not offered is listed only for an org that has a configured account on it, so that
  * account can still be re-verified and removed; the server refuses a new connection for it, and
  * `platformConfigured` is `false` for it. The `connectors` table is not changed.
+ *
+ * WHICH CONNECTORS. On top of that, a card is listed only when the connector is offered to this
+ * organization (lib/connectors/listing.ts): an active row the catalog lists, or any active row for
+ * a test organization. A row the catalog does not list (`listed: false`) and every `coming_soon` stub
+ * is dropped — from the rows, the facets and the canvas selectors alike, since they all read this —
+ * unless the organization already has it connected, which keeps its card so it can be managed.
  */
 async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConnection[]> {
 	// Public catalog — service connection (no owner scope).
@@ -186,13 +194,6 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 		identityWasConfigured(r.provider, r.credentials),
 	);
 
-	const catalog = allConnectors.filter(
-		(connector) =>
-			connector.category !== "cloud" ||
-			isCloudOffered(connector.slug) ||
-			configuredCloudRows.some((ci) => ci.provider === connector.slug),
-	);
-
 	// api_key connector credentials, keyed by connector slug. Only `is_verified` and the scope are
 	// read; the credential envelope is not selected. RLS returns the member's personal creds + the
 	// org's shared creds.
@@ -238,6 +239,26 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 	});
 
 	const tokens = new Set<string>(tokenRows.map((t) => t.provider));
+
+	// What this organization already has: a configured cloud account, a stored api_key credential or
+	// (for git) the viewer's own link. Such a card is always kept, offered or not.
+	const alreadyConnected = (slug: string): boolean =>
+		tokens.has(slug) ||
+		credentialRows.some((c) => c.slug === slug) ||
+		configuredCloudRows.some((ci) => ci.provider === slug);
+	// Asked last, and only when its answer can change the list, so a read with nothing unlisted to
+	// decide issues no extra query.
+	const testOrganization =
+		actor !== null && offerDependsOnTestOrganization(allConnectors, alreadyConnected)
+			? await isTestOrganization(actor.orgId)
+			: false;
+
+	const catalog = allConnectors.filter((connector) => {
+		if (alreadyConnected(connector.slug)) return true;
+		if (connector.category === "cloud" && !isCloudOffered(connector.slug)) return false;
+		return connectorOffered({ slug: connector.slug, status: connector.status, testOrganization });
+	});
+
 	// When each link was made, for the GitHub sheet's "Linked <date>". A driver that hands back
 	// something other than a Date leaves the date out rather than failing the board.
 	const linkedAt = new Map<string, string>(

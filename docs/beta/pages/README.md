@@ -190,7 +190,7 @@ Log:
 - MCP (remote): `list_resources`
 - MCP (local): `connector_list`, `connector_show`, `cloud_inventory`, `repo_list`, `provider_status`, `provider_verify`, `agent_connections_list`
 - Design: Direction A, "Your connections" (founder sign-off 2026-12-26): one table of connections under quiet group rows, a centred Add connection picker, manage in the same modal · Measurements: not measured · Tutorial: not written
-- Issues: #10055, #10064 · PRs: #10065, #10071, #10073
+- Issues: #10055, #10064, #10068 · PRs: #10065, #10069, #10071, #10073
 
 Parity gaps:
 
@@ -205,6 +205,7 @@ Log:
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · designing — Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending.
 - 2026-12-26 · parity — #10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health.
+- 2026-12-26 · catalogue-settled — Catalogue settled by research (#10068, #10069). Offered: AWS, Google Cloud, Azure, Hetzner; GitHub, GitLab, Bitbucket; Cloudflare; Docker Hub, GitHub Container Registry, Other registry; Helm repository, OCI chart registry. Not offered (code kept, an org that connected one keeps it, test orgs see them): quay, harbor, docr, scaleway-cr, gitlab-cr, ghcr-enterprise, the four vendor OCI chart rows, vault, doppler, infisical, generic, onepassword, datadog, grafana, every coming_soon stub, and Alibaba while parked (still deployable for orgs that have it).
 - 2026-12-26 · design-approved — Founder approved Direction A ("Your connections"), including its picker.
 - 2026-12-26 · building — Built in #10073 (issue #10055). Settings › Connected agents folded in; its route now redirects here and is covered by this entry.
 

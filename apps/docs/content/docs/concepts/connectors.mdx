@@ -1,6 +1,6 @@
 ---
 title: Connectors
-description: How a project uses a provider you already run — Cloudflare DNS, Vault or another secret manager, an external registry, Datadog or Grafana — in place of the cloud's own service, and how its credential reaches a job.
+description: How a project uses a provider you already run — Cloudflare DNS, an external container registry or a private chart registry — and how its credential reaches a job.
 ---
 
 A connector separates what a project needs, such as a DNS zone, secrets, a registry or observability,
@@ -26,16 +26,20 @@ a cloud is a **cloud identity**, not a connector. See the [glossary](/reference/
 
 ### Categories
 
-| Category | Providers |
+| Category | Providers offered |
 | --- | --- |
 | DNS | Cloudflare |
-| Secrets | HashiCorp Vault, Doppler, Infisical, 1Password, AWS Secrets Manager in another account, and more |
-| Container registry | Docker Hub, GitHub, GitLab, Quay, Harbor, DigitalOcean, Scaleway, a generic registry, and ECR, Artifact Registry or ACR in another account |
-| Helm chart registry | HTTPS and OCI registries, including Docker Hub, GitHub, GitLab and ECR |
-| Observability | Datadog, Grafana Cloud |
+| Container registry | Docker Hub, GitHub Container Registry, and any other registry by URL |
+| Helm chart registry | A Helm repository by URL, and any OCI chart registry by host |
 
 Each provider is declared once in a catalog that the console's forms, the database and the runner all
-read, so the set cannot drift between them. Observability adds to the cluster; it replaces nothing.
+read, so the set cannot drift between them.
+
+The catalog also marks providers it does not offer: the external secret stores (Vault, Doppler,
+Infisical, 1Password), Datadog and Grafana Cloud, vendor copies of the generic registry rows, and
+the cross-account stubs. Their code stays. The Connectors page does not list them and refuses a new
+connection to one, but an organization that already connected one keeps its card and its projects
+keep working. A project's secrets use the cloud's own secret manager without any connector.
 
 ### Credentials
 

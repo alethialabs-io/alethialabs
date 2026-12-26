@@ -396,10 +396,12 @@
       "design": "Direction A, \"Your connections\" (founder sign-off 2026-12-26): one table of connections under quiet group rows, a centred Add connection picker, manage in the same modal",
       "issues": [
         10055,
-        10064
+        10064,
+        10068
       ],
       "prs": [
         10065,
+        10069,
         10071,
         10073
       ],
@@ -422,6 +424,11 @@
           "date": "2026-12-26",
           "event": "parity",
           "note": "#10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "catalogue-settled",
+          "note": "Catalogue settled by research (#10068, #10069). Offered: AWS, Google Cloud, Azure, Hetzner; GitHub, GitLab, Bitbucket; Cloudflare; Docker Hub, GitHub Container Registry, Other registry; Helm repository, OCI chart registry. Not offered (code kept, an org that connected one keeps it, test orgs see them): quay, harbor, docr, scaleway-cr, gitlab-cr, ghcr-enterprise, the four vendor OCI chart rows, vault, doppler, infisical, generic, onepassword, datadog, grafana, every coming_soon stub, and Alibaba while parked (still deployable for orgs that have it)."
         },
         {
           "date": "2026-12-26",

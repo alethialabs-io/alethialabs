@@ -49,6 +49,8 @@ vi.mock("@/lib/observability/log", () => ({
 vi.mock("@/lib/analytics/server", () => ({ captureServerException: vi.fn() }));
 // The delete-blocker backstop (#6927) is its own unit (tests/lib/deletion/); here it is a seam.
 vi.mock("@/lib/deletion/list", () => ({ assertNothingBlocks: vi.fn() }));
+// The test-organization flag is its own read; no organization is flagged unless a test says so.
+vi.mock("@/lib/test-org/is-test-org", () => ({ isTestOrganization: vi.fn(async () => false) }));
 
 import {
 	disconnectIdentity,
@@ -67,6 +69,8 @@ import {
 } from "@/lib/cloud-providers/connections";
 import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/availability";
 import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getServiceDb } from "@/lib/db";
 import { probeHealth } from "@/lib/cloud-providers/health";
@@ -275,7 +279,8 @@ describe("initIdentity", () => {
 
 	it("creates a keyless Alibaba pending row with empty credentials (no external id)", async () => {
 		queue([], [{ id: "ci-ali" }]);
-		const r = await initIdentity(SCOPE, "alibaba");
+		// Alibaba is parked (unlisted in the connectors catalog); the operator setting offers it here.
+		const r = await withHiddenConnectors(["alibaba"], () => initIdentity(SCOPE, "alibaba"));
 		expect(r).toEqual({ identityId: "ci-ali" });
 		expect(db._values[0].credentials).toEqual({});
 	});
@@ -309,7 +314,7 @@ describe("a cloud this deployment does not offer", () => {
 		);
 	});
 
-	it.each(["aws", "gcp", "azure", "alibaba", "hetzner"] as const)("initIdentity accepts %s", async (cloud) => {
+	it.each(["aws", "gcp", "azure", "hetzner"] as const)("initIdentity accepts %s", async (cloud) => {
 		queue([{ id: "ci-offered" }]);
 		await expect(initIdentity(SCOPE, cloud)).resolves.toEqual({ identityId: "ci-offered" });
 	});
@@ -767,13 +772,59 @@ describe("saveAzureIdentity", () => {
 	});
 });
 
+// --- a cloud the connectors catalog does not list (Alibaba, parked 2026-12-26) ---
+
+describe("a cloud the connectors catalog does not list", () => {
+	it("initIdentity refuses a new Alibaba account for an organization with none, and writes nothing", async () => {
+		queue([]); // the organization's Alibaba identities: none
+		await expect(initIdentity(SCOPE, "alibaba")).rejects.toThrow(
+			/^Alibaba Cloud is not available in this release\.$/,
+		);
+		expect(isTestOrganization).toHaveBeenCalledWith("org-1");
+		expect(db._values).toHaveLength(0);
+	});
+
+	it("a pending placeholder is not an account: it does not open the door", async () => {
+		queue([{ provider: "alibaba", credentials: {} }]);
+		await expect(initIdentity(SCOPE, "alibaba")).rejects.toBeInstanceOf(CloudNotOfferedError);
+	});
+
+	it("initIdentity accepts a further account for an organization that already has one", async () => {
+		queue([{ provider: "alibaba", credentials: { role_arn: "acs:ram::1:role/x" } }], [], [{ id: "ci-new" }]);
+		await expect(initIdentity(SCOPE, "alibaba")).resolves.toEqual({ identityId: "ci-new" });
+		expect(isTestOrganization).not.toHaveBeenCalled();
+	});
+
+	it("initIdentity accepts it for a test organization", async () => {
+		vi.mocked(isTestOrganization).mockResolvedValueOnce(true);
+		queue([], [], [{ id: "ci-new" }]);
+		await expect(initIdentity(SCOPE, "alibaba")).resolves.toEqual({ identityId: "ci-new" });
+	});
+
+	it("a listed cloud asks neither question", async () => {
+		queue([], [{ id: "ci-new" }]);
+		await expect(initIdentity(SCOPE, "aws")).resolves.toEqual({ identityId: "ci-new" });
+		expect(isTestOrganization).not.toHaveBeenCalled();
+	});
+
+	it("saveAlibabaIdentity refuses to complete a pending row for an organization it is not offered to", async () => {
+		queue([{ id: "ci-al", provider: "alibaba", status: "pending", credentials: {} }], []);
+		await expect(saveAlibabaIdentity(SCOPE, "ci-al", "acs:ram::5123456789012345:role/MyRole")).rejects.toBeInstanceOf(
+			CloudNotOfferedError,
+		);
+		expect(db._sets).toHaveLength(0);
+	});
+});
+
 // --- saveAlibabaIdentity ---
 
 describe("saveAlibabaIdentity", () => {
 	it("parses the RAM role ARN, persists account id, and verifies server-side (STS)", async () => {
 		queue([{ id: "ci-al", provider: "alibaba", status: "testing", credentials: {} }], []);
 		queueVerify("alibaba");
-		const r = await saveAlibabaIdentity(SCOPE, "ci-al", "acs:ram::5123456789012345:role/MyRole");
+		const r = await withHiddenConnectors(["alibaba"], () =>
+			saveAlibabaIdentity(SCOPE, "ci-al", "acs:ram::5123456789012345:role/MyRole"),
+		);
 		expect(r).toMatchObject({ identityId: "ci-al", verified: true, status: "connected" });
 		expect(db._sets[0]).toMatchObject({
 			name: "Alibaba Cloud (5123456789012345)",

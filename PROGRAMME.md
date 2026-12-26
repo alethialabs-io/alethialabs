@@ -13,8 +13,9 @@ The programme is one sentence:
 > the catalog offers, and prove each predicate from evidence a script reads.
 
 The clouds are not a list kept in this file. They are the clouds `packages/core/catalog/catalog.json`
-can provision and marks `available`, and decision D6 says what a `hidden` cloud keeps and how one
-comes back. Predicate B1 holds that set to the one the beta is defined on.
+can provision and marks `available`, less any cloud parked in `docs/beta/parked-clouds.json`. Decision
+D6 says what a `hidden` cloud keeps and how one comes back; decision D8 says what a parked cloud keeps.
+Predicate B1 holds that set to the one the beta is defined on.
 
 ## How to rejoin it — four commands
 
@@ -210,6 +211,22 @@ overtaken is more useful than a gap.
   Alibaba cells are not met, which is the honest reading. A dispatch remains possible and keeps its
   prepaid refusal.
 
+- **D8 · 2026-12-26 · Alibaba Cloud is parked: the beta is scored on four clouds.** Founder ruling
+  ("score four clouds"). The Alibaba provider account is not approved, so Alibaba Cloud leaves the
+  scored set until it is, without leaving the product. `docs/beta/parked-clouds.json` is the one place
+  a cloud is parked, and every entry carries its date, reason and ruling. A parked cloud stays
+  `available` in the catalog, so its templates, provider code, existing connections and dispatch-only
+  e2e leg keep working; the connector picker stops listing it to new organizations separately (#10069).
+  The programme rollup removes a parked cloud from the scored set and from nothing else: it gets no
+  grid row and no cell in B2, B3, B4 or B9, B1 compares the offered set with the schema's clouds with
+  the parked cloud taken out of both sides, and its ledger rows, demo steps and nightly REDs are read
+  and not counted, as a retired cloud's are. No other predicate, window or rule changes. The generated
+  half below names every parked cloud with its reason, so a count over four clouds cannot be read as
+  one over five. The scheduled matrix, the spend guard and the evidence schema are unchanged.
+
+  **To bring it back:** delete its line from `docs/beta/parked-clouds.json` and run
+  `pnpm gen:programme`.
+
 ## §3 · Anti-patterns
 
 Each one is a mistake this repo has already paid for.
@@ -295,13 +312,15 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-25T16:00:51Z**, over the 5 scored clouds: `aws`, `gcp`, `azure`, `hetzner`, `alibaba`.
+**3 of 9 beta predicates are met.** 6 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-25T16:00:51Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+
+**Parked, not scored:** `alibaba` since 2026-12-26 — provider account pending; returns to the scored set when approved (founder ruling 2026-12-26: score four clouds). The catalog still offers it, so the organizations using it keep working, but it has no cell in any predicate below: a per-cloud predicate met on all 4 is not met on 5. It returns to the scored set when its line is deleted from `docs/beta/parked-clouds.json`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **10**.
 
 | # | predicate | state |
 |---|---|:---:|
-| B1 | Exactly five clouds are offered | ✅ met |
+| B1 | The offered clouds are exactly the scored set | ✅ met |
 | B2 | Golden path observed on production | ❌ not met |
 | B3 | Same path from the CLI and through an outside agent | ❌ not met |
 | B4 | A full-bar real-apply proof | ❌ not met |
@@ -317,18 +336,16 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | **gcp** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 | **azure** | ❌ not met | ✅ met | ✅ met | ❌ not met |
 | **hetzner** | ✅ met | ✅ met | ✅ met | ❌ not met |
-| **alibaba** | ❌ not met | ❌ not met | ❌ not met | ❌ not met |
 
 <details><summary>Why, per predicate</summary>
 
 - **B1** ✅ met
-  - offered set: ✅ met — Go (`Catalog.OfferedProviders`, via the mirror) and TypeScript (`AVAILABLE_CLOUDS`) both offer exactly {alibaba, aws, azure, gcp, hetzner}
+  - offered set: ✅ met — Go (`Catalog.OfferedProviders`, via the mirror) and TypeScript (`AVAILABLE_CLOUDS`) both offer {alibaba, aws, azure, gcp, hetzner}, less {alibaba} parked (alibaba since 2026-12-26, `docs/beta/parked-clouds.json`): exactly the scored set {aws, azure, gcp, hetzner}
 - **B2** ❌ not met
   - aws: ❌ not met — no B2 record
   - gcp: ❌ not met — no B2 record
   - azure: ❌ not met — no B2 record
   - hetzner: ✅ met — `apps/console/docs/qa/prod-runs/2026-12-11-2212.md` (2026-12-11T22:12:00Z) passed inside the window; build `e5f803a711e6` is on `main`
-  - alibaba: ❌ not met — no B2 record
 - **B3** ❌ not met
   - aws CLI: ✅ met — `demos/proofs/aws/20260930T061330Z`
   - aws agent: ❌ not met — no agent-path record
@@ -338,14 +355,11 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - azure agent: ✅ met — `docs/beta/evidence/b3/2026-12-10-azure-agent.md` (2026-12-10T20:34:10Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
   - hetzner CLI: ✅ met — `demos/proofs/hetzner/20260930T011519Z`
   - hetzner agent: ✅ met — `docs/beta/evidence/b3/2026-12-11-hetzner-agent.md` (2026-12-11T13:00:21Z) · substrate `real` · approved by the operating agent, on the maintainer's instruction
-  - alibaba CLI: ❌ not met — no successful `cli-demo` bundle
-  - alibaba agent: ❌ not met — no agent-path record
 - **B4** ❌ not met
   - aws: ✅ met — `demos/proofs/aws/20261224T171100Z`
   - gcp: ❌ not met — no successful bundle with `dimension: full`
   - azure: ✅ met — `demos/proofs/azure/20261225T215844Z`
   - hetzner: ✅ met — `demos/proofs/hetzner/20261222T173711Z`
-  - alibaba: ❌ not met — no successful bundle with `dimension: full`
 - **B5** ❌ not met
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
@@ -357,7 +371,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-21-restore-drill.md` (2026-12-21T16:09:50Z) · 187s · tombstones replayed
   - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-25T14:55:53.306Z, 0 d before 2026-12-25T16:00:51Z (deploy-console.yml run 51800860546 at 2026-12-25T14:55:57Z, 0cef6d1)
 - **B8** ❌ not met
-  - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet, alibaba unmet)
+  - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
   - self-hosted: ✅ met — `docs/beta/evidence/b8/2026-12-16-self-hosted.md` (2026-12-16T13:12:00Z)
 - **B9** ❌ not met
@@ -365,14 +379,13 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - gcp reaper: ✅ met — run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean
   - azure reaper: ✅ met — run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean
   - hetzner reaper: ✅ met — run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean
-  - alibaba reaper: ✅ met — run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean
-  - nightly 6 of 7: ❌ not met — 0 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner, alibaba — not green: 51770355624 (2026-12-25) alibaba SKIP; 51563855621 (2026-12-24) azure CAPACITY, alibaba SKIP; 51303136609 (2026-12-23) gcp FAIL, azure CAPACITY, hetzner FAIL, alibaba SKIP; 51030224147 (2026-12-22) azure CAPACITY, alibaba SKIP; 50780661737 (2026-12-21) alibaba SKIP; 50606701810 (2026-12-20) alibaba SKIP; 50469067008 (2026-12-19) azure FAIL, alibaba SKIP
+  - nightly 6 of 7: ❌ not met — 3 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner — not green: 51563855621 (2026-12-24) azure CAPACITY; 51303136609 (2026-12-23) gcp FAIL, azure CAPACITY, hetzner FAIL; 51030224147 (2026-12-22) azure CAPACITY; 50469067008 (2026-12-19) azure FAIL
 
 </details>
 
 ## Where the programme actually is
 
-**25 of 36 proof cells are proven.** 0 failing · 4 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 7 never run.
+**25 of 29 proof cells are proven.** 0 failing · 4 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 0 never run.
 
 A cell is `proven` only when the proof ledger's surviving claim is PASS **and** its bundle is a committed path that exists. A PASS carrying an expiring CI run tag is not a proof — that is why every 2026-07-22 row was retracted, and the rule is enforced here rather than remembered.
 
@@ -384,9 +397,10 @@ A cell is `proven` only when the proof ledger's surviving claim is PASS **and** 
 | **gcp** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | **azure** | ✅ | ⚠️ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | **hetzner** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **alibaba** | · | · | · | · | · | · | — | · |
 
 Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale · ⚠️ contested · — ceiling · 🔶 deferred · 💰 cost
+
+**Parked, not scored:** `alibaba` — parked 2026-12-26: provider account pending; returns to the scored set when approved (founder ruling 2026-12-26: score four clouds). The catalog still offers a parked cloud, so its connections, templates and dispatch-only e2e leg keep working; `docs/beta/parked-clouds.json` only takes it out of the count. It has no row above and no cell in any count below: every per-cloud figure in this file is out of 4 scored clouds, not the 5 the catalog offers. Ledger rows naming one: 2 · demo steps scoped only to one: 1 — read and checked, never counted. Deleting its line from that file and regenerating puts its row back.
 
 <details><summary>Every cell that has any evidence at all</summary>
 
@@ -422,7 +436,6 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `hetzner/day2` **proven** — ledger 2026-08-25, bundle `demos/proofs/hetzner/20260825T192100Z`
 - `hetzner/templates` **proven** — ledger 2026-10-01, bundle `demos/proofs/hetzner/20261001T200301Z`
 - `hetzner/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/hetzner/20260930T011519Z`
-- `alibaba/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
 
 </details>
 
@@ -438,28 +451,18 @@ Failing cells rank above never-run ones: a red cell already has a diagnosed caus
 1. `aws/maxconfig` — contested
 1. `azure/maxconfig` — contested
 1. `aws/day2` — contested
-1. `alibaba/floor` — never_run
-1. `alibaba/maxconfig` — never_run
-1. `alibaba/addons` — never_run
-1. `alibaba/gitops` — never_run
-1. `alibaba/byo-iac` — never_run
-1. `alibaba/day2` — never_run
 
 </details>
 
 ### Capability surface
 
-**Proof grid (11 provisionable kinds × 5 clouds = 55 cells):** 47 carried by tofu · 7 carried in-cluster · 0 cloud ceilings · **0 deferred (our debt)** · 1 excluded by cost.
+**Proof grid (11 provisionable kinds × 4 clouds = 44 cells):** 37 carried by tofu · 7 carried in-cluster · 0 cloud ceilings · **0 deferred (our debt)** · 0 excluded by cost.
 
-Excluded by **cost** — the cloud offers the kind and the product ships it, but provisioning it in the harness would buy something not billed by the hour. These are spend decisions, not capability limits, and the price is printed so the decision can be re-taken rather than inherited:
-
-- `alibaba/registry` → alicloud_cr_ee_instance — 150 USD/month (Basic, eu-central-1; 1800/year, no term discount; Advanced 617; no tier below Basic), bought PER RUN because instance_name carries the environment
-
-**Parity grid (19 canvas NodeKinds × 5 clouds):** every cloud backs every kind.
+**Parity grid (19 canvas NodeKinds × 4 clouds):** every cloud backs every kind.
 
 ### Driven from the CLI
 
-**28 steps CLI-driven · 0 CLI gaps (our debt) · 4 cloud ceilings · 1 console by design.**
+**28 steps CLI-driven · 0 CLI gaps (our debt) · 3 cloud ceilings · 1 console by design.**
 
 The CLI debt is **zero** — every remaining blocker is a thing the cloud offers no API for, not a thing Alethia has not built. That distinction is the one worth carrying into a demo.
 
@@ -470,7 +473,6 @@ The CLI debt is **zero** — every remaining blocker is a thing the cloud offers
 | `hetzner-s3-keys` | cloud_manual | hetzner | #2332 |
 | `dns-delegation` | cloud_manual | all | #1773 |
 | `gcp-budget-publisher` | cloud_manual | gcp | #1871 |
-| `alibaba-cr-sweep` | cloud_manual | alibaba | #2333 |
 
 ### Gate reality
 
@@ -484,7 +486,6 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 | **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 51770355624 |
 | **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 51770355624 |
 | **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 51770355624 |
-| **alibaba** | `E2E_ALIBABA_NIGHTLY_ARMED` | ⛔ **unwired** | a gate-off proof was recorded — run 51770355624 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -524,7 +525,7 @@ A row marked **closed … inside this refresh window** is a red that was filed a
 
 ### Orphan reaper — nothing standing
 
-**5 of 5 clouds are verified clean.** A real reclaim result stays current for 48 hours.
+**4 of 4 clouds are verified clean.** A real reclaim result stays current for 48 hours.
 
 A run that reclaimed an orphan may still finish clean; the incident counts remain visible. Dry runs, skipped gates, failed or missing logs, unverifiable checks and unattributable resources never count as clean.
 
@@ -534,11 +535,9 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 | **gcp** | ✅ clean | run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean |
 | **azure** | ✅ clean | run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean |
 | **hetzner** | ✅ clean | run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean |
-| **alibaba** | ✅ clean | run 51801884677 at 2026-12-25T14:47:16Z found no orphan runs and verified clean |
 
 ### Blocked on a human
 
-- **`alibaba` cannot provision** — `E2E_ALIBABA_NIGHTLY_ARMED` is not set, so the leg green-skips.
 - #9403 — e2e nightly: 1 of 5 clouds are not enabled
 - #9114 — EDN-H10 follow-up: S3-hosted AWS Launch Stack button; release-please bumps the one-click page's tag
 - #9059 — First plan on OpenTofu 1.13 for every live environment shows no changes (IAC-P1d, coordinator-run)

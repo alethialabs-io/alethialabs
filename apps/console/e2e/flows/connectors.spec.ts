@@ -171,14 +171,14 @@ test.describe("Connectors — the Add connection picker and its connect flows (o
 		await seedAwsAccount(owner, `e2e-apikey-${Date.now()}`);
 		await gotoConnectors(owner.page, owner.orgSlug);
 		const picker = await openPicker(owner.page);
-		await picker.getByRole("combobox", { name: "Search the catalogue" }).fill("Datadog");
-		await picker.getByRole("option", { name: /Datadog/ }).click();
-		const window = owner.page.getByRole("dialog", { name: "Connect Datadog" });
+		await picker.getByRole("combobox", { name: "Search the catalogue" }).fill("Docker Hub");
+		await picker.getByRole("option", { name: /Docker Hub/ }).click();
+		const window = owner.page.getByRole("dialog", { name: "Connect Docker Hub" });
 		await expect(window).toBeVisible();
-		await expect(window.getByLabel(/^API Key/)).toBeVisible();
+		await expect(window.getByLabel(/^Username/)).toBeVisible();
 		// An empty submit names the missing field and sends nothing.
 		await window.getByRole("button", { name: "Connect", exact: true }).click();
-		await expect(window.getByText("API Key is required.")).toBeVisible();
+		await expect(window.getByText("Username is required.")).toBeVisible();
 		// Back returns to the picker, not to the page.
 		await window.getByRole("button", { name: "Back", exact: true }).click();
 		await expect(owner.page.getByRole("dialog", { name: "Add connection" })).toBeVisible();

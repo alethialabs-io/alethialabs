@@ -28,6 +28,9 @@ vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn
 vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
 // The org's GitLab/Bitbucket bot credentials (#9434) are read through their own store; none here.
 vi.mock("@/lib/git/bot-token/store", () => ({ listGitBotCredentials: vi.fn(async () => []) }));
+// The test-organization flag is its own read (lib/test-org/is-test-org.ts); none is flagged unless a
+// test says so, and it never consumes a seeded query result.
+vi.mock("@/lib/test-org/is-test-org", () => ({ isTestOrganization: vi.fn(async () => false) }));
 // The org's GitHub App (GIT-G3): no App on this console and no installation, unless a test says so.
 vi.mock("@/lib/git/github-app/credentials", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/git/github-app/credentials")>()),
@@ -53,6 +56,8 @@ import {
 	readConnectorsWithStatus,
 } from "@/lib/rpc/procedures/connectors";
 import { getServiceDb, withScope } from "@/lib/db";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 
 /**
  * A drizzle-ish chain: every builder method returns the chain, and each terminal
@@ -502,6 +507,68 @@ describe("readConnectorsWithStatus", () => {
 		expect(row.group).toBe("secrets");
 		expect(row.scope).toBe("org");
 		expect(row.token_health).toBe("healthy");
+	});
+
+	describe("which connectors are offered (lib/connectors/listing.ts)", () => {
+		const vault = connector({ id: "c-vault", slug: "vault", name: "HashiCorp Vault", category: "secrets", auth_method: "api_key" });
+		const dockerhub = connector({ id: "c-dh", slug: "dockerhub", name: "Docker Hub", category: "registry", auth_method: "api_key" });
+		const stub = connector({ id: "c-ecr", slug: "ecr-xacct", category: "registry", auth_method: "api_key", status: "coming_soon" });
+		const alibaba = connector({ id: "c-ali", slug: "alibaba", category: "cloud", auth_method: "ram_role" });
+
+		it("drops a row the catalog does not list, a coming-soon stub and a parked cloud; keeps a listed row", async () => {
+			dbh.setQueue([[vault, dockerhub, stub, alibaba], [], [], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["dockerhub"]);
+			expect(isTestOrganization).toHaveBeenCalledWith("org-1");
+		});
+
+		it("keeps an unlisted row the organization already connected, so it can be managed", async () => {
+			dbh.setQueue([[vault, dockerhub], [], [], [{ slug: "vault", is_verified: true, scope: "org" }]]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => [r.slug, r.connected])).toEqual([
+				["vault", true],
+				["dockerhub", false],
+			]);
+			// Nothing left to decide, so the test-organization flag is not read.
+			expect(isTestOrganization).not.toHaveBeenCalled();
+		});
+
+		it("keeps the parked cloud for an organization with a configured account on it", async () => {
+			const configured = {
+				id: "ci-ali",
+				name: "Alibaba Cloud (5123)",
+				provider: "alibaba",
+				credentials: { role_arn: "acs:ram::5123:role/x", account_id: "5123" },
+				scope: "org",
+				status: "connected",
+				last_error: null,
+				missing_permissions: [],
+			};
+			dbh.setQueue([[alibaba], [], [configured], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => [r.slug, r.connected])).toEqual([["alibaba", true]]);
+		});
+
+		it("shows every active unlisted row to a test organization, and still no stub", async () => {
+			vi.mocked(isTestOrganization).mockResolvedValueOnce(true);
+			dbh.setQueue([[vault, dockerhub, stub, alibaba], [], [], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["vault", "dockerhub", "alibaba"]);
+		});
+
+		it("shows an unlisted row the operator setting offers again", async () => {
+			dbh.setQueue([[vault, dockerhub], [], [], []]);
+			const rows = await withHiddenConnectors(["vault"], () => readConnectorsWithStatus());
+			expect(rows.map((r) => r.slug)).toEqual(["vault", "dockerhub"]);
+		});
+
+		it("a logged-out read lists only what the catalog offers, and asks about no organization", async () => {
+			vi.mocked(currentActor).mockRejectedValue(new Error("no session"));
+			dbh.setQueue([[vault, dockerhub, stub]]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["dockerhub"]);
+			expect(isTestOrganization).not.toHaveBeenCalled();
+		});
 	});
 
 	it("falls back to a logged-out catalog (everything disconnected) when no actor", async () => {
