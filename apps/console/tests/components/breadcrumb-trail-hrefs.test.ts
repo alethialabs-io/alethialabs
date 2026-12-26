@@ -268,7 +268,10 @@ function sweep(routes: SeamRoute[]): {
 					href,
 				};
 				minted.push(record);
-				if (!matchers.some((m) => m.test(href))) dead.push(record);
+				// The query is view state on the page the path names (the Approvals crumb of a full review
+				// carries `?selected=<id>`); only the path has to be a route.
+				const path = href.split("?")[0];
+				if (!matchers.some((m) => m.test(path))) dead.push(record);
 			}
 		}
 	}

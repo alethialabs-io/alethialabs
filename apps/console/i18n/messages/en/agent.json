@@ -661,7 +661,8 @@
 		"expired": "The request expired before it was decided. Nothing was changed; ask the assistant to request it again.",
 		"superseded": "A newer plan or a change to the environment replaced this request. Nothing was changed.",
 		"frameTitle": "Approval request",
-		"notRequested": "Not requested: {reason}"
+		"notRequested": "Not requested: {reason}",
+		"openFullReview": "Open the full review"
 	},
 	"toolParts": {
 		"proposal": "Proposal",

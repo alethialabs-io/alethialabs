@@ -43,6 +43,16 @@ export interface Crumb {
 export type JobLabelResolver = (id: string) => string | undefined;
 
 /**
+ * Resolves an approval request's UUID to its title ("Deploy · checkout-api / production"), or
+ * `undefined` when it is not loaded. `kind` says which list the id is from: a plan approval
+ * (`/approvals/<id>`) or an access change (`/approvals/changes/<id>`).
+ */
+export type ApprovalLabelResolver = (id: string, kind: "approval" | "access") => string | undefined;
+
+/** The crumb of an approval request the resolver cannot name. */
+export const UNRESOLVED_APPROVAL_LABEL = "Request";
+
+/**
  * Resolves a support case UUID to its case NUMBER (`CASE-000002`), or `undefined` when the case is
  * not in the shell's case feed. A case's URL is keyed by its id, but the id is not a name anybody
  * uses: the number is what the case page, the list, the emails and the bell all say (F044).
@@ -139,6 +149,16 @@ function isIdSegment(seg: string): boolean {
 	return UUID_RE.test(seg);
 }
 
+/** The request a full-review trail names (`approvals/<id>` or `approvals/changes/<id>`), else null. */
+function approvalReviewOf(rest: string[]): { id: string; kind: "approval" | "access" } | null {
+	if (rest[0] !== "approvals") return null;
+	// Any id, not only a UUID: a malformed one renders the page's "not available", and its trail must
+	// not mint a crumb for the `changes` directory either.
+	if (rest.length === 2 && rest[1] !== "changes") return { id: rest[1], kind: "approval" };
+	if (rest.length === 3 && rest[1] === "changes") return { id: rest[2], kind: "access" };
+	return null;
+}
+
 /** A nice label for a URL segment: the map first, else a capitalized fallback. */
 function segmentLabel(seg: string): string {
 	return SEGMENT_LABELS[seg] ?? seg.charAt(0).toUpperCase() + seg.slice(1);
@@ -171,6 +191,7 @@ export function buildCrumbs(
 	pathname: string,
 	jobLabel: JobLabelResolver = () => undefined,
 	caseLabel: CaseLabelResolver = () => undefined,
+	approvalLabel: ApprovalLabelResolver = () => undefined,
 ): Crumb[] {
 	// C2 slug drilldown `/{org}/{project}/{env}` — resolve the project name from the
 	// store (the OrgSwitcher already shows the org, so the trail starts at the project).
@@ -186,6 +207,17 @@ export function buildCrumbs(
 		if (second === "~") {
 			const rest = segs.slice(2);
 			const base = `/${orgSeg}/~/`;
+			// A request's full review (approvals final design 2026-12-26 §7): "Approvals / <the request>".
+			// The Approvals crumb returns to the inbox WITH that request open, and the `changes` directory
+			// of an access change's review is not a page, so it mints no crumb.
+			const review = approvalReviewOf(rest);
+			if (review) {
+				const param = review.kind === "access" ? "change" : "selected";
+				return [
+					{ label: segmentLabel("approvals"), href: `${base}approvals?${param}=${encodeURIComponent(review.id)}` },
+					{ label: approvalLabel(review.id, review.kind) ?? UNRESOLVED_APPROVAL_LABEL },
+				];
+			}
 			const out: Crumb[] = [];
 			for (let j = 0; j < rest.length; j++) {
 				const s = rest[j];
