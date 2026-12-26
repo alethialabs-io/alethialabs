@@ -238,24 +238,26 @@ export function ClassificationManager() {
 	// policy (a refusal's sentence verbatim, never raw server text), a reorder's optimistic patch
 	// rolled back if refused, and every classification read invalidated when it settles.
 	const reorderDims = useActionMutation(reorderDimensions, {
+		outcome: { on: "screen" },
 		invalidates: classificationReadKeys(),
 		optimistic: [{ key: baseKey, update: (current, v) => reorderedDims(current, v.ids) }],
 	});
 	const reorderVals = useActionMutation(
 		(v: { dimId: string; ids: string[] }) => reorderValues({ ids: v.ids }),
 		{
+			outcome: { on: "screen" },
 			invalidates: classificationReadKeys(),
 			optimistic: [{ key: baseKey, update: (current, v) => reorderedValues(current, v.dimId, v.ids) }],
 		},
 	);
-	const addValue = useActionMutation(createValue, { invalidates: classificationReadKeys() });
-	const toggleMulti = useActionMutation(updateDimension, { invalidates: classificationReadKeys() });
+	const addValue = useActionMutation(createValue, { outcome: { on: "screen" }, invalidates: classificationReadKeys() });
+	const toggleMulti = useActionMutation(updateDimension, { outcome: { on: "screen" }, invalidates: classificationReadKeys() });
 	const removal = useActionMutation(
 		(target: NonNullable<DeleteTarget>) =>
 			target.kind === "dimension" ? deleteDimension({ id: target.id }) : deleteValue({ id: target.id }),
 		{
 			invalidates: classificationReadKeys(),
-			successMessage: "Deleted.",
+			outcome: { on: "screen" },
 			onSuccess: () => setDeleteTarget(null),
 		},
 	);
@@ -480,7 +482,9 @@ export function ClassificationManager() {
 								? deleteTarget?.kind === "value"
 									? "Deleting value…"
 									: "Deleting dimension…"
-								: "Delete"}
+								: deleteTarget?.kind === "value"
+									? "Delete value"
+									: "Delete dimension"}
 						</Button>
 					</AlertDialogFooter>
 				</AlertDialogContent>

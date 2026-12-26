@@ -213,12 +213,16 @@ export function InviteMemberDialog({
   const invite = useActionMutation(sendInvites, {
     // The members table (a new pending row) and this dialog's own taken-email list.
     invalidates: [orpc.members.key()],
-    successMessage: (d) =>
-      d.sent.length === 0
-        ? ""
-        : d.sent.length === 1
-          ? t("sentOne", { email: d.sent[0] ?? "" })
-          : t("sentMany", { count: d.sent.length }),
+    // The invitation goes to an inbox, which is not on this screen.
+    outcome: {
+      on: "elsewhere",
+      say: (d) =>
+        d.sent.length === 0
+          ? ""
+          : d.sent.length === 1
+            ? t("sentOne", { email: d.sent[0] ?? "" })
+            : t("sentMany", { count: d.sent.length }),
+    },
     onSuccess: (d) => {
       if (d.failed.length === 0) {
         setOpen(false);

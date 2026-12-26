@@ -350,7 +350,7 @@ export function TeamsList({
 			viaAuth(() => authClient.organization.removeTeam({ teamId })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: t("deletedToast"),
+			outcome: { on: "screen" },
 		},
 	);
 	/** The team a delete is in flight for: its row menu is closed until it settles. */

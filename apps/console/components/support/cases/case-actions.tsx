@@ -84,7 +84,7 @@ export function CaseActions({
     },
     {
       invalidates: supportCaseKeys(),
-      successMessage: ({ action }) => t(ACTION_META[action].done),
+      outcome: { on: "screen" },
     },
   );
 

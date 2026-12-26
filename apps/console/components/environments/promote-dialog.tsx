@@ -108,7 +108,7 @@ export function PromoteDialog({
 		// A promotion writes the target's design and records itself: the page's read (the promotions
 		// history, the active-promotion panel, the consistency matrix) shows both.
 		invalidates: [orpc.environments.key()],
-		successMessage: t("queued"),
+		outcome: { on: "elsewhere", say: () => t("queued") },
 		// A refusal the user can act on stays in the dialog (below), where the pair can be changed and
 		// Promote pressed again — handed here so it is not ALSO toasted.
 		onRefusal: () => {},

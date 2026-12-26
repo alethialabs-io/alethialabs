@@ -61,6 +61,7 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 	const create = useActionMutation(
 		(input: RoleMappingInput & { source: MappingSource }) => createRoleMapping({ source: input.source, role: input.role }),
 		{
+			outcome: { on: "screen" },
 			invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 			onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
 			closes: () => {

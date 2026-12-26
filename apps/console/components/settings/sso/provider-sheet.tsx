@@ -222,8 +222,8 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 
 	const save = useActionMutation(saveProvider, {
 		invalidates: ssoReadKeys(),
-		successMessage: () =>
-			isEdit ? t("updated") : t("registered"),
+		// The provider's row and the sheet show the saved values.
+		outcome: { on: "screen" },
 		// The plugin's refusal stays in the form that caused it, beside the values it is about —
 		// not a toast that is gone before an admin has read which value the IdP refused (#5445).
 		onRefusal: (error) => form.setError("root.server", { message: error.message }),
@@ -247,6 +247,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 
 	const reading = useActionMutation(readSamlIdpMetadata, {
 		invalidates: [],
+		outcome: { on: "screen" }, // the read values fill the form
 		onSuccess: (details) => applyMetadata(details),
 		// A document the reader refused is a message about THAT input, so it sits under it.
 		onRefusal: (error) => {
@@ -257,6 +258,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 
 	const describing = useActionMutation(describeSamlCertificate, {
 		invalidates: [],
+		outcome: { on: "screen" },
 		onSuccess: (summary) => {
 			setCertSummary(summary);
 			if (!summary) {

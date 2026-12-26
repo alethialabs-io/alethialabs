@@ -64,7 +64,7 @@ export function AutoHealSwitch({
 		{
 			invalidates: [orpc.environments.key()],
 			optimistic: [{ key: overviewKey, update: (current, next) => withAutoHeal(current, environmentId, next) }],
-			successMessage: (next) => (next ? t("on", { name: environmentName }) : t("off", { name: environmentName })),
+			outcome: { on: "screen" },
 		},
 	);
 	return (

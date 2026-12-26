@@ -119,6 +119,7 @@ export function RegenerateCodesConfirm({ open, onOpenChange, codesLeft, onRegene
 	const { form, code, ready } = useCodeForm(open);
 	const [locked, setLocked] = useState(false);
 	const regenerate = useActionMutation(regenerateRecoveryCodes, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onRefusal: fieldRefusal(form, setLocked),
 		onSuccess: (answer) => onRegenerated(answer.recoveryCodes),
@@ -168,7 +169,7 @@ export function RemoveAppConfirm({ open, onOpenChange, verified, codesLeft, shor
 	const [locked, setLocked] = useState(false);
 	const remove = useActionMutation(removeTotpFactor, {
 		invalidates: [],
-		successMessage: "Authenticator app removed",
+		outcome: { on: "screen" },
 		onRefusal: fieldRefusal(form, setLocked),
 		onSuccess: () => onRemoved(),
 	});

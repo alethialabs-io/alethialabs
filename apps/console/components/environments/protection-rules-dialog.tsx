@@ -156,7 +156,7 @@ export function ProtectionRulesDialog({
 	const save = useActionMutation(setProtectionRules, {
 		// The rules editor's own read, and the page's (the env card's "gates into this env" chips).
 		invalidates: [orpc.environments.key()],
-		successMessage: t("saved"),
+		outcome: { on: "screen" },
 		// A message about a field the drawer renders lands under it; any other is shown above the footer.
 		form: { instance: form, fields: RULES_FIELDS, keys: FIELD_OF_PATH },
 		onSuccess: () => onOpenChange(false),
