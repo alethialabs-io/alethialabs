@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, envOf, field, hasRow, listsEnvironment } from "../kit";
+import { type TenancyFeature, envOf, field, hasRow, listsEnvironment, numberField } from "../kit";
 
 /** The `evidence.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -55,13 +55,11 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ environmentId: envOf(s, org) }),
 			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
-		// The settings card's read of the org's exception limit (S4). No org has set one, so both answer
-		// the default; the claim is the outcome — the address, not the session, decides it.
+		// The settings card's read of the org's exception limit (S4): X allows 48 hours, Y 720.
 		"evidence.exceptionPolicy": {
-			kind: "gated",
-			reason: "no seeded org sets a limit, so the answer carries no marker of whose org it is",
+			kind: "org-scoped",
 			input: undefined,
-			enterprise: { x: "ok", y: "ok" },
+			markers: (out) => ({ x: numberField(out, "maxHours") === 48, y: numberField(out, "maxHours") === 720 }),
 		},
 	},
 };

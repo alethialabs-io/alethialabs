@@ -94,6 +94,7 @@ import {
 	organization,
 	organizationBilling,
 	orgAgentPolicy,
+	orgExceptionPolicy,
 	projectCluster,
 	projectEnvironments,
 	projectFabrics,
@@ -576,6 +577,8 @@ export async function runRpcTenancySuite(opts: {
 					})
 					.returning({ id: applyApprovals.id });
 				await db.insert(orgAgentPolicy).values({ org_id: orgId, approval_ttl_minutes: org === "x" ? 15 : 240 });
+				// The exception limit (#10095 S4): X allows 48 hours, Y 720 — each org's marker.
+				await db.insert(orgExceptionPolicy).values({ org_id: orgId, max_hours: org === "x" ? 48 : 720 });
 				const clientId = `https://it-agt-l2-${org}-${orgId.slice(0, 8)}.example.test/client.json`;
 				await db.insert(oauthClient).values({ clientId, name: `it-agt-l2-${org}`, redirectUris: ["https://example.test/cb"] });
 				const [c] = await db
@@ -670,6 +673,7 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(ssoProvider).where(inArray(ssoProvider.organizationId, [ORG_X, ORG_Y]));
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
+			await db.delete(orgExceptionPolicy).where(inArray(orgExceptionPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
 			await db.delete(oauthConsent).where(eq(oauthConsent.userId, U));
 			await db.delete(oauthClient).where(like(oauthClient.clientId, "https://it-agt-l2-%"));

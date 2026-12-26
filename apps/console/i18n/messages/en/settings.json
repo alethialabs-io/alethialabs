@@ -207,7 +207,7 @@
 			"hoursRange": "Choose a whole number of hours from {min} to {max}.",
 			"defaultNote": "The default: {limit}.",
 			"changedNote": "Last changed {when}.",
-			"save": "Save",
+			"save": "Save limit",
 			"savedToast": "Exception limit saved",
 			"refused": "Changing it needs the Manage exceptions permission, which owners have.",
 			"loadFailed": "Couldn't read the exception limit"

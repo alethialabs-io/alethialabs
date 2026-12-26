@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const saveOrgGeneral = vi.fn();
+const setExceptionPolicyAction = vi.fn();
 const deleteOrganization = vi.fn();
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
@@ -37,6 +38,9 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: (...a: unknown[]) => saveOrgGeneral(...a),
 	deleteOrganization: (...a: unknown[]) => deleteOrganization(...a),
 }));
+vi.mock("@/app/server/actions/exception-policy", () => ({
+	setExceptionPolicyAction: (...a: unknown[]) => setExceptionPolicyAction(...a),
+}));
 vi.mock("@/components/org/org-logo-upload", () => ({ OrgLogoUpload: () => null }));
 vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
 
@@ -47,6 +51,7 @@ import type { WorkspaceContext } from "@/lib/rpc/procedures/workspace";
 import { ORG_NAME_MAX_LENGTH } from "@/lib/validations/org-general";
 import {
 	ACME,
+	EXCEPTION_POLICY,
 	failRead,
 	mountOrgGeneral,
 	renderOrgGeneral,
@@ -111,7 +116,7 @@ describe("#7147 — no Defaults section", () => {
 	it("renders the profile and the danger zone, and no data region, default environment or Terraform version", () => {
 		renderOrgGeneral();
 		const headings = screen.getAllByRole("heading").map((h) => h.textContent);
-		expect(headings).toEqual(["Organization profile", "Danger zone"]);
+		expect(headings).toEqual(["Organization profile", "Verification exceptions", "Danger zone"]);
 		expect(screen.queryByText("Data region")).toBeNull();
 		expect(screen.queryByText("Default Project environment")).toBeNull();
 		expect(screen.queryByText("Terraform version")).toBeNull();
@@ -492,5 +497,42 @@ describe("E-17 — unsaved profile edits", () => {
 		await user.click(save);
 		await waitFor(() => expect(screen.queryByText("You have unsaved changes")).toBeNull());
 		expect(leaving()).toBe(false);
+	});
+});
+
+describe("the exception limit (#10095 S4)", () => {
+	it("a member without the permission sees the limit and why they cannot change it", () => {
+		renderOrgGeneral();
+		expect(screen.getByText("The default: 7 days.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "7 days" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled();
+	});
+
+	it("an owner picks a preset and saves it; the default saves as no choice", async () => {
+		const user = userEvent.setup();
+		const client = seededClient();
+		client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
+		client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
+		setExceptionPolicyAction.mockResolvedValue({ ok: true, data: { maxHours: 720, capHours: 720, updatedAt: null } });
+		mountOrgGeneral(client);
+		const save = screen.getByRole("button", { name: "Save limit" });
+		expect(save).toBeDisabled();
+		await user.click(screen.getByRole("button", { name: "30 days" }));
+		expect(save).toBeEnabled();
+		await user.click(save);
+		await waitFor(() => expect(setExceptionPolicyAction).toHaveBeenCalledWith({ maxHours: 720 }));
+	});
+
+	it("a custom limit outside 1 to 2160 hours is refused before it is sent", async () => {
+		const user = userEvent.setup();
+		const client = seededClient();
+		client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
+		client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
+		mountOrgGeneral(client);
+		await user.click(screen.getByRole("button", { name: "Custom" }));
+		await user.type(screen.getByRole("spinbutton", { name: "Longest an exception may last, in hours" }), "3000");
+		await user.click(screen.getByRole("button", { name: "Save limit" }));
+		expect(await screen.findByText("Choose a whole number of hours from 1 to 2160.")).toBeInTheDocument();
+		expect(setExceptionPolicyAction).not.toHaveBeenCalled();
 	});
 });
