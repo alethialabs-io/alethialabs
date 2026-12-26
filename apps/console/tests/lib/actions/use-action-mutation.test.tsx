@@ -623,8 +623,9 @@ describe("useActionMutation outcome (#10094)", () => {
 
 	it("drives an explicit-save form's inline status: Saving…, Saved, or the failure, and no toast", async () => {
 		const { wrapper } = setup();
-		let release: (v: ActionResult<string>) => void = () => {};
-		const save = () => new Promise<ActionResult<string>>((r) => (release = r));
+		// One resolver per call: the mutation function starts after onMutate, a tick after mutate().
+		const calls: Array<(v: ActionResult<string>) => void> = [];
+		const save = () => new Promise<ActionResult<string>>((r) => calls.push(r));
 		const { result } = renderHook(
 			() => {
 				const status = useInlineStatus();
@@ -635,11 +636,13 @@ describe("useActionMutation outcome (#10094)", () => {
 		);
 		act(() => result.current.mutation.mutate(undefined));
 		await waitFor(() => expect(result.current.status.state).toBe("pending"));
-		await act(async () => release({ ok: true, data: "x" }));
+		await waitFor(() => expect(calls).toHaveLength(1));
+		await act(async () => calls[0]?.({ ok: true, data: "x" }));
 		await waitFor(() => expect(result.current.status.state).toBe("saved"));
 
 		act(() => result.current.mutation.mutate(undefined));
-		await act(async () => release({ ok: false, error: { kind: "unexpected", ref: "r9" } }));
+		await waitFor(() => expect(calls).toHaveLength(2));
+		await act(async () => calls[1]?.({ ok: false, error: { kind: "unexpected", ref: "r9" } }));
 		await waitFor(() => expect(result.current.status).toMatchObject({ state: "failed", message: UNEXPECTED }));
 		expect(notify.problem).not.toHaveBeenCalled();
 		expect(notify.done).not.toHaveBeenCalled();
