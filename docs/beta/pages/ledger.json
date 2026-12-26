@@ -187,7 +187,7 @@
       "covers": [],
       "section": "org",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -226,9 +226,10 @@
           "status": "closed"
         }
       ],
-      "design": null,
+      "design": "management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason",
       "issues": [
-        10061
+        10061,
+        10098
       ],
       "prs": [
         10066
@@ -246,6 +247,18 @@
           "date": "2026-12-26",
           "event": "parity",
           "note": "CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved the final design (A as the page, C's four-step outcome and one-line reason, B's Changes and Checks as the full review). Supersedes 'no separate approval page'."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "building",
+          "stage": "building",
+          "note": "Build started (#10098): server reads first, then the inbox, the full review, step-up, the timeline and approve_url."
         }
       ]
     },

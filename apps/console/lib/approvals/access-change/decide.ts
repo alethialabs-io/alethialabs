@@ -26,10 +26,10 @@ import { accessChangeRequests } from "@/lib/db/schema";
 import type { AccessChangeRow } from "@/lib/db/schema/access-change";
 import { log } from "@/lib/observability/log";
 import type { Executor } from "../binding";
-import { readAgentPolicy } from "../context";
-import { DECISION_REASON_MAX } from "../decidable";
+import { type AgentPolicy, readAgentPolicy } from "../context";
+import { type ApproveBlock, DECISION_REASON_MAX } from "../decidable";
 import { DECIDER_SESSION_MAX_AGE_MS, type Decider } from "../decide";
-import { enterpriseAgentPolicy } from "../enterprise-policy";
+import { type EnterpriseAgentPolicy, enterpriseAgentPolicy } from "../enterprise-policy";
 import type { AccessChangeFamilies } from "./family";
 import { AccessChangeError } from "./refusal";
 
@@ -58,6 +58,35 @@ export async function mayViewAccessChanges(actor: Actor): Promise<boolean> {
 export async function mayDecideAccessChanges(actor: Actor): Promise<boolean> {
 	if (actor.credential !== "session" || actor.ceiling) return false;
 	return mayViewAccessChanges(actor);
+}
+
+/**
+ * Why `deciderUserId` may not APPROVE access change `request` now, or null — the one answer the decision
+ * (`decideAccessChange`) and the approvals inbox's tab split (lib/queries/approvals-inbox.ts) both read,
+ * so the inbox cannot offer what the decision refuses. Agent access turned off binds the agent
+ * credentials; the enterprise allow-list binds an `agent_oauth` client; the enterprise
+ * different-approver rule binds the requester's own person. Deny is never blocked.
+ */
+export async function accessChangeApproveBlock(
+	request: Pick<AccessChangeRow, "org_id" | "requester_credential" | "requester_credential_ref" | "requester_user_id">,
+	policy: AgentPolicy,
+	enterprise: EnterpriseAgentPolicy | null,
+	deciderUserId: string,
+): Promise<ApproveBlock | null> {
+	if (AGENT_CREDENTIALS.has(request.requester_credential) && !policy.agentAccessEnabled) {
+		return {
+			reason: "agent_access_disabled",
+			message: "Agent access was turned off for this organization after this was requested, so it can only be rejected.",
+		};
+	}
+	if (!enterprise) return null;
+	if (request.requester_credential === "agent_oauth") {
+		const refusal = await enterprise.oauthClientRefusal(request.org_id, policy, request.requester_credential_ref ?? null);
+		if (refusal) return { reason: "client_not_allowed", message: refusal };
+	}
+	const approver = await enterprise.approverRefusal(request.org_id, policy, request.requester_user_id, deciderUserId);
+	if (approver) return { reason: "self_approval", message: approver };
+	return null;
 }
 
 /**
@@ -103,22 +132,13 @@ export async function decideAccessChange(
 	if (input.decision === "approve") {
 		// The org's policy, read again now: a request that waited while agent access was turned off can
 		// only be rejected, and the enterprise different-approver rule binds here as it does for a plan.
-		const policy = await readAgentPolicy(db, request.org_id);
-		if (AGENT_CREDENTIALS.has(request.requester_credential) && !policy.agentAccessEnabled) {
-			throw new AccessChangeError(
-				"policy_refused",
-				"Agent access was turned off for this organization after this was requested, so it can only be rejected.",
-			);
-		}
-		const enterprise = await enterpriseAgentPolicy();
-		if (enterprise) {
-			if (request.requester_credential === "agent_oauth") {
-				const refusal = await enterprise.oauthClientRefusal(request.org_id, policy, request.requester_credential_ref ?? null);
-				if (refusal) throw new AccessChangeError("policy_refused", refusal);
-			}
-			const approver = await enterprise.approverRefusal(request.org_id, policy, request.requester_user_id, actor.userId);
-			if (approver) throw new AccessChangeError("self_approval", approver);
-		}
+		const block = await accessChangeApproveBlock(
+			request,
+			await readAgentPolicy(db, request.org_id),
+			await enterpriseAgentPolicy(),
+			actor.userId,
+		);
+		if (block) throw new AccessChangeError(block.reason === "self_approval" ? "self_approval" : "policy_refused", block.message);
 	}
 
 	const reason = input.decision === "reject" ? input.reason?.trim().slice(0, DECISION_REASON_MAX) || null : null;
