@@ -145,10 +145,9 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		// Two seeded jobs on this project (one SUCCESS, one FAILED) and nothing else matches the
 		// unique project name, so the count is a real statement rather than "at least one row".
-		const rows = owner.page.getByRole("row").filter({ hasText: deployed.name });
+		const rows = jobRows(owner.page).filter({ hasText: deployed.name });
 		await expect(rows).toHaveCount(2, { timeout: 25_000 });
-		// The Type cell carries the label AND its description, so this is a containment check on
-		// the row rather than an exact cell name.
+		// Line 1 of a row names the type, then the target, so this is a containment check.
 		await expect(rows.first()).toContainText("Deploy");
 	});
 
@@ -236,9 +235,18 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The jobs list's rows: the options of the one `Jobs` listbox (Jobs final design §1). Scoped to that
+ * listbox, because an open facet's popover lists options too, and the Project facet's carry the very
+ * project name these tests filter rows by.
+ */
+function jobRows(page: Page) {
+	return page.getByRole("listbox", { name: "Jobs", exact: true }).getByRole("option");
+}
+
+/**
  * A toolbar facet's button by its accessible name — `Status` idle, `Status: Failed` selected, or the
- * sibling `Clear Status`. Scoped to the `FacetFilter` boxes, because the jobs table's column headers
- * carry the same words.
+ * sibling `Clear Status`. Scoped to the `FacetFilter` boxes, because the jobs list's rows carry the
+ * same words.
  */
 function facetTrigger(page: Page, name: string) {
 	return page.locator('[data-slot="facet-filter"]').getByRole("button", { name, exact: true });
@@ -253,7 +261,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		// `getByPlaceholder`/`getByLabel` on a filter-bar input: they match the server's hidden
 		// streamed copy of the bar too (#5777, #5800; scripts/ci/check-e2e-filter-locators.mjs).
 		await expect(owner.page.getByRole("textbox", { name: "Search jobs", exact: true })).toBeVisible({ timeout: 25_000 });
-		for (const facet of ["Author", "Environment", "Project", "Status", "Type"]) {
+		for (const facet of ["Type", "Status", "Project", "Environment", "Started by"]) {
 			await expect(facetTrigger(owner.page, facet), `${facet} facet`).toBeVisible();
 		}
 		// One row, no description line (#7738).
@@ -284,7 +292,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		// re-keys the query, round-trips and re-renders. On the default 5s, on a 3-worker runner
 		// this file elsewhere describes as taking 1.5 min for a cold nav, that is a coin flip.
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: deployed.name }),
+			jobRows(owner.page).filter({ hasText: deployed.name }),
 		).toHaveCount(1, { timeout: 25_000 });
 	});
 
@@ -294,7 +302,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 			`/${owner.orgSlug}/~/jobs?search=${encodeURIComponent(deployed.name)}`,
 		);
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: deployed.name }),
+			jobRows(owner.page).filter({ hasText: deployed.name }),
 		).toHaveCount(2, { timeout: 25_000 });
 		// The facet's button opens its option list.
 		await facetTrigger(owner.page, "Status").click();
@@ -303,7 +311,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		// The URL is written synchronously; the ROWS are a debounce plus a refetch behind it, so
 		// this waits as long as its siblings rather than on the default 5s.
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: deployed.name }),
+			jobRows(owner.page).filter({ hasText: deployed.name }),
 		).toHaveCount(1, { timeout: 25_000 });
 	});
 
@@ -316,7 +324,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 			`/${owner.orgSlug}/~/jobs?search=${encodeURIComponent(deployed.name)}`,
 		);
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: deployed.name }),
+			jobRows(owner.page).filter({ hasText: deployed.name }),
 		).toHaveCount(2, { timeout: 25_000 });
 		await facetTrigger(owner.page, "Status").click();
 		// Toggling an option keeps the popover open — which is what lets the SAME list be re-read
@@ -324,7 +332,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		await owner.page.getByRole("option", { name: /^Failed/ }).click();
 		// Same debounce + refetch as its sibling above, so the same 25s.
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: deployed.name }),
+			jobRows(owner.page).filter({ hasText: deployed.name }),
 		).toHaveCount(1, { timeout: 25_000 });
 		// Both are still offered even though the rows are now one status: the one just selected,
 		// and one the current filter excludes entirely.
@@ -357,7 +365,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		await visit(owner.page, `/${owner.orgSlug}/${deployed.slug}/jobs`);
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		await expect(
-			owner.page.getByRole("row").filter({ hasText: "Deploy" }).first(),
+			jobRows(owner.page).filter({ hasText: "Deploy" }).first(),
 		).toBeVisible({ timeout: 25_000 });
 		// `projectId` overrides the Project selection server-side, so offering the facet would be
 		// offering a control that cannot change the result.
@@ -367,7 +375,7 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 
 	test("clicking a job row opens its detail page", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/${deployed.slug}/jobs`);
-		const row = owner.page.getByRole("row").filter({ hasText: "Deploy" }).first();
+		const row = jobRows(owner.page).filter({ hasText: "Deploy" }).first();
 		await expect(row).toBeVisible({ timeout: 25_000 });
 		await row.click();
 		await owner.page.waitForURL(new RegExp(`/~/jobs/${UUID_RE.source}`), { timeout: 20_000 });
