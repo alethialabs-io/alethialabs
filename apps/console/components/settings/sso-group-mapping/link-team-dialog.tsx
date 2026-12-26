@@ -139,6 +139,7 @@ function LinkTeamForm({
 	const removals = data?.wouldRemove ?? [];
 
 	const link = useActionMutation(linkTeamToGroup, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onRefusal: (error) => {
 			if (error.code === PREVIEW_STALE) {

@@ -35,7 +35,6 @@ import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { createSubscriptionIntent } from "@/app/server/actions/billing";
 import { type CheckoutStart, startCheckout } from "@/app/server/actions/checkout";
 import { declarePayer, payerConversionStatus } from "@/app/server/actions/legal";
@@ -87,6 +86,8 @@ import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { type SupportedCurrency, localizePlan, planMeta } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
+import { Notice } from "@repo/ui/notice";
+import { notify } from "@repo/ui/notify";
 import { Skeleton } from "@repo/ui/skeleton";
 import {
 	Sheet,
@@ -182,6 +183,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const [paddle, setPaddle] = useState(false);
 
 	const [inviteEmail, setInviteEmail] = useState("");
+	// A failure of the step just taken, said in the sheet (SPEC §2 row 6); the invite field's own
+	// refusal, said under it (row 5). Both clear when the step is taken again.
+	const [problem, setProblem] = useState<string | null>(null);
+	const [inviteError, setInviteError] = useState<string | null>(null);
 	const [inviteRole, setInviteRole] = useState<Role>("operator");
 	const [sent, setSent] = useState<SentInvite[]>([]);
 
@@ -260,7 +265,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			...start,
 			onCompleted: () => {
 				void fetchWorkspace();
-				toast.success(t("proToast"));
+				notify.done(t("proToast"), { subject: "org-upgrade:pro" });
 				setView("invite");
 			},
 			onClosed: () => setError(tIntent("checkoutClosed")),
@@ -311,6 +316,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		setView("declare");
 		setClientSecret(null);
 		setError(null);
+		setProblem(null);
+		setInviteError(null);
 		setDeclaration(null);
 		setDeclared(null);
 		setDeclaring(false);
@@ -401,6 +408,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	 * number arrive after the gate.
 	 */
 	async function handlePaid(billing: CollectedBilling) {
+		setProblem(null);
 		try {
 			if (billing.useAsPrimary) {
 				try {
@@ -411,30 +419,31 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			}
 			await fetchWorkspace();
 			invalidateBilling();
-			toast.success(t("proToast"));
+			notify.done(t("proToast"), { subject: "org-upgrade:pro" });
 			setView("invite");
 		} catch {
-			toast.error(t("paymentRefreshFailed"));
+			setProblem(t("paymentRefreshFailed"));
 		}
 	}
 
 	/** Send one invite into the now-paid org. */
 	async function addInvite() {
 		const email = inviteEmail.trim();
+		setProblem(null);
 		if (!isValidInviteEmail(email)) {
-			toast.error(t("inviteInvalidEmail"));
+			setInviteError(t("inviteInvalidEmail"));
 			return;
 		}
 		const result = await viaAuth(() =>
 			authClient.organization.inviteMember({ email, role: inviteRole }),
 		);
 		if (!result.ok) {
-			toast.error(describeActionError(result.error));
+			setProblem(describeActionError(result.error));
 			return;
 		}
 		setSent((p) => [...p, { email, role: inviteRole }]);
 		setInviteEmail("");
-		toast.success(t("inviteSent", { email }));
+		notify.done(t("inviteSent", { email }), { subject: `invite:${email}` });
 	}
 
 	/**
@@ -553,6 +562,13 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 						heading={t("heading")}
 						subheading={t("paySubheading")}
 						onClose={() => handleOpenChange(false)}
+						notice={
+							problem && (
+								<Notice tone="problem" raised onDismiss={() => setProblem(null)}>
+									{problem}
+								</Notice>
+							)
+						}
 					>
 						{!error && !paddle && currencyChoice && (
 							<div className="mb-3 flex items-center justify-between">
@@ -607,7 +623,18 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 						isTrialOrg={false}
 						ownerEmail={ownerEmail}
 						inviteEmail={inviteEmail}
-						setInviteEmail={setInviteEmail}
+						inviteError={inviteError}
+						problem={
+							problem && (
+								<Notice tone="problem" raised onDismiss={() => setProblem(null)}>
+									{problem}
+								</Notice>
+							)
+						}
+						setInviteEmail={(email) => {
+							setInviteError(null);
+							setInviteEmail(email);
+						}}
 						inviteRole={inviteRole}
 						setInviteRole={setInviteRole}
 						sent={sent}
