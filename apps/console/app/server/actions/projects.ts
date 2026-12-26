@@ -3000,8 +3000,8 @@ function keyedDeployResult(
  * moment it commits already sees the waiver. Writing it afterwards would race the runner.
  *
  * Without one, the deploy carries the environment's pending RENEWAL, if one is waiting and has not
- * passed its end (lib/evidence/pending-exception.ts): taken under a row lock in this transaction,
- * written in the same insert, and marked consumed by this job. With one, a waiting renewal is
+ * passed its end (lib/evidence/pending-exception.ts): read in this transaction, written in the same
+ * insert, and marked consumed by this job. With one, a waiting renewal is
  * cancelled: the person deploying named the exception they meant.
  */
 export async function provisionProject(

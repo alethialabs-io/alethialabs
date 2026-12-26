@@ -156,9 +156,11 @@ export async function cancelPendingRenewal(
 }
 
 /**
- * Locks and returns the renewal `environmentId`'s next deploy would carry, as the override it writes:
- * open and not yet past its end. Called in the transaction that inserts the DEPLOY; the row lock makes
- * two deploys queued at once take it at most once.
+ * The renewal `environmentId`'s next deploy would carry, as the override it writes: open and not yet
+ * past its end. Called in the transaction that inserts the DEPLOY. No row lock: two deploys queued in
+ * the same instant may both carry it, which is harmless — it is the same exception, for the same
+ * environment — and {@link settlePendingRenewal}'s conditional update records the first as the one
+ * that consumed it.
  */
 export async function takePendingRenewal(
 	tx: Executor,
@@ -168,8 +170,7 @@ export async function takePendingRenewal(
 		.select()
 		.from(environmentPendingExceptions)
 		.where(and(openFor(environmentId), gt(environmentPendingExceptions.expiry, sql`now()`)))
-		.limit(1)
-		.for("update");
+		.limit(1);
 	if (!row) return null;
 	return {
 		id: row.id,
