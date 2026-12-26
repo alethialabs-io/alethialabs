@@ -1,0 +1,32 @@
+{
+  "enabled": true,
+  "provider": "azure",
+  "duration_seconds": 600,
+  "liveness_checks": 19,
+  "liveness_failures": 0,
+  "drift_job_status": "SUCCESS",
+  "drift_in_sync": true,
+  "drift_drifted": 0,
+  "drift_state_resources": 64,
+  "drift_state_reads": 4,
+  "drift_baseline": [
+    {
+      "address": "module.azure_dns[0].azurerm_dns_zone.this",
+      "kind": "modified",
+      "attributes": [
+        "tags.alethia:e2e-run",
+        "tags.alethia:environment-id",
+        "tags.alethia:project-id",
+        "tags.alethia_x003A_e2e-run",
+        "tags.alethia_x003A_environment-id",
+        "tags.alethia_x003A_project-id"
+      ]
+    }
+  ],
+  "pvc_checked": false,
+  "pvc_bound": false,
+  "pvc_volume_id": "",
+  "pvc_sweep_tag_ok": false,
+  "addon_reread_ok": true,
+  "verdict": "✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=1 final=0 NEW=0 (state=64 res, non-empty reads=4) · pvc: n/a (provider cloud-side check not wired) · addons re-read=true"
+}

@@ -34,7 +34,10 @@
       "`git rev-parse --short HEAD` in the ROLLUP job while the bundle's git_sha is stamped in the LEG",
       "job, so any merge landing between them separates the two.",
       "",
-      "TWO OF THESE BACK CELLS THE GRID RENDERS PROVEN \u2014 gcp/byo (gitops) and gcp/day2. That is why",
+      "The hetzner/full and aws/full records were removed when PASS rows from runs 51115692602 and",
+      "51612354322 (December 2026) superseded those rows. Only the two gcp rows remain.",
+      "",
+      "BOTH REMAINING RECORDS BACK BACK CELLS THE GRID RENDERS PROVEN \u2014 gcp/byo (gitops) and gcp/day2. That is why",
       "this is a guard and not a note: a PASS naming a commit its run never executed is unverifiable in",
       "precisely the way an expiring CI run tag was, and every 2026-07-22 row was retracted for that.",
       "",
@@ -42,17 +45,6 @@
       "the sha the bundle carries \u2014 a proof decision with its own evidence, not a lint."
     ],
     "records": [
-      {
-        "date": "2026-08-25",
-        "cloud": "hetzner",
-        "dimension": "full",
-        "verdict": "FAIL",
-        "row_sha": "29d4074e",
-        "bundle_sha": "7050809",
-        "bundle": "demos/proofs/hetzner/20260825T130348Z",
-        "drift": "row is 5 commits NEWER than the run",
-        "issue": "#2718"
-      },
       {
         "date": "2026-08-25",
         "cloud": "gcp",
@@ -73,17 +65,6 @@
         "bundle_sha": "f3cb966",
         "bundle": "demos/proofs/gcp/20260825T210602Z",
         "drift": "row is 2 commits NEWER than the run \u2014 and this row backs a cell the grid renders PROVEN",
-        "issue": "#2718"
-      },
-      {
-        "date": "2026-08-26",
-        "cloud": "aws",
-        "dimension": "full",
-        "verdict": "FAIL",
-        "row_sha": "d75143fc",
-        "bundle_sha": "e322317",
-        "bundle": "demos/proofs/aws/20260825T220300Z",
-        "drift": "row is 1 commit OLDER than the run",
         "issue": "#2718"
       }
     ]
