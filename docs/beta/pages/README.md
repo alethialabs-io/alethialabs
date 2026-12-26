@@ -138,12 +138,13 @@ Log:
 - Route: `/[org]/~/approvals`
 - Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet
+- Overlays: alert-dialog (approve a destroy, a delete or a release; keyboard help)
+- Note: The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet.
 - CLI: `approve`, `approvals list`, `approvals get`
 - MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
 - MCP (local): `approvals_list`, `approvals_get`
 - Design: management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason · Measurements: not measured · Tutorial: not written
-- Issues: #10061, #10098 · PRs: #10066
+- Issues: #10061, #10098 · PRs: #10066, #10105, #10113
 
 Parity gaps:
 
