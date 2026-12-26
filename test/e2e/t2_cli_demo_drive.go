@@ -238,10 +238,13 @@ func captureIdentityID(r *CLIDemoRun, out string) error {
 	if start == -1 || end <= start {
 		return fmt.Errorf("`connector list --output json` produced no JSON array:\n%s", out)
 	}
+	// `connector list` lists every connection with its state; a control plane that predates that
+	// list prints verified cloud accounts with no state. Only an account that can deploy counts.
 	var ids []struct {
 		ID       string `json:"id"`
 		Label    string `json:"label"`
 		Provider string `json:"provider"`
+		State    string `json:"state"`
 	}
 	if err := json.Unmarshal([]byte(out[start:end+1]), &ids); err != nil {
 		return fmt.Errorf("parsing the connector list: %w\n%s", err, out)
@@ -258,8 +261,13 @@ func captureIdentityID(r *CLIDemoRun, out string) error {
 		Provider string `json:"provider"`
 	}
 	for _, id := range ids {
-		if strings.EqualFold(id.Provider, r.Provider) && id.ID != "" {
-			forProvider = append(forProvider, id)
+		usable := id.State == "" || id.State == "connected" || id.State == "degraded"
+		if strings.EqualFold(id.Provider, r.Provider) && id.ID != "" && usable {
+			forProvider = append(forProvider, struct {
+				ID       string `json:"id"`
+				Label    string `json:"label"`
+				Provider string `json:"provider"`
+			}{id.ID, id.Label, id.Provider})
 		}
 	}
 	if len(forProvider) > 1 {

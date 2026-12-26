@@ -10,6 +10,7 @@ import {
 	getOrgUsage,
 } from "@/app/server/actions/billing";
 import { getCloudIdentityInventory } from "@/app/server/actions/cloud-resources";
+import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { getClusters } from "@/app/server/actions/clusters";
 import { readConnectorsWithStatus } from "@/lib/rpc/procedures/connectors";
 import { getLatestDriftPosture } from "@/app/server/actions/drift";
@@ -28,6 +29,20 @@ const names = (a: Array<{ name: string }> | undefined) =>
  * returns, and saying so where the model reads the parameter is what steers it there first.
  */
 const PROJECT_ID_HINT = "The project's id — a UUID from `list_projects`, never the project's name or slug.";
+
+/**
+ * One connector's health, in the state words `alethia connector list` uses: `undefined` for one with
+ * nothing connected and nothing failing. A cloud connector's rollup (degraded / failed / testing)
+ * outranks a clean connect; a git link's expired or failed refresh, or an API key the provider did
+ * not accept, is named; anything else connected is `connected`. A state, never a credential.
+ */
+function connectorHealth(c: ConnectorWithConnection): string | undefined {
+	if (c.cloud_health) return c.cloud_health;
+	if (!c.connected) return undefined;
+	if (c.token_health === "expired") return "expired";
+	if (c.token_health === "refresh_failed") return c.category === "git" ? "failed" : "unverified";
+	return "connected";
+}
 
 /**
  * Read tools — each wraps an existing PDP-gated server action (the actor was
@@ -281,7 +296,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 
 		list_connectors: tool({
 			description:
-				"List pluggable provider connectors (dns/secrets/registry/observability/git/cloud) and whether the user has connected each. PDP-gated read.",
+				"List pluggable provider connectors (dns/secrets/registry/observability/git/cloud), whether the user has connected each, and its health (connected, degraded, testing, failed, expired, unverified). PDP-gated read; never returns a credential.",
 			inputSchema: z.object({}),
 			execute: async () => {
 				const connectors = await readConnectorsWithStatus();
@@ -293,6 +308,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 						status: c.status,
 						connected: c.connected,
 						token_health: c.token_health,
+						health: connectorHealth(c),
 					})),
 				};
 			},

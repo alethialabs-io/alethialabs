@@ -32,6 +32,7 @@ import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
 import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
 import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
 import { licenseCliContract, licenseCliFixtures } from "@/lib/validations/cli-license";
+import { connectionsCliContract, connectionsCliFixtures } from "@/lib/validations/cli-connections";
 import { proposalsCliContract } from "@/lib/validations/cli-proposals";
 
 // The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
@@ -46,6 +47,8 @@ export * from "@/lib/validations/cli-sso-policy";
 export * from "@/lib/validations/cli-proposals";
 // The instance license (#8937) the same way.
 export * from "@/lib/validations/cli-license";
+// An organization's connections (`alethia connector list` / `show`).
+export * from "@/lib/validations/cli-connections";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -1662,6 +1665,8 @@ export const cliContract = {
 	...proposalsCliContract,
 	// The instance license (#8937).
 	...licenseCliContract,
+	// An organization's connections, read from the Connectors page's own read.
+	...connectionsCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
@@ -1679,4 +1684,6 @@ export const identityCliFixtures = {
 	...signInPolicyCliFixtures,
 	// The instance license (#8937) is not an identity feature, but names its fixtures the same way.
 	...licenseCliFixtures,
+	// Connections are not an identity feature either; same convention.
+	...connectionsCliFixtures,
 };

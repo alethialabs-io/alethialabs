@@ -90,6 +90,10 @@ export type CloudAccount = {
 	setup?: CloudAccountSetup;
 	/** Who connected this account and when (the connections list's Added column). */
 	added?: ConnectionAdded;
+	/** Who the account is shared with: the organization, or only the person who connected it. */
+	scope?: CredentialScope;
+	/** When the account was connected (ISO 8601). */
+	createdAt?: string;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */

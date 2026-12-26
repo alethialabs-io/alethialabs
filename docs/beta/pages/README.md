@@ -704,6 +704,6 @@ Parity is tracked in both directions. These CLI commands have no console counter
 
 ## CLI commands not yet placed
 
-Runnable or parent CLI commands in `docs/exercise/inventory.json` that no page and no CLI-only surface names (0). This list is for information; it does not fail the check.
+Runnable or parent CLI commands in `docs/exercise/inventory.json` that no page and no CLI-only surface names (1). This list is for information; it does not fail the check.
 
-None.
+`connector show`

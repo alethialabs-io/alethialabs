@@ -62,6 +62,8 @@ export default defineConfig({
 				"src/view-toggle.tsx",
 				"src/provider-icon.tsx",
 				"src/copy-button.tsx",
+				// Authored: a command with its prompt and copy button (the setup guide, the Clusters page).
+				"src/command-line.tsx",
 				"src/copy-text.ts",
 				"src/command-search.ts",
 				"src/status-badge.tsx",

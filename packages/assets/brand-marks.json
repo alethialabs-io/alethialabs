@@ -299,6 +299,25 @@
 			}
 		},
 		{
+			"brand": "Helm",
+			"owner": "The Linux Foundation (Helm is a CNCF project)",
+			"files": [
+				"packages/assets/static/icons/helm/helm-icon-color.svg"
+			],
+			"source": "https://github.com/cncf/artwork/blob/main/projects/helm/icon/color/helm-icon-color.svg",
+			"retrieved": "2026-12-26",
+			"guidelines": "https://www.linuxfoundation.org/legal/trademark-usage",
+			"notes": "CNCF artwork repository, commit d5b4307ec898a0f29db702ae3f9a94af8341a949, byte for byte. The repository's LICENSE.md puts its artwork under the Linux Foundation trademark usage guidelines, not a code licence. Used only to name the Helm repository connector, which pulls Helm charts; no claim of endorsement. CNCF also publishes a white rendering (projects/helm/icon/white) for dark backgrounds, not taken yet.",
+			"sha256": [
+				"ad04fbc7841a55023ad7806aa133a86ebd0aab21c2179be97f9048617138e7b1"
+			],
+			"colour": {
+				"rule": "official-colours",
+				"filter": "forbidden",
+				"basis": "CNCF artwork is drawn as published (colour, black or white renderings); the Linux Foundation guidelines forbid altering a mark."
+			}
+		},
+		{
 			"brand": "Datadog",
 			"owner": "Datadog, Inc.",
 			"files": [

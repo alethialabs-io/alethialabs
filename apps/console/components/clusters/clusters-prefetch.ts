@@ -38,7 +38,8 @@ function prefetchFirstPage(queryClient: QueryClient, query: ClustersListQuery) {
  * on once it has — the same key twice for a pristine link, which TanStack dedupes. And, when the
  * link opens a cluster (`?selected=`), that cluster by id (`clusters.detail`), under the key the
  * client asks while the row is not on a loaded page — so a deep link's drawer is in the first paint
- * whichever page its row is on.
+ * whichever page its row is on. On a project route, also that project's path to its first cluster
+ * (`clusters.firstRun`), which its empty state reads.
  *
  * @param projectId the project a project route lists (its SCOPE); undefined on the org route
  */
@@ -48,6 +49,13 @@ export async function prefetchClustersList(queryClient: QueryClient, params: Par
 	await Promise.all([
 		prefetchFirstPage(queryClient, pristine),
 		prefetchFirstPage(queryClient, clustersQueryFromUrl(params, projectId)),
+		// A project's page before its first cluster reads that project's path (`clusters.firstRun`);
+		// prefetched with the list so the empty state paints with the page, not after it.
+		projectId
+			? queryClient.prefetchQuery(
+					serverOrpc().clusters.firstRun.queryOptions({ input: { projectId }, retry: false }),
+				)
+			: null,
 		selected !== null && UUID.test(selected)
 			? queryClient.prefetchQuery(
 					serverOrpc().clusters.detail.queryOptions({

@@ -318,6 +318,8 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				needsResetup: (ci.status === "disconnected" || ci.status === "failed") && needsTrustUpgrade(ci),
 				setup: accountSetup(ci.provider, ci.credentials),
 				added: addedBy(ci.user_id, ci.created_at),
+				scope: ci.scope,
+				createdAt: ci.created_at instanceof Date ? ci.created_at.toISOString() : undefined,
 			}));
 
 			// A `degraded` account authenticated fine — it just can't see everything we provision into.

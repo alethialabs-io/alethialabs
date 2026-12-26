@@ -55,6 +55,7 @@
     "alethia connector hetzner",
     "alethia connector list",
     "alethia connector remove",
+    "alethia connector show",
     "alethia cost show",
     "alethia drift show",
     "alethia export",
