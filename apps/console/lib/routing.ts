@@ -215,11 +215,12 @@ export function clusterHref(orgSlug: string, clusterId: string): string {
 }
 
 /**
- * `/{org}/~/evidence?selected={environmentId}&tab=receipt` — the Evidence page with one environment's
- * drawer open on its signed receipt (the drawer's `?selected=` and `tab` params, evidence-client.tsx).
+ * `/{org}/~/evidence?env={environmentId}&open=receipt` — the Evidence page with one environment
+ * selected and its Receipt window open (the page's `env` and `open` params, evidence-url.ts; `env`
+ * takes an environment id as well as the page's own `project/environment` form).
  */
 export function evidenceReceiptHref(orgSlug: string, environmentId: string): string {
-	return `${globalHref(orgSlug, "evidence")}?selected=${encodeURIComponent(environmentId)}&tab=receipt`;
+	return `${globalHref(orgSlug, "evidence")}?env=${encodeURIComponent(environmentId)}&open=receipt`;
 }
 
 /**

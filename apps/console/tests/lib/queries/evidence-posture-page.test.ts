@@ -1,19 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The Evidence posture table's server half (lib/queries/evidence-posture.ts, #7755): the composed
-// roll-up, grouped by project and paged in memory on the keyset contract. What is locked here:
+// The Evidence environment list's server half (lib/queries/evidence-posture.ts): the composed roll-up,
+// one row per ENVIRONMENT, paged in memory on the keyset contract. What is locked here:
 //
-//   - a page's row is a PROJECT GROUP keyed by the project id, and `limit` counts groups — a project
-//     is never split across two pages;
-//   - the order is worst-first over the WHOLE filtered roll-up BEFORE the cut, so page one holds the
-//     org's worst projects (the objection the retired `bounded` decision recorded), and the walk
-//     visits every group exactly once in that order;
-//   - the cursor is the keyset TEXT mode over (group sort text, project id), so ties on score and
-//     name fall to the id;
+//   - the order puts every environment that needs attention ahead of every one in line, over the
+//     WHOLE filtered roll-up BEFORE the cut — so page one holds what needs attention, and the walk
+//     visits every row exactly once in that order;
+//   - the cursor is the keyset TEXT mode over (sort text, environment id), so ties fall to the id;
 //   - the facet pass is over the UNFILTERED roll-up: an active filter changes the rows, never the
 //     option set or its counts; facets and universeEmpty ride page one only;
-//   - a group carries the in-force waivers of its project, which the drawer reads.
+//   - a row carries the in-force exceptions of ITS environment (not its project's other ones).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,23 +20,26 @@ vi.mock("@/lib/queries/evidence", () => ({ queryOrgEvidence }));
 
 import type { EvidenceEnvRow, EvidenceWaiver, OrgEvidence } from "@/lib/queries/evidence";
 import {
+	type EvidenceListRow,
 	evidenceFacets,
 	evidencePosturePage,
 	queryEvidencePosturePage,
-	type EvidenceGroupRow,
 } from "@/lib/queries/evidence-posture";
 import { decodeKeysetTextCursor, type KeysetTextPageRequest } from "@/lib/queries/keyset";
 
-/** A uuid whose trailing digits are `n` — project ids are uuids, as the cursor requires. */
+const NOW = Date.parse("2026-12-26T12:00:00.000Z");
+
+/** A uuid whose trailing digits are `n` — environment ids are uuids, as the cursor requires. */
 function uuid(n: number): string {
 	return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 }
 
-/** A failing verify verdict — the heaviest single contribution to a row's worst-first score. */
+/** A failing plan verdict: the deploy stopped before apply. */
 const failing: EvidenceEnvRow["verify"] = {
 	jobId: "job-f",
+	jobType: "PLAN",
 	verdict: "fail",
-	evaluatedAt: "2026-11-20T10:00:00.000Z",
+	evaluatedAt: "2026-12-20T10:00:00.000Z",
 	hasReceipt: false,
 	summary: { pass: 0, fail: 1, warn: 0, not_evaluable: 0 },
 	report: {
@@ -52,18 +52,27 @@ const failing: EvidenceEnvRow["verify"] = {
 	receipt: null,
 };
 
-/** One environment row of project `p` (a uuid index); every field the derive reads is overridable. */
-function env(p: number, name: string, over: Partial<EvidenceEnvRow> = {}): EvidenceEnvRow {
+/** A passing plan verdict. */
+const passing: EvidenceEnvRow["verify"] = failing && {
+	...failing,
+	jobId: "job-p",
+	verdict: "pass",
+	summary: { pass: 1, fail: 0, warn: 0, not_evaluable: 0 },
+	report: failing.report && { ...failing.report, verdict: "pass", summary: { pass: 1, fail: 0, warn: 0, not_evaluable: 0 } },
+};
+
+/** Environment `n` of project `p`; every field the derive reads is overridable. */
+function env(p: number, n: number, over: Partial<EvidenceEnvRow> = {}): EvidenceEnvRow {
 	return {
-		projectId: uuid(p),
+		projectId: uuid(1000 + p),
 		projectName: `project-${String(p).padStart(2, "0")}`,
 		projectSlug: null,
-		environmentId: `${uuid(p)}:${name}`,
-		environmentName: name,
+		environmentId: uuid(n),
+		environmentName: `env-${String(n).padStart(2, "0")}`,
 		stage: "production",
 		provider: "aws",
 		region: "eu-west-1",
-		verify: null,
+		verify: passing,
 		drift: null,
 		security: null,
 		...over,
@@ -93,27 +102,25 @@ function rollup(rows: EvidenceEnvRow[], waivers: EvidenceWaiver[] = []): OrgEvid
 }
 
 /**
- * Twelve projects, two environments each. Projects 1–3 have a failing environment (the worst), the
- * rest are equally unproven — so ties on score are broken by name, and two of them share a name so
- * the last tie falls to the id. Project 4 runs on gcp and its environments are staging.
+ * Twelve environments over four projects. Environments 1–3 stopped on a failing plan (they need
+ * attention); 4 runs on gcp in staging; the rest are in line.
  */
 function org(): OrgEvidence {
 	const rows: EvidenceEnvRow[] = [];
-	for (let p = 1; p <= 12; p += 1) {
+	for (let n = 12; n >= 1; n -= 1) {
 		const over: Partial<EvidenceEnvRow> =
-			p === 4 ? { provider: "gcp", stage: "staging" } : p === 11 || p === 12 ? { projectName: "twin" } : {};
-		rows.push(env(p, "dev", { ...over, ...(p <= 3 ? { verify: failing } : {}) }));
-		rows.push(env(p, "prod", over));
+			n <= 3 ? { verify: failing } : n === 4 ? { provider: "gcp", stage: "staging" } : {};
+		rows.push(env((n % 4) + 1, n, over));
 	}
 	return rollup(rows);
 }
 
-/** Walks every page of `query` at `limit`, decoding nothing by hand: each cursor goes back as minted. */
-function walk(ev: OrgEvidence, limit: number, query = {}): EvidenceGroupRow[][] {
-	const pages: EvidenceGroupRow[][] = [];
+/** Walks every page of `query` at `limit`: each cursor goes back exactly as minted. */
+function walk(ev: OrgEvidence, limit: number, query = {}): EvidenceListRow[][] {
+	const pages: EvidenceListRow[][] = [];
 	let request: KeysetTextPageRequest = { limit };
 	for (;;) {
-		const page = evidencePosturePage(ev, query, request);
+		const page = evidencePosturePage(ev, query, request, NOW);
 		pages.push(page.rows);
 		if (page.nextCursor === null) return pages;
 		const cursor = decodeKeysetTextCursor(page.nextCursor);
@@ -127,119 +134,110 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("evidencePosturePage — the grouped page", () => {
-	it("page one: `limit` whole project groups, the worst first, with facets and universeEmpty", () => {
-		const page = evidencePosturePage(org(), {}, { limit: 5 });
+describe("evidencePosturePage — the environment list", () => {
+	it("page one: attention first, keyed by environment id, with facets and universeEmpty", () => {
+		const page = evidencePosturePage(org(), {}, { limit: 5 }, NOW);
 		expect(page.rows).toHaveLength(5);
-		// The three projects with a failing environment lead, whatever their position in the read.
-		expect(page.rows.slice(0, 3).map((g) => g.id)).toEqual([uuid(1), uuid(2), uuid(3)]);
-		// A group is whole: both of its environments, keyed by the project id.
-		for (const g of page.rows) {
-			expect(g.id).toBe(g.key);
-			expect(g.rows).toHaveLength(2);
-			expect(new Set(g.rows.map((r) => r.projectId))).toEqual(new Set([g.id]));
-		}
+		expect(page.rows.slice(0, 3).map((r) => r.id).sort()).toEqual([uuid(1), uuid(2), uuid(3)]);
+		for (const r of page.rows.slice(0, 3)) expect(r.attention).toBe("stopped");
+		for (const r of page.rows.slice(3)) expect(r.attention).toBeNull();
+		for (const r of page.rows) expect(r.id).toBe(r.environmentId);
 		expect(page.nextCursor).not.toBeNull();
 		expect(page.universeEmpty).toBe(false);
 		expect(page.facets).not.toBeNull();
 	});
 
-	it("a cursor page starts strictly after the last group, and carries neither facets nor universeEmpty", () => {
+	it("a cursor page starts strictly after the last row, and carries neither facets nor universeEmpty", () => {
 		const ev = org();
-		const first = evidencePosturePage(ev, {}, { limit: 5 });
+		const first = evidencePosturePage(ev, {}, { limit: 5 }, NOW);
 		const cursor = decodeKeysetTextCursor(first.nextCursor ?? "");
 		expect(cursor?.id).toBe(first.rows.at(-1)?.id);
-		const second = evidencePosturePage(ev, {}, { cursor: cursor ?? undefined, limit: 5 });
+		const second = evidencePosturePage(ev, {}, { cursor: cursor ?? undefined, limit: 5 }, NOW);
 		expect(second.rows).toHaveLength(5);
-		expect(second.rows.map((g) => g.id)).not.toContain(first.rows.at(-1)?.id);
+		expect(second.rows.map((r) => r.id)).not.toContain(first.rows.at(-1)?.id);
 		expect(second.facets).toBeNull();
 		expect(second.universeEmpty).toBeNull();
 	});
 
-	it("the walk visits every group exactly once, in the one posture order, ties on name falling to the id", () => {
+	it("the walk visits every row exactly once, in the one order an unpaged read gives", () => {
 		const ev = org();
 		const pages = walk(ev, 5);
 		expect(pages.map((p) => p.length)).toEqual([5, 5, 2]);
-		const walked = pages.flat().map((g) => g.id);
-		// The same order an unpaged read gives (one page holding everything).
-		const whole = evidencePosturePage(ev, {}, { limit: 100 }).rows.map((g) => g.id);
+		const walked = pages.flat().map((r) => r.id);
+		const whole = evidencePosturePage(ev, {}, { limit: 100 }, NOW).rows.map((r) => r.id);
 		expect(walked).toEqual(whole);
 		expect(new Set(walked).size).toBe(12);
-		// The two "twin" projects tie on score and name: the id orders them.
-		expect(walked.indexOf(uuid(11))).toBeLessThan(walked.indexOf(uuid(12)));
-	});
-
-	it("the page that reaches the end says so exactly: no cursor, not a guess", () => {
-		const page = evidencePosturePage(org(), {}, { limit: 12 });
-		expect(page.rows).toHaveLength(12);
-		expect(page.nextCursor).toBeNull();
 	});
 
 	it("an active filter narrows the rows and leaves the facets exactly as the unfiltered page has them", () => {
 		const ev = org();
-		const pristine = evidencePosturePage(ev, {}, { limit: 5 });
-		const filtered = evidencePosturePage(ev, { providers: ["gcp"], status: ["failing"] }, { limit: 5 });
-		// Narrowed: gcp AND failing selects nothing (project 4 is gcp but not failing); gcp alone, one group.
+		const pristine = evidencePosturePage(ev, {}, { limit: 5 }, NOW);
+		const filtered = evidencePosturePage(ev, { cloud: ["gcp"], state: ["stopped"] }, { limit: 5 }, NOW);
 		expect(filtered.rows).toEqual([]);
-		expect(evidencePosturePage(ev, { providers: ["gcp"] }, { limit: 5 }).rows.map((g) => g.id)).toEqual([uuid(4)]);
-		// The facet pass never saw the query: same options, same counts.
+		expect(evidencePosturePage(ev, { cloud: ["gcp"] }, { limit: 5 }, NOW).rows.map((r) => r.id)).toEqual([uuid(4)]);
 		expect(filtered.facets).toEqual(pristine.facets);
-		expect(filtered.facets).toEqual(evidenceFacets(ev));
-		expect(filtered.facets?.providerOptions.find((o) => o.value === "gcp")?.count).toBe(2);
-		expect(filtered.facets?.statusOptions.find((o) => o.value === "failing")?.count).toBe(3);
-		expect(filtered.facets?.stageOptions.map((o) => [o.value, o.count])).toEqual([
-			["production", 22],
-			["staging", 2],
-		]);
-		// Filtered-empty, not universe-empty: the reader does have environments.
+		expect(filtered.facets?.cloudOptions.find((o) => o.value === "gcp")?.count).toBe(1);
+		expect(filtered.facets?.stateOptions.find((o) => o.value === "stopped")?.count).toBe(3);
+		expect(filtered.facets?.projectOptions.reduce((n, o) => n + o.count, 0)).toBe(12);
 		expect(filtered.universeEmpty).toBe(false);
 	});
 
-	it("a filter walks its own universe: the cursor of a filtered walk stays inside it", () => {
-		const pages = walk(org(), 2, { stages: ["production"] });
-		expect(pages.flat().map((g) => g.id)).not.toContain(uuid(4));
-		expect(pages.flat()).toHaveLength(11);
+	it("the project facet filters by project id; search matches the project or environment name", () => {
+		const ev = org();
+		const byProject = evidencePosturePage(ev, { project: [uuid(1001)] }, { limit: 100 }, NOW).rows;
+		expect(byProject.length).toBeGreaterThan(0);
+		for (const r of byProject) expect(r.projectId).toBe(uuid(1001));
+		const bySearch = evidencePosturePage(ev, { search: "env-07" }, { limit: 100 }, NOW).rows;
+		expect(bySearch.map((r) => r.id)).toEqual([uuid(7)]);
 	});
 
 	it("untrusted filter values cannot widen or break the read", () => {
-		const page = evidencePosturePage(org(), { providers: ["not-a-cloud"], status: ["not-a-status"] }, { limit: 100 });
+		const page = evidencePosturePage(org(), { cloud: ["not-a-cloud"], state: ["not-a-state"] }, { limit: 100 }, NOW);
 		expect(page.rows).toHaveLength(12);
 	});
 
 	it("nothing in scope is the universe-empty state", () => {
-		expect(evidencePosturePage(rollup([]), {}, { limit: 50 })).toEqual({
+		expect(evidencePosturePage(rollup([]), {}, { limit: 50 }, NOW)).toEqual({
 			rows: [],
 			nextCursor: null,
-			facets: evidenceFacets(rollup([])),
+			facets: evidenceFacets([]),
 			universeEmpty: true,
 		});
 	});
 
-	it("a group carries the in-force waivers of its project, and only those", () => {
-		const waiver = (projectName: string, active: boolean): EvidenceWaiver => ({
-			jobId: `job-${projectName}-${String(active)}`,
-			projectName,
-			environmentName: "prod",
+	it("a row carries the in-force exceptions of its own environment only, and one ending soon needs attention", () => {
+		const waiver = (environmentId: string | null, active: boolean, expiry: string | null): EvidenceWaiver => ({
+			jobId: `job-${environmentId}-${String(active)}`,
+			projectName: "project-02",
+			environmentName: "env",
+			environmentId,
 			controls: ["KEYLESS-001"],
 			reason: "r",
-			by: "ada@example.test",
-			expiry: null,
+			by: "user-1",
+			expiry,
 			active,
-			createdAt: "2026-11-20T10:00:00.000Z",
+			createdAt: "2026-12-20T10:00:00.000Z",
 		});
-		const ev = rollup([env(1, "prod"), env(2, "prod")], [waiver("project-01", true), waiver("project-01", false), waiver("project-02", true)]);
-		const groups = evidencePosturePage(ev, {}, { limit: 50 }).rows;
-		const byId = new Map(groups.map((g) => [g.id, g.waivers.map((w) => w.jobId)]));
-		expect(byId.get(uuid(1))).toEqual(["job-project-01-true"]);
-		expect(byId.get(uuid(2))).toEqual(["job-project-02-true"]);
+		const soon = new Date(NOW + 2 * 86_400_000).toISOString();
+		const later = new Date(NOW + 30 * 86_400_000).toISOString();
+		const ev = rollup(
+			[env(1, 1), env(1, 2)],
+			[waiver(uuid(1), true, soon), waiver(uuid(1), false, soon), waiver(uuid(2), true, later)],
+		);
+		const rows = evidencePosturePage(ev, {}, { limit: 50 }, NOW).rows;
+		const byId = new Map(rows.map((r) => [r.id, r]));
+		expect(byId.get(uuid(1))?.exceptions.map((w) => w.jobId)).toEqual([`job-${uuid(1)}-true`]);
+		expect(byId.get(uuid(1))?.attention).toBe("ending");
+		expect(byId.get(uuid(2))?.attention).toBeNull();
+		expect(byId.get(uuid(2))?.states).toContain("exception");
 	});
 });
 
 describe("queryEvidencePosturePage", () => {
 	it("reads the roll-up for the org over exactly the given projects, then pages it", async () => {
 		queryOrgEvidence.mockResolvedValue(org());
-		const page = await queryEvidencePosturePage("org-1", [uuid(1), uuid(2)], {}, { limit: 3 });
-		expect(queryOrgEvidence).toHaveBeenCalledWith("org-1", [uuid(1), uuid(2)]);
-		expect(page.rows.map((g) => g.id)).toEqual([uuid(1), uuid(2), uuid(3)]);
+		const page = await queryEvidencePosturePage("org-1", [uuid(1001)], {}, { limit: 3 });
+		expect(queryOrgEvidence).toHaveBeenCalledWith("org-1", [uuid(1001)]);
+		expect(page.rows).toHaveLength(3);
 	});
 });

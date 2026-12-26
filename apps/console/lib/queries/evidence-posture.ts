@@ -4,17 +4,19 @@
 import "server-only";
 import { PROVIDER_LABELS } from "@repo/ui/provider-icon";
 import {
-	deriveGroups,
-	groupSortText,
-	isStatusKey,
-	matchesTriage,
-	type RowGroup,
-	STATUS_FACETS,
-	stageLabel,
-	waivedEnvSet,
+	type Attention,
+	attentionOf,
+	compareEnvRows,
+	envExceptions,
+	envSortText,
+	isStateKey,
+	matchesSearch,
+	STATE_KEYS,
+	type StateKey,
+	stateKeysOf,
 } from "@/components/evidence/evidence-derive";
 import { CLOUD_FILTER_VALUES, OTHER_PROVIDER, providerKey } from "@/components/evidence/evidence-query";
-import { type EvidenceWaiver, type OrgEvidence, queryOrgEvidence } from "./evidence";
+import { type EvidenceEnvRow, type EvidenceWaiver, type OrgEvidence, queryOrgEvidence } from "./evidence";
 import {
 	type KeysetListPage,
 	type KeysetTextPageRequest,
@@ -22,154 +24,186 @@ import {
 	keysetTextPageInMemory,
 } from "./keyset";
 
-// The Evidence posture table on the console list standard (lib/query/README.md → "Paging"; #7755).
+// The Evidence environment list on the console list standard (lib/query/README.md → "Paging").
 //
-// THE UNIVERSE IS COMPOSED, so it is paged in memory on the server (the runners / clusters shape).
-// A posture row is not a table's row: it is an environment joined with its latest verify verdict,
-// drift scan, security scan and the waivers in force (queryOrgEvidence's five reads), and the status
-// it is filtered under and the worst-first score it is ordered by are DERIVED from all of that. No
-// SQL ORDER BY can express that order, so the roll-up is read whole, filtered, grouped and ordered
-// here, and only one page of it leaves the server.
+// THE UNIVERSE IS COMPOSED, so it is paged in memory on the server (the runners / clusters shape). A
+// row is an environment joined with its latest verify verdict, drift scan, security scan and the
+// exceptions in force (queryOrgEvidence's reads), and the state it is filtered under and the
+// attention-first order it is walked in are DERIVED from all of that (components/evidence/
+// evidence-derive.ts). No SQL ORDER BY can express that order, so the roll-up is read whole, filtered
+// and ordered here, and only one page leaves the server.
 //
-// WHAT A ROW IS. The table is grouped by project, so a page's row is a PROJECT GROUP — the project
-// header and every environment of it that matches the filters — keyed by the project id. A page
-// never splits a project across two pages, so a group header is drawn once and its environments stay
-// worst-first under it. `limit` counts groups.
+// WHAT A ROW IS. One environment (2026-12-26: the list groups by attention, not by project, and every
+// row names its project). `limit` counts environments. The order is `envSortText` then the
+// environment id — attention first (stopped, drifted, exception ending, never verified), then in
+// line; production before staging before development; then by name — and the cursor is the keyset
+// TEXT mode over exactly that pair, so page two starts strictly after the last row of page one.
 //
-// THE ORDER is deriveGroups': projects by their most-urgent environment, then by name, then by id —
-// one total order, written once as `groupSortText` + `compareGroups` (components/evidence/
-// evidence-derive.ts). The cursor is the keyset TEXT mode over `(groupSortText, project id)`, so page
-// two starts strictly after the last project of page one in that same order. That is what answers
-// the objection the old `bounded` decision recorded: the order is computed over the WHOLE filtered
-// universe before the cut, so page one holds the worst projects of the org, not "the worst of page
-// one".
+// THE SORT KEY MOVES. A row's position is its attention, which a new verdict or scan can change
+// between two page reads: the change stream invalidates the list, which re-reads from page one; a row
+// that moved below the cursor is drawn once (`useKeysetList` keeps each id once).
 //
-// THE SORT KEY MOVES. A project's position is its worst score, and a new verdict or scan between two
-// page reads can move it: a project that rises above the cursor is not shown again on the walk (the
-// change stream invalidates the list, which re-reads from page one), and one that falls below it is
-// shown twice, which `useKeysetList` draws once (rows are joined keeping each id once). The same is
-// true of every keyset list over a mutable sort key.
-//
-// FACETS come from the UNFILTERED universe (step 6): the facet pass is handed the whole roll-up and
-// never the query, on the first page only. `universeEmpty` is whether the reader can see any
-// environment at all — the onboarding render.
+// FACETS come from the UNFILTERED universe: the facet pass is handed the whole roll-up and never the
+// query, on the first page only. `universeEmpty` is whether the reader can see any environment at all.
 
-/** One selectable option in a Status / Stage / Cloud facet, with its match count over the roll-up. */
+/** One selectable option in a State / Project / Cloud facet, with its match count over the roll-up. */
 export interface EvidenceFacetOption {
 	value: string;
 	label: string;
 	count: number;
 }
 
-/** The facet pass over the unfiltered roll-up: the three option lists the filter bar renders. */
+/** The facet pass over the unfiltered roll-up: the three option lists the toolbar renders. */
 export interface EvidenceFacets {
-	statusOptions: EvidenceFacetOption[];
-	stageOptions: EvidenceFacetOption[];
-	/** Provider facet options: every enum cloud (count may be 0) + "other" when present. */
-	providerOptions: EvidenceFacetOption[];
+	stateOptions: EvidenceFacetOption[];
+	/** One per visible project; the value is the project id. */
+	projectOptions: EvidenceFacetOption[];
+	/** Every enum cloud (count may be 0) + "other" when present. */
+	cloudOptions: EvidenceFacetOption[];
 }
 
-/** The posture table's filters, as the read procedure's input carries them (untrusted strings). */
+/** The list's filters, as the read procedure's input carries them (untrusted strings). */
 export interface EvidencePostureQuery {
-	/** Case-insensitive match over project / environment / region / provider. */
+	/** Case-insensitive match over project / environment / region / cloud. */
 	search?: string;
-	/** Restrict to these stages (production/staging/development). */
-	stages?: string[];
-	/** Restrict to these statuses (OR semantics). Unknown keys are dropped. */
-	status?: string[];
-	/** Restrict to these provider facet keys (cloud slugs or "other"). Unknown keys are dropped. */
-	providers?: string[];
+	/** Restrict to these states (OR). Unknown keys are dropped. */
+	state?: string[];
+	/** Restrict to these project ids. */
+	project?: string[];
+	/** Restrict to these cloud facet keys (cloud slugs or "other"). Unknown keys are dropped. */
+	cloud?: string[];
 }
 
-/** One row of the posture table's page: a project group, keyed by its project id. */
-export interface EvidenceGroupRow extends RowGroup {
-	/** The project id (= `key`) — the keyset tiebreaker and the row key `useKeysetList` dedupes on. */
+/** One row of the list's page: an environment, with what the chain needs that the roll-up holds. */
+export interface EvidenceListRow extends EvidenceEnvRow {
+	/** The environment id (= `environmentId`) — the keyset tiebreaker and the row key. */
 	id: string;
+	/** The marker under Needs attention; null when the row is in line. */
+	attention: Attention | null;
+	/** Every State facet value the row is in. */
+	states: StateKey[];
+	/** The exceptions in force on this environment, newest first. */
+	exceptions: EvidenceWaiver[];
+	/** The row's position in the list order (`envSortText`). */
+	sortText: string;
 	/**
-	 * The waivers IN FORCE that name this project — what the detail drawer lists for one of its
-	 * environments. Carried on the group so the drawer never needs the org's whole waiver set, which a
-	 * paged table no longer holds.
+	 * The signature verdict of the row's receipt, decided on the server over the trusted-key set
+	 * (S6, `lib/rpc/procedures/evidence.ts`): absent when the row has no receipt or was not verified.
 	 */
-	waivers: EvidenceWaiver[];
+	signature?: ReceiptSignature;
 }
 
-/** One page of the posture table. */
-export type EvidencePosturePage = KeysetListPage<EvidenceGroupRow, EvidenceFacets>;
+/** Whether a receipt is signed, whether the signature matches, and whose key it is bound to. */
+export interface ReceiptSignature {
+	/** True only when the signature verified against a key the control plane vouches for. */
+	ok: boolean;
+	/** The signature matched the receipt under some key (`trust` says whose). */
+	verified: boolean;
+	/** `platform` (Alethia's runner key), `org`, `self` (nobody vouches for the key) or `none` (not signed, or altered). */
+	trust: string;
+	keyId: string | null;
+}
 
-const STAGE_SORT = new Map<string, number>([
-	["production", 0],
-	["staging", 1],
-	["development", 2],
-]);
+/** One page of the environment list. */
+export type EvidencePosturePage = KeysetListPage<EvidenceListRow, EvidenceFacets>;
+
+/** The roll-up as list rows, in list order, at `now`. */
+function listRows(ev: OrgEvidence, now: number): EvidenceListRow[] {
+	return ev.rows
+		.map((row): EvidenceListRow => {
+			const exceptions = envExceptions(ev.waivers, row);
+			const attention = attentionOf(row, exceptions, now);
+			return {
+				...row,
+				id: row.environmentId,
+				attention,
+				states: stateKeysOf(row, exceptions),
+				exceptions,
+				sortText: envSortText(row, attention),
+			};
+		})
+		.sort(compareEnvRows);
+}
+
+/** English State facet labels; the client names the known keys in the interface language. */
+const STATE_LABELS: Record<StateKey, string> = {
+	stopped: "Deploy stopped",
+	drift: "Drifted",
+	exception: "With an exception",
+	never: "Never verified",
+	matches: "In line",
+};
 
 /**
  * The facet pass: option counts over the WHOLE roll-up (never the query), so each option shows how
  * many environments it would select and none vanishes as it is picked.
  */
-export function evidenceFacets(ev: OrgEvidence): EvidenceFacets {
-	const waived = waivedEnvSet(ev.waivers);
-	const statusOptions: EvidenceFacetOption[] = STATUS_FACETS.map((f) => ({
-		value: f.key,
-		label: f.label,
-		count: ev.rows.filter((r) => matchesTriage(r, f.key, waived)).length,
+export function evidenceFacets(rows: readonly EvidenceListRow[]): EvidenceFacets {
+	const stateOptions: EvidenceFacetOption[] = STATE_KEYS.map((key) => ({
+		value: key,
+		label: STATE_LABELS[key],
+		count: rows.filter((r) => r.states.includes(key)).length,
 	}));
 
-	const stageCounts = new Map<string, number>();
-	for (const r of ev.rows) stageCounts.set(r.stage, (stageCounts.get(r.stage) ?? 0) + 1);
-	const stageOptions: EvidenceFacetOption[] = [...stageCounts.keys()]
-		.sort((a, b) => (STAGE_SORT.get(a) ?? 9) - (STAGE_SORT.get(b) ?? 9))
-		.map((s) => ({ value: s, label: stageLabel(s), count: stageCounts.get(s) ?? 0 }));
+	const projects = new Map<string, EvidenceFacetOption>();
+	for (const r of rows) {
+		const p = projects.get(r.projectId) ?? { value: r.projectId, label: r.projectName, count: 0 };
+		p.count += 1;
+		projects.set(r.projectId, p);
+	}
+	const projectOptions = [...projects.values()].sort((a, b) => a.label.localeCompare(b.label));
 
 	// Every enum cloud (even at 0, so the filter reads as "what Alethia supports"), plus "other" only
 	// when rows fall outside it (null/mixed/unknown providers).
-	const providerCounts = new Map<string, number>();
-	for (const r of ev.rows) {
+	const cloudCounts = new Map<string, number>();
+	for (const r of rows) {
 		const key = providerKey(r.provider);
-		providerCounts.set(key, (providerCounts.get(key) ?? 0) + 1);
+		cloudCounts.set(key, (cloudCounts.get(key) ?? 0) + 1);
 	}
-	const providerOptions: EvidenceFacetOption[] = CLOUD_FILTER_VALUES.map((v) => ({
+	const cloudOptions: EvidenceFacetOption[] = CLOUD_FILTER_VALUES.map((v) => ({
 		value: v,
 		label: PROVIDER_LABELS[v],
-		count: providerCounts.get(v) ?? 0,
+		count: cloudCounts.get(v) ?? 0,
 	}));
-	const otherCount = providerCounts.get(OTHER_PROVIDER) ?? 0;
-	if (otherCount > 0) providerOptions.push({ value: OTHER_PROVIDER, label: "Other", count: otherCount });
+	const otherCount = cloudCounts.get(OTHER_PROVIDER) ?? 0;
+	if (otherCount > 0) cloudOptions.push({ value: OTHER_PROVIDER, label: "Other", count: otherCount });
 
-	return { statusOptions, stageOptions, providerOptions };
+	return { stateOptions, projectOptions, cloudOptions };
 }
 
 /**
  * Pages a roll-up on the keyset contract: filters it by `query` (untrusted values narrowed to the
- * known keys, so input cannot widen a filter), groups it by project in the posture order, and cuts
- * `page.limit` groups strictly after `page.cursor`. Page one also carries the facet pass over the
- * unfiltered roll-up and whether the reader can see any environment at all.
+ * known keys, so input cannot widen a filter), orders it attention-first, and cuts `page.limit`
+ * environments strictly after `page.cursor`. Page one also carries the facet pass over the unfiltered
+ * roll-up and whether the reader can see any environment at all.
  */
 export function evidencePosturePage(
 	ev: OrgEvidence,
 	query: EvidencePostureQuery,
 	page: KeysetTextPageRequest,
+	now: number = Date.now(),
 ): EvidencePosturePage {
-	const knownProviders = new Set<string>([...CLOUD_FILTER_VALUES, OTHER_PROVIDER]);
-	const { groups } = deriveGroups(ev, {
-		search: query.search ?? "",
-		stages: query.stages ?? [],
-		status: (query.status ?? []).filter(isStatusKey),
-		providers: (query.providers ?? []).filter((p) => knownProviders.has(p)),
-	});
-	const rows: EvidenceGroupRow[] = groups.map((g) => ({
-		...g,
-		id: g.key,
-		waivers: ev.waivers.filter((w) => w.active && w.projectName === g.label),
-	}));
-	const cut = keysetTextPageInMemory(rows, page, (g) => ({ text: groupSortText(g), id: g.id }));
-	const first = page.cursor === undefined ? { facets: evidenceFacets(ev), universeEmpty: ev.rows.length === 0 } : null;
+	const all = listRows(ev, now);
+	const knownClouds = new Set<string>([...CLOUD_FILTER_VALUES, OTHER_PROVIDER]);
+	const states = (query.state ?? []).filter(isStateKey);
+	const projects = new Set(query.project ?? []);
+	const clouds = new Set((query.cloud ?? []).filter((c) => knownClouds.has(c)));
+	const filtered = all.filter(
+		(r) =>
+			(states.length === 0 || states.some((s) => r.states.includes(s))) &&
+			(projects.size === 0 || projects.has(r.projectId)) &&
+			(clouds.size === 0 || clouds.has(providerKey(r.provider))) &&
+			matchesSearch(r, query.search ?? ""),
+	);
+	const cut = keysetTextPageInMemory(filtered, page, (r) => ({ text: r.sortText, id: r.id }));
+	const first = page.cursor === undefined ? { facets: evidenceFacets(all), universeEmpty: all.length === 0 } : null;
 	return keysetListPage(cut, first);
 }
 
 /**
- * One page of the posture table of `orgId`, over the projects in `projectIds` — the ones the reader
- * may view. Reads the roll-up (queryOrgEvidence, which scopes every pass to those projects of this
- * org) and pages it with {@link evidencePosturePage}.
+ * One page of the environment list of `orgId`, over the projects in `projectIds` — the ones the
+ * reader may view. Reads the roll-up (queryOrgEvidence, which scopes every pass to those projects of
+ * this org) and pages it with {@link evidencePosturePage}.
  */
 export async function queryEvidencePosturePage(
 	orgId: string,
