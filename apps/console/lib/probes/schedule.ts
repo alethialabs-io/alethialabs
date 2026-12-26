@@ -107,3 +107,12 @@ export function shouldAlertUnreachable(
 ): boolean {
 	return prevReachable === true && nextReachable === false;
 }
+
+/**
+ * Whether a probe result is a RECOVERY — false → true: the cluster was unreachable on its previous
+ * probe and answers now. This is the edge that resolves "Cluster unreachable" (alert catalogue #9).
+ * A first probe (null → true) recovers nothing.
+ */
+export function becameReachable(prevReachable: boolean | null, nextReachable: boolean): boolean {
+	return prevReachable === false && nextReachable === true;
+}

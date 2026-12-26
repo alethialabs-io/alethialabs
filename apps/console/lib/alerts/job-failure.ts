@@ -114,8 +114,26 @@ export function resolveJobSuccess(job: SucceededJob): void {
 	if (job.jobType === "PLAN" && job.pullRequestPlan) return;
 	const env = `env:${job.environmentId}`;
 	resolveAlertSafe(job.orgId, JOB_FAILURE_KEYS[job.jobType], env);
-	if (job.jobType === "DEPLOY" || job.jobType === "DESTROY") {
-		resolveAlertSafe(job.orgId, CLUSTER_MISSING_KEY, env);
-	}
-	if (job.jobType === "DESTROY") resolveAlertSafe(job.orgId, REAP_GAVE_UP_KEY, env);
+	if (job.jobType === "DEPLOY") resolveAlertSafe(job.orgId, CLUSTER_MISSING_KEY, env);
+	if (job.jobType === "DESTROY") resolveEnvironmentDestroyed(job.orgId, job.environmentId);
+}
+
+/** What an environment that no longer exists can no longer be: every condition keyed on it. */
+const ENDED_BY_DESTROY = [
+	JOB_FAILURE_KEYS.DESTROY,
+	CLUSTER_MISSING_KEY,
+	REAP_GAVE_UP_KEY,
+	"system.project.cluster_unreachable",
+	"system.project.drift",
+] as const;
+
+/**
+ * Resolves every condition of an environment that reached DESTROYED — by a successful DESTROY or by
+ * a person recording it destroyed after its cluster went missing. Its delivery drift goes too.
+ * Fire-and-forget; never throws.
+ */
+export function resolveEnvironmentDestroyed(orgId: string, environmentId: string): void {
+	const env = `env:${environmentId}`;
+	for (const key of ENDED_BY_DESTROY) resolveAlertSafe(orgId, key, env);
+	resolveAlertSafe(orgId, "system.project.drift", `delivery:${environmentId}`);
 }

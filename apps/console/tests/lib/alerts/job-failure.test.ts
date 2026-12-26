@@ -17,6 +17,7 @@ import {
 	emitJobFailureAlert,
 	jobFailureSeverity,
 	jobFailureSubject,
+	resolveEnvironmentDestroyed,
 	resolveJobSuccess,
 } from "@/lib/alerts/job-failure";
 import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
@@ -79,13 +80,24 @@ describe("resolveJobSuccess", () => {
 		]);
 	});
 
-	it("a successful destroy also ends teardown.gave_up", () => {
+	it("a successful destroy ends every condition of the environment", () => {
 		resolveJobSuccess({ orgId: "org-1", jobType: "DESTROY", environmentId: "e1", pullRequestPlan: false });
-		expect(vi.mocked(resolveAlertSafe).mock.calls.map((c) => c[1])).toEqual([
-			"system.destroy.failed",
-			"system.project.cluster_missing",
-			"system.project.reap_gave_up",
-		]);
+		expect(vi.mocked(resolveAlertSafe).mock.calls.map((c) => `${c[1]} ${c[2]}`)).toEqual(
+			expect.arrayContaining([
+				"system.destroy.failed env:e1",
+				"system.project.cluster_missing env:e1",
+				"system.project.reap_gave_up env:e1",
+				"system.project.cluster_unreachable env:e1",
+				"system.project.drift env:e1",
+				"system.project.drift delivery:e1",
+			]),
+		);
+	});
+
+	it("an environment recorded destroyed resolves the same conditions", () => {
+		resolveEnvironmentDestroyed("org-1", "e2");
+		expect(resolveAlertSafe).toHaveBeenCalledWith("org-1", "system.project.cluster_missing", "env:e2");
+		expect(resolveAlertSafe).toHaveBeenCalledWith("org-1", "system.project.reap_gave_up", "env:e2");
 	});
 
 	it("a successful environment plan resolves plan.failed; a PR plan, a scan and an env-less job resolve nothing", () => {
