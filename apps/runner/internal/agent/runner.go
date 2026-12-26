@@ -21,6 +21,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/obs"
 	"github.com/alethialabs-io/alethialabs/apps/runner/internal/version"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
+	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
@@ -316,6 +317,26 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 	defer stderrLogger.Close()
 	defer sysLogger.Close()
 
+	// The job's structured progress (Jobs S6, S8): phase markers on SYSTEM, and the apply record
+	// merged into execution_metadata. The work reports both as control lines on its stdout.
+	phases := newPhaseLog(sysLogger)
+	phases.mark(jobctl.PhasePrepare, time.Now())
+	applyPush := newApplyPusher(func(doc json.RawMessage) error {
+		return w.postMetadataWithRetry(job.ID, map[string]any{"apply_result": doc})
+	})
+	defer applyPush.close()
+	stdoutLogger.WatchControl(func(c jobctl.Control) {
+		switch c.Kind {
+		case jobctl.KindPhase:
+			phases.mark(c.Phase, c.At)
+		case jobctl.KindApplyResult:
+			applyPush.offer(c.ApplyResult)
+		}
+	})
+	// Registered after the loggers' Close, so it runs before them: the end marker is written once,
+	// whatever path the job leaves by.
+	defer func() { phases.end(jobOutcome(retErr, w.cancels.wasCancelled(job.ID))) }()
+
 	// Emit immediately so the user sees activity within ~100ms of claim — before
 	// credential setup and tofu init — instead of waiting on the first real step.
 	fmt.Fprintln(stdoutLogger, "▸ Job claimed — preparing workspace…")
@@ -529,6 +550,9 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 	default:
 		execErr = fmt.Errorf("unknown job type: %s", job.JobType)
 	}
+	// The work has returned: post its last apply record before the terminal status, which the
+	// console would otherwise see first and then refuse the late PROCESSING merge.
+	applyPush.close()
 
 	if execErr != nil {
 		// A user cancel surfaces as a context-cancelled error from the stage. Post

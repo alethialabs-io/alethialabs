@@ -17,8 +17,8 @@ import (
 
 // applyPlanFixture is an apply plan's PlanResult whose resource change carries values the posted
 // metadata must not keep: a sensitive top-level attribute, a sensitive nested member, a sensitive
-// array element, a wholly sensitive object, an unknown value, the prior state in `before`, and a
-// plan-level variables block.
+// array element, a wholly sensitive object, an unknown value, a sensitive value in the prior state
+// (`before`), and a plan-level variables block.
 const applyPlanFixture = `{"PlanJSON":{
   "format_version":"1.2",
   "variables":{"db_password":{"value":"var-secret-never-posted"}},
@@ -81,7 +81,7 @@ func TestApplyPlanJob_PostsNoSensitiveOrUnknownValues(t *testing.T) {
 	if strings.Contains(string(blob), "never-posted") {
 		t.Fatalf("the posted plan result carries a value it must not keep: %s", blob)
 	}
-	for _, field := range []string{"before", "after_sensitive", "variables"} {
+	for _, field := range []string{"before_sensitive", "after_sensitive", "variables"} {
 		if strings.Contains(string(blob), `"`+field+`"`) {
 			t.Errorf("the posted plan result must not carry %q: %s", field, blob)
 		}
@@ -116,6 +116,22 @@ func TestApplyPlanJob_PostsNoSensitiveOrUnknownValues(t *testing.T) {
 	wantUnknown := map[string]any{"arn": true, "endpoint": true}
 	if !reflect.DeepEqual(change["after_unknown"], wantUnknown) {
 		t.Errorf("after_unknown = %#v, want %#v", change["after_unknown"], wantUnknown)
+	}
+	// Jobs S1: the prior state without its sensitive value, and the paths — never the values — that
+	// are sensitive and that changed.
+	if want := map[string]any{"engine": "postgres"}; !reflect.DeepEqual(change["before"], want) {
+		t.Errorf("before = %#v, want %#v", change["before"], want)
+	}
+	wantSensitive := []any{"credentials", "password", "settings.token", "users[1].key"}
+	if !reflect.DeepEqual(change["sensitive_paths"], wantSensitive) {
+		t.Errorf("sensitive_paths = %#v, want %#v", change["sensitive_paths"], wantSensitive)
+	}
+	wantChanged := []any{"arn", "credentials", "endpoint", "password", "port", "settings.region", "settings.token", "users[0].name", "users[1].key", "users[1].name"}
+	if !reflect.DeepEqual(change["changed_paths"], wantChanged) {
+		t.Errorf("changed_paths = %#v, want %#v", change["changed_paths"], wantChanged)
+	}
+	if _, ok := change["replace_paths"]; ok {
+		t.Errorf("an update carries replace_paths: %#v", change["replace_paths"])
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 )
 
 // LogSender ships a buffered log chunk to the console job-log endpoint. traceparent
@@ -128,6 +130,30 @@ func (s *logSink) Close() {
 // customer-facing job log). An io.Writer over the shared sink; echoes to os.Stdout.
 type JobLogger struct {
 	*logSink
+	// ctl, when set (WatchControl), takes the work's control lines out of the stream.
+	ctl *jobctl.Writer
+}
+
+// WatchControl takes the work's control lines (packages/core/jobctl) out of this stream and hands
+// each to on: the customer's log never shows them. Set it before the first write.
+func (l *JobLogger) WatchControl(on func(jobctl.Control)) {
+	l.ctl = jobctl.NewWriter(l.logSink, on)
+}
+
+// Write ships p, minus any control lines when WatchControl is set.
+func (l *JobLogger) Write(p []byte) (int, error) {
+	if l.ctl != nil {
+		return l.ctl.Write(p)
+	}
+	return l.logSink.Write(p)
+}
+
+// Close writes through any partial line still held and drains the stream.
+func (l *JobLogger) Close() {
+	if l.ctl != nil {
+		l.ctl.Flush()
+	}
+	l.logSink.Close()
 }
 
 // NewJobLogger builds a STDOUT/STDERR job logger with no trace (back-compat).
@@ -141,7 +167,7 @@ func NewJobLoggerWithTrace(client LogSender, jobID, streamType, traceparent stri
 	ship := func(chunk string) error {
 		return client.SendLog(jobID, chunk, streamType, traceparent)
 	}
-	return &JobLogger{newLogSink(ship, os.Stdout)}
+	return &JobLogger{logSink: newLogSink(ship, os.Stdout)}
 }
 
 // SystemLogger ships runner OPERATIONAL logs (credential activation, status-update
