@@ -56,6 +56,7 @@ const SETTINGS = {
 	alerting: true,
 	advancedAlerting: false,
 	canManage: false,
+	canRespond: false,
 	encryptionConfigured: true,
 	categories: [],
 	conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },

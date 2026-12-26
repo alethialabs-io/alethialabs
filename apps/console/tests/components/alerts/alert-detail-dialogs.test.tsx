@@ -96,9 +96,9 @@ const DELIVERY: DeliveryDetail = {
 };
 
 /** Renders the dialogs at the URL `query`. */
-function renderAt(query: string, canManage = true) {
+function renderAt(query: string, canManage = true, canRespond = canManage) {
 	h.params = new URLSearchParams(query);
-	return render(<AlertDetailDialogs canManage={canManage} />, { wrapper: queryWrapper() });
+	return render(<AlertDetailDialogs canManage={canManage} canRespond={canRespond} />, { wrapper: queryWrapper() });
 }
 
 beforeEach(() => {

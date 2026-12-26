@@ -63,6 +63,7 @@ function hub(over: Partial<AlertsHub> = {}): AlertsHub {
 		alerting: true,
 		advancedAlerting: false,
 		canManage: true,
+		canRespond: true,
 		encryptionConfigured: true,
 		categories: [],
 		conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },

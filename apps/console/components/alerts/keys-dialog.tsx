@@ -27,7 +27,7 @@ import {
 interface Shortcut {
 	keys: string[];
 	does: "next" | "previous" | "open" | "acknowledge" | "snooze" | "resolve" | "select" | "filter" | "list" | "close";
-	/** Only for people who may act on alerts. */
+	/** Only for people who may respond to alerts (`respond_alerts`). */
 	acts?: boolean;
 }
 
@@ -46,12 +46,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
 ];
 
 /** The `?keys=1` dialog. */
-export function KeysDialog({ canManage }: { canManage: boolean }) {
+export function KeysDialog({ canRespond }: { canRespond: boolean }) {
 	const t = useTranslations("alerts.keys");
 	const overlay = useAlertsOverlay();
 	if (overlay.get("keys") !== "1") return null;
 	const close = () => overlay.go({ keys: null }, "replace");
-	const shown = SHORTCUTS.filter((s) => canManage || !s.acts);
+	const shown = SHORTCUTS.filter((s) => canRespond || !s.acts);
 	return (
 		<Dialog open onOpenChange={(o) => !o && close()}>
 			<DialogContent>

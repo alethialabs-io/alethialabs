@@ -147,7 +147,14 @@ function assertAlertingEntitled(actor: Actor): void {
 	}
 }
 
-/** `manage_alerts` (recording) + the plan gate: the preamble of every write here. */
+/** `respond_alerts` (recording) + the plan gate: the preamble of acting on a raised alert (SPEC D4). */
+async function respondingActor(): Promise<Actor> {
+	const actor = await authorize("respond_alerts", { type: "alert" });
+	assertAlertingEntitled(actor);
+	return actor;
+}
+
+/** `manage_alerts` (recording) + the plan gate: the preamble of every configuration write here. */
 async function managingActor(): Promise<Actor> {
 	const actor = await authorize("manage_alerts", { type: "alert" });
 	assertAlertingEntitled(actor);
@@ -963,15 +970,15 @@ export interface TriageOutcome {
 }
 
 /**
- * Applies `change` to each alert in `ids` (deduplicated, in order) under the managing actor, and
- * reports which changed. Acting on alerts is part of running alerting, so it needs `manage_alerts`,
- * as configuring does; a member who may only view alerts sees them and acts on none.
+ * Applies `change` to each alert in `ids` (deduplicated, in order) under the responding actor, and
+ * reports which changed. Acting on a raised alert needs `respond_alerts` (SPEC D4), which operators
+ * hold as well as admins; a member who may only view alerts sees them and acts on none.
  */
 async function triage(
 	ids: readonly string[],
 	change: (orgId: string, id: string, userId: string) => Promise<AlertChange | { ok: false; reason: string }>,
 ): Promise<TriageOutcome> {
-	const actor = await managingActor();
+	const actor = await respondingActor();
 	const outcome: TriageOutcome = { changed: [], skipped: [] };
 	for (const id of new Set(ids)) {
 		const result = await change(actor.orgId, id, actor.userId);

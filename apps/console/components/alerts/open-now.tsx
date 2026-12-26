@@ -63,7 +63,7 @@ import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
 const HISTORY_PARAM = "history";
 
 /** The Open now section: the unresolved alerts, their preview and triage, and the resolved disclosure. */
-export function OpenNow({ canManage }: { canManage: boolean }) {
+export function OpenNow({ canRespond }: { canRespond: boolean }) {
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const tm = useTranslations("alerts.map");
@@ -171,8 +171,8 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 		}
 		if (!current) return;
 		if (key === "Enter") return handled(), setPreviewId(previewId === current.id ? null : current.id);
-		if (key === "x" && canManage) return handled(), toggle(current.id);
-		if (!canManage) return;
+		if (key === "x" && canRespond) return handled(), toggle(current.id);
+		if (!canRespond) return;
 		if (key === "a" && current.status === "open") return handled(), acknowledge([current.id]);
 		if (key === "s") return handled(), snoozeUntil([current.id], snoozeChoices(new Date())[1].until);
 		if (key === "e" && resolvableByHand(current)) return handled(), resolveIds([current.id]);
@@ -288,7 +288,7 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 							focused={focus === i}
 							previewing={previewId === a.id}
 							selected={selected.has(a.id)}
-							canManage={canManage}
+							canRespond={canRespond}
 							onFocus={() => setFocus(i)}
 							onOpen={() => setPreviewId(previewId === a.id ? null : a.id)}
 							onDetails={() => overlay.go({ alert: a.id })}
@@ -303,7 +303,7 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 			)}
 			{rows.length > 0 && <ListFooter list={open} />}
 
-			{canManage && chosen.length > 0 && (
+			{canRespond && chosen.length > 0 && (
 				<div
 					role="toolbar"
 					aria-label={t("bulkLabel")}
@@ -398,7 +398,7 @@ function OpenAlertItem({
 	focused,
 	previewing,
 	selected,
-	canManage,
+	canRespond,
 	onFocus,
 	onOpen,
 	onToggle,
@@ -418,7 +418,7 @@ function OpenAlertItem({
 	/** Opens the keyboard shortcut list (`?keys=1`). */
 	onShortcuts: () => void;
 	selected: boolean;
-	canManage: boolean;
+	canRespond: boolean;
 	onFocus: () => void;
 	onOpen: () => void;
 	onToggle: () => void;
@@ -451,7 +451,7 @@ function OpenAlertItem({
 					selected && "bg-muted",
 				)}
 			>
-				{canManage && (
+				{canRespond && (
 					// The checkbox stops the row's click, so ticking it does not also open the preview.
 					<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="pt-0.5">
 						<Checkbox checked={selected} onCheckedChange={onToggle} aria-label={t("select", { title: a.title })} />
@@ -479,7 +479,7 @@ function OpenAlertItem({
 						{state && <span className="text-muted-foreground">· {state}</span>}
 					</div>
 				</div>
-				{canManage && !previewing && (
+				{canRespond && !previewing && (
 					// The actions stop the row's click, so pressing one does not also open the preview.
 					<span
 						onClick={(e) => e.stopPropagation()}
@@ -516,14 +516,14 @@ function OpenAlertItem({
 						</p>
 					)}
 					<div className="flex flex-wrap items-center gap-2">
-						{canManage && a.status === "open" && (
+						{canRespond && a.status === "open" && (
 							<Button size="sm" onClick={onAcknowledge}>
 								{t("acknowledge")}
 								<kbd className="ml-2 text-ui-xs text-muted-foreground">a</kbd>
 							</Button>
 						)}
-						{canManage && <SnoozeMenu onSnooze={onSnooze} />}
-						{canManage && resolvable && (
+						{canRespond && <SnoozeMenu onSnooze={onSnooze} />}
+						{canRespond && resolvable && (
 							<Button size="sm" variant="ghost" onClick={onResolve}>
 								{t("resolve")}
 								<kbd className="ml-2 text-ui-xs text-muted-foreground">e</kbd>

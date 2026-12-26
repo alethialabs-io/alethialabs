@@ -86,6 +86,7 @@ function renderAt(query: string, over: Partial<AlertsHub> = {}) {
 		alerting: true,
 		advancedAlerting: false,
 		canManage: true,
+		canRespond: true,
 		encryptionConfigured: true,
 		categories: [],
 		conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },

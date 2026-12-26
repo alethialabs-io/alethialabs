@@ -58,10 +58,12 @@ describe("alerts.settings", () => {
 		const settings = await readAlertsSettings();
 		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
 		expect(can).toHaveBeenCalledWith(expect.anything(), "manage_alerts", { type: "alert" });
+		expect(can).toHaveBeenCalledWith(expect.anything(), "respond_alerts", { type: "alert" });
 		expect(settings).toMatchObject({
 			alerting: true,
 			advancedAlerting: true,
 			canManage: true,
+			canRespond: true,
 			encryptionConfigured: false,
 			categories: catalogFor("org-1"),
 		});
@@ -73,6 +75,13 @@ describe("alerts.settings", () => {
 		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
 		can.mockResolvedValue({ allowed: false, reason: "no_grant" });
 		expect((await readAlertsSettings()).canManage).toBe(false);
+	});
+
+	// SPEC D4: an operator answers pages without deciding who gets paged.
+	it("someone who may respond but not configure gets canRespond without canManage", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		can.mockImplementation(async (_actor: unknown, action: string) => ({ allowed: action === "respond_alerts" }));
+		expect(await readAlertsSettings()).toMatchObject({ canManage: false, canRespond: true });
 	});
 
 	it("below the plan gate it is data, not a refusal — and it reads no projects for an editor nobody sees", async () => {

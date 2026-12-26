@@ -887,7 +887,16 @@ describe("triage: acknowledge, snooze, resolve, reopen", () => {
 		expect(acknowledgeAlert).not.toHaveBeenCalled();
 	});
 
-	it("is refused without manage_alerts", async () => {
+	// SPEC D4: acting on a raised alert is `respond_alerts`, which operators hold, not `manage_alerts`.
+	it("asks for respond_alerts, not manage_alerts", async () => {
+		mockDb();
+		vi.mocked(resolveAlertByPerson).mockResolvedValueOnce(changed);
+		await resolveAlerts({ ids: [A1] });
+		expect(authorize).toHaveBeenCalledWith("respond_alerts", { type: "alert" });
+		expect(authorize).not.toHaveBeenCalledWith("manage_alerts", expect.anything());
+	});
+
+	it("is refused without respond_alerts", async () => {
 		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
 		mockDb();
 		expect((await resolveAlerts({ ids: [A1] })).ok).toBe(false);

@@ -86,7 +86,7 @@ export function AlertsPage() {
 			) : null}
 
 			{/* Open now sits on top (final design §1 A): what is wrong, before how you get told. */}
-			<OpenNow canManage={hub.canManage} />
+			<OpenNow canRespond={hub.canRespond} />
 
 			<RoutingMap
 				policies={hub.policies}
@@ -104,10 +104,10 @@ export function AlertsPage() {
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
 				}}
 			/>
-			<AlertDetailDialogs canManage={hub.canManage} />
+			<AlertDetailDialogs canManage={hub.canManage} canRespond={hub.canRespond} />
 			<RuleDialogs hub={hub} />
 			<DestinationDialogs hub={hub} />
-			<KeysDialog canManage={hub.canManage} />
+			<KeysDialog canRespond={hub.canRespond} />
 		</div>
 	);
 }

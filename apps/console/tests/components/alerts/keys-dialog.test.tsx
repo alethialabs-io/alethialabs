@@ -21,9 +21,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 /** Renders the dialog with `query` as the page's URL. */
-function renderAt(query: string, canManage = true) {
+function renderAt(query: string, canRespond = true) {
 	h.params = new URLSearchParams(query);
-	return render(<KeysDialog canManage={canManage} />);
+	return render(<KeysDialog canRespond={canRespond} />);
 }
 
 beforeEach(() => {

@@ -38,13 +38,13 @@ import { StatusBadge } from "@repo/ui/status-badge";
 const BY_KEY = new Map(MAP_SIGNALS.map((s) => [s.key, s]));
 
 /** Mounts the alert and delivery dialogs the URL names. */
-export function AlertDetailDialogs({ canManage }: { canManage: boolean }) {
+export function AlertDetailDialogs({ canManage, canRespond }: { canManage: boolean; canRespond: boolean }) {
 	const overlay = useAlertsOverlay();
 	const alertId = overlay.get("alert");
 	const deliveryId = overlay.get("delivery");
 	return (
 		<>
-			{alertId && <AlertDialog id={alertId} canManage={canManage} onClose={() => overlay.go({ alert: null })} />}
+			{alertId && <AlertDialog id={alertId} canRespond={canRespond} onClose={() => overlay.go({ alert: null })} />}
 			{deliveryId && (
 				<DeliveryDialog id={deliveryId} canManage={canManage} onClose={() => overlay.go({ delivery: null })} />
 			)}
@@ -92,7 +92,7 @@ function TimelineRow({
 }
 
 /** One alert. */
-function AlertDialog({ id, canManage, onClose }: { id: string; canManage: boolean; onClose: () => void }) {
+function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: boolean; onClose: () => void }) {
 	const t = useTranslations("alerts.detail");
 	const to = useTranslations("alerts.open");
 	const tm = useTranslations("alerts.map");
@@ -265,7 +265,7 @@ function AlertDialog({ id, canManage, onClose }: { id: string; canManage: boolea
 					</section>
 				</DialogBody>
 				<DialogFooter className="items-center">
-					{!canManage ? (
+					{!canRespond ? (
 						<>
 							<span className="text-ui-sm text-muted-foreground">{t("readOnly")}</span>
 							<span className="grow" />

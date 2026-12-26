@@ -75,6 +75,11 @@ export interface AlertsSettings {
 	 * plan ended (then the hub is view-only for everyone, the owner included).
 	 */
 	canManage: boolean;
+	/**
+	 * Whether the caller may acknowledge, snooze and resolve raised alerts: `respond_alerts` (SPEC D4,
+	 * held by operators as well as admins), and not an org whose gifted plan ended.
+	 */
+	canRespond: boolean;
 	/** Whether `canManage: false` is the lapsed gift's (`manageReason` says "Read-only on Hobby"). */
 	readOnly?: boolean;
 	/**
@@ -103,6 +108,12 @@ async function canManageAlerts(actor: Actor): Promise<boolean> {
 	return decision.allowed;
 }
 
+/** Non-recording `respond_alerts` probe, for the same reason as {@link canManageAlerts}. */
+async function canRespondToAlerts(actor: Actor): Promise<boolean> {
+	const decision = await getPdp().can(actor, "respond_alerts", { type: "alert" });
+	return decision.allowed;
+}
+
 /**
  * The hub's settings read (#6125). Moved here from the `getAlertsBootstrap` server action, minus
  * the channel/policy/delivery universes and the stats nobody rendered: those are list reads now.
@@ -117,11 +128,13 @@ export async function readAlertsSettings(): Promise<AlertsSettings> {
 	const actor = await authorize("view_alerts", { type: "alert" });
 	const entitlements = getEntitlements(actor);
 	// Below the plan gate, an org whose gift ended keeps its policies on view (#8089).
-	const [allowed, lapse] = await Promise.all([
+	const [allowed, responds, lapse] = await Promise.all([
 		canManageAlerts(actor),
+		canRespondToAlerts(actor),
 		entitlements.alerting ? null : readPlanLapse(actor),
 	]);
 	const canManage = allowed && lapse === null;
+	const canRespond = responds && lapse === null;
 	const [projectList, environments] = entitlements.alerting
 		? await Promise.all([getProjects().catch(() => []), queryAlertEnvironments(actor.orgId)])
 		: [[], []];
@@ -129,6 +142,7 @@ export async function readAlertsSettings(): Promise<AlertsSettings> {
 		alerting: entitlements.alerting,
 		advancedAlerting: entitlements.advancedAlerting,
 		canManage,
+		canRespond,
 		readOnly: lapse !== null,
 		lapse,
 		encryptionConfigured: isCredEncryptionConfigured(),
