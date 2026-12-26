@@ -6,7 +6,7 @@ description: Complete reference for all alethia CLI commands organized by group.
 alethia organizes its commands into groups (`connector`, `project`, `runner`, `jobs`, `cluster`,
 `org`, `members`, `teams`, `channels`, `alerts`, `roles`, `grants`, `sso`, `fleet`,
 `classification`, `ops`, `changes`, `proposal`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
-`chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`), plus top-level
+`chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`, `approvals`), plus top-level
 auth (`login`/`logout`/`init`), identity
 (`whoami`/`config`/`open`), `billing`, `license`, `usage`, `activity`, and utility commands. All commands
 communicate with the Alethia [Console](/reference/glossary) API — they never run
@@ -100,6 +100,9 @@ alethia
 │   ├── get [job_id]                  # asks when omitted, or --latest
 │   ├── logs [job_id] [-f/--follow]
 │   └── cancel [job_id] [-y/--yes]
+├── approvals                         # alias: approval — read approval requests; only a person decides one, in the console
+│   ├── list [--status <s>] [--operation <o>] [--credential <c>] [--environment <id>] [--search <t>] [-n/--limit <N>] [--cursor <c>] [--all]
+│   └── get [approval_id]             # asks when omitted
 ├── verify                            # the signed evidence receipt behind a job
 │   ├── receipt [job_id] [--latest] [--key-file <f>] [--allow-unsigned] [--allow-untrusted]
 │   └── show    [job_id] [--latest]   # the per-control report, incl. not_evaluable + waivers
@@ -350,6 +353,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | Command | What it does | Effect |
 | --- | --- | --- |
 | `alethia activity` | Show the organization's activity log | Reads only |
+| `alethia approvals get` | Show one approval request in full | Reads only |
+| `alethia approvals list` | List approval requests, newest first | Reads only |
 | `alethia cloud inventory` | Show the networks, subnets and regions discovered in a connected cloud account | Reads only |
 | `alethia cluster get` | Get a project's cluster, including kubeconfig and ArgoCD access | Reads only |
 | `alethia cluster kubeconfig` | Get a short-lived kubeconfig for a cluster, minted through Alethia | Changes |

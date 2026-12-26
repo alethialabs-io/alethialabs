@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -119,5 +120,120 @@ func TestQueueJobFull_ApprovalID(t *testing.T) {
 	}
 	if _, sent := bodies[1]["approval_id"]; sent {
 		t.Errorf("no approval must send no approval_id: %+v", bodies[1])
+	}
+}
+
+// approvalRequestRow is one row of GET /api/cli/approvals (apps/console/lib/queries/approvals.ts).
+func approvalRequestRow() map[string]any {
+	return map[string]any{
+		"id": "a1", "status": "pending", "operation": "deploy", "project_id": "p1", "project_name": "web",
+		"environment_id": "e1", "environment_name": "production", "environment_stage": "production",
+		"plan_job_id": "j1", "digest_prefix": "a1b2c3d4", "requester_user_id": "u1", "requester_name": "Ada",
+		"requester_credential": "agent_oauth", "requester_credential_name": "Claude Code",
+		"requester_credential_ref": "client-1", "requester_credential_icon": nil,
+		"created_at": "2026-12-26T10:00:00.000Z", "expires_at": "2026-12-26T11:00:00.000Z",
+		"decided_at": nil, "approver_user_id": nil, "approver_name": nil, "consumed_job_id": nil,
+	}
+}
+
+// ListApprovals sends the filters as repeated parameters with the page, and decodes the page.
+func TestListApprovals(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.Method != http.MethodGet || r.URL.Path != "/api/cli/approvals" {
+			t.Errorf("%s %s, want GET /api/cli/approvals", r.Method, r.URL.Path)
+		}
+		q := r.URL.Query()
+		if got := q["status"]; len(got) != 2 || got[0] != "pending" || got[1] != "approved" {
+			t.Errorf("status = %v", got)
+		}
+		if q.Get("operation") != "destroy" || q.Get("search") != "web" || q.Get("cursor") != "c1" || q.Get("limit") != "10" {
+			t.Errorf("query = %v", q)
+		}
+		row := approvalRequestRow()
+		row["approve_path"] = "/acme/~/approvals?selected=a1"
+		_ = json.NewEncoder(w).Encode(map[string]any{"approvals": []any{row}, "next_cursor": "c2"})
+	}))
+	page, err := c.ListApprovals(ListApprovalsParams{
+		Status: []string{"pending", "approved"}, Operation: []string{"destroy"}, Search: "web", Cursor: "c1", Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Approvals) != 1 || page.NextCursor == nil || *page.NextCursor != "c2" {
+		t.Fatalf("decoded %+v", page)
+	}
+	a := page.Approvals[0]
+	if a.ID != "a1" || a.ProjectName != "web" || a.DigestPrefix != "a1b2c3d4" || a.RequesterCredential != "agent_oauth" ||
+		a.ApprovePath != "/acme/~/approvals?selected=a1" || a.DecidedAt != nil || a.EnvironmentName == nil {
+		t.Errorf("decoded %+v", a)
+	}
+}
+
+// A bare list sends no query string at all, and an empty page decodes as an empty slice, not nil.
+func TestListApprovals_Bare(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Errorf("query = %q, want none", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"approvals":null,"next_cursor":null}`))
+	}))
+	page, err := c.ListApprovals(ListApprovalsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Approvals == nil || len(page.Approvals) != 0 || page.NextCursor != nil {
+		t.Errorf("decoded %+v", page)
+	}
+}
+
+// A control plane older than the routes answers a plain 404; both reads say to upgrade it, and keep the
+// API error reachable. A 404 the routes themselves answer (code not_found) is a missing approval.
+func TestApprovalReads_OlderControlPlane(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/cli/approvals/gone" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"Approval not found","code":"not_found"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<html>404</html>`))
+	}))
+	_, err := c.ListApprovals(ListApprovalsParams{})
+	var apiErr *APIError
+	if err == nil || !strings.Contains(err.Error(), "Upgrade the control plane") || !errors.As(err, &apiErr) {
+		t.Errorf("list against an older control plane: %v", err)
+	}
+	if _, err := c.GetApprovalRequest("a1"); err == nil || !strings.Contains(err.Error(), "Upgrade the control plane") {
+		t.Errorf("get against an older control plane: %v", err)
+	}
+	_, err = c.GetApprovalRequest("gone")
+	if err == nil || strings.Contains(err.Error(), "Upgrade") || !errors.As(err, &apiErr) || apiErr.Code != "not_found" {
+		t.Errorf("a missing approval: %v", err)
+	}
+}
+
+// GetApprovalRequest decodes the sheet's read and lifts approve_path onto the request.
+func TestGetApprovalRequest(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.URL.Path != "/api/cli/approvals/a1" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		row := approvalRequestRow()
+		row["note"] = "ship it"
+		row["decision_reason"] = nil
+		_ = json.NewEncoder(w).Encode(map[string]any{"approval": row, "approve_path": "/acme/~/approvals?selected=a1"})
+	}))
+	a, err := c.GetApprovalRequest("a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID != "a1" || a.Note == nil || *a.Note != "ship it" || a.DecisionReason != nil || a.ApprovePath != "/acme/~/approvals?selected=a1" {
+		t.Errorf("decoded %+v", a)
 	}
 }

@@ -31,7 +31,7 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 16 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
 
 By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
 
@@ -40,7 +40,7 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Overview](#overview) | `/[org]` | free | `audited` | n/a | 3 | 3 | 0 |
 | [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
-| [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 1 | 2 | 1 |
+| [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
 | [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
@@ -139,18 +139,20 @@ Log:
 - Section: org · Plan: free · Stage: `audited`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: sheet
-- CLI: `approve`
-- MCP (remote): `request_apply`, `wait_for_job`
-- MCP (local): none
+- CLI: `approve`, `approvals list`, `approvals get`
+- MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
+- MCP (local): `approvals_list`, `approvals_get`
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: #10061 · PRs: #10066
 
 Parity gaps:
 
-- [ ] No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page.
+- [x] No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · parity — CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console.
 
 <a id="evidence"></a>
 

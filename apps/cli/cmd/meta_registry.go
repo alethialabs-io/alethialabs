@@ -42,6 +42,7 @@ func commandRegistry() *cmdmeta.Registry {
 		metaClouds,
 		metaRunners,
 		metaJobs,
+		metaApprovals,
 		metaGovernance,
 		metaReads,
 		metaAgent,
