@@ -10,6 +10,7 @@
 import { sweepExpiredApprovals } from "@/lib/alerts/approval-expiry";
 import { sweepDueDeliveries } from "@/lib/alerts/dispatch";
 import { sweepAlertRetention } from "@/lib/alerts/lifecycle";
+import { sweepReminders, sweepSnoozeWakeups } from "@/lib/alerts/reminders";
 import { sweepRetiredChannels } from "@/lib/alerts/retirement";
 import { log } from "@/lib/observability/log";
 import {
@@ -43,6 +44,9 @@ export function startAlertScheduler(): void {
 			await sweepAlertRetention().catch((err: unknown) =>
 				log.warn("[alerts] retention sweep failed", { err }),
 			);
+			// A snooze whose time is up wakes and is told again; a rule that repeats reminds.
+			await sweepSnoozeWakeups().catch((err: unknown) => log.warn("[alerts] snooze wake-up sweep failed", { err }));
+			await sweepReminders().catch((err: unknown) => log.warn("[alerts] reminder sweep failed", { err }));
 			// "Expires unanswered": a lapsed approval resolves its "Waiting on a person" alert.
 			await sweepExpiredApprovals().catch((err: unknown) =>
 				log.warn("[alerts] approval expiry sweep failed", { err }),

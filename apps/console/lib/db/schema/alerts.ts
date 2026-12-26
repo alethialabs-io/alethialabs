@@ -205,6 +205,8 @@ export const alertDeliveries = pgTable(
 		index("idx_alert_deliveries_org_created").on(t.org_id, t.created_at),
 		index("idx_alert_deliveries_dedupe").on(t.dedupe_key, t.created_at),
 		index("idx_alert_deliveries_alert").on(t.alert_id),
+		// Per-rule volume (lib/alerts/rule-stats.ts): a rule's counts and the noisy-rule check.
+		index("idx_alert_deliveries_org_rule_created").on(t.org_id, t.rule_id, t.created_at),
 		uniqueIndex("idx_alert_deliveries_latch")
 			.on(t.latch_key)
 			.where(sql`latch_key IS NOT NULL`),

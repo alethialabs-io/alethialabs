@@ -22,6 +22,8 @@ import {
 	resolveAlertsForRule,
 	snoozeAlert,
 } from "@/lib/alerts/lifecycle";
+import { sweepReminders, sweepSnoozeWakeups } from "@/lib/alerts/reminders";
+import { checkNoisyRules, queryRuleStats, RULE_NOISY_KEY } from "@/lib/alerts/rule-stats";
 import { getServiceDb } from "@/lib/db";
 import { alertChannels, alertDeliveries, alertRuleChannels, alertRules, alerts } from "@/lib/db/schema";
 import type { AlertRuleMatch } from "@/types/jsonb.types";
@@ -235,5 +237,79 @@ describeIfDb("alert lifecycle", () => {
 			.from(alerts)
 			.where(and(eq(alerts.org_id, ORG), eq(alerts.rule_key, key)));
 		expect(rows).toEqual([{ status: "resolved" }]);
+	});
+
+	it("a snooze whose time is up wakes on the sweep, with no new event, and is told once", async () => {
+		const { rule, pager, mail } = await seedRule();
+		const { alert } = await raise(rule, "env:wake-sweep");
+		await snoozeAlert(ORG, alert.id, new Date(Date.now() + 60 * 60 * 1000));
+		await db()
+			.update(alerts)
+			.set({ snoozed_until: new Date(Date.now() - 1000) })
+			.where(eq(alerts.id, alert.id));
+
+		await sweepSnoozeWakeups();
+		const [woken] = await db().select().from(alerts).where(eq(alerts.id, alert.id));
+		expect(woken).toMatchObject({ status: "open", snoozed_until: null });
+		expect(woken.last_notified_at).not.toBeNull();
+		const told = await resolveDeliveries(alert.id);
+		expect(told.map((d) => d.channel_id).sort()).toEqual([pager, mail].sort());
+		expect(told[0].context.title).toBe("Snooze ended: Deploy failed");
+
+		// A second sweep finds nothing left to wake.
+		await sweepSnoozeWakeups();
+		expect(await resolveDeliveries(alert.id)).toHaveLength(2);
+	});
+
+	it("a rule that repeats every hour reminds an open alert after an hour; a rule that does not, never", async () => {
+		const hourly = await seedRule({ repeat: "1h" });
+		const quiet = await seedRule();
+		const { alert: a } = await raise(hourly.rule, "env:remind");
+		const { alert: b } = await raise(quiet.rule, "env:remind");
+		const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+		await db().update(alerts).set({ last_notified_at: twoHoursAgo }).where(inArray(alerts.id, [a.id, b.id]));
+
+		await sweepReminders();
+		const reminded = await resolveDeliveries(a.id);
+		expect(reminded).toHaveLength(2);
+		expect(reminded[0].context.title).toBe("Still open: Deploy failed");
+		expect(await resolveDeliveries(b.id)).toHaveLength(0);
+
+		// Told just now: the next sweep within the hour reminds nobody.
+		await sweepReminders();
+		expect(await resolveDeliveries(a.id)).toHaveLength(2);
+	});
+
+	it("a rule that sends 25 messages in an hour with no history is noisy; the alert resolves once it calms", async () => {
+		const { rule, pager } = await seedRule();
+		const rows = Array.from({ length: 25 }, (_, i) => ({
+			org_id: ORG,
+			rule_id: rule,
+			channel_id: pager,
+			event_key: SIGNAL,
+			dedupe_key: `noisy:${rule}:${i}`,
+			context: { title: "Deploy failed" },
+			status: "sent" as const,
+		}));
+		await db().insert(alertDeliveries).values(rows);
+
+		await checkNoisyRules(db());
+		const open = () =>
+			db()
+				.select({ status: alerts.status, title: alerts.title })
+				.from(alerts)
+				.where(and(eq(alerts.org_id, ORG), eq(alerts.signal, RULE_NOISY_KEY), eq(alerts.subject_key, `rule:${rule}`)));
+		expect(await open()).toEqual([{ status: "open", title: expect.stringContaining("Rule is noisy") }]);
+
+		const stats = await queryRuleStats(db(), ORG);
+		expect(stats.get(rule)).toMatchObject({ sent7d: 25, today: 25, fired7d: 1 });
+
+		// The hour passes: the messages move out of it, and the next check resolves the alert.
+		await db()
+			.update(alertDeliveries)
+			.set({ created_at: new Date(Date.now() - 3 * 60 * 60 * 1000) })
+			.where(eq(alertDeliveries.rule_id, rule));
+		await checkNoisyRules(db());
+		expect(await open()).toEqual([{ status: "resolved", title: expect.stringContaining("Rule is noisy") }]);
 	});
 });
