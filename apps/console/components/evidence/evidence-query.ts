@@ -33,22 +33,25 @@ export function providerKey(provider: string | null): string {
 		: OTHER_PROVIDER;
 }
 
-/** The Evidence page's filter state (the shape its zustand store holds).
- * A type alias (not an interface) so it satisfies the store/url-sync generics'
- * `Record` constraints via the implicit index signature. */
+/**
+ * The Evidence page's filter state (the shape its zustand store holds). The keys ARE the URL params
+ * (SPEC §5): `search`, `state` (stopped / drift / exception / never / matches), `project` (project
+ * ids) and `cloud`. A type alias (not an interface) so it satisfies the store/url-sync generics'
+ * `Record` constraints via the implicit index signature.
+ */
 export type EvidenceFilters = {
 	search: string;
-	stages: string[];
-	status: string[];
-	providers: string[];
+	state: string[];
+	project: string[];
+	cloud: string[];
 };
 
 /** Pristine filters — the store's defaults and the Reset target. */
 export const DEFAULT_EVIDENCE_FILTERS: EvidenceFilters = {
 	search: "",
-	stages: [],
-	status: [],
-	providers: [],
+	state: [],
+	project: [],
+	cloud: [],
 };
 
 /**
@@ -58,9 +61,9 @@ export const DEFAULT_EVIDENCE_FILTERS: EvidenceFilters = {
  */
 export interface NormalizedEvidenceQuery {
 	search?: string;
-	stages?: string[];
-	status?: string[];
-	providers?: string[];
+	state?: string[];
+	project?: string[];
+	cloud?: string[];
 }
 
 /** Sorted, deduped copy of a selection — or undefined when empty. */
@@ -76,12 +79,12 @@ export function normalizeEvidenceQuery(
 	const query: NormalizedEvidenceQuery = {};
 	const search = filters.search.trim();
 	if (search) query.search = search;
-	const stages = normalizeList(filters.stages);
-	if (stages) query.stages = stages;
-	const status = normalizeList(filters.status);
-	if (status) query.status = status;
-	const providers = normalizeList(filters.providers);
-	if (providers) query.providers = providers;
+	const state = normalizeList(filters.state);
+	if (state) query.state = state;
+	const project = normalizeList(filters.project);
+	if (project) query.project = project;
+	const cloud = normalizeList(filters.cloud);
+	if (cloud) query.cloud = cloud;
 	return query;
 }
 
@@ -103,8 +106,8 @@ export function filtersFromSearchParams(
 	const search = params.search;
 	return {
 		search: (Array.isArray(search) ? search[search.length - 1] : search) ?? "",
-		stages: listParam(params.stages),
-		status: listParam(params.status),
-		providers: listParam(params.providers),
+		state: listParam(params.state),
+		project: listParam(params.project),
+		cloud: listParam(params.cloud),
 	};
 }

@@ -404,3 +404,7 @@ entries:
     phrase: "workspace"
     count: 5
     reason: "a Bitbucket workspace, Bitbucket's own name for the account that owns repositories (bitbucket.org/<workspace>), not an Alethia organization"
+  - file: apps/console/i18n/messages/en/evidence.json
+    phrase: "identity"
+    count: 6
+    reason: "the clouds' own product names in a failed check's fix (GCP Workload Identity, an Azure federated identity credential, a workload identity pool) — not a name for a connected cloud account"

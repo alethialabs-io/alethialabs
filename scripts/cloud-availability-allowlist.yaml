@@ -209,3 +209,7 @@ entries:
     rule: hidden-name
     cloud: civo
     reason: "the self-host configuration reference lists every variable the bundled runner reads, including the token a cloud enabled with ALETHIA_ENABLE_HIDDEN_CLOUDS needs"
+  - file: apps/console/lib/evidence/check-names.ts
+    rule: cloud-list
+    lists: 1
+    reason: "an exhaustive COPY map, not an offer list: the clouds whose failed-check fix has its own sentence in the catalogue; every other provider reads the generic one. It never reaches a picker"

@@ -189,6 +189,7 @@ import type {
 	ClusterAdmin,
 	ServiceBinding,
 	TopicSubscription,
+	VerifyOverrideInput,
 } from "@/types/jsonb.types";
 import {
 	environmentNameProblem,
@@ -2991,6 +2992,10 @@ function keyedDeployResult(
  * the same job. `approvalId` names the approval the caller presents for this deploy, and is
  * handed to `requireApplyAuthorization` with the DEPLOY. A job a key already queued is returned as
  * it is and is not asked about again.
+ *
+ * `verifyOverride` is a verification exception for this deploy (`deployWithExceptionAction`). It is
+ * written IN the insert, so the job is never QUEUED without it: a runner that claims the job the
+ * moment it commits already sees the waiver. Writing it afterwards would race the runner.
  */
 export async function provisionProject(
 	projectId: string,
@@ -2999,6 +3004,7 @@ export async function provisionProject(
 	environmentId?: string | null,
 	approvalKey?: string | null,
 	approvalId?: string | null,
+	verifyOverride?: VerifyOverrideInput | null,
 ) {
 	const actor = await authorize("deploy", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
@@ -3067,6 +3073,7 @@ export async function provisionProject(
 					// New trace root for this provisioning operation (enqueue → claim → runner).
 					traceparent: newTraceparent(),
 					...(runnerId ? { assigned_runner_id: runnerId } : {}),
+					...(verifyOverride ? { verify_override: verifyOverride } : {}),
 				}),
 				key,
 			);
