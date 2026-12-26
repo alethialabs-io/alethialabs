@@ -1438,6 +1438,12 @@ export interface AlertChannelConfig {
 	// email channel: who receives the alert.
 	recipients?: string[];
 	/**
+	 * email channel: send to a group of members resolved at each send instead of `recipients`.
+	 * `owners_and_admins` is the organization's owners and admins (lib/alerts/recipients.ts), the
+	 * destination the recommended rules use (lib/alerts/recommended.ts).
+	 */
+	audience?: "owners_and_admins";
+	/**
 	 * webhook channel: the body it is sent. `standard` (the default) is Alethia's own versioned body;
 	 * `alertmanager` is Prometheus Alertmanager's webhook body (version 4), for receivers already
 	 * written against it. Both are signed the same way.

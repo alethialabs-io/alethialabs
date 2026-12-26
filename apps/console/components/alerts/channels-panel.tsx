@@ -86,7 +86,11 @@ import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 
 /** The channel's destination as the rail and the detail summarise it, in the interface language. */
-function targetOf(c: ChannelDTO, t: (key: "noRecipients" | "endpointConfigured" | "notConfigured") => string): string {
+function targetOf(
+	c: ChannelDTO,
+	t: (key: "noRecipients" | "endpointConfigured" | "notConfigured" | "ownersAndAdmins") => string,
+): string {
+	if (c.audience === "owners_and_admins") return t("ownersAndAdmins");
 	if (c.type === "email")
 		return c.recipients.length
 			? c.recipients[0] +
