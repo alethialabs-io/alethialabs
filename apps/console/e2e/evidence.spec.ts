@@ -3,9 +3,9 @@
 
 // E2E smoke for the org Evidence surface. A fresh OTP org has no environments, so
 // `evidence-client.tsx` swaps the ENTIRE body for `EvidenceOnboarding`
-// (components/evidence/evidence-empty.tsx) whenever `summary.environments === 0` — the filter
-// toolbar, the posture table and the recorded-waivers panel are siblings of that branch and are
-// not on the page at all in this state. Requires `pnpm dev:up` (console on :3000).
+// (components/evidence/evidence-empty.tsx) when the org has no environments at all — the filter
+// toolbar, the environment list and the chain of custody are siblings of that branch and are not
+// on the page at all in this state. Requires `pnpm dev:up` (console on :3000).
 //
 // WHY THIS FILE HAD TO BE REWRITTEN (#4059). Every one of its four assertions was wrong, and
 // nothing was running to say so: this spec belongs to the `console` Playwright project, whose
@@ -46,7 +46,7 @@ test.describe("Evidence surface", () => {
 		await expect(
 			page.getByRole("textbox", { name: "Filter by project or environment…", exact: true }),
 		).toHaveCount(0);
-		await expect(page.getByText("Recorded waivers")).toHaveCount(0);
+		await expect(page.getByRole("navigation", { name: "Environments", exact: true })).toHaveCount(0);
 		await expect(
 			page.getByText(/No environments match these filters/i),
 		).toHaveCount(0);
