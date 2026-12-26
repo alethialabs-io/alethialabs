@@ -166,6 +166,8 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 			requester_credential: "agent_oauth",
 			status: "approved",
 			approver_user_id: randomUUID(),
+			// Requested, decided and expired in the past: an approval's expiry must follow its creation.
+			created_at: new Date("2026-12-01T08:00:00.000Z"),
 			decided_at: new Date("2026-12-01T09:00:00.000Z"),
 			expires_at: new Date("2026-12-02T09:00:00.000Z"),
 		});
