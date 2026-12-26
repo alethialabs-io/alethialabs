@@ -142,12 +142,25 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 				// region null → inherits the project's region
 			},
 		]);
+		// The approval names the plan it approved, and that plan must be a PLAN of the same environment
+		// (apply_approvals_bind_target), so the plan job is written first.
+		await db.insert(jobs).values({
+			id: PLAN_JOB_ID,
+			user_id: USER_ID,
+			org_id: ORG_ID,
+			project_id: PROJECT_ID,
+			environment_id: ENV1_ID,
+			job_type: "PLAN",
+			config_snapshot: {},
+			execution_metadata: { verify_result: REPORT, verify_receipt: RECEIPT },
+		});
 		await db.insert(applyApprovals).values({
 			id: APPROVAL_ID,
 			org_id: ORG_ID,
 			project_id: PROJECT_ID,
 			environment_id: ENV1_ID,
 			operation: "deploy",
+			plan_job_id: PLAN_JOB_ID,
 			plan_sha256: "a".repeat(64),
 			requester_user_id: USER_ID,
 			requester_credential: "agent_oauth",
@@ -185,16 +198,6 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 			},
 		]);
 		await db.insert(jobs).values([
-			{
-				id: PLAN_JOB_ID,
-				user_id: USER_ID,
-				org_id: ORG_ID,
-				project_id: PROJECT_ID,
-				environment_id: ENV1_ID,
-				job_type: "PLAN",
-				config_snapshot: {},
-				execution_metadata: { verify_result: REPORT, verify_receipt: RECEIPT },
-			},
 			{
 				id: WAIVER_JOB_ID,
 				user_id: USER_ID,
