@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// AGT-L2-U1 (#7501) — the approvals list's filter model and its words. The default view is Waiting
-// (a real, clearable selection), a cleared status is a view a link carries, and the normalized query —
-// the list's key — is the same object for the same selections in any order.
+// The approvals inbox's filter model (approvals final design 2026-12-26 §7) and its words. A bare
+// link is Waiting on you, the tab and the credential facet read from `view` and `through`, and the
+// normalized query — the inbox's key — is the same object for the same selections in any order.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -12,42 +12,50 @@ import {
 	requesterName,
 } from "@/components/approvals/approval-vocabulary";
 import {
+	activeApprovalFilters,
 	approvalsQueryFromUrl,
-	CLEARED_APPROVALS_FILTERS,
 	DEFAULT_APPROVALS_FILTERS,
-	isDefaultApprovalsView,
+	inboxTabOf,
 	normalizeApprovalsQuery,
 } from "@/components/approvals/approvals-query";
 import { APPROVAL_STATUSES } from "@/lib/approvals/types";
 
 describe("the filter model", () => {
-	it("a bare link is the Waiting view", () => {
-		expect(approvalsQueryFromUrl(new URLSearchParams(""))).toEqual({ status: ["pending"] });
-		expect(isDefaultApprovalsView(DEFAULT_APPROVALS_FILTERS)).toBe(true);
+	it("a bare link is Waiting on you, with nothing filtered", () => {
+		expect(approvalsQueryFromUrl(new URLSearchParams(""))).toEqual({ view: "mine" });
+		expect(activeApprovalFilters(DEFAULT_APPROVALS_FILTERS)).toBe(0);
 	});
 
-	it("a cleared status is carried by the link as an empty param: every request", () => {
-		expect(approvalsQueryFromUrl(new URLSearchParams("status="))).toEqual({});
-		expect(isDefaultApprovalsView(CLEARED_APPROVALS_FILTERS)).toBe(false);
+	it("reads the tab from `view` and the credential from `through`", () => {
+		expect(approvalsQueryFromUrl(new URLSearchParams("view=decided&through=agent_oauth"))).toEqual({
+			view: "decided",
+			credential: ["agent_oauth"],
+		});
+	});
+
+	it("opens Waiting on you for a tab it does not know", () => {
+		expect(inboxTabOf("everything")).toBe("mine");
+		expect(approvalsQueryFromUrl(new URLSearchParams("view=nope")).view).toBe("mine");
 	});
 
 	it("equal selections build an equal key: sorted, trimmed, empties dropped", () => {
 		const a = normalizeApprovalsQuery({
+			view: "others",
 			search: "  pay ",
-			status: ["rejected", "approved"],
 			operation: [],
 			credential: ["service_token", "agent_oauth"],
 			environment: [],
 		});
 		const b = normalizeApprovalsQuery({
+			view: "others",
 			search: "pay",
-			status: ["approved", "rejected"],
 			operation: [],
 			credential: ["agent_oauth", "service_token"],
 			environment: [],
 		});
 		expect(a).toEqual(b);
-		expect(a).toEqual({ search: "pay", status: ["approved", "rejected"], credential: ["agent_oauth", "service_token"] });
+		expect(a).toEqual({ view: "others", search: "pay", credential: ["agent_oauth", "service_token"] });
+		expect(activeApprovalFilters({ ...DEFAULT_APPROVALS_FILTERS, view: "decided", search: "x", operation: ["deploy"] })).toBe(2);
 	});
 });
 
