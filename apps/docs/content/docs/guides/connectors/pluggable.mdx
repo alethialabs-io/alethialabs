@@ -50,8 +50,14 @@ non-secret fields, such as a Vault address or a username, as they are.
 
 ### Check the credential
 Alethia calls the provider's API to check the credential, for example Cloudflare's token check or
-a Docker Hub sign-in. A credential that fails the check is still saved, so you can fix it and try
-again.
+a Docker Hub sign-in. For GitHub Container Registry, it checks that the token is a classic personal
+access token with the `read:packages` scope, and that it belongs to the username you entered. A
+credential that fails the check is still saved, so you can fix it and try again.
+
+A registry or chart repository that you host yourself (**Other registry**, **Helm repository**,
+**OCI chart registry**) is not checked when you connect it. Its address is set in each project, and
+Alethia does not call addresses that you choose from its own servers. The runner checks the
+credential when it first pulls with it.
 
 ### Use it in a project
 On the canvas, pick the provider for the component:

@@ -173,8 +173,12 @@ func (p *azureProvider) ProviderTfvars(config *types.ProjectConfig) map[string]i
 		"create_cosmos_db":      len(config.NosqlTables) > 0,
 		"cosmos_db_collections": buildCosmosDBCollections(config.NosqlTables),
 
-		// ACR
-		"provision_acr": len(config.ContainerRegistries) > 0,
+		// ACR — only for a NATIVE registry component. A connected registry (connectors.slug) is a pull
+		// credential beside the native registry, not a reason to create one: before #10068 the
+		// registry_provider guard hid this, because a connector switched the ACR off; now that the
+		// guard stays native, counting a connector here would buy an ACR for a project that asked
+		// for none. GCP, Alibaba and AWS already count native components only.
+		"provision_acr": hasNativeRegistry(config.ContainerRegistries),
 
 		// Storage
 		"create_storage_account": len(config.StorageBuckets) > 0,
@@ -673,4 +677,15 @@ func azureSpotPool(capacity types.NodeCapacityType) *bool {
 		return nil
 	}
 	return &on
+}
+
+// hasNativeRegistry reports whether any registry component is the cloud's own (no connector, or
+// "native"), which is what provisioning the cloud's registry answers to.
+func hasNativeRegistry(regs []types.ProjectContainerRegistryConfig) bool {
+	for _, r := range regs {
+		if r.Provider == "" || r.Provider == "native" {
+			return true
+		}
+	}
+	return false
 }
