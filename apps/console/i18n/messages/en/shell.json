@@ -354,5 +354,11 @@
 	},
 	"site": {
 		"description": "Configure multi-cloud infrastructure in the browser. Deploy from the terminal."
+	},
+	"outcome": {
+		"offline": "Nothing was changed because you're offline. Nothing was sent.",
+		"unconfirmed": "Couldn't confirm that the change was made. Check before trying again.",
+		"unexpected": "Couldn't complete that. The problem is on Alethia's side. Try again.",
+		"staleClient": "Couldn't save. Alethia was updated. Reload, then try again."
 	}
 }
