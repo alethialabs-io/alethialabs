@@ -11,6 +11,7 @@ import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
 import {
+	environmentVisible,
 	type EvidenceDriftCheck,
 	type EvidenceHistoryPage,
 	queryEvidenceDriftChecks,
@@ -150,10 +151,21 @@ export async function readEnvironmentHistory(input: z.infer<typeof evidenceHisto
 /** The environment a drift-check read is about. */
 const driftChecksInput = z.object({ environmentId: z.string().uuid() });
 
+/** An environment's drift checks, and which environment they are for (null when not the reader's to see). */
+export interface EvidenceDriftChecksRead {
+	environmentId: string | null;
+	checks: EvidenceDriftCheck[];
+}
+
 /** An environment's recent drift checks, oldest first, for the tick strip (S7); same visibility. */
-export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChecksInput>): Promise<EvidenceDriftCheck[]> {
+export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChecksInput>): Promise<EvidenceDriftChecksRead> {
 	const actor = await currentActor();
-	return queryEvidenceDriftChecks(actor.orgId, await viewableProjectIds(actor), input.environmentId);
+	const projectIds = await viewableProjectIds(actor);
+	if (!(await environmentVisible(actor.orgId, projectIds, input.environmentId))) return { environmentId: null, checks: [] };
+	return {
+		environmentId: input.environmentId,
+		checks: await queryEvidenceDriftChecks(actor.orgId, projectIds, input.environmentId),
+	};
 }
 
 /**

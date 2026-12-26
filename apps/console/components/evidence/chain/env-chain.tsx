@@ -84,7 +84,7 @@ export function EnvChain({
 	// check alone while they load or when the read fails.
 	const driftChecks = useEvidenceDriftChecks(row.environmentId, Boolean(row.drift) && !row.destroyed);
 	const since = live?.at ?? null;
-	const checks = (driftChecks.data ?? []).filter((c) => !since || c.at >= since);
+	const checks = (driftChecks.data?.checks ?? []).filter((c) => !since || c.at >= since);
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],

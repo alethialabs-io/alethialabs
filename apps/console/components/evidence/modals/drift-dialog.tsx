@@ -68,7 +68,7 @@ export function DriftDialog({
 	// The checks since the apply in force (S7): first detected, and the ticks.
 	const checksRead = useEvidenceDriftChecks(row.environmentId, Boolean(drift) && !row.destroyed);
 	const since = inForceOf(row)?.at ?? null;
-	const checks = (checksRead.data ?? []).filter((c) => !since || c.at >= since);
+	const checks = (checksRead.data?.checks ?? []).filter((c) => !since || c.at >= since);
 	const firstChanged = checks.find((c) => !c.inSync) ?? null;
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
