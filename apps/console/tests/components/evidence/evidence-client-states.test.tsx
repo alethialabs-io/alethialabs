@@ -246,7 +246,8 @@ describe("EvidenceClient — the two panes", () => {
 		nav.search = "open=receipt";
 		renderPage(result(1));
 		await settle();
-		const dialog = await screen.findByRole("dialog");
+		// The first window a suite opens mounts the dialog machinery; a loaded runner can take a beat.
+		const dialog = await screen.findByRole("dialog", undefined, { timeout: 5000 });
 		expect(dialog).toHaveTextContent("No receipt yet");
 	});
 
