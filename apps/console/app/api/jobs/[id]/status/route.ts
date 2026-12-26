@@ -38,7 +38,9 @@ import { destroyPlanFileDigest, receiptPlanDigest } from "@/lib/approvals/plan-b
 import { anchorReceipt } from "@/lib/evidence/receipt-anchor";
 import { gitopsStatusReportSchema } from "@/lib/gitops/deploy-status";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { applyDriftScan } from "@/lib/alerts/drift-alerts";
 import { resolveJobSuccess } from "@/lib/alerts/job-failure";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
 import { reportJobUsageOnce } from "@/lib/billing/meter";
 import { getServiceDb } from "@/lib/db";
 import {
@@ -621,6 +623,17 @@ export async function PUT(
 						jlog.error("auto-heal error", { err }),
 					);
 				}
+				// "Drift detected": each drifted condition raises, a clean one resolves (lib/alerts/drift-alerts.ts).
+				if (job.org_id && job.environment_id) {
+					applyDriftScan({
+						orgId: job.org_id,
+						projectId: job.project_id,
+						environmentId: job.environment_id,
+						jobId,
+						infra: posture ? { inSync: posture.in_sync, drifted: posture.drifted } : undefined,
+						deliverySync: gitops.success ? gitops.data.app_health?.sync : undefined,
+					});
+				}
 				// Continuous day-2 refresh (Phase 4): the drift job also inspected the live
 				// cluster (ArgoCD add-on health + Trivy security), posted alongside the posture.
 				// Persist them so the Add-ons page + Evidence Security tab stay current between
@@ -667,7 +680,7 @@ export async function PUT(
 					try {
 						// probed_at is the server clock at ingest — the honest "when the console learned
 						// it" axis (the runner's ProbeResult carries no timestamp).
-						const { becameUnreachable } = await recordProbeResult({
+						const { becameUnreachable, becameReachable } = await recordProbeResult({
 							projectId: job.project_id,
 							environmentId: job.environment_id,
 							reachable: probe.reachable,
@@ -695,7 +708,13 @@ export async function PUT(
 								job_id: jobId,
 								job_type: job.job_type,
 								project_id: job.project_id,
+								environment_id: job.environment_id,
+								subject_key: `env:${job.environment_id}`,
 							});
+						}
+						// The cluster answers again: its "Cluster unreachable" alert resolves.
+						if (becameReachable && job.org_id) {
+							resolveAlertSafe(job.org_id, "system.project.cluster_unreachable", `env:${job.environment_id}`);
 						}
 						// A probe the cloud answered "not found" can turn the cluster missing (#6736).
 						if (job.org_id) {
