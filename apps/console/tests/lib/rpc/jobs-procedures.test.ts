@@ -323,12 +323,12 @@ describe("readJobDetail — the job as its page reads it", () => {
 		mockDb([[{ job: { id: "job-1", job_type: "PLAN", status: "SUCCESS", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }, ...ROW }], []]);
 		// May plan the project and edit jobs; may not deploy.
 		pdp.allowed = (check) => check.action !== "deploy";
-		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: true, deploy: false });
+		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: true, deploy: false, plan: false });
 	});
 
 	it("a destroy has no re-run to allow, and a job that is not a plan has nothing to deploy from", async () => {
 		mockDb([[{ job: { id: "job-1", job_type: "DESTROY", status: "FAILED", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }, ...ROW }]]);
-		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: false, deploy: false });
+		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: false, deploy: false, plan: false });
 		expect(pdp.asked.map((c) => c.action)).toEqual(["edit", "destroy"]);
 	});
 
