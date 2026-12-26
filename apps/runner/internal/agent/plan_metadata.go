@@ -13,8 +13,10 @@ package agent
 //     result) reads planned values and their unknown mask.
 //
 // So an apply plan keeps `change.after` without any value OpenTofu marks sensitive and without any
-// value unknown until apply, plus the `after_unknown` mask itself. `before` and every other field
-// are dropped. A destroy plan keeps identity and actions only (destroyPlanChanges), because a
+// value unknown until apply, plus the `after_unknown` mask itself; and — for the job's Changes tab
+// (Jobs S1, plan_paths.go) — `change.before` without any sensitive value, the paths that changed,
+// the paths OpenTofu marks sensitive and the paths that force a replacement. Paths, never values,
+// for anything sensitive. Every other field is dropped. A destroy plan keeps identity and actions only (destroyPlanChanges), because a
 // teardown plans no values.
 
 // planChangeIdentityKeys are the fields of a resource change that say which resource it is.
@@ -75,6 +77,7 @@ func applyPlanChanges(raw any) []any {
 			if mask, keep := boolMask(unknown); keep {
 				change["after_unknown"] = mask
 			}
+			recordPaths(change, c)
 		}
 		kept["change"] = change
 		out = append(out, kept)

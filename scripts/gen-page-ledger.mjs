@@ -16,7 +16,10 @@
 // WHAT --check FAILS ON:
 //   - an unknown stage, plan, list-standard verdict or state value;
 //   - a `frozen` or `tutorial-done` page with null measurements or an open parity gap (a gap is
-//     closed, or waived by the founder with a `waived_on` date and a dated `waived` log line);
+//     closed, or waived by the founder with a `waived_on` date, a `reason` and a dated `waived` log
+//     line — a waiver is a deliberate exception, such as console-only by design, and is counted
+//     apart from the open gaps);
+//   - a waived gap with no reason, or a `waived_on`/`reason` on a gap that is not waived;
 //   - a `tutorial-done` page with no tutorial, or a tutorial on a page that is not `tutorial-done`;
 //   - a page whose stage is not the stage of its last stage-carrying log line, or a log whose dates
 //     go backwards (the log is append-only);
@@ -176,6 +179,9 @@ export function validate(ledger, ctx) {
 				const dated = DATE.test(g.waived_on ?? "");
 				const line = (p.log ?? []).some((l) => l.date === g.waived_on && l.event === "waived");
 				if (!dated || !line) errs.push(`${where}: parity gap "${g.gap}" is waived without a waived_on date and a matching dated "waived" log line`);
+				if (typeof g.reason !== "string" || g.reason.trim() === "") errs.push(`${where}: parity gap "${g.gap}" is waived without a reason — a deliberate exception says why`);
+			} else if (g.waived_on !== undefined || g.reason !== undefined) {
+				errs.push(`${where}: parity gap "${g.gap}" carries waived_on or reason but its status is "${g.status}" — only a waived gap has them`);
 			}
 		}
 		const log = p.log ?? [];
@@ -227,6 +233,11 @@ function openGaps(p) {
 	return (p.parity_gaps ?? []).filter((g) => g.status === "open");
 }
 
+/** The waived parity gaps of a page: deliberate exceptions by founder ruling, counted apart from gaps. */
+function waivedGaps(p) {
+	return (p.parity_gaps ?? []).filter((g) => g.status === "waived");
+}
+
 /** A short CLI/MCP coverage cell. */
 function surfaceCell(list) {
 	return list.length === 0 ? "none" : `${list.length}`;
@@ -242,6 +253,7 @@ export function render(ledger, ctx) {
 	const pages = ledger.pages;
 	const frozen = pages.filter((p) => stageIndex(p.stage) >= stageIndex("frozen")).length;
 	const gaps = pages.reduce((n, p) => n + openGaps(p).length, 0);
+	const waived = pages.reduce((n, p) => n + waivedGaps(p).length, 0);
 	const ready = frozen === pages.length && gaps === 0;
 	const byStage = STAGES.map((s) => `${s} ${pages.filter((p) => p.stage === s).length}`).join(" · ");
 	const mapped = new Set([...pages.flatMap((p) => p.cli), ...(ledger.cli_only ?? []).flatMap((c) => c.cli)]);
@@ -264,10 +276,10 @@ export function render(ledger, ctx) {
 	L.push("| `tutorial-done` | The page's tutorial is written. A tutorial is written only after the page is frozen, so it describes a page that will not move. |");
 	L.push("");
 	L.push("**Measured** means every state works and the evidence is recorded in the entry's `measurements`: loading, empty, error, every filter and its URL state (a reload and a shared link restore the same view), and the page's performance figures.", "");
-	L.push("**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision: the gap carries `waived_on` and the log has a `waived` line on that date.", "");
+	L.push("**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision that the gap is a deliberate exception (for example, console-only by design): the gap carries `waived_on` and a `reason`, and the log has a `waived` line on that date. A waived gap is not an open gap; the status line counts waivers separately.", "");
 	L.push("**Beta is ready** when every page is frozen and every parity gap is closed or waived. The back end alone is not enough: each page's CLI and MCP counterpart is part of done.", "");
 	L.push("## Status", "");
-	L.push(`Beta ready: **${ready ? "yes" : "no"}**. ${frozen} of ${pages.length} pages frozen; ${gaps} open parity gaps.`, "");
+	L.push(`Beta ready: **${ready ? "yes" : "no"}**. ${frozen} of ${pages.length} pages frozen; ${gaps} open parity gaps; ${waived} waived by founder ruling (deliberate exceptions, not gaps).`, "");
 	L.push(`By stage: ${byStage}.`, "");
 	L.push("| Page | Route | Plan | Stage | List standard | CLI | MCP | Open gaps |", "|---|---|---|---|---|---|---|---|");
 	for (const p of pages) {
@@ -292,7 +304,7 @@ export function render(ledger, ctx) {
 		if (p.issues.length || p.prs.length) L.push(`- Issues: ${p.issues.map((i) => `#${i}`).join(", ") || "none"} · PRs: ${p.prs.map((i) => `#${i}`).join(", ") || "none"}`);
 		if (p.parity_gaps.length) {
 			L.push("", "Parity gaps:", "");
-			for (const g of p.parity_gaps) L.push(`- [${g.status === "open" ? " " : "x"}] ${g.gap}${g.status === "open" ? "" : ` (${g.status}${g.waived_on ? ` ${g.waived_on}` : ""})`}`);
+			for (const g of p.parity_gaps) L.push(`- [${g.status === "open" ? " " : "x"}] ${g.gap}${g.status === "open" ? "" : ` (${g.status}${g.waived_on ? ` ${g.waived_on}` : ""})`}${g.status === "waived" ? ` — ${g.reason}` : ""}`);
 		}
 		L.push("", "Log:", "");
 		for (const l of p.log) L.push(`- ${l.date} · ${l.event} — ${l.note}`);
@@ -323,7 +335,10 @@ function selfTest() {
 		["unknown stage", (l) => { l.pages[0].stage = "done"; l.pages[0].log.push({ date: "2026-12-27", event: "x", stage: "done", note: "x" }); }, 'unknown stage "done"'],
 		["frozen with null measurements", (l) => { const p = l.pages.find((x) => x.parity_gaps.length === 0); p.stage = "frozen"; p.design = "x"; p.log.push({ date: "2026-12-27", event: "frozen", stage: "frozen", note: "x" }); }, "frozen with null measurements"],
 		["frozen with an open gap", (l) => { const p = l.pages.find((x) => x.parity_gaps.length > 0); p.stage = "frozen"; p.design = "x"; p.measurements = "x"; p.log.push({ date: "2026-12-27", event: "frozen", stage: "frozen", note: "x" }); }, "open parity gap"],
-		["waiver without a log line", (l) => { const p = l.pages.find((x) => x.parity_gaps.length > 0); p.parity_gaps[0].status = "waived"; p.parity_gaps[0].waived_on = "2026-12-27"; }, "waived without"],
+		["waiver without a log line", (l) => { const p = l.pages.find((x) => x.parity_gaps.some((g) => g.status === "open")); const g = p.parity_gaps.find((x) => x.status === "open"); g.status = "waived"; g.waived_on = "2027-01-02"; g.reason = "x"; }, "waived without a waived_on date"],
+		["waiver without a reason", (l) => { const p = l.pages.find((x) => x.parity_gaps.some((g) => g.status === "waived")); delete p.parity_gaps.find((g) => g.status === "waived").reason; }, "waived without a reason"],
+		["waiver with a blank reason", (l) => { const p = l.pages.find((x) => x.parity_gaps.some((g) => g.status === "waived")); p.parity_gaps.find((g) => g.status === "waived").reason = " "; }, "waived without a reason"],
+		["reason on an open gap", (l) => { const p = l.pages.find((x) => x.parity_gaps.some((g) => g.status === "open")); p.parity_gaps.find((g) => g.status === "open").reason = "x"; }, "only a waived gap has them"],
 		["tutorial-done not frozen-ready", (l) => { const p = l.pages[0]; p.stage = "tutorial-done"; p.design = "x"; p.log.push({ date: "2026-12-27", event: "t", stage: "tutorial-done", note: "x" }); }, "tutorial-done with no tutorial"],
 		["tutorial before freeze", (l) => { l.pages[0].tutorial = "x"; }, "a tutorial exists"],
 		["stage disagrees with log", (l) => { l.pages[0].stage = "building"; l.pages[0].design = "x"; }, "last stage-carrying log line"],

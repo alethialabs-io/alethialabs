@@ -12,14 +12,25 @@
 // access and refresh tokens for this person, and empties the scopes of their Better Auth consent rows
 // for that app that no live grant stands behind, so the next authorization from that app returns to
 // the consent screen instead of being answered from the old consent. The authorize step also narrows
-// those rows to the live grant on its own (lib/auth/agent-consent-alignment.ts).
+// those rows to the live grant on its own (lib/auth/agent-consent-alignment.ts). It also voids the
+// requests the app left waiting for the person (`voidRequestsOfDisconnectedAgent`), so a disconnect is
+// the answer to a burst of bad requests from one misbehaving agent (approvals final design §1).
 
 import { and, desc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { type AgentAppIdentity, agentAppIdentity } from "@/lib/agents/catalog";
 import type { AgentScope } from "@/lib/approvals/types";
 import type { Tx } from "@/lib/db";
 import { getServiceDb } from "@/lib/db";
-import { agentOauthGrants, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken } from "@/lib/db/schema";
+import {
+	accessChangeRequests,
+	agentOauthGrants,
+	applyApprovals,
+	oauthAccessToken,
+	oauthClient,
+	oauthConsent,
+	oauthRefreshToken,
+} from "@/lib/db/schema";
+import { APPLY_APPROVAL_EVENTS } from "@/lib/state-machines/apply-approval";
 
 /** One connected agent, as the connected-agents board shows it. */
 export interface ConnectedAgent {
@@ -68,7 +79,70 @@ export async function listConnectedAgents(db: Tx, orgId: string, userId: string)
 }
 
 /**
- * Disconnects the person's grant `grantId` in `orgId` (see the header). Returns the client id it was
+ * Voids what a disconnected agent left waiting (2026-12-26, approvals final design §9 item 9): every
+ * LIVE apply approval (pending, or approved and not yet used) and every pending access change that
+ * app requested for this person in this org, unless another live grant of the same app for the same
+ * person in the org still stands (then the agent is still connected and its requests stay). Voiding
+ * is the machine's `expire` (lib/state-machines/apply-approval.ts): `expires_at` is pulled back to
+ * now, so every reader — the list, the decision, the gate that consumes an approval — already reads
+ * the row as expired with no new status and no migration. A disconnected app's requests end with it.
+ *
+ * Runs in `db`, the person's scoped transaction, so it commits or rolls back with the revoke itself;
+ * both tables are org-bounded under row security, and every statement names the org again.
+ */
+async function voidRequestsOfDisconnectedAgent(db: Tx, orgId: string, userId: string, clientId: string): Promise<void> {
+	const [stillLive] = await db
+		.select({ id: agentOauthGrants.id })
+		.from(agentOauthGrants)
+		.where(
+			and(
+				eq(agentOauthGrants.org_id, orgId),
+				eq(agentOauthGrants.user_id, userId),
+				eq(agentOauthGrants.client_id, clientId),
+				isNull(agentOauthGrants.revoked_at),
+			),
+		)
+		.limit(1);
+	if (stillLive) return;
+	// `expires_at > created_at` is a table check, so a request created in this very millisecond keeps
+	// one millisecond of window, already in the past by the time anyone reads it.
+	await db
+		.update(applyApprovals)
+		.set({
+			status: APPLY_APPROVAL_EVENTS.expire.to,
+			expires_at: sql`greatest(now(), ${applyApprovals.created_at} + interval '1 millisecond')`,
+			updated_at: sql`now()`,
+		})
+		.where(
+			and(
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
+				eq(applyApprovals.org_id, orgId),
+				eq(applyApprovals.requester_user_id, userId),
+				eq(applyApprovals.requester_credential, "agent_oauth"),
+				eq(applyApprovals.requester_credential_ref, clientId),
+			),
+		);
+	await db
+		.update(accessChangeRequests)
+		.set({
+			status: "expired",
+			expires_at: sql`greatest(now(), ${accessChangeRequests.created_at} + interval '1 millisecond')`,
+			updated_at: sql`now()`,
+		})
+		.where(
+			and(
+				eq(accessChangeRequests.status, "pending"),
+				eq(accessChangeRequests.org_id, orgId),
+				eq(accessChangeRequests.requester_user_id, userId),
+				eq(accessChangeRequests.requester_credential, "agent_oauth"),
+				eq(accessChangeRequests.requester_credential_ref, clientId),
+			),
+		);
+}
+
+/**
+ * Disconnects the person's grant `grantId` in `orgId` (see the header), and voids the requests the
+ * app left waiting for them ({@link voidRequestsOfDisconnectedAgent}). Returns the client id it was
  * for, or null when there is no such live grant of theirs — another person's grant, another org's,
  * and an already-disconnected one all read the same.
  */
@@ -86,6 +160,7 @@ export async function revokeAgentGrant(db: Tx, orgId: string, userId: string, gr
 		)
 		.returning({ client_id: agentOauthGrants.client_id, consent_id: agentOauthGrants.consent_id });
 	if (!revoked) return null;
+	await voidRequestsOfDisconnectedAgent(db, orgId, userId, revoked.client_id);
 	const service = getServiceDb();
 	await service.transaction(async (tx) => {
 		// Access tokens first: they reference refresh tokens.

@@ -238,3 +238,16 @@
   font-size: var(--text-ui-md);
   color: var(--text-tertiary);
 }
+
+/* The toast stack on the design system's motion (feedback system, #10094; SPEC §6): enter and move on
+   --dur-2 with --ease-out. Two attribute selectors, because sonner injects its own stylesheet after
+   this one and a single selector of equal weight would lose to it. Under reduced motion sonner's own
+   rule removes every transition, which is the "nothing slides" the spec asks for. */
+[data-sonner-toaster] [data-sonner-toast] {
+  transition-duration: var(--dur-2);
+  transition-timing-function: var(--ease-out);
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed="true"] {
+  transition-duration: var(--dur-1);
+  transition-timing-function: var(--ease-press);
+}

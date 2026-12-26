@@ -2239,6 +2239,16 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-toast-raw-error.mjs --self-test
+      # The feedback system (#10094): toasts go through `notify`, every useActionMutation declares
+      # its `outcome`, toast copy comes from the catalogue, durations live in one place, the English
+      # catalogue carries none of the banned failure phrases, and a pending button shows it. The
+      # ledger records today's drift per rule and file; it can only fall.
+      - name: Feedback follows the system (notify, outcome, catalogue copy, pending buttons)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:feedback
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-feedback.mjs --self-test
       # One word per concept: apps/console/lib/copy/vocabulary.ts lists, per concept, the words the
       # console does not use for it ("canvas" for Architecture, "Log in" for Sign in). This reads JSX
       # text and string literals under apps/console/app/ and components/ for those words. Several are
