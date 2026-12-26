@@ -155,8 +155,8 @@ test.describe("Alerts — a secret-bearing transport, now that the leg promises 
 		return sheet;
 	}
 
-	// BOTH url-credential transports, not one. Slack is the sheet's default and Webhook is the one
-	// with the extra signing-secret field, and `needsKey` is computed per transport
+	// BOTH url-credential transports, not one. Microsoft Teams is a chat URL and Webhook is the one
+	// whose signing secret the server generates, and `needsKey` is computed per transport
 	// (channel-sheet.tsx: `meta.credential !== "email" && !encryptionConfigured`) — so asserting a
 	// single transport would leave "the key reached the product" true of one shape and untested for
 	// the other.
@@ -174,7 +174,7 @@ test.describe("Alerts — a secret-bearing transport, now that the leg promises 
 		async ({ team }) => {
 			const sheet = await openSheet(team.page, team.orgSlug!);
 			const transports = [
-				{ gallery: "Slack Incoming webhook", urlField: "Slack webhook URL" },
+				{ gallery: "Microsoft Teams Workflows webhook", urlField: "Microsoft Teams webhook URL" },
 				{ gallery: "Webhook HTTPS POST", urlField: "Payload URL" },
 			];
 			for (const { gallery, urlField } of transports) {

@@ -5,22 +5,33 @@
 // react-email template; recipients are non-secret (channel.config.recipients). With
 // no SES configured, sendEmail() logs instead of sending so self-hosters work
 // zero-setup. Event type → human label comes from the events util.
+//
+// Only members of the organization are sent to (../recipients.ts): the list is re-checked at every
+// send, so an address whose person left the organization is skipped.
 
 import type { AlertEventContext } from "@/types/jsonb.types";
 import { AlertEmail } from "@/emails/alert";
 import { getEmailConfig } from "@repo/email/config";
 import type { AlertChannel } from "@/lib/db/schema";
 import { sendGuardedEmail } from "@/lib/email/guard";
+import { memberRecipients } from "../recipients";
 import type { ChannelSender } from "./types";
 import { TEST_CONTEXT } from "./types";
 
-/** Returns the configured recipients, throwing if none are set. */
-function recipients(channel: AlertChannel): string[] {
+/**
+ * The configured recipients who are members of the channel's organization now. Throws if none are
+ * configured, or if none of them is still a member.
+ */
+async function recipients(channel: AlertChannel): Promise<string[]> {
 	const list = channel.config.recipients ?? [];
 	if (list.length === 0) {
 		throw new Error("email channel has no recipients configured");
 	}
-	return list;
+	const members = await memberRecipients(channel.org_id, list);
+	if (members.length === 0) {
+		throw new Error("none of this email channel's recipients is a member of the organization");
+	}
+	return members;
 }
 
 /**
@@ -35,8 +46,9 @@ async function send(
 	const { from, configSet } = getEmailConfig();
 	const eventLabel = context.title;
 	const subject = `[Alethia] ${context.title}`;
+	const toList = await recipients(channel);
 	await Promise.all(
-		recipients(channel).map((to) =>
+		toList.map((to) =>
 			sendGuardedEmail({
 				from: from.general,
 				configurationSetName: configSet.general,

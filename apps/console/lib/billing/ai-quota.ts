@@ -455,7 +455,7 @@ function runSideEffects(
 
 	// Spend-threshold alert (deliverable 3): from the same chokepoint, check whether this
 	// included spend pushed the org across a % of its weekly allowance and, if so, enqueue a
-	// `system.cost.budget_threshold` alert. Fire-and-forget — must never slow/fail the AI call.
+	// `system.usage.threshold` alert. Fire-and-forget — must never slow/fail the AI call.
 	if (credits > 0 && input.source === "included") {
 		void checkAiSpendThreshold(input.orgId).catch(() => {
 			/* alerting must never break an AI call */

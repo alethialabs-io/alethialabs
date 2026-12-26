@@ -11,7 +11,6 @@ import {
 	Cpu,
 	Fingerprint,
 	KeyRound,
-	LifeBuoy,
 	LogIn,
 	type LucideIcon,
 	ShieldCheck,
@@ -30,7 +29,6 @@ export const CATEGORY_ICON: Record<CategoryIcon, LucideIcon> = {
 	CircleDollarSign,
 	Cpu,
 	LogIn,
-	LifeBuoy,
 };
 
 /** The policy's minimum-severity threshold: a real `alert_severity`, or the "any" sentinel

@@ -80,7 +80,7 @@ async function seeded(): Promise<{ channel: string; rule: string }> {
 			.returning({ id: alertChannels.id });
 		[{ id: rule }] = await db()
 			.insert(alertRules)
-			.values({ org_id: ORG, name: "it-6125", event_patterns: ["system.job.failed"], created_by: AUTHOR })
+			.values({ org_id: ORG, name: "it-6125", event_patterns: ["system.deploy.failed"], created_by: AUTHOR })
 			.returning({ id: alertRules.id });
 		await db().insert(alertRuleChannels).values({ rule_id: rule, channel_id: channel });
 	});
@@ -121,7 +121,7 @@ describeIfDb("alert tables' change triggers — what reaches alethia_change (#61
 			await emitted(async () => {
 				[{ id: rule }] = await db()
 					.insert(alertRules)
-					.values({ org_id: ORG, name: "it-6125 new", event_patterns: ["system.job.failed"], created_by: AUTHOR })
+					.values({ org_id: ORG, name: "it-6125 new", event_patterns: ["system.deploy.failed"], created_by: AUTHOR })
 					.returning({ id: alertRules.id });
 			}),
 		).toEqual([notice(rule)]);

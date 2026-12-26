@@ -170,10 +170,15 @@ describe("the policy sheet renders from its watched fields (#6459)", () => {
 });
 
 describe("the channel sheet", () => {
+	/** The sheet opens on email; these cases need a URL transport. */
+	const pickTeams = (user: ReturnType<typeof userEvent.setup>) =>
+		user.click(screen.getByRole("button", { name: /Microsoft Teams/ }));
+
 	it("closing it with something typed asks before discarding", async () => {
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
 		render(<ChannelSheet open onOpenChange={onOpenChange} encryptionConfigured />, { wrapper: queryWrapper() });
+		await pickTeams(user);
 		await user.type(screen.getByLabelText(/webhook url/i), "https://hooks.example.test/x");
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
 		expect(await screen.findByText("Discard this channel?")).toBeInTheDocument();
@@ -188,6 +193,7 @@ describe("the channel sheet", () => {
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
 		render(<ChannelSheet open onOpenChange={onOpenChange} encryptionConfigured />, { wrapper: queryWrapper() });
+		await pickTeams(user);
 		await user.type(screen.getByLabelText(/webhook url/i), "https://hooks.example.test/x");
 		await user.click(screen.getByRole("button", { name: "Add channel" }));
 		expect(await screen.findByText("Use an https:// URL.")).toBeInTheDocument();
@@ -199,14 +205,17 @@ describe("the channel sheet", () => {
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
 		render(<ChannelSheet open onOpenChange={onOpenChange} encryptionConfigured />, { wrapper: queryWrapper() });
+		await pickTeams(user);
 		await user.type(screen.getByLabelText(/webhook url/i), "https://hooks.example.test/x");
 		await user.click(screen.getByRole("button", { name: "Add channel" }));
 		expect(await screen.findByText("The endpoint timed out.")).toBeInTheDocument();
 		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 
-	it("a disabled Add channel names why, on the control itself (F056)", () => {
+	it("a disabled Add channel names why, on the control itself (F056)", async () => {
+		const user = userEvent.setup();
 		render(<ChannelSheet open onOpenChange={() => {}} encryptionConfigured={false} />, { wrapper: queryWrapper() });
+		await pickTeams(user);
 		const add = screen.getByRole("button", { name: "Add channel" });
 		expect(add).toBeDisabled();
 		expect(add).toHaveAccessibleDescription(/encryption key/i);

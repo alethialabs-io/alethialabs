@@ -40,6 +40,7 @@ function mockDb(opts: {
 	inserted?: unknown[];
 }) {
 	const valuesSpy = vi.fn();
+	const onConflictSpy = vi.fn();
 	const db: Record<string, unknown> = {};
 	Object.assign(db, {
 		select: () => db,
@@ -51,11 +52,15 @@ function mockDb(opts: {
 			return db;
 		},
 		limit: () => Promise.resolve(opts.throttleHit ? [{ id: "t" }] : []),
+		onConflictDoNothing: () => {
+			onConflictSpy();
+			return db;
+		},
 		returning: () => Promise.resolve(opts.inserted ?? []),
 		then: (resolve: (v: unknown) => void) => resolve(opts.channels ?? []),
 	});
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
-	return { valuesSpy };
+	return { valuesSpy, onConflictSpy };
 }
 
 const rule = (over: Record<string, unknown> = {}) => ({
@@ -173,7 +178,7 @@ describe("emitAlertEvent — authz.* goes through the advanced alerting port", (
 		await emitAlertEvent("org-1", "authz.grant.assign", { title: "x" } as never);
 		const ctx = port.securityEvent.mock.calls[0]?.[1];
 		expect(ctx?.catalog.isSecurityKey("authz.grant.assign")).toBe(true);
-		expect(ctx?.catalog.isSecurityKey("system.job.failed")).toBe(false);
+		expect(ctx?.catalog.isSecurityKey("system.deploy.failed")).toBe(false);
 		expect(ctx?.catalog.decisionKey("project", "destroy", false)).toBe("authz.project.destroy.denied");
 		expect(ctx?.catalog.label("authz.grant.assign")).toBe("Grant added");
 	});
@@ -321,6 +326,33 @@ describe("emitAlertEventSafe / emitActionEvent (fire-and-forget seams)", () => {
 		await vi.waitFor(() => expect(getAdvancedAlertingPort).toHaveBeenCalled());
 		await new Promise((r) => setTimeout(r, 0));
 		expect(getEnabledRules).not.toHaveBeenCalled();
+		expect(dispatchDeliveries).not.toHaveBeenCalled();
+	});
+});
+
+describe("emitAlertEvent — once per latch", () => {
+	it("a latched event ignores the throttle and writes a latch key per rule and destination", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["system.usage.threshold"], throttle_seconds: 300 })] as never);
+		const { valuesSpy, onConflictSpy } = mockDb({
+			channels: [{ channel_id: "c1" }],
+			throttleHit: true,
+			inserted: [{ id: "d1" }],
+		});
+		const n = await emitAlertEvent("org-1", "system.usage.threshold", { title: "x" } as never, {
+			once: "ai-credits:2026-12-21:80",
+		});
+		expect(n).toBe(1);
+		expect(onConflictSpy).toHaveBeenCalled();
+		expect(valuesSpy.mock.calls[0][0]).toEqual([
+			expect.objectContaining({ latch_key: "r1:c1:ai-credits:2026-12-21:80" }),
+		]);
+	});
+
+	it("a latch already written delivers nothing again", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["system.usage.threshold"] })] as never);
+		mockDb({ channels: [{ channel_id: "c1" }], inserted: [] });
+		const n = await emitAlertEvent("org-1", "system.usage.threshold", { title: "x" } as never, { once: "k" });
+		expect(n).toBe(0);
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 });

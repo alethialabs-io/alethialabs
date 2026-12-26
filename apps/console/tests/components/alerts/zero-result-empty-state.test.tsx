@@ -31,6 +31,7 @@ vi.mock("@/app/server/actions/alerts", () => ({
 	togglePolicy: vi.fn(async () => {}),
 	updateChannel: vi.fn(async () => {}),
 	updatePolicy: vi.fn(async () => {}),
+	rotateChannelSecret: vi.fn(async () => {}),
 	verifyChannel: vi.fn(async () => {}),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -73,6 +74,7 @@ const channel: ChannelDTO = {
 	recipients: ["ops@e2e.test"],
 	has_secret: false,
 	last_verified_at: null,
+	retired_reason: null,
 };
 
 const policy: PolicyDTO = {
