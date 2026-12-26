@@ -270,7 +270,7 @@ function ByoChartWizard({
 		// The rename depends on the source chosen, read when the refusal lands.
 		form: { target: wizard, keys: (key) => wizardFieldOf(key, wizard.form.getValues("source")) },
 		onRefusal: (error) => wizard.applyFieldErrors({ [FORM_LEVEL_KEY]: [error.message] }),
-		successMessage: (data) => `Chart "${data.id}" attached — deploys on the next sync.`,
+		outcome: { on: "elsewhere", say: (data) => `Chart "${data.id}" attached — deploys on the next sync.` },
 		onSuccess: (data) => {
 			wizard.complete();
 			onAttached?.(data.id);

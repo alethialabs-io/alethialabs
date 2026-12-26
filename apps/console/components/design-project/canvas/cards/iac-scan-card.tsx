@@ -129,7 +129,7 @@ export function IacScanCard() {
 	// runner would be done.
 	const scan = useActionMutation(scanIacSourceAction, {
 		invalidates: [orpc.canvas.iacSource.key()],
-		successMessage: "Scanning module…",
+		outcome: { on: "screen" },
 	});
 
 	if (!ctx || !source) {

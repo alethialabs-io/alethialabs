@@ -65,7 +65,7 @@ export function TestOrgToolbar({ current }: { current: SwitchValues }) {
 		// upsells), so every cached read is refetched rather than a list that would drift.
 		invalidates: [[]],
 		form: { instance: form, fields: FIELDS },
-		successMessage: (d) => `${testOrgBadgeLabel(d.plan)} applied`,
+		outcome: { on: "screen" },
 		closes: setOpen,
 		// The badge and the shell are server-rendered from the plan; re-render them too.
 		onSuccess: () => router.refresh(),
