@@ -18,6 +18,12 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { getServiceDb } from "@/lib/db";
+import {
+	type KeysetListPage,
+	type KeysetTextPageRequest,
+	keysetListPage,
+	keysetTextPageInMemory,
+} from "@/lib/queries/keyset";
 import { likeTerm } from "@/lib/db/like";
 import {
 	type ClassificationDimension,
@@ -123,6 +129,50 @@ export async function listDimensionsWithValues(
 		byDim.set(v.dimension_id, list);
 	}
 	return dims.map((d) => ({ ...d, values: byDim.get(d.id) ?? [] }));
+}
+
+/** Digits a dimension position is padded to in its sort text: an `integer` column's maximum has 10. */
+const POSITION_DIGITS = 10;
+
+/**
+ * A dimension's place in the rail as keyset sort text: the zero-padded position, then the ISO
+ * creation instant — the `(position, created_at)` order {@link listDimensionsWithValues} reads, as
+ * one string whose byte order is that order (`compareSortText`). Positions are validated `>= 0`; a
+ * negative one is clamped so it cannot sort above a padded zero by its minus sign.
+ */
+export function dimensionSortText(d: Pick<ClassificationDimension, "position" | "created_at">): string {
+	return `${String(Math.max(0, d.position)).padStart(POSITION_DIGITS, "0")}|${d.created_at.toISOString()}`;
+}
+
+/**
+ * The taxonomy rail, on the console paging contract (lib/query/README.md → "Paging"): the org's
+ * dimensions with their values nested, in the order an editor arranged them, `page.limit` rows
+ * strictly after `page.cursor`, with the exact next cursor.
+ *
+ * A COMPOSED universe, paged in memory on the server (the shape the README blesses for runners and
+ * clusters): a row is a dimension joined with every one of its values, and the search matches a
+ * dimension by its own label/key OR by any of its values — so the order is cut after the join, not
+ * in one SQL statement. The universe is bounded by `CLASSIFICATION_DIMENSIONS_MAX` per org, which the
+ * create actions enforce. The order is the editor's (position, then creation), carried by the text
+ * mode's cursor as {@link dimensionSortText}, the id breaking ties.
+ *
+ * No facet pass: the rail's only filter is the search, so its `facets` is `null` on every page.
+ * `universeEmpty` on page one tells the blank slate (no taxonomy at all) from a search that matched
+ * nothing: unsearched, an empty universe IS the answer; searched, one probe asks whether any
+ * dimension exists.
+ */
+export async function queryClassificationDimensionsPage(
+	tx: Tx,
+	search: string | undefined,
+	page: KeysetTextPageRequest,
+): Promise<KeysetListPage<DimensionWithValues, null>> {
+	const universe = await listDimensionsWithValues(tx, search);
+	const cut = keysetTextPageInMemory(universe, page, (d) => ({ text: dimensionSortText(d), id: d.id }));
+	if (page.cursor !== undefined) return keysetListPage(cut, null);
+	const universeEmpty = search?.trim()
+		? (await tx.select({ id: classificationDimension.id }).from(classificationDimension).limit(1)).length === 0
+		: universe.length === 0;
+	return keysetListPage(cut, { facets: null, universeEmpty });
 }
 
 /** The select projection shared by the two assignment-hydration helpers. */

@@ -1547,10 +1547,12 @@
       "plan": "free",
       "stage": "audited",
       "web": {
-        "list_standard": "non-compliant",
-        "filter_stores": [],
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useClassificationFilters"
+        ],
         "list_decisions": [],
-        "url_state": "hand-rolled ?search / ?selected around useState and history.replaceState, outside createFilterStore and the list-standard ledger",
+        "url_state": "search and the selected dimension in the URL through createFilterStore",
         "loading": "ok",
         "empty": "unmeasured",
         "error": "ok",
@@ -1582,7 +1584,9 @@
       ],
       "design": null,
       "issues": [],
-      "prs": [],
+      "prs": [
+        10053
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -1863,15 +1867,13 @@
         "filter_stores": [],
         "list_decisions": [],
         "url_state": "code in the path",
-        "loading": "missing",
+        "loading": "ok",
         "empty": "n/a",
         "error": "unmeasured",
         "overlays": [
           "dialog"
         ],
-        "notes": [
-          "(public)/gift/[code], (public)/pass/[code] and (public)/redeem have no loading.tsx."
-        ]
+        "notes": []
       },
       "cli": [],
       "mcp": {
@@ -1881,7 +1883,9 @@
       "parity_gaps": [],
       "design": null,
       "issues": [],
-      "prs": [],
+      "prs": [
+        10053
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [

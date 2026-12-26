@@ -9,9 +9,10 @@
 //
 // WHICH BODY. A route skeleton is drawn before the taxonomy is read, and the two bodies share no
 // geometry: the blank slate spans the content width, the detail pane starts 312px to its right. So
-// the skeleton reads what the browser ALREADY holds — the unsearched taxonomy is the key every
-// classification picker shares (`dimensionsInput()`), so a viewer who has met a picker this session
-// has it — and draws that body with its real counts. With nothing cached it draws the blank slate:
+// the skeleton reads what the browser ALREADY holds — the unsearched rail's first page, when this
+// page was visited this session, else the unsearched taxonomy every classification picker shares
+// (`dimensionsInput()`), so a viewer who has met a picker this session has it — and draws that body
+// with its real counts. With nothing cached it draws the blank slate:
 // the state every org starts in, and the one this page is visited to leave. The skeleton used to
 // draw the master/detail unconditionally, a 291px detail pane over a 532px blank slate (score 0.107
 // against a 0.02 budget).
@@ -23,7 +24,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useHydrated } from "@repo/ui/use-hydrated";
-import { dimensionsInput } from "@/lib/query/use-classification-query";
+import { classificationPageKey, dimensionsInput } from "@/lib/query/use-classification-query";
 import { orpc } from "@/lib/rpc/client";
 import { CLASSIFICATION_TEMPLATES } from "./classification-templates";
 
@@ -53,23 +54,47 @@ function useKnown(): Known {
 	const hydrated = useHydrated();
 	const queryClient = useQueryClient();
 	if (!hydrated) return { dims: undefined, canEdit: true };
-	const dims = queryClient.getQueryData(orpc.classification.dimensions.queryKey({ input: dimensionsInput() }));
+	const rail: unknown = queryClient.getQueryData(classificationPageKey({}));
+	const dims =
+		firstPageRows(rail) ?? queryClient.getQueryData(orpc.classification.dimensions.queryKey({ input: dimensionsInput() }));
 	const canEdit = queryClient.getQueryData(orpc.classification.canEdit.queryKey({ input: undefined }));
 	return { dims, canEdit: canEdit ?? true };
+}
+
+/** The rows of a cached rail walk's first page, or undefined when `rail` is not one. */
+function firstPageRows(rail: unknown): DimShape[] | undefined {
+	if (typeof rail !== "object" || rail === null || !("pages" in rail) || !Array.isArray(rail.pages)) return undefined;
+	const first: unknown = rail.pages[0];
+	if (typeof first !== "object" || first === null || !("rows" in first) || !Array.isArray(first.rows)) return undefined;
+	return first.rows.filter(isDimShape);
+}
+
+/** Narrows a cached row to the parts of a dimension the skeleton draws from. */
+function isDimShape(row: unknown): row is DimShape {
+	return (
+		typeof row === "object" &&
+		row !== null &&
+		"values" in row &&
+		Array.isArray(row.values) &&
+		"resourceCount" in row &&
+		typeof row.resourceCount === "number"
+	);
 }
 
 /** The route skeleton: the toolbar, then the body (see the file header for which body). */
 export function ClassificationSkeleton() {
 	return (
 		<div aria-busy>
-			<div aria-hidden className="mb-4 flex items-center gap-2.5">
-				<Skeleton className="h-9 w-[240px] rounded-sm" />
-				<Skeleton className="h-5 w-7 rounded-sm" />
-				<div className="flex-1" />
-				<Skeleton className="size-9 rounded-sm" />
-				{/* "New dimension" is on screen for every viewer (disabled with its reason for one
-				    who cannot edit), so its place is drawn for every viewer. */}
-				<Skeleton className="h-8 w-32" />
+			{/* `ListToolbar`'s row (@repo/ui/list-toolbar): the search, then the docs link and the
+			    create button pushed right. */}
+			<div aria-hidden className="mb-4 flex flex-wrap items-center gap-2.5">
+				<Skeleton className="h-9 w-full rounded-sm sm:w-65" />
+				<div className="ml-auto flex items-center gap-2.5">
+					<Skeleton className="size-9 rounded-sm" />
+					{/* "New dimension" is on screen for every viewer (disabled with its reason for one
+					    who cannot edit), so its place is drawn for every viewer. */}
+					<Skeleton className="h-8 w-32" />
+				</div>
 			</div>
 			<ClassificationBodySkeleton />
 		</div>
