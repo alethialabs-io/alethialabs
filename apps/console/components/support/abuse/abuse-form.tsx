@@ -5,7 +5,6 @@
 import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
-import { toast } from "sonner";
 import {
 	type AbuseReportOutput,
 	type AbuseReportValues,
@@ -236,7 +235,6 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 					<AttachmentPicker
 						files={files}
 						onChange={setFiles}
-						onReject={(reason) => toast.error(reason)}
 					/>
 					<p className={HINT}>{t("attachments.notKept")}</p>
 				</div>
