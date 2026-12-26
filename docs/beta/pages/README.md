@@ -166,7 +166,7 @@ Log:
 - MCP (remote): `get_evidence`
 - MCP (local): `verify_show`, `verify_receipt`
 - Design: management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md) · Measurements: not measured · Tutorial: not written
-- Issues: #10095 · PRs: #10097
+- Issues: #10095 · PRs: #10097, #10108, #10110, #10114, #10123, #10126, #10130
 
 Parity gaps:
 
