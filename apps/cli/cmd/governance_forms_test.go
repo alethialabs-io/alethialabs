@@ -41,7 +41,9 @@ func TestDestinationFor(t *testing.T) {
 		string(types.AlertChannelTypeGooglechat): channelDestURL,
 		string(types.AlertChannelTypeRocketchat): channelDestURL,
 	}
-	all := channelTypeNames()
+	// The whole enum, not only the creatable set: a retired type is still a value the enum holds,
+	// and the mapping must stay total over it.
+	all := stringsOf(types.AllAlertChannelTypes)
 	if len(all) == 0 {
 		t.Fatal("no channel types — every assertion below is vacuous")
 	}
@@ -78,17 +80,16 @@ func TestChannelDraftCompleteness(t *testing.T) {
 		want  bool
 	}{
 		{"nothing", channelDraft{}, false},
-		{"no name", channelDraft{Type: "slack", URL: "https://x"}, false},
+		{"no name", channelDraft{Type: "webhook", URL: "https://x"}, false},
 		{"no type", channelDraft{Name: "n", URL: "https://x"}, false},
-		{"slack with url", channelDraft{Name: "n", Type: "slack", URL: "https://x"}, true},
-		{"slack with only a routing key", channelDraft{Name: "n", Type: "slack", RoutingKey: "rk"}, false},
+		{"teams with url", channelDraft{Name: "n", Type: "teams", URL: "https://x"}, true},
+		{"teams with only a routing key", channelDraft{Name: "n", Type: "teams", RoutingKey: "rk"}, false},
 		{"email with recipients", channelDraft{Name: "n", Type: "email", Recipients: []string{"a@x"}}, true},
 		{"email with only a url", channelDraft{Name: "n", Type: "email", URL: "https://x"}, false},
 		{"email with an empty recipient list", channelDraft{Name: "n", Type: "email", Recipients: []string{}}, false},
 		{"pagerduty with a routing key", channelDraft{Name: "n", Type: "pagerduty", RoutingKey: "rk"}, true},
 		{"pagerduty with only a url", channelDraft{Name: "n", Type: "pagerduty", URL: "https://x"}, false},
-		{"a whitespace name is no name", channelDraft{Name: "  ", Type: "slack", URL: "https://x"}, false},
-		{"the signing secret is not a destination", channelDraft{Name: "n", Type: "slack", SigningSecret: "s"}, false},
+		{"a whitespace name is no name", channelDraft{Name: "  ", Type: "webhook", URL: "https://x"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,7 +110,7 @@ func TestChannelDraftMissingDestinationErrNamesTheRightFlag(t *testing.T) {
 	}{
 		{"email", "--recipient", []string{"--url", "--routing-key"}},
 		{"pagerduty", "--routing-key", []string{"--url", "--recipient"}},
-		{"slack", "--url", []string{"--recipient", "--routing-key"}},
+		{"googlechat", "--url", []string{"--recipient", "--routing-key"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.channelType, func(t *testing.T) {
