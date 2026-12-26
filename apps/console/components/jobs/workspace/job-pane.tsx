@@ -1,0 +1,736 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// THE JOB PANE (Jobs final design §3–§4): one job beside the list, or as a page (`/~/jobs/<id>`,
+// the list collapsed to a rail). A header with the job, its state and AT MOST ONE primary action,
+// then four tabs — Changes, Log, Approval, Details — of which a tab with nothing to show for this
+// job is hidden, never left empty (pane-model.ts).
+//
+// FIRST PAINT CARRIES THE JOB AND THE HEAD OF ITS LOG on the page route (`page.tsx` prefetches
+// `jobs.detail` and `jobs.logsHead`); beside the list the pane reads them on selection. The status
+// stays current through the org's change stream — a `jobs` hint invalidates `jobs.detail`
+// (`TOPIC_KEYS`, lib/query/topics.ts), no poll here — and the log through its own event stream
+// (`useJobLogStream`), which is not opened at all for a job whose log is already complete.
+//
+// EVERY CONTROL ANSWERS FOR ITSELF. The job read carries what this reader may do (`job.can`), so a
+// control the reader may not use is disabled with the reason, never enabled and then refused
+// (components/errors/manage-gate.ts).
+//
+// A DIALOG IS IN THE URL (`confirm=cancel|replan`), so a link can open it and Back closes it.
+
+import { applyPlan, cancelJob, rerunJob } from "@/app/server/actions/jobs";
+import { JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
+import { JobLog } from "@/app/(private)/[org]/~/jobs/[id]/job-log";
+import { DeployWarnings, JobOutcome } from "@/app/(private)/[org]/~/jobs/[id]/job-outcome";
+import { JobRunnerLabel } from "@/app/(private)/[org]/~/jobs/[id]/job-runner";
+import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
+import { RegionRefusal } from "@/components/errors/region-refusal";
+import { ClockSlot, JOB_TYPES, JobDuration, RelativeTime, useSecondsClock } from "@/components/jobs/columns";
+import { EngineVersion } from "@/components/jobs/engine-version";
+import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
+import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
+import { RunnerSelectPopover } from "@/components/runners/runner-select-popover";
+// `FactList`/`Fact` are the console's ONE label-and-value list (their promotion to `@repo/ui` is
+// #3628's decision, not this file's).
+import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
+import { useJobLogStream } from "@/hooks/use-job-log-stream";
+import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { approvalsPath } from "@/lib/approvals/paths";
+import { RERUN_DESTROY, type RerunRoute, rerunRouteOf } from "@/lib/jobs/operation";
+import { qk } from "@/lib/query/keys";
+import { evidenceReceiptHref, projectHref } from "@/lib/routing";
+import { orpc } from "@/lib/rpc/client";
+import type { JobDetail as JobDetailRow } from "@/lib/rpc/procedures/jobs";
+import { readRefusalOf } from "@/lib/rpc/refusal";
+import { useShortcut } from "@/lib/shortcuts/use-shortcut";
+import { formatDate } from "@repo/format";
+import { Button } from "@repo/ui/button";
+import { copyText } from "@repo/ui/copy-text";
+import { DisabledReason } from "@repo/ui/disabled-reason";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { EmptyState } from "@repo/ui/empty";
+import { RegionError } from "@repo/ui/region-error";
+import { SectionHeading } from "@repo/ui/section-heading";
+import { StatusBadge } from "@repo/ui/status-badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
+import { TooltipProvider } from "@repo/ui/tooltip";
+import { useHydrated } from "@repo/ui/use-hydrated";
+import { cn } from "@repo/ui/utils";
+import { type QueryKey, useQuery } from "@tanstack/react-query";
+import {
+	ArrowLeft,
+	Ban,
+	Braces,
+	FolderOpen,
+	Hash,
+	Link2,
+	Maximize2,
+	Minimize2,
+	MoreHorizontal,
+	RotateCcw,
+	ShieldCheck,
+	XCircle,
+} from "lucide-react";
+import Link from "next/link";
+import { notFound, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
+import { JsonDialog } from "./json-dialog";
+import { PaneSkeleton } from "./pane-skeleton";
+import { currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
+import {
+	SHORTCUT_JOBS_PAGE_VIEW,
+	SHORTCUT_JOBS_TAB_1,
+	SHORTCUT_JOBS_TAB_2,
+	SHORTCUT_JOBS_TAB_3,
+	SHORTCUT_JOBS_TAB_4,
+} from "./shortcuts";
+import { asWorkspaceTab, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
+
+/** Widest text {@link LocalDateTime} prints, so its slot is that wide before hydration. */
+const DATETIME_SIZER = "Sep 30, 2026, 12:00 PM";
+
+/** A timestamp in the browser's timezone — read only after hydration, in a width-reserving slot. */
+function LocalDateTime({ at }: { at: Date | string | null }) {
+	const hydrated = useHydrated();
+	if (at === null) return formatDate(null, "datetime");
+	return <ClockSlot sizer={DATETIME_SIZER}>{hydrated ? formatDate(at, "datetime") : null}</ClockSlot>;
+}
+
+/**
+ * Every query key that shows a job this pane changes: the jobs reads, the shell's job list, and —
+ * for a job of an environment — that environment's job history and status.
+ */
+function jobKeys(org: string, job: Pick<JobDetailRow, "project_id" | "environment_id"> | null): QueryKey[] {
+	const keys: QueryKey[] = [orpc.jobs.key(), qk.jobs(org)];
+	if (job?.project_id) {
+		keys.push(qk.environmentJobs(job.project_id, job.environment_id), qk.environmentStatus(job.project_id, job.environment_id));
+	}
+	return keys;
+}
+
+/**
+ * What the re-plan confirmation says it will do. A plan or a deploy names the environment it runs
+ * against and says it uses the project's CURRENT configuration — not the one this job ran with,
+ * which is the difference a reader of an old job cannot see from the job itself.
+ */
+function rerunDescription(
+	t: JobsT,
+	route: Exclude<RerunRoute, { kind: "refuse" }>,
+	job: Pick<JobDetailRow, "project_name" | "environment_name">,
+): string {
+	if (route.kind === "copy") return t("detail.rerunCopy");
+	const environment = job.environment_name
+		? t("detail.rerunEnvironmentNamed", { name: job.environment_name })
+		: t("detail.rerunEnvironmentDefault");
+	const project = job.project_name ? t("detail.rerunOfProject", { name: job.project_name }) : "";
+	return t("detail.rerunOperation", { operation: route.operation, environment, project });
+}
+
+/** What the pane's rules read of the detail row. */
+function paneJobOf(job: JobDetailRow): PaneJob {
+	return {
+		job_type: job.job_type,
+		status: job.status,
+		project_id: job.project_id,
+		environment_id: job.environment_id,
+		plan_job_id: job.plan_job_id,
+		destroy_plan: job.destroy_plan,
+		execution_metadata: job.execution_metadata,
+		approval: job.approval,
+	};
+}
+
+/** The pane's props. */
+export interface JobPaneProps {
+	jobId: string;
+	org: string;
+	/** True on the page route (`/~/jobs/<id>`): the list is a rail, and a missing job is the 404. */
+	focus: boolean;
+	/** The tab the link asked for, or null for the job's default. */
+	tab: WorkspaceTab | null;
+	/** A tab was chosen; null when it is the job's default (the link then omits `tab`). */
+	onTab: (tab: WorkspaceTab | null) => void;
+	/** The dialog the link opened, or null. */
+	confirm: WorkspaceConfirm | null;
+	onConfirm: (confirm: WorkspaceConfirm | null) => void;
+	/** E: open as a page, or go back to the list. */
+	onToggleFocus: () => void;
+	/** Beside the list on a narrow screen: back to the list. */
+	onClose: () => void;
+	/** A new job was queued from this one (a re-plan or a deploy): select it. */
+	onQueued: (jobId: string) => void;
+	/** Names a user id. */
+	authorLabel: (userId: string) => string;
+}
+
+/** The pane. See the file header. */
+export function JobPane(props: JobPaneProps) {
+	const { jobId, focus } = props;
+	const t = useTranslations("jobs.pane");
+	const tDetail = useTranslations("jobs.detail");
+	const detail = useQuery(orpc.jobs.detail.queryOptions({ input: { id: jobId } }));
+	const job = detail.data ?? null;
+
+	if (detail.isPending) return <PaneSkeleton />;
+	if (detail.isError) {
+		// A refusal is not a failure, and neither is "nothing here" (RUBRIC B4).
+		const refusal = readRefusalOf(detail.error);
+		if (refusal) return <RegionRefusal className="min-h-[50dvh]" refusal={refusal} subject={tDetail("refusalSubject")} />;
+		return (
+			<RegionError
+				className="min-h-[50dvh]"
+				title={tDetail("failedTitle")}
+				description={tDetail("failedDescription")}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	if (!job) {
+		// As a page, a settled read that found nothing the reader can see is the route's 404
+		// (`not-found.tsx`, #7875). Beside the list it is the pane's own empty state: the list is
+		// still there and still right.
+		if (focus) notFound();
+		return (
+			<EmptyState
+				className="min-h-[50dvh]"
+				level={2}
+				title={t("missingTitle")}
+				description={t("missingDescription")}
+				action={
+					<Button variant="outline" size="sm" onClick={props.onClose}>
+						{t("missingAction")}
+					</Button>
+				}
+			/>
+		);
+	}
+	return <LoadedPane {...props} job={job} />;
+}
+
+/** The pane over a job that was read. */
+function LoadedPane({
+	job,
+	org,
+	focus,
+	tab: askedTab,
+	onTab,
+	confirm,
+	onConfirm,
+	onToggleFocus,
+	onClose,
+	onQueued,
+	authorLabel,
+}: JobPaneProps & { job: JobDetailRow }) {
+	const router = useRouter();
+	const tJobs = useTranslations("jobs");
+	const t = useTranslations("jobs.pane");
+	const tDetail = useTranslations("jobs.detail");
+	const now = useSecondsClock();
+	const head = useQuery(orpc.jobs.logsHead.queryOptions({ input: { id: job.id } }));
+	const isActive = job.status === "QUEUED" || job.status === "CLAIMED" || job.status === "PROCESSING";
+	const isTerminal = job.status === "SUCCESS" || job.status === "FAILED" || job.status === "CANCELLED";
+	const log = useJobLogStream(job.id, head.data, !head.isPending, { finished: isTerminal });
+	const [json, setJson] = useState<"inputs" | "metadata" | null>(null);
+
+	// Before the clock is read (server render, hydration) a pending request reads as waiting, the
+	// same rule `approvalStanding` follows.
+	const at = now ?? 0;
+	const pane = paneJobOf(job);
+	const tabs = tabsFor(pane);
+	const tab = currentTab(pane, askedTab, at);
+	const primary = primaryAction(pane, at);
+
+	const invalidates = () => jobKeys(org, job);
+	const rerun = useActionMutation(rerunJob, {
+		invalidates,
+		successMessage: tDetail("toastRerun"),
+		onSuccess: (created) => {
+			onConfirm(null);
+			onQueued(created.id);
+		},
+	});
+	// The pane shows the cancel landing (the status turns to Cancelled), so no toast.
+	const cancel = useActionMutation(cancelJob, { invalidates, onSuccess: () => onConfirm(null) });
+	const apply = useActionMutation(applyPlan, {
+		invalidates,
+		successMessage: tDetail("toastDeploy"),
+		onSuccess: (created) => onQueued(created.jobId),
+	});
+	const actionLoading = rerun.isPending || cancel.isPending || apply.isPending;
+
+	// How this job may be run again — the rule `rerunJob` applies on the server (lib/jobs/operation.ts).
+	const rerunRoute = rerunRouteOf({ job_type: job.job_type, project_id: job.project_id, environment_id: job.environment_id });
+	const rerunnable = rerunRoute.kind !== "refuse" ? rerunRoute : null;
+
+	/** Shows a tab, writing it to the link unless it is the job's default. */
+	const chooseTab = (next: WorkspaceTab) => onTab(next === defaultTab(pane, at) ? null : next);
+	/** The tab key `n` (1-based): the n-th tab this job shows, when it has one. */
+	const tabKey = (n: number) => () => {
+		const next = tabs[n - 1];
+		if (next) chooseTab(next);
+	};
+	useShortcut(SHORTCUT_JOBS_PAGE_VIEW, () => onToggleFocus());
+	useShortcut(SHORTCUT_JOBS_TAB_1, tabKey(1));
+	useShortcut(SHORTCUT_JOBS_TAB_2, tabKey(2));
+	useShortcut(SHORTCUT_JOBS_TAB_3, tabKey(3));
+	useShortcut(SHORTCUT_JOBS_TAB_4, tabKey(4));
+	/** The tab control's change: its value is untyped, so it is read back into a tab name. */
+	const onTabChange = (value: unknown) => {
+		const next = asWorkspaceTab(value);
+		if (next) chooseTab(next);
+	};
+
+	const info = JOB_TYPES[job.job_type];
+	const Icon = info?.icon;
+	const production = job.environment_stage === "production";
+	const link = `/${org}/~/jobs/${job.id}`;
+
+	/** Copies `text` and says so in a toast: a menu closes, so the screen cannot show it. */
+	const copy = async (text: string, done: string) => {
+		if (await copyText(text)) toast.success(done);
+		else toast.error(t("copyFailed"));
+	};
+
+	const primaryControl = (() => {
+		switch (primary) {
+			case "cancel":
+				return (
+					<DisabledReason reason={job.can.cancel ? null : MANAGE_DENIED_REASON}>
+						<Button
+							variant="outline"
+							size="sm"
+							className="h-8 text-destructive hover:text-destructive"
+							onClick={() => onConfirm("cancel")}
+							disabled={actionLoading}
+							pending={cancel.isPending}
+						>
+							<Ban className="mr-1.5 size-3.5" />
+							{cancel.isPending ? tDetail("cancelling") : tDetail("cancel")}
+						</Button>
+					</DisabledReason>
+				);
+			case "review":
+				return job.approval ? (
+					<Button size="sm" className="h-8" nativeButton={false} render={<Link href={approvalsPath(org, job.approval.id)} />}>
+						{t("reviewRequest")}
+					</Button>
+				) : null;
+			case "deploy":
+				return job.can.deploy ? (
+					<RunnerSelectPopover
+						trigger={
+							<Button size="sm" className="h-8" disabled={actionLoading} pending={apply.isPending}>
+								{apply.isPending ? tDetail("deploying") : t("deploy")}
+							</Button>
+						}
+						onConfirm={(runnerId) => apply.submit({ planJobId: job.id, runnerId })}
+						disabled={actionLoading}
+					/>
+				) : (
+					<DisabledReason reason={MANAGE_DENIED_REASON}>
+						<Button size="sm" className="h-8">
+							{t("deploy")}
+						</Button>
+					</DisabledReason>
+				);
+			case "replan":
+				return (
+					<DisabledReason reason={job.can.rerun ? null : MANAGE_DENIED_REASON}>
+						<Button
+							variant="outline"
+							size="sm"
+							className="h-8"
+							onClick={() => onConfirm("replan")}
+							disabled={actionLoading}
+							pending={rerun.isPending}
+						>
+							<RotateCcw className="mr-1.5 size-3.5" />
+							{rerun.isPending ? t("replanning") : t("replan")}
+						</Button>
+					</DisabledReason>
+				);
+			default:
+				return null;
+		}
+	})();
+
+	// The menu's Re-plan: offered there only when it is not already the header's action, and only
+	// for a finished job the server would re-plan.
+	const menuReplan = rerunnable !== null && isTerminal && primary !== "replan";
+
+	return (
+		<Tabs value={tab} onValueChange={onTabChange} className="flex h-full min-h-0 flex-col gap-0" data-slot="job-pane">
+			<header className="shrink-0 border-b border-border/40 px-5 pt-3">
+				<div className="flex items-start gap-3">
+					<Button
+						variant="ghost"
+						size="icon"
+						className="-ml-2 size-8 shrink-0 md:hidden"
+						onClick={onClose}
+						aria-label={t("allJobs")}
+					>
+						<ArrowLeft className="size-4" />
+					</Button>
+					<div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 pt-1 text-ui-lg">
+						{Icon && <Icon className="size-4 shrink-0 self-center text-text-tertiary" aria-hidden />}
+						<span className="font-medium text-text-primary">
+							{jobTypeLabel(tJobs, job.job_type)}
+							{job.destroy_plan && <span className="font-normal text-text-tertiary"> {t("destroySuffix")}</span>}
+						</span>
+						{job.project_slug && (
+							<span className="min-w-0 truncate text-text-secondary">
+								<Link href={projectHref(org, job.project_slug)} className="underline-offset-4 hover:underline">
+									{job.project_name ?? job.project_slug}
+								</Link>
+								{job.environment_name && (
+									<>
+										{" / "}
+										<Link
+											href={`/${org}/${job.project_slug}/environments`}
+											className="underline-offset-4 hover:underline"
+										>
+											{job.environment_name}
+										</Link>
+									</>
+								)}
+							</span>
+						)}
+						{production && (
+							<span
+								className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary max-lg:hidden"
+								title={t("prodTitle")}
+							>
+								{tJobs("list.prod")}
+							</span>
+						)}
+					</div>
+					<TooltipProvider delayDuration={300}>
+						<div className="flex shrink-0 items-center gap-1">
+							{primaryControl}
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-8"
+								onClick={onToggleFocus}
+								aria-label={focus ? t("showList") : t("openAsPage")}
+								aria-keyshortcuts="E"
+								title={`${focus ? t("showList") : t("openAsPage")} · E`}
+							>
+								{focus ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+							</Button>
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={
+										<Button variant="ghost" size="icon" className="size-8" aria-label={t("moreActions")}>
+											<MoreHorizontal className="size-4" />
+										</Button>
+									}
+								/>
+								<DropdownMenuContent align="end" className="min-w-52">
+									<DropdownMenuItem onSelect={onToggleFocus}>
+										{focus ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+										{focus ? t("showList") : t("openAsPage")}
+									</DropdownMenuItem>
+									<DropdownMenuItem onSelect={() => void copy(new URL(link, window.location.origin).toString(), t("linkCopied"))}>
+										<Link2 className="size-3.5" />
+										{t("copyLink")}
+									</DropdownMenuItem>
+									<DropdownMenuItem onSelect={() => void copy(job.id, t("idCopied"))}>
+										<Hash className="size-3.5" />
+										{t("copyId")}
+									</DropdownMenuItem>
+									<DropdownMenuItem onSelect={() => setJson("inputs")}>
+										<Braces className="size-3.5" />
+										{t("viewInputs")}
+									</DropdownMenuItem>
+									{(menuReplan || job.job_type === "DESTROY" || hasReceipt(pane) || job.project_slug) && <DropdownMenuSeparator />}
+									{menuReplan && (
+										<DropdownMenuItem
+											disabledReason={job.can.rerun ? null : MANAGE_DENIED_REASON}
+											onSelect={() => onConfirm("replan")}
+										>
+											<RotateCcw className="size-3.5" />
+											{t("replanEllipsis")}
+										</DropdownMenuItem>
+									)}
+									{job.job_type === "DESTROY" && (
+										<DropdownMenuItem disabledReason={RERUN_DESTROY}>
+											<RotateCcw className="size-3.5" />
+											{t("rerun")}
+										</DropdownMenuItem>
+									)}
+									{hasReceipt(pane) && job.environment_id && (
+										<DropdownMenuItem onSelect={() => router.push(evidenceReceiptHref(org, job.environment_id ?? ""))}>
+											<ShieldCheck className="size-3.5" />
+											{t("openEvidence")}
+										</DropdownMenuItem>
+									)}
+									{job.project_slug && (
+										<DropdownMenuItem onSelect={() => router.push(projectHref(org, job.project_slug ?? ""))}>
+											<FolderOpen className="size-3.5" />
+											{t("openProject")}
+										</DropdownMenuItem>
+									)}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</div>
+					</TooltipProvider>
+				</div>
+
+				{/* The state, who started it and when — the breadcrumb carries none of these. */}
+				<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-text-secondary">
+					<StatusBadge status={job.status} />
+					<JobDuration job={job} detail />
+					<span aria-hidden>·</span>
+					<span>{job.initiated_by === "system" ? tJobs("list.scheduled") : job.user_id ? authorLabel(job.user_id) : "—"}</span>
+					{job.runner_id && (
+						<>
+							<span aria-hidden>·</span>
+							<JobRunnerLabel runnerId={job.runner_id} runner={job.runner} />
+						</>
+					)}
+					{job.created_at && (
+						<>
+							<span aria-hidden>·</span>
+							<RelativeTime at={job.created_at} />
+						</>
+					)}
+					{/* The short id: the anchor that says this is THAT job, as the list's links do. */}
+					<span className="font-mono text-ui-xs text-text-tertiary">{job.id.slice(0, 8)}</span>
+				</div>
+
+				<div className="mt-2 flex items-end justify-between gap-3">
+						<TabsList variant="line" aria-label={t("tabsLabel")} className="h-9 -mb-px">
+							{tabs.map((key) => (
+								<TabsTrigger key={key} value={key} className="flex-none px-2.5 text-ui-md">
+									{t(`tabs.${key}`)}
+									{key === "approval" && isWaiting(pane, at) && (
+										<span className="size-1.5 rounded-full bg-foreground" role="img" aria-label={t("waiting")} />
+									)}
+								</TabsTrigger>
+							))}
+						</TabsList>
+						<span className="hidden pb-2.5 font-mono text-ui-2xs text-text-tertiary lg:inline" aria-hidden>
+							1–{tabs.length}
+						</span>
+				</div>
+			</header>
+
+			{/* `data-jobs-reading` marks a reading region: J and K do not move the list from inside it. */}
+				<TabsContent value="changes" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+					<ChangesInterim job={job} org={org} />
+				</TabsContent>
+				<TabsContent value="log" className="flex min-h-0 flex-col" data-jobs-reading="">
+					<Verdict job={job} org={org} logs={log.logs} />
+					<JobLog
+						logs={log.logs}
+						status={job.status}
+						active={isActive}
+						createdAt={job.created_at}
+						org={org}
+						jobId={job.id}
+						stream={log.state}
+						onReconnect={log.reconnect}
+					/>
+				</TabsContent>
+				<TabsContent value="approval" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+					{job.approval && <JobApprovalNotice approval={job.approval} org={org} />}
+				</TabsContent>
+				<TabsContent value="details" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+					<DetailsInterim job={job} org={org} onJson={setJson} />
+				</TabsContent>
+
+			{/* Mounted whatever the status: a job that finishes while the dialog is open keeps its
+			    question on screen, and `cancelJob` refuses a status it cannot cancel on the server.
+			    `confirmLabel` is NOT "Cancel": the dialog's own way out is already called that. */}
+			<ConfirmAction
+				open={confirm === "cancel"}
+				onOpenChange={(open) => onConfirm(open ? "cancel" : null)}
+				title={tDetail("cancelTitle")}
+				description={job.status !== "QUEUED" ? tDetail("cancelStarted") : tDetail("cancelQueued")}
+				confirmLabel={tDetail("cancelConfirm")}
+				pendingLabel={tDetail("cancelling")}
+				severity={{ level: "confirm" }}
+				mutation={cancel}
+				variables={{ jobId: job.id }}
+			/>
+			{rerunnable && (
+				<ConfirmAction
+					open={confirm === "replan"}
+					onOpenChange={(open) => onConfirm(open ? "replan" : null)}
+					title={t("replanTitle")}
+					description={rerunDescription(tJobs, rerunnable, job)}
+					confirmLabel={t("replan")}
+					pendingLabel={t("replanning")}
+					severity={{ level: "confirm" }}
+					mutation={rerun}
+					variables={{ jobId: job.id }}
+				/>
+			)}
+			<JsonDialog
+				open={json === "inputs"}
+				onOpenChange={(open) => setJson(open ? "inputs" : null)}
+				title={t("json.inputsTitle")}
+				description={t("json.inputsDescription")}
+				value={job.config_snapshot}
+				fileName={`job-${job.id.slice(0, 8)}-inputs.json`}
+			/>
+			<JsonDialog
+				open={json === "metadata"}
+				onOpenChange={(open) => setJson(open ? "metadata" : null)}
+				title={t("json.metadataTitle")}
+				description={t("json.metadataDescription")}
+				value={job.execution_metadata}
+				fileName={`job-${job.id.slice(0, 8)}-metadata.json`}
+			/>
+		</Tabs>
+	);
+}
+
+/**
+ * The verdict over the log (§3.2): a failure names its cause and the first thing a person can act
+ * on (`JobFailureSummary`), a cancel says so, and a deploy names what it went on without.
+ */
+function Verdict({ job, org, logs }: { job: JobDetailRow; org: string; logs: Parameters<typeof JobFailureSummary>[0]["logs"] }) {
+	const t = useTranslations("jobs.detail");
+	const failed = job.status === "FAILED";
+	if (!failed && job.status !== "CANCELLED") {
+		return (
+			<div className="shrink-0 px-5 empty:hidden [&>*]:mb-3">
+				<DeployWarnings job={{ job_type: job.job_type, execution_metadata: job.execution_metadata }} />
+			</div>
+		);
+	}
+	return (
+		<div
+			className={cn(
+				"mx-5 mt-4 mb-3 shrink-0 rounded-md border px-3 py-2",
+				failed ? "border-destructive/30 bg-destructive/5" : "border-border bg-muted/30",
+			)}
+			data-slot="job-verdict"
+		>
+			<p className="flex items-center gap-2 text-ui-md font-medium text-text-primary">
+				{failed ? <XCircle className="size-4 shrink-0 text-destructive" /> : <Ban className="size-4 shrink-0 text-text-tertiary" />}
+				{failed ? t("jobFailed") : t("jobCancelled")}
+			</p>
+			<JobFailureSummary
+				logs={logs}
+				errorMessage={job.error_message}
+				executionMetadata={job.execution_metadata}
+				cloudIdentityId={job.cloud_identity_id}
+				configSnapshot={job.config_snapshot}
+				moveTarget={job.project_slug ? { org, projectSlug: job.project_slug, environmentId: job.environment_id } : null}
+			/>
+			{failed && <DeployWarnings job={{ job_type: job.job_type, execution_metadata: job.execution_metadata }} />}
+		</div>
+	);
+}
+
+/** The Changes tab until its resource view lands (build step 3): what the job found or did. */
+function ChangesInterim({ job, org }: { job: JobDetailRow; org: string }) {
+	return (
+		<JobOutcome
+			job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}
+			target={{ org, projectSlug: job.project_slug, environmentId: job.environment_id, clusterId: job.cluster_id }}
+			selfHostedRunner={job.runner?.operator === "self"}
+		/>
+	);
+}
+
+/** The kinds whose Details tab opens with what they found. */
+const FINDING_KINDS: ReadonlySet<string> = new Set(["PROBE_CLUSTER", "IAC_SCAN", "CHART_SCAN", "ANALYZE_REPO"]);
+
+/** The Details tab until its full form lands (build step 7): run facts, versions, inputs, ids. */
+function DetailsInterim({
+	job,
+	org,
+	onJson,
+}: {
+	job: JobDetailRow;
+	org: string;
+	onJson: (which: "inputs" | "metadata") => void;
+}) {
+	const tJobs = useTranslations("jobs");
+	const t = useTranslations("jobs.detail");
+	const tPane = useTranslations("jobs.pane");
+	return (
+		<div className="space-y-6">
+			{FINDING_KINDS.has(job.job_type) && job.status === "SUCCESS" && (
+				<section>
+					<SectionHeading level={3} title={tPane("details.found")} />
+					<JobOutcome
+						job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}
+						target={{ org, projectSlug: job.project_slug, environmentId: job.environment_id, clusterId: job.cluster_id }}
+					/>
+				</section>
+			)}
+			<section className="space-y-2">
+				<SectionHeading level={3} title={tPane("details.run")} />
+				<div className="overflow-hidden rounded-md border border-border">
+					<FactList>
+						<Fact label={t("facts.id")} value={job.id} />
+						<Fact label={t("facts.type")} value={jobTypeLabel(tJobs, job.job_type)} />
+						<Fact
+							label={t("facts.runner")}
+							value={job.runner?.name && job.runner_id ? `${job.runner.name} (${job.runner_id})` : (job.runner_id ?? "—")}
+						/>
+						<Fact label={t("facts.created")} value={<LocalDateTime at={job.created_at} />} />
+						<Fact label={t("facts.started")} value={<LocalDateTime at={job.started_at} />} />
+						<Fact label={t("facts.completed")} value={<LocalDateTime at={job.completed_at} />} />
+						{job.project_id && (
+							<Fact label={t("facts.project")} value={job.project_name ? `${job.project_name} (${job.project_id})` : job.project_id} />
+						)}
+					</FactList>
+				</div>
+				<EngineVersion metadata={job.execution_metadata} />
+			</section>
+			<section className="space-y-2">
+				<SectionHeading level={3} title={tPane("details.inputs")} />
+				<PayloadButton value={job.config_snapshot} absent={t("noConfig")} label={tPane("details.viewInputs")} onOpen={() => onJson("inputs")} icon={<Braces className="size-3.5" />} />
+				<PayloadButton
+					value={job.execution_metadata}
+					absent={t("noMetadata")}
+					label={tPane("details.viewMetadata")}
+					onOpen={() => onJson("metadata")}
+					icon={<Braces className="size-3.5" />}
+				/>
+			</section>
+		</div>
+	);
+}
+
+/** A button that opens a payload's dialog — or, when the job recorded none, one line saying so. */
+function PayloadButton({
+	value,
+	absent,
+	label,
+	onOpen,
+	icon,
+}: {
+	value: unknown;
+	absent: string;
+	label: string;
+	onOpen: () => void;
+	icon: ReactNode;
+}) {
+	const empty = typeof value !== "object" || value === null || Object.keys(value).length === 0;
+	if (empty) return <p className="text-ui-sm text-text-tertiary">{absent}</p>;
+	return (
+		<div>
+			<Button variant="outline" size="sm" onClick={onOpen}>
+				{icon}
+				{label}
+			</Button>
+		</div>
+	);
+}

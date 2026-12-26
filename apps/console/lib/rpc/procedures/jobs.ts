@@ -238,6 +238,7 @@ export async function readJobDetail(jobId: string) {
 				project_name: projects.project_name,
 				project_slug: projects.slug,
 				environment_name: projectEnvironments.name,
+				environment_stage: projectEnvironments.stage,
 				runner_name: runners.name,
 				cluster_id: projectCluster.id,
 			})
@@ -303,6 +304,7 @@ export async function readJobDetail(jobId: string) {
 		project_name: found.row.project_name ?? null,
 		project_slug: found.row.project_slug ?? null,
 		environment_name: found.row.environment_name ?? null,
+		environment_stage: found.row.environment_stage ?? null,
 		cluster_id: found.row.cluster_id ?? null,
 		runner,
 		approval: found.approval,

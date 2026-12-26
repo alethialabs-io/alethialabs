@@ -3,7 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { getTranslations } from "next-intl/server";
-import { prefetchJobsList } from "@/components/jobs/jobs-prefetch";
+import { prefetchJobPane, prefetchJobsList, selectedJobOf } from "@/components/jobs/jobs-prefetch";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { pageMetadata } from "@/lib/seo/page-metadata";
@@ -37,7 +37,10 @@ export default async function JobsRoute({
 	searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
 	const queryClient = getQueryClient();
-	await prefetchJobsList(queryClient, paramReader(await searchParams));
+	const reader = paramReader(await searchParams);
+	// The selected job's pane too (`?job=`), so a shared link paints the job beside the list.
+	const selected = selectedJobOf(reader);
+	await Promise.all([prefetchJobsList(queryClient, reader), selected ? prefetchJobPane(queryClient, selected) : null]);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
