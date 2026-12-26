@@ -31,6 +31,7 @@ const VAULT: ConnectorProviderMeta = {
 	organization: "",
 	icon_url: "",
 	status: "active",
+	listed: true,
 	sort_order: 1,
 	modulePath: "",
 	credentialFields: [],

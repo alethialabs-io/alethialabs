@@ -193,14 +193,10 @@ entries:
     reason: "demo seed data: the clouds its fixture rows are written on, all of them offered"
   # ── Rule 1, drift that a named issue removes ────────────────────────────────────────────────────
   # ── Rule 2 — surfaces that must name a hidden cloud ─────────────────────────────────────────────
-  - file: apps/docs/content/docs/concepts/connectors.mdx
-    rule: hidden-name
-    cloud: digitalocean
-    reason: "DigitalOcean Container Registry is a registry connector users can choose, not the DigitalOcean cloud"
   - file: apps/docs/content/docs/guides/connectors/pluggable.mdx
     rule: hidden-name
     cloud: digitalocean
-    reason: "DigitalOcean Container Registry is a registry connector users can choose, not the DigitalOcean cloud"
+    reason: "names DigitalOcean's container registry as a host the 'Other registry' connector reaches, not the DigitalOcean cloud"
   - file: apps/docs/content/docs/reference/cli/project.mdx
     rule: hidden-name
     cloud: digitalocean

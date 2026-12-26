@@ -20,15 +20,13 @@ of the other.
 
 | Provider | Registry host | Credential |
 | --- | --- | --- |
-| HTTPS Helm Repository | The full repository URL, which you give | Username, password or token |
-| GitHub Container Registry (OCI Helm) | `ghcr.io` | Username, password or token |
-| Docker Hub (OCI Helm) | `registry-1.docker.io` | Username, access token |
-| GitLab Container Registry (OCI Helm) | `registry.gitlab.com`, or your own host | Username, password or token |
-| Scaleway Container Registry (OCI Helm) | Your Scaleway host, for example `rg.fr-par.scw.cloud` | Secret key |
-| Generic OCI Registry (Helm) | Your host, for example Harbor or JFrog | Username, password or token |
+| Helm repository | The full repository URL, which you give | Username, password or token |
+| OCI chart registry | Your host, for example `ghcr.io`, `registry-1.docker.io`, `registry.gitlab.com`, Harbor or JFrog | Username, password or token |
 
-Amazon ECR and ECR Public are listed as **Coming soon**. An ECR token expires after 12 hours, so
-there is no stable password to store.
+The vendor-specific OCI rows (GitHub, Docker Hub, GitLab and Scaleway) are no longer offered:
+**OCI chart registry** with that host does the same. A connection your organization already has to
+one of them stays and keeps working. Amazon ECR and ECR Public are not offered. An ECR token expires
+after 12 hours, so there is no stable password to store.
 
 ## Steps
 
@@ -43,9 +41,8 @@ On the canvas, select **Add → DevOps → Chart repository**, and pick the conn
 environment has its own, so staging and production can read from different registries.
 
 ### Give the host
-GitHub Container Registry and Docker Hub need nothing more. For a self-hosted or generic registry,
-give the bare host, such as `registry.acme.io`, with no scheme and no path. For an HTTPS Helm
-repository, give the full `https://` URL.
+For an OCI chart registry, give the bare host, such as `ghcr.io` or `registry.acme.io`, with no
+scheme and no path. For a Helm repository, give the full `https://` URL.
 
 ### Attach the private chart
 Select **Add → Bring your own Helm chart**, choose **OCI registry**, and give the full reference with
