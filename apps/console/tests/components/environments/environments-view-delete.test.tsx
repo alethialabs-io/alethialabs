@@ -216,7 +216,7 @@ describe("EnvironmentsView — deleting an environment (#6800)", () => {
 		await waitFor(() =>
 			// The second argument is the toast's Retry action (#7741).
 			expect(h.toast.error).toHaveBeenCalledWith(
-				"Couldn't complete that. The problem is on Alethia's side. Try again.",
+				"Couldn't complete that. The problem is on Alethia's side. Try again. Reference: ab12cd34",
 				expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
 			),
 		);

@@ -162,7 +162,7 @@ describe("a refusal explains itself", () => {
     await waitFor(() =>
       // The second argument is the toast's Retry action (#7741).
       expect(toastError).toHaveBeenCalledWith(
-        "Couldn't complete that. The problem is on Alethia's side. Try again.",
+        "Couldn't complete that. The problem is on Alethia's side. Try again. Reference: ab12cd34",
         expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
       ),
     );
