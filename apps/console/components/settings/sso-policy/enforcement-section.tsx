@@ -133,6 +133,7 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 	const nothingConnected = noVerified && providers.length === 0;
 
 	const switchSso = useActionMutation(setSsoEnforcement, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoEnforcement.key()],
 		// A no-op (another owner already switched it) closes the dialog with no toast: the badge then
 		// shows the true state.
