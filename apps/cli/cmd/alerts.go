@@ -21,7 +21,7 @@ var alertsCmd = &cobra.Command{
 	Use:     "alerts",
 	Aliases: []string{"alert"},
 	Short:   "Manage alert rules",
-	Long: `Alert rules bind product events (event-key patterns like system.job.failed or
+	Long: `Alert rules bind product events (event-key patterns like system.deploy.failed or
 authz.*.denied) to notification channels. List, create, and delete the active
 organization's rules. See delivery history with "alethia activity".
 
@@ -88,7 +88,12 @@ var (
 	alertEventPatterns []string
 	alertChannelRefs   []string
 	alertSeverity      string
+	alertThrottle      int
 )
+
+// defaultAlertThrottleSeconds is the throttle a rule gets when nobody chose one — the control
+// plane's own default for throttle_seconds.
+const defaultAlertThrottleSeconds = 300
 
 var alertsCreateCmd = &cobra.Command{
 	Use:   "create [name]",
@@ -96,9 +101,12 @@ var alertsCreateCmd = &cobra.Command{
 	Long: `Create an alert rule binding one or more event-key patterns to notification
 channels. Repeat --event and --channel for multiple values.
 
+--throttle is the least number of seconds between two deliveries of the rule
+(default 300; 0 delivers every match).
+
 --channel takes a channel's NAME as readily as its id, so a rule can be created
-without first copying an id out of "alethia channels list". Omit any of the four
-values on a terminal and you are asked for it. --dry-run resolves the channels,
+without first copying an id out of "alethia channels list". Omit any of the name,
+events, channels, severity or throttle on a terminal and you are asked for it. --dry-run resolves the channels,
 prints the rule that would be created, and creates nothing.
 
 Alert rules require a Pro plan or higher.`,
@@ -130,10 +138,11 @@ func runAlertsCreateCmd(cmd *cobra.Command, args []string) error {
 // takes names or ids and the form takes a selection, and both arrive here as the ids the API
 // wants, so nothing downstream has to know which it was.
 type alertDraft struct {
-	Name       string
-	Events     []string
-	ChannelIDs []string
-	Severity   string
+	Name            string
+	Events          []string
+	ChannelIDs      []string
+	Severity        string
+	ThrottleSeconds int
 }
 
 // errAlertNameRequired, errAlertEventRequired and errAlertChannelRequired are the refusals when a
@@ -147,11 +156,11 @@ var (
 	errAlertNameRequired error = refusal(clierr.CodeInputRequired, alertsCreateExample,
 		"an alert rule name is required — pass it as the argument, or run on a terminal to be asked")
 	errAlertEventRequired error = refusal(clierr.CodeInputRequired, alertsCreateExample,
-		"at least one --event pattern is required (e.g. system.job.failed, authz.*.denied)")
+		"at least one --event pattern is required (e.g. system.deploy.failed, authz.*.denied)")
 )
 
 // alertsCreateExample is the complete command line the missing-value refusals offer.
-const alertsCreateExample = `alethia alerts create "Job failures" --event system.job.failed --channel "Ops Slack"`
+const alertsCreateExample = `alethia alerts create "Deploy failures" --event system.deploy.failed --channel "Ops on-call"`
 
 // errAlertChannelRequired names the list command, because the person who has to supply a channel
 // is exactly the person who may not know what channels exist.
@@ -172,8 +181,16 @@ var errAlertChannelRequired error = refusal(clierr.CodeInputRequired, channelSel
 // "the caller chose warning" from "nobody said", which is the actual question.
 func resolveAlertDraft(c apiClient, cmd *cobra.Command, args []string) (alertDraft, error) {
 	draft := alertDraft{
-		Name:   strings.TrimSpace(alertName(args)),
-		Events: alertEventPatterns,
+		Name:            strings.TrimSpace(alertName(args)),
+		Events:          alertEventPatterns,
+		ThrottleSeconds: alertThrottle,
+	}
+	// The throttle has a default, so like the severity it is read through Changed: a form asks for
+	// it only when nobody said. A negative value is refused before anything is fetched — the
+	// server's minimum is 0.
+	throttleGiven := cmd.Flags().Changed("throttle")
+	if draft.ThrottleSeconds < 0 {
+		return draft, refusal(clierr.CodeInvalidFlag, "", "--throttle %d is below 0: pass a number of seconds, 0 or more", draft.ThrottleSeconds)
 	}
 	// THE MATCHED VALUE, NOT THE TYPED ONE. This read
 	// `draft.Severity = strings.TrimSpace(alertSeverity)` followed by a validator that returned
@@ -222,6 +239,9 @@ func resolveAlertDraft(c apiClient, cmd *cobra.Command, args []string) (alertDra
 		draft.ChannelIDs = append(draft.ChannelIDs, ref.ID)
 	}
 
+	// The throttle is NOT part of this test: a command line that answered everything else is
+	// complete, and the throttle question rides along only when a form opens anyway. Otherwise
+	// every existing fully-flagged `alerts create` run at a terminal would start asking.
 	if draft.complete() && severityGiven {
 		return draft, nil
 	}
@@ -235,7 +255,7 @@ func resolveAlertDraft(c apiClient, cmd *cobra.Command, args []string) (alertDra
 		draft.Severity = alertSeverity
 		return draft, nil
 	}
-	return askAlertDraft(draft, refs)
+	return askAlertDraft(draft, refs, !throttleGiven)
 }
 
 // alertName reads the name positional, which is optional.
@@ -269,7 +289,10 @@ func (d alertDraft) missingErr() error {
 // The channel question is a MULTI-select bound to indices into refs, for the reason pickGovRef
 // gives: huh can only write back values it was given, so every index that comes back is in range
 // and there is no unknown-id branch to get wrong.
-func askAlertDraft(draft alertDraft, refs []govRef) (alertDraft, error) {
+//
+// askThrottle is whether the throttle question is shown: only when the caller did not pass
+// --throttle, since the draft always carries a number (the default) and cannot say "unanswered".
+func askAlertDraft(draft alertDraft, refs []govRef, askThrottle bool) (alertDraft, error) {
 	var fields []huh.Field
 	if strings.TrimSpace(draft.Name) == "" {
 		f := mustGovField("alethia alerts create", fieldKeyAlertName)
@@ -312,12 +335,30 @@ func askAlertDraft(draft alertDraft, refs []govRef) (alertDraft, error) {
 			Title(f.Title).Description(f.Description).Options(options...).Value(&draft.Severity))
 	}
 
+	throttle := strconv.Itoa(draft.ThrottleSeconds)
+	if askThrottle {
+		f := mustGovField("alethia alerts create", fieldKeyAlertThrottle)
+		fields = append(fields, huh.NewInput().
+			Title(f.Title).Description(f.Description).Validate(validThrottle).Value(&throttle))
+	}
+
 	if len(fields) > 0 {
 		if err := runHuhForm(huh.NewGroup(fields...)); err != nil {
 			return draft, err
 		}
 	}
 
+	if askThrottle {
+		if strings.TrimSpace(throttle) == "" {
+			draft.ThrottleSeconds = defaultAlertThrottleSeconds
+		} else {
+			n, err := strconv.Atoi(strings.TrimSpace(throttle))
+			if err != nil || n < 0 {
+				return draft, refusal(clierr.CodeInvalidFlag, "", "throttle %q is not a number of seconds, 0 or more", throttle)
+			}
+			draft.ThrottleSeconds = n
+		}
+	}
 	if events != "" {
 		draft.Events = splitList(events)
 	}
@@ -336,13 +377,27 @@ func askAlertDraft(draft alertDraft, refs []govRef) (alertDraft, error) {
 	return draft, nil
 }
 
+// validThrottle accepts a whole number of seconds, 0 or more, or nothing (the default).
+func validThrottle(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return fmt.Errorf("a whole number of seconds, 0 or more")
+	}
+	return nil
+}
+
 // alertRequest is the request `alerts create` sends, as a dry run reports it. The channels are the
 // ids the names resolved to.
 type alertRequest struct {
-	Name          string   `json:"name"`
-	EventPatterns []string `json:"event_patterns"`
-	ChannelIDs    []string `json:"channel_ids"`
-	Severity      string   `json:"severity"`
+	Name            string   `json:"name"`
+	EventPatterns   []string `json:"event_patterns"`
+	ChannelIDs      []string `json:"channel_ids"`
+	Severity        string   `json:"severity"`
+	ThrottleSeconds int      `json:"throttle_seconds"`
 }
 
 // runAlertsCreate creates an alert rule and confirms it.
@@ -352,11 +407,12 @@ func runAlertsCreate(c apiClient, p *Printer, draft alertDraft, dryRun bool) err
 			ID: draft.Name, Kind: govKindAlertRule, Action: ResultCreated,
 			Object: plannedRequest{Request: alertRequest{
 				Name: draft.Name, EventPatterns: draft.Events, ChannelIDs: draft.ChannelIDs, Severity: draft.Severity,
+				ThrottleSeconds: draft.ThrottleSeconds,
 			}},
 		}, fmt.Sprintf("Would create alert rule %s (%s, %d event pattern(s), %d channel(s))",
 			draft.Name, draft.Severity, len(draft.Events), len(draft.ChannelIDs)))
 	}
-	rule, err := c.CreateAlertRule(draft.Name, draft.Events, draft.ChannelIDs, draft.Severity)
+	rule, err := c.CreateAlertRule(draft.Name, draft.Events, draft.ChannelIDs, draft.Severity, draft.ThrottleSeconds)
 	if err != nil {
 		return err
 	}
@@ -441,10 +497,12 @@ func runAlertsDelete(c apiClient, p *Printer, ref govRef) error {
 
 func init() {
 	addYesFlag(alertsDeleteCmd, &alertsDeleteYes)
-	alertsCreateCmd.Flags().StringArrayVar(&alertEventPatterns, "event", nil, "Event-key pattern (repeatable, e.g. system.job.failed)")
+	alertsCreateCmd.Flags().StringArrayVar(&alertEventPatterns, "event", nil, "Event-key pattern (repeatable, e.g. system.deploy.failed)")
 	alertsCreateCmd.Flags().StringArrayVar(&alertChannelRefs, "channel", nil, "Channel to route to, by name or id (repeatable)")
 	alertsCreateCmd.Flags().StringVar(&alertSeverity, "severity", "warning",
 		"Severity ("+strings.Join(alertSeverityNames(), ", ")+")")
+	alertsCreateCmd.Flags().IntVar(&alertThrottle, "throttle", defaultAlertThrottleSeconds,
+		"Least number of seconds between two deliveries of this rule (0 delivers every match)")
 
 	alertsCmd.AddCommand(alertsListCmd)
 	alertsCmd.AddCommand(alertsCreateCmd)

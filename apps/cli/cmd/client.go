@@ -39,11 +39,11 @@ type apiClient interface {
 	GetJob(jobID string) (*api.ProvisionJob, error)
 	GetSigningKeys() ([]api.SigningKey, error)
 	ListChannels() ([]api.Channel, error)
-	CreateChannel(name, channelType string, config map[string]interface{}) (*api.Channel, error)
+	CreateChannel(name, channelType string, config map[string]interface{}) (*api.CreatedChannel, error)
 	DeleteChannel(channelID string) error
 	VerifyChannel(channelID string) (*api.Channel, error)
 	ListAlertRules() ([]api.AlertRule, error)
-	CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string) (*api.AlertRule, error)
+	CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string, throttleSeconds int) (*api.AlertRule, error)
 	DeleteAlertRule(ruleID string) error
 	ListActivity(limit int) ([]api.ActivityEntry, error)
 	ListRoles() ([]api.Role, error)
