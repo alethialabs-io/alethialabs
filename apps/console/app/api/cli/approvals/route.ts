@@ -55,6 +55,14 @@ function one(value: string | null): string | undefined {
 	return value === null || value === "" ? undefined : value;
 }
 
+/**
+ * Validates the list's query. Outside the handler on purpose: the OpenAPI drift test reads a
+ * `safeParse` inside a handler as its BODY validator, and this route has no body.
+ */
+function parseApprovalsListQuery(raw: unknown) {
+	return approvalsListQuery.safeParse(raw);
+}
+
 /** Lists one page of the approval requests the caller may see, newest first. */
 export async function GET(req: Request) {
 	const auth = await authorizeCli(req, "view", { type: "project" });
@@ -62,7 +70,7 @@ export async function GET(req: Request) {
 	const { actor } = auth;
 
 	const { searchParams } = new URL(req.url);
-	const parsed = approvalsListQuery.safeParse({
+	const parsed = parseApprovalsListQuery({
 		status: many(searchParams.getAll("status")),
 		operation: many(searchParams.getAll("operation")),
 		credential: many(searchParams.getAll("credential")),
