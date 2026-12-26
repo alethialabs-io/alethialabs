@@ -7,11 +7,20 @@
 // the viewer's tenancy scope and names the org as well; whether the viewer may see access changes at
 // all is the caller's question (`mayDecideAccessChanges`, ./decide.ts).
 
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gt, ilike, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import type { CredentialKind } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
+import { likeTerm } from "@/lib/db/like";
 import { accessChangeRequests, cliServiceTokens, oauthClient, user } from "@/lib/db/schema";
 import type { AccessChangeJson, AccessChangeRow } from "@/lib/db/schema/access-change";
+import {
+	type KeysetPosition,
+	keysetAfter,
+	keysetAscAfter,
+	keysetAscOrderBy,
+	keysetOrderBy,
+	keysetSortKey,
+} from "@/lib/queries/keyset";
 import type { Executor } from "../binding";
 import { digestPrefix } from "./change";
 import { ACCESS_CHANGE_PENDING_MAX } from "./request";
@@ -174,4 +183,78 @@ export async function readAccessChangeItem(
 	if (!row) return null;
 	const [item] = await itemsOf(orgId, [row], now);
 	return item ?? null;
+}
+
+/** What the approvals inbox asks of the access changes (lib/queries/approvals-inbox.ts). */
+export interface AccessChangeInboxQuery {
+	/** The waiting tabs (pending and inside their window, soonest expiry first) or Decided (newest first). */
+	waiting: boolean;
+	/** The previous page's last row, in this read's own order. */
+	cursor?: KeysetPosition;
+	limit: number;
+	/** Requested through: credential kinds. Empty or absent is every kind. */
+	credential?: readonly CredentialKind[];
+	/** Free text over the summary, the tool and the digest prefix (already trimmed). */
+	search?: string;
+}
+
+/** A waiting access change: pending, and inside its window at `now`. */
+function waitingAt(now: Date): SQL | undefined {
+	return and(eq(accessChangeRequests.status, "pending"), gt(accessChangeRequests.expires_at, now));
+}
+
+/**
+ * The access changes of `orgId` as rows of the approvals inbox (approvals final design §9 item 3): the
+ * waiting ones ordered by `(expires_at, id)` ascending, or the rest by `(created_at, id)` descending, each
+ * after the cursor, at most `limit` — so the inbox merges them with the plan approvals under the same
+ * keyset. Whether the viewer may see access changes at all is the caller's question, as for every read
+ * here; a waiting org holds at most `ACCESS_CHANGE_PENDING_MAX` of them.
+ */
+export async function listAccessChangesForInbox(
+	db: Executor,
+	orgId: string,
+	query: AccessChangeInboxQuery,
+	now: Date = new Date(),
+): Promise<AccessChangeItem[]> {
+	const like = query.search ? likeTerm(query.search) : undefined;
+	const expiresKey = keysetSortKey(accessChangeRequests.expires_at);
+	const createdKey = keysetSortKey(accessChangeRequests.created_at);
+	const waiting = waitingAt(now);
+	const rows = await db
+		.select()
+		.from(accessChangeRequests)
+		.where(
+			and(
+				eq(accessChangeRequests.org_id, orgId),
+				query.waiting ? waiting : waiting ? not(waiting) : undefined,
+				query.credential?.length ? inArray(accessChangeRequests.requester_credential, [...query.credential]) : undefined,
+				like
+					? or(
+							ilike(accessChangeRequests.summary, like),
+							ilike(accessChangeRequests.tool, like),
+							sql`left(${accessChangeRequests.change_sha256}, 8) ilike ${like}`,
+						)
+					: undefined,
+				query.waiting
+					? keysetAscAfter(expiresKey, accessChangeRequests.id, query.cursor)
+					: keysetAfter(createdKey, accessChangeRequests.id, query.cursor),
+			),
+		)
+		.orderBy(
+			...(query.waiting
+				? keysetAscOrderBy(expiresKey, accessChangeRequests.id)
+				: keysetOrderBy(createdKey, accessChangeRequests.id)),
+		)
+		.limit(query.limit);
+	return itemsOf(orgId, rows, now);
+}
+
+/** The access changes' share of the inbox's facet pass: how many there are, by credential kind. */
+export async function accessChangeFacetCounts(db: Executor, orgId: string): Promise<Map<CredentialKind, number>> {
+	const groups = await db
+		.select({ credential: accessChangeRequests.requester_credential, n: count() })
+		.from(accessChangeRequests)
+		.where(eq(accessChangeRequests.org_id, orgId))
+		.groupBy(accessChangeRequests.requester_credential);
+	return new Map(groups.map((g) => [g.credential, Number(g.n)]));
 }

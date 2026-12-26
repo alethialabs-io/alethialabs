@@ -7,7 +7,7 @@
 
 import { inArray } from "drizzle-orm";
 import { accessChangeRequests } from "@/lib/db/schema";
-import { type Org, type TenancyFeature, hasRow, isAccessChangeSheet, isApprovalSheet, listHas } from "../kit";
+import { type Org, type TenancyFeature, hasRow, isAccessChangeSheet, isApprovalSheet, isApprovalStory, listHas } from "../kit";
 
 /** EDN-P1's markers, written by `seed` below: each org's waiting access change, W-requested. */
 const accessChange: Record<Org, string> = { x: "", y: "" };
@@ -23,10 +23,24 @@ export const feature: TenancyFeature = {
 			input: {},
 			markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
 		},
+		// The inbox (approvals final design 2026-12-26): the seeded approvals are decided (rejected), so
+		// they are rows of the Decided tab — the addressed org's, never the other's.
+		"approvals.inbox": {
+			kind: "org-scoped",
+			input: { view: "decided" },
+			markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
+		},
 		"approvals.get": {
 			kind: "by-id",
 			input: (s, org) => ({ id: org === "x" ? s.approvalX : s.approvalY }),
 			reveals: (out, s, org) => isApprovalSheet(out, org === "x" ? s.approvalX : s.approvalY),
+		},
+		// The full review's Conversation tab (approvals final design 2026-12-26 §9 item 7): one request's
+		// story, by id, with exactly the visibility of `approvals.get`.
+		"approvals.events": {
+			kind: "by-id",
+			input: (s, org) => ({ id: org === "x" ? s.approvalX : s.approvalY }),
+			reveals: (out, s, org) => isApprovalStory(out, org === "x" ? s.approvalX : s.approvalY),
 		},
 		// EDN-P1. The access changes agents asked for: only an org's administrators (`member:manage_members`)
 		// see them, so U reads them as an owner of both orgs (`ownerOfBoth`) — at an address on Y it reads

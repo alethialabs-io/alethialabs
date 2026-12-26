@@ -514,6 +514,10 @@ route_classes:
     class: list
   - route: /[org]/~/approvals
     class: list
+  - route: /[org]/~/approvals/[id]
+    class: detail
+  - route: /[org]/~/approvals/changes/[id]
+    class: detail
   - route: /[org]/~/clusters
     class: list
   - route: /[org]/~/connectors
