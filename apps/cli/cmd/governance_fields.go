@@ -62,6 +62,7 @@ const (
 	fieldKeyAlertSeverity = "alert-severity"
 	fieldKeyAlertThrottle = "alert-throttle"
 	fieldKeyAlertRef      = "alert-ref"
+	fieldKeyRaisedAlertID = "raised-alert-id"
 
 	fieldKeyPromotionRef = "promotion-ref"
 
@@ -274,6 +275,14 @@ var govFields = []govField{
 		Title:       "Alert rule",
 		Description: "The rule to remove, by name or id; omit it to choose from the list",
 		Arg:         "[rule]",
+		Page:        docsNotificationsPage,
+	},
+	{
+		Command:     "alethia alerts raised get",
+		Key:         fieldKeyRaisedAlertID,
+		Title:       "Alert",
+		Description: "The raised alert to show, by id; omit it to choose from the open ones",
+		Arg:         "[alert_id]",
 		Page:        docsNotificationsPage,
 	},
 

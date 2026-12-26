@@ -222,6 +222,41 @@ As with `channels delete`, this is destructive: with `--no-input` it exits `9` u
 passed. `--dry-run` names the rule that would be deleted and deletes nothing.
 </Callout>
 
+## `alethia alerts raised list`
+
+A rule raises an **alert** about one condition, such as a failed deploy on an environment, and the
+alert stays until the condition clears or a person resolves it. This lists those alerts, latest
+activity first, as the console's Alerts page does. It never acknowledges, snoozes or resolves one;
+a person does that in the console.
+
+```bash
+alethia alerts raised list
+alethia alerts raised list --status every --all -o json
+```
+
+Columns: **ID**, **Severity**, **Status**, **Alert**, **Project**, **Environment**, **Events**,
+**Last**. With no `--status` it lists the alerts not yet resolved (`open`, `acknowledged`,
+`snoozed`); `--status every` lists the resolved ones too. At a terminal with no filter given, you are
+asked which. One page is printed: `--limit` sets its size (at most 100), `--cursor` takes the value
+printed under the table, and `--all` prints every page. The command takes no input of its own beyond
+these filters.
+
+## `alethia alerts raised get`
+
+Shows one alert in full: what raised it, what it is about, where it stands and when it changed, the
+last thing it said, and the console page where a person acts on it.
+
+```bash
+alethia alerts raised get
+alethia alerts raised get 0f6c2b1e-7d4a-4c39-8e5b-2a9d3f71c6e0 -o json
+```
+
+{/* fieldspec: alethia alerts raised get */}
+
+| Field | What it is | Set with |
+|-------|------------|----------|
+| Alert | The raised alert to show, by id; omit it to choose from the open ones | `[alert_id]` |
+
 ## `alethia activity`
 
 Reads the active organization's delivery/activity log — every recorded action and denial, newest
