@@ -89,6 +89,9 @@ type TofuCLI struct {
 	stderr io.Writer
 	// grace is the SIGINT→SIGKILL window for a cancelled state-writing command.
 	grace time.Duration
+	// applyStream, when set, makes Apply and Destroy run with -json and write to it instead of
+	// stdout (SetApplyStream).
+	applyStream ApplyStream
 	// stdout is the configured lifecycle log writer (plan/apply/destroy stream here).
 	// Output() temporarily redirects the tofu process off this writer to io.Discard so
 	// un-redacted `output -json` values (kubeconfig, talosconfig, DB passwords, tokens)
@@ -353,6 +356,30 @@ func (t *TofuCLI) PlanDestroy(ctx context.Context, varFile, planOutFile string) 
 	return t.tf.Plan(ctx, opts...)
 }
 
+// ApplyStream receives the output of `tofu apply -json` and `tofu destroy -json`: it logs each
+// event's sentence and records the per-resource progress (jobctl.TofuStream). Under -json, tofu
+// prints its error diagnostics on stdout, so the stream hands them back for the command's error,
+// where the failure classifiers (ClassifyApplyError, ClassifyCapacityError) read them.
+type ApplyStream interface {
+	io.Writer
+	Flush()
+	Diagnostics() string
+}
+
+// SetApplyStream makes the next Apply and Destroy run with -json, writing to s. Nil restores the
+// plain output. A TofuCLI is used serially within one job, so this is not guarded.
+func (t *TofuCLI) SetApplyStream(s ApplyStream) {
+	t.applyStream = s
+}
+
+// withJSON inserts -json after the subcommand when an apply stream is set.
+func (t *TofuCLI) withJSON(args []string) []string {
+	if t.applyStream == nil {
+		return args
+	}
+	return append([]string{args[0], "-json"}, args[1:]...)
+}
+
 // Apply runs `tofu apply` on a saved plan. A cancelled ctx interrupts it gracefully and waits for
 // it to exit (runStateWriting).
 func (t *TofuCLI) Apply(ctx context.Context, planFile string) error {
@@ -364,7 +391,7 @@ func (t *TofuCLI) Apply(ctx context.Context, planFile string) error {
 		"-lock=true", "-parallelism=10", "-refresh=true"}
 	args = append(args, t.forgetTolerantArgs()...)
 	args = append(args, planFile)
-	return t.runStateWriting(ctx, args...)
+	return t.runStateWriting(ctx, t.withJSON(args)...)
 }
 
 // forgetTolerantMinVersion is the first OpenTofu release with both `lifecycle { destroy = false }`
@@ -413,7 +440,7 @@ func (t *TofuCLI) Destroy(ctx context.Context, varFile string) error {
 	}
 	args = append(args, "-lock=true", "-parallelism=10", "-refresh=true")
 	args = append(args, t.forgetTolerantArgs()...)
-	return t.runStateWriting(ctx, args...)
+	return t.runStateWriting(ctx, t.withJSON(args)...)
 }
 
 // stateWritingIODrain bounds how long a state-writing command's output is still drained after the
@@ -447,6 +474,13 @@ func (t *TofuCLI) runStateWriting(ctx context.Context, args ...string) error {
 	cmd.Dir = t.workDir
 	cmd.Env = stateWritingEnv(os.Environ())
 	cmd.Stdout = t.stdout
+	// errText is what the command's error carries: its stderr, plus — under -json — the error
+	// diagnostics tofu printed on stdout instead.
+	errText := func() string { return errBuf.String() }
+	if s := t.applyStream; s != nil {
+		cmd.Stdout = s
+		errText = func() string { s.Flush(); return errBuf.String() + s.Diagnostics() }
+	}
 	cmd.Stderr = io.MultiWriter(t.stderr, &errBuf)
 	cmd.WaitDelay = stateWritingIODrain
 	setOwnProcessGroup(cmd)
@@ -461,7 +495,7 @@ func (t *TofuCLI) runStateWriting(ctx context.Context, args ...string) error {
 
 	select {
 	case err := <-exited:
-		return stateWritingResult(err, errBuf.String())
+		return stateWritingResult(err, errText())
 	case <-ctx.Done():
 	}
 
@@ -478,7 +512,7 @@ func (t *TofuCLI) runStateWriting(ctx context.Context, args ...string) error {
 		killProcessGroup(cmd)
 		exitErr = <-exited
 	}
-	return fmt.Errorf("tofu %s cancelled: %w", args[0], errors.Join(ctx.Err(), stateWritingResult(exitErr, errBuf.String())))
+	return fmt.Errorf("tofu %s cancelled: %w", args[0], errors.Join(ctx.Err(), stateWritingResult(exitErr, errText())))
 }
 
 // stateWritingResult turns a state-writing command's Wait error into the error Apply/Destroy
