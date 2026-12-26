@@ -177,9 +177,10 @@ describe("registry card facts", () => {
 		expect(labels).toEqual(["Service", "Tags", "Scanning"]);
 	});
 
-	// A pluggable connector REPLACES the cloud's registry (compose.go sets registry_provider, which
-	// switches the native ECR/AR/ACR off). Keeping "Service: ECR" would name a service this project
-	// does not use, and Tags/Scanning are ECR/GAR/ACR features the connector's registry ignores.
+	// A row set to a connector gets no ECR/AR/ACR repository of its own: it is a pull credential for
+	// the connector's registry (the cloud's registry stays beside it, compose.go). Keeping "Service:
+	// ECR" would name a repository that does not exist, and Tags/Scanning are ECR/GAR/ACR features
+	// the connector's registry ignores.
 	it("names the connector and its host once one is selected", () => {
 		const out = facts({
 			name: "apps",
