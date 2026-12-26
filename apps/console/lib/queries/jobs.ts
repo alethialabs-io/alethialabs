@@ -24,11 +24,19 @@
 // previous page's last row by `(created_at truncated to ms, id)` — the shared keyset codec
 // (`lib/queries/keyset.ts`) — so the oldest job in a scope is as reachable as the newest.
 
-import { and, count, eq, gte, ilike, inArray, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, type SQL, sql } from "drizzle-orm";
 import type { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
 import { cloudIdentities, jobs, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import { provisionJobStatus, provisionJobType } from "@/lib/db/schema/enums";
+import {
+	ATTENTION_CANDIDATE_CAP,
+	ATTENTION_QUEUED_MS,
+	ATTENTION_WINDOW_MS,
+	type Attention,
+	attentionGroup,
+	type LatestApproval,
+} from "@/lib/jobs/attention";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { type FacetOption, narrowTo, searchTerm } from "@/lib/queries/facets";
 import {
@@ -80,9 +88,32 @@ export interface JobsFacets {
 	authors: FacetOption[];
 	envs: FacetOption[];
 	projects: FacetOption[];
+	/** The job statuses, plus the derived {@link JOB_DRIFT_STATUS} when any drift check found drift. */
 	statuses: FacetOption[];
 	types: FacetOption[];
 }
+
+/**
+ * The status filter value that is not a column value: a drift check that found drift
+ * (`execution_metadata.drift_posture.drifted > 0`). It is a SUCCESS in `jobs.status` — the check
+ * ran — and the list still lets a reader ask for exactly the checks that found something.
+ */
+export const JOB_DRIFT_STATUS = "drift";
+
+/**
+ * What the list pins above its day groups (Jobs final design §0), read on the FIRST page beside the
+ * facets and refreshed with it (`KeysetListPage.pinned`). Unlike the facets it honours the filters — a reader who narrowed the
+ * list to one project sees that project's attention rows only — but never the cursor: a failure
+ * three pages down still needs attention on page one.
+ */
+export interface JobsPinned {
+	/** The "Needs attention" group, ranked (`attentionGroup`), uncapped up to the candidate cap. */
+	attention: Array<{ row: JobListRow; attention: Attention }>;
+	/** Jobs queued or running now, newest first — the "Running now" group, minus any attention row. */
+	running: JobListRow[];
+}
+
+
 
 /** Parse an ISO bound; undefined when absent/invalid (an invalid bound must not 500). */
 function parseBound(iso?: string): Date | undefined {
@@ -112,6 +143,53 @@ function asFacetOptions(tally: FacetTally): FacetOption[] {
 /** The list's sort key: created_at truncated to ms — read by the ORDER BY and the cursor alike. */
 const jobSortKey = keysetSortKey(jobs.created_at);
 
+// THE CORRELATED READS. Written as raw SQL with the outer table spelled `"jobs"`, never as
+// `${jobs.id}`: drizzle renders a column inside a select-list `sql` template UNQUALIFIED, so
+// `aa.plan_job_id = ${jobs.id}` would compare the subquery's own column to itself and decorrelate.
+// Every inner table carries an alias for the same reason. RLS applies to each inner read, so none
+// of them can see a row the reader could not.
+
+/**
+ * The newest approval request on this plan (S3): its id, status and expiry, nothing else — the
+ * requester's note is untrusted text and the list has no use for it. Answered by
+ * `idx_apply_approvals_plan_job`; null for every job nobody asked to apply.
+ */
+const latestApproval = sql<LatestApproval | null>`(
+	select json_build_object('id', aa.id, 'status', aa.status, 'expires_at', aa.expires_at)
+	from apply_approvals aa
+	where aa.plan_job_id = "jobs"."id"
+	order by aa.created_at desc
+	limit 1
+)`;
+
+/** True when a drift check recorded drifted resources. Guarded, so a malformed value reads false, never a 500. */
+const driftFound = sql<boolean>`(case
+	when jsonb_typeof("jobs"."execution_metadata" -> 'drift_posture' -> 'drifted') = 'number'
+	then ("jobs"."execution_metadata" -> 'drift_posture' ->> 'drifted')::numeric > 0
+	else false
+end)`;
+
+/**
+ * True when something later answered this job (the attention rule's "not re-run yet" and "no later
+ * check"): for a failure, a later plan or deploy of the same environment — a re-plan, whichever
+ * surface started it; for a drift check, a later drift check or deploy of it. False for any other job.
+ */
+const followedUp = sql<boolean>`(case
+	when "jobs"."status" = 'FAILED' then exists (
+		select 1 from jobs later
+		where later.environment_id = "jobs"."environment_id"
+			and later.job_type in ('PLAN', 'DEPLOY')
+			and later.created_at > "jobs"."created_at"
+	)
+	when "jobs"."job_type" = 'DETECT_DRIFT' then exists (
+		select 1 from jobs later
+		where later.environment_id = "jobs"."environment_id"
+			and later.job_type in ('DETECT_DRIFT', 'DEPLOY')
+			and later.created_at > "jobs"."created_at"
+	)
+	else false
+end)`;
+
 /** The scope predicate, built once and handed to both passes. */
 function scopePredicate(scope: JobsScope): SQL | undefined {
 	return and(scope.visible, scope.projectId ? eq(jobs.project_id, scope.projectId) : undefined);
@@ -120,6 +198,10 @@ function scopePredicate(scope: JobsScope): SQL | undefined {
 /** The filter predicates — the rows pass only. */
 function filterPredicates(query: JobsFilterQuery): (SQL | undefined)[] {
 	const statuses = narrowTo(provisionJobStatus.enumValues, query.statuses);
+	const drift = query.statuses?.includes(JOB_DRIFT_STATUS) === true;
+	// "drift" widens the status filter like any other value: FAILED + drift is failures OR findings.
+	const statusFilter =
+		statuses && drift ? or(inArray(jobs.status, statuses), driftFound) : statuses ? inArray(jobs.status, statuses) : drift ? driftFound : undefined;
 	const types = narrowTo(provisionJobType.enumValues, query.types);
 	const from = parseBound(query.from);
 	const to = parseBound(query.to);
@@ -131,7 +213,7 @@ function filterPredicates(query: JobsFilterQuery): (SQL | undefined)[] {
 		query.authors?.length ? inArray(jobs.user_id, query.authors) : undefined,
 		query.envs?.length ? inArray(jobs.environment_id, query.envs) : undefined,
 		query.projects?.length ? inArray(jobs.project_id, query.projects) : undefined,
-		statuses ? inArray(jobs.status, statuses) : undefined,
+		statusFilter,
 		types ? inArray(jobs.job_type, types) : undefined,
 		like
 			? or(
@@ -145,8 +227,12 @@ function filterPredicates(query: JobsFilterQuery): (SQL | undefined)[] {
 	];
 }
 
-/** The rows pass: one page of filtered jobs strictly after the cursor, with the joined names. */
-function rowsPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, page: KeysetPageRequest) {
+/**
+ * The joined read every list row comes from: the job and the names the row shows, the plan's newest
+ * approval request (S3) and whether a later job answered it. The rows pass and the pinned pass both
+ * start here, so a pinned row and a listed row are the same shape.
+ */
+function listRead(tx: Tx) {
 	return tx
 		.select({
 			job: jobs,
@@ -158,23 +244,65 @@ function rowsPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, page: Keyset
 			cloud_identity_status: cloudIdentities.status,
 			environment_name: projectEnvironments.name,
 			environment_stage: projectEnvironments.stage,
+			latest_approval: latestApproval,
+			followed_up: followedUp,
 		})
 		.from(jobs)
 		.leftJoin(projects, eq(jobs.project_id, projects.id))
 		.leftJoin(runners, eq(jobs.runner_id, runners.id))
 		.leftJoin(cloudIdentities, eq(jobs.cloud_identity_id, cloudIdentities.id))
-		.leftJoin(projectEnvironments, eq(jobs.environment_id, projectEnvironments.id))
+		.leftJoin(projectEnvironments, eq(jobs.environment_id, projectEnvironments.id));
+}
+
+/** The rows pass: one page of filtered jobs strictly after the cursor, with the joined names. */
+function rowsPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, page: KeysetPageRequest) {
+	return (
+		listRead(tx)
+			.where(and(scopePredicate(scope), ...filterPredicates(query), keysetAfter(jobSortKey, jobs.id, page.cursor)))
+			// `id` breaks ties, so two jobs created in the same millisecond keep one order and a page
+			// boundary between them neither skips nor repeats a job.
+			.orderBy(...keysetOrderBy(jobSortKey, jobs.id))
+			.limit(keysetFetchLimit(page.limit))
+	);
+}
+
+/**
+ * The attention candidates: scope + filters + any job that MIGHT qualify, oldest first, capped. The
+ * SQL only narrows — `attentionGroup` (lib/jobs/attention.ts) is the rule, so the boundaries
+ * (24 h, 2 min, an approval's expiry, "followed up") are decided in one place and tested there.
+ */
+function attentionPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, now: Date) {
+	// Two windows back on created_at: a job created 30 h ago that FINISHED 20 h ago is inside the rule's
+	// window (it reads completed_at); the rule then drops whatever this slack let through.
+	const candidateSince = new Date(now.getTime() - 2 * ATTENTION_WINDOW_MS);
+	const queuedBefore = new Date(now.getTime() - ATTENTION_QUEUED_MS);
+	const waiting = sql`exists (
+		select 1 from apply_approvals pending
+		where pending.plan_job_id = "jobs"."id" and pending.status = 'pending' and pending.expires_at > ${now}
+	)`;
+	return listRead(tx)
 		.where(
 			and(
 				scopePredicate(scope),
 				...filterPredicates(query),
-				keysetAfter(jobSortKey, jobs.id, page.cursor),
+				or(
+					and(eq(jobs.job_type, "PLAN"), eq(jobs.status, "SUCCESS"), waiting),
+					and(eq(jobs.status, "FAILED"), gte(jobs.created_at, candidateSince)),
+					and(eq(jobs.status, "QUEUED"), lte(jobs.created_at, queuedBefore)),
+					and(eq(jobs.job_type, "DETECT_DRIFT"), eq(jobs.status, "SUCCESS"), gte(jobs.created_at, candidateSince), driftFound),
+				),
 			),
 		)
-		// `id` breaks ties, so two jobs created in the same millisecond keep one order and a page
-		// boundary between them neither skips nor repeats a job.
-		.orderBy(...keysetOrderBy(jobSortKey, jobs.id))
-		.limit(keysetFetchLimit(page.limit));
+		.orderBy(asc(jobs.created_at), asc(jobs.id))
+		.limit(ATTENTION_CANDIDATE_CAP);
+}
+
+/** The jobs in flight now (queued, claimed, running), newest first, capped — the "Running now" group. */
+function runningPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery) {
+	return listRead(tx)
+		.where(and(scopePredicate(scope), ...filterPredicates(query), inArray(jobs.status, ["QUEUED", "CLAIMED", "PROCESSING"])))
+		.orderBy(desc(jobs.created_at), desc(jobs.id))
+		.limit(ATTENTION_CANDIDATE_CAP);
 }
 
 /** The facet pass: one grouped read over the SCOPE (no filter, no cursor) feeding every facet. */
@@ -189,6 +317,7 @@ function facetPass(tx: Tx, scope: JobsScope) {
 			environment_id: jobs.environment_id,
 			environment_name: projectEnvironments.name,
 			environment_stage: projectEnvironments.stage,
+			drift: driftFound,
 			jobs: count(),
 		})
 		.from(jobs)
@@ -204,6 +333,7 @@ function facetPass(tx: Tx, scope: JobsScope) {
 			jobs.environment_id,
 			projectEnvironments.name,
 			projectEnvironments.stage,
+			driftFound,
 		);
 }
 
@@ -231,6 +361,7 @@ function tallyFacets(groups: Awaited<ReturnType<typeof facetPass>>): { facets: J
 		);
 		bump(projectF, g.project_id, n, g.project_name);
 		bump(statusF, g.status, n);
+		if (g.drift) bump(statusF, JOB_DRIFT_STATUS, n);
 		bump(typeF, g.job_type, n);
 	}
 	return {
@@ -247,6 +378,7 @@ function tallyFacets(groups: Awaited<ReturnType<typeof facetPass>>): { facets: J
 
 /** One fetched row flattened for the list, the job-snapshot filter kept on every user-facing row. */
 function toListRow(r: Awaited<ReturnType<typeof rowsPass>>[number]) {
+	const approval = r.latest_approval;
 	return {
 		...redactJobRow(r.job),
 		project_name: r.project_name ?? null,
@@ -257,6 +389,10 @@ function toListRow(r: Awaited<ReturnType<typeof rowsPass>>[number]) {
 		cloud_identity_status: r.cloud_identity_status ?? null,
 		environment_name: r.environment_name ?? null,
 		environment_stage: r.environment_stage ?? null,
+		latest_approval: approval
+			? { id: approval.id, status: approval.status, expires_at: new Date(approval.expires_at).toISOString() }
+			: null,
+		followed_up: r.followed_up === true,
 	};
 }
 
@@ -264,29 +400,50 @@ function toListRow(r: Awaited<ReturnType<typeof rowsPass>>[number]) {
 export type JobListRow = ReturnType<typeof toListRow>;
 
 /**
+ * The pinned groups for the first page: the attention candidates run through the rule, and the jobs
+ * in flight minus any job already pinned for attention (a job appears once).
+ */
+async function pinnedPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, now: Date): Promise<JobsPinned> {
+	const [candidates, inFlight] = await Promise.all([attentionPass(tx, scope, query, now), runningPass(tx, scope, query)]);
+	const attention = attentionGroup(candidates.map(toListRow), now.getTime()).map(({ job, attention: a }) => ({
+		row: job,
+		attention: a,
+	}));
+	const pinnedIds = new Set(attention.map((a) => a.row.id));
+	const running = inFlight.map(toListRow).filter((row) => !pinnedIds.has(row.id));
+	return { attention, running };
+}
+
+/**
  * One page of the jobs list (lib/query/README.md → "Paging"): at most `page.limit` jobs strictly
  * after `page.cursor`, newest first (ties by id), with `nextCursor` exact (one extra row read), and —
- * on the FIRST page only — the facet pass over the unfiltered scope and `universeEmpty`.
+ * on the FIRST page only — the facet pass over the unfiltered scope, `universeEmpty`, and the
+ * pinned groups ({@link JobsPinned}).
  *
- * Nothing here is unbounded: the rows pass reads `limit + 1` rows, and the facet pass returns one
- * row per distinct (status, type, author, project, environment), not one per job.
+ * Nothing here is unbounded: the rows pass reads `limit + 1` rows, the facet pass returns one row
+ * per distinct (status, type, author, project, environment, drift), and each pinned pass reads at
+ * most `ATTENTION_CANDIDATE_CAP` rows.
  */
 export async function queryJobsPage(
 	tx: Tx,
 	scope: JobsScope,
 	query: JobsFilterQuery,
 	page: KeysetPageRequest,
-): Promise<KeysetListPage<JobListRow, JobsFacets>> {
+	now: Date = new Date(),
+): Promise<KeysetListPage<JobListRow, JobsFacets, JobsPinned>> {
 	const firstPage = page.cursor === undefined;
-	// Both passes are handed to ONE `Promise.all`, rows first: they run concurrently on the
-	// transaction, and a later page issues the rows pass alone.
-	const [fetched, groups] = await Promise.all([
+	// Every pass is handed to ONE `Promise.all`, rows first: they run concurrently on the
+	// transaction, and a later page issues the rows pass alone. The pinned passes start one microtask
+	// later, so the rows and facet reads are always issued first and in that order.
+	const [fetched, groups, pinned] = await Promise.all([
 		rowsPass(tx, scope, query, page),
 		firstPage ? facetPass(tx, scope) : null,
+		firstPage ? Promise.resolve().then(() => pinnedPass(tx, scope, query, now)) : null,
 	]);
 	const cut = keysetPage(fetched, page.limit, (r) => ({ at: r.job.created_at, id: r.job.id }));
 	return keysetListPage(
 		{ rows: cut.rows.map(toListRow), nextCursor: cut.nextCursor },
 		groups === null ? null : tallyFacets(groups),
+		pinned,
 	);
 }

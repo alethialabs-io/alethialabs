@@ -71,7 +71,8 @@
 		"PROCESSING": "Processing",
 		"SUCCESS": "Success",
 		"FAILED": "Failed",
-		"CANCELLED": "Cancelled"
+		"CANCELLED": "Cancelled",
+		"drift": "Drift found"
 	},
 	"metadata": {
 		"listTitle": "Jobs",
@@ -102,31 +103,47 @@
 		"createProject": "Create a project",
 		"searchPlaceholder": "Filter by project, environment, or error…",
 		"searchLabel": "Search jobs",
-		"noun": "jobs"
+		"noun": "jobs",
+		"listLabel": "Jobs",
+		"needsAttention": "Needs attention",
+		"oldestWaitFirst": "Oldest wait first",
+		"runningNow": "Running now",
+		"today": "Today",
+		"yesterday": "Yesterday",
+		"moreAttention": "{count, plural, one {# more needs attention} other {# more need attention}}",
+		"scheduledChecks": "{count, plural, one {# scheduled check passed} other {# scheduled checks, all passed}}",
+		"checksProbes": "Cluster probes",
+		"checksDrift": "Drift checks",
+		"checksMixed": "Probes and drift checks",
+		"prod": "prod",
+		"scheduled": "Scheduled check",
+		"approval": {
+			"approved": "approved",
+			"rejected": "rejected",
+			"expired": "request expired",
+			"superseded": "superseded",
+			"consumed": "deployed"
+		},
+		"attention": {
+			"waiting": "Waiting for approval",
+			"left": "{duration} left",
+			"expired": "expired",
+			"failed": "Failed {ago} · not re-run yet",
+			"queued": "Queued {duration} · no runner can take it",
+			"drift": "{count, plural, one {# resource drifted} other {# resources drifted}} from the last deploy",
+			"driftStatus": "Drift found"
+		}
 	},
 	"facets": {
-		"author": "Author",
+		"author": "Started by",
 		"environment": "Environment",
 		"project": "Project",
 		"status": "Status",
 		"type": "Type"
 	},
-	"columns": {
-		"type": "Type",
-		"status": "Status",
-		"project": "Project",
-		"runner": "Runner",
-		"environment": "Environment",
-		"initiated": "Initiated",
-		"openProject": "Open project"
-	},
 	"duration": {
 		"neverStarted": "Never started",
 		"neverStartedWaited": "Never started · waited {duration}"
-	},
-	"author": {
-		"unknown": "Unknown",
-		"initiatedBy": "Initiated by {name}"
 	},
 	"detail": {
 		"sections": {
