@@ -20,7 +20,7 @@
     "cli_reachable_commands": 236,
     "cli_runnable": 189,
     "cli_groups_only": 47,
-    "cli_hidden_literals": 3,
+    "cli_hidden_literals": 4,
     "cli_flag_declarations": 519,
     "cli_top_level": 56,
     "cli_exit_codes": 14,
@@ -399,6 +399,7 @@
     "error_codes_source": "apps/cli/pkg/clierr/registry.go",
     "hidden_literals": [
       {"var":"configExportCmd","file":"apps/cli/cmd/config.go"},
+      {"var":"connectorCivoCmd","file":"apps/cli/cmd/connector_civo.go"},
       {"var":"projectApplyCmd","file":"apps/cli/cmd/project_apply.go"},
       {"var":"projectPlanCmd","file":"apps/cli/cmd/project_plan.go"}
     ],
