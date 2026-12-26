@@ -314,7 +314,7 @@ function UiChangesBar({
 				}}
 				title="Discard staged changes?"
 				description={`This puts the board back to the saved design and drops ${countOf(pendingCount, "pending change")}. It cannot be undone.`}
-				confirmLabel="Discard"
+				confirmLabel="Discard changes"
 			/>
 		</div>
 	);

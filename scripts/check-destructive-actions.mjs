@@ -199,6 +199,28 @@ export const DESTROY_CLASS_REQUIRED = [
 /** A board reference: `#` and a number. */
 const ISSUE_REF = /^#\d+$/;
 
+/**
+ * The confirmation ladder's rungs (feedback system #10094, SPEC §3). `undo` is rung 0 (no dialog; the
+ * control reverses in place or a toast offers Undo backed by a server reversal), `confirm` rung 1,
+ * `typed` rung 2, `typed-consequences` rung 3; `staged` is a draft whose save bar decides.
+ */
+export const RUNGS = new Set(["undo", "confirm", "typed", "typed-consequences", "staged"]);
+
+/** Which `confirm` shapes stand for each rung: a rung and a confirm that disagree are a move owed. */
+export const RUNG_CONFIRMS = {
+	undo: new Set(["undo", "none"]),
+	confirm: new Set(["alert-dialog", "confirm-dialog", "popover"]),
+	typed: new Set(["typed"]),
+	"typed-consequences": new Set(["typed"]),
+	staged: new Set(["staged"]),
+};
+
+/** A confirm button that is a bare verb, with no noun (SPEC §3: the button repeats the title's verb and noun). */
+export const BARE_VERB = /^(Delete|Remove|Disconnect|Discard|Detach)$/;
+
+/** The page lanes another build owns; a ladder debt on their surface names one (`lane:`). */
+export const LADDER_LANES = new Set(["jobs", "approvals", "evidence", "alerts", "connectors"]);
+
 /** The production-sweep classifications `.claude/skills/console-prod-qa/SKILL.md` knows how to act on. */
 const PROD_QA = new Set(["open-cancel", "own-rows-only", "skip"]);
 
@@ -587,6 +609,7 @@ export function census({ registry, sites, refusals = [], floor = SITE_FLOOR, rea
 		}
 
 		problems.push(...confirmClassProblems(id, c));
+		problems.push(...rungProblems(id, c));
 
 		const mutation = String(c.mutation ?? "");
 		if (!mutation.trim()) {
@@ -792,6 +815,72 @@ export function confirmClassProblems(id, c) {
 }
 
 /**
+ * The ladder rung of one entry (#10094, SPEC §3 and §7). Every problem is tagged `(ladder)`.
+ *
+ *   · `rung` is REQUIRED and one of {@link RUNGS}. `class: destroy` ⇒ `typed-consequences`.
+ *   · `reversible: true` ⇒ `undo`: an action with an exact server reversal may not sit behind a dialog.
+ *   · The rung must agree with `confirm` ({@link RUNG_CONFIRMS}), or name the board unit that moves
+ *     the control as `rung_by: "#<n>"`. Debt, not exemption, in BOTH directions: `rung_by` on an
+ *     entry that already agrees is refused.
+ *   · `confirm_action` may not be a bare verb ({@link BARE_VERB}), or names the unit that renames it
+ *     as `label_by: "#<n>"`; refused once the label has its noun.
+ *   · `lane`, when present, is one of {@link LADDER_LANES}: whose surface the debt waits on.
+ *
+ * BOUND, stated: the rung is assigned by hand, as `class: destroy` is. Whether a control's real dialog
+ * is the rung it declares is the live spec's to prove; whether an action is truly reversible is a
+ * review question, and an untagged reversible action is not caught.
+ *
+ * @param {string} id
+ * @param {Record<string, any>} c
+ * @returns {string[]}
+ */
+export function rungProblems(id, c) {
+	/** @type {string[]} */
+	const problems = [];
+	const tag = (/** @type {string} */ m) => problems.push(`${id}: (ladder) ${m}`);
+	const rung = c.rung === undefined ? "" : String(c.rung).trim();
+	const confirm = String(c.confirm ?? "");
+	const rungBy = c.rung_by === undefined ? "" : String(c.rung_by).trim();
+	const labelBy = c.label_by === undefined ? "" : String(c.label_by).trim();
+	const label = String(c.confirm_action ?? "").trim();
+
+	if (!rung) {
+		tag("no `rung`. Every entry says which ladder rung it is on: undo | confirm | typed | typed-consequences | staged.");
+		return problems;
+	}
+	if (!RUNGS.has(rung)) {
+		tag(`rung "${rung}" is not one of ${[...RUNGS].join(" | ")}`);
+		return problems;
+	}
+	if (c.class === "destroy" && rung !== "typed-consequences") {
+		tag(`\`class: destroy\` is on rung "${rung}"; the destroy class is rung 3, \`typed-consequences\`.`);
+	}
+	if (c.reversible !== undefined && c.reversible !== true) {
+		tag(`reversible "${String(c.reversible)}" — the only value is \`true\`; delete the line otherwise.`);
+	}
+	if (c.reversible === true && rung !== "undo") {
+		tag(`\`reversible: true\` on rung "${rung}". An action with an exact reversal runs at once and offers Undo; it may not sit behind a dialog.`);
+	}
+	const agrees = RUNG_CONFIRMS[rung]?.has(confirm) ?? false;
+	if (!agrees && !rungBy) {
+		tag(`rung "${rung}" but \`confirm: ${confirm}\`. Move the control to its rung, or record the unit that will as \`rung_by: "#<n>"\`.`);
+	}
+	if (rungBy && !ISSUE_REF.test(rungBy)) tag(`rung_by "${rungBy}" is not a board reference (\`#<n>\`)`);
+	if (rungBy && agrees) tag("`rung_by` on an entry whose `confirm` already matches its rung — the move is done; delete the line.");
+	const bare = BARE_VERB.test(label);
+	if (bare && !labelBy) {
+		tag(`confirm button "${label}" is a bare verb. It repeats the title's verb and noun ("${label} channel"); or record the unit as \`label_by: "#<n>"\`.`);
+	}
+	if (labelBy && !ISSUE_REF.test(labelBy)) tag(`label_by "${labelBy}" is not a board reference (\`#<n>\`)`);
+	if (labelBy && !bare) tag("`label_by` on an entry whose button already has its noun — delete the line.");
+	if (c.lane !== undefined && !LADDER_LANES.has(String(c.lane))) {
+		tag(`lane "${String(c.lane)}" is not one of ${[...LADDER_LANES].join(" | ")}`);
+	}
+	if (c.lane !== undefined && !rungBy && !labelBy) tag("`lane` with no ladder debt to wait on — delete the line.");
+	return problems;
+}
+
+/**
  * The header's census, DERIVED rather than read.
  *
  * The registry opens with a sentence stating how many controls it holds and how they split by
@@ -954,6 +1043,7 @@ function selfTest() {
 		'    control: { role: button, name: "Delete" }',
 		'    reach: [{ section: "Delete project" }]',
 		"    confirm: alert-dialog",
+		"    rung: confirm",
 		"    status: confirmed",
 		"    prod-qa: own-rows-only",
 	].join("\n");
@@ -1038,6 +1128,25 @@ function selfTest() {
 		census({ registry, sites: surfaceSites, floor: 1, read: readerFor(baseSource), required: [] }).some((p) => p.includes("finds no call site it exempts")),
 	);
 
+	// ── the ladder rung (#10094). Each case flips ONE field of a passing row.
+	{
+		/** @param {Record<string, unknown>} c */
+		const ladder = (c) => rungProblems("x", { confirm: "alert-dialog", rung: "confirm", confirm_action: "Delete role", ...c });
+		check("an entry on the rung its confirm stands for passes", ladder({}).length === 0, ladder({}).join(" · "));
+		check("an entry with no rung FAILS", ladder({ rung: undefined }).some((p) => p.includes("no `rung`")));
+		check("an unknown rung FAILS", ladder({ rung: "maybe" }).some((p) => p.includes("is not one of")));
+		check("a destroy-class entry below rung 3 FAILS", ladder({ class: "destroy" }).some((p) => p.includes("destroy class is rung 3")));
+		check("a reversible action behind a dialog FAILS", ladder({ reversible: true }).some((p) => p.includes("may not sit behind a dialog")));
+		check("a rung its confirm disagrees with FAILS", ladder({ rung: "undo" }).some((p) => p.includes("Move the control")));
+		check("…and passes while a unit owns the move", ladder({ rung: "undo", rung_by: "#1" }).length === 0);
+		check("a `rung_by` on an entry already moved FAILS", ladder({ rung_by: "#1" }).some((p) => p.includes("the move is done")));
+		check("a bare-verb confirm button FAILS", ladder({ confirm_action: "Delete" }).some((p) => p.includes("bare verb")));
+		check("…and passes while a unit owns the rename", ladder({ confirm_action: "Delete", label_by: "#1" }).length === 0);
+		check("a `label_by` on a button with its noun FAILS", ladder({ label_by: "#1" }).some((p) => p.includes("already has its noun")));
+		check("a `lane` with no debt FAILS", ladder({ lane: "jobs" }).some((p) => p.includes("no ladder debt")));
+		check("an unknown lane FAILS", ladder({ rung: "undo", rung_by: "#1", lane: "x" }).some((p) => p.includes("is not one of")));
+	}
+
 	// ── the destroy class and `confirm: typed` (#6830). Each case flips ONE field of a passing row.
 	{
 		const row = (/** @type {string[]} */ extra) =>
@@ -1055,7 +1164,9 @@ function selfTest() {
 			].join("\n");
 		/** @param {string[]} extra @param {string[]} [required] */
 		const destroyProblems = (extra, required = ["org.delete"]) =>
-			census({ registry: parseRegistry(row(extra)), sites: [], floor: 0, required }).filter((p) => !p.includes("floor"));
+			census({ registry: parseRegistry(row(extra)), sites: [], floor: 0, required }).filter(
+				(p) => !p.includes("floor") && !p.includes("(ladder)"),
+			);
 		const typedOk = destroyProblems(["confirm: typed", "class: destroy"]);
 		check("a destroy-class entry declaring `confirm: typed` passes", typedOk.length === 0, typedOk.join(" · "));
 		const debtOk = destroyProblems(["confirm: alert-dialog", "class: destroy", 'typed_by: "#6824"']);

@@ -32,6 +32,14 @@ describe("toActionFailure", () => {
 		expect(toActionFailure(undefined, true).error).toEqual({ kind: "network", sent: true });
 	});
 
+	it("calls a failure while the server runs a newer build stale-client (#10094)", () => {
+		expect(toActionFailure(new TypeError("Failed to fetch"), true, true).error).toEqual({ kind: "stale-client" });
+		// A typed failure is never reclassified, and control flow is still rethrown.
+		const failure = new ActionFailure({ kind: "conflict", message: "Taken." });
+		expect(toActionFailure(failure, true, true)).toBe(failure);
+		expect(() => toActionFailure(withDigest("NEXT_REDIRECT;push;/acme;307;"), true, true)).toThrow();
+	});
+
 	it("rethrows Next's control flow untouched", () => {
 		const redirect = withDigest("NEXT_REDIRECT;push;/acme;307;");
 		expect(() => toActionFailure(redirect, true)).toThrow(redirect);
@@ -57,13 +65,21 @@ describe("isFrameworkControlFlow", () => {
 describe("describeActionError for a network failure", () => {
 	it("says nothing was changed when the request was never sent", () => {
 		expect(describeActionError({ kind: "network", sent: false })).toBe(
-			"You appear to be offline. Nothing was changed.",
+			"Nothing was changed because you're offline. Nothing was sent.",
 		);
 	});
 
 	it("says the change could not be confirmed when the request was sent", () => {
 		expect(describeActionError({ kind: "network", sent: true })).toBe(
-			"We couldn't confirm that change. Check it before trying again.",
+			"Couldn't confirm that the change was made. Check before trying again.",
 		);
+	});
+});
+
+describe("describeActionError's English (logs only; people read the catalogue)", () => {
+	it("says Alethia was updated for a stale client, and names the reference for an unexpected failure", () => {
+		expect(describeActionError({ kind: "stale-client" })).toBe("Couldn't save. Alethia was updated. Reload, then try again.");
+		expect(describeActionError({ kind: "unexpected", ref: "R-1" })).toContain("Reference: R-1");
+		expect(describeActionError({ kind: "unexpected", ref: "R-1" })).not.toMatch(/something went wrong/i);
 	});
 });
