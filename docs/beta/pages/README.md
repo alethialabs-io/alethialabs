@@ -31,15 +31,15 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 18 open parity gaps.
 
-By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
+By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measuring 0 · frozen 0 · tutorial-done 0.
 
 | Page | Route | Plan | Stage | List standard | CLI | MCP | Open gaps |
 |---|---|---|---|---|---|---|---|
 | [Overview](#overview) | `/[org]` | free | `audited` | n/a | 3 | 3 | 0 |
 | [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
-| [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
+| [Jobs](#jobs) | `/[org]/~/jobs` | free | `building` | compliant | 4 | 7 | 3 |
 | [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
 | [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
@@ -119,17 +119,27 @@ Log:
 ### Jobs
 
 - Route: `/[org]/~/jobs`; also `/[org]/~/jobs/[id]`, `/[org]/[project]/jobs`
-- Section: org · Plan: free · Stage: `audited`
+- Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useJobsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Note: /[org]/~/jobs/[id] fails S2 in apps/console/route-states-baseline.yaml, as a recorded decision (the log runs edge to edge, the rest sits in a narrower column).
 - CLI: `jobs list`, `jobs get`, `jobs logs`, `jobs cancel`
 - MCP (remote): `get_job_logs`, `cancel_job`, `wait_for_job`
 - MCP (local): `jobs_list`, `jobs_get`, `jobs_logs`, `jobs_cancel`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/jobs-final-2026-12-26 (direction C, the split triage workspace: Needs attention on top, four tabs, one primary action) · Measurements: not measured · Tutorial: not written
+- Issues: #10093 · PRs: none
+
+Parity gaps:
+
+- [ ] No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart.
+- [ ] `jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.
+- [ ] `jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · designing — Three directions mocked: A (attention cards), B (review stream), C (split triage workspace).
+- 2026-12-26 · design-approved — Founder: take C, with A's Needs attention group on top of the list; the four tabs (Changes, Log, Approval, Details) rebuilt so each carries real content; every modal and hidden detail must work and nothing may sit taking up space.
+- 2026-12-26 · building — #10093: built in the design's eight steps, list first. The server work it needs (runner before-values without sensitive values, phase markers, apply progress, server-side log find and download, approval fields on deploys, requested_via on every job, who can decide, typical duration, re-run lineage) ships with the steps that use it.
 
 <a id="approvals"></a>
 

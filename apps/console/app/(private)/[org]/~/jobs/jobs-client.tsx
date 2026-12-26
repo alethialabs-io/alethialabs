@@ -8,17 +8,23 @@
 // list standard's keyset contract (#7483): `useKeysetList` + `<DataTable keyset>` + its
 // `ListFooter`, so every job in the scope is reachable by scrolling, and no count is shown.
 //
+// THE LIST IS THE TRIAGE LIST of the Jobs final design (2026-12-26, §0): a listbox of two-line
+// rows in groups — Needs attention (the first page's pinned read, ranked by lib/jobs/attention.ts),
+// Running now, then one group per day with passed scheduled checks folded (`checks=1` unfolds them).
+//
 // LIVE. A job that changes is a `jobs` hint on the org's change stream, which invalidates
 // `orpc.jobs.page.key()` — a prefix of this list's infinite key (lib/query/topics.ts). TanStack then
 // re-reads the loaded pages in order from page one, each with the cursor the page before it now
 // ends on, so a job inserted at the top shifts the boundaries instead of breaking them; the join
 // keeps each job id once (`useKeysetList`), so a job seen on two pages mid-refetch is drawn once.
 
-import { DataTable } from "@/components/data-table";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
-import { buildJobColumns, jobHref } from "@/components/jobs/columns";
-import type { JobAuthorInfo } from "@/components/jobs/job-author";
+import { jobHref } from "@/components/jobs/columns";
+import { JobList } from "@/components/jobs/workspace/job-list";
+import { useWorkspaceParams } from "@/components/jobs/workspace/use-workspace-params";
+import { ListFooter } from "@/components/list/list-footer";
+import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
 import { DEFAULT_JOBS_FILTERS, jobsRangeWindow, normalizeJobsQuery } from "@/components/jobs/jobs-query";
 import { displayName } from "@/lib/user-display";
@@ -37,13 +43,12 @@ import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
-import { TooltipProvider } from "@repo/ui/tooltip";
-import { cn } from "@repo/ui/utils";
 import { ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { cn } from "@repo/ui/utils";
 
 /**
  * Jobs list UI. Filters live in the jobs filter store (URL-synced, the date range included); rows
@@ -92,31 +97,22 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 	// from the unfiltered facet universe.
 	const { data: members = [] } = useMembersQuery();
 	const memberById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members]);
-	const authorById = useMemo(
-		() =>
-			new Map<string, JobAuthorInfo>(
-				members.map((m) => [
-					m.userId,
-					{ name: m.name, username: m.username, email: m.email, image: m.image },
-				]),
-			),
-		[members],
-	);
 	/** An author id's display name, or the id until the members have loaded. */
 	const authorLabel = (userId: string): string => {
 		const m = memberById.get(userId);
 		return m ? displayName({ name: m.name, username: m.username, email: m.email }) : userId;
 	};
 
-	const columns = useMemo(
-		() => buildJobColumns({ showProject: !projectId, authorById, orgSlug }),
-		[projectId, authorById, orgSlug],
-	);
+	// The view's own URL state beside the filters: which job is selected and whether the scheduled
+	// checks are unfolded (`?job=`, `?checks=1`).
+	const params = useWorkspaceParams();
+	const [active, setActive] = useState<string | null>(null);
+	const selectedId = params.job ?? active;
 
-	// A plain click anywhere on a row opens the job; the row's Type cell is the job's real link
-	// (`buildJobColumns`), which is what a cmd-, ctrl- or middle-click and "copy link" act on.
-	const handleRowClick = (job: { id: string }) => {
-		router.push(jobHref(orgSlug, job.id));
+	// A click opens the job. A J/K step moves the selection; Enter on it opens it.
+	const handleSelect = (jobId: string, how: "click" | "key") => {
+		if (how === "click") router.push(jobHref(orgSlug, jobId));
+		else setActive(jobId);
 	};
 
 	// `universeEmpty` is the facet pass's answer about the SCOPE — the org, or this project —
@@ -212,16 +208,36 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 					{noMatch ? (
 						<FilterEmpty className="min-h-[50vh]" level={2} noun={t("noun")} onClear={reset} />
 					) : (
-						<TooltipProvider delayDuration={300}>
-							{/* keepPreviousData: the previous filters' rows stay visible, dimmed, while
-							    a filter change fetches its first page (the standard's
-							    isPlaceholderData rule). No fixed-height scroll frame: the footer's
-							    scroll sentinel watches the viewport, so the table must grow with the
-							    page for "scrolled to the end" to mean the end of the rows. */}
-							<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
-								<DataTable columns={columns} keyset={list} onRowClick={handleRowClick} />
+						// keepPreviousData: the previous filters' rows stay visible, dimmed, while a
+						// filter change fetches its first page (the standard's isPlaceholderData rule). A
+						// failed REFRESH keeps the rows under a one-line notice.
+						<div
+							className={cn(
+								"overflow-hidden rounded-md border border-border transition-opacity",
+								list.isPlaceholderData && "opacity-60",
+							)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && selectedId && !params.job && e.target === e.currentTarget.querySelector('[role="listbox"]')) {
+									router.push(jobHref(orgSlug, selectedId));
+								}
+							}}
+						>
+							{list.query.isError && list.query.data !== undefined && (
+								<StaleRefreshNotice slot="jobs-list-stale" onRetry={() => void list.query.refetch()} className="border-b px-4 py-1.5" />
+							)}
+							<JobList
+								list={list}
+								selectedId={selectedId}
+								onSelect={handleSelect}
+								authorLabel={authorLabel}
+								showProject={!projectId}
+								checksOpen={params.checks}
+								onToggleChecks={() => params.set({ checks: !params.checks })}
+							/>
+							<div className="border-t border-border/40 px-3 py-3 empty:hidden">
+								<ListFooter list={list} />
 							</div>
-						</TooltipProvider>
+						</div>
 					)}
 				</>
 			)}
