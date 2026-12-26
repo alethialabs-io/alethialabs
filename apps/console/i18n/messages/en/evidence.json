@@ -5,7 +5,7 @@
 	},
 	"error": {
 		"title": "Evidence didn't load",
-		"description": "We couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
+		"description": "Couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
 		"retry": "Try again"
 	},
 	"empty": {
@@ -16,7 +16,7 @@
 	},
 	"page": {
 		"loadFailedTitle": "Couldn't load evidence",
-		"loadFailedDescription": "Something went wrong fetching your environment evidence. Check your connection and try again.",
+		"loadFailedDescription": "Couldn't load your environments' evidence. Check your connection and try again.",
 		"searchPlaceholder": "Filter by project or environment…",
 		"noun": "environments"
 	},
@@ -248,7 +248,6 @@
 		"titleNone": "Receipt",
 		"emptyTitle": "No receipt yet",
 		"emptyDescription": "A receipt is sealed when a plan or deploy is checked here.",
-		"saved": "Saved as {fileName}",
 		"saveFailed": "Couldn't save the file. Try again.",
 		"titleApply": "Receipt · apply of {day}",
 		"titlePlan": "Receipt · plan of {day}",

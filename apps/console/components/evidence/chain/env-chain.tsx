@@ -9,7 +9,6 @@
 
 import { formatDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
-import { copyText } from "@repo/ui/copy-text";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -32,10 +31,10 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { detectDriftAction, planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { useCopyLink } from "../use-copy-link";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { jobDetailHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
@@ -83,11 +82,13 @@ export function EnvChain({
 	});
 	const place = [cloudLabel(row.provider), row.region, stageLabel(row.stage)].filter(Boolean).join(" · ");
 
+	// Copying the link is confirmed on the menu item itself, which stays open to say so.
+	const link = useCopyLink();
 	/** Copies a link to this chain (the page with this environment selected). */
 	const copyLink = () => {
 		const url = new URL(window.location.href);
 		for (const p of ["open", "phase", "check", "mode", "job", "from"]) url.searchParams.delete(p);
-		void copyText(url.toString()).then((ok) => (ok ? toast.success(t("linkCopied")) : toast.error(t("linkCopyFailed"))));
+		link.copy(url.toString());
 	};
 
 	return (
@@ -110,7 +111,15 @@ export function EnvChain({
 							}
 						/>
 						<DropdownMenuContent align="end">
-							<DropdownMenuItem onSelect={copyLink}>{t("copyLink")}</DropdownMenuItem>
+							<DropdownMenuItem closeOnClick={false} onSelect={copyLink}>
+								<span role="status" aria-live="polite">
+									{link.state === "copied"
+										? t("linkCopied")
+										: link.state === "failed"
+											? t("linkCopyFailed")
+											: t("copyLink")}
+								</span>
+							</DropdownMenuItem>
 							<DropdownMenuItem render={<Link href={projectHref(org, row.projectSlug ?? row.projectId)} />}>
 								{t("openProject")}
 							</DropdownMenuItem>
