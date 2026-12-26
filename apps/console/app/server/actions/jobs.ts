@@ -30,7 +30,8 @@ import { cancelJobAs } from "@/lib/jobs/cancel";
 import { rerunRouteOf } from "@/lib/jobs/operation";
 import { JOB_RERUN_COMPONENT } from "@/lib/jobs/related";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
-import { DEFAULT_EXCEPTION_CAP_HOURS, resolveExceptionEnd } from "@/lib/evidence/exception-policy";
+import { resolveExceptionEnd } from "@/lib/evidence/exception-policy";
+import { readExceptionCapHours } from "@/lib/evidence/pending-exception";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { snapshotWithoutRunnerToken } from "@/lib/runners/lifecycle-token";
 import { log } from "@/lib/observability/log";
@@ -355,7 +356,8 @@ export async function recordVerifyOverride(
 	const actor = await authorize("edit", { type: "job", id: jobId });
 	const owner = actor.userId;
 	// The same length policy as the console's exceptions: at least an hour, at most the org's maximum.
-	const end = resolveExceptionEnd({ hours: ttlHours }, { now: new Date(), capHours: DEFAULT_EXCEPTION_CAP_HOURS });
+	const capHours = await withScope({ ownerId: owner, orgId: actor.orgId }, (tx) => readExceptionCapHours(tx, actor.orgId));
+	const end = resolveExceptionEnd({ hours: ttlHours }, { now: new Date(), capHours });
 	if (!end.ok) throw new Error(`A verification override's length is out of bounds (${end.reason})`);
 	const expiry = end.endsAt.toISOString();
 	// Bound to the addressed org explicitly (RLS also admits the caller's own personal org) and to
