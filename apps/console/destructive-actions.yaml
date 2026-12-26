@@ -114,7 +114,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 70 controls — 70 confirmed
+#   census: 69 controls — 69 confirmed
 
 version: 1
 
@@ -430,11 +430,10 @@ controls:
     route: /[org]/[project]/architecture
     surface: apps/console/components/design-project/canvas/nodes/chart-node.tsx
     mutation: detachByoChartAction
-    control: { role: button, name: "Detach chart" }
+    control: { role: button, name: "Detach chart…" }
     confirm: confirm-dialog
     rung: confirm
-    label_by: "#10094"
-    confirm_action: "Detach"
+    confirm_action: "Detach chart"
     dialog_title: "Detach this chart?"
     fixture: byo-chart
     persona: owner
@@ -751,11 +750,10 @@ controls:
     # (e2e/audit/fixtures-destructive.ts → seedClassification). Each rail row's selection is a real
     # `<button aria-pressed>` named by its label, key and counts (dimension-rail.tsx, since #7235),
     # so a reach step COULD name one if a second dimension were ever seeded.
-    control: { role: button, name: "Delete dimension" }
+    control: { role: button, name: "Delete dimension…" }
     confirm: alert-dialog
     rung: confirm
-    label_by: "#10094"
-    confirm_action: "Delete"
+    confirm_action: "Delete dimension"
     dialog_title: "Delete “<label>”?"
     fixture: classification-dimension
     persona: owner
@@ -771,11 +769,10 @@ controls:
     # the first dimension (classification-manager.tsx: `dims.find(…) ?? dims[0]`), and its detail
     # renders every value row with its own "Delete value" (dimension-detail.tsx) — there was never
     # a value to "select". The audit seeds one dimension holding one value (seedClassification).
-    control: { role: button, name: "Delete value" }
+    control: { role: button, name: "Delete value…" }
     confirm: alert-dialog
     rung: confirm
-    label_by: "#10094"
-    confirm_action: "Delete"
+    confirm_action: "Delete value"
     dialog_title: "Delete “<label>”?"
     fixture: classification-value
     persona: owner
@@ -850,9 +847,8 @@ controls:
     surface: apps/console/components/settings/sso-policy/enforcement-section.tsx
     mutation: setSsoEnforcement
     control: { role: button, name: "Turn on…" }
-    confirm: alert-dialog
+    confirm: typed
     rung: typed-consequences
-    rung_by: "#10094"
     confirm_action: "Require single sign-on"
     dialog_title: "Require single sign-on for <name>?"
     fixture: sso-provider
@@ -1101,28 +1097,6 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: suspends a real person's access; the QA org's only other member is the founder
-
-  - id: members.reactivate
-    route: /[org]/~/settings/members
-    surface: apps/console/components/settings/members/members-table.tsx
-    mutation: setMemberSuspended
-    # A SUSPENDED member's menu — `Reactivate` replaces `Suspend` only for `r.status === "suspended"`,
-    # so this is the one row kind on which the item exists at all.
-    reach: [{ menu: "Manage suspended member" }]
-    control: { role: menuitem, name: "Reactivate" }
-    # Reactivating destroys nothing, and it is registered and confirmed anyway: it is the same
-    # `setMemberSuspended` write on the same menu, and a toggle whose two directions disagree about
-    # whether they ask first teaches the reader that the question is decoration.
-    confirm: confirm-dialog
-    rung: undo
-    rung_by: "#10094"
-    confirm_action: "Reactivate member"
-    dialog_title: "Reactivate this member?"
-    fixture: suspended-member-row
-    persona: team
-    status: confirmed
-    prod-qa: skip
-    reason: the inverse of members.suspend, which is skipped
 
   - id: members.bulk-remove
     route: /[org]/~/settings/members
