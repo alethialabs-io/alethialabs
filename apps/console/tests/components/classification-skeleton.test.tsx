@@ -21,6 +21,7 @@ vi.mock("@/lib/rpc/client", async () => {
 	return {
 		orpc: fakeOrpc({
 			"classification.dimensions": async () => [],
+			"classification.dimensionsPage": async () => ({ rows: [], nextCursor: null, facets: null, universeEmpty: true }),
 			"classification.canEdit": async () => true,
 			"classification.dimensionBreakdown": async () => [],
 		}).orpc,
@@ -48,6 +49,12 @@ import { ClassificationSkeleton } from "@/components/classification/classificati
 import { CLASSIFICATION_TEMPLATES } from "@/components/classification/classification-templates";
 
 const DIMENSIONS_KEY = [["classification", "dimensions"], { input: {}, type: "query" }];
+/** The rail's unsearched walk, under the infinite key `useKeysetList` reads it by. */
+const RAIL_KEY = [["classification", "dimensionsPage"], { input: {}, type: "infinite" }];
+/** A cached rail walk of one page holding `rows`. */
+function railOf(rows: unknown[]) {
+	return { pages: [{ rows, nextCursor: null, facets: null, universeEmpty: rows.length === 0 }], pageParams: [null] };
+}
 const CAN_EDIT_KEY = [["classification", "canEdit"], { input: undefined, type: "query" }];
 
 /** A cached dimension with `values` values, carried by `resourceCount` resources. */
@@ -103,11 +110,22 @@ describe("ClassificationSkeleton (#6320, B2)", () => {
 		expect(detail?.children[1]?.children).toHaveLength(1 + 3 + 1);
 	});
 
+	it("prefers the rail's own cached first page over the pickers' taxonomy", () => {
+		const { container } = renderWith(<ClassificationSkeleton />, [
+			[RAIL_KEY, railOf([dimension("env", 1, 0), dimension("team", 1, 0), dimension("tier", 1, 0)])],
+			[DIMENSIONS_KEY, []],
+			[CAN_EDIT_KEY, true],
+		]);
+		const grid = container.querySelector(".lg\\:grid-cols-\\[296px_1fr\\]");
+		expect(grid).not.toBeNull();
+		expect(grid?.children[0]?.children).toHaveLength(1 + 3);
+	});
+
 	it("draws the blank slate in the manager's own frame and cards", async () => {
 		renderWith(<ClassificationSkeleton />);
 		const skeleton = screen.getByTestId("classification-skeleton-blank");
 		const view = renderWith(<ClassificationManager />, [
-			[DIMENSIONS_KEY, []],
+			[RAIL_KEY, railOf([])],
 			[CAN_EDIT_KEY, true],
 		]);
 		const heading = await view.findByText("Start your taxonomy");
