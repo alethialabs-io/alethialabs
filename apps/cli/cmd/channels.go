@@ -305,10 +305,11 @@ func (d channelDraft) hasDestination() bool {
 
 // missingDestinationErr names the flag this type needs, rather than listing all three.
 func (d channelDraft) missingDestinationErr() error {
-	switch destinationFor(d.Type) {
-	case channelDestEmail:
+	dest := destinationFor(d.Type)
+	if dest == channelDestEmail {
 		return refusal(clierr.CodeInputRequired, "", "an %s channel needs at least one --recipient", d.Type)
-	case channelDestRoutingKey:
+	}
+	if dest == channelDestRoutingKey {
 		return refusal(clierr.CodeInputRequired, "",
 			"a %s channel needs --routing-key, or --routing-key-stdin to read it from stdin", d.Type)
 	}
