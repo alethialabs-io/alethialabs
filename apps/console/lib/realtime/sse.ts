@@ -38,9 +38,14 @@ export function retryFrame(ms: number): string {
 	return `retry: ${Math.max(0, Math.floor(ms))}\n\n`;
 }
 
-/** `hello` — the first event on every stream. */
-export function helloFrame(boot: string, cursor: string): string {
-	return `event: hello\ndata: ${JSON.stringify({ v: PROTOCOL_VERSION, boot, cursor })}\n\n`;
+/**
+ * `hello` — the first event on every stream. `build` is the server's build id when it has one: a
+ * tab compares it with the build that rendered it and, when they differ, says Alethia was updated
+ * (#10094). Omitted when unknown, so the body is exactly what an older client parses.
+ */
+export function helloFrame(boot: string, cursor: string, build?: string | null): string {
+	const body = build ? { v: PROTOCOL_VERSION, boot, cursor, build } : { v: PROTOCOL_VERSION, boot, cursor };
+	return `event: hello\ndata: ${JSON.stringify(body)}\n\n`;
 }
 
 /** `hint` — one invalidation hint. The object is rebuilt from `t` and `id` so no other field can ride along. */
