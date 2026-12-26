@@ -142,9 +142,10 @@ function rowMenuSubject(r: MemberRowView, t: MembersT): string {
 /**
  * A destructive members action a person has asked for but not yet confirmed.
  *
- * SIX of this table's controls reached the mutation on a bare click — removing a member (1),
- * cancelling an invitation (2), suspending (3), reactivating (4), and the two bulk actions (5, 6) —
- * which is why the union below has six variants. Each is recorded in
+ * Five of this table's controls take something away — removing a member (1), cancelling an
+ * invitation (2), suspending (3), and the two bulk actions (4, 5) — which is why the union below has
+ * five variants. Reactivating gives access back, so it runs on the click with no question and no
+ * toast: the row's status pill is the confirmation (confirmation ladder, #10094). Each is recorded in
  * `apps/console/destructive-actions.yaml` (`members.*`), and each now opens the console's ONE
  * confirmation, `ConfirmAction`. Held as a single discriminated union rather than six booleans: the
  * dialog is one component, so its copy has to be derived from one value, and six independent flags
@@ -154,7 +155,6 @@ type PendingMemberAction =
   | { kind: "remove"; memberId: string; who: string }
   | { kind: "cancel-invite"; invitationId: string; who: string }
   | { kind: "suspend"; memberId: string; who: string }
-  | { kind: "reactivate"; memberId: string; who: string }
   | { kind: "bulk-remove"; count: number }
   | { kind: "bulk-suspend"; count: number };
 
@@ -207,12 +207,6 @@ function confirmCopy(pending: PendingMemberAction, t: MembersT): ConfirmCopy {
         title: t("confirm.suspendTitle"),
         description: t("confirm.suspendDescription", { who: pending.who }),
         confirmLabel: t("confirm.suspendLabel"),
-      };
-    case "reactivate":
-      return {
-        title: t("confirm.reactivateTitle"),
-        description: t("confirm.reactivateDescription", { who: pending.who }),
-        confirmLabel: t("confirm.reactivateLabel"),
       };
     case "bulk-remove":
       return {
@@ -289,6 +283,8 @@ interface MembersCells {
   canManage: boolean;
   /** Re-sends a pending invitation (no confirmation: it removes nothing). */
   resend: (row: MemberRowView) => void;
+  /** Gives a suspended member access back (no confirmation: it removes nothing). */
+  reactivate: (memberId: string) => void;
   /** Row keys with a write in flight: their controls are disabled until it settles. */
   busy: ReadonlySet<string>;
   selected: ReadonlySet<string>;
@@ -551,7 +547,7 @@ function resendReason(r: MemberRowView, t: MembersT): string | null {
  * viewer's own: suspending or removing yourself from this table is not something it offers.
  */
 function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
-  const { askFor, busy, resend } = useMembersCells();
+  const { askFor, busy, resend, reactivate } = useMembersCells();
   const t = useTranslations("settings.members");
   const r = row.original;
   if (r.kind === "member" && r.role === "owner") return null;
@@ -582,9 +578,7 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
             <>
               {r.status === "suspended" ? (
                 <DropdownMenuItem
-                  onClick={() =>
-                    askFor({ kind: "reactivate", memberId: r.refId, who: r.name })
-                  }
+                  onClick={() => reactivate(r.refId)}
                 >
                   {t("reactivate")}
                 </DropdownMenuItem>
@@ -864,21 +858,22 @@ export function MembersTable() {
   const roleChange = useActionMutation(
     ({ memberId, role }: { memberId: string; role: OrgRole }) =>
       viaAuth(() => authClient.organization.updateMemberRole({ memberId, role })),
-    { invalidates: MEMBERS_READS, successMessage: t("roleUpdated") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const removal = useActionMutation(
     ({ memberId }: { memberId: string }) =>
       viaAuth(() => authClient.organization.removeMember({ memberIdOrEmail: memberId })),
-    { invalidates: MEMBERS_READS, successMessage: t("memberRemoved") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const cancellation = useActionMutation(
     ({ invitationId }: { invitationId: string }) =>
       viaAuth(() => authClient.organization.cancelInvitation({ invitationId })),
-    { invalidates: MEMBERS_READS, successMessage: t("invitationRevoked") },
+    { invalidates: MEMBERS_READS, outcome: { on: "screen" } },
   );
   const suspension = useActionMutation(setMemberSuspended, {
     invalidates: MEMBERS_READS,
-    successMessage: (d) => (d.suspended ? t("memberSuspended") : t("memberReactivated")),
+    // The row's status pill changes in place.
+    outcome: { on: "screen" },
   });
   // Re-sending repeats the invitation at its role: Better Auth refreshes the pending row's expiry and
   // sends the email again rather than creating a second invitation.
@@ -887,7 +882,7 @@ export function MembersTable() {
       viaAuth(() => authClient.organization.inviteMember({ email, role, resend: true })),
     {
       invalidates: MEMBERS_READS,
-      successMessage: t("invitationResent"),
+      outcome: { on: "elsewhere", say: () => t("invitationResent") },
     },
   );
   const bulk = useActionMutation(
@@ -899,7 +894,7 @@ export function MembersTable() {
     },
     {
       invalidates: MEMBERS_READS,
-      successMessage: (d) => t("rowsUpdated", { count: d.done }),
+      outcome: { on: "elsewhere", say: (d) => t("rowsUpdated", { count: d.done }) },
       onSuccess: () => setSelected(new Set()),
     },
   );
@@ -1071,8 +1066,6 @@ export function MembersTable() {
         return cancellation.mutateAsync({ invitationId: pending.invitationId });
       case "suspend":
         return suspension.mutateAsync({ memberId: pending.memberId, suspended: true });
-      case "reactivate":
-        return suspension.mutateAsync({ memberId: pending.memberId, suspended: false });
       case "bulk-remove":
         return bulkRemove();
       case "bulk-suspend":
@@ -1092,10 +1085,17 @@ export function MembersTable() {
     },
     [resendInvite],
   );
+  // `mutate` is stable across renders; the mutation object around it is not.
+  const setSuspended = suspension.mutate;
+  const reactivate = useCallback(
+    (memberId: string) => setSuspended({ memberId, suspended: false }),
+    [setSuspended],
+  );
   const cells = useMemo<MembersCells>(
     () => ({
       canManage,
       resend,
+      reactivate,
       busy: busyKeys,
       selected: visibleSelected,
       toggle,
@@ -1103,7 +1103,7 @@ export function MembersTable() {
       changeRole,
       classMap,
     }),
-    [canManage, resend, busyKeys, visibleSelected, toggle, askFor, changeRole, classMap],
+    [canManage, resend, reactivate, busyKeys, visibleSelected, toggle, askFor, changeRole, classMap],
   );
 
   // Pending is the route skeleton's shape, not a second, different one (B2). The route prefetches

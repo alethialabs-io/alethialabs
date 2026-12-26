@@ -63,6 +63,7 @@
 		"pause": "Пауза",
 		"resume": "Продължете",
 		"delete": "Изтрийте",
+		"deleteConfirm": "Изтрийте pool",
 		"deleteTitle": "Да изтрием ли pool {name}?",
 		"deleteDescription": "При следващото си минаване контролерът освобождава и маха runners-ите на този pool. Това не може да се отмени.",
 		"deleting": "Трием…",
@@ -174,6 +175,7 @@
 		"destroyConsequenceCloud": "Всеки cloud ресурс, с който е пуснат този runner, се премахва.",
 		"destroyConsequenceRunner": "Runner-ът се изтрива и вече не получава jobs.",
 		"remove": "Премахнете",
+		"removeConfirm": "Премахнете runner",
 		"removeTitle": "Да премахнем ли runner „{name}“?",
 		"removeDescription": "Runner-ът се маха от този списък и вече не получава jobs. Машината, на която върви, не се пипа. Това не може да се отмени.",
 		"removing": "Премахваме…"
