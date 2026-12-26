@@ -725,7 +725,7 @@ describe("ReviewView: a plan that has been deployed", () => {
 		);
 		expect(within(links).getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
 			"href",
-			`/acme/~/evidence?selected=${ENVIRONMENT}&tab=receipt`,
+			`/acme/~/evidence?env=${ENVIRONMENT}&open=receipt`,
 		);
 	});
 

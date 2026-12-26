@@ -26,11 +26,11 @@
 #
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
-  F1: 48
-  F2: 166
+  F1: 47
+  F2: 170
   F3: 13
   F4: 7
-  F5: 183
+  F5: 179
   F6: 32
 entries:
   - rule: F1
@@ -99,11 +99,6 @@ entries:
     file: apps/console/components/environments/new-environment-dialog.tsx
     count: 1
     lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/evidence/evidence-client.tsx
-    count: 1
-    lifts: "#10094"
-    lane: evidence
   - rule: F1
     file: apps/console/components/gifts/billing/guest-passes-section.tsx
     count: 1
@@ -430,6 +425,16 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
+    file: apps/console/components/evidence/chain/env-chain.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
+    file: apps/console/components/evidence/modals/drift-dialog.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
     file: apps/console/components/projects/duplicate-project-dialog.tsx
     count: 1
     lifts: "#10094"
@@ -731,7 +736,7 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/evidence.json
-    count: 5
+    count: 1
     lifts: "#10094"
     lane: evidence
   - rule: F5
