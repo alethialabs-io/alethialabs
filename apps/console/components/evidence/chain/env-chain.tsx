@@ -103,7 +103,7 @@ export function EnvChain({
 	/** Copies a link to this chain (the page with this environment selected). */
 	const copyLink = () => {
 		const url = new URL(window.location.href);
-		for (const p of ["open", "phase", "check", "mode", "job", "from"]) url.searchParams.delete(p);
+		for (const p of ["open", "phase", "check", "mode", "job", "from", "scope"]) url.searchParams.delete(p);
 		link.copy(url.toString());
 	};
 
@@ -143,6 +143,7 @@ export function EnvChain({
 											: t("copyLink")}
 								</span>
 							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => onOpen("export")}>{t("exportProof")}</DropdownMenuItem>
 							<DropdownMenuItem render={<Link href={projectHref(org, row.projectSlug ?? row.projectId)} />}>
 								{t("openProject")}
 							</DropdownMenuItem>

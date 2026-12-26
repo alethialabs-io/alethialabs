@@ -177,5 +177,9 @@
 	"notTestOrganization": "This is not a test organization.",
 	"noOidcIssuer": "This instance has no OIDC issuer, so it cannot assume an AWS role. Ask its operator to configure one.",
 	"destinationKindFixed": "A destination's kind cannot change. Create a new destination instead.",
-	"destinationSecretRequired": "Enter the destination's secret."
+	"destinationSecretRequired": "Enter the destination's secret.",
+	"exportNothing": "There is nothing to export in this scope.",
+	"exportTooManyEnvs": "That is more than 100 environments. Export one environment, or production only.",
+	"exportTooManyReceipts": "That is more than 500 receipts. Export one environment, or production only.",
+	"exportTooBig": "That bundle would be over 64 MiB. Export one environment, or production only."
 }
