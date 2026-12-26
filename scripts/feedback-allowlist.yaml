@@ -1,0 +1,892 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The feedback system's ledger, read by scripts/check-feedback.mjs (`pnpm check:feedback`, #10094).
+#
+# The rules (the guard's header says exactly what each matches and what it does not):
+#   F1  importing "sonner" outside packages/ui/src/notify.tsx and sonner.tsx. Use `notify`.
+#   F2  a useActionMutation call with no `outcome`, or with `successMessage`.
+#   F3  a toast or notify call whose first argument is a literal, not a catalogue sentence.
+#   F4  a toast duration chosen by the caller, toast.loading, toast.promise.
+#   F5  a banned phrase in the English catalogue ("Something went wrong", "Please", "Failed to",
+#       "We couldn't", "cannot be undone", "Recorded in Activity", a curly apostrophe, an em dash
+#       in an error or toast sentence).
+#   F6  a <Button disabled={…isPending…}> with no `pending` prop.
+#
+# Two kinds of row, as in apps/console/shared-surface-allowlist.yaml:
+#   reason: a DECISION that the matches are correct. There are none at the start.
+#   lifts:  measured DEBT, naming the issue that removes it, quoted because a bare # opens a YAML
+#           comment. `lane:` names the page lane that owns the file when another lane is redesigning
+#           that page (jobs, approvals, evidence, alerts, connectors); that lane pays the debt.
+#
+# `count` is checked exactly, in both directions: more fails (new drift), fewer fails (lower the
+# count; delete the row at zero), and a row for a clean file is stale. `totals:` is DERIVED from the
+# rows; on a merge conflict take either side and run `node scripts/check-feedback.mjs --write`.
+# A total that goes UP in a diff is the thing for review to stop.
+#
+# The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
+totals:
+  F1: 49
+  F2: 166
+  F3: 13
+  F4: 7
+  F5: 190
+  F6: 36
+entries:
+  - rule: F1
+    file: apps/console/components/account/security/sign-in-security.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/account/security/step-up/step-up-screens.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/agent/elench/draft-status/host.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/agent/elench/elench-conversation.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/approvals/approval-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: approvals
+  - rule: F1
+    file: apps/console/components/auth/auth-shell.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/auth/consent/consent-screen.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/billing/credit-pack-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/billing/upgrade-ai-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/billing/withdrawal-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/connectors/connectors-page.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F1
+    file: apps/console/components/connectors/github-app-setup.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F1
+    file: apps/console/components/create-project/create-project-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/design-project/canvas/ai/apply-proposal.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/design-project/canvas/design-project-canvas.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/environments/new-environment-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/evidence/evidence-client.tsx
+    count: 1
+    lifts: "#10094"
+    lane: evidence
+  - rule: F1
+    file: apps/console/components/gifts/billing/guest-passes-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/gifts/redeem/redeem-screen.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/org/create-org-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/org/org-logo-upload.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/org/pending-paid-setup.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/org/upgrade-org-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/repository-selector.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/runners/add-runner-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/runners/fleet-pool-wizard.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/runners/release-notes-popover.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/runners/runner-actions.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/runners/versions-panel.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/agents/agent-policy-page.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/audit-stream/destination-row.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/audit-stream/destination-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/billing/payment-methods-card.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/scim/scim-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sso-group-mapping/group-source-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/shell/account-settings-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/shell/sidebar-profile.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/support/abuse/abuse-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/support/submit/submit-case-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/components/support/use-submit-case.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/hooks/use-job-toasts.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/hooks/use-support-toasts.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F1
+    file: apps/console/lib/actions/use-action-mutation.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
+    count: 3
+    lifts: "#10094"
+    lane: jobs
+  - rule: F2
+    file: apps/console/components/account/security/factor-confirms.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/account/security/prove-factor.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/account/security/totp-setup.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/alerts/channel-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
+    file: apps/console/components/alerts/channel-verify.tsx
+    count: 1
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
+    file: apps/console/components/alerts/channels-panel.tsx
+    count: 3
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
+    file: apps/console/components/alerts/policies-panel.tsx
+    count: 3
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
+    file: apps/console/components/alerts/policy-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
+    file: apps/console/components/approvals/access-change-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: approvals
+  - rule: F2
+    file: apps/console/components/approvals/approval-decision.tsx
+    count: 1
+    lifts: "#10094"
+    lane: approvals
+  - rule: F2
+    file: apps/console/components/auth/onboarding-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/classification/classification-manager.tsx
+    count: 5
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/classification/dimension-editor-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/classification/value-editor.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/clusters/missing-cluster-actions.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/connectors/api-key-connection.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/connector-detail-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/connectors-page.tsx
+    count: 2
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/git-bot-credential-section.tsx
+    count: 2
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/use-connection-test.ts
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/create-project/create-project-screen.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/create-project/repo-list.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/deletion/release-dialog.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/deletion/released-environment.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/byo/byo-chart-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/byo/byo-iac-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/byo/iac-node.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/cards/chart-scan-card.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/cards/iac-scan-card.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/design-project-canvas.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/git-mode/git-banner.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/git-mode/git-changes-bar.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/inspector-shell/apply-staged-operations.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/nodes/chart-node.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/proposal/proposal-notice.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/proposal/proposal-review-panel.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/proposal/use-proposal-decisions.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/review/use-review.ts
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/design-project/canvas/run-menu.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/auto-heal-switch.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/byo-admission-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/destroy-environment-from-list.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/environments-view.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/new-environment-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/promote-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/environments/protection-rules-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/projects/duplicate-project-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/runners/fleet-pool-wizard.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/access/access-manager.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/activity/activity-log.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/agents/agent-policy-page.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/audit-stream/destination-row.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/audit-stream/destination-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/billing/billing-panel.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/billing/payment-methods-card.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/connected/connected-agents-page.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/general/design-source.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/general/org-general.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/general/project-general.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/members/invite-member-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/members/members-table.tsx
+    count: 6
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/preview/preview-settings.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/roles/role-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/roles/roles-manager.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/scim/connection-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/scim/create-scim-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/scim/issue-credential-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/scim/revoke-credential-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-group-mapping/claim-group-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-group-mapping/group-source-form.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso/provider-sheet.tsx
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/sso/sso-manager.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/teams/create-team-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/teams/manage-team-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/teams/rename-team-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/teams/teams-list.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/tokens/create-token-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/tokens/edit-token-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/tokens/revoke-token-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/usage/ai-spend-limits.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/settings/usage/usage-panel.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/shell/feedback-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/shell/release-emails-setting.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/support/cases/case-actions.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/support/cases/case-composer.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/support/use-submit-case.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/test-org/test-org-toolbar.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/lib/query/use-addons-query.ts
+    count: 3
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/lib/query/use-classification-query.ts
+    count: 2
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/lib/query/use-fleet-query.ts
+    count: 4
+    lifts: "#10094"
+  - rule: F2
+    file: apps/console/lib/query/use-runners-query.ts
+    count: 7
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/account/security/sign-in-security.tsx
+    count: 4
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/account/security/step-up/step-up-screens.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/connectors/github-app-setup.tsx
+    count: 3
+    lifts: "#10094"
+    lane: connectors
+  - rule: F3
+    file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/org/org-logo-upload.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/org/pending-paid-setup.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/hooks/use-support-toasts.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F4
+    file: apps/console/components/org/create-org-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F4
+    file: apps/console/components/org/pending-paid-setup.ts
+    count: 2
+    lifts: "#10094"
+  - rule: F4
+    file: apps/console/hooks/use-job-toasts.ts
+    count: 3
+    lifts: "#10094"
+  - rule: F4
+    file: apps/console/hooks/use-support-toasts.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/access.json
+    count: 12
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/agent.json
+    count: 16
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/alerts.json
+    count: 5
+    lifts: "#10094"
+    lane: alerts
+  - rule: F5
+    file: apps/console/i18n/messages/en/approvals.json
+    count: 8
+    lifts: "#10094"
+    lane: approvals
+  - rule: F5
+    file: apps/console/i18n/messages/en/audit-stream-copy.json
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/auth.json
+    count: 21
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/billing-settings.json
+    count: 6
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/billing.json
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/checkout.json
+    count: 7
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/cli.json
+    count: 3
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/connectors.json
+    count: 4
+    lifts: "#10094"
+    lane: connectors
+  - rule: F5
+    file: apps/console/i18n/messages/en/design.json
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/environments.json
+    count: 11
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/evidence.json
+    count: 5
+    lifts: "#10094"
+    lane: evidence
+  - rule: F5
+    file: apps/console/i18n/messages/en/invites.json
+    count: 9
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/jobs.json
+    count: 3
+    lifts: "#10094"
+    lane: jobs
+  - rule: F5
+    file: apps/console/i18n/messages/en/onboarding.json
+    count: 8
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/overview.json
+    count: 7
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/plans.json
+    count: 14
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/projects.json
+    count: 5
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/runners.json
+    count: 15
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/settings.json
+    count: 18
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/shell.json
+    count: 4
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/sso-policy-copy.json
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/support.json
+    count: 4
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/sentences/en.json
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/approvals/approval-decision.tsx
+    count: 4
+    lifts: "#10094"
+    lane: approvals
+  - rule: F6
+    file: apps/console/components/billing/plan-picker.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/classification/value-editor.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/connectors/connector-detail-sheet.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F6
+    file: apps/console/components/environments/byo-admission-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/access/access-manager.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/billing/payment-methods-card.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/general/org-general.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/general/project-general.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/license/check-license-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/members/invite-member-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/roles/role-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/scim/create-scim-sheet.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/scim/issue-credential-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/sso-group-mapping/claim-group-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/teams/create-team-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/teams/manage-team-dialog.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/teams/rename-team-dialog.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/tokens/create-token-sheet.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/tokens/edit-token-sheet.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/settings/usage/ai-spend-limits.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F6
+    file: apps/console/components/shell/feedback-dialog.tsx
+    count: 1
+    lifts: "#10094"

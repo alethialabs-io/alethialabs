@@ -104,12 +104,6 @@ tier_separation:
     issue: "#2649"
     reason: The form-message-translator suite mounts a real react-hook-form Form, FormField, FormItem and FormMessage, and asserts the message shows the schema's text with no provider and the provider's wording under FormMessageTranslatorProvider. The control, label and description wrappers are not executed, so the file stays outside the coverage scope under #2649.
 
-  - path: src/sonner.tsx
-    suite: [tests/sonner.test.tsx]
-    symbols: [Toaster]
-    issue: "#2649"
-    reason: The sonner suite mounts a real Toaster, raises a loading toast and asserts its icon is the decorative inline [·] mark rather than a spinning Loader2 (#7871). Only the loading icon is asserted, not the theme or the other toast types, so the file stays outside the coverage scope under #2649.
-
   # ── vendored primitives the composed-filter suites mount for real ─────────────────────────────
   #
   # No suite of their own. Each is executed because a component that IS tested renders it, which is
