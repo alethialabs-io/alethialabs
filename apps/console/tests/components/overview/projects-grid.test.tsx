@@ -354,7 +354,7 @@ describe("ProjectsGrid — paging", () => {
 		expect(await screen.findByText("Couldn't load more", undefined, { timeout: 4000 })).toBeInTheDocument();
 		expect(order()).toEqual(["Open proj-0", "Open proj-1"]);
 		expect(container.querySelector("[data-slot='region-error']")).toBeNull();
-		expect(screen.queryByText("Couldn't refresh projects. This is the last list that loaded.")).not.toBeInTheDocument();
+		expect(screen.queryByText(/^Couldn't refresh\. Showing data from /)).not.toBeInTheDocument();
 
 		reads.grid.mockResolvedValue(makePage(projects.slice(2), { facets: null, universeEmpty: null }));
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -409,19 +409,22 @@ describe("ProjectsGrid — live", () => {
 		await waitFor(() => expect(container.querySelector(".vx-status")?.textContent).toBe("ACTIVE"));
 	});
 
-	it("a refresh that fails keeps the rows, says they are the last that loaded, and its retry clears the notice", async () => {
+	it("a refresh that fails keeps the rows, says when they are from, and its retry clears the notice", async () => {
 		const { client } = renderAnswered(makePage([makeProject("p1", "payments-api")]));
 		reads.grid.mockRejectedValue(new Error("boom"));
 		await act(async () => {
 			await client.invalidateQueries({ queryKey: fakeOrpc.overview.projects.key() });
 		});
-		const notice = await screen.findByRole("alert");
-		expect(notice.textContent).toContain("Couldn't refresh projects");
+		// A background refresh nobody asked for is a status, not an alert (SPEC §2 row 24).
+		const sentence = await screen.findByText(/^Couldn't refresh\. Showing data from \d{2}:\d{2}\.$/);
+		const notice = sentence.closest("[data-slot='projects-stale']");
+		if (!(notice instanceof HTMLElement)) throw new Error("no notice");
+		expect(notice).toHaveAttribute("role", "status");
 		expect(screen.getByText("payments-api")).toBeInTheDocument();
 
 		reads.grid.mockResolvedValue(makePage([makeProject("p1", "payments-api")]));
 		fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
-		await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+		await waitFor(() => expect(screen.queryByText(/^Couldn't refresh\./)).not.toBeInTheDocument());
 	});
 
 	it("says nothing about the change stream while it is live", () => {

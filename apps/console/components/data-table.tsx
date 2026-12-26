@@ -74,6 +74,8 @@ export interface DataTableQuery {
 	isError: boolean;
 	/** The query's data, read only for presence: present means a failure is a stale refresh. */
 	data?: unknown;
+	/** When that data was answered (TanStack's `dataUpdatedAt`): the time a stale notice names. */
+	dataUpdatedAt?: number;
 	refetch: () => unknown;
 }
 
@@ -346,7 +348,12 @@ export function DataTable<TData extends { id?: string }, TValue>(props: DataTabl
 		<div className={cn("space-y-3", className)}>
 			<div className={DATA_TABLE_FRAME} data-state={bodyState}>
 				{staleRefresh ? (
-					<StaleRefreshNotice slot="data-table-stale" onRetry={retry} className="border-b px-4 py-1.5" />
+					<StaleRefreshNotice
+						slot="data-table-stale"
+						updatedAt={query?.dataUpdatedAt}
+						onRetry={retry}
+						className="border-b px-4 py-1.5"
+					/>
 				) : null}
 				{scrollHeight ? (
 					<ScrollArea className={scrollHeight}>{tableEl}</ScrollArea>
