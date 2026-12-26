@@ -3834,7 +3834,8 @@ jobs:
       #    verdict derived from each leg's provision-summary.json (success⇒PASS, else FAIL), dimension
       #    from the same full-bar resolution as the provision job (full vs floor). Gate-off legs produced
       #    no bundle (nothing ran) so they contribute no row. The updated ledger is uploaded as an
-      #    artifact for a maintainer to commit — CI never pushes to the repo.
+      #    artifact. CI never pushes to the repo: when this run finishes, e2e-proof-pr.yml commits the
+      #    green legs' bundles and rows in a PR into dev (scripts/e2e/auto-commit-proofs.sh).
       #
       #    Rows come from the rollup script's ledger.tsv, NOT from a second copy of the discovery
       #    join. That duplicate join is why run 30341785056 appended nothing at all while the aws
@@ -3864,7 +3865,7 @@ jobs:
               ./scripts/e2e/provisioning-e2e.sh "$p" "$dim" \
               || echo "::warning::ledger RECORD_ONLY failed for ${p}/${dim} (continuing)."
           done < "${OUT_DIR}/ledger.tsv"
-          echo "::notice::appended provisioning-e2e ledger rows (dimension=${dim}) — upload for a maintainer to commit."
+          echo "::notice::appended provisioning-e2e ledger rows (dimension=${dim}) — e2e-proof-pr.yml commits the green legs in a PR into dev."
 
       # CONJOINED ON THE CHECKOUT (#4084, #4723). `if: always()` alone reached this step in a job
       # whose checkout never landed — a service container that fails to pull skips every real step —
