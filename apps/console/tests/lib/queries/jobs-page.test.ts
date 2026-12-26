@@ -20,6 +20,7 @@ import { decodeKeysetCursor, encodeKeysetCursor, type KeysetPosition } from "@/l
 import { mockChainDb, type RecordedChain } from "./_list-query-db";
 
 const dialect = new PgDialect();
+const NOW = new Date("2026-12-26T14:02:00.000Z");
 const VISIBLE = sql.raw("job_visible_to_reader");
 
 /** A chain's WHERE as SQL text and params. */
@@ -86,16 +87,18 @@ const NEEDLES = ["%needle-search%", "needle-author", "needle-env", "needle-proje
 /** Runs one page read over a recording tx and hands back its chains and its answer. */
 async function read(
 	query: JobsFilterQuery,
-	options: { projectId?: string; cursor?: KeysetPosition; limit?: number; sets?: unknown[][] } = {},
+	options: { projectId?: string; cursor?: KeysetPosition; limit?: number; sets?: unknown[][]; now?: Date } = {},
 ) {
-	const { db, chains } = mockChainDb(options.sets ?? [[], []]);
+	const { db, chains } = mockChainDb(options.sets ?? [[], [], [], []]);
 	const page = await queryJobsPage(
 		db,
 		{ visible: VISIBLE, projectId: options.projectId },
 		query,
 		{ cursor: options.cursor, limit: options.limit ?? 50 },
+		options.now ?? NOW,
 	);
-	return { page, rows: chains[0], facets: chains[1], chains };
+	// Creation order: rows, facets, then — on page one, a microtask later — attention, running.
+	return { page, rows: chains[0], facets: chains[1], attention: chains[2], running: chains[3], chains };
 }
 
 describe("queryJobsPage — the facet pass sees the scope and nothing else", () => {
@@ -173,8 +176,15 @@ describe("queryJobsPage — the facet pass sees the scope and nothing else", () 
 		expect(page).toEqual({
 			rows: [],
 			nextCursor: null,
-			facets: { authors: [], envs: [], projects: [], statuses: [], types: [] },
+			facets: {
+				authors: [],
+				envs: [],
+				projects: [],
+				statuses: [],
+				types: [],
+			},
 			universeEmpty: true,
+			pinned: { attention: [], running: [] },
 		});
 	});
 });
@@ -227,6 +237,7 @@ describe("queryJobsPage — the keyset page", () => {
 		expect(chains).toHaveLength(1);
 		expect(page.facets).toBeNull();
 		expect(page.universeEmpty).toBeNull();
+		expect(page.pinned).toBeNull();
 	});
 
 	it("has no row cap: the 20th page is the same bounded read as the 2nd", async () => {
@@ -243,5 +254,68 @@ describe("queryJobsPage — the keyset page", () => {
 		const row = fetched(1, "2026-11-20T10:00:00.000Z", { runner_id: "r-1", runner_token: SENTINEL });
 		const { page } = await read({}, { sets: [[row], []] });
 		expect(JSON.stringify(page)).not.toContain(SENTINEL);
+	});
+});
+
+describe("queryJobsPage — the derived drift status (Jobs final design §2)", () => {
+	it("statuses=drift filters on the recorded drift count, and widens alongside a real status", async () => {
+		const onlyDrift = whereOf((await read({ statuses: ["drift"] })).rows);
+		expect(onlyDrift.sql).toContain("'drift_posture'");
+		// "drift" is never sent to Postgres as an enum value.
+		expect(onlyDrift.params).not.toContain("drift");
+		const both = whereOf((await read({ statuses: ["FAILED", "drift"] })).rows);
+		expect(both.params).toContain("FAILED");
+		expect(both.sql).toMatch(/"jobs"\."status" in \(\$\d+\) or \(case/);
+	});
+
+	it("the facet pass counts drift findings as a status option, from the unfiltered scope", async () => {
+		const { page } = await read(
+			{ statuses: ["FAILED"] },
+			{ sets: [[], [group({ job_type: "DETECT_DRIFT", drift: true, jobs: 2 }), group({ jobs: 5 })], [], []] },
+		);
+		expect(page.facets?.statuses).toEqual([
+			{ value: "drift", label: null, count: 2 },
+			{ value: "SUCCESS", label: null, count: 7 },
+		]);
+	});
+});
+
+describe("queryJobsPage — the pinned groups", () => {
+	const at = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+	/** A fetched list row with overrides on the job and the joined fields. */
+	function row(n: number, job: Record<string, unknown>, joined: Record<string, unknown> = {}) {
+		const base = fetched(n, String(job.created_at ?? at(1)));
+		return { ...base, job: { ...base.job, completed_at: null, execution_metadata: null, ...job, created_at: new Date(String(job.created_at ?? at(1))) }, latest_approval: null, followed_up: false, ...joined };
+	}
+
+	it("runs the attention and running passes on page one only, each with the filters and the scope", async () => {
+		const first = await read(FILTERS, { projectId: "proj-scope" });
+		for (const chain of [first.attention, first.running]) {
+			const where = whereOf(chain);
+			expect(where.sql).toContain("job_visible_to_reader");
+			expect(where.params).toContain("proj-scope");
+			expect(NEEDLES.filter((n) => !where.params.includes(n))).toEqual([]);
+			expect(chain?.argsOf("limit")).toEqual([50]);
+		}
+		const later = await read(FILTERS, { cursor: { at: at(5), id: uuid(9) }, sets: [[]] });
+		expect(later.chains).toHaveLength(1);
+	});
+
+	it("pins by the rule, most urgent first, and a pinned job is not repeated under Running now", async () => {
+		const waiting = row(1, { status: "SUCCESS", job_type: "PLAN", created_at: at(20) }, {
+			latest_approval: { id: "ap-1", status: "pending", expires_at: at(-40) },
+		});
+		const failed = row(2, { status: "FAILED", job_type: "DEPLOY", created_at: at(45), completed_at: at(41) });
+		const rerun = row(3, { status: "FAILED", job_type: "PLAN", created_at: at(50), completed_at: at(49) }, { followed_up: true });
+		const queued = row(4, { status: "QUEUED", job_type: "PLAN", created_at: at(7) });
+		const running = row(5, { status: "PROCESSING", job_type: "DEPLOY", created_at: at(3) });
+		const { page } = await read({}, { sets: [[], [], [failed, waiting, rerun, queued], [running, queued]] });
+		const pinned = page.pinned;
+		expect(pinned?.attention.map((a) => [a.row.id, a.attention.kind])).toEqual([
+			[uuid(1), "waiting"],
+			[uuid(2), "failed"],
+			[uuid(4), "queued"],
+		]);
+		expect(pinned?.running.map((r) => r.id)).toEqual([uuid(5)]);
 	});
 });

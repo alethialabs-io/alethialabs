@@ -130,7 +130,7 @@
       ],
       "section": "org",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -165,9 +165,24 @@
           "jobs_cancel"
         ]
       },
-      "parity_gaps": [],
-      "design": null,
-      "issues": [],
+      "parity_gaps": [
+        {
+          "gap": "No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart.",
+          "status": "open"
+        },
+        {
+          "gap": "`jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.",
+          "status": "open"
+        },
+        {
+          "gap": "`jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request.",
+          "status": "open"
+        }
+      ],
+      "design": "management/design/jobs-final-2026-12-26 (direction C, the split triage workspace: Needs attention on top, four tabs, one primary action)",
+      "issues": [
+        10093
+      ],
       "prs": [],
       "measurements": null,
       "tutorial": null,
@@ -177,6 +192,24 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "designing",
+          "stage": "designing",
+          "note": "Three directions mocked: A (attention cards), B (review stream), C (split triage workspace)."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder: take C, with A's Needs attention group on top of the list; the four tabs (Changes, Log, Approval, Details) rebuilt so each carries real content; every modal and hidden detail must work and nothing may sit taking up space."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "building",
+          "stage": "building",
+          "note": "#10093: built in the design's eight steps, list first. The server work it needs (runner before-values without sensitive values, phase markers, apply progress, server-side log find and download, approval fields on deploys, requested_via on every job, who can decide, typical duration, re-run lineage) ships with the steps that use it."
         }
       ]
     },
