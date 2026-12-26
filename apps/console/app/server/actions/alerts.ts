@@ -23,7 +23,14 @@ import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
 import { getChannelSender } from "@/lib/alerts/channels";
 import { eventMatches, isSecurityKey } from "@/lib/alerts/catalog";
-import { resolveAlertsForRule } from "@/lib/alerts/lifecycle";
+import {
+	acknowledgeAlert,
+	type AlertChange,
+	reopenAlert,
+	resolveAlertByPerson,
+	resolveAlertsForRule,
+	snoozeAlert,
+} from "@/lib/alerts/lifecycle";
 import { isRetiredChannelType, RETIRED_TYPE_MESSAGE } from "@/lib/alerts/destination-types";
 import {
 	destinationRefusal,
@@ -33,6 +40,7 @@ import {
 } from "@/lib/alerts/destination-write";
 import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION } from "@/lib/alerts/recommended";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
+import { ALERT_SNOOZE_MAX_MS, ALERT_TRIAGE_MAX } from "@/lib/alerts/triage";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -808,4 +816,78 @@ async function assertChannelsOwned(orgId: string, channelIds: string[]): Promise
 	if (owned.length !== channelIds.length) {
 		throw new ActionRefusal("not-found", "One or more channels are invalid.");
 	}
+}
+
+// ── Triage: acknowledge, snooze, resolve, and their undo ─────────────────────────
+
+const triageInput = z.object({ ids: z.array(z.uuid()).min(1).max(ALERT_TRIAGE_MAX) });
+
+const snoozeInput = triageInput.extend({ until: z.iso.datetime({ offset: true }) });
+
+/** What one triage call did: the alerts it changed, and the ones it left (gone or already resolved). */
+export interface TriageOutcome {
+	changed: string[];
+	skipped: string[];
+}
+
+/**
+ * Applies `change` to each alert in `ids` (deduplicated, in order) under the managing actor, and
+ * reports which changed. Acting on alerts is part of running alerting, so it needs `manage_alerts`,
+ * as configuring does; a member who may only view alerts sees them and acts on none.
+ */
+async function triage(
+	ids: readonly string[],
+	change: (orgId: string, id: string, userId: string) => Promise<AlertChange | { ok: false; reason: string }>,
+): Promise<TriageOutcome> {
+	const actor = await managingActor();
+	const outcome: TriageOutcome = { changed: [], skipped: [] };
+	for (const id of new Set(ids)) {
+		const result = await change(actor.orgId, id, actor.userId);
+		(result.ok ? outcome.changed : outcome.skipped).push(id);
+	}
+	return outcome;
+}
+
+/** Acknowledges the alerts: someone is on them, so repeats and reminders stop. */
+export async function acknowledgeAlerts(raw: z.input<typeof triageInput>): Promise<ActionResult<TriageOutcome>> {
+	return defineAction({
+		input: triageInput,
+		run: ({ input }) => triage(input.ids, acknowledgeAlert),
+	})(raw);
+}
+
+/** Snoozes the alerts until `until` (in the future, at most a week away). */
+export async function snoozeAlerts(raw: z.input<typeof snoozeInput>): Promise<ActionResult<TriageOutcome>> {
+	return defineAction({
+		input: snoozeInput,
+		run: ({ input }) => {
+			const until = new Date(input.until);
+			const ahead = until.getTime() - Date.now();
+			if (ahead <= 0) {
+				const past = "Pick a time in the future to snooze until.";
+				throw new FieldRefusal({ until: [past] }, past);
+			}
+			if (ahead > ALERT_SNOOZE_MAX_MS) {
+				const long = "A snooze can last at most a week. To stop hearing about it for longer, change the rule.";
+				throw new FieldRefusal({ until: [long] }, long);
+			}
+			return triage(input.ids, (orgId, id) => snoozeAlert(orgId, id, until));
+		},
+	})(raw);
+}
+
+/** Resolves the alerts as a person; on-call destinations are told, so their incidents close. */
+export async function resolveAlerts(raw: z.input<typeof triageInput>): Promise<ActionResult<TriageOutcome>> {
+	return defineAction({
+		input: triageInput,
+		run: ({ input }) => triage(input.ids, resolveAlertByPerson),
+	})(raw);
+}
+
+/** Returns acknowledged or snoozed alerts to open: the Undo of an acknowledge or a snooze. */
+export async function reopenAlerts(raw: z.input<typeof triageInput>): Promise<ActionResult<TriageOutcome>> {
+	return defineAction({
+		input: triageInput,
+		run: ({ input }) => triage(input.ids, (orgId, id) => reopenAlert(orgId, id)),
+	})(raw);
 }

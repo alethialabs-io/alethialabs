@@ -22,7 +22,13 @@ vi.mock("@/lib/crypto/secrets", () => ({
 }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
-vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertsForRule: vi.fn(async () => []) }));
+vi.mock("@/lib/alerts/lifecycle", () => ({
+	resolveAlertsForRule: vi.fn(async () => []),
+	acknowledgeAlert: vi.fn(),
+	snoozeAlert: vi.fn(),
+	reopenAlert: vi.fn(),
+	resolveAlertByPerson: vi.fn(),
+}));
 // An email destination may only name org members; the fixtures' addresses are members.
 vi.mock("@/lib/alerts/recipients", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/alerts/recipients")>();
@@ -35,12 +41,16 @@ vi.mock("@/lib/alerts/recipients", async (importOriginal) => {
 });
 
 import {
+	acknowledgeAlerts,
 	addChannel,
 	createPolicy,
 	deleteChannel,
 	deletePolicy,
+	reopenAlerts,
+	resolveAlerts,
 	rotateChannelSecret,
 	setChannelEnabled,
+	snoozeAlerts,
 	togglePolicy,
 	turnOnRecommendedRules,
 	updateChannel,
@@ -51,7 +61,13 @@ import { UnauthorizedError } from "@/lib/auth/errors";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { getChannelSender } from "@/lib/alerts/channels";
-import { resolveAlertsForRule } from "@/lib/alerts/lifecycle";
+import {
+	acknowledgeAlert,
+	reopenAlert,
+	resolveAlertByPerson,
+	resolveAlertsForRule,
+	snoozeAlert,
+} from "@/lib/alerts/lifecycle";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { decryptSecret, encryptSecret, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
@@ -733,5 +749,60 @@ describe("turnOnRecommendedRules", () => {
 		mockDb();
 		const result = await turnOnRecommendedRules();
 		expect(result.ok).toBe(false);
+	});
+});
+
+describe("triage: acknowledge, snooze, resolve, reopen", () => {
+	const A1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+	const A2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+	const changed = { ok: true as const, alert: {} as never };
+	const gone = { ok: false as const, reason: "not_found" as const };
+
+	it("acknowledges each alert once, in the actor's org, and says which changed", async () => {
+		mockDb();
+		vi.mocked(acknowledgeAlert).mockResolvedValueOnce(changed).mockResolvedValueOnce(gone);
+		const result = await acknowledgeAlerts({ ids: [A1, A2, A1] });
+		expect(result).toEqual({ ok: true, data: { changed: [A1], skipped: [A2] } });
+		expect(acknowledgeAlert).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(acknowledgeAlert).mock.calls[0]).toEqual(["org-1", A1, expect.any(String)]);
+	});
+
+	it("resolves and reopens through the person's paths", async () => {
+		mockDb();
+		vi.mocked(resolveAlertByPerson).mockResolvedValue(changed);
+		vi.mocked(reopenAlert).mockResolvedValue(changed);
+		expect(await resolveAlerts({ ids: [A1] })).toEqual({ ok: true, data: { changed: [A1], skipped: [] } });
+		expect(await reopenAlerts({ ids: [A2] })).toEqual({ ok: true, data: { changed: [A2], skipped: [] } });
+		expect(vi.mocked(resolveAlertByPerson).mock.calls[0]?.[0]).toBe("org-1");
+		expect(reopenAlert).toHaveBeenCalledWith("org-1", A2);
+	});
+
+	it("snoozes until a future time, and refuses the past or more than a week", async () => {
+		mockDb();
+		vi.mocked(snoozeAlert).mockResolvedValue(changed);
+		const until = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+		expect(await snoozeAlerts({ ids: [A1], until })).toEqual({ ok: true, data: { changed: [A1], skipped: [] } });
+		expect(vi.mocked(snoozeAlert).mock.calls[0]?.[2]).toEqual(new Date(until));
+
+		const past = await snoozeAlerts({ ids: [A1], until: new Date(Date.now() - 1000).toISOString() });
+		expect(past).toMatchObject({ ok: false, error: { kind: "validation" } });
+		const long = await snoozeAlerts({ ids: [A1], until: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString() });
+		expect(long).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(snoozeAlert).toHaveBeenCalledTimes(1);
+	});
+
+	it("refuses an empty list, a non-id and more than a hundred, before touching anything", async () => {
+		mockDb();
+		for (const ids of [[], ["not-an-id"], Array.from({ length: 101 }, () => A1)]) {
+			expect((await acknowledgeAlerts({ ids })).ok).toBe(false);
+		}
+		expect(acknowledgeAlert).not.toHaveBeenCalled();
+	});
+
+	it("is refused without manage_alerts", async () => {
+		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
+		mockDb();
+		expect((await resolveAlerts({ ids: [A1] })).ok).toBe(false);
+		expect(resolveAlertByPerson).not.toHaveBeenCalled();
 	});
 });
