@@ -13,7 +13,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { AgentArtifactGallery } from "@/components/agent/agent-artifact-gallery";
 import { AgentKnowledgePanel } from "@/components/agent/agent-knowledge-panel";
 import { AgentChat } from "@/components/agent/agent-chat";
@@ -500,7 +500,7 @@ export function ElenchConversation({
 				// D12: the pending Open-in-new-chat placements land on the conversation's new thread.
 				for (const artifactId of e.artifacts)
 					void materializeOnto(artifactId, e.key.conversationId).catch(() =>
-						toast.error(t("artifactNotPlaced")),
+						notify.problem(t("artifactNotPlaced"), { subject: `artifact:${artifactId}` }),
 					);
 				return;
 			}
@@ -719,7 +719,7 @@ export function ElenchConversation({
 			if (err.refusal.refusal === "thread-deleted") newChat();
 			else if (threadId && reloadThread)
 				void reloadThread(threadId).catch(() =>
-					toast.error(t("reloadFailed")),
+					notify.problem(t("reloadFailed"), { subject: `thread:${threadId}`, retry: () => void reloadThread(threadId) }),
 				);
 		},
 		[clearError, ownedRefusedTurn, routeEvent, newChat, reloadThread, t],

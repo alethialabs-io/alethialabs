@@ -159,7 +159,8 @@ describe("the steps in place of the dialog's body", () => {
 		await userEvent.type(field, "k7m2p-x9qrt");
 		await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
 		await waitFor(() => expect(onStep).toHaveBeenCalledWith({ kind: "add-passkey" }));
-		expect(h.toast.info).toHaveBeenCalledWith("Recovery code used. 2 left.", { description: "Regenerate them in Account settings." });
+		// Few left is a problem that stays until read (#10094); the test bridge says it with toast.error.
+		expect(h.toast.error).toHaveBeenCalledWith("Recovery code used. 2 left. Regenerate them in Account settings.");
 	});
 
 	it("the recovery codes, shown once: Done waits for the box, and says when they are saved", async () => {

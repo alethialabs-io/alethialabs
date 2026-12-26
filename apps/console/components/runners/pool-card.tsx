@@ -161,7 +161,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 					onOpenChange={setConfirmDelete}
 					title={t("deleteTitle", { name: label })}
 					description={t("deleteDescription")}
-					confirmLabel={t("delete")}
+					confirmLabel={t("deleteConfirm")}
 					pendingLabel={t("deleting")}
 					severity={{ level: "confirm" }}
 					run={onDelete}

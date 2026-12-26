@@ -247,6 +247,7 @@ export function OnboardingForm({
 	const [logo, setLogo] = useState<string | null>(org.logo);
 
 	const finish = useActionMutation(finishOnboarding, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		// The wizard places the refusal; a slug refusal also opens the URL editor and keeps it open.
 		form: {

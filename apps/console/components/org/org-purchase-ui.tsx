@@ -57,6 +57,7 @@ export function PurchaseLayout({
 	heading,
 	subheading,
 	onClose,
+	notice,
 	children,
 }: {
 	meta: PlanCatalogEntry;
@@ -64,6 +65,8 @@ export function PurchaseLayout({
 	heading: string;
 	subheading?: string;
 	onClose: () => void;
+	/** A failure of the step just taken (`Notice tone="problem"`), shown above the panel's body. */
+	notice?: React.ReactNode;
 	children: React.ReactNode;
 }) {
 	const t = useTranslations("checkout.purchase");
@@ -119,6 +122,7 @@ export function PurchaseLayout({
 				</div>
 				{/* Fills the remaining height so a child form can scroll its fields and pin its CTA. */}
 				<div className="mx-auto flex w-full min-h-0 max-w-[420px] flex-1 flex-col pb-8">
+					{notice && <div className="mb-4 shrink-0">{notice}</div>}
 					{children}
 				</div>
 			</div>
@@ -167,6 +171,8 @@ export function InviteView({
 	paidPlan = null,
 	ownerEmail,
 	inviteEmail,
+	inviteError = null,
+	problem,
 	setInviteEmail,
 	inviteRole,
 	setInviteRole,
@@ -180,6 +186,10 @@ export function InviteView({
 	paidPlan?: NewOrgPlanReport | null;
 	ownerEmail: string;
 	inviteEmail: string;
+	/** The invite field's own refusal (an address that is not one), said under the field. */
+	inviteError?: string | null;
+	/** A failure of the last invite that is not the field's (`Notice tone="problem"`). */
+	problem?: React.ReactNode;
 	setInviteEmail: (v: string) => void;
 	inviteRole: Role;
 	setInviteRole: (r: Role) => void;
@@ -189,6 +199,7 @@ export function InviteView({
 	onAddPayment: () => void;
 }) {
 	const t = useTranslations("checkout.purchase");
+	const inviteErrorId = useId();
 	return (
 		<div className="mx-auto flex w-full max-w-[460px] flex-col gap-4 px-7 py-8">
 			<div className="flex flex-col gap-1">
@@ -201,6 +212,7 @@ export function InviteView({
 			</div>
 
 			{paidPlan && <PaidPlanStatus report={paidPlan} />}
+			{problem}
 
 			<Seat avatar="YO" name={ownerEmail || t("you")} meta={t("ownerMeta")}>
 				<span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
@@ -211,6 +223,8 @@ export function InviteView({
 			<div className="flex gap-2">
 				<Input
 					aria-label={t("inviteByEmail")}
+					aria-invalid={inviteError ? true : undefined}
+					aria-describedby={inviteError ? inviteErrorId : undefined}
 					placeholder="name@company.com"
 					autoComplete="off"
 					value={inviteEmail}
@@ -238,6 +252,11 @@ export function InviteView({
 					{t("invite")}
 				</Button>
 			</div>
+			{inviteError && (
+				<p id={inviteErrorId} role="alert" className="-mt-2 text-ui-xs text-destructive">
+					{inviteError}
+				</p>
+			)}
 			<p className="text-ui-xs text-text-tertiary">
 				{isTrialOrg ? t("seatNoteTrial") : t("seatNotePaid")}
 			</p>

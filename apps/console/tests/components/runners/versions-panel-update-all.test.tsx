@@ -26,9 +26,10 @@ const h = vi.hoisted(() => ({
 	updateRunnerAction: vi.fn(),
 	toastSuccess: vi.fn(),
 	toastWarning: vi.fn(),
+	toastError: vi.fn(),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, warning: h.toastWarning, error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, warning: h.toastWarning, error: h.toastError } }));
 vi.mock("@/components/runners/release-notes-popover", () => ({
 	ReleaseNotesPopover: ({ children }: { children: ReactNode }) => children,
 }));
@@ -107,7 +108,8 @@ describe("Update all", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Update all (2)" }));
 		await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Update 2" }));
 		expect(h.toastSuccess).not.toHaveBeenCalled();
-		const [message] = h.toastWarning.mock.calls[0] ?? [];
+		// A problem now (#10094): it stays until read, and the test bridge says it with toast.error.
+		const [message] = h.toastError.mock.calls[0] ?? [];
 		expect(String(message)).toContain("1 of 2 updates queued");
 		expect(String(message)).toContain("Not queued: edge-us.");
 		expect(String(message)).not.toContain("edge-eu");

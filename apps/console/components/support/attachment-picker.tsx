@@ -5,7 +5,7 @@
 import { formatBytes } from "@repo/format";
 import { Paperclip, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@repo/ui/button";
 import {
 	ATTACHMENT_ACCEPT,
@@ -25,34 +25,38 @@ interface AttachmentPickerProps {
 	files: File[];
 	/** Replaces the selected-file list. */
 	onChange: (files: File[]) => void;
-	/** Reports a rejected file (type not accepted, empty, too large) with the sentence to show. */
-	onReject?: (reason: string) => void;
 }
 
 /**
  * Collects optional case attachments before submit. The files are held by the parent (not
  * uploaded here) and posted to the created case after submission. Rejects, client-side, what the
- * upload route would refuse — the same `attachment-policy` decides both — and reports why via
- * `onReject`. A file the browser gives no type (a `.log`) is judged by its extension.
+ * upload route would refuse — the same `attachment-policy` decides both — and says why under the
+ * field (SPEC §2 row 5), until the next pick. A file the browser gives no type (a `.log`) is judged
+ * by its extension.
  */
-export function AttachmentPicker({ files, onChange, onReject }: AttachmentPickerProps) {
+export function AttachmentPicker({ files, onChange }: AttachmentPickerProps) {
 	const t = useTranslations("support.attachments");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const inputId = useId();
+	const rejectionsId = useId();
+	// The sentences for the files the last pick left out, one per file.
+	const [rejections, setRejections] = useState<string[]>([]);
 
 	/** Validates + merges newly-picked files into the list, skipping invalid ones. */
 	function handleSelected(selected: FileList | null) {
 		if (!selected) return;
 		const next = [...files];
+		const refused: string[] = [];
 		for (const file of Array.from(selected)) {
 			const rejection = attachmentRejection(file);
 			if (rejection !== null) {
-				onReject?.(t(REJECTION_KEY[rejection], { name: file.name }));
+				refused.push(t(REJECTION_KEY[rejection], { name: file.name }));
 				continue;
 			}
 			if (next.some((f) => f.name === file.name && f.size === file.size)) continue;
 			next.push(file);
 		}
+		setRejections(refused);
 		onChange(next);
 		if (inputRef.current) inputRef.current.value = "";
 	}
@@ -78,12 +82,20 @@ export function AttachmentPicker({ files, onChange, onReject }: AttachmentPicker
 				type="button"
 				variant="outline"
 				size="sm"
+				aria-describedby={rejections.length > 0 ? rejectionsId : undefined}
 				onClick={() => inputRef.current?.click()}
 			>
 				<Paperclip className="h-4 w-4" />
 				{t("add")}
 			</Button>
 			<p className="text-xs text-muted-foreground">{t("hint")}</p>
+			{rejections.length > 0 && (
+				<ul id={rejectionsId} role="alert" className="space-y-0.5 text-ui-xs text-destructive">
+					{rejections.map((sentence) => (
+						<li key={sentence}>{sentence}</li>
+					))}
+				</ul>
+			)}
 
 			{files.length > 0 && (
 				<ul className="space-y-1.5 pt-1">

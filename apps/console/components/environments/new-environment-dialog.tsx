@@ -26,7 +26,6 @@ import { Copy, FileStack } from "lucide-react";
 import { useEffect, useId, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 import { addEnvironment, duplicateEnvironment } from "@/app/server/actions/projects";
 import type { SwitcherEnv } from "@/app/server/actions/resolve";
@@ -124,11 +123,12 @@ export function NewEnvironmentDialog({
 				return { ok: true, value: res.environment.name };
 			}, "name"),
 		{
+			outcome: { on: "screen" },
 			invalidates: [orpc.workspace.environments.key(), orpc.environments.key()],
 			form: { instance: form, fields: ["name"] },
 			closes: onOpenChange,
-			onSuccess: (createdName, values) => {
-				toast.success(values.mode === "duplicate" ? t("create.duplicated") : t("create.created"));
+			// No toast: the dialog closes onto the list, and the new environment is in it (row 1).
+			onSuccess: (createdName) => {
 				void onCreated(createdName);
 			},
 		},

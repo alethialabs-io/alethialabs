@@ -27,7 +27,7 @@ import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import { linkTeamToGroup } from "@/app/server/actions/sso-group-mapping";
 import { SettingsSelect, settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
@@ -139,6 +139,7 @@ function LinkTeamForm({
 	const removals = data?.wouldRemove ?? [];
 
 	const link = useActionMutation(linkTeamToGroup, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onRefusal: (error) => {
 			if (error.code === PREVIEW_STALE) {
@@ -151,12 +152,16 @@ function LinkTeamForm({
 		},
 		closes: () => onDone(),
 		onSuccess: (result) => {
-			toast.success(t("linked", { team: teamName, group: groupOption?.name ?? t("theGroup") }), {
-				description: t("linkedDescription", {
+			// What it changed lands on the team's members, not here (row 3).
+			notify.done(
+				t("linked", {
+					team: teamName,
+					group: groupOption?.name ?? t("theGroup"),
 					count: String(result.removed),
 					summary: reconcileSummary(result.reconciled, locale),
 				}),
-			});
+				{ subject: `team-link:${teamName}` },
+			);
 		},
 	});
 

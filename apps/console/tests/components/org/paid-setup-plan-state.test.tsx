@@ -44,6 +44,7 @@ import {
 	NEW_ORG_PLAN_COPY,
 	NEW_ORG_PLAN_STATES,
 	type NewOrgPlanState,
+	SETTLING_PLAN_STATES,
 } from "@/lib/billing/new-org-plan-state";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import { TOPIC_KEYS } from "@/lib/query/topics";
@@ -133,8 +134,11 @@ describe("a finished paid setup reports the plan state the LINK read (#5522)", (
 			expect(linkSubscriptionToNewOrg).toHaveBeenCalledTimes(1);
 			expect(outcome).toMatchObject({ kind: "done", planState: state, paymentUrl });
 			expect(toasted()).toEqual([expectedToast(state, paymentUrl)]);
-			// Only an active plan is announced as a success, and only it says "Subscription active".
-			expect(toast.success.mock.calls.length > 0).toBe(state === "active");
+			// A ready organization whose plan is on or settling is the result elsewhere (`notify.done`);
+			// every other state asks something of the customer and stays as a problem. Only an active
+			// plan says "Subscription active".
+			expect(toast.success.mock.calls.length > 0).toBe(state === "active" || SETTLING_PLAN_STATES.has(state));
+			expect(toast.error.mock.calls.length > 0).toBe(!(state === "active" || SETTLING_PLAN_STATES.has(state)));
 			expect(/Subscription active/.test(toasted().join(" "))).toBe(state === "active");
 		});
 	}

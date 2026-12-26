@@ -146,7 +146,7 @@ export function ChartScanCard({ chartId }: { chartId: string }) {
 	// guessed at when the runner would be done.
 	const scan = useActionMutation(scanByoChartAction, {
 		invalidates: [orpc.canvas.byoCharts.key()],
-		successMessage: "Scanning chart…",
+		outcome: { on: "screen" },
 	});
 
 	if (!node || node.data.kind !== "chart") {

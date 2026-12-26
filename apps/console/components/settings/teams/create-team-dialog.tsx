@@ -54,7 +54,7 @@ export function CreateTeamDialog({
 		({ name }: TeamNameInput) => viaAuth(() => authClient.organization.createTeam({ name })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: t("createdToast"),
+			outcome: { on: "screen" },
 			closes: (next) => {
 				form.reset({ name: "" });
 				onOpenChange(next);

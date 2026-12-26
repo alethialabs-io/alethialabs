@@ -112,7 +112,7 @@ function ValueRow({
 					<button
 						type="button"
 						onClick={onDelete}
-						aria-label="Delete value"
+						aria-label="Delete value…"
 						className="grid size-[27px] place-items-center rounded-[2px] text-text-tertiary transition-colors hover:bg-[var(--signal-critical-surface)] hover:text-text-primary"
 					>
 						<X className="size-[13px]" />
@@ -353,7 +353,7 @@ export function DimensionDetail({
 							<button
 								type="button"
 								onClick={onDeleteDimension}
-								aria-label="Delete dimension"
+								aria-label="Delete dimension…"
 								className="grid size-[30px] place-items-center rounded-[2px] border border-border-strong bg-surface text-text-secondary transition-colors hover:bg-[var(--signal-critical-surface)] hover:text-text-primary"
 							>
 								<Trash2 className="size-3.5" />

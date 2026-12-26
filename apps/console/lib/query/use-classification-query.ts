@@ -159,6 +159,7 @@ export function useAssignmentMutations(kind: ResourceKind, resourceId: string, d
 		(valueId: string) =>
 			assignClassification({ value_id: valueId, resource_kind: kind, resource_id: resourceId }),
 		{
+			outcome: { on: "screen" },
 			invalidates: classificationReadKeys(),
 			optimistic: [
 				{
@@ -181,6 +182,7 @@ export function useAssignmentMutations(kind: ResourceKind, resourceId: string, d
 		(valueId: string) =>
 			unassignClassification({ value_id: valueId, resource_kind: kind, resource_id: resourceId }),
 		{
+			outcome: { on: "screen" },
 			invalidates: classificationReadKeys(),
 			optimistic: [
 				{

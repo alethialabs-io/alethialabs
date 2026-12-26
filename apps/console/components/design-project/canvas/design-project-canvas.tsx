@@ -8,7 +8,7 @@ import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { cn } from "@repo/ui/utils";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { useStore } from "zustand";
 import {
 	destroyEnvironmentAction,
@@ -266,10 +266,11 @@ function CanvasInner({
 	}, [board]);
 	const saveDesign = useActionMutation(saveDesignAction, {
 		invalidates: [orpc.canvas.environmentStatus.key()],
-		successMessage: "Design saved",
+		outcome: { on: "screen" },
 		onSuccess: commitSaved,
 	});
 	const discardStaged = useActionMutation(discardStagedDesignAction, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.canvas.environmentStatus.key()],
 	});
 	const destroyEnv = useActionMutation(destroyEnvironmentAction, {
@@ -279,8 +280,11 @@ function CanvasInner({
 			orpc.environments.key(),
 			orpc.workspace.environments.key(),
 		],
-		successMessage: (data) =>
-			data.queued > 1 ? `Destroy queued for ${data.queued} environments` : "Destroy queued",
+		// The destroy runs as a job, which is not on this board.
+		outcome: {
+			on: "elsewhere",
+			say: (data) => (data.queued > 1 ? `Destroy queued for ${data.queued} environments` : "Destroy queued"),
+		},
 	});
 	const saving = saveDesign.isPending;
 
@@ -387,7 +391,7 @@ function CanvasInner({
 		const nodes = actions.nodes();
 		const parsed = designSaveSchema.safeParse(graphToForm(nodes));
 		if (!parsed.success) {
-			toast.error(saveRefusalMessage(schemaIssues(nodes, parsed.error.issues)));
+			notify.problem(saveRefusalMessage(schemaIssues(nodes, parsed.error.issues)), { subject: "design:save" });
 			return;
 		}
 		// The revision is the hash of the design as the server will READ it back, and the read

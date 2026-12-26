@@ -115,7 +115,8 @@ describe("ProjectGeneral — a rename the server refuses", () => {
     await user.type(field, "Free");
     await user.click(screen.getByRole("button", { name: /save/i }));
 
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Project updated."));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
     // A refusal that outlives the thing it was about is its own defect.
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -149,8 +150,8 @@ describe("ProjectGeneral — a rename that lands (F040, F015)", () => {
     await user.type(field, "Renamed");
     await user.click(screen.getByRole("button", { name: /save/i }));
 
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Project updated."));
-    expect(client.getQueryState(orpc.workspace.projects.queryKey())?.isInvalidated).toBe(true);
+    await waitFor(() => expect(client.getQueryState(orpc.workspace.projects.queryKey())?.isInvalidated).toBe(true));
+    expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
     expect(client.getQueryState(PROJECT_KEY)?.isInvalidated).toBe(true);
     // No full RSC refresh: the keys carry it (ADR 0005 D4.6).
     expect(refresh).not.toHaveBeenCalled();
