@@ -111,15 +111,32 @@ vi.mock("@/components/agent/elench/elench-modal", () => ({
 vi.mock("@/components/agent/elench/elench-panel", () => ({
 	ElenchPanel: ({ children }: { children: ReactNode }) => <div data-testid="panel">{children}</div>,
 }));
-const toasts = vi.hoisted(() => ({ shown: [] as { title: string; description: string }[] }));
-vi.mock("sonner", () => ({
-	toast: Object.assign(
-		(title: string, opts?: { description?: string }) => {
-			toasts.shown.push({ title, description: opts?.description ?? "" });
-		},
-		{ error: () => undefined, success: () => undefined },
-	),
+// The host says each notice as "<conversation> — <sentence>" through `notify` (#10094); the mock
+// splits it back into the two halves the assertions read.
+const toasts = vi.hoisted(() => ({
+	shown: [] as { title: string; description: string }[],
+	dismissed: [] as string[],
 }));
+vi.mock("@repo/ui/notify", async () => {
+	const actual = await vi.importActual<typeof import("@repo/ui/notify")>("@repo/ui/notify");
+	/** Records one message as its title and description. */
+	const record = (say: string) => {
+		const [title = "", description = ""] = say.split(" — ");
+		toasts.shown.push({ title, description });
+	};
+	return {
+		...actual,
+		notify: {
+			...actual.notify,
+			done: record,
+			problem: record,
+			undoable: record,
+			dismiss: (subject: string) => {
+				toasts.dismissed.push(subject);
+			},
+		},
+	};
+});
 // The account menu's own neighbours, which the sign-out confirm does not depend on.
 const auth = vi.hoisted(() => ({ signOut: vi.fn(async () => undefined) }));
 vi.mock("@/lib/auth/client", () => ({ authClient: auth }));
@@ -400,6 +417,7 @@ beforeEach(() => {
 	srv.current = server;
 	srv.getThreadFails = 0;
 	toasts.shown = [];
+	toasts.dismissed = [];
 	who.viewer = { id: VIEWER };
 	nav.pathname = "/acme";
 	vi.stubGlobal("fetch", vi.fn(server.fetch));
