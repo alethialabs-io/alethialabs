@@ -11,6 +11,7 @@ import { useViewer } from "@/components/providers/viewer-provider";
 import { useRealtimeConnection } from "@/hooks/use-realtime";
 import { markVersionSkew } from "@/lib/actions/version-skew";
 import { currentBuildId, isBuildSkew } from "@/lib/build-id";
+import { setMaintenanceNotice } from "@/lib/maintenance-store";
 import { getQueryClient } from "@/lib/query/client";
 import { startRealtime } from "@/lib/realtime/client/runtime";
 import { tenantSegment } from "@/lib/rpc/client";
@@ -48,6 +49,8 @@ export function RealtimeMount() {
 			// The handshake names the server's build: a different one from this page's means Alethia
 			// was updated under it (the new-version banner, and `stale-client` failures, #10094).
 			onServerBuild: (build) => markVersionSkew(isBuildSkew(currentBuildId(), build)),
+			// …and announces a maintenance window, which the banner slot shows (#10094).
+			onMaintenance: (notice) => setMaintenanceNotice(notice ?? null),
 		});
 	}, [userId, tenant, router]);
 

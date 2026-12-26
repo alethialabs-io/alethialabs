@@ -364,6 +364,9 @@
 	"banner": {
 		"offline": "You're offline. Changes can't be saved until the connection is back.",
 		"newVersion": "Alethia was updated. Reload to get the new version. Your unsaved changes are kept on this page until you reload.",
-		"reload": "Reload"
+		"reload": "Reload",
+		"maintenanceActive": "Alethia is under maintenance. Changes may not save until it ends.",
+		"maintenanceScheduled": "Maintenance on {when}. Alethia may be unavailable then.",
+		"maintenanceScheduledFor": "Maintenance on {when}, for about {duration}. Alethia may be unavailable then."
 	}
 }
