@@ -38,6 +38,8 @@ export interface EvidenceView {
 	/** For the exception window: the job whose exception is shown. */
 	exception: string | null;
 	driftMode: DriftMode;
+	/** For the exception window: which step (`mode=new|end`; the exception itself otherwise). */
+	exceptionMode: ExceptionMode;
 	/** History → Receipt: the window was reached from History, so it shows "‹ History". */
 	fromHistory: boolean;
 }
