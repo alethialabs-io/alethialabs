@@ -47,7 +47,7 @@
 			"roleTooLong": "Keep your role under 200 characters.",
 			"vatIdTooLong": "Keep the VAT number under 32 characters.",
 			"countryRequired": "Select the country this organization is billed in.",
-			"roleRequired": "Say what your role is — a purchase for a company needs someone who can act for it.",
+			"roleRequired": "Say what your role is. A purchase for a company needs someone who can act for it.",
 			"vatStatusRequired": "Say whether the organization has a VAT number.",
 			"vatIdRequired": "Enter the VAT number.",
 			"stateRequired": "Select the US state this organization is billed in.",
@@ -62,13 +62,13 @@
 	"status": {
 		"noOrg": {
 			"eyebrow": "Setup incomplete",
-			"heading": "We couldn't finish setting up your account",
-			"body": "Your sign-in worked, but we couldn't create your organization. This is on us, not you. Try again — if it keeps happening, write to support and we'll fix it from our side.",
+			"heading": "Couldn't finish setting up your account",
+			"body": "Your sign-in worked, but your organization wasn't created. The problem is on our side, not yours. Try again, and if it keeps happening, write to support and we'll fix it from our side.",
 			"retry": "Try again"
 		},
 		"unknown": {
 			"eyebrow": "Setup paused",
-			"heading": "We couldn't check your account",
+			"heading": "Couldn't check your account",
 			"body": "Something on our side didn't answer, so we can't tell yet whether your organization is ready. Try again in a moment.",
 			"retry": "Try again"
 		},
