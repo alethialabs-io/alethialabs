@@ -79,6 +79,7 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 	const source = useWatch({ control: form.control, name: "groupSource" });
 
 	const save = useActionMutation(updateGroupMappingSettings, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		form: { instance: form, fields: ["groupSource", "groupClaim"] },
 		onSuccess: (result) => {
