@@ -450,11 +450,13 @@ export async function assertCloudListedFor(scope: ConnScope, provider: string): 
 			// catalog-card state and does not refuse an account the deployment offers.
 			status: "active",
 			alreadyConnected: async () => {
+				// The org's accounts, matched on provider here rather than in SQL: `provider` is a plain
+				// string (a pairing input or a row's own value), and the column is an enum.
 				const rows = await getServiceDb()
 					.select({ provider: cloudIdentities.provider, credentials: cloudIdentities.credentials })
 					.from(cloudIdentities)
-					.where(and(eq(cloudIdentities.provider, provider), eq(cloudIdentities.org_id, scope.orgId)));
-				return rows.some((r) => identityWasConfigured(r.provider, r.credentials));
+					.where(eq(cloudIdentities.org_id, scope.orgId));
+				return rows.some((r) => r.provider === provider && identityWasConfigured(r.provider, r.credentials));
 			},
 			testOrganization: () => isTestOrganization(scope.orgId),
 		});
