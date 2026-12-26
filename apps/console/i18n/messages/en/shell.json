@@ -296,7 +296,19 @@
 		"filterBy": "Filter by",
 		"groupBy": "Group by",
 		"sortBy": "Sort by",
-		"learnMore": "Learn more"
+		"learnMore": "Learn more",
+		"messages": "Messages",
+		"messagesHint": "Alt+T moves to these messages",
+		"undo": "Undo",
+		"retry": "Retry",
+		"check": "Check",
+		"view": "View",
+		"undoFailed": "Couldn't undo that. Make the change again from the page.",
+		"referenceLabel": "Reference",
+		"referenceHelp": "send it to support if this happens again",
+		"saving": "Saving…",
+		"saved": "Saved",
+		"dismiss": "Dismiss"
 	},
 	"confirm": {
 		"working": "Working…",
