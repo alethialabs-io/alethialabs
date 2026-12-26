@@ -19,6 +19,7 @@ const page = vi.hoisted((): { current: Record<string, unknown>; input: Record<st
 	input: {},
 }));
 const route = vi.hoisted((): { params: Record<string, string> } => ({ params: { org: "acme" } }));
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@/lib/query/use-keyset-list", () => ({
 	useKeysetList: (_procedure: unknown, input: Record<string, unknown>) => {
 		page.input = input;
@@ -26,9 +27,12 @@ vi.mock("@/lib/query/use-keyset-list", () => ({
 	},
 }));
 vi.mock("@/lib/query/use-activity-query", () => ({ useMembersQuery: () => ({ data: [], isPending: false }) }));
+// The workspace mounts the job pane, whose actions are server actions; none is called here.
+vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => route.params,
-	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+	useRouter: () => ({ push: nav.push, replace: vi.fn() }),
 	usePathname: () => "/acme/~/jobs",
 	useSearchParams: () => new URLSearchParams(),
 }));
@@ -37,7 +41,13 @@ import { JobsClient } from "@/app/(private)/[org]/~/jobs/jobs-client";
 import { DEFAULT_JOBS_FILTERS } from "@/components/jobs/jobs-query";
 import { useJobsFilters } from "@/lib/stores/use-jobs-filters";
 
-const EMPTY_FACETS = { authors: [], envs: [], projects: [], statuses: [], types: [] };
+const EMPTY_FACETS = {
+	authors: [],
+	envs: [],
+	projects: [],
+	statuses: [],
+	types: [],
+};
 const JOB = {
 	id: "11111111-1111-4111-8111-111111111111",
 	job_type: "PLAN",
@@ -56,6 +66,10 @@ const JOB = {
 	cloud_identity_status: null,
 	environment_name: null,
 	environment_stage: null,
+	initiated_by: "user",
+	execution_metadata: null,
+	latest_approval: null,
+	followed_up: false,
 };
 
 /**
@@ -127,18 +141,37 @@ describe("the jobs list's four answers", () => {
 		expect(screen.queryByText("No results.")).toBeNull();
 	});
 
-	it("rows render, each with a real link to its job", () => {
+	it("rows render as options of one listbox, and a click selects the job into the pane", () => {
+		nav.push.mockClear();
 		page.current = answered([JOB]);
 		render(<JobsClient />);
-		const link = screen.getByRole("link", { name: /plan/i });
-		expect(link).toHaveAttribute("href", `/acme/~/jobs/${JOB.id}`);
+		const option = screen.getByRole("option", { name: /plan/i });
+		expect(screen.getByRole("listbox", { name: "Jobs" })).toContainElement(option);
+		fireEvent.click(option);
+		// The job opens in the pane beside the list: the selection is the link's `?job=`, with a
+		// history entry so Back returns to the previous selection.
+		expect(nav.push).toHaveBeenCalledWith(`/acme/~/jobs?job=${JOB.id}`, { scroll: false });
 	});
 
 	it("a failed REFRESH behind rows keeps the rows (the table's stale notice), not a region error", () => {
 		page.current = answered([JOB], {}, { isError: true, error: new Error("network") });
 		render(<JobsClient />);
-		expect(screen.getByRole("link", { name: /plan/i })).toBeInTheDocument();
+		expect(screen.getByRole("option", { name: /plan/i })).toBeInTheDocument();
 		expect(screen.queryByText("Couldn't load jobs")).toBeNull();
+	});
+});
+
+describe("the attention group (Jobs final design §0)", () => {
+	it("draws Needs attention first, says why on line 2, and does not repeat the job lower down", () => {
+		const failed = { ...JOB, id: "22222222-2222-4222-8222-222222222222", status: "FAILED", error_message: "quota exceeded" };
+		page.current = answered([failed, JOB], {
+			pinned: { attention: [{ row: failed, attention: { kind: "failed", rank: 1 } }], running: [] },
+		});
+		render(<JobsClient />);
+		const groups = screen.getAllByRole("group");
+		expect(groups[0]).toHaveAccessibleName("Needs attention");
+		expect(groups[0]).toHaveTextContent(/not re-run yet/);
+		expect(screen.getAllByRole("option")).toHaveLength(2);
 	});
 });
 
@@ -224,7 +257,7 @@ describe("the jobs list's paging footer", () => {
 	it("draws every loaded row, and at the end draws no footer and no count", () => {
 		page.current = answered(rows(30));
 		const { container } = render(<JobsClient />);
-		expect(screen.getAllByRole("link", { name: /plan/i })).toHaveLength(30);
+		expect(screen.getAllByRole("option", { name: /plan/i })).toHaveLength(30);
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 		expect(container.querySelector('[data-slot="list-footer"]')).toBeNull();
 		expect(container.querySelector('[data-slot="count-pill"]')).toBeNull();
@@ -255,7 +288,7 @@ describe("the jobs list's paging footer", () => {
 	it("a failed later page keeps every loaded row and offers Try again — not a region error", () => {
 		page.current = answered(rows(50), { hasMore: true, loadMoreFailed: true });
 		render(<JobsClient />);
-		expect(screen.getAllByRole("link", { name: /plan/i })).toHaveLength(50);
+		expect(screen.getAllByRole("option", { name: /plan/i })).toHaveLength(50);
 		expect(screen.getByText("Couldn't load more")).toBeInTheDocument();
 		expect(screen.queryByText("Couldn't load jobs")).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));

@@ -3,7 +3,7 @@
 
 // One answer for a job that is not there (R6 D-25), however the address was wrong. An id that
 // cannot be a job is refused by `page.tsx` with notFound(); a well-formed id whose read settles with
-// no job the reader can see — absent and invisible alike — is handed to notFound() by `JobDetail`
+// no job the reader can see — absent and invisible alike — is handed to notFound() by `JobPane` on the page route
 // (#7875). Both therefore render the segment's `not-found.tsx`: `[ 404 ]`, "Nothing here.", the job
 // reason line, and the one way back, to this organization's jobs. This pins the boundary's copy and
 // exit, and pins that the detail page reaches it only on a definitive not-found.
@@ -18,9 +18,12 @@ const { notFound } = vi.hoisted(() => ({
 	}),
 }));
 
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	notFound,
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
@@ -30,19 +33,32 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
 import JobNotFound from "@/app/(private)/[org]/~/jobs/[id]/not-found";
-import { JobDetail } from "@/app/(private)/[org]/~/jobs/[id]/job-detail";
+import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "00000000-0000-4000-8000-000000000000";
 
-/** Renders the detail page over a cache whose job read has SETTLED to `job`. */
+/** Renders the job as a page (the pane in focus) over a cache whose job read has SETTLED to `job`. */
 function renderDetail(job: null) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), job);
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
+	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: JOB_ID } }), null);
 	return render(
 		<QueryClientProvider client={client}>
-			<JobDetail jobId={JOB_ID} column="mx-auto max-w-4xl" />
+			<JobPane
+				jobId={JOB_ID}
+				org="acme"
+				focus
+				tab={null}
+				onTab={() => {}}
+				confirm={null}
+				onConfirm={() => {}}
+				onToggleFocus={() => {}}
+				onClose={() => {}}
+				onQueued={() => {}}
+				authorLabel={(id) => id}
+			/>
 		</QueryClientProvider>,
 	);
 }

@@ -30,6 +30,7 @@ vi.mock("@/lib/rpc/client", () => ({
 			detail: { key: () => ["jobs-orpc", "detail"] },
 			status: { key: () => ["jobs-orpc", "status"] },
 			planResult: { key: () => ["jobs-orpc", "planResult"] },
+			changes: { key: () => ["jobs-orpc", "changes"] },
 			project: { key: () => ["jobs-orpc", "project"] },
 		},
 		// The overview's reads ride the jobs, usage and alerts topics (#6118).

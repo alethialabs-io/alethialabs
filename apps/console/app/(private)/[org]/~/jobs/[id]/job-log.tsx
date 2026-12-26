@@ -19,7 +19,7 @@ import type { EventStreamState } from "@/hooks/use-event-stream";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { globalHref } from "@/lib/routing";
 
-import { JOB_LOG_STRIP } from "./detail-column";
+import { JOB_LOG_STRIP } from "@/components/jobs/workspace/layout";
 
 /** How many lines the pane draws at first, and how many more "Show earlier lines" adds. */
 export const LOG_WINDOW = 2_000;
@@ -271,8 +271,7 @@ export interface JobLogProps {
 }
 
 /**
- * The job's log: the ONE region of the job view that does not obey the detail column (see
- * detail-column.ts).
+ * The job's log: the Log tab of the job pane, filling the pane under its verdict.
  *
  * IT FOLLOWS THE END ONLY WHILE THE READER IS AT THE END. A running deploy prints for minutes;
  * scrolling to the bottom on every line made it impossible to read an error further up while the

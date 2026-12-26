@@ -31,6 +31,13 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ id: jobOf(s, org) }),
 			reveals: (out) => hasStatus(out),
 		},
+		"jobs.changes": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			// The seeded job is not a finished plan, deploy or drift check, so its answer is null:
+			// what is measured is that the other tenant's job id is refused, not what it shows.
+			reveals: (out) => out === null,
+		},
 		"jobs.logsHead": {
 			kind: "by-id",
 			input: (s, org) => ({ id: jobOf(s, org) }),
