@@ -272,6 +272,55 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/approvals",
+		operationId: "listApprovals",
+		tag: "Jobs",
+		summary: "List approval requests",
+		description:
+			"One page of the approval requests the caller may see, newest first: the console's approvals list, with the same filters and the same keyset cursor. A request is listed when its project is one the caller may view. Each row carries its effective status, what it asks for, who asked and through which credential, the first 8 characters of its digest, and `approve_path`, the console path where a person decides it. Read-only: no API approves or rejects a request.",
+		permission: { action: "view", resource: "project" },
+		query: [
+			{
+				name: "status",
+				description:
+					"Only requests in these effective statuses: `pending`, `approved`, `rejected`, `expired`, `superseded`, `consumed`. Repeat it or separate values with commas. Omitted: every status.",
+				schema: z.string(),
+			},
+			{ name: "operation", description: "Only these operations: `deploy`, `destroy`, `release`, `delete_project`.", schema: z.string() },
+			{
+				name: "credential",
+				description: "Only requests made through these credential kinds: `session`, `cli_session`, `agent_oauth`, `agent_in_app`, `service_token`.",
+				schema: z.string(),
+			},
+			{ name: "environment", description: "Only requests for these environments, by id.", schema: z.string() },
+			{ name: "search", description: "Free text over the project name, the environment name and the digest prefix.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50. A larger value is refused, not clamped.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`approvals`, one page of requests, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/approvals/{id}",
+		operationId: "getApprovalRequest",
+		tag: "Jobs",
+		summary: "Get an approval request in full",
+		description:
+			"One approval request as the console's decision sheet reads it: the list row plus the requester's note and the decider's reason, both untrusted text, and `approve_path`. Read-only.",
+		permission: { action: "view", resource: "project" },
+		pathParameters: { id: "The approval's id, as `GET /api/cli/approvals` lists it." },
+		responses: [
+			uncontracted("`approval`, the request in full, and `approve_path`."),
+			{ status: 404, description: "The approval was not found in this organization, or the caller may not view its project." },
+			serverError,
+		],
+	},
+	{
+		method: "get",
 		path: "/api/cli/jobs/{id}",
 		operationId: "getJob",
 		tag: "Jobs",

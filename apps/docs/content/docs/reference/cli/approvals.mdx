@@ -1,0 +1,95 @@
+---
+title: Approval Request Commands
+description: List and read the approval requests that wait for a person, and the ones already decided. Only a person decides a request, in the console.
+---
+
+A deploy, a destroy, a release or a project delete that the CLI, a service token or a connected agent
+asks for waits until a person approves it in the console. The `approvals` group lists and reads
+those requests, as the console's approvals page shows them.
+
+These commands only read. They never approve or reject a request. Only a person can decide a
+request, on the console page that each request names. `alethia approve` opens that page.
+
+<Callout type="info">
+The CLI is a client of the same Console API. These commands call `/cli/approvals` with your
+[CLI token](/reference/cli/authentication). They use the same query as the approvals page, so you
+see the same requests with the same filters. You see a request when you can view its project. An
+agent reads the same requests with the MCP tools `list_resources` and `get_resource`, kind
+`approval` ([read tools](/agents/read-tools)).
+</Callout>
+
+## `alethia approvals list`
+
+List approval requests, newest first.
+
+```bash
+alethia approvals list
+alethia approvals list --status every --operation destroy
+alethia approvals list --status approved,consumed --all -o json
+```
+
+Like the approvals page, the list opens on the requests that wait for a person (`--status pending`).
+On a terminal, if you give no filter, the command asks which requests to list.
+
+| Column | What it is |
+|---|---|
+| ID | The request's id. Use it with `alethia approvals get` and `alethia approve`. |
+| Status | `pending`, `approved`, `rejected`, `expired`, `superseded` or `consumed`. A request past its expiry is `expired`. |
+| Operation | What the request asks for: `deploy`, `destroy`, `release` or `delete_project`. |
+| Project, Environment | Where the operation runs. A project delete names no environment. |
+| Requested by | The person the request was made as. |
+| Through | The credential that asked, and its name when it has one: `cli_session`, `service_token`, `agent_oauth` and so on. |
+| Digest | The first 8 characters of the request's digest. The approval page shows the same 8 characters. |
+| Created, Expires | When the request was made, and when it stops being usable. |
+
+The command prints one page. When more requests follow, it prints the next page's cursor under the
+table. Pass it with `--cursor`, or pass `--all` to print every page. With `-o json`, the output is the
+requests, each with its `approve_url`, and `next_cursor`, which is `null` on the last page.
+
+| Flag | What it is |
+|---|---|
+| `--status` | The statuses to list, separated by commas, or `every`. The default is `pending`. |
+| `--operation` | Only these operations. |
+| `--credential` | Only requests made through these credentials. |
+| `--environment` | Only requests for these environments, by id. |
+| `--search` | Free text over the project name, the environment name and the digest prefix. |
+| `--limit`, `-n` | Requests per page, 1 to 100. The default is 50. |
+| `--cursor` | The next page: the cursor that the previous page printed. |
+| `--all` | Print every page. |
+
+You need permission to view projects. Backing call: `GET /cli/approvals`.
+
+## `alethia approvals get`
+
+Show one approval request in full.
+
+```bash
+alethia approvals get
+alethia approvals get 6b21d8f4-0c5e-4a93-9f27-3d81b6e5c704 -o json
+```
+
+The command shows what the console's decision sheet shows: the operation, the project and
+environment, the plan and its digest, who asked and through which credential, the status and its
+times, the requester's note, the reason for a rejection, and the page where a person decides the
+request.
+
+If you leave out the id on a terminal, the command shows the requests that wait for a person and asks
+which one to show. With nobody to ask, the id is required (exit 9).
+
+The note and the reason are text that a person or an agent typed. The command prints them as data.
+On a terminal, it replaces control characters with spaces.
+
+You need permission to view the request's project. A request that does not exist and a request that
+you cannot see give the same "not found" error. Backing call: `GET /cli/approvals/ID`.
+
+## Against an older control plane
+
+A control plane that is older than these commands has no `/cli/approvals` route. The commands then
+stop with an error that says to upgrade the control plane. To decide a request in the meantime, open
+the approvals page in the console.
+
+## Related
+
+- [Plan and apply](/reference/cli/plan-and-apply)
+- [MCP read tools](/agents/read-tools)
+- [MCP approval tools](/agents/approval-tools)
