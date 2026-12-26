@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
@@ -118,10 +118,9 @@ export function DestroyHoldNotice({ hold }: { hold: DestroyHold }) {
 				</AlertDescription>
 			</Alert>
 			{failed.map((w) => (
-				<Alert key={w.name} variant="destructive">
-					<TriangleAlert />
-					<AlertTitle>{w.name} failed, so this destroy is held</AlertTitle>
-					<AlertDescription>
+				<Notice key={w.name} tone="condition">
+					<p className="font-medium">{w.name} failed, so this destroy is held</p>
+					<div className="text-text-secondary">
 						<p>
 							This environment&apos;s destroy cannot start while {w.name} is still placed on
 							its cluster. There are two ways out:
@@ -146,8 +145,8 @@ export function DestroyHoldNotice({ hold }: { hold: DestroyHold }) {
 								</Link>
 							</li>
 						</ul>
-					</AlertDescription>
-				</Alert>
+					</div>
+				</Notice>
 			))}
 		</div>
 	);
