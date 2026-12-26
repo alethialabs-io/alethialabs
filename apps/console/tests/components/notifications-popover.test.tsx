@@ -9,9 +9,10 @@ import { NotificationsPopover } from "@/components/shell/notifications-popover";
 import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
 import { makeJob } from "../fixtures/jobs";
 
-const { useRecentJobsQuery, useSupportNotifications } = vi.hoisted(() => ({
+const { useRecentJobsQuery, useSupportNotifications, useAlertNotifications } = vi.hoisted(() => ({
 	useRecentJobsQuery: vi.fn(),
 	useSupportNotifications: vi.fn(),
+	useAlertNotifications: vi.fn(),
 }));
 vi.mock("@/lib/query/use-jobs-query", () => ({
 	useRecentJobsQuery: () => useRecentJobsQuery(),
@@ -22,6 +23,12 @@ vi.mock("@/hooks/use-support-notifications", () => ({
 	useSupportNotifications: () => useSupportNotifications(),
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ org: "acme" }) }));
+// The open alerts (the in-app destination); empty by default, exercised in "open alerts" below.
+vi.mock("@/hooks/use-alert-notifications", () => ({
+	useAlertNotifications: () => useAlertNotifications(),
+}));
+
+const NO_ALERTS = { alerts: [], openCount: 0, feed: { status: "ready", retry: vi.fn() } };
 
 const EMPTY_SUPPORT = {
 	notifications: [],
@@ -37,6 +44,51 @@ beforeEach(() => {
 	useRecentJobsQuery.mockReset();
 	useSupportNotifications.mockReset();
 	useSupportNotifications.mockReturnValue(EMPTY_SUPPORT);
+	useAlertNotifications.mockReset();
+	useAlertNotifications.mockReturnValue(NO_ALERTS);
+});
+
+describe("NotificationsPopover — open alerts", () => {
+	const ALERT = {
+		id: "a1",
+		signal: "system.deploy.failed",
+		title: "Deploy failed",
+		severity: "critical",
+		events: 3,
+		lastAt: new Date().toISOString(),
+		projectName: "shop",
+		environmentName: "production",
+	};
+
+	it("lists open alerts first, linked to the alert, and names the bell with the open count", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "SUCCESS" })] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
+		render(<NotificationsPopover />);
+		const bell = screen.getByRole("button", { name: "Notifications, 1 open alert" });
+		await userEvent.click(bell);
+
+		expect(screen.getByText("1 open alert · 1 unread")).toBeInTheDocument();
+		const link = screen.getByRole("link", { name: /Deploy failed/ });
+		expect(link).toHaveAttribute("href", expect.stringContaining("alerts?alert=a1"));
+		expect(link).toHaveTextContent("shop · production · 3 times");
+		expect(link).toHaveTextContent("Critical");
+	});
+
+	it("points to the Alerts page for the open alerts the bell does not list", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 4 });
+		render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(screen.getByRole("link", { name: "3 more open alerts on the Alerts page" })).toBeInTheDocument();
+	});
+
+	it("a member who cannot view alerts sees no refusal sentence about them", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
+		render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(screen.getByText("You're all caught up")).toBeInTheDocument();
+	});
 });
 
 describe("NotificationsPopover", () => {
