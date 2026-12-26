@@ -12,7 +12,10 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import Link from "next/link";
 import { decideApplyApproval } from "@/app/server/actions/approvals";
+import { approvalReviewPath } from "@/lib/approvals/paths";
+import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { type InAppApprovalDetail, readInAppApproval, startInAppApproval } from "@/lib/agent/approval-actions";
 import type { InAppApprovalOutput } from "@/lib/agent/approval-output";
@@ -60,6 +63,10 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 	const ta = useTranslations("agent.approval");
 	const formatLocale = useFormatLocale();
 	const [message, setMessage] = useState<string | null>(null);
+	// The server answered `full_review_required` (a destroy, a plan over 25 resources, a production
+	// second-person review): this card links to the request's full review, where it is approved.
+	const [needsReview, setNeedsReview] = useState(false);
+	const orgSlug = useActiveOrgSlug();
 	const [busy, setBusy] = useState(false);
 	const now = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
 	const form = useForm<z.infer<typeof confirmSchema>>({
@@ -108,6 +115,7 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 			});
 			if (!decided.ok) {
 				setMessage(refusalText(decided.error, t("refusalFallback")));
+				setNeedsReview(decided.error.kind === "conflict" && decided.error.code === "full_review_required");
 				return;
 			}
 			if (detail?.requestedByReader) await startJob();
@@ -203,7 +211,17 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 						<span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center border border-foreground">
 							<X className="h-3 w-3" />
 						</span>
-						<div className="text-ui-sm leading-relaxed text-muted-foreground">{message}</div>
+						<div className="text-ui-sm leading-relaxed text-muted-foreground">
+							{message}
+							{needsReview && orgSlug ? (
+								<>
+									{" "}
+									<Link className="text-foreground underline underline-offset-2" href={approvalReviewPath(orgSlug, request.approval_id)}>
+										{t("openFullReview")}
+									</Link>
+								</>
+							) : null}
+						</div>
 					</div>
 				)}
 

@@ -1,7 +1,10 @@
 {
 	"metadata": {
 		"title": "Approvals",
-		"description": "Requests to deploy or destroy that wait for a person to decide."
+		"description": "Requests to deploy or destroy that wait for a person to decide.",
+		"reviewTitle": "Approval request",
+		"changeTitle": "Access change request",
+		"reviewDescription": "Every change, every check and the decision for one approval request."
 	},
 	"error": {
 		"title": "Approvals didn't load",
@@ -112,7 +115,8 @@
 			"self_approval": "Someone else needs to approve this",
 			"policy_refused": "This organization's agent policy changed",
 			"not_pending": "This request isn't waiting any more",
-			"confirmation_mismatch": "The environment name didn't match"
+			"confirmation_mismatch": "The environment name didn't match",
+			"full_review_required": "Approve this in its full review"
 		},
 		"uncodedRefusal": "That didn't go through",
 		"block": {
@@ -179,7 +183,15 @@
 		"releaseTitle": "Release {subject}?",
 		"releaseBody": "Nothing is destroyed: its resources keep running and your cloud keeps billing for them. Alethia stops managing it for good, and this can't be undone. {via} can release it once, with digest {digest}.",
 		"cancel": "Cancel",
-		"approveRelease": "Approve release"
+		"approveRelease": "Approve release",
+		"openFullReview": "Open full review",
+		"reviewWhy": {
+			"destroy": "A destroy is approved in its full review, where everything it removes is listed. You can deny it here.",
+			"big_plan": "This plan changes more than {count} resources, so it is approved in its full review, where every change is listed. You can deny it here.",
+			"second_person": "You are the second person on a production request, so it is approved in its full review. You can deny it here."
+		},
+		"confirmDigest": "Digest {digest}.",
+		"destroyRemovesCount": "{count, plural, one {Removes # resource, with its data.} other {Removes # resources, with their data.}}"
 	},
 	"copy": {
 		"copyLink": "Copy link",
@@ -249,7 +261,8 @@
 			"copy": "Copy link",
 			"search": "Search requests",
 			"help": "These shortcuts",
-			"escape": "Close or back out"
+			"escape": "Close or back out",
+			"review": "Open the full review"
 		}
 	},
 	"pane": {
@@ -271,7 +284,8 @@
 		"nextRequest": "Next request",
 		"racedApproved": "{name} approved this at {at}, while you had it open.",
 		"racedDenied": "{name} denied this at {at}, while you had it open.",
-		"racedEnded": "This request ended at {at}, while you had it open."
+		"racedEnded": "This request ended at {at}, while you had it open.",
+		"fullReview": "Full review"
 	},
 	"rail": {
 		"mine": "Waiting on you",
@@ -342,5 +356,75 @@
 		"searchLabel": "Search approval requests",
 		"approvedNotice": "Approved {title}.{hasNext, select, yes { Next request: {next}} other {}}",
 		"deniedNotice": "Denied {title}.{hasNext, select, yes { Next request: {next}} other {}}"
+	},
+	"review": {
+		"tabsLabel": "Review",
+		"tabChanges": "Changes",
+		"tabChecks": "Checks",
+		"sideLabel": "Before you decide",
+		"readinessTitle": "Before you decide",
+		"changesFailedTitle": "The plan couldn't be read",
+		"changesFailedBody": "Open the plan job to see what it changes. Nothing was decided.",
+		"noChangesTitle": "This plan changes nothing",
+		"openPlanJob": "Open plan job",
+		"expandAll": "Expand all",
+		"collapseAll": "Collapse all",
+		"group": {
+			"delete": "Destroyed ({count})",
+			"replace": "Replaced ({count})",
+			"create": "Created ({count})",
+			"update": "Updated ({count})"
+		},
+		"showMore": "{count, plural, one {Show # more} other {Show # more}}",
+		"sensitive": "(sensitive)",
+		"knownAfterApply": "(known after apply)",
+		"none": "(none)",
+		"becomes": "becomes",
+		"controlsTitle": "Verification",
+		"verdict": {
+			"pass": "Passed",
+			"warn": "Passed with warnings",
+			"fail": "Failed",
+			"not_evaluable": "Not checked"
+		},
+		"controlStatus": {
+			"pass": "Passed",
+			"warn": "Warning",
+			"fail": "Failed",
+			"not_evaluable": "Not checked"
+		},
+		"checksFailed": "The checks couldn't be read. Open the plan job to see them.",
+		"notChecked": "This plan was not checked against any controls.",
+		"costTitle": "Cost",
+		"costAfter": "a month after this deploy",
+		"noEstimate": "No estimate for this plan.",
+		"rulesTitle": "Your rules",
+		"rules": {
+			"needsPerson": "A person approves what {via} asks to run.",
+			"secondPerson": "On production, someone other than the requester approves.",
+			"fullReview": {
+				"destroy": "Destroys and project deletes are approved in the full review.",
+				"big_plan": "Plans over 25 resources are approved in the full review.",
+				"second_person": "A production second-person review is approved in the full review."
+			},
+			"block": {
+				"agent_access_disabled": "Agent access is turned off: {via} can't run this even if approved.",
+				"agents_not_on_production": "Agents don't run on production here: only a person in the console can.",
+				"client_not_allowed": "{via} isn't an allowed agent app here."
+			}
+		},
+		"ready": {
+			"verification": "Verification",
+			"removes": "Removes / replaces",
+			"removesValue": "{removes} / {replaces}",
+			"destroy": "Destroy",
+			"destroyCount": "{count, plural, one {# resource, with its data} other {# resources, with their data}}",
+			"destroyAll": "Every resource, with its data",
+			"deleteProject": "The project and its environments",
+			"rules": "Your rules",
+			"rulesSecond": "Second person on production",
+			"rulesBlocked": "A rule blocks approving",
+			"rulesNone": "Nothing extra"
+		}
 	}
 }

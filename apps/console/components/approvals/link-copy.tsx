@@ -8,7 +8,8 @@
 
 import { Button } from "@repo/ui/button";
 import { copyText } from "@repo/ui/copy-text";
-import { Check, Link2, X } from "lucide-react";
+import { Check, Link2, Maximize2, X } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 
@@ -67,5 +68,16 @@ export function LinkCopy({
 				{said}
 			</span>
 		</>
+	);
+}
+
+/** "Full review" in the pane's header: the same request on its own page, for any request (§2). */
+export function FullReviewLink({ href }: { href: string }) {
+	const t = useTranslations("approvals.pane");
+	return (
+		<Button variant="ghost" size="sm" nativeButton={false} render={<Link href={href} />}>
+			<Maximize2 aria-hidden />
+			{t("fullReview")}
+		</Button>
 	);
 }

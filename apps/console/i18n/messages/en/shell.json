@@ -221,7 +221,8 @@
 		"evidence": "Evidence",
 		"invoices": "Invoices",
 		"license": "License",
-		"preview": "Preview"
+		"preview": "Preview",
+		"request": "Request"
 	},
 	"orgSwitcher": {
 		"switch": "Switch organization",

@@ -13,8 +13,8 @@
 // a refresh and Back reproduce it. On a narrow screen the rail is the page and the open request
 // replaces it, with a way back.
 //
-// THE KEYS (§7, lib/shortcuts/registry.ts): J/K (and ↑/↓ in the list) move, A approves, D denies, C
-// copies the link, `/` searches, `?` lists them. None acts while a field has focus or a dialog is open,
+// THE KEYS (§7, lib/shortcuts/registry.ts): J/K (and ↑/↓ in the list) move, ↵ in the list opens the
+// full review, A approves, D denies, C copies the link, `/` searches, `?` lists them. None acts while a field has focus or a dialog is open,
 // and none completes a destroy or a release.
 
 import { Button } from "@repo/ui/button";
@@ -33,6 +33,7 @@ import { ListFooter } from "@/components/list/list-footer";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
+import { accessChangeReviewPath, approvalReviewPath } from "@/lib/approvals/paths";
 import type { InboxRow } from "@/lib/queries/approvals-inbox";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { hrefWithParamPatch, SELECTION_PARAM, selectionFromUrl } from "@/lib/query/view-url-params";
@@ -172,6 +173,10 @@ export function ApprovalsInbox() {
 		router.replace(hrefWithParamPatch(pathname, searchParams.toString(), selectionParams(first)), { scroll: false });
 	}, [wide, urlRead, list.isPending, list.isPlaceholderData, openId, first, router, pathname, searchParams]);
 
+	/** `↵` on the open request: its full review, on its own page (Back returns here). */
+	const review = (row: InboxRow) =>
+		router.push(row.kind === "access" ? accessChangeReviewPath(orgSlug, row.id) : approvalReviewPath(orgSlug, row.id));
+
 	const index = openId === null ? -1 : list.rows.findIndex((r) => r.id === openId);
 	const neighbour = (delta: 1 | -1): InboxRow | null => list.rows[index + delta] ?? null;
 	const step = (delta: 1 | -1) => {
@@ -287,6 +292,7 @@ export function ApprovalsInbox() {
 						selectedId={openId}
 						viewerId={viewer?.id ?? null}
 						onOpen={open}
+						onReview={review}
 						onStep={step}
 						empty={empty}
 						footer={<ListFooter list={list} />}
