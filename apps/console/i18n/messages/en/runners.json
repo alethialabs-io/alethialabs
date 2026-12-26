@@ -63,6 +63,7 @@
 		"pause": "Pause",
 		"resume": "Resume",
 		"delete": "Delete",
+		"deleteConfirm": "Delete pool",
 		"deleteTitle": "Delete the {name} pool?",
 		"deleteDescription": "The controller drains and removes this pool's runners on its next pass. This cannot be undone.",
 		"deleting": "Deleting…",
@@ -174,6 +175,7 @@
 		"destroyConsequenceCloud": "Every cloud resource this runner was deployed with is torn down.",
 		"destroyConsequenceRunner": "The runner is deleted and is no longer given jobs.",
 		"remove": "Remove",
+		"removeConfirm": "Remove runner",
 		"removeTitle": "Remove runner “{name}”?",
 		"removeDescription": "The runner is removed from this list and is no longer given jobs. The machine it runs on is not touched. This cannot be undone.",
 		"removing": "Removing…"
