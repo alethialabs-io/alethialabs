@@ -14,6 +14,8 @@
 //   the org requires a different approver.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
 import { type EnterpriseSlot, fakeEnterprisePolicy } from "../approvals/fake-enterprise-policy";
 import { fakeExecutor, type FakeExecutor } from "../approvals/fake-executor";
 

@@ -21,6 +21,10 @@ vi.mock("@/lib/enterprise", () => ({ getAdvancedAlertingPort: () => getAdvancedA
 vi.mock("@/lib/billing/queries", () => ({ getOrgPlanStanding: vi.fn() }));
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+vi.mock("@/lib/alerts/context", () => ({
+	enrichContext: async (c: unknown) => c,
+	alertsPageLink: async (_org: string, id?: string) => (id ? `https://console.test/acme/~/alerts?alert=${id}` : undefined),
+}));
 vi.mock("@/lib/alerts/lifecycle", () => ({
 	raiseAlert: vi.fn(),
 	resolveAlert: vi.fn(),
@@ -381,7 +385,11 @@ describe("emitAlertEvent — the alert lifecycle", () => {
 		expect(valuesSpy.mock.calls[0][0]).toEqual([
 			expect.objectContaining({
 				alert_id: "a1",
-				context: expect.objectContaining({ alert_id: "a1", subject_key: "env:e1" }),
+				context: expect.objectContaining({
+					alert_id: "a1",
+					subject_key: "env:e1",
+					link: "https://console.test/acme/~/alerts?alert=a1",
+				}),
 			}),
 		]);
 		expect(markNotified).toHaveBeenCalledWith(["a1"]);

@@ -9,6 +9,15 @@
 
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { JOB_FAILURE_KEYS } from "@/lib/alerts/catalog";
+import { environmentFacts } from "@/lib/alerts/context";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
+import type { AlertSeverity, EnvironmentStage } from "@/lib/db/schema/enums";
+
+/** The key of "Cluster missing" (lib/clusters/missing.ts). */
+export const CLUSTER_MISSING_KEY = "system.project.cluster_missing";
+
+/** The key of "Auto-teardown gave up" (lib/reconcile/reap.ts). */
+export const REAP_GAVE_UP_KEY = "system.project.reap_gave_up";
 
 /** The facts of a failed job the alert carries. */
 export interface FailedJobAlert {
@@ -43,17 +52,70 @@ export function jobFailureAlertKey(jobType: string, pullRequestPlan: boolean): s
 	return JOB_FAILURE_KEYS[jobType];
 }
 
+/**
+ * The condition a lifecycle job's failure is about: its environment, so the next run of the same
+ * type there resolves it. A job with no environment (legacy) is its own condition.
+ */
+export function jobFailureSubject(environmentId: string | null, jobId: string): string {
+	return environmentId ? `env:${environmentId}` : `job:${jobId}`;
+}
+
+/**
+ * The severity of a failure: a destroy is critical anywhere (the infra may still bill); a deploy is
+ * critical in production and a warning elsewhere; a plan is a warning.
+ */
+export function jobFailureSeverity(
+	jobType: keyof typeof JOB_FAILURE_KEYS,
+	stage: EnvironmentStage | undefined,
+): AlertSeverity {
+	if (jobType === "DESTROY") return "critical";
+	if (jobType === "PLAN") return "warning";
+	return stage === "production" ? "critical" : "warning";
+}
+
 /** Raises the failure alert of `job`, if its type raises one. Fire-and-forget; never throws. */
 export function emitJobFailureAlert(job: FailedJobAlert): void {
 	const key = jobFailureAlertKey(job.jobType, job.pullRequestPlan);
 	if (!key || !isLifecycleType(job.jobType)) return;
-	emitAlertEventSafe(job.orgId, key, {
-		title: TITLES[job.jobType],
-		summary: job.summary,
-		severity: job.jobType === "PLAN" ? "warning" : "critical",
-		job_id: job.jobId,
-		job_type: job.jobType,
-		project_id: job.projectId ?? undefined,
-		environment_id: job.environmentId ?? undefined,
-	});
+	const jobType = job.jobType;
+	void (async () => {
+		const facts = job.environmentId ? await environmentFacts(job.environmentId).catch(() => null) : null;
+		emitAlertEventSafe(job.orgId, key, {
+			title: TITLES[jobType],
+			summary: job.summary,
+			severity: jobFailureSeverity(jobType, facts?.stage),
+			job_id: job.jobId,
+			job_type: jobType,
+			project_id: job.projectId ?? undefined,
+			environment_id: job.environmentId ?? undefined,
+			...(facts ? { environment_stage: facts.stage } : {}),
+			subject_key: jobFailureSubject(job.environmentId, job.jobId),
+		});
+	})();
+}
+
+/** A lifecycle job that ended SUCCESS. */
+export interface SucceededJob {
+	orgId: string;
+	jobType: string;
+	environmentId: string | null;
+	pullRequestPlan: boolean;
+}
+
+/**
+ * Resolves what a successful lifecycle job ends (design: COVERAGE §0.1 #1–3, #10, #11): the next
+ * DEPLOY, DESTROY or environment PLAN that succeeds resolves that type's failure on the environment.
+ * A successful DEPLOY also ends "Cluster missing" (the cluster exists again); a successful DESTROY
+ * ends "Cluster missing" and "Auto-teardown gave up" (there is nothing left to tear down or miss).
+ * Fire-and-forget; never throws.
+ */
+export function resolveJobSuccess(job: SucceededJob): void {
+	if (!job.environmentId || !isLifecycleType(job.jobType)) return;
+	if (job.jobType === "PLAN" && job.pullRequestPlan) return;
+	const env = `env:${job.environmentId}`;
+	resolveAlertSafe(job.orgId, JOB_FAILURE_KEYS[job.jobType], env);
+	if (job.jobType === "DEPLOY" || job.jobType === "DESTROY") {
+		resolveAlertSafe(job.orgId, CLUSTER_MISSING_KEY, env);
+	}
+	if (job.jobType === "DESTROY") resolveAlertSafe(job.orgId, REAP_GAVE_UP_KEY, env);
 }

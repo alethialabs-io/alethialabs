@@ -9,12 +9,15 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
+
 const can = vi.fn();
 vi.mock("@/lib/authz", () => ({ getPdp: () => ({ can }) }));
 const enterprise = vi.hoisted((): EnterpriseSlot => ({ current: null }));
 vi.mock("@/lib/approvals/enterprise-policy", () => ({ enterpriseAgentPolicy: async () => enterprise.current }));
 
 import { type Decider, decideApproval, DECIDER_SESSION_MAX_AGE_MS } from "@/lib/approvals/decide";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import { CREDENTIAL_KINDS, type CredentialKind } from "@/lib/authz/types";
 import { applyApprovals, jobs, orgAgentPolicy, projectEnvironments } from "@/lib/db/schema";
@@ -119,6 +122,8 @@ describe("self-approval", () => {
 		const f = setup([pending()]);
 		const result = await decideApproval(f.db, decider("session", REQUESTER), APPROVAL, { decision: "approve" }, NOW);
 		expect(result.ok).toBe(true);
+		// Decided: the "Waiting on a person" alert of this approval resolves.
+		expect(resolveApprovalWaiting).toHaveBeenCalledWith(expect.any(String), "apply", expect.any(String));
 	});
 
 	it("is allowed in core even with the toggle stored on: core does not read it (an enterprise toggle)", async () => {
@@ -188,6 +193,7 @@ describe("what can be decided", () => {
 		const result = await decideApproval(f.db, decider(), APPROVAL, { decision: "approve" }, NOW);
 		expect(result.ok).toBe(false);
 		expect(f.writes.map((w) => w.values)).toEqual([expect.objectContaining({ status: "expired" })]);
+		expect(resolveApprovalWaiting).toHaveBeenCalledWith(ORG, "apply", APPROVAL, "expired");
 	});
 
 	it("an approval whose plan is no longer current is marked superseded", async () => {
@@ -195,6 +201,7 @@ describe("what can be decided", () => {
 		const result = await decideApproval(f.db, decider(), APPROVAL, { decision: "approve" }, NOW);
 		expect(result.ok).toBe(false);
 		expect(f.writes.map((w) => w.values)).toEqual([expect.objectContaining({ status: "superseded" })]);
+		expect(resolveApprovalWaiting).toHaveBeenCalledWith(ORG, "apply", APPROVAL);
 	});
 
 	it("a destroy is approved only with the environment's name typed", async () => {

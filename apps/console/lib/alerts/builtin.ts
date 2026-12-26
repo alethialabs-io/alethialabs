@@ -9,16 +9,13 @@
 // emailed directly when one opens — never through a destination, so a failing destination cannot
 // swallow the alert about itself.
 
-import { eq } from "drizzle-orm";
 import { AlertEmail } from "@/emails/alert";
 import { getEmailConfig } from "@repo/email/config";
-import { getAuthConfig } from "@/lib/config/auth";
-import { getServiceDb } from "@/lib/db";
-import { organization } from "@/lib/db/schema";
 import type { AlertChannelType, AlertSeverity } from "@/lib/db/schema/enums";
 import { sendGuardedEmail } from "@/lib/email/guard";
 import { log } from "@/lib/observability/log";
 import type { AlertEventContext } from "@/types/jsonb.types";
+import { alertsPageLink } from "./context";
 import { CHANNEL_TYPE_NAMES } from "./destination-types";
 import { builtinRuleKey, markNotified, raiseAlert, resolveAlert } from "./lifecycle";
 import { ownerAndAdminEmails } from "./recipients";
@@ -32,18 +29,6 @@ export const DESTINATION_FAILING_KEY = "system.alerts.destination_failing";
 /** The subject key of a destination's condition. */
 export function destinationSubject(channelId: string): string {
 	return `channel:${channelId}`;
-}
-
-/** The Alerts page of an organization, opened on one alert. */
-async function alertLink(orgId: string, alertId: string): Promise<string | undefined> {
-	const [org] = await getServiceDb()
-		.select({ slug: organization.slug })
-		.from(organization)
-		.where(eq(organization.id, orgId))
-		.limit(1);
-	if (!org?.slug) return undefined;
-	const base = getAuthConfig().baseURL.replace(/\/+$/, "");
-	return `${base}/${org.slug}/~/alerts?alert=${encodeURIComponent(alertId)}`;
 }
 
 /** A built-in condition to raise. */
@@ -71,7 +56,7 @@ export async function raiseBuiltinProblem(problem: BuiltinProblem): Promise<void
 			context: { ...problem.context, severity: problem.severity, subject_key: problem.subjectKey },
 		});
 		if (!raised.created) return;
-		const link = await alertLink(problem.orgId, raised.alert.id);
+		const link = await alertsPageLink(problem.orgId, raised.alert.id);
 		const context: AlertEventContext = {
 			...raised.alert.context,
 			alert_id: raised.alert.id,

@@ -107,6 +107,8 @@ export async function recordJobFailed(
 					"An apply was interrupted mid-flight (timeout or runner shutdown); cloud resources may exist outside tofu state and need reconciliation.",
 				severity: "critical",
 				...base,
+				environment_id: job.environment_id ?? undefined,
+				subject_key: `job:${jobId}`,
 			});
 		}
 	}

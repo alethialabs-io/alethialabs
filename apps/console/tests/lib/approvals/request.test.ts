@@ -8,11 +8,14 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
+
 const can = vi.fn();
 vi.mock("@/lib/authz", () => ({ getPdp: () => ({ can }) }));
 const enterprise = vi.hoisted((): EnterpriseSlot => ({ current: null }));
 vi.mock("@/lib/approvals/enterprise-policy", () => ({ enterpriseAgentPolicy: async () => enterprise.current }));
 
+import { raiseApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import { requestApproval } from "@/lib/approvals/request";
 import type { Actor } from "@/lib/authz/types";
@@ -97,6 +100,28 @@ describe("requestApproval", () => {
 			}),
 		);
 		expect(can).toHaveBeenCalledWith(TOKEN_ACTOR, "deploy", { type: "project", id: "project" });
+	});
+
+	it("raises \"Waiting on a person\" for the pending approval it returns", async () => {
+		vi.mocked(raiseApprovalWaiting).mockClear();
+		const f = setup([planRow()], current(), [{ id: "approval-1", status: "pending" }]);
+		await requestApproval(f.db, TOKEN_ACTOR, { planJobId: PLAN, operation: "deploy", reason: "ship it" });
+		expect(raiseApprovalWaiting).toHaveBeenCalledWith(
+			expect.objectContaining({
+				orgId: ORG,
+				kind: "apply",
+				id: "approval-1",
+				title: "Approval needed to deploy an environment",
+				summary: "ship it",
+			}),
+		);
+	});
+
+	it("raises nothing when the live approval it returns is already approved", async () => {
+		vi.mocked(raiseApprovalWaiting).mockClear();
+		const f = setup([planRow()], current(), [{ id: "approval-1", status: "approved" }]);
+		await requestApproval(f.db, TOKEN_ACTOR, { planJobId: PLAN, operation: "deploy" });
+		expect(raiseApprovalWaiting).not.toHaveBeenCalled();
 	});
 
 	it("reads another org's plan as not found", async () => {
