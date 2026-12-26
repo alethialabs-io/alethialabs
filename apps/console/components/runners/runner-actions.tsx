@@ -32,7 +32,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 
 
 /** A runner with its in-flight job (if any), joined on the server — the unit the card renders. */
@@ -144,40 +143,25 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
   /** Sets this runner as the org default, or clears the default when it already is. */
   const handleToggleDefault = () => {
     const newValue = !runner.is_default;
-    setDefault.mutate(newValue ? runner.id : null, {
-      onSuccess: () => {
-        toast.success(newValue ? t("defaultSet", { name: runner.name }) : t("defaultCleared"));
-      },
-    });
+    // No toast: the card's default badge shows it (SPEC §2 row 1).
+    setDefault.mutate(newValue ? runner.id : null);
   };
 
   /** Queues the destroy job on the picked runner (null = any available). */
   const handleDestroy = (assignedRunnerId: string | null) => {
     destroy.mutate(
       { runnerId: runner.id, assignedRunnerId },
-      {
-        onSuccess: ({ jobId }) => {
-          toast.success(t("destroyQueued"), {
-            action: {
-              label: t("viewJob"),
-              onClick: () => router.push(globalHref(orgSlug, `jobs/${jobId}`)),
-            },
-          });
-        },
-      },
+      // No toast: the card says "Destroying…" until the job it queued shows on it (row 10).
     );
   };
 
-  // The removal the confirmation runs: it closes on success (with one toast) and stays open on a
-  // failure, which `useActionMutation` has already reported.
+  // The removal the confirmation runs: it closes on success onto the list the runner has left (row 1)
+  // and stays open on a failure, which `useActionMutation` has already reported.
   const confirmableRemove = {
     isPending: remove.isPending,
     mutate: (runnerId: string, options?: { onSuccess?: () => void; onSettled?: () => void }) => {
       remove.mutate(runnerId, {
-        onSuccess: () => {
-          toast.success(t("removed", { name: runner.name }));
-          options?.onSuccess?.();
-        },
+        onSuccess: () => options?.onSuccess?.(),
         onSettled: options?.onSettled,
       });
     },

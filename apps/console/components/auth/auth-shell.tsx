@@ -14,7 +14,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ArrowRight } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { AlethiaLockup } from "@repo/brand/lockup";
 import { Chrome } from "@repo/brand/site-chrome";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
@@ -65,7 +65,7 @@ function SignedInAs() {
     });
     if (outcome === "failed") {
       setSigningOut(false);
-      toast.error(t("signOutFailed"));
+      notify.problem(t("signOutFailed"), { subject: "sign-out" });
     }
   };
 
