@@ -311,9 +311,8 @@ func (d channelDraft) missingDestinationErr() error {
 	case channelDestRoutingKey:
 		return refusal(clierr.CodeInputRequired, "",
 			"a %s channel needs --routing-key, or --routing-key-stdin to read it from stdin", d.Type)
-	case channelDestURL:
-		return refusal(clierr.CodeInputRequired, "", "a %s channel needs --url", d.Type)
 	}
+	// channelDestURL: every chat type and the generic webhook.
 	return refusal(clierr.CodeInputRequired, "", "a %s channel needs --url", d.Type)
 }
 
