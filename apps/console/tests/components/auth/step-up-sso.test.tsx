@@ -78,7 +78,7 @@ describe("the SSO step-up screen", () => {
 		expect(within(route).getByText("or, as an owner")).toBeTruthy();
 		expect(within(route).getByRole("button", { name: "Enter with an email code" })).toBeTruthy();
 		expect(route.textContent).toContain("We'll send a code to ana@acme.com");
-		expect(route.textContent).toContain("Your entry is recorded in Activity and every owner of acme is emailed.");
+		expect(route.textContent).toContain("Your entry is written to the activity log and every owner of acme is emailed.");
 		expect(screen.queryByRole("link", { name: "Go to your personal organization" })).toBeNull();
 	});
 
@@ -90,7 +90,7 @@ describe("the SSO step-up screen", () => {
 		await user.click(screen.getByRole("button", { name: "Enter with an email code" }));
 		await screen.findByRole("heading", { level: 1, name: "Enter the code we emailed you" });
 		expect(h.send).toHaveBeenCalledWith({ email: "ana@acme.com", type: "sign-in" });
-		expect(screen.getByText("This entry will be recorded in Activity and emailed to every owner of acme.")).toBeTruthy();
+		expect(screen.getByText("This entry will be written to the activity log and emailed to every owner of acme.")).toBeTruthy();
 
 		// The sixth digit submits on its own, as the sign-in form's code step does.
 		await user.keyboard("123456");
