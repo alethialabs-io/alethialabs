@@ -1,0 +1,116 @@
+    t2_provision_test.go:181: A0.6: ArgoCD-with-repos ENABLED — apps repo "https://github.com/alethialabs-io/alethia-e2e-apps" + BYO chart repo "https://github.com/alethialabs-io/alethia-e2e-chart" will be wired and asserted
+    t2_provision_test.go:201: #1268: cross-account keyless secrets SKIPPED — set ALETHIA_E2E_SECRETS_XACCT (+ its target vars) to enable.
+    t2_provision_test.go:222: #1773: ACM certificate NOT RUN on aws — not attempted on a max-config dimension. The two are mutually exclusive — this scenario brings a zone id, which makes cloud_dns_enabled false, so the max-config `dns` kind would report Missing — and e2e-nightly.yml withholds ALETHIA_E2E_ACM_CERT here for that reason. The certificate was NOT proven by this run; prove it on a floor night
+    t2_provision_test.go:257: #1511: keyless DB auth SKIPPED — set ALETHIA_E2E_KEYLESS_DB (+ its engine vars) to enable.
+    t2_provision_test.go:380: A0.5: seeded console graph (project=2400eafa-9266-40cd-a1e5-781957457030 env=3f10f238-a7bb-4237-b54e-2a71ff225d43) + loaded the aws fidelity fixture; enforce=false real_snapshot=false
+    t2_provision_test.go:469: A0.5: no divergence across the 2 key(s) this compares [addons provider] against the aws fixture — NOT a statement about the other 33 fixture key(s), which the seed does not carry; addons compared element-wise by id: 1 of 19 [reloader], NOT compared (absent from the canonical fixture, guarded instead by addon_catalog.aws.json): argo-rollouts external-dns falco goldilocks harbor ingress-nginx keda kube-prometheus-stack kyverno loki minio opentelemetry-collector sealed-secrets tempo traefik trivy-operator vault velero
+    t2_provision_test.go:844: asserting ArgoCD Applications reach Healthy+Synced: [addon-argo-rollouts addon-byo-e2e addon-falco addon-goldilocks addon-harbor addon-ingress-nginx addon-keda addon-kube-prometheus-stack addon-kyverno addon-loki addon-minio addon-opentelemetry-collector addon-reloader addon-sealed-secrets addon-tempo addon-traefik addon-trivy-operator addon-vault addon-velero apps aws-load-balancer-controller external-dns external-secrets-operator metrics-server]
+    t2_provision_test.go:879: A0.6: repo-apps (apps) + repo-byo (addon-byo-e2e) derived + credentialed; converging (BYO auto-syncs, unaided)...
+    t2_provision_test.go:899: A0.6: ArgoCD-with-repos proven — repo-apps + repo-byo Applications Healthy+Synced and managing real resources on real infra
+argocd assert: stale-exclusion check ABSTAINED on 1 add-on(s) that are Healthy+Synced — their health is fail-open, so it is not evidence they work:
+    t2_provision_test.go:912: all 24 asserted ArgoCD Applications are Healthy+Synced (1 withheld)
+    t2_provision_test.go:970: A0.5: replayed real finalizeDeployment; shim: finalizeDeployment(5603b25a-9d46-4a18-b586-ef3b40274d56) completed
+    t2_provision_test.go:970: A0.5: env 3f10f238-a7bb-4237-b54e-2a71ff225d43 is ACTIVE (real finalizeDeployment)
+    t2_provision_test.go:970: A0.5: persisted reloader health row: health="Healthy" status="ACTIVE"
+    t2_provision_test.go:970: A0.5: persisted Trivy security-posture row present (bonus)
+    t2_provision_test.go:1048: A0.3 soak: ENABLED for 10m0s — day-2 window aws (deadline 2026-12-24T16:52:55Z)
+    t2_provision_test.go:1048: A0.3 drift: deploy state records 231 managed resource instances
+    t2_provision_test.go:1048: A0.3 drift: seeded DETECT_DRIFT job 300043c7-b4c5-4743-aaed-85c87a6866f5 (state aliased to deploy job 5603b25a-9d46-4a18-b586-ef3b40274d56)
+    t2_provision_test.go:1048: A0.3 drift [baseline]: module.elasticache[0].aws_elasticache_user_group.redis_tenants (modified) — attrs: tags, user_ids
+    t2_provision_test.go:1048: A0.3 drift [baseline]: module.rds_maindb[0].module.aurora_serverless_v2.aws_rds_cluster.primary[0] (modified) — attrs: auto_minor_version_upgrade, cluster_members
+    t2_provision_test.go:1048: A0.3 drift [baseline]: module.s3_bucket[0].module.s3_bucket["assets"].aws_s3_bucket.default[0] (modified) — attrs: cors_rule, versioning[0].enabled
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.irsa_ecr_build[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.irsa_karpenter[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.rds_iam_auth[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (inapplicable_field): module.common_vpc[0].aws_default_network_acl.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.common_vpc[0].aws_default_route_table.default[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_eip.nat[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_route_table.private[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_route_table.public[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.custom_secrets_password_module.aws_secretsmanager_secret.secret["api-key"]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.aws_load_balancer_controller
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.external_dns
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.secrets_operator
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.vpc_cni_subnet_discovery
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_cloudwatch_log_group.redis[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_elasticache_user.default_user[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_elasticache_user.redis_password_user
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_kms_key.redis
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_kms_key.redis_secrets_kms_key
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_ecr_build[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_fluentbit_cloudwatch[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_karpenter[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_iam_auth[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.rds_maindb[0].aws_kms_key.rds
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.rds_maindb[0].aws_kms_key.rds_secret_kms_key
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.aws_eks_access_policy_association.this["cluster_creator_admin"]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].module.eks.aws_iam_policy.cluster_encryption[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.aws_security_group.cluster[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (kubernetes_owned): module.eks[0].module.eks.aws_security_group.node[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_admin_aws_load_balancer_controller.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_admin_secrets_operator.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_external_dns.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.irsa-ebs-csi.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].module.vpc_cni_irsa.aws_iam_policy.vpc_cni[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.vpc_cni_irsa.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_maindb[0].module.aurora_serverless_v2.aws_iam_role.enhanced_monitoring[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_maindb[0].module.aurora_serverless_v2.aws_security_group.default[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_eks_node_group.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_launch_template.this[0]
+    t2_provision_test.go:1048: A0.3 drift [baseline]: DETECT_DRIFT SUCCESS — 3 drifted, 40 normalized, over 231 real resources, 4 non-empty state read(s)
+    t2_provision_test.go:1048: A0.3 pvc: cloud-side sweep-tag check is not wired for provider "aws" yet (deferred to BYOC A1.2/A2.x) — skipping the PVC phase
+    t2_provision_test.go:1048: A0.3 addon re-read: all 24 expected ArgoCD Applications still Healthy+Synced
+    t2_provision_test.go:1048: A0.3 soak: completed 10m0s window — 19 liveness checks, all OK
+    t2_provision_test.go:1048: A0.3 drift: deploy state records 231 managed resource instances
+    t2_provision_test.go:1048: A0.3 drift: seeded DETECT_DRIFT job 2d347368-9886-4252-9c4f-63ef56fec507 (state aliased to deploy job 5603b25a-9d46-4a18-b586-ef3b40274d56)
+    t2_provision_test.go:1048: A0.3 drift [final]: module.elasticache[0].aws_elasticache_user_group.redis_tenants (modified) — attrs: tags, user_ids
+    t2_provision_test.go:1048: A0.3 drift [final]: module.rds_maindb[0].module.aurora_serverless_v2.aws_rds_cluster.primary[0] (modified) — attrs: auto_minor_version_upgrade, cluster_members
+    t2_provision_test.go:1048: A0.3 drift [final]: module.s3_bucket[0].module.s3_bucket["assets"].aws_s3_bucket.default[0] (modified) — attrs: cors_rule, versioning[0].enabled
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.irsa_ecr_build[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.irsa_karpenter[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): aws_iam_policy.rds_iam_auth[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (inapplicable_field): module.common_vpc[0].aws_default_network_acl.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.common_vpc[0].aws_default_route_table.default[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_eip.nat[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_route_table.private[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.common_vpc[0].aws_route_table.public[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.custom_secrets_password_module.aws_secretsmanager_secret.secret["api-key"]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.aws_load_balancer_controller
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.external_dns
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.secrets_operator
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].aws_iam_policy.vpc_cni_subnet_discovery
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_cloudwatch_log_group.redis[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_elasticache_user.default_user[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_elasticache_user.redis_password_user
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_kms_key.redis
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.elasticache[0].aws_kms_key.redis_secrets_kms_key
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_ecr_build[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_fluentbit_cloudwatch[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.irsa_karpenter[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_iam_auth[0].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.rds_maindb[0].aws_kms_key.rds
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.rds_maindb[0].aws_kms_key.rds_secret_kms_key
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.aws_eks_access_policy_association.this["cluster_creator_admin"]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].module.eks.aws_iam_policy.cluster_encryption[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.aws_security_group.cluster[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (kubernetes_owned): module.eks[0].module.eks.aws_security_group.node[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_admin_aws_load_balancer_controller.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_admin_secrets_operator.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.iam_assumable_role_external_dns.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.irsa-ebs-csi.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.eks[0].module.vpc_cni_irsa.aws_iam_policy.vpc_cni[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.vpc_cni_irsa.aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_maindb[0].module.aurora_serverless_v2.aws_iam_role.enhanced_monitoring[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.rds_maindb[0].module.aurora_serverless_v2.aws_security_group.default[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_eks_node_group.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_iam_role.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.eks[0].module.eks.module.eks_managed_node_group["eks_workers"].aws_launch_template.this[0]
+    t2_provision_test.go:1048: A0.3 drift [final]: DETECT_DRIFT SUCCESS — 3 drifted, 40 normalized, over 231 real resources, 4 non-empty state read(s)
+    t2_provision_test.go:1048: A0.3 drift: nothing new drifted during the 10m0s window (baseline 3 entr(ies), final 3)
+    t2_soak_run_test.go:82: A0.3 soak summary: ✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=3 final=3 NEW=0 (state=231 res, non-empty reads=4) · pvc: n/a (provider cloud-side check not wired) · addons re-read=true
+--- PASS: TestT2RealCloudProvisioning (3544.77s)
+PASS
+ok  	github.com/alethialabs-io/alethialabs/test/e2e	3544.789s

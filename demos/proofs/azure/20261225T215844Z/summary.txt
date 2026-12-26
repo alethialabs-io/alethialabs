@@ -1,0 +1,32 @@
+Starting deployment for project: alethia-nl (provider: azure)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 792af5b3a8e2…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 60 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 792af5b3a8e2…)
+Waiting for the cluster to become reachable (timeout 15m 0s)...
+Cluster API server is reachable.
+3/3 nodes Ready.
+ArgoCD installed.
+ArgoCD ready (no ingress on this cloud yet — access via port-forward; retrieve the admin password on-demand from argocd-initial-admin-secret).
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: azure)
+Starting deployment for project: alethia-nl (provider: azure)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 bee2ea83af65…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 bee2ea83af65…)
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: azure)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 cd23a516cd29…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+Evidence receipt signed (key 98f3ae0db4e28d58, plan sha256 cd23a516cd29…)
+Deployment completed successfully.
+   Skipping load-balancer release: the cluster is not reachable (no AKS cluster name in outputs).
+Destroy complete! Resources: 1 destroyed.
