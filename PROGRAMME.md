@@ -347,7 +347,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - hetzner: ❌ not met — no successful bundle with `dimension: full`
   - alibaba: ❌ not met — no successful bundle with `dimension: full`
 - **B5** ❌ not met
-  - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
+  - paid state: ✅ met — 55 cell(s) open in `PAID_MARKETS`, so `paidLaunchState()` is `open`
   - live evidence: ❌ not met — no B5 live-billing record
 - **B6** ✅ met
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI

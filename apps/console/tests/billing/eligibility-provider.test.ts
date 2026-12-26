@@ -123,10 +123,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the premise", () => {
-	it("no table cell is open, and the seller is not VAT-registered", () => {
+	// PAID_MARKETS holds the go-live cells (2027-01-01) and the seller is VAT-registered, but neither
+	// opens anything on a console with no live direct sale configured: every row below starts there.
+	it("no Paddle cell is open, and the go-live cells open nothing without a live direct sale", () => {
 		expect(MOR_MARKETS).toHaveLength(0);
-		expect(PAID_MARKETS).toHaveLength(0);
-		expect(LEGAL_ENTITY.vatRegistered).toBe(false);
+		expect(PAID_MARKETS.length).toBeGreaterThan(0);
+		expect(LEGAL_ENTITY.vatRegistered).toBe(true);
+		expect(paidSalesOpen()).toBe(false);
+		expect(marketOpen("stripe", "BG", "consumer", null)).toBe(false);
+		expect(marketOpen(null, "BG", "consumer", null)).toBe(false);
 	});
 });
 
@@ -344,7 +349,9 @@ describe("the provider defaults to BILLING_PROVIDER", () => {
 		expect(await verdict({ ...BG_CONSUMER, provider: "stripe" })).toBe("market_closed");
 	});
 
-	it("no provider keeps the pre-provider rule: PAID_MARKETS and the Stripe waiver only", async () => {
+	// No sale can be taken without a provider, so the go-live cells in PAID_MARKETS open nothing there,
+	// whatever else is configured: only the release gate's waiver does.
+	it("no provider opens no cell, PAID_MARKETS included: the Stripe waiver only", async () => {
 		setEnv({ ...PADDLE_SANDBOX, ...STRIPE_DIRECT_LIVE });
 		expect(await verdict({ ...BG_CONSUMER, provider: null })).toBe("market_closed");
 		setEnv({ STRIPE_SECRET_KEY: "sk_test_example", [TEST_MODE_MARKET_FLAG]: "1" });

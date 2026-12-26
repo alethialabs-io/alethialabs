@@ -3,7 +3,7 @@
 
 // #6132 — the upgrade sheet and the closed market.
 //
-// F030: `PAID_MARKETS` is empty by design, so the payer declaration ended in "not yet able to sell"
+// F030: while nothing was on sale, the payer declaration ended in "not yet able to sell"
 // for every customer, AFTER three fields. The sheet now asks `billing.salesOpen` once as it opens and
 // says "Pro isn't on sale yet" up front when nothing is on sale; the release gate's waiver makes the
 // same read answer open, so the declaration (and the real checkout behind it) stays reachable there.

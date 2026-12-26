@@ -2,15 +2,32 @@
 
 Owner: Alethia Labs legal/commercial
 
-Effective: 2026-11-24
+Effective: 2026-12-15
 
 Review cadence: before any cell is opened, and whenever a tax registration, Stripe account
 setting, or published document version changes
 
-This is the operational record behind `PAID_MARKETS` in `packages/legal/src/commerce.ts`.
-That constant is **empty**, so no paid conversion can complete in any country, in either
-payer capacity. Empty is the correct state today; this document says what would have to be
-true for it to stop being.
+This is the operational record behind `PAID_MARKETS` in `packages/legal/src/paid-markets.ts`
+(re-exported from `packages/legal/src/commerce.ts`). For the paid go-live on **2027-01-01** it
+holds the direct-sale cells inside the decided markets, less Canada:
+
+- an individual (`consumer`) in each of the 27 EU member states;
+- a business (`organization`) in Bulgaria, with or without a VAT number;
+- a business in each of the other 26 member states that gives a VAT number (reverse charge);
+- a business in the United States.
+
+Not open: individuals outside the EU, Canada in either capacity (section 3.7 of
+`TAX_MARKET_PRECONDITIONS.md` records its provincial thresholds as blocking), and businesses in
+another member state without a VAT number. `packages/legal/src/commerce.test.ts` holds the list
+to exactly this shape. The live direct-sale rule refuses Canada too (`DIRECT_SALE_CLOSED_COUNTRIES`
+in `commerce.ts`, founder ruling 2026-12-15), so the checkout and this list agree.
+
+**A cell is not a running checkout.** The console's purchase gate reads `PAID_MARKETS` only while
+a live direct card sale is configured: `STRIPE_CARD_CHECKOUT=1`, an `NRA_ESHOP_NUMBER` equal to
+the published e-shop number, `STRIPE_TAX_ENABLED=true` and the first sale day reached
+(`directCardCheckoutConfigured` in `apps/console/lib/billing/provider/direct-card.ts`). Before
+that, every cell reads closed in the console, the card-less trial included. The operator steps
+are in `docs/releases/paid-golive-2027.md`.
 
 The same discipline as `GDPR_ACCOUNTABILITY.md` applies. An item marked **NOT ESTABLISHED**
 is not a to-do written optimistically — it is a statement that the repository cannot see the
@@ -59,10 +76,9 @@ which, in enough detail that someone can go and check it.
 
 ### 1. Tax
 
-**NOT ESTABLISHED — requires a VAT registration decision, recorded here with its number and
-effective date.**
-
-`LEGAL_ENTITY.vatRegistered` is `false`. The consequences, which are different per capacity:
+**Established.** ALETHIA LABS is VAT-registered under ЗДДС чл. 100, ал. 1 as **BG208913663**,
+effective **2026-12-01** (`LEGAL_ENTITY.vatRegisteredFrom`). `LEGAL_ENTITY.vatRegistered` is
+`true`. What the registration answers, per capacity (the reasoning as it stood before it):
 
 - **B2C into the EU.** Distance-supplied digital services are taxed where the *customer* is.
   Without an OSS registration there is no return through which to report VAT collected in
@@ -76,14 +92,17 @@ effective date.**
 
 Also required, and separable from the registration itself:
 
-- **NOT ESTABLISHED — requires Stripe Tax to be configured and confirmed computing the correct
-  rate for each country and capacity being opened.** `isStripeTaxEnabled()` gates the
-  `automatic_tax` parameter today; with it off, invoices carry no tax at all.
+- **To be confirmed by the operator before the first sale day — Stripe Tax configured and
+  computing the correct rate for each cell.** `isStripeTaxEnabled()` gates the `automatic_tax`
+  parameter; with it off, invoices carry no tax at all, and the console refuses a live direct
+  sale (`stripe_tax_disabled`). The check is `stripe:check --live` in
+  `docs/releases/paid-golive-2027.md`, step 1.
 
 ### 2. Stripe
 
-**NOT ESTABLISHED — requires confirmation that the account is live rather than test, and that
-it is enabled for the payment methods customers in the target country actually use.**
+**To be confirmed by the operator before the first sale day — the account is live rather than
+test, and it is enabled for card payments.** The direct sale is card only (Payment Element). The
+check is `stripe:check --live` in `docs/releases/paid-golive-2027.md`, step 1.
 
 The code path is complete and exercised by tests against a mocked Stripe. What is not
 established is anything about the account: live-mode activation, the payment methods enabled,
@@ -92,9 +111,9 @@ descriptor identifies the seller.
 
 ### 3. Contractual
 
-Established for English:
+Established for English and Bulgarian:
 
-- Terms of Service **v2026-08-24**, sealed by content hash and gated by
+- Terms of Service **v2026-12-07**, in `en` and `bg-BG`, sealed by content hash and gated by
   `scripts/check-legal-document-hashes.mjs`. Sections 5 and 13 state the paid-market gating,
   the ordinary-cancellation bargain, and the consumer withdrawal right.
 - Consumer rights page at `/consumer-rights`, deriving every figure from
@@ -102,10 +121,9 @@ Established for English:
 - Clickwrap acceptance recorded per user, per document, per version, with the content hash and
   request evidence (`legal_acceptance`).
 
-**NOT ESTABLISHED — requires a decision on whether a Bulgarian-language version of the Terms
-and consumer-rights information is required for a `BG/consumer` cell, and if so, a translation
-whose version and hash are sealed the same way.** `LEGAL_DOCUMENTS[].locales` currently
-declares `en` only for both.
+- Consumer rights **v2026-12-15**, in `en` and `bg-BG`, sealed the same way (#9362, which names
+  the dispute body for consumers in every member state).
+  `LEGAL_DOCUMENTS[].locales` declares both languages for the Terms and the consumer-rights page.
 
 ### 4. Commercial rights
 
@@ -121,13 +139,26 @@ Implemented, and tested against the accounting rather than against a real sale:
 - ADR bodies named for Bulgaria (KZP and the General Conciliation Commission). The repealed EU
   ODR platform is **deliberately not linked**, and a test enforces that.
 
-**NOT ESTABLISHED — requires, per country being opened for `consumer`, confirmation that the
-ADR body named in `CONSUMER_ADR` is the correct one for a consumer resident there.** The
-current list is correct for a Bulgarian trader; it is not a per-country list.
+**Established on 2026-12-15 — the ADR body in `CONSUMER_ADR` is the correct one for a consumer
+resident in any member state.** An ADR body is competent by where the trader is established, not
+where the consumer lives (Directive 2013/11/EU Art. 5(1); ЗЗП чл. 181а, ал. 1 and чл. 181в,
+ал. 4), and the general conciliation commissions handle national and cross-border disputes (ЗЗП
+чл. 182, ал. 2, as amended by ДВ бр. 87/2026). So the same General Conciliation Commission,
+Sofia, serves a consumer in every member state. The EU ODR platform is correctly not linked:
+Regulation (EU) 2024/3228 repealed Regulation (EU) No 524/2013 from 2025-07-20 and stopped
+complaints to the platform from 2025-03-20. The Consumer rights page (v2026-12-15) and Terms §13
+say this to a cross-border consumer directly (#9362).
 
-**NOT ESTABLISHED — requires the durable confirmation to be sent and its content confirmed
-against CRD art. 8(7).** The order record captures everything the confirmation must contain;
-what is not established is that a message carrying it is actually delivered on a real order.
+**Covered by a support reply — the case-by-case notice of ЗЗП чл. 181н, ал. 3.** When a consumer's
+complaint to us is not resolved, we must give, on a durable medium, the ADR body's details and
+whether we will use it. Support sends `docs/legal/CONSUMER_COMPLAINT_REPLY.md` (English and
+Bulgarian; by default we agree to take part), added by #9362. It is a template a person sends, not
+code that sends it.
+
+**To be confirmed on the first sale day — the durable confirmation is sent and its content
+matches CRD art. 8(7).** The order record captures everything the confirmation must contain;
+the smoke purchase in `docs/releases/paid-golive-2027.md` (step 2, item 4) is the first real
+order it is delivered on.
 
 ## Merchant-of-record cells (`MOR_MARKETS`)
 
@@ -189,7 +220,9 @@ Stated explicitly, because the gate is easy to over-read:
 ## How a cell is opened
 
 1. Establish the four conditions above and update this document — each `NOT ESTABLISHED` line
-   either goes away with its evidence recorded, or the cell does not open.
+   either goes away with its evidence recorded, or the cell does not open. (For the go-live cells
+   of 2027-01-01 the Stripe items are confirmed by the operator before the first sale day, and the
+   ADR item above is the maintainer's to accept or close before the PR leaves draft.)
 2. Add the cell to `PAID_MARKETS` with an `evidence:` string naming the registration, the
    Stripe configuration, the document version, and the ADR body.
 3. `packages/legal/src/commerce.test.ts` asserts the shape and that the evidence is

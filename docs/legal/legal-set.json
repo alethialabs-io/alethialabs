@@ -295,8 +295,8 @@
 			"source": "docs/legal/PAID_MARKETS.md",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
+			"version": "2026-12-15",
+			"displayedDate": "2026-12-15",
 			"contentHash": null,
 			"owner": "REL-L4"
 		},
@@ -1928,18 +1928,13 @@
 			"quote": "has not yet opened paid plans in any country",
 			"evidence": [
 				{
-					"path": "packages/legal/src/paid-markets.ts",
-					"pattern": "PAID_MARKETS: readonly PaidMarketCell\\[\\] = \\[\\];",
-					"shows": "No market is open."
-				},
-				{
 					"path": "packages/legal/src/pages/refunds.tsx",
 					"pattern": "const onSale = PAID_MARKETS\\.length > 0;",
-					"shows": "The sentence is shown only while no paid market exists."
+					"shows": "The sentence is shown only while no paid market exists; from the 2027-01-01 go-live cells in packages/legal/src/paid-markets.ts it is not shown."
 				}
 			],
 			"owner": "LEG-L2",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-15"
 		},
 		{
 			"id": "consumer-rights.no-consumer-market",
@@ -1949,18 +1944,13 @@
 			"quote": "has not yet opened paid plans to individuals in any country",
 			"evidence": [
 				{
-					"path": "packages/legal/src/paid-markets.ts",
-					"pattern": "PAID_MARKETS: readonly PaidMarketCell\\[\\] = \\[\\];",
-					"shows": "No market is open."
-				},
-				{
 					"path": "packages/legal/src/pages/consumer-rights.tsx",
 					"pattern": "PAID_MARKETS\\.some\\(\\(c\\) => c\\.capacity === \"consumer\"\\)",
-					"shows": "The sentence is shown only while no consumer cell exists."
+					"shows": "The sentence is shown only while no consumer cell exists; the 2027-01-01 go-live cells open every EU consumer, so it is not shown."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
+			"verifiedOn": "2026-12-15"
 		},
 		{
 			"id": "consumer-rights.console-withdrawal",
@@ -2244,22 +2234,6 @@
 					"path": "deploy/prod/backup/backup.sh",
 					"pattern": "BACKUP_KEEP_WEEKLY=\"\\$\\{BACKUP_KEEP_WEEKLY:-8\\}\"",
 					"shows": "8 weekly copies by default."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "gdpr-accountability.no-paid-market",
-			"document": "gdpr-accountability",
-			"kind": "commerce",
-			"status": "tied",
-			"quote": "`PAID_MARKETS` in `packages/legal/src/commerce.ts` is empty",
-			"evidence": [
-				{
-					"path": "packages/legal/src/paid-markets.ts",
-					"pattern": "PAID_MARKETS: readonly PaidMarketCell\\[\\] = \\[\\];",
-					"shows": "The list is empty."
 				}
 			],
 			"owner": "LEG-L1",

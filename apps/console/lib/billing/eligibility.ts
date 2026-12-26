@@ -32,9 +32,15 @@
 //           (`stripeTestModeSaleOpen`, below). The cells are a rule, not a list, so without that
 //           coupling every EU consumer's cell would read "open" on a deployment that cannot sell — and
 //           the card-less trial, which passes this gate but no card switch, would start there. A cell
-//           in PAID_MARKETS (the Stripe-era table, still empty) also opens a Stripe sale, as it always did.
-//   none    no `BILLING_PROVIDER` → PAID_MARKETS alone, the rule as it stood before providers. No sale
-//           can be taken without a provider, so this only keeps a preview's answer what it was.
+//           in PAID_MARKETS (opened for the 2027-01-01 go-live) opens a Stripe sale under the SAME
+//           coupling: only while a live direct sale is configured, or on a Stripe-direct test
+//           deployment. So merging the cells opens nothing on its own; the switch, the NRA e-shop
+//           number, Stripe Tax and the first sale day still decide the instant, for the checkout and
+//           the trial alike.
+//   none    no `BILLING_PROVIDER` → no cell opens (only the release gate's waiver, below). No sale can
+//           be taken without a provider, so a preview or a self-hosted console with no billing reads
+//           every cell closed, as it did while PAID_MARKETS was empty; before the go-live cells this
+//           branch read PAID_MARKETS alone, which then opened nothing either.
 //
 // THREE waivers, each only of the market check and each impossible with a key that moves real money:
 //  - `testModeMarketOpen`: a Stripe TEST secret key with the release gate's flag (#5412). It opens
@@ -48,7 +54,6 @@
 
 import { and, eq } from "drizzle-orm";
 import {
-	anyPaidMarketOpen,
 	complimentaryGrantEligible,
 	marketOpenFor,
 	type PayerCapacity,
@@ -198,8 +203,9 @@ export const TEST_MODE_MARKET_FLAG = "ALETHIA_BILLING_TEST_MARKET";
  *
  * The release gate has to drive the real checkout — the subscription intent, Stripe.js's card
  * fields, the hosted Checkout session — or the day a market opens is the first day it runs.
- * `PAID_MARKETS` is empty and must stay empty, so the gate needs a second way past the market check
- * that cannot open a live sale. BOTH halves are required, and each one closes a different hole:
+ * `PAID_MARKETS` opens nothing without a live direct sale configured, and some cells (a consumer
+ * outside the EU) never open, so the gate needs a second way past the market check that cannot open
+ * a live sale. BOTH halves are required, and each one closes a different hole:
  *
  *  - the key must be a TEST secret (`sk_test_…`). A test-mode Stripe account cannot charge a card,
  *    so a sale this lets through is not a sale. Deliberately narrower than `isStripeTestModeKey`
@@ -302,12 +308,13 @@ export function marketOpen(
 			return marketOpenFor("paddle", country, capacity, vatIdGiven) || paddleSandboxMarketOpen(env);
 		case "stripe":
 			return (
-				paidMarketEnabled(country, capacity, vatIdGiven) ||
-				(directSaleCellsApply(env) && marketOpenFor("stripe", country, capacity, vatIdGiven)) ||
+				(directSaleCellsApply(env) &&
+					(paidMarketEnabled(country, capacity, vatIdGiven) ||
+						marketOpenFor("stripe", country, capacity, vatIdGiven))) ||
 				testModeMarketOpen(env)
 			);
 		case null:
-			return paidMarketEnabled(country, capacity, vatIdGiven) || testModeMarketOpen(env);
+			return testModeMarketOpen(env);
 	}
 }
 
@@ -327,9 +334,11 @@ export function paidSalesOpen(env: Env = process.env): boolean {
 		case "paddle":
 			return MOR_MARKETS.length > 0 || paddleSandboxMarketOpen(env);
 		case "stripe":
-			return anyPaidMarketOpen() || directSaleCellsApply(env) || testModeMarketOpen(env);
+			// PAID_MARKETS opens a Stripe sale only where the direct-sale cells apply (`marketOpen`), so
+			// `directSaleCellsApply` alone already answers for it.
+			return directSaleCellsApply(env) || testModeMarketOpen(env);
 		case null:
-			return anyPaidMarketOpen() || testModeMarketOpen(env);
+			return testModeMarketOpen(env);
 	}
 }
 
