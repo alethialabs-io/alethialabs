@@ -198,7 +198,8 @@
 		"stillRuns": "Still runs what was applied on {day}",
 		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds.",
 		"history": "History",
-		"exportProof": "Export proof…"
+		"exportProof": "Export proof…",
+		"exceptionTagRenewed": "Passed with an exception · renewed for the next deploy until {when} · view"
 	},
 	"truth": {
 		"stopped": {
@@ -531,7 +532,6 @@
 			},
 			"replaces": "This replaces the renewal already waiting, which ends {when}.",
 			"recordedAsYou": "Recorded as you",
-			"cancel": "Cancel",
 			"submit": "Renew",
 			"submitEnds": "Renew until {when}",
 			"renewedToast": "Exception renewed for the next deploy",

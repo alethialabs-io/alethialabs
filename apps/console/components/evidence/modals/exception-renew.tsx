@@ -85,6 +85,7 @@ export function ExceptionRenew({
 }) {
 	const t = useTranslations("evidence.exceptionWindow.renewWindow");
 	const tn = useTranslations("evidence.exceptionWindow.new");
+	const tw = useTranslations("evidence.exceptionWindow");
 	const locale = useFormatLocale();
 	const checkName = useCheckName();
 	const reasonId = useId();
@@ -128,7 +129,7 @@ export function ExceptionRenew({
 
 	return (
 		<EvidenceDialog onClose={onClose}>
-			<EvidenceDialogHeader provider={provider} title={t("title")} scope={scope} back={{ label: tn("cancel"), onBack }} />
+			<EvidenceDialogHeader provider={provider} title={t("title")} scope={scope} back={{ label: tw("back"), onBack }} />
 			<form
 				className="flex min-h-0 flex-1 flex-col"
 				noValidate
@@ -260,7 +261,7 @@ export function ExceptionRenew({
 				</EvidenceDialogBody>
 				<EvidenceDialogFooter aside={t("recordedAsYou")}>
 					<Button type="button" variant="outline" onClick={onBack}>
-						{t("cancel")}
+						{tw("back")}
 					</Button>
 					<Button type="submit" pending={renew.isPending} disabled={preview !== null && !preview.ok}>
 						{endLabel ? t("submitEnds", { when: endLabel }) : t("submit")}

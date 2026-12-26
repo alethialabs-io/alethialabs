@@ -7,6 +7,7 @@
 // with one line that says why, AT MOST ONE primary action for the state, then the chain as an ordered
 // list. In-chain links (Show checks, Open receipt, Review the changes) are text links, never buttons.
 
+import { useQuery } from "@tanstack/react-query";
 import { formatDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
@@ -84,6 +85,13 @@ export function EnvChain({
 	const driftChecks = useEvidenceDriftChecks(row.environmentId, Boolean(row.drift) && !row.destroyed);
 	const since = live?.at ?? null;
 	const checks = (driftChecks.data?.checks ?? []).filter((c) => !since || c.at >= since);
+	// A renewal waiting for the next deploy (S4), named on the exception's tag. Read only while an
+	// exception is in force; the tag says nothing extra while it reads or if the read fails.
+	const exceptionContext = useQuery({
+		...orpc.evidence.exceptionContext.queryOptions({ input: { environmentId: row.environmentId } }),
+		enabled: row.exceptions.some((e) => e.active),
+	});
+	const renewedUntil = exceptionContext.data?.renewal?.expiry ?? null;
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
@@ -176,6 +184,7 @@ export function EnvChain({
 							locale={locale}
 							onOpen={onOpen}
 							checks={checks}
+							renewedUntil={renewedUntil}
 						/>
 					))}
 				</ol>
@@ -294,6 +303,7 @@ function StepView({
 	locale,
 	onOpen,
 	checks = [],
+	renewedUntil = null,
 }: {
 	step: Step;
 	row: EvidenceListRow;
@@ -302,6 +312,8 @@ function StepView({
 	onOpen: OpenWindow;
 	/** The drift checks since the apply in force, oldest first (S7); empty while unread. */
 	checks?: readonly EvidenceDriftCheck[];
+	/** When a renewal waiting for the next deploy ends (S4), for the exception's tag. */
+	renewedUntil?: string | null;
 }) {
 	const t = useTranslations("evidence.chain");
 	const checkName = useCheckName();
@@ -352,7 +364,7 @@ function StepView({
 							onClick={() => onOpen("exception", { job: step.exceptionJobId ?? "" })}
 							className="mt-2 flex w-fit items-center gap-2 rounded-md border border-dashed border-border-strong px-2.5 py-1 text-ui-sm text-text-primary transition-colors hover:bg-surface-sunken"
 						>
-							{t("exceptionTag")}
+							{renewedUntil ? t("exceptionTagRenewed", { when: time(renewedUntil) ?? "" }) : t("exceptionTag")}
 						</button>
 					) : null}
 				</ChainStep>
