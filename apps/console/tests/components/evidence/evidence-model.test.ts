@@ -22,7 +22,7 @@ import {
 } from "@/components/evidence/evidence-derive";
 import { closePatch, envParam, openPatch, readView, selectPatch } from "@/components/evidence/evidence-url";
 import { checkKey, controlsOf, isCheckKey, todoCloud } from "@/lib/evidence/check-names";
-import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { EvidenceApplied, EvidenceVerify, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import type { SignedReceipt, VerifyReport, VerifyStatus } from "@/types/jsonb.types";
 
@@ -84,7 +84,7 @@ function row(over: Partial<EvidenceListRow> = {}): EvidenceListRow {
 }
 
 /** A verify posture: a PLAN job judged with `r`, or a DEPLOY job that sealed `sealed`. */
-function verify(r: VerifyReport, sealed: SignedReceipt | null = null): EvidenceEnvRow["verify"] {
+function verify(r: VerifyReport, sealed: SignedReceipt | null = null): EvidenceVerify {
 	return {
 		jobId: sealed ? "job-d" : "job-p",
 		jobType: sealed ? "DEPLOY" : "PLAN",
