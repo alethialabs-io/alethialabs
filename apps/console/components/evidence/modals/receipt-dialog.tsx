@@ -11,11 +11,11 @@
 import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
+import { notify } from "@repo/ui/notify";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { ArrowUpRight, BadgeCheck, ChevronDown, Download, FileQuestion, PenLine, ShieldAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import { saveAsFile } from "@/components/clusters/kubeconfig-download/flow";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { rekorEntryUrl } from "@/lib/evidence/rekor-url";
@@ -112,13 +112,14 @@ export function ReceiptDialog({
 	const rekor = signed.rekor;
 	const exception = body.exception;
 
-	/** Saves the receipt, saying where it went — or that it could not be saved. */
+	// A download the browser shows is its own confirmation (feedback SPEC row 1); only a failure is
+	// said, and it stays until dismissed (row 7).
+	/** Saves the receipt, or says it could not be saved. */
 	const download = () => {
 		try {
-			const fileName = downloadReceipt(signed, verify.jobId);
-			toast.success(t("saved", { fileName }));
+			downloadReceipt(signed, verify.jobId);
 		} catch {
-			toast.error(t("saveFailed"));
+			notify.problem(t("saveFailed"), { subject: `receipt:${verify.jobId}`, retry: download });
 		}
 	};
 
@@ -128,9 +129,8 @@ export function ReceiptDialog({
 		const name = `${signed.key_id ?? "receipt-key"}.pub`;
 		try {
 			saveAsFile(name, `${signed.public_key}\n`);
-			toast.success(t("saved", { fileName: name }));
 		} catch {
-			toast.error(t("saveFailed"));
+			notify.problem(t("saveFailed"), { subject: `receipt-key:${verify.jobId}`, retry: downloadKey });
 		}
 	};
 

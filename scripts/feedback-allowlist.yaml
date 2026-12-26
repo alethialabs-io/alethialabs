@@ -94,11 +94,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F1
-    file: apps/console/components/evidence/evidence-client.tsx
-    count: 1
-    lifts: "#10094"
-    lane: evidence
-  - rule: F1
     file: apps/console/components/gifts/billing/guest-passes-section.tsx
     count: 1
     lifts: "#10094"
@@ -424,6 +419,16 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
+    file: apps/console/components/evidence/chain/env-chain.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
+    file: apps/console/components/evidence/modals/drift-dialog.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
     file: apps/console/components/projects/duplicate-project-dialog.tsx
     count: 1
     lifts: "#10094"
@@ -723,11 +728,6 @@ entries:
     file: apps/console/i18n/messages/en/environments.json
     count: 11
     lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/evidence.json
-    count: 5
-    lifts: "#10094"
-    lane: evidence
   - rule: F5
     file: apps/console/i18n/messages/en/invites.json
     count: 9
