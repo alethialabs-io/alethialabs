@@ -17,6 +17,7 @@ import { alertDeliveries, alertRules, alerts } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { PROBLEMS_RULE_KEY, raiseBuiltinProblem } from "./builtin";
 import { resolveAlert } from "./lifecycle";
+import { RULE_NOISY_KEY } from "./signals";
 
 /**
  * A Date as a SQL timestamptz. A raw `sql` template does not encode its values through a column, and
@@ -109,8 +110,8 @@ export function foldRuleStats(rows: readonly RuleDayRow[], seriesStart: Date): M
 	return out;
 }
 
-/** The signal of the built-in "Rule is noisy" alert. */
-export const RULE_NOISY_KEY = "system.alerts.rule_noisy";
+/** The signal of the built-in "Rule sending too much" alert. */
+export { RULE_NOISY_KEY };
 
 /** A rule is noisy when one hour carries more than this many times its 14-day hourly average… */
 export const NOISY_FACTOR = 4;

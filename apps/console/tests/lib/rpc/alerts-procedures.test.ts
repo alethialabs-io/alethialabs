@@ -20,6 +20,8 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 	queryAlertDeliveriesPage: vi.fn(),
 }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsFeed: vi.fn() }));
+vi.mock("@/lib/queries/alerts-routing", () => ({ queryAlertsRouting: vi.fn() }));
+vi.mock("@/lib/queries/alerts-open", () => ({ queryOpenAlertsPage: vi.fn() }));
 vi.mock("@/lib/alerts/rule-stats", () => ({ queryRuleStats: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
 
@@ -30,6 +32,8 @@ import { authorize } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { queryRuleStats } from "@/lib/alerts/rule-stats";
 import { queryAlertsFeed } from "@/lib/queries/alerts-feed";
+import { queryOpenAlertsPage } from "@/lib/queries/alerts-open";
+import { queryAlertsRouting } from "@/lib/queries/alerts-routing";
 import { queryAlertDeliveriesPage } from "@/lib/queries/alerts-lists";
 import { encodeKeysetCursor } from "@/lib/queries/keyset";
 import { alertsRouter, readAlertsSettings } from "@/lib/rpc/procedures/alerts";
@@ -154,5 +158,36 @@ describe("alerts.feed and alerts.ruleStats — the bell and the rules map", () =
 		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("view_alerts", { type: "alert" }));
 		await expect(client().feed()).rejects.toBeInstanceOf(ORPCError);
 		expect(queryAlertsFeed).not.toHaveBeenCalled();
+	});
+});
+
+describe("alerts.open and alerts.routing — Open now and the routing map", () => {
+	const client = () =>
+		createRouterClient(alertsRouter, { context: { actor: { credential: "session", userId: "u", orgId: "o" } } });
+	const empty = { rows: [], nextCursor: null, facets: null, universeEmpty: null };
+
+	it("each asks for view_alerts and reads the actor's own org", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		vi.mocked(queryOpenAlertsPage).mockResolvedValue(empty);
+		vi.mocked(queryAlertsRouting).mockResolvedValue({ openBySignal: [], failing: [], noisyRuleIds: [] });
+		expect(await client().open({ view: "open" })).toEqual(empty);
+		expect(queryOpenAlertsPage).toHaveBeenCalledWith("org-1", { view: "open" }, { cursor: undefined, limit: 50 });
+		expect(await client().routing()).toEqual({ openBySignal: [], failing: [], noisyRuleIds: [] });
+		expect(queryAlertsRouting).toHaveBeenCalledWith("org-1");
+		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+	});
+
+	it("a view other than open or resolved is refused before anything is read", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		await expect(client().open({ view: "all" as never })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(queryOpenAlertsPage).not.toHaveBeenCalled();
+	});
+
+	it("a reader without view_alerts is refused before anything is read", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("view_alerts", { type: "alert" }));
+		await expect(client().routing()).rejects.toBeInstanceOf(ORPCError);
+		await expect(client().open({ view: "open" })).rejects.toBeInstanceOf(ORPCError);
+		expect(queryAlertsRouting).not.toHaveBeenCalled();
+		expect(queryOpenAlertsPage).not.toHaveBeenCalled();
 	});
 });

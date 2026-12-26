@@ -14,10 +14,13 @@
 import type { AlertEventContext } from "@/types/jsonb.types";
 import { JOB_FAILURE_KEYS, USAGE_THRESHOLD_KEY } from "./catalog";
 
-/** The emit keys of the signals that open an alert, with whether the condition ends on its own. */
 /** The built-in alert a destination raises when it stops delivering (lib/alerts/builtin.ts). */
 export const DESTINATION_FAILING_KEY = "system.alerts.destination_failing";
 
+/** The built-in alert a rule raises when it sends far more than usual (lib/alerts/rule-stats.ts). */
+export const RULE_NOISY_KEY = "system.alerts.rule_noisy";
+
+/** The emit keys of the signals that open an alert, with whether the condition ends on its own. */
 export const ALERT_SIGNALS: ReadonlyMap<string, { selfResolving: boolean }> = new Map<
 	string,
 	{ selfResolving: boolean }
@@ -43,7 +46,7 @@ export const ALERT_SIGNALS: ReadonlyMap<string, { selfResolving: boolean }> = ne
 	["system.audit_stream.state_changed", { selfResolving: true }],
 	// Built in: the "Problems with alerting" rule, which nobody can edit or turn off.
 	[DESTINATION_FAILING_KEY, { selfResolving: true }],
-	["system.alerts.rule_noisy", { selfResolving: true }],
+	[RULE_NOISY_KEY, { selfResolving: true }],
 ]);
 
 /** The notices: told to the rules that ask, never an alert. */

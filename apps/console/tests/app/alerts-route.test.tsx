@@ -70,6 +70,8 @@ function answerEverything() {
 		"alerts.policies": async (input) => ({ query: input, rows: [], total: 0 }),
 		"alerts.channels": async (input) => ({ query: input, rows: [], total: 0 }),
 		"alerts.deliveries": async (input) => ({ query: input, rows: [], nextCursor: null, facets: null, universeEmpty: true }),
+		"alerts.routing": async () => ({ openBySignal: [], failing: [], noisyRuleIds: [] }),
+		"alerts.ruleStats": async () => [],
 		"alerts.open": async (input) => ({ query: input, rows: [], nextCursor: null, facets: null, universeEmpty: true }),
 		"workspace.projects": async () => [],
 	};

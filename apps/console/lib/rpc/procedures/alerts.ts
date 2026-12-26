@@ -28,6 +28,7 @@ import {
 import { queryRuleStats, type RuleStats } from "@/lib/alerts/rule-stats";
 import { getServiceDb } from "@/lib/db";
 import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
+import { type AlertsRouting, queryAlertsRouting } from "@/lib/queries/alerts-routing";
 import {
 	type OpenAlertFacets,
 	type OpenAlertRow,
@@ -199,6 +200,15 @@ export async function readOpenAlertsPage({
 }
 
 /**
+ * The routing map's live facts (lib/queries/alerts-routing.ts): open alerts per signal and the
+ * destinations failing right now. `view_alerts`.
+ */
+export async function readAlertsRouting(): Promise<AlertsRouting> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return queryAlertsRouting(actor.orgId);
+}
+
+/**
  * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes its panel's NORMALIZED query
  * (`components/alerts/alerts-query.ts`), so the key the route prefetches and the key the panel asks
  * for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
@@ -229,4 +239,5 @@ export const alertsRouter = {
 		.handler(({ input }) => readOpenAlertsPage(input)),
 	feed: query.handler(() => readAlertsFeed()),
 	ruleStats: query.handler(() => readRuleStats()),
+	routing: query.handler(() => readAlertsRouting()),
 };

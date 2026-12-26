@@ -57,6 +57,11 @@ entries:
     lifts: "#10094"
     lane: alerts
   - rule: F2
+    file: apps/console/components/alerts/open-now.tsx
+    count: 4
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
     file: apps/console/components/alerts/policies-panel.tsx
     count: 3
     lifts: "#10094"

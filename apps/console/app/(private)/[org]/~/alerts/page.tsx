@@ -98,6 +98,8 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
 		queryClient.prefetchQuery(rpc.alerts.channels.queryOptions({ input: filtered.channels })),
 		queryClient.prefetchInfiniteQuery(deliveriesFirstPage(rpc, filtered.activity)),
 		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc)),
+		queryClient.prefetchQuery(rpc.alerts.routing.queryOptions()),
+		queryClient.prefetchQuery(rpc.alerts.ruleStats.queryOptions()),
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isAlertsRead })}>

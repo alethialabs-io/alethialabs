@@ -24,7 +24,7 @@ import {
 	ShieldAlert,
 	Webhook,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ActivityPanel } from "@/components/alerts/activity-panel";
 import { useActivityView } from "@/components/alerts/activity-view";
@@ -37,6 +37,10 @@ import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
 import { ChannelsPanel } from "@/components/alerts/channels-panel";
 import { OpenNow } from "@/components/alerts/open-now";
 import { PoliciesPanel } from "@/components/alerts/policies-panel";
+import type { PolicyFormValues } from "@/components/alerts/policy-form";
+import { PolicySheet } from "@/components/alerts/policy-sheet";
+import { RoutingMap } from "@/components/alerts/routing-map";
+import { ChannelSheet } from "@/components/alerts/channel-sheet";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -71,6 +75,9 @@ export function AlertsPage() {
 	const setSelectedPolicyId = useAlertsSection((s) => s.setSelectedPolicyId);
 	const setSelectedChannelId = useAlertsSection((s) => s.setSelectedChannelId);
 	const visible = useRef<Map<string, boolean>>(new Map());
+	// The routing map's entry points: a new rule (for a signal, or to a destination), a new destination.
+	const [ruleStart, setRuleStart] = useState<Pick<PolicyFormValues, "event_patterns" | "channels"> | null>(null);
+	const [addingDestination, setAddingDestination] = useState(false);
 
 	// The console filter standard, resolved once for the whole hub (see alerts-filters.ts).
 	const policiesView = usePoliciesView();
@@ -162,7 +169,46 @@ export function AlertsPage() {
 			) : null}
 
 			{/* Open now sits on top (final design §1 A): what is wrong, before how you get told. */}
-			<OpenNow canManage={(settings.data?.canManage ?? false) && !(settings.data?.readOnly ?? false)} />
+			<OpenNow canManage={hub.canManage} />
+
+			<RoutingMap
+				policies={hub.policies}
+				channels={hub.channels}
+				known={hub.policiesKnown && channelsUniverse.data !== undefined}
+				canManage={hub.canManage}
+				enterprise={hub.advancedAlerting}
+				actions={{
+					onOpenRule: (id) => openPolicy(id),
+					onOpenDestination: (id) => openChannel(id),
+					onNewRule: ({ signalKey, channelId }) =>
+						setRuleStart({
+							event_patterns: signalKey ? [signalKey] : [],
+							channels: channelId ? [{ id: channelId }] : [],
+						}),
+					onAddDestination: () => setAddingDestination(true),
+					onShowOpen: () =>
+						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+				}}
+			/>
+			{hub.canManage && (
+				<>
+					<PolicySheet
+						open={ruleStart !== null}
+						onOpenChange={(o) => !o && setRuleStart(null)}
+						hub={hub}
+						initial={ruleStart ?? undefined}
+						onGoChannels={() => {
+							setRuleStart(null);
+							setAddingDestination(true);
+						}}
+					/>
+					<ChannelSheet
+						open={addingDestination}
+						onOpenChange={setAddingDestination}
+						encryptionConfigured={hub.encryptionConfigured}
+					/>
+				</>
+			)}
 
 			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
 				<SectionHeading

@@ -72,6 +72,7 @@ const EMPTY_PAGE = { rows: [], universeEmpty: true, facets: { status: [], kinds:
 
 /** An empty first page of the delivery ledger — a keyset page since #7489. */
 const EMPTY_LEDGER = { rows: [], nextCursor: null, facets: { status: [] }, universeEmpty: true };
+const NO_ROUTING = { openBySignal: [], failing: [], noisyRuleIds: [] };
 const NO_OPEN_ALERTS = { rows: [], nextCursor: null, facets: { severity: [], project: [], signal: [] }, universeEmpty: true };
 
 /** Renders the hub over a fresh client; `seed` puts answers in the cache first, as the prefetch does. */
@@ -107,6 +108,8 @@ beforeEach(() => {
 	h.handlers["alerts.channels"] = async () => EMPTY_PAGE;
 	h.handlers["alerts.deliveries"] = async () => EMPTY_LEDGER;
 	h.handlers["alerts.open"] = async () => NO_OPEN_ALERTS;
+	h.handlers["alerts.routing"] = async () => NO_ROUTING;
+	h.handlers["alerts.ruleStats"] = async () => [];
 });
 
 describe("AlertsPage — the settings read's four answers", () => {
@@ -159,6 +162,8 @@ describe("AlertsPage — first paint from the prefetched cache (B1)", () => {
 			for (const list of ["policies", "channels"]) {
 				client.setQueryData([["alerts", list], { input: {}, type: "query" }], EMPTY_PAGE);
 			}
+			client.setQueryData([["alerts", "routing"], { input: undefined, type: "query" }], NO_ROUTING);
+			client.setQueryData([["alerts", "ruleStats"], { input: undefined, type: "query" }], []);
 			// Open now is an infinite query holding its first page, as the route prefetches it.
 			client.setQueryData([["alerts", "open"], { input: { view: "open" }, type: "infinite" }], {
 				pages: [NO_OPEN_ALERTS],

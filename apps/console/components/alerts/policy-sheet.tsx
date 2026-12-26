@@ -63,6 +63,8 @@ interface PolicySheetProps {
 	onOpenChange: (open: boolean) => void;
 	hub: AlertsHub;
 	onGoChannels: () => void;
+	/** Where a new rule starts: a signal to watch, a destination to tell (the routing map's `+`). */
+	initial?: Pick<Partial<PolicyFormValues>, "event_patterns" | "channels">;
 }
 
 /** The fields the sheet renders from. */
@@ -84,6 +86,7 @@ export function PolicySheet({
 	onOpenChange,
 	hub,
 	onGoChannels,
+	initial,
 }: PolicySheetProps) {
 	const { categories, channels, advancedAlerting, conditionOptions } = hub;
 	const t = useTranslations("alerts.policySheet");
@@ -114,9 +117,9 @@ export function PolicySheet({
 	] = useWatch({ control: form.control, name: WATCHED });
 
 	useEffect(() => {
-		if (open && !wasOpen.current) form.reset(NEW_POLICY_FORM);
+		if (open && !wasOpen.current) form.reset({ ...NEW_POLICY_FORM, ...initial });
 		wasOpen.current = open;
-	}, [open, form]);
+	}, [open, form, initial]);
 
 	const mutation = useActionMutation(createPolicy, {
 		invalidates: alertsKeys(),

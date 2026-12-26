@@ -32,25 +32,23 @@ import { notify } from "@repo/ui/notify";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
-import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
+import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { Bell, Check, ChevronRight, Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { acknowledgeAlerts, reopenAlerts, resolveAlerts, snoozeAlerts } from "@/app/server/actions/alerts";
+import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { ListFooter } from "@/components/list/list-footer";
 import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
 import { snoozeChoices } from "@/lib/alerts/triage";
 import { dateLocaleFor } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import type { AlertSeverity } from "@/lib/db/schema/enums";
 import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import type { OpenAlertRow } from "@/lib/queries/alerts-open";
 import { orpc } from "@/lib/rpc/client";
 
-/** How a severity reads as a dot: shape and luminance, never a hue (§5). */
-const SEVERITY_TIER: Record<AlertSeverity, StatusTier> = { critical: "failed", warning: "caution", info: "idle" };
 
 /** The Open now section: the unresolved alerts, their preview and triage, and the resolved disclosure. */
 export function OpenNow({ canManage }: { canManage: boolean }) {
