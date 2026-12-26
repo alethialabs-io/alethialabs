@@ -16,12 +16,15 @@ the cloud's own service.
 
 | Group on the Connectors page | Providers | How it signs in | Guide |
 | --- | --- | --- | --- |
-| **Clouds** | AWS, GCP, Azure, Alibaba Cloud | Keyless: a short-lived token from the Alethia OIDC issuer. Alethia stores no key. | [AWS](/guides/connectors/aws), [GCP](/guides/connectors/gcp), [Azure](/guides/connectors/azure), [Alibaba Cloud](/guides/connectors/alibaba) |
+| **Clouds** | AWS, GCP, Azure | Keyless: a short-lived token from the Alethia OIDC issuer. Alethia stores no key. | [AWS](/guides/connectors/aws), [GCP](/guides/connectors/gcp), [Azure](/guides/connectors/azure) |
 | **Clouds** | Hetzner | A project-scoped API token, encrypted at rest and revocable. | [Hetzner](/guides/connectors/hetzner) |
 | **Source** | GitHub, GitLab, Bitbucket | OAuth | [Git providers](/guides/connectors/git-providers) |
-| **Registries**, **Secrets**, **Observability**, **DNS** | Docker Hub, HashiCorp Vault, Datadog, Cloudflare and others | API key or token, encrypted at rest | [Pluggable connectors](/guides/connectors/pluggable) |
-| **Chart Repos** | Private Helm and OCI chart sources | Username and token, encrypted at rest | [Chart repositories](/guides/connectors/chart-repositories) |
-| **Secrets** | A cloud secret manager in another account | A read-only grant in that account | [Cross-account secret managers](/guides/connectors/cross-account-secret-managers) |
+| **Registries**, **DNS** | Docker Hub, GitHub Container Registry, any other registry, Cloudflare | API key or token, encrypted at rest | [Pluggable connectors](/guides/connectors/pluggable) |
+| **Chart Repos** | A private Helm repository or OCI chart registry | Username and token, encrypted at rest | [Chart repositories](/guides/connectors/chart-repositories) |
+
+Alibaba Cloud is paused: the page does not offer it for a new connection. An organization that
+already connected an Alibaba Cloud account keeps it, and its projects keep planning and deploying.
+See [Alibaba Cloud](/guides/connectors/alibaba).
 
 ## Steps
 
@@ -88,7 +91,6 @@ The card shows its state:
 | **Verification failed** | A cloud account cannot sign in. |
 | **Needs reconnection** | A Git token expired and could not be refreshed. Select **Reconnect**. |
 | **Not connected** | Nothing is stored. |
-| **Coming soon** | The provider is listed but cannot be connected yet. |
 | **Not enabled on this instance** | This console lacks the setup that the provider needs. |
 
 ## Related
