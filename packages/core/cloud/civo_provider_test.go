@@ -81,7 +81,8 @@ func TestCivoProviderTfvars_CarriesTheProjectsChoices(t *testing.T) {
 	}
 }
 
-// TestCivoValidateConfig: the shared sizing rule, spot and a bare cluster_version are refused.
+// TestCivoValidateConfig: the shared sizing rule and spot are refused; the console's bare-minor
+// cluster_version is accepted and never forwarded as a Civo version label.
 func TestCivoValidateConfig(t *testing.T) {
 	p := &civoProvider{}
 	if err := p.ValidateConfig(realisticConfig()); err != nil {
@@ -99,8 +100,11 @@ func TestCivoValidateConfig(t *testing.T) {
 	}
 	ver := realisticConfig()
 	ver.Cluster.ClusterVersion = "1.35"
-	if err := p.ValidateConfig(ver); err == nil || !strings.Contains(err.Error(), "kubernetes_version") {
-		t.Errorf("a bare cluster_version must be refused with the fix named, got %v", err)
+	if err := p.ValidateConfig(ver); err != nil {
+		t.Errorf("the console's bare-minor cluster_version was refused: %v", err)
+	}
+	if got := p.ProviderTfvars(ver)["kubernetes_version"]; got != "" {
+		t.Errorf("bare-minor cluster_version forwarded: kubernetes_version = %v, want \"\" (Civo's default)", got)
 	}
 }
 
