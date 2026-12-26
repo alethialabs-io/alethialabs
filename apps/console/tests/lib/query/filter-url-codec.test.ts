@@ -17,10 +17,13 @@ import {
 	CHANNEL_URL_PARAMS,
 	DEFAULT_ACTIVITY_FILTERS,
 	DEFAULT_CHANNEL_FILTERS,
+	DEFAULT_OPEN_FILTERS,
 	DEFAULT_POLICY_FILTERS,
 	normalizeActivityQuery,
 	normalizeChannelsQuery,
+	normalizeOpenQuery,
 	normalizePoliciesQuery,
+	OPEN_URL_PARAMS,
 	POLICY_URL_PARAMS,
 } from "@/components/alerts/alerts-query";
 import {
@@ -136,8 +139,12 @@ describe("the route's key is the key the client settles on", () => {
 	});
 
 	it("alerts: each prefixed param reaches its own panel through the SAME maps the hooks use", () => {
-		const params = new URLSearchParams("policyStatus=off&channelType=slack&activityStatus=failed&policy=db");
+		const params = new URLSearchParams("policyStatus=off&channelType=slack&activityStatus=failed&policy=db&severity=critical");
 		const client = {
+			open: normalizeOpenQuery(
+				{ ...DEFAULT_OPEN_FILTERS, ...filtersFromUrl(params, DEFAULT_OPEN_FILTERS, OPEN_URL_PARAMS) },
+				"open",
+			),
 			policies: normalizePoliciesQuery({
 				...DEFAULT_POLICY_FILTERS,
 				...filtersFromUrl(params, DEFAULT_POLICY_FILTERS, POLICY_URL_PARAMS),
@@ -153,6 +160,7 @@ describe("the route's key is the key the client settles on", () => {
 		};
 		expect(alertsQueriesFromUrl(params)).toEqual(client);
 		expect(alertsQueriesFromUrl(params)).toEqual({
+			open: { view: "open", severity: ["critical"] },
 			policies: { search: "db", status: ["off"] },
 			channels: { types: ["slack"] },
 			activity: { status: ["failed"] },

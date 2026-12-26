@@ -12,7 +12,11 @@ import type { OpenAlertRow } from "@/lib/queries/alerts-open";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
 import { queryWrapper } from "@/tests/helpers/query-wrapper";
 
-const h = vi.hoisted(() => ({ handlers: {} as Record<string, FakeHandler>, calls: [] as FakeCall[] }));
+const h = vi.hoisted(() => ({
+	handlers: {} as Record<string, FakeHandler>,
+	calls: [] as FakeCall[],
+	params: new URLSearchParams(),
+}));
 const actions = vi.hoisted(() => ({
 	acknowledgeAlerts: vi.fn(),
 	snoozeAlerts: vi.fn(),
@@ -24,6 +28,11 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc(h.handlers, h.calls).orpc };
 });
 vi.mock("@/app/server/actions/alerts", () => actions);
+vi.mock("next/navigation", () => ({
+	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+	usePathname: () => "/acme/~/alerts",
+	useSearchParams: () => h.params,
+}));
 
 import { OpenNow } from "@/components/alerts/open-now";
 
@@ -63,11 +72,20 @@ const ok = (changed: string[]) => ({ ok: true, data: { changed, skipped: [] } })
 
 beforeEach(() => {
 	h.calls.length = 0;
+	h.params = new URLSearchParams();
 	for (const fn of Object.values(actions)) fn.mockReset();
 	h.handlers["alerts.open"] = async () => page([alertRow()]);
 });
 
 describe("OpenNow — its answers", () => {
+	it("filtered to nothing: says so and offers to clear, not 'nothing is wrong'", async () => {
+		h.params = new URLSearchParams("severity=critical");
+		h.handlers["alerts.open"] = async () => page([], false);
+		render(<OpenNow canManage />, { wrapper: queryWrapper() });
+		expect(await screen.findByText("No alert matches these filters")).toBeInTheDocument();
+		expect(screen.queryByText("Nothing is wrong right now")).toBeNull();
+	});
+
 	it("first run: says nothing is watching yet, and offers no resolved history", async () => {
 		h.handlers["alerts.open"] = async () => page([], true);
 		render(<OpenNow canManage />, { wrapper: queryWrapper() });

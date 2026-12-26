@@ -408,7 +408,14 @@
 			"sent": "{name} го получи {when}",
 			"pending": "{name} още опитва",
 			"failed": "{name} го пропусна {when}"
-		}
+		},
+		"searchPlaceholder": "Търсене в известията",
+		"facetSeverity": "Сериозност",
+		"facetProject": "Проект",
+		"facetSignal": "Сигнал",
+		"noMatchTitle": "Няма известие, което да отговаря на филтрите",
+		"noMatchBody": "Изчистете ги, за да видите всички отворени известия.",
+		"clearFilters": "Изчисти филтрите"
 	},
 	"map": {
 		"title": "Как разбирате",

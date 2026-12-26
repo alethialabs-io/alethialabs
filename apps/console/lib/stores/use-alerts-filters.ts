@@ -14,6 +14,8 @@
 
 import {
 	type ActivityFilters,
+	DEFAULT_OPEN_FILTERS,
+	type OpenFilters,
 	type ChannelFilters,
 	DEFAULT_ACTIVITY_FILTERS,
 	DEFAULT_CHANNEL_FILTERS,
@@ -40,5 +42,12 @@ export const useAlertChannelFilters = createFilterStore<ChannelFilters>({
 export const useAlertActivityFilters = createFilterStore<ActivityFilters>({
 	name: "alert-activity-filters",
 	defaults: DEFAULT_ACTIVITY_FILTERS,
+	version: 1,
+});
+
+/** Session-persisted filter selections for the Alerts page's Open now list. */
+export const useAlertOpenFilters = createFilterStore<OpenFilters>({
+	name: "alert-open-filters",
+	defaults: DEFAULT_OPEN_FILTERS,
 	version: 1,
 });

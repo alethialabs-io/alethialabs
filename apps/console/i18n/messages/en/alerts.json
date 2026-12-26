@@ -408,7 +408,14 @@
 			"sent": "{name} took it {when}",
 			"pending": "{name} still trying",
 			"failed": "{name} missed it {when}"
-		}
+		},
+		"searchPlaceholder": "Search alerts",
+		"facetSeverity": "Severity",
+		"facetProject": "Project",
+		"facetSignal": "Signal",
+		"noMatchTitle": "No alert matches these filters",
+		"noMatchBody": "Clear them to see every open alert.",
+		"clearFilters": "Clear filters"
 	},
 	"map": {
 		"title": "How you get told",

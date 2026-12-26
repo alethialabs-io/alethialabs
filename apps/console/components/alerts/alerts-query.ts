@@ -22,7 +22,7 @@ import type {
 	DeliveryDTO,
 	PolicyDTO,
 } from "@/app/server/actions/alerts";
-import type { AlertDeliveryStatus } from "@/lib/db/schema/enums";
+import type { AlertDeliveryStatus, AlertSeverity } from "@/lib/db/schema/enums";
 import {
 	filterStateFromUrl,
 	type ParamReader,
@@ -225,6 +225,47 @@ export function normalizeActivityQuery(
 	return query;
 }
 
+// ── Open now (the alerts list) ─────────────────────────────────────────────────
+
+/** The Open now list's filter state. Search and facets apply to the resolved disclosure too. */
+export type OpenFilters = {
+	search: string;
+	severity: string[];
+	project: string[];
+	signal: string[];
+};
+
+/** Pristine Open now filters — the store's defaults and the Reset target. */
+export const DEFAULT_OPEN_FILTERS: OpenFilters = { search: "", severity: [], project: [], signal: [] };
+
+/** The stable query for one view of the alerts list. */
+export interface NormalizedOpenQuery {
+	view: "open" | "resolved";
+	search?: string;
+	severity?: AlertSeverity[];
+	project?: string[];
+	signal?: string[];
+}
+
+/** Whether `v` is a severity (a URL can carry anything). */
+function isSeverity(v: string): v is AlertSeverity {
+	return v === "critical" || v === "warning" || v === "info";
+}
+
+/** Normalize Open now filter state into the stable query for `view`. */
+export function normalizeOpenQuery(filters: OpenFilters, view: NormalizedOpenQuery["view"]): NormalizedOpenQuery {
+	const query: NormalizedOpenQuery = { view };
+	const search = filters.search.trim();
+	if (search) query.search = search;
+	const severity = normalizeList(filters.severity)?.filter(isSeverity);
+	if (severity?.length) query.severity = severity;
+	const project = normalizeList(filters.project);
+	if (project) query.project = project;
+	const signal = normalizeList(filters.signal);
+	if (signal) query.signal = signal;
+	return query;
+}
+
 // ── The URL ────────────────────────────────────────────────────────────────────
 
 // The hub stacks three panels on ONE route, so their params are prefixed — an unprefixed `search`
@@ -254,8 +295,20 @@ export const ACTIVITY_URL_PARAMS = {
 	status: "activityStatus",
 } satisfies Record<keyof ActivityFilters, string>;
 
-/** The three lists' queries a URL names — the keys the client settles on once it has read the link. */
+/**
+ * URL param per Open now filter. Unprefixed (alerts final design §4): the alerts list is the page's
+ * first thing, and its keys are the ones a person shares.
+ */
+export const OPEN_URL_PARAMS = {
+	search: "search",
+	severity: "severity",
+	project: "project",
+	signal: "signal",
+} satisfies Record<keyof OpenFilters, string>;
+
+/** The lists' queries a URL names — the keys the client settles on once it has read the link. */
 export interface AlertsUrlQueries {
+	open: NormalizedOpenQuery;
 	channels: NormalizedChannelsQuery;
 	policies: NormalizedPoliciesQuery;
 	activity: NormalizedActivityQuery;
@@ -269,6 +322,7 @@ export interface AlertsUrlQueries {
  */
 export function alertsQueriesFromUrl(params: ParamReader): AlertsUrlQueries {
 	return {
+		open: normalizeOpenQuery(filterStateFromUrl(params, DEFAULT_OPEN_FILTERS, OPEN_URL_PARAMS), "open"),
 		channels: normalizeChannelsQuery(
 			filterStateFromUrl(params, DEFAULT_CHANNEL_FILTERS, CHANNEL_URL_PARAMS),
 		),

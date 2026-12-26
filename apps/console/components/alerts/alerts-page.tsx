@@ -58,7 +58,7 @@ import {
 } from "@/lib/stores/use-alerts-section";
 import { SectionHeading } from "@repo/ui/section-heading";
 
-const SECTIONS: AlertsSection[] = ["policies", "channels", "activity"];
+const SECTIONS: AlertsSection[] = ["open", "policies", "channels", "activity"];
 
 /** The Alerts hub: Policies, Channels and Activity, stacked, each with its own read state. */
 export function AlertsPage() {

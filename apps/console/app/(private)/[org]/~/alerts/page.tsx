@@ -7,6 +7,7 @@ import { AlertsPage } from "@/components/alerts/alerts-page";
 import {
 	alertsQueriesFromUrl,
 	type NormalizedActivityQuery,
+	type NormalizedOpenQuery,
 } from "@/components/alerts/alerts-query";
 import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
@@ -97,7 +98,8 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
 		queryClient.prefetchQuery(rpc.alerts.policies.queryOptions({ input: filtered.policies })),
 		queryClient.prefetchQuery(rpc.alerts.channels.queryOptions({ input: filtered.channels })),
 		queryClient.prefetchInfiniteQuery(deliveriesFirstPage(rpc, filtered.activity)),
-		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc)),
+		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc, { view: "open" })),
+		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc, filtered.open)),
 		queryClient.prefetchQuery(rpc.alerts.routing.queryOptions()),
 		queryClient.prefetchQuery(rpc.alerts.ruleStats.queryOptions()),
 	]);
@@ -123,11 +125,10 @@ function deliveriesFirstPage(rpc: ReturnType<typeof serverOrpc>, query: Normaliz
 
 /**
  * The Open now list's first page as an infinite query, keyed exactly as
- * `useKeysetList(orpc.alerts.open, { view: "open" })` asks for it (components/alerts/open-now.tsx),
- * so the page paints what is wrong on first paint. The resolved disclosure reads only when opened.
+ * `useKeysetList(orpc.alerts.open, query)` asks for it (components/alerts/open-now.tsx), so the page
+ * paints what is wrong on first paint. The resolved disclosure reads only when opened.
  */
-function openAlertsFirstPage(rpc: ReturnType<typeof serverOrpc>) {
-	const query = { view: "open" as const };
+function openAlertsFirstPage(rpc: ReturnType<typeof serverOrpc>, query: NormalizedOpenQuery) {
 	return rpc.alerts.open.infiniteOptions({
 		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
 		initialPageParam: null,

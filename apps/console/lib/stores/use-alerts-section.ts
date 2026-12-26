@@ -10,8 +10,8 @@
 
 import { create } from "zustand";
 
-/** The three stacked sections, matching their anchor `id`s on the page. */
-export const ALERTS_SECTIONS = ["policies", "channels", "activity"] as const;
+/** The stacked sections, matching their anchor `id`s on the page. `open` is Open now, on top. */
+export const ALERTS_SECTIONS = ["open", "policies", "channels", "activity"] as const;
 export type AlertsSection = (typeof ALERTS_SECTIONS)[number];
 
 interface AlertsSectionStore {

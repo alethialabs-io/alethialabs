@@ -28,17 +28,24 @@ import {
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { EmptyState } from "@repo/ui/empty";
+import { ListToolbar } from "@repo/ui/list-toolbar";
 import { notify } from "@repo/ui/notify";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import { Bell, Check, ChevronRight, Clock } from "lucide-react";
+import { Bell, Check, ChevronRight, Clock, FolderGit2, Radio, Siren } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { acknowledgeAlerts, reopenAlerts, resolveAlerts, snoozeAlerts } from "@/app/server/actions/alerts";
+import { SEARCH_DEBOUNCE } from "@/components/alerts/alerts-filters";
+import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS } from "@/components/alerts/alerts-query";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
+import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ListFooter } from "@/components/list/list-footer";
 import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
 import { snoozeChoices } from "@/lib/alerts/triage";
@@ -48,15 +55,46 @@ import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import type { OpenAlertRow } from "@/lib/queries/alerts-open";
 import { orpc } from "@/lib/rpc/client";
+import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
+import { countActiveFilters } from "@/lib/stores/create-filter-store";
+import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
+import { useAlertsSection } from "@/lib/stores/use-alerts-section";
 
+/** The URL key of the resolved disclosure (§4). */
+const HISTORY_PARAM = "history";
 
 /** The Open now section: the unresolved alerts, their preview and triage, and the resolved disclosure. */
 export function OpenNow({ canManage }: { canManage: boolean }) {
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
-	const open = useKeysetList(orpc.alerts.open, { view: "open" as const });
-	const [historyOpen, setHistoryOpen] = useState(false);
-	const resolved = useKeysetList(orpc.alerts.open, { view: "resolved" as const }, { enabled: historyOpen });
+	const tm = useTranslations("alerts.map");
+	// The filters live in the URL (§4): a pasted link restores them. Search and facets narrow both
+	// the open list and the resolved disclosure.
+	const filters = useAlertOpenFilters((st) => st.filters);
+	const setFilter = useAlertOpenFilters((st) => st.set);
+	const resetFilters = useAlertOpenFilters((st) => st.reset);
+	const urlRead = useFilterUrlSync(useAlertOpenFilters, DEFAULT_OPEN_FILTERS, OPEN_URL_PARAMS);
+	const search = useDebouncedValue(filters.search, SEARCH_DEBOUNCE, { urlRead });
+	const openQuery = useMemo(() => normalizeOpenQuery({ ...filters, search }, "open"), [filters, search]);
+	const resolvedQuery = useMemo(() => normalizeOpenQuery({ ...filters, search }, "resolved"), [filters, search]);
+	const open = useKeysetList(orpc.alerts.open, openQuery);
+	// The resolved disclosure is `?history=1`, so Back and a pasted link reopen it.
+	const params = useSearchParams();
+	const router = useRouter();
+	const pathname = usePathname();
+	const historyOpen = params.get(HISTORY_PARAM) === "1";
+	/** Opens or closes the resolved disclosure in the URL. */
+	const setHistoryOpen = (next: boolean) => {
+		const q = new URLSearchParams(params);
+		if (next) q.set(HISTORY_PARAM, "1");
+		else q.delete(HISTORY_PARAM);
+		const qs = q.toString();
+		router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+	};
+	const resolved = useKeysetList(orpc.alerts.open, resolvedQuery, { enabled: historyOpen });
+	const inView = useAlertsSection((st) => st.active === "open");
+	const { inputRef, shortcut } = useListSearchShortcut({ enabled: inView });
+	const filtering = countActiveFilters(filters, DEFAULT_OPEN_FILTERS) > 0;
 	const [focus, setFocus] = useState(-1);
 	const [previewId, setPreviewId] = useState<string | null>(null);
 	const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -89,6 +127,10 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 	const resolve = useActionMutation(resolveAlerts, { invalidates });
 
 	const rows = open.rows;
+	const facets = open.facets;
+	// Only when there is something to filter (§1): an org with no alert at all has no toolbar.
+	const showToolbar =
+		open.universeEmpty === false && (filtering || rows.length > 0 || (facets?.severity.length ?? 0) > 0);
 	const missed = useMemo(() => rows.filter((a) => a.told.some((d) => d.outcome === "failed")).length, [rows]);
 
 	/** Acknowledges `ids`. */
@@ -153,8 +195,50 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 		rows.length > 0 ? (missed > 0 ? t("asideMissed", { n: missed }) : t("asideReachedEveryone")) : undefined;
 
 	return (
-		<section aria-labelledby="alerts-open-now" className="space-y-3">
+		<section id="open" aria-labelledby="alerts-open-now" className="scroll-mt-4 space-y-3">
 			<SectionHeading id="alerts-open-now" title={t("title")} description={aside} />
+			{showToolbar && (
+				<ListToolbar
+					search={{
+						value: filters.search,
+						onChange: (value) => setFilter("search", value),
+						placeholder: t("searchPlaceholder"),
+						inputRef,
+						shortcut,
+					}}
+					facets={[
+						{
+							label: t("facetSeverity"),
+							icon: Siren,
+							options: (facets?.severity ?? []).map((o) => ({
+								value: o.value,
+								label: isSeverityKey(o.value) ? t(`severity.${o.value}`) : o.value,
+								count: o.count,
+							})),
+							value: filters.severity,
+							onChange: (next) => setFilter("severity", next),
+						},
+						{
+							label: t("facetProject"),
+							icon: FolderGit2,
+							options: (facets?.project ?? []).map((o) => ({ value: o.value, label: o.label ?? o.value, count: o.count })),
+							value: filters.project,
+							onChange: (next) => setFilter("project", next),
+						},
+						{
+							label: t("facetSignal"),
+							icon: Radio,
+							options: (facets?.signal ?? []).map((o) => {
+								const sig = MAP_SIGNALS.find((m) => m.key === o.value);
+								return { value: o.value, label: sig ? tm(`signal.${sig.id}`) : o.value, count: o.count };
+							}),
+							value: filters.signal,
+							onChange: (next) => setFilter("signal", next),
+						},
+					]}
+					reset={{ count: countActiveFilters(filters, DEFAULT_OPEN_FILTERS), onReset: resetFilters }}
+				/>
+			)}
 			{open.isPending ? (
 				<div className="space-y-2" aria-busy="true">
 					<Skeleton className="h-14 w-full" />
@@ -163,7 +247,18 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 			) : open.query.isError && rows.length === 0 ? (
 				<RegionError title={t("loadFailed")} onRetry={() => void open.query.refetch()} />
 			) : rows.length === 0 ? (
-				open.universeEmpty ? (
+				filtering ? (
+					<EmptyState
+						className="border"
+						title={t("noMatchTitle")}
+						description={t("noMatchBody")}
+						action={
+							<Button size="sm" variant="outline" onClick={resetFilters}>
+								{t("clearFilters")}
+							</Button>
+						}
+					/>
+				) : open.universeEmpty ? (
 					<EmptyState className="border" icon={<Bell />} title={t("freshTitle")} description={t("freshBody")} />
 				) : (
 					<EmptyState className="border" icon={<Check />} title={t("quietTitle")} description={t("quietBody")} />
@@ -264,6 +359,11 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 			)}
 		</section>
 	);
+}
+
+/** Whether a facet value is a severity, so its label comes from the catalogue. */
+function isSeverityKey(v: string): v is "critical" | "warning" | "info" {
+	return v === "critical" || v === "warning" || v === "info";
 }
 
 /** Whether a person may resolve `alert`: the built-in Destination failing alert ends when the
