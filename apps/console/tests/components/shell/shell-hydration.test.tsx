@@ -106,10 +106,18 @@ function seeded(): QueryClient {
 	]);
 	c.setQueryData(orpc.workspace.setupGuide.queryKey(), {
 		hasCloud: false,
+		cloud: "none",
+		cloudAccount: null,
+		offeredClouds: ["aws"],
 		hasProject: false,
+		hasPreviewed: false,
 		hasProvisioned: false,
+		focus: null,
+		git: "none",
+		terminal: false,
 		canInvite: false,
 		memberCount: 1,
+		pendingInvites: 0,
 	});
 	return c;
 }

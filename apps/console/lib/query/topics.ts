@@ -170,6 +170,8 @@ export const TOPIC_KEYS = {
 		// The overview's project grid (#6817): a deploy that ends moves a card's "Deployed" time,
 		// which is not a column the `environments` trigger fires on.
 		orpc.overview.projects.key(),
+		// A project's Clusters page before its first cluster: its preview and deploy are jobs.
+		orpc.clusters.firstRun.key(),
 	],
 	// The env switcher's list (#6114), which is also the CANONICAL environments entry the
 	// Environments page's panels derive from (#7877) — a `project_environments` change fires this
@@ -291,7 +293,13 @@ export const TOPIC_KEYS = {
 	// and the grant builder's principals. Hints come from the member/invitation/team/team_member
 	// triggers (programmables.sql).
 	// The overview's usage card and the billing summary both show the org's seat count.
-	members: (): QueryKey[] => [orpc.members.key(), orpc.overview.usage.key(), orpc.billing.summary.key()],
+	// The setup guide's "Invite your team" step reads the member count and the pending invitations.
+	members: (): QueryKey[] => [
+		orpc.members.key(),
+		orpc.overview.usage.key(),
+		orpc.billing.summary.key(),
+		orpc.workspace.setupGuide.key(),
+	],
 	// A grant, a custom role or its permissions changed: the roles rail and catalog (grant counts),
 	// the access page and the grant builder's roles. An SSO provider was registered, edited, verified
 	// or removed (`sso_provider`'s trigger): the SSO page's list, and its bootstrap — whose manage

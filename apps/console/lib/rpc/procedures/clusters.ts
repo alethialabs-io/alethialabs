@@ -20,7 +20,8 @@ import {
 	KUBECONFIG_MISSING_CLUSTER_NOTE,
 	observeControlPlane,
 } from "@/lib/clusters/observed-state";
-import { withActorScope } from "@/lib/db";
+import { getServiceDb, withActorScope } from "@/lib/db";
+import { type ProjectFirstRun, readProjectFirstRun } from "@/lib/onboarding/first-run";
 import {
 	cloudIdentities,
 	jobs,
@@ -479,6 +480,29 @@ async function readClusterDetail(
 	);
 }
 
+/** {@link readProjectFirstRunFor}'s input: the project a project route lists. */
+const firstRunInput = z.object({ projectId: z.uuid() });
+
+/**
+ * The path-to-a-first-cluster facts of ONE project (lib/onboarding/first-run.ts) — what a project's
+ * Clusters page shows while that project has no cluster under management: its preview, its deploy
+ * and the environments a first deploy lists. The org route reads the same facts for its focus project
+ * through `workspace.setupGuide`, so the two pages and the setup guide share one derivation.
+ *
+ * `project:view` as the page's own read, and only for a project the PDP lists as viewable in the
+ * actor's org: another org's project, or one the actor may not view, answers null — never a refusal,
+ * so a project id reveals nothing about whether it exists.
+ */
+async function readProjectFirstRunFor(
+	actor: Actor,
+	{ projectId }: z.infer<typeof firstRunInput>,
+): Promise<ProjectFirstRun | null> {
+	await getPdp().enforce(actor, "view", { type: "project" });
+	const viewable = await cliViewableProjectIds(actor);
+	if (!viewable.includes(projectId)) return null;
+	return readProjectFirstRun(getServiceDb(), actor.orgId, projectId);
+}
+
 /**
  * The clusters domain's reads (ADR 0005 D1, #6122), resolved for the actor the entry point bound
  * from the request's ADDRESS — never the session's org. `page` serves `/~/clusters` and a project's
@@ -494,4 +518,8 @@ export const clustersRouter = {
 	detail: query
 		.input(clusterDetailInput)
 		.handler(({ context, input }) => readClusterDetail(context.actor, input)),
+	/** A project's path to its first cluster, for its Clusters page's empty state. */
+	firstRun: query
+		.input(firstRunInput)
+		.handler(({ context, input }) => readProjectFirstRunFor(context.actor, input)),
 };

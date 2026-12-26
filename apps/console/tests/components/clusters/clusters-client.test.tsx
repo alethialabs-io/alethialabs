@@ -17,6 +17,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { GettingStartedState } from "@/app/server/actions/onboarding";
+import type { ProjectFirstRun } from "@/lib/onboarding/first-run";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 import type { FakeHandler } from "@/tests/helpers/fake-orpc";
 import { clusterItem } from "./fixtures";
@@ -74,6 +76,32 @@ import { ClustersClient } from "@/app/(private)/[org]/~/clusters/clusters-client
 import { useClustersFilters } from "@/lib/stores/use-clusters-filters";
 
 const refetch = vi.fn();
+
+/** The setup guide's read for an org that has done nothing yet. */
+const GUIDE: GettingStartedState = {
+	hasCloud: false,
+	cloud: "none",
+	cloudAccount: null,
+	offeredClouds: ["aws", "gcp"],
+	hasProject: false,
+	hasPreviewed: false,
+	hasProvisioned: false,
+	focus: null,
+	git: "none",
+	terminal: false,
+	canInvite: false,
+	memberCount: 1,
+	pendingInvites: 0,
+};
+
+/** The `shop` project's path facts: designed, never previewed. */
+const SHOP: ProjectFirstRun = {
+	project: { id: "p1", slug: "shop", name: "shop" },
+	provider: "aws",
+	environments: [{ id: "e1", name: "production", region: "eu-central-1" }],
+	preview: { state: "none", jobId: null, environmentId: null, environmentName: null, creates: null, totalMonthly: null, currency: null },
+	deploy: { state: "none", jobId: null, environmentName: null, at: null },
+};
 const FACETS = {
 	clouds: [{ value: "aws", label: null, count: 3 }],
 	statuses: [
@@ -122,6 +150,8 @@ beforeEach(() => {
 	h.project = undefined;
 	h.loadMoreFailed = false;
 	delete h.handlers["clusters.detail"];
+	delete h.handlers["workspace.setupGuide"];
+	delete h.handlers["clusters.firstRun"];
 	h.query = { data: undefined, isError: false, isLoading: true, isPlaceholderData: false, error: null, refetch };
 	act(() => useClustersFilters.getState().reset());
 });
@@ -159,20 +189,44 @@ describe("ClustersClient — pending, refused, failed and empty are distinct", (
 		expect(screen.queryByText(/No clusters/)).toBeNull();
 	});
 
-	it("an organization with no clusters is told how one appears, and offered the action that names where it goes", () => {
+	it("an organization with no clusters is shown the path to its first one, from where it stands", async () => {
+		h.handlers["workspace.setupGuide"] = async () => GUIDE;
 		h.query = { ...h.query, isLoading: false, data: page([]) };
 		renderList();
-		expect(screen.getByText("No clusters under management")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Create a project" })).toHaveAttribute("href", "/acme/~/new");
+		expect(await screen.findByRole("heading", { name: "Connect a cloud to run your first cluster" })).toBeInTheDocument();
+		// The current step's ONE button goes where the step is taken, with its command beside it.
+		expect(screen.getByRole("link", { name: "Connect a cloud" })).toHaveAttribute("href", "/acme/~/connectors?type=cloud");
+		expect(screen.getByText("alethia connector aws")).toBeInTheDocument();
+		// The list it will become, as an outline — never a cluster that does not exist.
+		expect(screen.getByRole("table", { name: /once a cluster is deployed/i })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /^Open .+ in .+$/ })).toBeNull();
 	});
 
-	it("a project with no clusters offers Open Architecture — its next step stays in the project", () => {
+	it("a project with no clusters shows ITS next step — the project's own preview, not the org's", async () => {
 		h.project = "shop";
+		h.handlers["workspace.setupGuide"] = async () => ({ ...GUIDE, hasCloud: true, cloud: "verified", hasProject: true });
+		h.handlers["clusters.firstRun"] = async () => SHOP;
 		h.query = { ...h.query, isLoading: false, data: page([]) };
 		renderList("p1");
-		expect(screen.getByText("This project has no clusters yet")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Open Architecture" })).toHaveAttribute("href", "/acme/shop/architecture");
+		expect(await screen.findByRole("heading", { name: "Preview shop before you deploy it" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Preview shop" })).toHaveAttribute("href", "/acme/shop/architecture");
+		expect(screen.getByText("alethia project preview --project shop")).toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /projects/i })).toBeNull();
+	});
+
+	it("while the path's facts load it is the list's skeleton; if they fail, the page's error with a retry", async () => {
+		let fail = true;
+		h.handlers["workspace.setupGuide"] = async () => {
+			if (fail) throw new Error("boom");
+			return GUIDE;
+		};
+		h.query = { ...h.query, isLoading: false, data: page([]) };
+		const { container } = renderList();
+		expect(container.querySelector('[data-skeleton="clusters"]')).not.toBeNull();
+		expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load clusters");
+		fail = false;
+		await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+		expect(await screen.findByRole("heading", { name: "Connect a cloud to run your first cluster" })).toBeInTheDocument();
 	});
 
 	it("clusters the filters exclude is `no match`, with a way back — never the onboarding state", async () => {
@@ -180,7 +234,7 @@ describe("ClustersClient — pending, refused, failed and empty are distinct", (
 		act(() => useClustersFilters.getState().set("statuses", ["failed"]));
 		renderList();
 		expect(screen.getByText("No clusters match these filters.")).toBeInTheDocument();
-		expect(screen.queryByText("No clusters under management")).toBeNull();
+		expect(screen.queryByRole("heading", { name: /first cluster/i })).toBeNull();
 		await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 		expect(useClustersFilters.getState().filters.statuses).toEqual([]);
 	});

@@ -68,6 +68,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "class B: the CHECK on connector_pairings.provider, the same capability set as lib/connectors/pairing.ts PAIRING_CLOUDS; a stored constraint, offered to no picker"
+  - file: apps/console/components/onboarding/setup-steps.ts
+    rule: cloud-list
+    lists: 1
+    reason: "class B: the clouds with an `alethia connector <cloud>` subcommand (apps/cli/cmd), so a setup-guide command is never one the CLI lacks; intersected with offeredClouds(), offered to no picker by itself"
   # ── Rule 1, class C: exhaustive over the stored enum ────────────────────────────────────────────
   - file: apps/console/lib/db/schema/enums.ts
     rule: cloud-list
