@@ -205,7 +205,7 @@ describe("/invites/accept", () => {
 		await user.click(await screen.findByRole("button", { name: "Decline" }));
 
 		expect((await screen.findByRole("alert")).textContent).toBe(
-			"We couldn’t decline the invitation. Try again.",
+			"We couldn't decline the invitation. Try again.",
 		);
 		expect(screen.queryByText(/invitation declined/i)).toBeNull();
 	});

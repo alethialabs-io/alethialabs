@@ -166,7 +166,7 @@
 		},
 		"editRefused": "Only the organization's owner can change these settings",
 		"deleteRefused": "Only the organization's owner can delete it",
-		"deleteRule": "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This cannot be undone.",
+		"deleteRule": "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This can't be undone.",
 		"leaveSoleOwner": "You are this organization's only active owner. Make another active member an owner before you leave.",
 		"leaveChecking": "Checking whether another active owner remains",
 		"leaveUnknownOrg": "Reload the page to leave this organization",
@@ -521,7 +521,7 @@
 		"goneDescription": "It was deleted, or its address changed, while this page was open."
 	},
 	"project": {
-		"deleteRule": "This permanently deletes the project. This cannot be undone.",
+		"deleteRule": "This permanently deletes the project. This can't be undone.",
 		"deleteConsequenceRemoved": "Its environments, design, and promotion history are removed.",
 		"deleteConsequenceCloud": "Provisioned cloud resources are not touched — destroy the environments first, from each one's menu on the Environments page.",
 		"loadFailed": "Couldn't load project settings",
@@ -577,7 +577,7 @@
 		"emptyTitle": "No teams yet",
 		"emptyDescription": "Create one to grant access to a group of members at once.",
 		"deleteTitle": "Delete team “{name}”?",
-		"deleteDescription": "The team and its membership are removed. Grants made to the team are revoked; its members keep their own roles. This cannot be undone.",
+		"deleteDescription": "The team and its membership are removed. Grants made to the team are revoked; its members keep their own roles. This can't be undone.",
 		"deleting": "Deleting…",
 		"nameRequired": "Name the team",
 		"nameTooLong": "Use 120 characters or fewer",

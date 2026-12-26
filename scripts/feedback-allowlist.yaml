@@ -104,11 +104,11 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/access.json
-    count: 12
+    count: 9
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/agent.json
-    count: 16
+    count: 10
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/alerts.json
@@ -121,12 +121,8 @@ entries:
     lifts: "#10094"
     lane: approvals
   - rule: F5
-    file: apps/console/i18n/messages/en/audit-stream-copy.json
-    count: 1
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/auth.json
-    count: 21
+    count: 14
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/billing-settings.json
@@ -142,7 +138,7 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/cli.json
-    count: 3
+    count: 2
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/connectors.json
@@ -155,7 +151,7 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/environments.json
-    count: 11
+    count: 7
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/evidence.json
@@ -164,7 +160,7 @@ entries:
     lane: evidence
   - rule: F5
     file: apps/console/i18n/messages/en/invites.json
-    count: 9
+    count: 5
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/jobs.json
@@ -173,11 +169,11 @@ entries:
     lane: jobs
   - rule: F5
     file: apps/console/i18n/messages/en/onboarding.json
-    count: 8
+    count: 4
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/overview.json
-    count: 7
+    count: 5
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/plans.json
@@ -185,15 +181,15 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/projects.json
-    count: 5
+    count: 4
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/runners.json
-    count: 15
+    count: 11
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/settings.json
-    count: 18
+    count: 15
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/shell.json

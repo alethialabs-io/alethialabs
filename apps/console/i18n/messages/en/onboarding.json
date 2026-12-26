@@ -12,7 +12,7 @@
 		"creating": "Creating…",
 		"create": "Create organization",
 		"trialFootnote": "{days}-day Pro trial · no card required · cancel anytime",
-		"freeFootnote": "Free forever · upgrade whenever you’re ready",
+		"freeFootnote": "Free forever · upgrade whenever you're ready",
 		"plan": "Plan",
 		"hobbyUseCase": "Personal projects",
 		"hobbyPrice": "Free",
@@ -56,7 +56,7 @@
 		}
 	},
 	"trial": {
-		"billingNotConfigured": "Hosted billing isn’t configured on this deployment.",
+		"billingNotConfigured": "Hosted billing isn't configured on this deployment.",
 		"noTrial": "No trial is available for this account. Start on Hobby and upgrade from Billing at any time."
 	},
 	"status": {
@@ -107,7 +107,7 @@
 		"deployDescFailed": "The first deploy of {environment} stopped with an error. The job log shows the step that failed.",
 		"deployCta": "Review and deploy",
 		"gitTitle": "Connect a git repository",
-		"gitDesc": "Keep a project’s design in your repository and get a plan on every pull request.",
+		"gitDesc": "Keep a project's design in your repository and get a plan on every pull request.",
 		"gitDescPending": "Waiting for a GitHub owner to approve the installation.",
 		"gitCta": "Connect GitHub",
 		"openConnectors": "Open Connectors",
@@ -118,7 +118,7 @@
 		"inviteDesc": "Add teammates and give each a role.",
 		"inviteDescPending": "An invitation is waiting to be accepted.",
 		"inviteCta": "Invite people",
-		"later": "When you’re ready",
+		"later": "When you're ready",
 		"progress": "{done} of {total} done",
 		"pillLabel": "Setup guide, {done} of {total} done",
 		"button": "Setup guide",

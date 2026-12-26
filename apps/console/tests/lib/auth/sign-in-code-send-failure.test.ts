@@ -130,7 +130,7 @@ describe("sending a sign-in code (#6109)", () => {
 		expect(res.status).toBe(503);
 		expect(await res.json()).toMatchObject({
 			code: "SIGN_IN_CODE_SEND_FAILED",
-			message: "We couldn’t send the code — try again.",
+			message: "We couldn't send the code — try again.",
 		});
 	});
 

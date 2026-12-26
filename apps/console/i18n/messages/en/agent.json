@@ -562,7 +562,7 @@
 		"remove": "Remove {title}",
 		"resize": "Resize {title}",
 		"removeTitle": "Remove {title}?",
-		"removeDescription": "This takes the widget off this conversation's grid and deletes it. Artifacts you already saved keep their own copy. This cannot be undone.",
+		"removeDescription": "This takes the widget off this conversation's grid and deletes it. Artifacts you already saved keep their own copy. This can't be undone.",
 		"removeConfirm": "Remove widget",
 		"noRenderer": "No renderer for this widget."
 	},
@@ -685,7 +685,7 @@
 		"newChat": "New chat"
 	},
 	"rail": {
-		"deleteBase": "This permanently deletes the conversation and everything in it — the transcript, its widgets and its approvals. This cannot be undone.",
+		"deleteBase": "This permanently deletes the conversation and everything in it — the transcript, its widgets and its approvals. This can't be undone.",
 		"counting": "Counting its unsent messages…",
 		"countFailed": "Its unsent messages could not be counted; any it has are deleted with it.",
 		"alsoDrafts": "{count, plural, one {It also deletes your unsent draft of this conversation in # organization.} other {It also deletes your unsent draft of this conversation in # organizations.}}",
@@ -811,7 +811,7 @@
 	"gallery": {
 		"deleteTitle": "Delete {name}?",
 		"artifactFallback": "artifact",
-		"deleteDescription": "This permanently deletes the saved artifact and every widget in it. Conversations that used it are unaffected. This cannot be undone.",
+		"deleteDescription": "This permanently deletes the saved artifact and every widget in it. Conversations that used it are unaffected. This can't be undone.",
 		"deleteConfirm": "Delete artifact",
 		"title": "Artifacts",
 		"yours": "Yours",
@@ -896,7 +896,7 @@
 		"instructionsPlaceholder": "e.g. This is production — always require approval before an apply, and never propose destroy.",
 		"noInstructions": "No instructions set.",
 		"knowledge": "Knowledge",
-		"knowledgeHelp": "What Elench can’t work out on its own — conventions, owners, runbooks, gotchas. Each document is named, so it can tell you which one it drew on.",
+		"knowledgeHelp": "What Elench can't work out on its own — conventions, owners, runbooks, gotchas. Each document is named, so it can tell you which one it drew on.",
 		"emptyEditable": "No knowledge yet.",
 		"emptyReadOnly": "{scope, select, project {No knowledge set for this project.} other {No knowledge set for this organization.}}",
 		"emptyDescription": "Add what Elench should always know. It can already read your live infrastructure on its own.",
@@ -911,10 +911,10 @@
 		"saveDocument": "Save document",
 		"add": "Add knowledge",
 		"alreadyKnown": "Already known · auto-derived",
-		"alreadyKnownHelp": "Elench reads this from live state on every turn. You don’t need to write any of it down.",
+		"alreadyKnownHelp": "Elench reads this from live state on every turn. You don't need to write any of it down.",
 		"deleteTitle": "Delete {title}?",
 		"thisDocument": "this document",
-		"deleteDescription": "Elench stops reading it on the next turn, and its text is not kept anywhere else. This cannot be undone.",
+		"deleteDescription": "Elench stops reading it on the next turn, and its text is not kept anywhere else. This can't be undone.",
 		"deleteConfirm": "Delete document"
 	},
 	"modal": {
