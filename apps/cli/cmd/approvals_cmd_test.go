@@ -353,6 +353,20 @@ func TestApprovals_Edges(t *testing.T) {
 		t.Errorf("a decided request: stdout %q, stderr %q (no where-to-approve hint)", out.String(), errOut.String())
 	}
 
+	// A page the control plane answered with nothing ends the walk with what was read so far.
+	if r, err := runApprovalsList(&fakeApprovals{pages: []*api.ApprovalsPage{nil}}, approvalsListQuery{All: true}); err != nil || len(r.Approvals) != 0 {
+		t.Errorf("a nil page: %+v, %v", r, err)
+	}
+	// A table that could not be written is an error, not a silent success.
+	broken := &Printer{Out: failingWriter{}, Err: &bytes.Buffer{}, Format: "table"}
+	if err := runApprovalsGet(&fakeApprovals{detail: detail}, broken, "a-1"); !errors.Is(err, errBoom) {
+		t.Errorf("a failed write of the card: %v", err)
+	}
+	one := approvalsListResult{Approvals: []approvalView{viewOfApproval(approvalRequest("a-1"))}}
+	if err := one.print(broken, approvalsListQuery{}); !errors.Is(err, errBoom) {
+		t.Errorf("a failed write of the list: %v", err)
+	}
+
 	var buf bytes.Buffer
 	q := approvalsListQuery{Params: api.ListApprovalsParams{Status: []string{"approved"}}}
 	if err := (approvalsListResult{Approvals: []approvalView{}}).print(testPrinter(&buf, "table"), q); err != nil {
