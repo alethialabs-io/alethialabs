@@ -20,7 +20,7 @@ import (
 	"github.com/charmbracelet/huh"
 )
 
-// `alethia alerts raised list|get`: the real cobra tree against a fake control plane, plus the
+// `alethia alerts open|show`: the real cobra tree against a fake control plane, plus the
 // pickers and the edges a fake client reaches.
 
 // fakeRaisedAlerts serves pages in order and one alert.
@@ -109,7 +109,7 @@ func newRaisedEnv(t *testing.T) *raisedEnv {
 
 func TestAlertsRaisedCmd_ListSendsTheFiltersAndPrintsJSON(t *testing.T) {
 	e := newRaisedEnv(t)
-	out, errOut, code := e.run("alerts", "raised", "list", "--no-input", "-o", "json", "--status", "every",
+	out, errOut, code := e.run("alerts", "open", "--no-input", "-o", "json", "--status", "every",
 		"--project", " p-1 ", "--environment", "e-1", "-n", "5", "--cursor", "c-1")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, errOut)
@@ -135,14 +135,14 @@ func TestAlertsRaisedCmd_ListSendsTheFiltersAndPrintsJSON(t *testing.T) {
 
 func TestAlertsRaisedCmd_ListTableAndCSV(t *testing.T) {
 	e := newRaisedEnv(t)
-	out, errOut, code := e.run("alerts", "raised", "list", "--no-input", "-o", "table")
+	out, errOut, code := e.run("alerts", "open", "--no-input", "-o", "table")
 	if code != 0 || !strings.Contains(out, "Deploy failed") || !strings.Contains(errOut, "--cursor c-2") {
 		t.Fatalf("table: exit %d\nstdout %s\nstderr %s", code, out, errOut)
 	}
 	if got := strings.Join(e.queries[0]["status"], ","); got != "open,acknowledged,snoozed" {
 		t.Errorf("no --status asked for %v, want the unresolved ones", got)
 	}
-	out, errOut, code = e.run("alerts", "raised", "list", "--no-input", "-o", "csv", "--status", "Resolved")
+	out, errOut, code = e.run("alerts", "open", "--no-input", "-o", "csv", "--status", "Resolved")
 	if code != 0 || !strings.HasPrefix(out, "ID,Severity,Status") || !strings.Contains(out, "al-1") || !strings.Contains(out, "2026-12-26T10:05:00") {
 		t.Fatalf("csv: exit %d\nstdout %s\nstderr %s", code, out, errOut)
 	}
@@ -154,7 +154,7 @@ func TestAlertsRaisedCmd_ListTableAndCSV(t *testing.T) {
 func TestAlertsRaisedCmd_RefusesBadFlagsBeforeAnyCall(t *testing.T) {
 	e := newRaisedEnv(t)
 	for _, args := range [][]string{{"--limit", "101"}, {"--status", "opne"}} {
-		_, errOut, code := e.run(append([]string{"alerts", "raised", "list", "--no-input"}, args...)...)
+		_, errOut, code := e.run(append([]string{"alerts", "open", "--no-input"}, args...)...)
 		if code == 0 || code == -1 {
 			t.Errorf("%v: exit %d, want a refusal\n%s", args, code, errOut)
 		}
@@ -167,36 +167,36 @@ func TestAlertsRaisedCmd_RefusesBadFlagsBeforeAnyCall(t *testing.T) {
 func TestAlertsRaisedCmd_ErrorsAndSignedOut(t *testing.T) {
 	e := newRaisedEnv(t)
 	e.status = http.StatusInternalServerError
-	if _, errOut, code := e.run("alerts", "raised", "list", "--no-input"); code == 0 {
+	if _, errOut, code := e.run("alerts", "open", "--no-input"); code == 0 {
 		t.Errorf("a 500 on list exited 0\n%s", errOut)
 	}
 	e.status = http.StatusNotFound
-	_, errOut, code := e.run("alerts", "raised", "get", "al-1", "--no-input")
-	if code == 0 || !strings.Contains(errOut, "alerts raised list") {
+	_, errOut, code := e.run("alerts", "show", "al-1", "--no-input")
+	if code == 0 || !strings.Contains(errOut, "alerts open") {
 		t.Errorf("a 404 on get: exit %d\n%s", code, errOut)
 	}
 
 	isolatedHome(t)
 	out := &approvalsEnv{t: t}
-	if _, _, code := out.run("alerts", "raised", "list", "--no-input"); code == 0 {
+	if _, _, code := out.run("alerts", "open", "--no-input"); code == 0 {
 		t.Error("a signed-out list exited 0")
 	}
-	if _, _, code := out.run("alerts", "raised", "get", "al-1", "--no-input"); code == 0 {
+	if _, _, code := out.run("alerts", "show", "al-1", "--no-input"); code == 0 {
 		t.Error("a signed-out get exited 0")
 	}
 }
 
 func TestAlertsRaisedCmd_GetJSONCSVAndTable(t *testing.T) {
 	e := newRaisedEnv(t)
-	out, errOut, code := e.run("alerts", "raised", "get", "al-1", "--no-input", "-o", "json")
+	out, errOut, code := e.run("alerts", "show", "al-1", "--no-input", "-o", "json")
 	if code != 0 || !strings.Contains(out, `"summary": "The deploy failed at apply."`) || !strings.Contains(out, `"console_url"`) {
 		t.Fatalf("json: exit %d\n%s\n%s", code, out, errOut)
 	}
-	out, _, code = e.run("alerts", "raised", "get", "al-1", "--no-input", "-o", "csv")
+	out, _, code = e.run("alerts", "show", "al-1", "--no-input", "-o", "csv")
 	if code != 0 || !strings.HasPrefix(out, "Field,Value") || !strings.Contains(out, "open at") {
 		t.Fatalf("csv: exit %d\n%s", code, out)
 	}
-	out, errOut, code = e.run("alerts", "raised", "get", "al-1", "--no-input", "-o", "table")
+	out, errOut, code = e.run("alerts", "show", "al-1", "--no-input", "-o", "table")
 	if code != 0 || !strings.Contains(out, "env:e-1") || !strings.Contains(errOut, "Acknowledge, snooze or resolve") {
 		t.Fatalf("table: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -207,7 +207,7 @@ func TestAlertsRaisedCmd_GetJSONCSVAndTable(t *testing.T) {
 
 func TestAlertsRaisedCmd_GetWithoutAnIDAndNobodyToAskExits9(t *testing.T) {
 	e := newRaisedEnv(t)
-	_, errOut, code := e.run("alerts", "raised", "get", "--no-input")
+	_, errOut, code := e.run("alerts", "show", "--no-input")
 	if code != clierr.ExitInputRequired || !strings.Contains(errOut, "alert id") {
 		t.Errorf("exit %d, want %d\n%s", code, clierr.ExitInputRequired, errOut)
 	}
@@ -390,7 +390,7 @@ func TestAlertsRaisedCmd_AnAbortedPickerStopsTheList(t *testing.T) {
 	e := newRaisedEnv(t)
 	jobsListForceTerminal(t)
 	raisedStubPrompt(t, "", huh.ErrUserAborted)
-	if _, _, code := e.run("alerts", "raised", "list", "-o", "table"); code == 0 {
+	if _, _, code := e.run("alerts", "open", "-o", "table"); code == 0 {
 		t.Error("an aborted picker exited 0")
 	}
 	if len(e.queries) != 0 {
