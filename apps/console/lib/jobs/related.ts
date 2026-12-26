@@ -25,6 +25,7 @@ import { authorize } from "@/lib/authz/guard";
 import { type Tx, withScope } from "@/lib/db";
 import { auditLog, jobs } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
+import { designWritesOfEnvironment } from "@/lib/projects/design-revision";
 
 /** `audit_log.component_type` of a re-run's lineage row. */
 export const JOB_RERUN_COMPONENT = "job";
@@ -59,6 +60,11 @@ export interface JobRelated {
 	rerun_as: string | null;
 	/** Plan → deploy → drift checks, oldest first; this job is one of them when it belongs. */
 	chain: RelatedJob[];
+	/**
+	 * The environment's design writes since this job was queued, which a re-plan would pick up (Jobs
+	 * design §4): how many, and when the newest was. Null for a job with no environment.
+	 */
+	design_since: { writes: number; last_at: string | null } | null;
 }
 
 /** The median of `values`; null for none. */
@@ -82,6 +88,7 @@ export async function readJobRelated(jobId: string): Promise<JobRelated> {
 				environment_id: jobs.environment_id,
 				plan_job_id: jobs.plan_job_id,
 				destroy_plan: jobs.destroy_plan,
+				created_at: jobs.created_at,
 			})
 			.from(jobs)
 			.where(and(eq(jobs.id, jobId), visible))
@@ -92,11 +99,16 @@ export async function readJobRelated(jobId: string): Promise<JobRelated> {
 		const typical = durations.length >= TYPICAL_MIN ? median(durations) : null;
 		const lineage = job.project_id ? await readLineage(tx, job.project_id, jobId) : { rerun_of: null, rerun_as: null };
 		const chain = await readChain(tx, visible, job);
+		const designSince =
+			job.project_id && job.environment_id && job.created_at
+				? await readDesignSince(tx, job.project_id, job.environment_id, job.created_at)
+				: null;
 		return {
 			typical_seconds: typical === null ? null : Math.round(typical),
 			typical_runs: durations.length,
 			...lineage,
 			chain,
+			design_since: designSince,
 		};
 	});
 }
@@ -209,4 +221,21 @@ async function readChain(
 			destroy_plan: r.destroy_plan,
 			created_at: r.created_at.toISOString(),
 		}));
+}
+
+/**
+ * The design writes of environment `environmentId` after `since` — the same audit rows the design
+ * revision counts (lib/projects/design-revision.ts) — and the newest one's time.
+ */
+async function readDesignSince(
+	tx: Tx,
+	projectId: string,
+	environmentId: string,
+	since: Date | string,
+): Promise<{ writes: number; last_at: string | null }> {
+	const [row] = await tx
+		.select({ writes: sql<number>`count(*)::int`, last: sql<string | null>`max(${auditLog.created_at})` })
+		.from(auditLog)
+		.where(and(designWritesOfEnvironment(projectId, environmentId), gt(auditLog.created_at, new Date(since))));
+	return { writes: row?.writes ?? 0, last_at: row?.last ? new Date(row.last).toISOString() : null };
 }

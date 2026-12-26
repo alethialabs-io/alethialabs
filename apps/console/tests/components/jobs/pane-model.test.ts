@@ -6,6 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	applyProgressOf,
+	runStageOf,
 	currentTab,
 	defaultTab,
 	hasReceipt,
@@ -90,5 +92,37 @@ describe("primaryAction — at most one", () => {
 		expect(hasReceipt(job())).toBe(true);
 		expect(hasReceipt(job({ destroy_plan: true }))).toBe(false);
 		expect(hasReceipt(job({ job_type: "DEPLOY", status: "FAILED" }))).toBe(false);
+	});
+});
+
+describe("applyProgressOf (S8)", () => {
+	it("counts the applied resources and names the one being changed", () => {
+		const meta = {
+			apply_result: {
+				resources: [
+					{ address: "a.one", state: "applied" },
+					{ address: "a.two", state: "applying" },
+					{ address: "a.three", state: "pending" },
+				],
+			},
+		};
+		expect(applyProgressOf(meta)).toEqual({ applied: 1, total: 3, applying: "a.two" });
+	});
+
+	it("is null when the runner recorded nothing", () => {
+		expect(applyProgressOf(null)).toBeNull();
+		expect(applyProgressOf({})).toBeNull();
+		expect(applyProgressOf({ apply_result: { resources: [] } })).toBeNull();
+	});
+});
+
+describe("runStageOf (the cancel a live job gets)", () => {
+	it("queued until a runner claims it, reading before the apply, applying from the apply on", () => {
+		expect(runStageOf("QUEUED", null)).toBe("queued");
+		expect(runStageOf("CLAIMED", null)).toBe("reading");
+		expect(runStageOf("PROCESSING", null)).toBe("reading");
+		expect(runStageOf("PROCESSING", "plan")).toBe("reading");
+		expect(runStageOf("PROCESSING", "apply")).toBe("applying");
+		expect(runStageOf("PROCESSING", "configure")).toBe("applying");
 	});
 });

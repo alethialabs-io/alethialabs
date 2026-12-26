@@ -73,7 +73,7 @@ function Harness({ tab, focus, onQueued }: { tab: WorkspaceTab | null; focus: bo
 /** Renders the pane over `job` (a cache as the prefetch leaves it). */
 export function renderJobPane(
 	job: Record<string, unknown>,
-	options: { tab?: WorkspaceTab; focus?: boolean; changes?: JobChanges } = {},
+	options: { tab?: WorkspaceTab; focus?: boolean; changes?: JobChanges; designSince?: { writes: number; last_at: string | null } } = {},
 ) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: PANE_JOB_ID } }), job as never);
@@ -85,6 +85,7 @@ export function renderJobPane(
 		rerun_of: null,
 		rerun_as: null,
 		chain: [],
+		design_since: options.designSince ?? null,
 	});
 	const invalidate = vi.spyOn(client, "invalidateQueries");
 	const onQueued = vi.fn();

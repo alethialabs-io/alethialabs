@@ -37,9 +37,6 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 		return { logs: [], state: null, reconnect: () => {}, complete: true };
 	},
 }));
-vi.mock("@/components/runners/runner-select-popover", () => ({
-	RunnerSelectPopover: ({ trigger }: { trigger: ReactNode }) => <>{trigger}</>,
-}));
 
 import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
