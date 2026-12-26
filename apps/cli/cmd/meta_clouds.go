@@ -15,8 +15,18 @@ var metaClouds = []cmdmeta.Meta{
 	{
 		Path: "alethia connector list", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: "alethia connector list", Note: "The connected cloud accounts of the active organization"},
+			{Cmd: "alethia connector list", Note: "Every connection of the active organization, with its state"},
+			{Cmd: "alethia connector list --kind cloud", Note: "The cloud accounts only"},
+			{Cmd: "alethia connector list --state failed", Note: "The connections that need attention"},
 			{Cmd: "alethia connector list --output json", Note: "The full records, with each connection's id"},
+		},
+	},
+	{
+		Path: "alethia connector show", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia connector show", Note: "Choose a connection from a picker"},
+			{Cmd: "alethia connector show cloudflare", Note: "The Cloudflare connection, and why it is not verified if it is not"},
+			{Cmd: "alethia connector show aws --output json", Note: "The AWS account's record"},
 		},
 	},
 	// Each connector opens a pending identity and then creates the cloud-side access, so a second

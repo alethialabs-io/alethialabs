@@ -50,6 +50,12 @@
       "finding": "px-l3-sigint-pending-request"
     },
     {
+      "command": "connector show",
+      "class": "*",
+      "rule": "unclassified-exit",
+      "finding": "px-l3-incomplete-answer-exit-1"
+    },
+    {
       "command": "fleet set",
       "class": "*",
       "rule": "unclassified-exit",

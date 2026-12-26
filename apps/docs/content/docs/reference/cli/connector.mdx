@@ -508,37 +508,86 @@ that already holds infrastructure you care about.
 
 ## `alethia connector list`
 
-List the connected (verified) cloud accounts you can use: your organization's shared accounts and
-your own personal ones. A service token for a team organization lists that organization's shared
-accounts only; a service token for your personal workspace lists your personal accounts too.
+List every connection of the active organization, with its state: cloud accounts, your own git
+sign-ins, the GitHub App's installations, GitLab and Bitbucket bot credentials, and API-key
+connectors (registries, chart repositories, secret stores, observability and DNS). It is the same
+list the console's [Connectors](/guides/connectors) page shows.
 
 ```bash
+# Everything
 alethia connector list
+
+# The cloud accounts only
+alethia connector list --kind cloud
+
+# The connections that need attention
+alethia connector list --state failed
 ```
 
 Output:
 
 ```
-PROVIDER   ACCOUNT                              CONNECTED
-AWS        AWS (123456789012)                   2 hours ago
-GCP        GCP (my-gcp-project)                 5 days ago
-AZURE      Azure (3f9a1c2b-...)                 5 days ago
+PROVIDER     ACCOUNT               CONNECTED     KIND    STATE
+AWS          AWS (123456789012)    2 hours ago   cloud   Connected
+GCP          GCP (my-gcp-project)  5 days ago    cloud   Missing permissions
+GITHUB       acme                                git     Connected
+CLOUDFLARE   Cloudflare                          dns     Not verified
 ```
 
 The table is interactive — sort and navigate with the keyboard (see [TUI Components](https://github.com/alethialabs-io/alethialabs/blob/dev/docs/contributing/cli-tui.md)).
+
+A cloud account's **ACCOUNT** is the label a project's cloud account is named by in `alethia project create` and in `alethia.yaml`. Your own personal accounts and
+git sign-ins are listed with the organization's. A service token for a team organization lists that
+organization's shared connections only; a service token for your personal workspace lists your
+personal ones too. No credential is ever shown.
 
 With nothing connected, the table form prints nothing on stdout and says on stderr how to connect
 an account. `-o json` prints an empty list.
 
 **PROVIDER** is upper-cased and **CONNECTED** is an age for a person reading the column. Under
 `-o csv` a script gets the values instead: the provider is the lower-case wire value — the same
-string `alethia connector aws` takes and `-o json` marshals — and **CONNECTED** is the RFC3339
-stamp, which sorts and parses.
-Add `-o json` for the full records, including each connection's `id`.
+string `alethia connector aws` takes and `-o json` marshals — **CONNECTED** is the RFC3339 stamp,
+which sorts and parses, and **STATE** is the wire value (`connected`, `degraded`, …). The first three
+columns are the ones this command has always printed, in the same order.
+Add `-o json` for the full records, including each connection's `id`, `kind` and `state`.
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| _(none)_ | — | `connector list` takes no input of its own. |
+| `--kind` | No | List one kind of connection: `cloud`, `git`, `registry`, `chart_repo`, `secrets`, `observability` or `dns`. |
+| `--state` | No | List connections in one state: `connected`, `degraded`, `testing`, `failed`, `expired`, `unverified`, `suspended` or `pending_owner`. |
+
+Against a control plane that predates this list, the command prints the verified cloud accounts, in
+the three columns above. `--kind` other than `cloud`, and `--state`, are refused there with exit `7`
+rather than ignored.
+
+## `alethia connector show`
+
+Show one connection: what it connects, its state, and why it is not connected when it is not — the
+reason the console shows, and for a cloud account the provisioning permissions it is missing.
+
+```bash
+# Choose a connection from a picker
+alethia connector show
+
+# One provider's connection
+alethia connector show cloudflare
+
+# The record, for a script
+alethia connector show aws --output json
+```
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `[connection-id\|provider]` | No | A connection's id (from `alethia connector list -o json`), or a provider such as `aws`, `github` or `cloudflare`. Omit for a picker. |
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| _(none)_ | — | `connector show` takes no flag of its own. |
+
+When a provider has more than one connection, naming it is refused with exit `8` and the error
+lists their ids: pass the id of the one you mean. An id you cannot see — another organization's, or
+another member's personal account — is answered as not found (exit `6`), as an id that does not exist.
+Under `--no-input` there is no picker to show, so the argument is required.
 
 ## `alethia connector remove`
 

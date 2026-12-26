@@ -400,6 +400,8 @@ export const LIST_ITEM_SCHEMAS = {
 		status: z.string(),
 		connected: z.boolean(),
 		token_health: nullableString,
+		/** connected, degraded, testing, failed, expired or unverified; null when nothing is connected. */
+		health: nullableString,
 	}),
 	cloud_identity: z.strictObject({
 		id: z.string(),
