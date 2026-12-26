@@ -78,6 +78,11 @@ entries:
     lane: alerts
   - rule: F2
     file: apps/console/components/alerts/policy-sheet.tsx
+    file: apps/console/components/alerts/recommended-dialog.tsx
+    count: 1
+    lifts: "#10094"
+    lane: alerts
+  - rule: F2
     file: apps/console/components/alerts/alerts-page.tsx
     count: 1
     lifts: "#10094"

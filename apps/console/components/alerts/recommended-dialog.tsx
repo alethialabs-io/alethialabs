@@ -74,6 +74,8 @@ function RecommendedForm({ hub, onClose }: { hub: AlertsHub; onClose: () => void
 		form: { instance: form, fields: ["ids", "alsoTo"] },
 		onSuccess: onClose,
 	});
+	// Cancel waits while the rules are being turned on; the confirm button carries the motion.
+	const busy = turnOn.isPending;
 
 	/** Adds or removes `id` from one of the two lists. */
 	const flip = (field: keyof RecommendedValues, id: string) => {
@@ -145,7 +147,7 @@ function RecommendedForm({ hub, onClose }: { hub: AlertsHub; onClose: () => void
 											<Checkbox
 												id={box}
 												checked={alsoTo.includes(c.id)}
-												disabled={turnOn.isPending}
+												disabled={busy}
 												onCheckedChange={() => flip("alsoTo", c.id)}
 											/>
 											<ChannelIcon type={c.type} size={16} />
@@ -163,7 +165,7 @@ function RecommendedForm({ hub, onClose }: { hub: AlertsHub; onClose: () => void
 				<DialogFooter className="items-center">
 					<span className="text-ui-sm text-muted-foreground">{t("leftOff")}</span>
 					<span className="grow" />
-					<Button variant="ghost" disabled={turnOn.isPending} onClick={onClose}>
+					<Button variant="ghost" disabled={busy} onClick={onClose}>
 						{t("cancel")}
 					</Button>
 					<Button type="submit" form="recommended-form" pending={turnOn.isPending} disabled={n === 0}>
