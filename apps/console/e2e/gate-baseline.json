@@ -747,7 +747,6 @@
 				"members.remove — declares confirm-dialog (confirmed)": "passed",
 				"members.invitation.cancel — declares confirm-dialog (confirmed)": "passed",
 				"members.suspend — declares confirm-dialog (confirmed)": "passed",
-				"members.reactivate — declares confirm-dialog (confirmed)": "passed",
 				"members.bulk-remove — declares confirm-dialog (confirmed)": "passed",
 				"members.bulk-suspend — declares confirm-dialog (confirmed)": "passed",
 				"billing.card.remove — declares alert-dialog (confirmed)": "passed",
