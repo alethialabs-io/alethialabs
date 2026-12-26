@@ -246,25 +246,19 @@ test.describe("Navigation shell — the capability-gated Runners row", () => {
 	});
 });
 
-test.describe("Navigation shell — the Alerts drill", () => {
-	test("the Alerts row navigates and its sub-nav takes over the sidebar", async ({ owner }) => {
+// Alerts is one live page (alerts final design §1): Open now on top, the routing map below, and no
+// sub-navigation. The row is a plain link, so the sidebar stays the main panel after it is followed.
+test.describe("Navigation shell — the Alerts link", () => {
+	test("the Alerts row navigates and the main panel stays", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}`);
 		await waitForShell(owner.page);
 		await row(owner.page, "Alerts").click();
 		await owner.page.waitForURL(new RegExp(`/${owner.orgSlug}/~/alerts`), { timeout: 20_000 });
 		await expect(owner.page).toHaveTitle(/Alerts/, { timeout: 15_000 });
+		await expect(row(owner.page, "Overview")).toBeVisible();
 		for (const section of ["Policies", "Channels", "Activity"]) {
-			await expect(row(owner.page, section)).toBeVisible();
+			await expect(row(owner.page, section)).toHaveCount(0);
 		}
-	});
-
-	test("deep-linking to the alerts hub opens the drill with no click", async ({ owner }) => {
-		await owner.page.goto(`/${owner.orgSlug}/~/alerts`);
-		await expect(row(owner.page, "Policies")).toBeVisible({ timeout: 20_000 });
-		// The main view is the dormant panel now — the drill replaced it, and `nav()` proves it by
-		// resolving to the drill's rows: Overview is no longer in the live panel.
-		await expect(row(owner.page, "Overview")).toHaveCount(0);
-		await expect(owner.page).not.toHaveURL(/\/login/);
 	});
 });
 
