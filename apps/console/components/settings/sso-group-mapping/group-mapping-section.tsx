@@ -170,6 +170,7 @@ function GroupMappingBody({ bootstrap, mappings, mode, orgName, orgSlug }: BodyP
 	const t = useTranslations("access.groupMapping.section");
 	const locale = useLocale();
 	const apply = useActionMutation(reconcileGroupMappingsNow, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onSuccess: (result) =>
 			toast.success(t("applied"), { description: reconcileSummary(result.reconciled, locale) }),
@@ -322,6 +323,7 @@ function ClaimGroupsBlock({
 	const locale = useLocale();
 	const formatLocale = useFormatLocale();
 	const remove = useActionMutation(deleteClaimGroup, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onSuccess: (result) =>
 			toast.success(
@@ -514,6 +516,7 @@ function MappingsBlock({
 	const t = useTranslations("access.groupMapping.section");
 	const locale = useLocale();
 	const remove = useActionMutation(deleteGroupMapping, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onSuccess: (result) => toast.success(t("mappingRemoved"), { description: reconcileSummary(result.undone, locale) }),
 	});

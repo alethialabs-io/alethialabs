@@ -43,6 +43,11 @@ interface RunJob {
   run: () => void;
 }
 
+/** A queued job's outcome: it runs off this board, so the sentence is said in a toast. */
+function saidElsewhere(say: string): { on: "elsewhere"; say: () => string } {
+  return { on: "elsewhere", say: () => say };
+}
+
 /**
  * Every job the platform can run against an environment, ready to queue: four mutations with one
  * shared "is anything being queued" answer.
@@ -57,14 +62,12 @@ function useRunJobs(target: { projectId: string; environmentId: string }): {
   running: boolean;
 } {
   const t = useTranslations("design.runMenu");
-  const options = (successMessage: string) => ({
-    invalidates: [orpc.canvas.environmentJobs.key(), orpc.canvas.environmentStatus.key()],
-    successMessage,
-  });
-  const plan = useActionMutation(planEnvironmentAction, options(t("queued.plan")));
-  const audit = useActionMutation(queueEnvironmentAuditAction, options(t("queued.audit")));
-  const drift = useActionMutation(detectDriftAction, options(t("queued.drift")));
-  const probe = useActionMutation(queueClusterProbeAction, options(t("queued.probe")));
+  // The queued job runs off this board, so it is said, with the job's own page one click away.
+  const invalidates = [orpc.canvas.environmentJobs.key(), orpc.canvas.environmentStatus.key()];
+  const plan = useActionMutation(planEnvironmentAction, { invalidates, outcome: saidElsewhere(t("queued.plan")) });
+  const audit = useActionMutation(queueEnvironmentAuditAction, { invalidates, outcome: saidElsewhere(t("queued.audit")) });
+  const drift = useActionMutation(detectDriftAction, { invalidates, outcome: saidElsewhere(t("queued.drift")) });
+  const probe = useActionMutation(queueClusterProbeAction, { invalidates, outcome: saidElsewhere(t("queued.probe")) });
   const running = plan.isPending || audit.isPending || drift.isPending || probe.isPending;
   const { projectId, environmentId } = target;
 

@@ -116,7 +116,10 @@ export function useApplyStagedOperations(
 		],
 		onRefusal: options.onRefusal,
 		onSuccess: options.onSuccess,
-		successMessage: (data) =>
-			data.applied === 1 ? "1 staged change applied." : `${data.applied} staged changes applied.`,
+		// The staged badges clear, but how many were applied is not on the board.
+		outcome: {
+			on: "elsewhere",
+			say: (data) => (data.applied === 1 ? "1 staged change applied." : `${data.applied} staged changes applied.`),
+		},
 	});
 }

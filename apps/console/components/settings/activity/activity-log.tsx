@@ -342,6 +342,7 @@ export function ActivityLog({
 	// server's sentence, and an unexpected failure never shows server text. It changes no data the
 	// page shows, so it invalidates nothing.
 	const exportCsv = useActionMutation(getActivityExportCsv, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onEntitlement: () => openUpgrade(),
 		onSuccess: (csv) => {
