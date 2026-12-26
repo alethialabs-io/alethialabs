@@ -32,7 +32,7 @@ export async function prefetchJobsList(queryClient: QueryClient, params: ParamRe
 }
 
 /**
- * Prefetches what the job pane reads on first paint: the job and the head of its log. A job the
+ * Prefetches what the job pane reads on first paint: the job, the head of its log and its changes. A job the
  * reader cannot see settles as a refusal or `null` in the cache, which the pane renders.
  */
 export async function prefetchJobPane(queryClient: QueryClient, jobId: string) {
@@ -40,6 +40,8 @@ export async function prefetchJobPane(queryClient: QueryClient, jobId: string) {
 	await Promise.all([
 		queryClient.prefetchQuery(rpc.jobs.detail.queryOptions({ input: { id: jobId } })),
 		queryClient.prefetchQuery(rpc.jobs.logsHead.queryOptions({ input: { id: jobId } })),
+		// The Changes tab is the default for a finished plan, deploy or drift check.
+		queryClient.prefetchQuery(rpc.jobs.changes.queryOptions({ input: { id: jobId } })),
 	]);
 }
 
