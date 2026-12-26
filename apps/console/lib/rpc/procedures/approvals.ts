@@ -3,7 +3,11 @@
 
 import "server-only";
 
-// THE APPROVALS READS (AGT-L2, gap G2 and G14). `list` backs the approvals list at
+// THE APPROVALS READS (AGT-L2, gap G2 and G14; approvals final design 2026-12-26). `inbox` backs the
+// inbox's rail (lib/queries/approvals-inbox.ts): its three tabs are server filters, access changes are
+// rows of the same list, and the waiting tabs page soonest-expiry first. `get` also answers who can
+// decide, when the blocking rule changed, whether Approve lives only in the full review, and until
+// when the viewer's sign-in may decide. `list` backs the approvals list at
 // `/[org]/~/approvals`, one keyset page at a time with the facets on the first page; `get` backs the
 // decision sheet (`?approval=<id>`), and carries whether the viewer may decide and, if Approve is
 // unavailable, why — computed with the same functions `decideApproval` re-checks with.
@@ -14,8 +18,13 @@ import "server-only";
 
 import { z } from "zod";
 import { accessChangesRouter } from "@/lib/approvals/access-change/rpc";
+import { readAgentPolicy, readProjectTarget } from "@/lib/approvals/context";
 import { readApproveBlock, type ApproveBlock } from "@/lib/approvals/decidable";
+import { type Deciders, decidersFor, policyChangedAt } from "@/lib/approvals/deciders";
+import { enterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import { approvalVerb } from "@/lib/approvals/policy";
+import { changedResources, type ReviewKind, reviewKind } from "@/lib/approvals/review-kind";
+import { sessionFreshUntil } from "@/lib/approvals/session-freshness";
 import { getPdp } from "@/lib/authz";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
@@ -26,7 +35,15 @@ import {
 	queryApprovalsPage,
 	readApprovalDetail,
 } from "@/lib/queries/approvals";
-import { type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
+import { INBOX_VIEWS, type InboxPage, type InboxView, queryInboxPage } from "@/lib/queries/approvals-inbox";
+import {
+	decodeKeysetAscCursor,
+	decodeKeysetCursor,
+	KEYSET_DEFAULT_LIMIT,
+	KEYSET_MAX_LIMIT,
+	type KeysetPageRequest,
+	keysetPageInput,
+} from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
 
 /** A facet's selected values, as the URL carries them. */
@@ -39,6 +56,18 @@ export interface ApprovalSheet {
 	canDecide: boolean;
 	/** Why Approve is unavailable, or null. Only meaningful while the request is waiting. */
 	approveBlock: ApproveBlock | null;
+	/** When the org's policy changed to the rule in `approveBlock`, from the audit log; null when unknown. */
+	blockSince: string | null;
+	/** Why Approve lives only in the full review for this viewer (design §2); null when it may be approved in place. */
+	reviewKind: ReviewKind | null;
+	/** Who can decide it, when the viewer cannot approve it (no permission, or their own under the rule). */
+	deciders: Deciders | null;
+	/**
+	 * Until when the viewer's sign-in is fresh enough to decide (`DECIDER_SESSION_MAX_AGE_MS` after it
+	 * began), from the same session the decision reads; null for a viewer with no console session. The
+	 * page compares it with the clock and offers "Sign in again" before the click (design §4).
+	 */
+	sessionFreshUntil: string | null;
 }
 
 /** One page of the approvals list for the request's actor. */
@@ -62,26 +91,91 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 	// The verb a decider needs: the operation itself, or `destroy` for a project delete (#8877).
 	const allowed = await getPdp().can(actor, approvalVerb(approval.operation), { type: "project", id: approval.project_id });
 	const canDecide = allowed.allowed && actor.credential === "session" && !actor.ceiling;
-	const approveBlock =
-		approval.status === "pending"
-			? await withActorScope(actor, (tx) =>
-					readApproveBlock(
-						tx,
-						{
-							org_id: actor.orgId,
-							project_id: approval.project_id,
-							environment_id: approval.environment_id,
-							plan_job_id: approval.plan_job_id,
-							operation: approval.operation,
-							requester_credential: approval.requester_credential,
-							requester_credential_ref: approval.requester_credential_ref,
-							requester_user_id: approval.requester_user_id,
-						},
-						actor.userId,
-					),
-				)
-			: null;
-	return { approval, canDecide, approveBlock };
+	const pending = approval.status === "pending";
+	const facts = pending
+		? await withActorScope(actor, async (tx) => {
+				const approveBlock = await readApproveBlock(
+					tx,
+					{
+						org_id: actor.orgId,
+						project_id: approval.project_id,
+						environment_id: approval.environment_id,
+						plan_job_id: approval.plan_job_id,
+						operation: approval.operation,
+						requester_credential: approval.requester_credential,
+						requester_credential_ref: approval.requester_credential_ref,
+						requester_user_id: approval.requester_user_id,
+					},
+					actor.userId,
+				);
+				const policy = await readAgentPolicy(tx, actor.orgId);
+				const enterprise = await enterpriseAgentPolicy();
+				const secondPersonRule = enterprise
+					? await enterprise.sessionApplyNeedsSecondPerson(actor.orgId, policy, "deploy", "production")
+					: false;
+				const stage =
+					approval.environment_stage ??
+					(approval.operation === "delete_project" ? ((await readProjectTarget(tx, approval.project_id))?.stage ?? null) : null);
+				const requesterRefused = enterprise
+					? (await enterprise.approverRefusal(actor.orgId, policy, approval.requester_user_id, approval.requester_user_id)) !== null
+					: false;
+				return { approveBlock, secondPersonRule, stage, requesterRefused };
+			})
+		: null;
+	const approveBlock = facts?.approveBlock ?? null;
+	const cannotApprove = pending && (!canDecide || approveBlock?.reason === "self_approval");
+	const [deciders, blockSince, freshUntil] = await Promise.all([
+		cannotApprove
+			? decidersFor(actor, [
+					{
+						key: approval.id,
+						action: approvalVerb(approval.operation),
+						resource: { type: "project", id: approval.project_id },
+						exclude: facts?.requesterRefused ? approval.requester_user_id : null,
+					},
+				]).then((m) => m.get(approval.id) ?? null)
+			: Promise.resolve(null),
+		approveBlock && approveBlock.reason !== "self_approval" ? policyChangedAt(actor.orgId, approveBlock.reason) : Promise.resolve(null),
+		sessionFreshUntil(actor),
+	]);
+	return {
+		approval,
+		canDecide,
+		approveBlock,
+		blockSince,
+		reviewKind: reviewKind({
+			operation: approval.operation,
+			status: approval.status,
+			canApprove: canDecide && approveBlock === null,
+			resourceCount: changedResources(approval.plan_counts),
+			stage: facts?.stage ?? null,
+			secondPersonRule: facts?.secondPersonRule ?? false,
+			deciderIsRequester: approval.requester_user_id === actor.userId,
+		}),
+		deciders,
+		sessionFreshUntil: freshUntil,
+	};
+}
+
+/**
+ * A raw inbox cursor decoded in the order of `view`: ascending for the waiting tabs, descending for
+ * Decided. Null when it is not a cursor of that order — the procedure answers that as BAD_REQUEST.
+ */
+function inboxCursor(view: InboxView, raw: string | undefined): { ok: true; cursor: KeysetPageRequest["cursor"] } | { ok: false } {
+	if (raw === undefined) return { ok: true, cursor: undefined };
+	const cursor = view === "decided" ? decodeKeysetCursor(raw) : decodeKeysetAscCursor(raw);
+	return cursor ? { ok: true, cursor } : { ok: false };
+}
+
+/** One page of the inbox's tab for the request's actor. */
+async function readInboxPage(
+	view: InboxView,
+	filter: Parameters<typeof queryInboxPage>[4],
+	page: KeysetPageRequest,
+): Promise<InboxPage> {
+	const actor = await authorizeQuiet("view", { type: "org" });
+	const projectIds = await viewableProjectIds(actor);
+	return withActorScope(actor, (tx) => queryInboxPage(tx, actor, projectIds, view, filter, page));
 }
 
 /**
@@ -94,6 +188,36 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
  */
 export const approvalsRouter = {
 	accessChanges: accessChangesRouter,
+	inbox: query
+		.input(
+			z
+				.object({
+					view: z.enum(INBOX_VIEWS).default("mine"),
+					operation: facetValues,
+					credential: facetValues,
+					environment: facetValues,
+					search: z.string().max(200).optional(),
+					// Raw here, decoded below in the view's own order, so one tab's cursor cannot walk another.
+					cursor: z.string().max(512).optional(),
+					limit: z.number().int().min(1).max(KEYSET_MAX_LIMIT).default(KEYSET_DEFAULT_LIMIT),
+				})
+				.transform(({ cursor, ...rest }, ctx) => {
+					const decoded = inboxCursor(rest.view, cursor);
+					if (!decoded.ok) {
+						// A refusal (400), never "page one": a silent restart re-shows rows already seen.
+						ctx.addIssue({ code: "custom", message: "Malformed list cursor.", path: ["cursor"] });
+						return z.NEVER;
+					}
+					return { ...rest, position: decoded.cursor };
+				}),
+		)
+		.handler(({ input }) =>
+			readInboxPage(
+				input.view,
+				{ operation: input.operation, credential: input.credential, environment: input.environment, search: input.search },
+				{ cursor: input.position, limit: input.limit },
+			),
+		),
 	list: query
 		.input(
 			z.object({

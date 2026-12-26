@@ -16,7 +16,12 @@ import { z } from "zod";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
 import { query } from "@/lib/rpc/base";
-import { mayDecideAccessChanges, mayViewAccessChanges } from "./decide";
+import { readAgentPolicy } from "../context";
+import type { ApproveBlock } from "../decidable";
+import { type Deciders, decidersFor, policyChangedAt } from "../deciders";
+import { enterpriseAgentPolicy } from "../enterprise-policy";
+import { sessionFreshUntil } from "../session-freshness";
+import { accessChangeApproveBlock, mayDecideAccessChanges, mayViewAccessChanges } from "./decide";
 import { type AccessChangeItem, listPendingAccessChanges, readAccessChangeItem } from "./read";
 
 /** The decision sheet's answer: the request, and whether the viewer may decide it. */
@@ -24,6 +29,14 @@ export interface AccessChangeSheet {
 	request: AccessChangeItem;
 	/** The viewer is a person at the console who holds the access settings' bar. */
 	canDecide: boolean;
+	/** Why Approve is unavailable to the viewer while it waits, or null (the decision re-checks it). */
+	approveBlock: ApproveBlock | null;
+	/** When the org's policy changed to the rule in `approveBlock`, from the audit log; null when unknown. */
+	blockSince: string | null;
+	/** Who can decide it, when the viewer cannot approve it. */
+	deciders: Deciders | null;
+	/** Until when the viewer's sign-in may decide (lib/approvals/session-freshness.ts); null without a console session. */
+	sessionFreshUntil: string | null;
 }
 
 /** Every waiting access change the viewer may see. */
@@ -37,9 +50,32 @@ async function readPending(): Promise<AccessChangeItem[]> {
 async function readSheet(id: string): Promise<AccessChangeSheet | null> {
 	const actor = await authorizeQuiet("view", { type: "org" });
 	if (!(await mayViewAccessChanges(actor))) return null;
-	const request = await withActorScope(actor, (tx) => readAccessChangeItem(tx, actor.orgId, id));
-	if (!request) return null;
-	return { request, canDecide: await mayDecideAccessChanges(actor) };
+	const found = await withActorScope(actor, async (tx) => {
+		const request = await readAccessChangeItem(tx, actor.orgId, id);
+		if (!request) return null;
+		const canDecide = await mayDecideAccessChanges(actor);
+		if (request.status !== "pending" || !canDecide) return { request, canDecide, approveBlock: null, requesterRefused: false };
+		const policy = await readAgentPolicy(tx, actor.orgId);
+		const enterprise = await enterpriseAgentPolicy();
+		const approveBlock = await accessChangeApproveBlock({ ...request, org_id: actor.orgId }, policy, enterprise, actor.userId);
+		const requesterRefused = enterprise
+			? (await enterprise.approverRefusal(actor.orgId, policy, request.requester_user_id, request.requester_user_id)) !== null
+			: false;
+		return { request, canDecide, approveBlock, requesterRefused };
+	});
+	if (!found) return null;
+	const { request, canDecide, approveBlock, requesterRefused } = found;
+	const cannotApprove = request.status === "pending" && (!canDecide || approveBlock?.reason === "self_approval");
+	const [deciders, blockSince, freshUntil] = await Promise.all([
+		cannotApprove
+			? decidersFor(actor, [
+					{ key: request.id, action: "manage_members", resource: { type: "member" }, exclude: requesterRefused ? request.requester_user_id : null },
+				]).then((m) => m.get(request.id) ?? null)
+			: Promise.resolve(null),
+		approveBlock && approveBlock.reason !== "self_approval" ? policyChangedAt(actor.orgId, approveBlock.reason) : Promise.resolve(null),
+		sessionFreshUntil(actor),
+	]);
+	return { request, canDecide, approveBlock, blockSince, deciders, sessionFreshUntil: freshUntil };
 }
 
 /** The access-change reads of the approvals domain. */

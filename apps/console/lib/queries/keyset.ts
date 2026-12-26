@@ -554,3 +554,88 @@ export function keysetTextPageInMemory<Row>(
 		keyOf,
 	);
 }
+
+// ── the ASCENDING mode: soonest first (approvals final design, 2026-12-26) ──────────────────────
+//
+// Everything above that pages by an instant pages NEWEST first. One list reads the other way: the
+// approvals inbox's waiting tabs, which are sorted by time LEFT — the request whose window closes first
+// is on top (`(expires_at asc, id asc)`). Its cursor is the same `(instant, id)` pair under its own
+// envelope version (`a1`), so a cursor CARRIES ITS ORDER: an ascending cursor handed to a descending
+// list (or the reverse) does not decode, and the input is refused instead of walking the wrong way.
+// The millisecond truncation is the same, for the same reason (the support list's lesson, #7389).
+
+/** Ascending-cursor envelope version — distinct from {@link CURSOR_VERSION} and the text mode's. */
+const ASC_CURSOR_VERSION = "a1";
+
+/** Encodes a row's position in an ascending list. The instant is truncated to milliseconds here. */
+export function encodeKeysetAscCursor(key: KeysetKey): string {
+	return toBase64Url(JSON.stringify([ASC_CURSOR_VERSION, msIso(key.at), String(key.id)]));
+}
+
+/**
+ * Decodes an ascending cursor, or null for anything this mode did not mint — a descending (`v1`) or
+ * text cursor included. Null is a refusal, as for {@link decodeKeysetCursor}.
+ */
+export function decodeKeysetAscCursor(raw: string, kind: KeysetIdKind = "uuid"): KeysetPosition | null {
+	if (raw.length === 0 || raw.length > CURSOR_MAX_LENGTH) return null;
+	const text = fromBase64Url(raw);
+	if (text === null) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(parsed) || parsed.length !== 3) return null;
+	const [version, at, id] = parsed;
+	if (version !== ASC_CURSOR_VERSION || typeof at !== "string" || typeof id !== "string") return null;
+	if (!MS_ISO.test(at)) return null;
+	const instant = new Date(at);
+	if (Number.isNaN(instant.getTime()) || instant.toISOString() !== at) return null;
+	if (!isIdOfKind(id, kind)) return null;
+	return { at, id };
+}
+
+/** The ORDER BY of an ascending keyset list: soonest first, the id breaking ties. */
+export function keysetAscOrderBy(sortKey: SQL, id: PgColumn): [SQL, SQL] {
+	return [sql`${sortKey} asc`, sql`${id} asc`];
+}
+
+/** The ascending cursor predicate: rows strictly after `cursor`, as `(sort_key, id) > (at, id)`. */
+export function keysetAscAfter(
+	sortKey: SQL,
+	id: PgColumn,
+	cursor: KeysetPosition | undefined,
+	kind: KeysetIdKind = "uuid",
+): SQL | undefined {
+	if (cursor === undefined) return undefined;
+	return sql`(${sortKey}, ${id}) > (${cursor.at}::timestamptz, ${cursor.id}${idCast(kind)})`;
+}
+
+/**
+ * Pages a COMPOSED ascending universe in memory — rows the server already holds, in any order, from
+ * one or several reads — through the ascending contract: sorted by (ms-truncated instant, id) ascending,
+ * strictly after `request.cursor`, cut to `limit` with an exact next cursor.
+ */
+export function keysetAscPageInMemory<Row>(
+	universe: readonly Row[],
+	request: KeysetPageRequest,
+	keyOf: (row: Row) => KeysetKey,
+	kind: KeysetIdKind = "uuid",
+): { rows: Row[]; nextCursor: string | null } {
+	const keyed = universe.map((row) => {
+		const key = keyOf(row);
+		return { row, at: Date.parse(msIso(key.at)), id: String(key.id) };
+	});
+	keyed.sort((a, b) => a.at - b.at || compareIds(a.id, b.id, kind));
+	const cursor = request.cursor;
+	const cursorAt = cursor === undefined ? null : Date.parse(cursor.at);
+	const after =
+		cursor === undefined || cursorAt === null
+			? keyed
+			: keyed.filter((k) => k.at > cursorAt || (k.at === cursorAt && compareIds(k.id, cursor.id, kind) > 0));
+	const more = after.length > request.limit;
+	const rows = after.slice(0, request.limit).map((k) => k.row);
+	const last = rows.at(-1);
+	return { rows, nextCursor: more && last !== undefined ? encodeKeysetAscCursor(keyOf(last)) : null };
+}
