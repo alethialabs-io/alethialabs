@@ -249,6 +249,12 @@ reported:
     knob: dns_hosted_zone
     issue: "#4531"
     reason: "#4461: the BYO-zone path provisions nothing. The caller supplies a zone they own, `hcloud_zone.this` is counted off, and the id is echoed on `dns_zone_id` (hetzner/outputs.tf:33) so the platform reads one name whichever branch ran. NOTHING in the template should read it: no project template on any cloud creates a DNS record for a platform hostname — external-dns publishes them in-cluster, on hetzner through the official webhook provider driven by the same HCLOUD_TOKEN. aws and gcp read their brought-zone knob for per-zone IDENTITY and for ACM validation; hetzner has neither, its token is project-scoped and its TLS is a recorded offer exclusion. `check-config-carriage.mjs` already records this same variable as correct, via its `reportedAsOutputIn()` rescue."
+  # Civo has the same brought-zone shape as hetzner: a zone the caller already owns is echoed, never read.
+  - cloud: civo
+    component: dns
+    knob: dns_hosted_zone
+    issue: "#10057"
+    reason: "Same contract as hetzner's: with an existing zone `civo_dns_domain_name.this` is counted off (cloud_dns_enabled is false whenever a zone id is supplied) and the id is echoed on `dns_zone_id` (civo/outputs.tf) so the platform reads one name whichever branch ran. No project template creates a DNS record for a platform hostname; external-dns does that in-cluster, so no resource here should read it."
   # The same shape, found by this rule rather than by hand — #4531 predicted it and the check agreed.
   - cloud: azure
     component: dns

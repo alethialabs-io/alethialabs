@@ -62,7 +62,7 @@ var civoTagStyle = hetznerTagStyle
 // civoRootReserved is every key ProviderTfvars assigns to root tfvars, so no component's
 // provider_config can decide one of them. Kept honest by TestCivoUnionCoversEveryKeyItWrites.
 var civoRootReserved = []string{
-	"buckets", "civo_node_size", "classification_tags", "cloud_dns_enabled", "dns_main_domain",
+	"buckets", "civo_node_size", "classification_tags", "cloud_dns_enabled", "dns_hosted_zone", "dns_main_domain",
 	"environment", "kubernetes_version", "network_allowed_cidr_blocks", "network_cidr",
 	"network_id", "project_name", "provision_network", "region", "worker_count",
 }
@@ -130,6 +130,7 @@ func (p *civoProvider) ProviderTfvars(config *types.ProjectConfig) map[string]in
 		"network_allowed_cidr_blocks": ensureStringSlice(config.Network.AllowedCidrBlocks),
 		"cloud_dns_enabled":           config.DNS.Enabled && config.DNS.ZoneID == "",
 		"dns_main_domain":             config.DNS.DomainName,
+		"dns_hosted_zone":             config.DNS.ZoneID,
 	}
 
 	tfvars["buckets"] = buildCivoBuckets(config.StorageBuckets)

@@ -32,8 +32,8 @@ output "firewall_id" {
 }
 
 output "dns_zone_id" {
-  description = "The Civo DNS domain id, when this template created one; empty otherwise."
-  value       = length(civo_dns_domain_name.this) > 0 ? civo_dns_domain_name.this[0].id : ""
+  description = "The Civo DNS domain id (created in-template when cloud_dns_enabled, else the existing dns_hosted_zone)."
+  value       = length(civo_dns_domain_name.this) > 0 ? civo_dns_domain_name.this[0].id : var.dns_hosted_zone
 }
 
 output "bucket_names" {
