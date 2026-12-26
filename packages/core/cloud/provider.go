@@ -43,7 +43,7 @@ func NewCloudProvider(provider string) (CloudProvider, error) {
 	case types.CloudProviderAlibaba:
 		// Full managed stack (ACK + ApsaraDB / Redis / MNS / Tablestore / OSS / KMS / DNS).
 		return &alibabaProvider{}, nil
-	case types.CloudProviderDigitalocean, types.CloudProviderCivo:
+	case types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
 		// Connectable today (identity + connection test); OpenTofu provisioning
 		// templates land in a later pass.
 		return nil, fmt.Errorf("provisioning for %s is coming soon (the account can be connected, but clusters can't be provisioned on it yet)", provider)

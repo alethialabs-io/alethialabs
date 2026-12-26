@@ -77,6 +77,7 @@ const EXTERNAL_DNS_NATIVE_PROVIDER: Record<CloudProvider, ExternalDnsProvider | 
 	digitalocean: "digitalocean",
 	alibaba: null,
 	civo: null,
+	ovh: null,
 };
 
 /** The clouds a fixture is generated for — the e2e nightly's provider matrix. */

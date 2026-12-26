@@ -1254,6 +1254,25 @@
 				"registryService": "—",
 				"secretsService": "—",
 				"storageService": "Object Store"
+			},
+			"ovh": {
+				"slug": "ovh",
+				"name": "OVHcloud",
+				"availability": "hidden",
+				"shortName": "OVHcloud",
+				"icon": "/ovh/favicon_64x64.png",
+				"clusterService": "Managed Kubernetes Service",
+				"networkName": "vRack private network",
+				"dnsService": "OVHcloud DNS",
+				"certService": "Let's Encrypt",
+				"dbService": "Managed Databases",
+				"cacheService": "Managed Databases for Valkey",
+				"nosqlService": "—",
+				"queueService": "—",
+				"topicService": "—",
+				"registryService": "Managed Private Registry",
+				"secretsService": "—",
+				"storageService": "Object Storage"
 			}
 		},
 		"regionLabels": {
