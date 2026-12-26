@@ -41,25 +41,21 @@ test.describe("Alerts — the plan gate (community org)", () => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		await expect(
-			owner.page.getByRole("heading", { name: "Alerts & notifications" }),
+			owner.page.getByRole("heading", { name: "Find out before your users do" }),
 		).toBeVisible({ timeout: 15_000 });
-		await expect(owner.page.getByText("Available on the Pro plan.")).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /^Upgrade to Pro/ })).toBeVisible();
 	});
 
-	// `FeatureUpsell` is composed from `@repo/ui/empty` — a locked feature and an empty list are the
-	// same shape of "nothing here", and the panel passes `level={3}` so its title stays in the outline
-	// rather than becoming EmptyState's default `<div>`.
-	test("the upsell is an EmptyState, and its title is a real heading", async ({ owner }) => {
+	// The example of the page with alerting on (components/alerts/alerts-upsell.tsx) is an
+	// illustration: `inert` and hidden from assistive technology, so nothing in it can be focused,
+	// clicked or read as a control. Its rows are on screen; its headings are not in the outline.
+	test("the example under the upsell is inert and hidden from assistive technology", async ({ owner }) => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
-		const heading = owner.page.getByRole("heading", {
-			name: "Alerts & notifications",
-			level: 3,
-		});
-		await expect(heading).toBeVisible({ timeout: 15_000 });
-		// Containment, not two separate visibilities, so another `Empty` on the page cannot satisfy it.
-		await expect(
-			owner.page.locator("[data-slot='empty']").filter({ has: heading }),
-		).toHaveCount(1);
+		const example = owner.page.locator("[data-slot='alerts-upsell-example']");
+		await expect(example).toBeVisible({ timeout: 15_000 });
+		await expect(example).toHaveAttribute("aria-hidden", "true");
+		await expect(example).toHaveAttribute("inert", "");
+		await expect(example.getByText("Deploy failed").first()).toBeVisible();
 	});
 
 	test("the upsell offers no rule or destination entry point, and neither section", async ({
@@ -67,7 +63,7 @@ test.describe("Alerts — the plan gate (community org)", () => {
 	}) => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
 		await expect(
-			owner.page.getByRole("heading", { name: "Alerts & notifications" }),
+			owner.page.getByRole("heading", { name: "Find out before your users do" }),
 		).toBeVisible({ timeout: 15_000 });
 		for (const name of ["Rule", "Destination"]) {
 			await expect(owner.page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -88,7 +84,7 @@ test.describe("Alerts — the plan gate (community org)", () => {
 		for (const { query, dialog } of links) {
 			await owner.page.goto(`${ALERTS(owner.orgSlug!)}${query}`);
 			await expect(
-				owner.page.getByRole("heading", { name: "Alerts & notifications" }),
+				owner.page.getByRole("heading", { name: "Find out before your users do" }),
 			).toBeVisible({ timeout: 15_000 });
 			await expect(owner.page.getByRole("dialog", { name: dialog, exact: true })).toHaveCount(0);
 		}
@@ -153,6 +149,13 @@ test.describe("Alerts — a read-only member", () => {
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByText(/A destination that is down cannot be its own alarm/)).toBeVisible();
 		await expect(dialog.getByRole("button", { name: "More actions" })).toHaveCount(0);
+	});
+
+	// destination-dialogs.tsx opens its writing layers (add, edit, rotate, pause, delete) only for a
+	// manager, so a pasted link to one lands on the page with nothing open.
+	test("a pasted link to add a destination opens nothing for a member", async ({ member }) => {
+		await gotoAlerts(member.page, member.orgSlug!, "?add=1&type=email");
+		await expect(member.page.getByRole("dialog")).toHaveCount(0);
 	});
 });
 

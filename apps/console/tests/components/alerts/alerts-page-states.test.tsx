@@ -45,8 +45,8 @@ vi.mock("@/app/server/actions/alerts", () =>
 		].map((name) => [name, vi.fn()]),
 	),
 );
-vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
-	FeatureUpsell: ({ feature }: { feature: string }) => <div>upsell:{feature}</div>,
+vi.mock("@/components/alerts/alerts-upsell", () => ({
+	AlertsUpsell: () => <div>upsell:alerting</div>,
 }));
 
 import { ORPCError } from "@orpc/client";

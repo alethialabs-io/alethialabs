@@ -121,17 +121,22 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 	const open = openId ? (hub.channels.find((c) => c.id === openId) ?? null) : null;
 	// A just-added webhook's signing secret, held only while the show-once dialog is open.
 	const [signingSecret, setSigningSecret] = useState<string | null>(null);
+	// The writing layers (add, edit, rotate, pause, delete) open only for someone who may manage
+	// alerting. A pasted link to one opens nothing for anyone else, and `?open=&edit=1` falls back to
+	// the destination's read-only detail.
+	const manages = hub.canManage;
+	const editing = manages && overlay.get("edit") !== null;
 
 	return (
 		<>
-			{adding && !type && (
+			{manages && adding && !type && (
 				<Dialog open onOpenChange={(o) => !o && overlay.go({ add: null, type: null })}>
 					<DialogContent size="lg">
 						<TypePicker onPick={(t) => overlay.go({ type: t }, "replace")} />
 					</DialogContent>
 				</Dialog>
 			)}
-			{adding && type && (
+			{manages && adding && type && (
 				<DestinationForm
 					key={`add:${type}`}
 					hub={hub}
@@ -154,14 +159,14 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 					</DialogContent>
 				</Dialog>
 			)}
-			{open && overlay.get("edit") === null && (
+			{open && !editing && (
 				<DestinationDetail
 					hub={hub}
 					channel={open}
 					onClose={() => overlay.go({ open: null, edit: null, rotate: null })}
 				/>
 			)}
-			{open && overlay.get("edit") !== null && !isBuiltin(open) && (
+			{open && editing && !isBuiltin(open) && (
 				<DestinationForm
 					key={`edit:${open.id}`}
 					hub={hub}
@@ -171,10 +176,10 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 					onAdded={() => overlay.go({ edit: null })}
 				/>
 			)}
-			{open && overlay.get("rotate") !== null && open.type === "webhook" && (
+			{manages && open && overlay.get("rotate") !== null && open.type === "webhook" && (
 				<RotateDialog channel={open} onClose={() => overlay.go({ rotate: null })} />
 			)}
-			{(kind === "dest-pause" || kind === "dest-delete") && confirmId && (
+			{manages && (kind === "dest-pause" || kind === "dest-delete") && confirmId && (
 				<DestinationConfirm
 					kind={kind === "dest-pause" ? "pause" : "delete"}
 					channel={hub.channels.find((c) => c.id === confirmId) ?? null}

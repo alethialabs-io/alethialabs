@@ -175,4 +175,13 @@ describe("destination dialogs", () => {
 		await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
 		expect(actions.setChannelEnabled).toHaveBeenCalledWith({ id: "c1", enabled: false });
 	});
+
+	it("someone who may not manage alerting gets no writing layer from a pasted link", async () => {
+		for (const q of ["add=1", "add=1&type=email", "confirm=dest-pause:c1", "confirm=dest-delete:c1"]) {
+			const { unmount } = renderAt(q, { canManage: false });
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(screen.queryByRole("alertdialog")).toBeNull();
+			unmount();
+		}
+	});
 });

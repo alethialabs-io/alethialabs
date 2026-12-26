@@ -23,7 +23,7 @@ import { KeysDialog } from "@/components/alerts/keys-dialog";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
-import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { AlertsUpsell } from "@/components/alerts/alerts-upsell";
 import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
 import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import {
@@ -59,7 +59,7 @@ export function AlertsPage() {
 		return <RegionError title={t("loadFailed")} onRetry={() => void settings.refetch()} />;
 	}
 	if (!alerting) {
-		return <FeatureUpsell feature="alerting" />;
+		return <AlertsUpsell />;
 	}
 
 	const hub: AlertsHub = {

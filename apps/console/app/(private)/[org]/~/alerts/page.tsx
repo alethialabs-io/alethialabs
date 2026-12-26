@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { AlertsPage } from "@/components/alerts/alerts-page";
 import { alertsQueriesFromUrl, type NormalizedOpenQuery } from "@/components/alerts/alerts-query";
 import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
-import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { AlertsUpsell } from "@/components/alerts/alerts-upsell";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -54,7 +54,7 @@ export default async function AlertsRoute({ searchParams }: { searchParams: Sear
 	// Below the plan gate, an org whose gifted plan ended keeps its hub on view, read-only, with the
 	// owner's strip (#8089); any other org gets the upsell.
 	if (!getEntitlements(actor).alerting && (await readPlanLapse(actor)) === null) {
-		return <FeatureUpsell feature="alerting" />;
+		return <AlertsUpsell />;
 	}
 	return (
 		<Suspense fallback={<AlertsSkeleton />}>

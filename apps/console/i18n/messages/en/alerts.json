@@ -768,5 +768,10 @@
 			"list": "This list",
 			"close": "Close the preview, or leave the list"
 		}
+	},
+	"upsell": {
+		"lede": "Find out before your users do",
+		"body": "On Pro, Alethia watches {n} things that need a person, from failed deploys and drift in production to a waiting approval or a cluster that stopped answering. It tells the right people, groups the repeats and records who was told. Below is what this page looks like with it on.",
+		"destinations": "Where alerts can go"
 	}
 }

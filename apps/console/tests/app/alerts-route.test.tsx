@@ -53,13 +53,11 @@ vi.mock("@/lib/authz", () => ({
 	getPdp: () => ({ can: vi.fn(async () => ({ allowed: h.canView })) }),
 }));
 vi.mock("@/components/alerts/alerts-page", () => ({ AlertsPage: () => null }));
-vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
-	FeatureUpsell: (props: { feature: string }) => props.feature,
-}));
+vi.mock("@/components/alerts/alerts-upsell", () => ({ AlertsUpsell: () => null }));
 
 const { default: AlertsRoute } = await import("@/app/(private)/[org]/~/alerts/page");
 const { AlertsSkeleton } = await import("@/components/alerts/alerts-skeleton");
-const { FeatureUpsell } = await import("@/components/settings/upgrade/feature-upsell");
+const { AlertsUpsell } = await import("@/components/alerts/alerts-upsell");
 const { orpc } = await import("@/lib/rpc/client");
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -145,7 +143,7 @@ describe("the gates are decided on the server (F021)", () => {
 	it("an org without alerting gets the upsell — not a hub skeleton — and nothing is read", async () => {
 		h.alerting = false;
 		const node = await route({});
-		expect(isValidElement(node) && node.type).toBe(FeatureUpsell);
+		expect(isValidElement(node) && node.type).toBe(AlertsUpsell);
 		expect(h.calls).toEqual([]);
 	});
 
