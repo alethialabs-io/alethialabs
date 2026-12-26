@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Bell, ClipboardList, LifeBuoy } from "lucide-react";
+import { Bell, ClipboardList, LifeBuoy, Siren } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo } from "react";
@@ -18,6 +18,8 @@ import {
   type JobNotification,
   type NotificationFeed,
 } from "@/hooks/use-job-notifications";
+import { useAlertNotifications } from "@/hooks/use-alert-notifications";
+import type { AlertFeedItem } from "@/lib/queries/alerts-feed";
 import {
   useSupportNotifications,
   type SupportNotification,
@@ -39,7 +41,7 @@ type FeedItem =
 interface FeedSource {
   feed: NotificationFeed;
   /** Which source this is — the error render names it. */
-  id: "jobs" | "support";
+  id: "jobs" | "support" | "alerts";
   /** Why a refused source is missing, as the forbidden render says it. */
   refused: string;
 }
@@ -84,8 +86,12 @@ export function NotificationsPopover() {
   const t = useTranslations("shell.notifications");
   const jobs = useJobNotifications();
   const support = useSupportNotifications();
+  const alerts = useAlertNotifications();
 
   const unreadCount = jobs.unreadCount + support.unreadCount;
+  // Open alerts need someone to act, so they keep the dot lit; they are not "unread" and "Mark all
+  // read" leaves them (they close on the Alerts page).
+  const openAlerts = alerts.openCount;
   const sources: FeedSource[] = [
     {
       feed: jobs.feed,
@@ -97,6 +103,11 @@ export function NotificationsPopover() {
       id: "support",
       refused: t("supportRefused"),
     },
+    // A member whose role cannot view alerts simply has no alerts in the bell: unlike a refused job
+    // feed, there is nothing of theirs missing, so no sentence says so.
+    ...(alerts.feed.status === "forbidden"
+      ? []
+      : [{ feed: alerts.feed, id: "alerts" as const, refused: "" }]),
   ];
 
   const feed = useMemo<FeedItem[]>(() => {
@@ -115,10 +126,14 @@ export function NotificationsPopover() {
     return items.sort((a, b) => b.ts - a.ts);
   }, [jobs.notifications, support.notifications]);
 
-  const body = bellBodyState(sources, feed.length);
+  const body = bellBodyState(sources, feed.length + alerts.alerts.length);
   // The header's summary may only say "All caught up" about sources that answered.
   const summary =
-    unreadCount > 0
+    openAlerts > 0 && unreadCount > 0
+      ? `${t("alertsOpen", { count: openAlerts })} · ${t("unread", { count: unreadCount })}`
+      : openAlerts > 0
+        ? t("alertsOpen", { count: openAlerts })
+        : unreadCount > 0
       ? t("unread", { count: unreadCount })
       : body.pending
         ? t("loading")
@@ -142,13 +157,17 @@ export function NotificationsPopover() {
             className="relative h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
           >
             <Bell className="h-4 w-4" />
-            {unreadCount > 0 && (
+            {(unreadCount > 0 || openAlerts > 0) && (
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-foreground ring-2 ring-background" />
             )}
             {/* The unread dot is drawn, not spoken, so the count rides in the name — "Notifications, 3
                 unread" — or a screen reader hears the same name with or without anything new (S-13). */}
             <span className="sr-only">
-              {unreadCount > 0 ? t("bellUnread", { count: unreadCount }) : t("title")}
+              {openAlerts > 0
+                ? t("bellAlerts", { count: openAlerts })
+                : unreadCount > 0
+                  ? t("bellUnread", { count: unreadCount })
+                  : t("title")}
             </span>
           </Button>
         }
@@ -174,6 +193,18 @@ export function NotificationsPopover() {
           )}
         </div>
         <div className="max-h-[320px] overflow-y-auto">
+          {/* Open alerts first: they are the rows that need someone to act. */}
+          {alerts.alerts.map((a) => (
+            <AlertRow key={`alert-${a.id}`} n={a} org={org} />
+          ))}
+          {openAlerts > alerts.alerts.length && (
+            <Link
+              href={globalHref(org, "alerts")}
+              className="block border-b border-border/20 px-4 py-2 text-ui-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            >
+              {t("alertsMore", { count: openAlerts - alerts.alerts.length })}
+            </Link>
+          )}
           {feed.map((item) =>
             item.kind === "job" ? (
               <JobRow
@@ -212,10 +243,12 @@ export function NotificationsPopover() {
               title={t("failedTitle")}
               description={
                 body.failed.length > 1
-                  ? t("failedBoth")
+                  ? t("failedSeveral")
                   : body.failed[0]?.id === "support"
                     ? t("failedSupport")
-                    : t("failedJobs")
+                    : body.failed[0]?.id === "alerts"
+                      ? t("failedAlerts")
+                      : t("failedJobs")
               }
               onRetry={() => {
                 for (const s of body.failed) s.feed.retry();
@@ -301,6 +334,40 @@ function JobRow({
             )}
           />
         )}
+      </div>
+    </Link>
+  );
+}
+
+/**
+ * One open alert: its title, where it is and when it last fired, a count when it fired more than
+ * once, and a severity mark. It links to the alert on the Alerts page, where it is acknowledged,
+ * snoozed or resolved.
+ */
+function AlertRow({ n, org }: { n: AlertFeedItem; org: string }) {
+  const t = useTranslations("shell.notifications");
+  const formatLocale = useFormatLocale();
+  const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
+  const critical = n.severity === "critical";
+  return (
+    <Link href={globalHref(org, `alerts?alert=${n.id}`)}>
+      <div className="flex items-center gap-3 border-b border-border/20 bg-muted/20 px-4 py-2.5 transition-colors hover:bg-muted/50">
+        <div className={cn("shrink-0 rounded-md p-1", critical ? "bg-destructive/10" : "bg-muted")}>
+          <Siren className={cn("h-3.5 w-3.5", critical ? "text-destructive" : "text-foreground")} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-foreground">{n.title}</p>
+          <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
+            {scope ? `${scope} · ` : ""}
+            {n.events > 1 ? `${t("alertEvents", { count: n.events })} · ` : ""}
+            {formatRelative(n.lastAt, undefined, formatLocale)}
+          </p>
+        </div>
+        <span className="sr-only">{critical ? t("alertCritical") : t("alertWarning")}</span>
+        <span
+          aria-hidden
+          className={cn("h-2 w-2 shrink-0 rounded-full", critical ? "bg-destructive" : "bg-foreground")}
+        />
       </div>
     </Link>
   );
