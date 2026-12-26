@@ -271,7 +271,7 @@ describe("clustersStage — the Clusters empty state's stage", () => {
 	}
 
 	it("a project the viewer cannot see names no project, and still asks for a preview", () => {
-		expect(clustersStage({ ...WITH_PROJECT, focus: null }, null)).toBe("never-previewed");
+		expect(clustersStage(WITH_PROJECT, null)).toBe("never-previewed");
 	});
 
 	it("a project's own page reads THAT project's preview and deploy", () => {
