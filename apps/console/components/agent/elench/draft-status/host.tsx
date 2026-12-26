@@ -17,7 +17,7 @@
 // - the moment each key is acknowledged after a save is recorded for the footer's "Saved" (§7.4).
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { keyId } from "@/lib/stores/elench-drafts/reducer-drafting";
 import type { DraftNoticeItem, DraftsStoreHandle, DraftsView } from "@/lib/stores/elench-drafts/store";
 import type { DraftEntry } from "@/lib/stores/elench-drafts/types";
@@ -49,17 +49,26 @@ function toastText(view: DraftsView, notice: DraftNoticeItem): string | null {
 	}
 }
 
-/** Shows the host's notices as toasts, in the interface language (`say`), and acknowledges them. */
+/** The toast subject of one draft key: one message per conversation, replaced by its next notice. */
+function draftSubject(id: string): string {
+	return `elench-draft:${id}`;
+}
+
+/**
+ * Shows the host's notices as toasts, in the interface language (`say`), and acknowledges them. A
+ * draft that is not saved is a problem, which stays until the key saves (`newlySaved` dismisses it)
+ * or the person closes it; a conversation deleted elsewhere is said once and goes (SPEC §2 rows 3, 7).
+ */
 function toastNotices(store: DraftsStoreHandle, view: DraftsView, say: (english: string) => string): void {
 	const shown: number[] = [];
 	for (const n of view.notices) {
 		const text = toastText(view, n);
 		if (text === null) continue;
 		shown.push(n.id);
-		toast(say(conversationName(view.drafts.entries[keyId(n.key)])), {
-			description: say(text),
-			id: `elench-draft-${n.id}`,
-		});
+		const id = keyId(n.key);
+		const sentence = `${say(conversationName(view.drafts.entries[id]))} — ${say(text)}`;
+		if (n.notice === "deleted-unsent-removed") notify.done(sentence, { subject: draftSubject(id) });
+		else notify.problem(sentence, { subject: draftSubject(id) });
 	}
 	if (shown.length > 0) store.ackNotices(shown);
 }
@@ -89,6 +98,8 @@ export function DraftStatusHost({ store }: { store: DraftsStoreHandle }): null {
 		toastNotices(store, store.view.getState(), say);
 		const unsubscribe = store.view.subscribe((view, before) => {
 			for (const id of newlySaved(before, view)) {
+				// Saved now: the problem that said it was not is no longer true.
+				notify.dismiss(draftSubject(id));
 				clearTimeout(timers.get(id));
 				setJustSaved(id, true);
 				timers.set(

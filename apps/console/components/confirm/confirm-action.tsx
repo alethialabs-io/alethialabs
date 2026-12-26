@@ -17,6 +17,10 @@
 // passes `mutation` and `variables` (`useActionMutation`'s result). Anything else passes `run`: a
 // function that is done when it returns, or when the promise it returns settles. A `run` that
 // resolves `false`, or rejects, counts as a failure.
+//
+// Focus (feedback system #10094, SPEC §5.7 rule 4): a yes/no question opens on Cancel, never on the
+// destructive button; a typed one opens on its field. On close, focus goes back to what opened it,
+// and when that was a menu item that unmounted with its menu, to the menu's own button.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -31,21 +35,71 @@ import {
 import { Button } from "@repo/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useTranslations } from "next-intl";
 import { z } from "zod";
 
 /**
- * How much stands between the click and the action.
+ * How much stands between the click and the action: the confirmation ladder's dialog rungs
+ * (`destructive-actions.yaml` `rung:`).
  *
- * `confirm` is a yes/no question. `destroy` is for what removes a whole resource: the dialog lists
- * the `consequences` and the primary button stays disabled until `subject` (the resource's name)
- * has been typed.
+ * `confirm` (rung 1) is a yes/no question. `typed` (rung 2) adds a field the subject's name is typed
+ * into, for what locks people out or breaks something outside Alethia. `destroy` (rung 3) is for what
+ * removes a whole resource: the dialog also lists the `consequences`. In both typed rungs the primary
+ * button stays disabled until `subject` has been typed.
  */
 export type ConfirmSeverity =
 	| { level: "confirm" }
+	| { level: "typed"; subject: string }
 	| { level: "destroy"; subject: string; consequences: readonly string[] };
+
+/** The last focused element outside any dialog, and the last one outside a menu too. */
+const focusTrail: { outside: Element | null; outsideMenu: Element | null } = { outside: null, outsideMenu: null };
+let trailInstalled = false;
+
+/** Starts recording where focus was before a dialog opened. Once per page; focus events only. */
+function installFocusTrail(): void {
+	if (trailInstalled || typeof document === "undefined") return;
+	trailInstalled = true;
+	document.addEventListener(
+		"focusin",
+		(event) => {
+			const target = event.target;
+			if (!(target instanceof Element) || target.closest('[role="alertdialog"],[role="dialog"]')) return;
+			focusTrail.outside = target;
+			if (!target.closest('[role="menu"]')) focusTrail.outsideMenu = target;
+		},
+		true,
+	);
+}
+
+/** Where focus was when a confirmation opened: what opened it, and the button of the menu it was in. */
+export interface FocusOrigin {
+	trigger: Element | null;
+	menuButton: Element | null;
+}
+
+/** Reads the origin at the moment a confirmation opens. */
+function captureOrigin(): FocusOrigin {
+	const active = typeof document === "undefined" ? null : document.activeElement;
+	const inDialog = active?.closest('[role="alertdialog"],[role="dialog"]') ?? null;
+	const trigger = active && active !== document.body && !inDialog ? active : focusTrail.outside;
+	const inMenu = trigger?.closest('[role="menu"]') ?? null;
+	return { trigger, menuButton: inMenu ? focusTrail.outsideMenu : null };
+}
+
+/**
+ * Where focus goes when a confirmation closes: the element that opened it while it is still on the
+ * page; else, when that was a menu item that unmounted with its menu, the menu's own button; else the
+ * dialog's default. A focusable `HTMLElement` is required: focus cannot land on anything else.
+ */
+export function focusReturnTarget(origin: FocusOrigin): HTMLElement | true {
+	for (const candidate of [origin.trigger, origin.menuButton]) {
+		if (candidate instanceof HTMLElement && candidate.isConnected) return candidate;
+	}
+	return true;
+}
 
 /**
  * The part of a mutation the dialog drives. The result of `useActionMutation` satisfies it; a
@@ -83,8 +137,19 @@ interface ConfirmActionBase {
 	 * names itself.
 	 */
 	gateLabel?: string;
+	/**
+	 * Why the last confirm did not go through, when it was not the person's doing (SPEC §2 row 6):
+	 * a `RegionNotice` or a `Notice tone="problem"`, shown above the buttons while the dialog stays
+	 * open. A `mutation` passed with `useActionMutation({ region })` writes it there.
+	 */
+	notice?: ReactNode;
 	/** True while something in `gate` still blocks the confirmation. */
 	blocked?: boolean;
+	/**
+	 * Where focus goes on close, when it is not what opened the dialog (a dialog opened from a row
+	 * that the action removes). Default: the opener, or its menu's button.
+	 */
+	returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
 /** What the primary button does: a contract mutation, or a plain function. */
@@ -119,12 +184,22 @@ export function ConfirmAction<V = never>({
 	severity,
 	gate,
 	gateLabel,
+	notice,
 	blocked = false,
+	returnFocusTo,
 	mutation,
 	variables,
 	run,
 }: ConfirmActionProps<V>) {
 	const t = useTranslations("shell.confirm");
+	const cancelRef = useRef<HTMLButtonElement>(null);
+	const origin = useRef<FocusOrigin>({ trigger: null, menuButton: null });
+	useEffect(installFocusTrail, []);
+	// Before the dialog takes focus: layout effects run before the popup's focus move is painted, and
+	// one that runs late reads focus already inside the dialog and falls back to the trail.
+	useLayoutEffect(() => {
+		if (open) origin.current = captureOrigin();
+	}, [open]);
 	const working = pendingLabel ?? t("working");
 	const [running, setRunning] = useState(false);
 	const pending = mutation ? mutation.isPending : running;
@@ -188,7 +263,12 @@ export function ConfirmAction<V = never>({
 			    scrolled sideways and Cancel and the confirm button left the screen. `wrap-anywhere`
 			    lets such a token break, which also lowers its min-content width, so the column holds;
 			    `overflow-x-hidden` makes sideways scrolling impossible rather than merely unlikely. */}
-			<AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere">
+			<AlertDialogContent
+				className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere"
+				// A yes/no question opens on Cancel; a typed one on its field (the first input).
+				initialFocus={severity.level === "confirm" ? cancelRef : true}
+				finalFocus={() => returnFocusTo?.current ?? focusReturnTarget(origin.current)}
+			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
@@ -207,10 +287,11 @@ export function ConfirmAction<V = never>({
 						{gate}
 					</div>
 				) : null}
-				{severity.level === "destroy" ? (
+				{notice}
+				{severity.level !== "confirm" ? (
 					<TypedConfirmation
 						subject={severity.subject}
-						consequences={severity.consequences}
+						consequences={severity.level === "destroy" ? severity.consequences : []}
 						confirmLabel={confirmLabel}
 						pendingLabel={working}
 						pending={pending}
@@ -219,13 +300,10 @@ export function ConfirmAction<V = never>({
 					/>
 				) : (
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
-						<Button
-							variant="destructive"
-							disabled={pending || blocked}
-							aria-busy={pending}
-							onClick={confirm}
-						>
+						<AlertDialogCancel ref={cancelRef} disabled={pending}>
+							{t("cancel")}
+						</AlertDialogCancel>
+						<Button variant="destructive" disabled={blocked} pending={pending} onClick={confirm}>
 							{pending ? working : confirmLabel}
 						</Button>
 					</AlertDialogFooter>
@@ -331,8 +409,8 @@ function TypedConfirmation({
 						<Button
 							type="submit"
 							variant="destructive"
-							disabled={!matches || pending || blocked}
-							aria-busy={pending}
+							disabled={!matches || blocked}
+							pending={pending}
 						>
 							{pending ? pendingLabel : confirmLabel}
 						</Button>

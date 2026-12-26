@@ -5,8 +5,7 @@
 import { useTranslations } from "next-intl";
 import { ArrowRight, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { toast } from "sonner";
+import { useId, useState } from "react";
 
 import { globalHref } from "@/lib/routing";
 import { useElenchStore } from "@/lib/stores/use-elench-store";
@@ -32,6 +31,9 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 	const t = useTranslations("projects.create.agent");
 	const [prompt, setPrompt] = useState("");
 	const [launching, setLaunching] = useState(false);
+	// An empty prompt is the field's own problem, said under it (SPEC §2 row 5), until the next edit.
+	const [promptEmpty, setPromptEmpty] = useState(false);
+	const promptErrorId = useId();
 	// `launching` holds the button pending until the agent surface is up. Once that surface CLOSES the
 	// button must come back: without this it stayed spinning and disabled for the life of the page
 	// (#4996). Adjusted during render, not in an effect, so no committed frame shows a closed modal
@@ -43,7 +45,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 	const onAskAgent = () => {
 		const seed = prompt.trim();
 		if (!seed) {
-			toast.error(t("emptyPrompt"));
+			setPromptEmpty(true);
 			return;
 		}
 		setLaunching(true);
@@ -87,8 +89,13 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 					</span>
 					<Textarea
 						aria-label={t("promptLabel")}
+						aria-invalid={promptEmpty ? true : undefined}
+						aria-describedby={promptEmpty ? promptErrorId : undefined}
 						value={prompt}
-						onChange={(e) => setPrompt(e.target.value)}
+						onChange={(e) => {
+							setPromptEmpty(false);
+							setPrompt(e.target.value);
+						}}
 						rows={2}
 						placeholder={t("promptPlaceholder")}
 						className="min-h-0 resize-none border-0 bg-transparent p-0 pt-1 text-ui-lg shadow-none focus-visible:ring-0"
@@ -100,6 +107,11 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 						}}
 					/>
 				</div>
+				{promptEmpty && (
+					<p id={promptErrorId} role="alert" className="px-4 pb-1 text-ui-xs text-destructive">
+						{t("emptyPrompt")}
+					</p>
+				)}
 				<div className="flex items-center justify-between px-4 pb-3">
 					<span className="font-mono text-ui-2xs text-muted-foreground">
 						⌘ + ⏎

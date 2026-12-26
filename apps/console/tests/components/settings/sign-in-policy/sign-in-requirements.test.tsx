@@ -133,7 +133,7 @@ describe("the switches, as E5-UI's rows", () => {
 		expect(h.updateSignInPolicy).not.toHaveBeenCalled();
 		await userEvent.click(within(dialog).getByRole("button", { name: "Save and apply" }));
 		await waitFor(() => expect(h.updateSignInPolicy).toHaveBeenCalledWith({ requireSecondFactor: true }));
-		expect(h.toast.success).toHaveBeenCalledWith("Sign-in policy saved");
+		expect(h.toast.success).not.toHaveBeenCalled(); // the switch shows the saved policy (#10094)
 	});
 
 	it("passkeys only counts who it steps up under the PROPOSED setting (Q11)", async () => {

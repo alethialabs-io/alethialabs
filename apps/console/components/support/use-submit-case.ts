@@ -4,7 +4,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import type { z } from "zod";
 import { submitCase } from "@/app/server/actions/support";
 import { uploadAttachment } from "@/components/support/attachments";
@@ -55,13 +55,14 @@ export function useSubmitCase(
 					} catch {
 						// The case exists by now, and nothing adds a file to an open case, so the
 						// message says what happened rather than promising a later upload (G-03).
-						toast.error(t("uploadFailed", { fileName: file.name }));
+						notify.problem(t("uploadFailed", { fileName: file.name }), { subject: `case-upload:${file.name}` });
 					}
 				}
 			}
 			return result;
 		},
 		{
+			outcome: { on: "screen" },
 			invalidates: supportCaseKeys(),
 			form: opts.form,
 			onSuccess: (created) => {

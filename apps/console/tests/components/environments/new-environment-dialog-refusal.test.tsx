@@ -125,7 +125,8 @@ describe("NewEnvironmentDialog — a refused name", () => {
 		await user.click(screen.getByRole("button", { name: "Create environment" }));
 
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("staging"));
-		expect(toastSuccess).toHaveBeenCalledWith("Environment duplicated");
+		// The new environment appearing in the list is the confirmation (SPEC §2: no toast for what is on screen).
+		expect(toastSuccess).not.toHaveBeenCalled();
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 

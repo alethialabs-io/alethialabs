@@ -6,6 +6,7 @@
 // the fallback poll. `components/shell/realtime-mount.tsx` starts one per org address and stops it
 // when the address changes org.
 
+import { type MaintenanceNotice, parseMaintenanceNotice } from "@/lib/maintenance";
 import type { QueryClient } from "@tanstack/react-query";
 import { TOPIC_KEYS } from "@/lib/query/topics";
 import { type Hint, isTopic } from "@/lib/realtime/topics";
@@ -72,7 +73,17 @@ export function readRelayMessage(data: unknown): RelayMessage | null {
 			const boot = "boot" in position ? position.boot : undefined;
 			const cursor = "cursor" in position ? position.cursor : undefined;
 			if (typeof boot !== "string" || typeof cursor !== "string") return null;
-			return { type: "position", position: { boot, cursor } };
+			const build = "build" in position ? position.build : undefined;
+			const maintenance = parseMaintenanceNotice("maintenance" in position ? position.maintenance : undefined);
+			return {
+				type: "position",
+				position: {
+					boot,
+					cursor,
+					...(typeof build === "string" ? { build } : {}),
+					...(maintenance ? { maintenance } : {}),
+				},
+			};
 		}
 		default:
 			return null;
@@ -117,6 +128,13 @@ export interface RealtimeOptions {
 	scope?: DocumentScope;
 	/** The coalescer's jitter source (tests pin it). */
 	random?: () => number;
+	/**
+	 * Hears the server's build id each time this tab learns the stream's position, from its own
+	 * stream (leader) or from the leader's relay (follower), so every tab can compare it with its own.
+	 */
+	onServerBuild?: (build: string | undefined) => void;
+	/** Hears the maintenance window each hello announces (none clears it), like `onServerBuild`. */
+	onMaintenance?: (notice: MaintenanceNotice | undefined) => void;
 }
 
 /** The name of one person's election and relay for one org. */
@@ -236,6 +254,8 @@ export function startRealtime(options: RealtimeOptions): () => void {
 					return;
 				case "position":
 					position = message.position;
+					options.onServerBuild?.(message.position.build);
+					options.onMaintenance?.(message.position.maintenance);
 					return;
 				case "sync":
 					// A tab that just joined asks the leader where things stand. Only a LEADER answers,
@@ -283,6 +303,8 @@ export function startRealtime(options: RealtimeOptions): () => void {
 						},
 						onPosition(next) {
 							position = next;
+							options.onServerBuild?.(next.build);
+							options.onMaintenance?.(next.maintenance);
 							relay?.postMessage({ type: "position", position: next });
 						},
 					});

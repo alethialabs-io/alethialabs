@@ -18,7 +18,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -85,7 +85,8 @@ export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; o
 			setRefusal(null);
 			const url = `${window.location.origin}/pass/${encodeURIComponent(result.code)}`;
 			const until = passDay(result.pass.expiresAt);
-			if (await copyText(url)) toast.success(PASSES.copied(until));
+			// The link went to the clipboard, out of sight (SPEC §2 row 3).
+			if (await copyText(url)) notify.done(PASSES.copied(until), { subject: `guest-pass:${result.code}` });
 			else setManualLink({ url, until });
 			await refresh();
 		},
@@ -214,7 +215,7 @@ export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; o
 				onOpenChange={setEmailing}
 				onSent={async (email) => {
 					setRefusal(null);
-					toast.success(PASSES.emailSent(email));
+					notify.done(PASSES.emailSent(email), { subject: `guest-pass:${email}` });
 					await refresh();
 				}}
 				onRefused={(reason) => setRefusal(reason)}
@@ -237,7 +238,7 @@ export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; o
 						setRefusal(refusalSentence(result.reason));
 						return true;
 					}
-					toast.success(PASSES.cancelled);
+					// No toast: the confirmation closes onto the row, which shows the pass cancelled (row 1).
 					return true;
 				}}
 			/>

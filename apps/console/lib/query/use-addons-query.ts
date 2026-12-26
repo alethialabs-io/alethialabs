@@ -50,11 +50,14 @@ function addonKeys() {
 /** What a caller of the add-on writes may hand the mutation: where refusals and field errors go. */
 type AddonWriteOptions<T, V> = Pick<
 	ActionMutationOptions<T, V>,
-	"onRefusal" | "successMessage" | "onSuccess"
+	"onRefusal" | "outcome" | "onSuccess"
 > & {
 	/** A validation refusal's field errors; without it, the refusal is toasted. */
 	onFieldErrors?: FieldErrorsCallback;
 };
+
+/** An add-on write's outcome unless its caller says otherwise: the add-on's card shows the result. */
+const SCREEN = { on: "screen" } satisfies { on: "screen" };
 
 /** The mutation options for an add-on write: the caller's, plus the keys every write invalidates. */
 function addonWrite<T, V>({
@@ -75,7 +78,7 @@ export function useEnableAddon(
 		Parameters<typeof enableAddonAction>[0]
 	> = {},
 ) {
-	return useActionMutation(enableAddonAction, addonWrite(options));
+	return useActionMutation(enableAddonAction, { ...addonWrite(options), outcome: options.outcome ?? SCREEN });
 }
 
 /** Disables an add-on (removes it from the environment), on the mutation contract. */
@@ -85,7 +88,7 @@ export function useDisableAddon(
 		Parameters<typeof disableAddonAction>[0]
 	> = {},
 ) {
-	return useActionMutation(disableAddonAction, addonWrite(options));
+	return useActionMutation(disableAddonAction, { ...addonWrite(options), outcome: options.outcome ?? SCREEN });
 }
 
 /**
@@ -95,5 +98,5 @@ export function useDisableAddon(
 export function useRequestGitopsBump(
 	options: AddonWriteOptions<GitopsBumpResult, Parameters<typeof requestGitopsBumpAction>[0]> = {},
 ) {
-	return useActionMutation(requestGitopsBumpAction, addonWrite(options));
+	return useActionMutation(requestGitopsBumpAction, { ...addonWrite(options), outcome: options.outcome ?? SCREEN });
 }

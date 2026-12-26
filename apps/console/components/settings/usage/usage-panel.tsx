@@ -250,6 +250,7 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 	// "Pause at my included minutes": an optimistic flip of the cached report, rolled back if the
 	// server refuses. The checkbox IS the confirmation, so there is no success toast.
 	const pause = useActionMutation(setUsageHardCap, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.usage.org.key()],
 		optimistic: [
 			{

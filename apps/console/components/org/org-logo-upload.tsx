@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useRef, useState } from "react";
-import { toast } from "sonner";
+import { useId, useRef, useState } from "react";
 import { Button } from "@repo/ui/button";
+import { Notice } from "@repo/ui/notice";
 // The console's one confirmation dialog, shared across features (environments-view.tsx, the canvas
 // inspector) — a second copy here would be the drift CLAUDE.md §6 is about, not a fix for it.
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -53,14 +53,17 @@ export function logoNetworkMessage(request: LogoRequest): string {
 		: "We couldn't confirm the logo was removed. Reload the page to check before trying again.";
 }
 
-/** Reports a refused `/api/org/logo` call: ends the session on a 401, toasts anything else. */
-function reportLogoFailure(request: LogoRequest, status: number): void {
+/**
+ * Reports a refused `/api/org/logo` call: ends the session on a 401, hands anything else to `say`,
+ * which shows it beside the control the person used.
+ */
+function reportLogoFailure(request: LogoRequest, status: number, say: (message: string) => void): void {
 	const message = logoFailureMessage(request, status);
 	if (message === null) {
 		endSession();
 		return;
 	}
-	toast.error(message);
+	say(message);
 }
 
 /** Reads the served URL out of a successful upload's body, or null if it carries none. */
@@ -91,17 +94,24 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 	// `apps/console/destructive-actions.yaml` recorded as `status: missing`. There is no undo: the
 	// stored object is gone and the only way back is to find the original file and upload it again.
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	// Why the last upload did not change the logo, said under the control (SPEC §2 row 5): the two
+	// refusals the browser decides are the field's own, and the server's answer belongs beside them.
+	const [uploadProblem, setUploadProblem] = useState<string | null>(null);
+	// Why the last removal did not happen, said inside the confirmation, which stays open (row 6).
+	const [removeProblem, setRemoveProblem] = useState<string | null>(null);
+	const problemId = useId();
 
 	/** Uploads a new logo and reports the served URL, or says why it was not changed. */
 	async function upload(file: File) {
+		setUploadProblem(null);
 		// The two refusals the browser can decide without a round trip, in the route's own words.
 		if (!ACCEPTED_TYPES.includes(file.type)) {
-			toast.error(WRONG_TYPE);
+			setUploadProblem(WRONG_TYPE);
 			resetInput();
 			return;
 		}
 		if (file.size > MAX_BYTES) {
-			toast.error(TOO_LARGE);
+			setUploadProblem(TOO_LARGE);
 			resetInput();
 			return;
 		}
@@ -115,16 +125,16 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 					headers: { "content-type": file.type },
 				});
 			} catch {
-				toast.error(logoNetworkMessage("upload"));
+				setUploadProblem(logoNetworkMessage("upload"));
 				return;
 			}
 			if (!res.ok) {
-				reportLogoFailure("upload", res.status);
+				reportLogoFailure("upload", res.status, setUploadProblem);
 				return;
 			}
 			const url = await uploadedUrl(res);
 			if (url === null) {
-				toast.error("Couldn't upload the logo. Try again.");
+				setUploadProblem("Couldn't upload the logo. Try again.");
 				return;
 			}
 			onChange(url);
@@ -144,17 +154,18 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 	 * refusal used to read as success, because the response's status was never looked at (R6 E-05).
 	 */
 	async function remove(): Promise<boolean> {
+		setRemoveProblem(null);
 		setBusy(true);
 		try {
 			let res: Response;
 			try {
 				res = await fetch("/api/org/logo", { method: "DELETE" });
 			} catch {
-				toast.error(logoNetworkMessage("remove"));
+				setRemoveProblem(logoNetworkMessage("remove"));
 				return false;
 			}
 			if (!res.ok) {
-				reportLogoFailure("remove", res.status);
+				reportLogoFailure("remove", res.status, setRemoveProblem);
 				return false;
 			}
 			onChange(null);
@@ -165,53 +176,71 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 	}
 
 	return (
-		<div className="flex items-center gap-4">
-			<OrgAvatar name={name} logo={logo} size={size} />
-			<input
-				ref={inputRef}
-				type="file"
-				accept={ACCEPT}
-				hidden
-				onChange={(e) => {
-					const f = e.target.files?.[0];
-					if (f) void upload(f);
-				}}
-			/>
-			<div className="flex items-center gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={busy}
-					onClick={() => inputRef.current?.click()}
-				>
-					{busy ? "Uploading…" : logo ? "Replace" : "Upload image"}
-				</Button>
-				{logo && (
+		<div className="space-y-2">
+			<div className="flex items-center gap-4">
+				<OrgAvatar name={name} logo={logo} size={size} />
+				<input
+					ref={inputRef}
+					type="file"
+					accept={ACCEPT}
+					hidden
+					onChange={(e) => {
+						const f = e.target.files?.[0];
+						if (f) void upload(f);
+					}}
+				/>
+				<div className="flex items-center gap-2">
 					<Button
 						type="button"
-						variant="ghost"
+						variant="outline"
 						size="sm"
 						disabled={busy}
-						onClick={() => setConfirmOpen(true)}
+						aria-describedby={uploadProblem ? problemId : undefined}
+						onClick={() => inputRef.current?.click()}
 					>
-						Remove
+						{busy ? "Uploading…" : logo ? "Replace" : "Upload image"}
 					</Button>
-				)}
+					{logo && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							disabled={busy}
+							onClick={() => setConfirmOpen(true)}
+						>
+							Remove
+						</Button>
+					)}
+				</div>
+				{/* The dialog is rendered unconditionally rather than behind `logo &&`: unmounting it in
+				    the same commit that `onChange(null)` triggers is how a confirmation ends up leaking
+				    its overlay. `AlertDialog` handles its own closed state. */}
+				<ConfirmAction
+					open={confirmOpen}
+					onOpenChange={(next) => {
+						if (!next) setRemoveProblem(null);
+						setConfirmOpen(next);
+					}}
+					notice={
+						removeProblem && (
+							<Notice tone="problem" raised>
+								{removeProblem}
+							</Notice>
+						)
+					}
+					title="Remove the organization logo?"
+					description={`${name} will fall back to its initials everywhere it is shown. This cannot be undone — you would need the original image file to put it back.`}
+					confirmLabel="Remove logo"
+					pendingLabel="Removing…"
+					severity={{ level: "confirm" }}
+					run={remove}
+				/>
 			</div>
-			{/* The dialog is rendered unconditionally rather than behind `logo &&`: unmounting it in
-			    the same commit that `onChange(null)` triggers is how a confirmation ends up leaking
-			    its overlay. `AlertDialog` handles its own closed state. */}
-			<ConfirmAction
-				open={confirmOpen}
-				onOpenChange={setConfirmOpen}
-				title="Remove the organization logo?"
-				description={`${name} will fall back to its initials everywhere it is shown. This cannot be undone — you would need the original image file to put it back.`}
-				confirmLabel="Remove logo"
-				pendingLabel="Removing…"
-				severity={{ level: "confirm" }}
-				run={remove}
-			/>
+			{uploadProblem && (
+				<p id={problemId} role="alert" className="text-ui-xs text-destructive">
+					{uploadProblem}
+				</p>
+			)}
 		</div>
 	);
 }

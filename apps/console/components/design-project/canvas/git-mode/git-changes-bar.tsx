@@ -220,6 +220,7 @@ export function GitChangesBar({
 	const merged = mergeSummary(state.lastMerge, bannerState(state.management));
 
 	const open = useActionMutation((input: PullRequestInput & { revision: string }) => sink.open(input), {
+		outcome: { on: "screen" },
 		invalidates: [gitBoardKey()],
 		onSuccess: (data, variables) => {
 			if (data.ok) {

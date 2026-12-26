@@ -685,7 +685,7 @@ test.describe("Architecture canvas", () => {
 		await expect(card(page, /^Bucket/)).toHaveCount(1);
 
 		await pendingBar(page).getByRole("button", { name: "Discard", exact: true }).click();
-		await page.getByRole("alertdialog").getByRole("button", { name: "Discard", exact: true }).click();
+		await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes", exact: true }).click();
 
 		// The bar diffs the draft against the server's baseline, so an emptied draft has no bar.
 		await expect(pendingBar(page)).toHaveCount(0);

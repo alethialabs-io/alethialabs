@@ -40,38 +40,17 @@ export function jobPhase(status: ProvisionJobStatus): ToastPhase {
 	}
 }
 
-/** Present-progressive verb per job type, for the in-flight ("active") toast title. */
-const GERUND: Partial<Record<ProvisionJobType, string>> = {
-	DEPLOY: "Deploying",
-	DESTROY: "Destroying",
-	PLAN: "Planning",
-	DEPLOY_RUNNER: "Deploying runner",
-	UPDATE_RUNNER: "Updating runner",
-	DESTROY_RUNNER: "Destroying runner",
-};
+/** The phases a job toast is shown for: never while the job runs (SPEC §2 rule 4: no spinner toast). */
+export type FinishedPhase = Exclude<ToastPhase, "active">;
 
-/** Builds the title + optional description for a job's toast in a given phase. */
-export function jobToastContent(
-	job: ShellJob,
-	phase: ToastPhase,
-): { title: string; description?: string } {
+/**
+ * The one sentence a finished job's toast says: what finished, and where ("Deploy failed — web ·
+ * production."). The error itself is not repeated here; View job opens it, where it is shown whole.
+ */
+export function jobToastSentence(job: ShellJob, phase: FinishedPhase): string {
 	const label = JOB_TYPES[job.job_type]?.label ?? job.job_type;
-	// "project · environment" when both are joined; either alone is fine; undefined if neither.
-	const scope =
-		[job.project_name, job.environment_name].filter(Boolean).join(" · ") ||
-		undefined;
-
-	switch (phase) {
-		case "active":
-			return { title: `${GERUND[job.job_type] ?? label}…`, description: scope };
-		case "success":
-			return { title: `${label} complete`, description: scope };
-		case "failed":
-			return {
-				title: `${label} failed`,
-				description: job.error_message?.slice(0, 140) ?? scope,
-			};
-		case "cancelled":
-			return { title: `${label} cancelled`, description: scope };
-	}
+	// "project · environment" when both are joined; either alone is fine; nothing if neither.
+	const scope = [job.project_name, job.environment_name].filter(Boolean).join(" · ");
+	const what = phase === "success" ? `${label} complete` : phase === "failed" ? `${label} failed` : `${label} cancelled`;
+	return scope ? `${what} — ${scope}.` : `${what}.`;
 }

@@ -22,6 +22,10 @@ vi.mock("@/hooks/use-support-notifications", () => ({
 	useSupportNotifications: () => useSupportNotifications(),
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ org: "acme" }) }));
+// The bell carries only the viewer's own jobs (#10094); the fixtures' jobs are user-1's.
+vi.mock("@/components/providers/viewer-provider", () => ({
+	useViewer: () => ({ viewer: { id: "user-1" }, isPending: false }),
+}));
 
 const EMPTY_SUPPORT = {
 	notifications: [],
@@ -40,6 +44,19 @@ beforeEach(() => {
 });
 
 describe("NotificationsPopover", () => {
+	it("leaves a teammate's job out of the bell (SPEC §5.5)", async () => {
+		useRecentJobsQuery.mockReturnValue({
+			data: [
+				makeJob({ id: "j1", job_type: "DEPLOY", status: "SUCCESS" }),
+				makeJob({ id: "j2", job_type: "DESTROY", status: "FAILED", user_id: "user-2" }),
+			],
+		});
+		render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(screen.getByText(/Deploy — success/i)).toBeInTheDocument();
+		expect(screen.queryByText(/Destroy — failed/i)).not.toBeInTheDocument();
+	});
+
 	it("renders a row per notifiable job and filters internal types", async () => {
 		useRecentJobsQuery.mockReturnValue({
 			data: [

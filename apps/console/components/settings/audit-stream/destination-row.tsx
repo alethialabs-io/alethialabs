@@ -31,7 +31,7 @@ import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import {
 	deleteAuditStreamDestination,
 	revalidateAuditStreamDestination,
@@ -74,21 +74,21 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 
 	const revalidate = useActionMutation(revalidateAuditStreamDestination, {
 		invalidates: keys,
+		outcome: { on: "screen" }, // the row's status shows the check's answer
 		// The check's refusal (the address now resolves privately, the plan lapsed) stays on the row.
 		onRefusal: (error) => setRefusal(error.message),
 		onEntitlement: (_feature, message) => setRefusal(message),
-		onSuccess: () => {
-			setRefusal(null);
-			toast.success(t("revalidated", { name: dest.name }), { description: t("revalidatedDescription") });
-		},
+		// No toast: the row's status is the answer (SPEC §2 row 1).
+		onSuccess: () => setRefusal(null),
 	});
 	const toggle = useActionMutation(setAuditStreamDestinationEnabled, {
 		invalidates: keys,
+		outcome: { on: "screen" },
 		onEntitlement: (_feature, message) => setRefusal(message),
 	});
 	const remove = useActionMutation(deleteAuditStreamDestination, {
 		invalidates: keys,
-		successMessage: t("deleted", { name: dest.name }),
+		outcome: { on: "screen" },
 	});
 
 	const badge = badgeOf(dest, locale);
@@ -172,7 +172,11 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 							<DropdownMenuItem
 								onSelect={() => {
 									void copyText(dest.id).then((ok) =>
-										ok ? toast.success(t("idCopied")) : toast.error(t("idCopyFailed")),
+										// The menu closes on select, so there is no control left to turn into a check
+										// mark (row 4); the copy is said once, briefly.
+										ok
+											? notify.done(t("idCopied"), { subject: `copy:${dest.id}` })
+											: notify.problem(t("idCopyFailed"), { subject: `copy:${dest.id}` }),
 									);
 								}}
 							>

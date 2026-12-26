@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useMemo } from "react";
+import { useViewer } from "@/components/providers/viewer-provider";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { readStatusOf, type ReadStatus, type StatusQuery } from "@/lib/query/read-status";
 import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
@@ -58,10 +59,14 @@ export function notificationFeed(
  * read-state store. Pure (no toasts — those live in `use-job-toasts.ts`) and stateless, so
  * the feed is always correct and survives navigation/reloads (the old hook kept an ephemeral
  * list that emptied on every remount). Unread = terminal jobs the user hasn't acknowledged.
+ *
+ * Only the viewer's own jobs (SPEC §5.5: the bell does not carry teammates' jobs, #10094); until the
+ * viewer is known, none.
  */
 export function useJobNotifications() {
 	const jobsQuery = useRecentJobsQuery();
 	const jobs = jobsQuery.data;
+	const viewerId = useViewer().viewer?.id ?? null;
 	const readJobIds = useNotificationsStore((s) => s.readJobIds);
 	const markRead = useNotificationsStore((s) => s.markRead);
 	const markAllReadStore = useNotificationsStore((s) => s.markAllRead);
@@ -71,7 +76,7 @@ export function useJobNotifications() {
 	const notifications = useMemo<JobNotification[]>(() => {
 		// getJobs() already returns newest-first; take the most recent notifiable ones.
 		return (jobs ?? [])
-			.filter((j) => NOTIFY_JOB_TYPES.has(j.job_type))
+			.filter((j) => NOTIFY_JOB_TYPES.has(j.job_type) && viewerId !== null && j.user_id === viewerId)
 			.slice(0, MAX_NOTIFICATIONS)
 			.map((j) => {
 				const ts = j.completed_at ?? j.created_at;
@@ -85,7 +90,7 @@ export function useJobNotifications() {
 					read: readSet.has(j.id),
 				};
 			});
-	}, [jobs, readSet]);
+	}, [jobs, readSet, viewerId]);
 
 	const unreadCount = useMemo(
 		() => notifications.filter((n) => TERMINAL.has(n.status) && !n.read).length,

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
 	NOTIFY_JOB_TYPES,
 	jobPhase,
-	jobToastContent,
+	jobToastSentence,
 } from "@/lib/jobs/toast-copy";
 import { makeJob } from "../fixtures/jobs";
 
@@ -44,55 +44,27 @@ describe("NOTIFY_JOB_TYPES", () => {
 	});
 });
 
-describe("jobToastContent", () => {
-	it("uses a gerund title and project · environment description for active", () => {
-		const { title, description } = jobToastContent(
-			makeJob({ job_type: "DEPLOY" }),
-			"active",
-		);
-		expect(title).toBe("Deploying…");
-		expect(description).toBe("web · production");
-	});
-
-	it("uses past-tense titles for terminal phases", () => {
-		expect(jobToastContent(makeJob(), "success").title).toBe("Deploy complete");
-		expect(jobToastContent(makeJob(), "failed").title).toBe("Deploy failed");
-		expect(jobToastContent(makeJob(), "cancelled").title).toBe(
-			"Deploy cancelled",
-		);
+describe("jobToastSentence", () => {
+	it("says what finished and where, in one sentence", () => {
+		expect(jobToastSentence(makeJob(), "success")).toBe("Deploy complete — web · production.");
+		expect(jobToastSentence(makeJob(), "failed")).toBe("Deploy failed — web · production.");
+		expect(jobToastSentence(makeJob(), "cancelled")).toBe("Deploy cancelled — web · production.");
 	});
 
 	it("falls back to a single scope segment when only one is present", () => {
-		const { description } = jobToastContent(
-			makeJob({ project_name: "web", environment_name: null }),
-			"active",
+		expect(jobToastSentence(makeJob({ project_name: "web", environment_name: null }), "success")).toBe(
+			"Deploy complete — web.",
 		);
-		expect(description).toBe("web");
 	});
 
-	it("leaves the description undefined when neither scope segment exists", () => {
-		const { description } = jobToastContent(
-			makeJob({ project_name: null, environment_name: null }),
-			"active",
+	it("says no scope when neither segment exists", () => {
+		expect(jobToastSentence(makeJob({ project_name: null, environment_name: null }), "success")).toBe(
+			"Deploy complete.",
 		);
-		expect(description).toBeUndefined();
 	});
 
-	it("surfaces a truncated error_message on the failed toast", () => {
-		const long = "x".repeat(300);
-		const { description } = jobToastContent(
-			makeJob({ error_message: long }),
-			"failed",
-		);
-		expect(description).toBe("x".repeat(140));
-	});
-
-	it("uses type-specific gerunds for runner jobs", () => {
-		expect(jobToastContent(makeJob({ job_type: "UPDATE_RUNNER" }), "active").title).toBe(
-			"Updating runner…",
-		);
-		expect(jobToastContent(makeJob({ job_type: "PLAN" }), "active").title).toBe(
-			"Planning…",
-		);
+	it("never repeats the job's error: View job opens it whole", () => {
+		const sentence = jobToastSentence(makeJob({ error_message: "boom: stack trace" }), "failed");
+		expect(sentence).not.toContain("boom");
 	});
 });

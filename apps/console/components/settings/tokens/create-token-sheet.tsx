@@ -98,6 +98,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 	const { choices, projects } = useTokenEnvironments(limitedTo, open);
 
 	const create = useActionMutation(createConsoleServiceToken, {
+		outcome: { on: "screen" },
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: ["name"] },
 		onRefusal: (error) => setRefusal(error.message),

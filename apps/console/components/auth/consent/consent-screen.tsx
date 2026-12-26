@@ -15,7 +15,7 @@ import { LogIn, TriangleAlert } from "lucide-react";
 import type React from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { hardNavigate } from "@/components/shell/hard-navigate";
@@ -147,7 +147,7 @@ function ReadyScreen({
 		});
 		if (outcome === "failed") {
 			setSwitching(false);
-			toast.error(tShell("signOutFailed"));
+			notify.problem(tShell("signOutFailed"), { subject: "sign-out" });
 		}
 	};
 

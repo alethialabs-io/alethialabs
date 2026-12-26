@@ -44,17 +44,18 @@ function isFleetData(value: unknown): value is FleetData {
 
 /** Creates a warm pool. */
 export function useCreatePool() {
-	return useActionMutation(createFleetPoolAction, { invalidates: TOPIC_KEYS.fleet() });
+	return useActionMutation(createFleetPoolAction, { outcome: { on: "screen" }, invalidates: TOPIC_KEYS.fleet() });
 }
 
 /** Updates a warm pool's knobs. */
 export function useUpdatePool() {
-	return useActionMutation(updateFleetPoolAction, { invalidates: TOPIC_KEYS.fleet() });
+	return useActionMutation(updateFleetPoolAction, { outcome: { on: "screen" }, invalidates: TOPIC_KEYS.fleet() });
 }
 
 /** Pauses/resumes a pool. Optimistically flips the toggle so it feels instant; rolled back on failure. */
 export function useSetPoolEnabled() {
 	return useActionMutation(setFleetPoolEnabledAction, {
+		outcome: { on: "screen" },
 		invalidates: TOPIC_KEYS.fleet(),
 		optimistic: [
 			{
@@ -72,7 +73,7 @@ export function useSetPoolEnabled() {
 export function useDeletePool() {
 	return useActionMutation(deleteFleetPoolAction, {
 		invalidates: TOPIC_KEYS.fleet(),
-		successMessage: "Pool deleted",
+		outcome: { on: "screen" },
 		optimistic: [
 			{
 				key: fleetKey(),

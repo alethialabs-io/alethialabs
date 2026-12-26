@@ -17,7 +17,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import {
 	makeDefaultCard,
 	recordCardSaved,
@@ -40,6 +39,8 @@ import {
 } from "@/components/settings/settings-ui";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
+import { Notice } from "@repo/ui/notice";
+import { notify } from "@repo/ui/notify";
 import {
 	Dialog,
 	DialogContent,
@@ -137,6 +138,9 @@ export function PaymentMethodsCard() {
 	const cards = awaiting ? null : (read.data ?? null);
 	const [addOpen, setAddOpen] = useState(false);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// Why the last attempt to save a card did not, said inside the add-card dialog (SPEC §2 row 6),
+	// where the next card is entered. Cleared when the dialog closes.
+	const [addProblem, setAddProblem] = useState<string | null>(null);
 	const [confirmRemove, setConfirmRemove] = useState<PaymentMethodInfo | null>(
 		null,
 	);
@@ -145,6 +149,7 @@ export function PaymentMethodsCard() {
 	const invalidates = [orpc.billing.paymentMethods.key()];
 	const addIntent = useActionMutation(startAddCard, {
 		invalidates: [],
+		outcome: { on: "screen" }, // the card form opens
 		onSuccess: ({ clientSecret: cs }) => {
 			setClientSecret(cs);
 			setAddOpen(true);
@@ -152,15 +157,15 @@ export function PaymentMethodsCard() {
 	});
 	const setDefault = useActionMutation(makeDefaultCard, {
 		invalidates,
-		successMessage: t("defaultUpdated"),
+		outcome: { on: "screen" },
 	});
 	const setBackups = useActionMutation(saveBackupCards, {
 		invalidates,
-		successMessage: t("backupsUpdated"),
+		outcome: { on: "screen" },
 	});
 	const remove = useActionMutation(removeCardAction, {
 		invalidates,
-		successMessage: t("removed"),
+		outcome: { on: "screen" },
 	});
 	// While ANY card action is in flight, every row's actions are disabled: the backup order is one
 	// list, so two reorders racing from two rows would each persist an order built from a stale one.
@@ -189,8 +194,8 @@ export function PaymentMethodsCard() {
 	//
 	// A return that did NOT succeed used to strip the params and say nothing, so a person whose bank
 	// declined the challenge saw the page they left and no card (CON-L3, R6 F-09). It now says so and
-	// reopens the add-card dialog. The toasts are `billingSettings.paymentMethods.setupFailed` /
-	// `setupProcessing` / `saved`, in the interface language. The failed SetupIntent goes back to `requires_payment_method`, so
+	// reopens the add-card dialog with the reason inside it. The messages are
+	// `billingSettings.paymentMethods.setupFailed` / `setupProcessing` / `saved`, in the interface language. The failed SetupIntent goes back to `requires_payment_method`, so
 	// the same client secret takes another card: reusing it is what `openAddCard` does anyway (#6733).
 	useEffect(() => {
 		const outcome = readSetupReturn(window.location.search);
@@ -202,25 +207,29 @@ export function PaymentMethodsCard() {
 		const query = params.toString();
 		window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
 		if (outcome.kind === "failed") {
-			toast.error(t("setupFailed"));
 			const retrySecret = outcome.clientSecret;
+			// Without a secret there is no dialog to reopen, so the reason is a persistent problem.
+			if (!retrySecret) notify.problem(t("setupFailed"), { subject: "card:setup" });
 			// Deferred one microtask rather than set in the effect body (react-hooks/set-state-in-effect).
 			// Not a timer: the params are already stripped, so StrictMode's second run of this effect
 			// sees `none`, and a cleanup that cancelled a timer would lose the reopen altogether.
 			if (retrySecret) {
 				queueMicrotask(() => {
 					setClientSecret(retrySecret);
+					setAddProblem(t("setupFailed"));
 					setAddOpen(true);
 				});
 			}
 			return;
 		}
 		if (outcome.kind === "processing") {
-			toast.message(t("setupProcessing"));
+			notify.done(t("setupProcessing"), { subject: "card:setup" });
 			void queryClient.invalidateQueries({ queryKey: orpc.billing.paymentMethods.key() });
 			return;
 		}
-		toast.success(t("saved"));
+		// Said, because the page was just reloaded by the bank's redirect: the person has lost the
+		// context of the dialog they left, and a new row alone would not tell them it worked.
+		notify.done(t("saved"), { subject: "card:setup" });
 		void recordCardSaved({ setupIntentId: outcome.setupIntentId }).catch(() => undefined);
 		void queryClient.invalidateQueries({ queryKey: orpc.billing.paymentMethods.key() });
 	}, [queryClient, t]);
@@ -229,7 +238,8 @@ export function PaymentMethodsCard() {
 	function handleCardAdded(setupIntentId: string | null) {
 		setAddOpen(false);
 		setClientSecret(null);
-		toast.success(t("saved"));
+		setAddProblem(null);
+		// No toast: the dialog closes onto the list, and the new card is in it (SPEC §2 row 1).
 		// The Activity record of the save. The card is saved whatever this answers, so a failure is
 		// not shown as one: telling the user "something went wrong" would read as the card failing.
 		if (setupIntentId) void recordCardSaved({ setupIntentId }).catch(() => undefined);
@@ -401,20 +411,29 @@ export function PaymentMethodsCard() {
 			<Dialog
 				open={addOpen}
 				// Closing keeps the SetupIntent: the next open reuses it rather than minting another.
-				onOpenChange={setAddOpen}
+				onOpenChange={(next) => {
+					if (!next) setAddProblem(null);
+					setAddOpen(next);
+				}}
 			>
 				<DialogContent>
 					<DialogHeader>
 						<DialogTitle>{t("dialogTitle")}</DialogTitle>
 						<DialogDescription>{t("dialogDescription")}</DialogDescription>
 					</DialogHeader>
+					{addProblem && (
+						<Notice tone="problem" raised onDismiss={() => setAddProblem(null)}>
+							{addProblem}
+						</Notice>
+					)}
 					{clientSecret && (
 						<StripeElementsProvider clientSecret={clientSecret}>
 							<PaymentForm
 								mode="setup"
 								submitLabel={t("saveCard")}
 								onSuccess={handleCardAdded}
-								onError={(m) => toast.error(m)}
+								// The form says its own error under the card field; the redirect's older reason goes.
+								onError={() => setAddProblem(null)}
 							/>
 						</StripeElementsProvider>
 					)}
