@@ -5,7 +5,6 @@
 import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { FormProvider } from "react-hook-form";
-import { toast } from "sonner";
 import { StepCategory } from "@/components/support/submit/steps/step-category";
 import { StepContact } from "@/components/support/submit/steps/step-contact";
 import { StepDetails } from "@/components/support/submit/steps/step-details";
@@ -208,7 +207,6 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
 							<StepDetails
 								files={files}
 								onFilesChange={setFiles}
-								onFileReject={(reason) => toast.error(reason)}
 							/>
 						) : null}
 						{step === "contact" ? <StepContact attachmentCount={files.length} /> : null}

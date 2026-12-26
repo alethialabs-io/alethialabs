@@ -38,7 +38,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { createFleetPoolAction, updateFleetPoolAction } from "@/app/server/actions/fleet";
 import {
 	FLEET_POOL_SCHEMA_MESSAGE_KEY,
@@ -234,7 +234,8 @@ export function FleetPoolWizard({ open, onOpenChange, pool, usedProviders }: Fle
 		}
 		if (announcedGone.current) return;
 		announcedGone.current = true;
-		toast.error(configs !== undefined ? t("poolGone") : t("poolUnreadable"));
+		// The sheet closes, so the reason cannot be said in it; it stays until read.
+		notify.problem(configs !== undefined ? t("poolGone") : t("poolUnreadable"), { subject: "runner-pool:gone" });
 		location.replace({ [WIZARD_PARAM]: null, [STEP_PARAM]: null, [POOL_PARAM]: null });
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per vanished pool
 	}, [poolGone]);

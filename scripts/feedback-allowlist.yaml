@@ -26,42 +26,18 @@
 #
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
-  F1: 41
+  F1: 5
   F2: 21
-  F3: 13
-  F4: 4
+  F3: 9
+  F4: 3
   F5: 190
   F6: 36
 entries:
-  - rule: F1
-    file: apps/console/components/account/security/sign-in-security.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/account/security/step-up/step-up-screens.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/agent/elench/draft-status/host.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/agent/elench/elench-conversation.tsx
-    count: 1
-    lifts: "#10094"
   - rule: F1
     file: apps/console/components/approvals/approval-sheet.tsx
     count: 1
     lifts: "#10094"
     lane: approvals
-  - rule: F1
-    file: apps/console/components/auth/auth-shell.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/auth/consent/consent-screen.tsx
-    count: 1
-    lifts: "#10094"
   - rule: F1
     file: apps/console/components/connectors/connectors-page.tsx
     count: 1
@@ -73,132 +49,12 @@ entries:
     lifts: "#10094"
     lane: connectors
   - rule: F1
-    file: apps/console/components/create-project/create-project-form.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/design-project/canvas/ai/apply-proposal.ts
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/design-project/canvas/design-project-canvas.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/environments/new-environment-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
     file: apps/console/components/evidence/evidence-client.tsx
     count: 1
     lifts: "#10094"
     lane: evidence
   - rule: F1
-    file: apps/console/components/gifts/billing/guest-passes-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/gifts/redeem/redeem-screen.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/org/org-logo-upload.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/repository-selector.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/runners/add-runner-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/runners/fleet-pool-wizard.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/runners/release-notes-popover.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/runners/runner-actions.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/runners/versions-panel.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/agents/agent-policy-page.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/audit-stream/destination-row.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/audit-stream/destination-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/scim/scim-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sso-group-mapping/group-source-form.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/sso-policy/enforcement-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/shell/account-settings-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/shell/sidebar-profile.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/support/abuse/abuse-form.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/support/submit/submit-case-form.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/support/use-submit-case.ts
-    count: 1
-    lifts: "#10094"
-  - rule: F1
     file: apps/console/hooks/use-job-toasts.ts
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/hooks/use-support-toasts.ts
     count: 1
     lifts: "#10094"
   - rule: F2
@@ -268,7 +124,7 @@ entries:
     lane: connectors
   - rule: F3
     file: apps/console/components/account/security/sign-in-security.tsx
-    count: 4
+    count: 2
     lifts: "#10094"
   - rule: F3
     file: apps/console/components/account/security/step-up/step-up-screens.tsx
@@ -281,10 +137,6 @@ entries:
     lane: connectors
   - rule: F3
     file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
-    count: 2
-    lifts: "#10094"
-  - rule: F3
-    file: apps/console/components/org/org-logo-upload.tsx
     count: 1
     lifts: "#10094"
   - rule: F3
@@ -298,10 +150,6 @@ entries:
   - rule: F4
     file: apps/console/hooks/use-job-toasts.ts
     count: 3
-    lifts: "#10094"
-  - rule: F4
-    file: apps/console/hooks/use-support-toasts.ts
-    count: 1
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/access.json

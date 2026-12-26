@@ -18,7 +18,7 @@ import {
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { InlineThemeSwitcher } from "@/components/theme-menu";
@@ -120,7 +120,7 @@ export function SidebarProfile() {
     if (outcome === "failed") {
       signOutStarted.current = false;
       setSigningOut(false);
-      toast.error(t("signOutFailed"));
+      notify.problem(t("signOutFailed"), { subject: "sign-out" });
       return false;
     }
     return true;

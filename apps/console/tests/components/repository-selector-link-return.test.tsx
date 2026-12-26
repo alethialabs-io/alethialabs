@@ -65,7 +65,6 @@ describe("RepositorySelector — a failed link's return", () => {
 		expect(toast.error).toHaveBeenCalledTimes(1);
 		expect(toast.error).toHaveBeenCalledWith(
 			"GitLab was not connected because access was declined. Connect again and choose Accept.",
-			{ id: "git-link-return" },
 		);
 		expect(window.location.search).toBe("?x=1");
 	});

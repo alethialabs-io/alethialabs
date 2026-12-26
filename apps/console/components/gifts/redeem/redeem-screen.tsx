@@ -26,7 +26,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, LogIn, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import { PLAN_CATALOG } from "@repo/plan-catalog";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
@@ -320,7 +320,7 @@ function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefus
 		});
 		if (outcome === "failed") {
 			setSwitching(false);
-			toast.error(copy.CHOOSE.signOutFailed);
+			notify.problem(copy.CHOOSE.signOutFailed, { subject: "sign-out" });
 		}
 	};
 

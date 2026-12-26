@@ -58,7 +58,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, ExternalLink, PencilLine, Plus, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { useEffect, useEffectEvent, useState } from "react";
 import { z } from "zod";
 
@@ -168,7 +168,7 @@ const GITHUB_APP_RETURN_TOAST = "github-app-return";
  * so the toast carries one id and the second call replaces the first. The address is rewritten with
  * the History API rather than the router, so the selector needs no Next.js router to render.
  */
-function sayGitHubAppReturn(tryAgain: string): void {
+function sayGitHubAppReturn(): void {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get(GITHUB_APP_PARAM);
   if (raw === null) return;
@@ -178,13 +178,14 @@ function sayGitHubAppReturn(tryAgain: string): void {
   if (!outcome) return;
   const org = window.location.pathname.split("/")[1] ?? "";
   const notice = githubAppNotice(outcome, { orgName: org });
-  const options = {
-    id: GITHUB_APP_RETURN_TOAST,
-    ...(notice.retry ? { action: { label: tryAgain, onClick: startGitHubAppInstall } } : {}),
-  };
-  if (notice.tone === "success") toast.success(notice.sentence, options);
-  else if (notice.tone === "info") toast.info(notice.sentence, options);
-  else toast.error(notice.sentence, options);
+  // The install happened in GitHub, so its result is elsewhere (SPEC §2 row 3); a failure is a
+  // problem that stays, with Retry when starting the install again is safe.
+  if (notice.tone === "error") {
+    notify.problem(notice.sentence, {
+      subject: GITHUB_APP_RETURN_TOAST,
+      ...(notice.retry ? { retry: startGitHubAppInstall } : {}),
+    });
+  } else notify.done(notice.sentence, { subject: GITHUB_APP_RETURN_TOAST });
 }
 
 /** The one toast id every selector on a page shares, so a failed link's return is said once. */
@@ -206,7 +207,7 @@ function sayLinkReturn(): void {
   url.searchParams.delete("error");
   url.searchParams.delete("error_description");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  toast.error(message, { id: LINK_RETURN_TOAST });
+  notify.problem(message, { subject: LINK_RETURN_TOAST });
 }
 
 /**
@@ -540,7 +541,7 @@ export function RepositorySelector({
   useInvalidationWatchAtLocation(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !sharedCtx && !loading);
 
   // The GitHub App install's return, when it started from this selector on the create flow.
-  const sayInstallReturn = useEffectEvent(() => sayGitHubAppReturn(t("tryAgain")));
+  const sayInstallReturn = useEffectEvent(() => sayGitHubAppReturn());
   useEffect(() => {
     sayInstallReturn();
     sayLinkReturn();

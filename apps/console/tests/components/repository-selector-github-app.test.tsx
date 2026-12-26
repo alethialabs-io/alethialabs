@@ -91,7 +91,7 @@ describe("RepositorySelector — the install callback's return", () => {
 		window.history.replaceState({}, "", "/acme/~/new?github_app=bound");
 		renderWith({ repositories: [], githubApp: { kind: "no_access", accountLogin: "acme", manageUrl: MANAGE } });
 		await screen.findByRole("button", { name: "Select repository..." });
-		expect(toast.success).toHaveBeenCalledWith("The Alethia app is installed.", expect.objectContaining({ id: "github-app-return" }));
+		expect(toast.success).toHaveBeenCalledWith("The Alethia app is installed.");
 		expect(window.location.search).toBe("");
 	});
 

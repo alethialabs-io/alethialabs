@@ -4,7 +4,7 @@
 
 import { ChevronDown, Copy, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { Button } from "@repo/ui/button";
 import {
 	Collapsible,
@@ -25,7 +25,7 @@ import { configName } from "../graph/node-config";
  */
 export function DangerZone({ node }: { node: CanvasNode }) {
 	const [open, setOpen] = useState(false);
-	const { removeNodes, duplicateNodes } = useBoardActions();
+	const { removeNodes, duplicateNodes, undo } = useBoardActions();
 
 	// Out-of-band resources (marketplace add-ons, BYO charts) are NOT canvas objects: removing one
 	// from the board wouldn't disable its ArgoCD Application, and duplicating one is meaningless.
@@ -73,8 +73,8 @@ export function DangerZone({ node }: { node: CanvasNode }) {
 							variant="outline"
 							size="sm"
 							onClick={() => {
+								// No toast: the copy appears on the board (SPEC §2 row 1).
 								duplicateNodes([node.id]);
-								toast.success(`Duplicated ${label}`);
 							}}
 						>
 							<Copy className="mr-1.5 h-3.5 w-3.5" />
@@ -97,7 +97,12 @@ export function DangerZone({ node }: { node: CanvasNode }) {
 							size="sm"
 							onClick={() => {
 								removeNodes([node.id]);
-								toast.success(`Deleted ${label}`);
+								// The card disappears and nothing on screen can bring it back, so the
+								// toast offers Undo — the board's own undo step (row 2; ⌘Z does the same).
+								notify.undoable(`Deleted ${label}`, {
+									subject: `canvas-delete:${node.id}`,
+									undo: () => undo(),
+								});
 							}}
 						>
 							<Trash2 className="mr-1.5 h-3.5 w-3.5" />
