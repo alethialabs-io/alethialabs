@@ -323,6 +323,10 @@
       },
       "cli": [
         "connector list",
+        "connector show",
+        "connector connect",
+        "connector rename",
+        "connector disconnect",
         "connector aws",
         "connector azure",
         "connector gcp",
@@ -341,6 +345,7 @@
         ],
         "local": [
           "connector_list",
+          "connector_show",
           "cloud_inventory",
           "repo_list",
           "provider_status",
@@ -354,16 +359,21 @@
         },
         {
           "gap": "No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.",
-          "status": "open"
+          "status": "closed"
         },
         {
           "gap": "No CLI to rename a cloud account.",
-          "status": "open"
+          "status": "closed"
         }
       ],
       "design": null,
-      "issues": [],
-      "prs": [],
+      "issues": [
+        10064
+      ],
+      "prs": [
+        10065,
+        10071
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -378,6 +388,11 @@
           "event": "designing",
           "stage": "designing",
           "note": "Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "parity",
+          "note": "#10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health."
         }
       ]
     },
@@ -1375,20 +1390,33 @@
           "Being folded into Connectors (the founder: no duplicate pages)."
         ]
       },
-      "cli": [],
+      "cli": [
+        "agent connections list",
+        "agent connections revoke"
+      ],
       "mcp": {
         "remote": [],
-        "local": []
+        "local": [
+          "agent_connections_list"
+        ]
       },
       "parity_gaps": [
         {
           "gap": "No CLI and no MCP to list or revoke connected-agent grants.",
+          "status": "closed"
+        },
+        {
+          "gap": "The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.",
           "status": "open"
         }
       ],
       "design": null,
-      "issues": [],
-      "prs": [],
+      "issues": [
+        10064
+      ],
+      "prs": [
+        10071
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -1397,6 +1425,11 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit. To move into Connectors as part of that page's redesign."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "parity",
+          "note": "#10064: `alethia agent connections list` and `revoke` read and disconnect the caller's own grants through the page's own read and action (session only; a service token is refused), and the local MCP offers the list. The original gap is closed; the remote-MCP read and an MCP revoke remain, recorded as a new gap."
         }
       ]
     },

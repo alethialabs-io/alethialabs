@@ -633,6 +633,112 @@ run [`alethia project destroy`](/reference/cli/plan-and-apply) first to tear tho
 reconnect the same provider later.
 </Callout>
 
+## `alethia connector connect`
+
+Connect a container registry, a chart repository, a secret store, an observability tool or a DNS
+provider for the whole organization. The command stores the same credential the console's connect
+form does, checks it against the provider, and says whether the provider accepted it. A credential
+the provider refuses is still stored, and `alethia connector list` shows it as not verified.
+
+```bash
+# Choose the connector from a picker and answer its fields
+alethia connector connect
+
+# Connect Cloudflare; the API token is asked for without echo
+alethia connector connect cloudflare
+
+# From a script: the username from a flag, the password from the environment
+alethia connector connect ghcr --field username=octocat --from-env password=GHCR_TOKEN
+
+# The password on stdin
+printf %s "$QUAY_TOKEN" | alethia connector connect quay --field username=robot --secret-stdin
+
+# Print where GitHub is connected in the console
+alethia connector connect github
+```
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `[connector]` | No | The connector's slug, such as `cloudflare`, `ghcr`, `datadog` or `vault`. Omit for a picker. |
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--field` | No | A field that is not secret, as `key=value`. Repeat it for each field. |
+| `--from-env` | No | Read a field from an environment variable, as `key=VAR`. Works for any field, secret or not. Repeat it for each field. |
+| `--secret-stdin` | No | Read the secret field from stdin. When the connector has more than one secret field, give one `key=value` per line. |
+
+Each connector has its own fields; the error for an unknown field lists them. **A secret field is
+never taken from a flag value**, because a flag value stays in your shell's history and is visible
+to other processes. `--field` with a secret field is refused (exit `8`). Pass it with `--from-env`
+or `--secret-stdin`, or leave it out and the command asks for it at a prompt that does not echo.
+The value goes only into the request to the control plane. The command never prints it.
+
+Under `--no-input`, a missing field is refused with exit `9`, and the error names the flag that
+supplies it. A git connector (`github`, `gitlab`, `bitbucket`) is connected in the console, where
+you sign in to it: the command prints the address and changes nothing. A cloud has its own command,
+such as `alethia connector aws`.
+
+## `alethia connector rename`
+
+Give a connected cloud account a new name. The command does the same as the console's rename. The
+name is how the account reads in the console; at most 120 characters.
+
+```bash
+# Choose the account from a picker and type its name
+alethia connector rename
+
+# Rename the AWS account
+alethia connector rename aws production
+```
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `[provider\|cloud-identity-id]` | No | `aws`, `gcp`, `azure`, `alibaba` or `hetzner`, or the id of one account. Omit for a picker. |
+| `[name]` | No | The new name. Omit to type it at a prompt. |
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| _(none)_ | — | `connector rename` takes no flag of its own. |
+
+When two accounts are connected on the same cloud, naming the cloud is refused with exit `8` and
+the error lists their ids. Under `--no-input`, both arguments are required.
+
+## `alethia connector disconnect`
+
+Disconnect one connection of any kind. The command asks first, with the same question as the
+console's disconnect dialog.
+
+```bash
+# Choose the connection from a picker
+alethia connector disconnect
+
+# Remove the Cloudflare credential, after the question
+alethia connector disconnect cloudflare
+
+# From a script
+alethia connector disconnect cloudflare --yes
+```
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `[connection-id\|provider]` | No | A connection's id (from `alethia connector list -o json`), or a provider. Omit for a picker. |
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `-y`, `--yes` | No | Skip the confirmation prompt. Required with `--no-input`. |
+
+What happens depends on the kind of connection:
+
+- **An API-key connector** (a registry, chart repository, secret store, observability tool or DNS
+  provider): its stored credential is removed for the whole organization. The connector cannot be
+  used until you connect it again.
+- **A cloud account**: it is disconnected as `alethia connector remove` does it, and with the same
+  refusal while an environment still holds resources in it.
+- **A git connection**: you unlink it in the console, where its sign-in is. The command prints the
+  address and changes nothing.
+
+Without `--yes` and without a terminal, the command exits `9` and disconnects nothing.
+
 ## Troubleshooting
 
 | Symptom | Cause & fix |
