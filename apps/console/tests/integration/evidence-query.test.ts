@@ -24,6 +24,7 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import { queryOrgEvidence } from "@/lib/queries/evidence";
+import { queryEvidenceDriftChecks, queryEvidenceHistoryPage } from "@/lib/queries/evidence-history";
 import type {
 	SignedReceipt,
 	VerifyOverrideInput,
@@ -42,6 +43,8 @@ const WAIVER_JOB_ID = randomUUID(); // carries verify_override
 const APPLIED_JOB_ID = randomUUID(); // an older SUCCESSFUL deploy that sealed a receipt: the apply in force
 const FAILED_DEPLOY_ID = randomUUID(); // a newer deploy that FAILED: never the apply in force
 const APPROVAL_ID = randomUUID(); // the approval that admitted the applied deploy
+const DRIFT_OK_ID = randomUUID(); // a drift check that matched (S7)
+const DRIFT_CHANGED_ID = randomUUID(); // a later drift check that found changes (S7)
 
 const PROJECT_REGION = "us-east-1";
 const ENV1_REGION = "eu-west-1";
@@ -183,6 +186,34 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 				execution_metadata: { verify_result: REPORT, verify_receipt: RECEIPT },
 				created_at: new Date("2026-12-02T10:00:00.000Z"),
 			},
+			{
+				id: DRIFT_OK_ID,
+				user_id: USER_ID,
+				org_id: ORG_ID,
+				project_id: PROJECT_ID,
+				environment_id: ENV1_ID,
+				job_type: "DETECT_DRIFT",
+				status: "SUCCESS",
+				config_snapshot: {},
+				execution_metadata: {
+					drift_posture: { in_sync: true, drifted: 0, unmanaged: 0, unmanaged_known: true, scanned_at: "2026-12-03T06:00:00.000Z" },
+				},
+				created_at: new Date("2026-12-03T06:00:00.000Z"),
+			},
+			{
+				id: DRIFT_CHANGED_ID,
+				user_id: USER_ID,
+				org_id: ORG_ID,
+				project_id: PROJECT_ID,
+				environment_id: ENV1_ID,
+				job_type: "DETECT_DRIFT",
+				status: "SUCCESS",
+				config_snapshot: {},
+				execution_metadata: {
+					drift_posture: { in_sync: false, drifted: 2, unmanaged: 0, unmanaged_known: true, scanned_at: "2026-12-04T06:00:00.000Z" },
+				},
+				created_at: new Date("2026-12-04T06:00:00.000Z"),
+			},
 		]);
 		await db.insert(jobs).values([
 			{
@@ -232,7 +263,7 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 		const db = getServiceDb();
 		// jobs FK the project with onDelete:set-null, so remove them explicitly; deleting the
 		// project cascades environments + drift + security.
-		await db.delete(jobs).where(inArray(jobs.id, [PLAN_JOB_ID, WAIVER_JOB_ID, APPLIED_JOB_ID, FAILED_DEPLOY_ID]));
+		await db.delete(jobs).where(inArray(jobs.id, [PLAN_JOB_ID, WAIVER_JOB_ID, APPLIED_JOB_ID, FAILED_DEPLOY_ID, DRIFT_OK_ID, DRIFT_CHANGED_ID]));
 		await db.delete(applyApprovals).where(inArray(applyApprovals.id, [APPROVAL_ID]));
 		await db.delete(projects).where(inArray(projects.id, [PROJECT_ID]));
 		await db
@@ -337,5 +368,33 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 		const ev = await queryOrgEvidence(randomUUID(), [PROJECT_ID]);
 		expect(ev.rows).toEqual([]);
 		expect(ev.waivers).toEqual([]);
+	});
+
+	it("History lists the successful applies with a receipt, newest first, with the approval (S8)", async () => {
+		const page = await queryEvidenceHistoryPage(ORG_ID, [PROJECT_ID], ENV1_ID, { limit: 20 });
+		// The failed deploy is not an apply.
+		expect(page.rows.map((r) => r.jobId)).toEqual([APPLIED_JOB_ID]);
+		expect(page.rows[0]).toMatchObject({
+			at: "2026-12-01T10:07:00.000Z",
+			approval: { approvedBy: null, decidedAt: "2026-12-01T09:00:00.000Z" },
+			signed: Boolean(RECEIPT.signature),
+		});
+		expect(page.universeEmpty).toBe(false);
+		expect(page.nextCursor).toBeNull();
+	});
+
+	it("drift checks come oldest first, each matched or not (S7)", async () => {
+		const checks = await queryEvidenceDriftChecks(ORG_ID, [PROJECT_ID], ENV1_ID);
+		expect(checks.map((c) => [c.jobId, c.inSync, c.drifted])).toEqual([
+			[DRIFT_OK_ID, true, 0],
+			[DRIFT_CHANGED_ID, false, 2],
+		]);
+	});
+
+	it("History and drift checks read nothing for an environment outside the visible set, or of another org", async () => {
+		expect((await queryEvidenceHistoryPage(ORG_ID, [], ENV1_ID, { limit: 20 })).rows).toEqual([]);
+		expect((await queryEvidenceHistoryPage(randomUUID(), [PROJECT_ID], ENV1_ID, { limit: 20 })).rows).toEqual([]);
+		expect(await queryEvidenceDriftChecks(ORG_ID, [], ENV1_ID)).toEqual([]);
+		expect(await queryEvidenceDriftChecks(randomUUID(), [PROJECT_ID], ENV1_ID)).toEqual([]);
 	});
 });

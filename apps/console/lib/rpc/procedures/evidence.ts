@@ -10,6 +10,12 @@ import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
+import {
+	type EvidenceDriftCheck,
+	type EvidenceHistoryPage,
+	queryEvidenceDriftChecks,
+	queryEvidenceHistoryPage,
+} from "@/lib/queries/evidence-history";
 import { type EvidencePosturePage, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
 import {
 	KEYSET_DEFAULT_LIMIT,
@@ -113,6 +119,43 @@ export async function readOrgEvidenceWaivers(
 	return queryEvidenceWaiversPage(actor.orgId, projectIds, { cursor: input.cursor, limit: input.limit });
 }
 
+/** One environment's history: the environment, and the paging half over its applies. */
+const evidenceHistoryInput = z.object({ environmentId: z.string().uuid(), ...keysetPageInput("uuid") });
+
+/**
+ * One page of an environment's earlier applies, newest first (S8, lib/queries/evidence-history.ts), over the projects the reader may view — the same
+ * visibility as {@link readOrgEvidence}. Each apply carries the server's signature verdict (S6),
+ * decided against the trusted-key set read once for the page.
+ */
+export async function readEnvironmentHistory(input: z.infer<typeof evidenceHistoryInput>): Promise<EvidenceHistoryPage> {
+	const actor = await currentActor();
+	const projectIds = await viewableProjectIds(actor);
+	const page = await queryEvidenceHistoryPage(actor.orgId, projectIds, input.environmentId, {
+		cursor: input.cursor,
+		limit: input.limit,
+	});
+	if (page.rows.length === 0) return page;
+	const trusted = await authorize("view", { type: "org" })
+		.then((a) => readTrustedSigningKeys(a))
+		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
+	return {
+		...page,
+		rows: page.rows.map((row) => {
+			const v = verifyReceiptSignature(row.receipt, trusted);
+			return { ...row, signature: { ok: v.ok, verified: v.verified, trust: v.trust, keyId: v.key_id } };
+		}),
+	};
+}
+
+/** The environment a drift-check read is about. */
+const driftChecksInput = z.object({ environmentId: z.string().uuid() });
+
+/** An environment's recent drift checks, oldest first, for the tick strip (S7); same visibility. */
+export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChecksInput>): Promise<EvidenceDriftCheck[]> {
+	const actor = await currentActor();
+	return queryEvidenceDriftChecks(actor.orgId, await viewableProjectIds(actor), input.environmentId);
+}
+
 /**
  * The evidence domain's reads (ADR 0005 D1, #6126). `page` backs `/{org}/~/evidence`'s posture
  * table, keyset-paged (#7755): the route prefetches its first page in-process for the link's filters
@@ -122,4 +165,6 @@ export async function readOrgEvidenceWaivers(
 export const evidenceRouter = {
 	page: query.input(evidencePageInput).handler(({ input }) => readOrgEvidence(input)),
 	waivers: query.input(evidenceWaiversInput).handler(({ input }) => readOrgEvidenceWaivers(input)),
+	history: query.input(evidenceHistoryInput).handler(({ input }) => readEnvironmentHistory(input)),
+	driftChecks: query.input(driftChecksInput).handler(({ input }) => readEnvironmentDriftChecks(input)),
 };

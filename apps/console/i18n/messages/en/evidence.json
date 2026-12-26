@@ -196,7 +196,8 @@
 		"approvedBy": "Approved by {name}.",
 		"approvedSomeone": "Approved; the approver's name is not on record.",
 		"stillRuns": "Still runs what was applied on {day}",
-		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds."
+		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds.",
+		"history": "History"
 	},
 	"truth": {
 		"stopped": {
@@ -317,7 +318,9 @@
 		"how2": "Any Ed25519 tool can check that the signature matches the receipt's canonical JSON under that key.",
 		"how3": "The transparency log entry shows the receipt was recorded publicly at the time it says.",
 		"downloadKey": "Download public key",
-		"download": "Download receipt"
+		"download": "Download receipt",
+		"historicalMissingTitle": "That receipt is not in the history",
+		"historicalMissingDescription": "Open it again from History."
 	},
 	"checksWindow": {
 		"matchesNever": "Drift has never been checked here.",
@@ -399,7 +402,9 @@
 		"changedUnknown": "Changed; the attributes weren't recorded.",
 		"honesty": "Only the names of changed attributes are kept, never their values: values can hold secrets. A drift check compares what Alethia deployed with the cloud. It can't see resources created there by other means.",
 		"recheck": "Re-check now",
-		"redeploy": "Redeploy to restore…"
+		"redeploy": "Redeploy to restore…",
+		"firstDetected": "First detected",
+		"sinceApply": "Since the apply"
 	},
 	"exceptionWindow": {
 		"title": "Exception",
@@ -479,5 +484,36 @@
 			"submitEnds": "Queue deploy · ends {when}",
 			"queuedToast": "Deploy queued with an exception"
 		}
+	},
+	"ticks": {
+		"sentence": "{count, plural, one {# drift check} other {# drift checks}}, oldest first: {matched} matched, {changed} found changes.",
+		"tickMatched": "{when}: matched",
+		"tickChanged": "{when}: {count, plural, one {# change} other {# changes}} found",
+		"summaryMatched": "{count, plural, one {# check matched} other {# checks matched}}",
+		"summaryChanged": "{matched} matched, then {changed} found changes"
+	},
+	"historyWindow": {
+		"title": "History",
+		"loading": "Loading the applies",
+		"errorTitle": "The history could not be read",
+		"errorDescription": "The page behind is unaffected. Try again.",
+		"emptyTitle": "No applies with a receipt yet",
+		"emptyDescription": "Each successful deploy that seals a receipt is listed here, newest first.",
+		"inForce": "In force",
+		"deployedBy": "Deployed by {name}",
+		"deployedSomeone": "Deployed by a removed account",
+		"approvedBy": "approved by {name}",
+		"approvedSomeone": "approved",
+		"noApproval": "no approval needed",
+		"verdict": {
+			"pass": "checks passed",
+			"fail": "checks failed",
+			"warn": "checks warned",
+			"not_evaluable": "checks not evaluable"
+		},
+		"signedMatches": "signed",
+		"altered": "signature does not match",
+		"notSigned": "not signed",
+		"receipt": "Receipt"
 	}
 }

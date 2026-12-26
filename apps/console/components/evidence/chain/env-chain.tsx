@@ -25,6 +25,7 @@ import {
 	Eye,
 	FileSignature,
 	GitCompareArrows,
+	History,
 	ListChecks,
 	MoreHorizontal,
 	OctagonX,
@@ -38,15 +39,18 @@ import { toast } from "sonner";
 import { detectDriftAction, planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import type { EvidenceDriftCheck } from "@/lib/queries/evidence-history";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
+import { useEvidenceDriftChecks } from "@/lib/query/use-evidence-history";
 import { jobDetailHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
-import { stageLabel } from "../evidence-derive";
+import { inForceOf, stageLabel } from "../evidence-derive";
 import type { ModalKey } from "../evidence-url";
 import { middleTruncate, useCheckName } from "../modals/evidence-dialog";
 import { receiptStatement } from "../modals/receipt-dialog";
 import { type ChainModel, chainModel, type ChainStep as Step } from "./chain-model";
 import { ChainLink, ChainStep } from "./chain-step";
+import { TickStrip } from "./tick-strip";
 
 /** A provider's display name, or the raw value for one the label map does not know. */
 export function cloudLabel(provider: string | null): string {
@@ -75,6 +79,12 @@ export function EnvChain({
 	const router = useRouter();
 	const model = chainModel(row, now);
 	const stillRunsId = useId();
+	const live = inForceOf(row);
+	// The drift checks since the apply in force, for the ticks (S7). The page falls back to the last
+	// check alone while they load or when the read fails.
+	const driftChecks = useEvidenceDriftChecks(row.environmentId, Boolean(row.drift) && !row.destroyed);
+	const since = live?.at ?? null;
+	const checks = (driftChecks.data ?? []).filter((c) => !since || c.at >= since);
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
@@ -104,6 +114,13 @@ export function EnvChain({
 				}
 				description={place}
 				actions={
+					<div className="flex items-center gap-1">
+					{live ? (
+						<Button variant="ghost" size="sm" onClick={() => onOpen("history")}>
+							<History aria-hidden />
+							{t("history")}
+						</Button>
+					) : null}
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
@@ -122,6 +139,7 @@ export function EnvChain({
 							)}
 						</DropdownMenuContent>
 					</DropdownMenu>
+					</div>
 				}
 			/>
 
@@ -144,6 +162,7 @@ export function EnvChain({
 							last={i === model.steps.length - 1}
 							locale={locale}
 							onOpen={onOpen}
+							checks={checks}
 						/>
 					))}
 				</ol>
@@ -261,12 +280,15 @@ function StepView({
 	last,
 	locale,
 	onOpen,
+	checks = [],
 }: {
 	step: Step;
 	row: EvidenceListRow;
 	last: boolean;
 	locale: ReturnType<typeof useFormatLocale>;
 	onOpen: OpenWindow;
+	/** The drift checks since the apply in force, oldest first (S7); empty while unread. */
+	checks?: readonly EvidenceDriftCheck[];
 }) {
 	const t = useTranslations("evidence.chain");
 	const checkName = useCheckName();
@@ -378,6 +400,7 @@ function StepView({
 			return (
 				<ChainStep node="done" icon={<Eye />} title={t("keptChecking")} time={time(step.at)} srState={sr("done")} last={last}>
 					{t("keptBody", { when: formatRelative(step.at, undefined, locale) })}
+					<TickStrip checks={checks} className="mt-2" />
 				</ChainStep>
 			);
 		case "driftBreak":
@@ -391,6 +414,7 @@ function StepView({
 					last={last}
 				>
 					{t("breakBody", { count: step.count })}
+					<TickStrip checks={checks} className="mt-2" />
 					<ul className="mt-2 space-y-1">
 						{step.resources.slice(0, 4).map((d) => (
 							<li key={d.address} className="truncate">

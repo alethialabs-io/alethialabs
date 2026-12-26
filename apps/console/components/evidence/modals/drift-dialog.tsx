@@ -22,8 +22,11 @@ import { detectDriftAction, planEnvironmentAction } from "@/app/server/actions/c
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
+import { useEvidenceDriftChecks } from "@/lib/query/use-evidence-history";
 import { jobDetailHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
+import { TickStrip } from "../chain/tick-strip";
+import { inForceOf } from "../evidence-derive";
 import type { DriftMode } from "../evidence-url";
 import {
 	EvidenceDialog,
@@ -62,6 +65,11 @@ export function DriftDialog({
 	// A refusal (a viewer, a quota) is said inside the window, beside the button pressed.
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const resourcesId = useId();
+	// The checks since the apply in force (S7): first detected, and the ticks.
+	const checksRead = useEvidenceDriftChecks(row.environmentId, Boolean(drift) && !row.destroyed);
+	const since = inForceOf(row)?.at ?? null;
+	const checks = (checksRead.data ?? []).filter((c) => !since || c.at >= since);
+	const firstChanged = checks.find((c) => !c.inSync) ?? null;
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
 		successMessage: t("recheckQueued"),
@@ -160,6 +168,14 @@ export function DriftDialog({
 						{formatDate(drift.scannedAt, "datetime", undefined, locale)} ·{" "}
 						{formatRelative(drift.scannedAt, undefined, locale)}
 					</Fact>
+					{!drift.inSync && firstChanged ? (
+						<Fact term={t("firstDetected")}>{formatDate(firstChanged.at, "datetime", undefined, locale)}</Fact>
+					) : null}
+					{checks.length > 0 ? (
+						<Fact term={t("sinceApply")}>
+							<TickStrip checks={checks} />
+						</Fact>
+					) : null}
 				</FactGroup>
 				{changed.length > 0 ? (
 					<div role="group" aria-labelledby={resourcesId}>
