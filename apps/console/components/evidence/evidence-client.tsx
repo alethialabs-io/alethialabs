@@ -67,10 +67,15 @@ function isForbiddenRead(error: unknown): boolean {
 /** The row `env=` names among the loaded rows, else the first row. */
 function selectedRow(rows: readonly EvidenceListRow[], env: string | null): EvidenceListRow | null {
 	if (env) {
-		const hit = rows.find((r) => envParam(r) === env);
+		const hit = rows.find((r) => matchesEnv(r, env));
 		if (hit) return hit;
 	}
 	return rows[0] ?? null;
+}
+
+/** Whether `env` (a `project/environment` param, or an environment id from a link elsewhere) names `row`. */
+function matchesEnv(row: EvidenceListRow, env: string): boolean {
+	return envParam(row) === env || row.environmentId === env;
 }
 
 /** The Evidence page client (data comes hydrated from the route's prefetch). */
@@ -192,7 +197,9 @@ export function EvidenceClient() {
 			)}
 
 			<EvidenceModals
-				row={selected}
+				// A window opens over the environment the address names, never over a stand-in: a link
+				// to an environment not among the loaded rows opens nothing rather than another's receipt.
+				row={selected && (!view.env || matchesEnv(selected, view.env)) ? selected : null}
 				org={org}
 				view={view}
 				now={now}

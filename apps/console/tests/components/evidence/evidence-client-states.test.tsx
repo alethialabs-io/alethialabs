@@ -251,6 +251,22 @@ describe("EvidenceClient — the two panes", () => {
 		expect(dialog).toHaveTextContent("No receipt yet");
 	});
 
+	it("a link naming an environment that is not among the rows opens no window over another one", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		nav.search = "env=00000000-0000-4000-8000-0000000000ff&open=receipt";
+		renderPage(result(1));
+		await settle();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("`env=` also takes the environment id a link elsewhere carries", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		nav.search = "env=00000000-0000-4000-8000-000000000001&open=receipt";
+		renderPage(result(1));
+		await settle();
+		expect(await screen.findByRole("dialog", undefined, { timeout: 5000 })).toHaveTextContent("No receipt yet");
+	});
+
 	it("an unknown `open=` value opens nothing", async () => {
 		rpc.handlers["evidence.page"] = () => new Promise(() => {});
 		nav.search = "open=nope";
