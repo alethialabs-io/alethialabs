@@ -417,6 +417,15 @@
 		"sealedValue": "The receipt of this deploy.",
 		"openReceipt": "Open receipt",
 		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed.",
-		"close": "Close"
+		"close": "Close",
+		"end": "End exception…",
+		"endTitle": "End this exception",
+		"back": "Back",
+		"endLead": "Ending it takes effect now and cannot be undone.",
+		"endDetail": "Nothing changes in the running environment. The next deploy stops on this check unless the design is fixed. The exception stays on record, with who ended it and why.",
+		"noteLabel": "Note (optional)",
+		"notePlaceholder": "Why it ends now, for the activity log",
+		"endConfirm": "End exception",
+		"endedToast": "Exception ended"
 	}
 }

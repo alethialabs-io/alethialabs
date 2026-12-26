@@ -166,9 +166,11 @@ export interface EvidenceWaiver {
 	by: string;
 	/** RFC3339 expiry, or null for an open-ended waiver. */
 	expiry: string | null;
-	/** Still in force: no expiry, or one that parses and is in the future (decided in SQL, `waiverInForce`). */
+	/** Still in force: not ended, and no expiry or one that parses and is in the future (`waiverInForce`). */
 	active: boolean;
 	createdAt: string;
+	/** When someone ended it early, and their note; absent while it was not ended. */
+	ended?: { at: string; by: string; note: string | null };
 }
 
 /** Headline counters for the Evidence surface. */
@@ -232,8 +234,11 @@ const overrideExpiry = sql`(${jobs.verify_override} ->> 'expiry')`;
  * `new Date("junk") > now` is false). `CASE`, not `AND`: Postgres does not promise to evaluate an
  * `AND`'s operands in order, and the cast raises on a value that does not parse; a `CASE` arm runs
  * only when its condition held. `pg_input_is_valid` is Postgres 16+; every deployment runs 17.
+ * An exception someone ENDED (`ended_at` set, `endExceptionAction`) is not in force from then on,
+ * whatever its expiry says: ending is a one-way door, as the runner's `Override.Covers` reads it.
  */
 const waiverInForce = sql<boolean>`(case
+	when coalesce(${jobs.verify_override} ->> 'ended_at', '') <> '' then false
 	when coalesce(${overrideExpiry}, '') = '' then true
 	when pg_input_is_valid(${overrideExpiry}, 'timestamptz') then (${overrideExpiry})::timestamptz > now()
 	else false
@@ -292,6 +297,7 @@ function toWaiver(w: WaiverRead): EvidenceWaiver {
 		expiry: o?.expiry ? o.expiry : null,
 		active: w.active,
 		createdAt: w.createdAt.toISOString(),
+		...(o?.ended_at ? { ended: { at: o.ended_at, by: o.ended_by ?? "", note: o.ended_note ?? null } } : {}),
 	};
 }
 
