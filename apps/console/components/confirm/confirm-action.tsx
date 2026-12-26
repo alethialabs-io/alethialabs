@@ -70,6 +70,12 @@ interface ConfirmActionBase {
 	confirmLabel: string;
 	/** The primary button's text while the action runs. */
 	pendingLabel?: string;
+	/**
+	 * The safe button's text, when "Cancel" would be ambiguous — a dialog about cancelling a job says
+	 * what keeping it means ("Keep it running"). Defaults to the shared "Cancel"; the typed `destroy`
+	 * confirmation always keeps it.
+	 */
+	cancelLabel?: string;
 	severity: ConfirmSeverity;
 	/**
 	 * What must be resolved before this can be confirmed (#6927): rendered between the description and
@@ -116,6 +122,7 @@ export function ConfirmAction<V = never>({
 	description,
 	confirmLabel,
 	pendingLabel,
+	cancelLabel,
 	severity,
 	gate,
 	gateLabel,
@@ -219,7 +226,7 @@ export function ConfirmAction<V = never>({
 					/>
 				) : (
 					<AlertDialogFooter>
-						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
+						<AlertDialogCancel disabled={pending}>{cancelLabel ?? t("cancel")}</AlertDialogCancel>
 						<Button
 							variant="destructive"
 							disabled={pending || blocked}

@@ -121,3 +121,43 @@ export function hasReceipt(job: Pick<PaneJob, "job_type" | "status" | "destroy_p
 	if (job.job_type === "PLAN") return !job.destroy_plan;
 	return job.job_type === "DEPLOY" || job.job_type === "DESTROY";
 }
+
+/** How far a running apply has got, from the runner's per-resource record (S8). */
+export interface ApplyProgress {
+	applied: number;
+	total: number;
+	/** The resource being changed now, or null between resources. */
+	applying: string | null;
+}
+
+/** Whether a value is a plain JSON object. */
+function isObject(v: unknown): v is { [key: string]: unknown } {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * `execution_metadata.apply_result` as progress, or null when the runner recorded none (one that
+ * predates S8, or an apply that has not begun).
+ */
+export function applyProgressOf(metadata: unknown): ApplyProgress | null {
+	if (!isObject(metadata) || !isObject(metadata.apply_result)) return null;
+	const resources = metadata.apply_result.resources;
+	if (!Array.isArray(resources) || resources.length === 0) return null;
+	let applied = 0;
+	let applying: string | null = null;
+	for (const r of resources) {
+		if (!isObject(r)) continue;
+		if (r.state === "applied") applied++;
+		else if (r.state === "applying" && applying === null && typeof r.address === "string") applying = r.address;
+	}
+	return { applied, total: resources.length, applying };
+}
+
+/** Which cancel a live job gets (§4): its copy, its safe button, and whether it is mid-apply. */
+export type CancelKind = "queued" | "reading" | "applying";
+
+/** The cancel kind of a live job, from its status and the phase its log is in. */
+export function runStageOf(status: string, phase: string | null): CancelKind {
+	if (status === "QUEUED") return "queued";
+	return phase === "apply" || phase === "configure" ? "applying" : "reading";
+}

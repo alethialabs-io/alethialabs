@@ -285,9 +285,13 @@ async function cancel(jobId: string): Promise<null> {
 		case "no-target":
 			throw new ActionRefusal("not-found", "This job's runner or project no longer exists, so it can't be cancelled here.");
 		case "not-cancellable":
+			// The usual way here is a race: the job finished between the dialog opening and the click
+			// (Jobs design §4). Say that plainly; anything else keeps the status-named refusal.
 			throw new ActionRefusal(
 				"conflict",
-				`This job is ${outcome.status.toLowerCase()} — only a queued or running job can be cancelled.`,
+				["SUCCESS", "FAILED", "CANCELLED"].includes(outcome.status)
+					? "It had already finished, so nothing was cancelled."
+					: `This job is ${outcome.status.toLowerCase()} — only a queued or running job can be cancelled.`,
 			);
 	}
 }

@@ -193,7 +193,23 @@
 			"managed": "Alethia-hosted",
 			"unknown": "Runner"
 		},
-		"goToLine": "Go to line {line}"
+		"goToLine": "Go to line {line}",
+		"cancelReading": "The job has started, but nothing has been applied yet: a plan only reads. Its runner is told to stop, and the job is marked cancelled. A cancelled job can't be resumed; running it again starts a new one.",
+		"cancelApplying": "The runner is applying changes. Cancelling interrupts it: it finishes the resource it is changing, writes state and releases the lock. If it can't stop cleanly, the environment is marked for reconciliation and you get an alert.",
+		"cancelApplyTitle": "Cancel this deploy?",
+		"cancelApplyConfirm": "Cancel deploy",
+		"keepQueued": "Keep it queued",
+		"keepRunning": "Keep it running",
+		"cancelFactsLabel": "Where the deploy stands",
+		"cancelFactApplied": "Applied so far",
+		"cancelFactAppliedValue": "{applied} of {total} resources",
+		"cancelFactUnknown": "Not recorded by this runner",
+		"cancelFactInProgress": "In progress",
+		"cancelFactRolledBack": "Rolled back",
+		"cancelFactNothing": "Nothing. What was applied stays applied.",
+		"cancelFactAfter": "Afterwards",
+		"cancelFactReplan": "Re-plan to see what is left to do.",
+		"cancelAcknowledge": "I understand this leaves {environment} partly changed until it is planned and deployed again."
 	},
 	"approval": {
 		"waitingTitle": "Waiting for approval",
@@ -582,7 +598,17 @@
 			"unmanagedNotChecked": "Not checked: resources created in the cloud outside OpenTofu. A refresh-only plan cannot see them."
 		},
 		"replanDriftDescription": "Queues a plan of {environment} from the project's current configuration. It shows exactly what a deploy would restore; nothing changes until you deploy it.",
-		"thisEnvironment": "this environment"
+		"thisEnvironment": "this environment",
+		"deployEllipsis": "Deploy…",
+		"backTo": "Back to {id}",
+		"replanFactsLabel": "What the new plan uses",
+		"replanDesign": "Design",
+		"replanDesignSame": "Unchanged since this job, so the new plan uses the same design.",
+		"replanDesignChanged": "{count, plural, one {Saved once} other {Saved # times}} since this job, last {when}. The new plan uses the design as it is now.",
+		"replanRunner": "Runs on",
+		"replanRunnerAny": "Any available runner",
+		"replanAfter": "Afterwards",
+		"replanAfterProduction": "This is production: deploying the new plan may need an approval."
 	},
 	"approvalTab": {
 		"someone": "Someone",
@@ -646,5 +672,31 @@
 		"factWindow": "Window",
 		"windowValue": "{minutes, plural, one {# minute} other {# minutes}} (organization setting)",
 		"openFull": "Open the full review in Approvals"
+	},
+	"deployDialog": {
+		"title": "Deploy this plan?",
+		"description": "This carries out exactly the reviewed plan.",
+		"changes": "Changes",
+		"noChanges": "No changes",
+		"kinds": {
+			"create": "{count} to add",
+			"update": "{count} to change",
+			"replace": "{count} to replace",
+			"delete": "{count} to destroy"
+		},
+		"cost": "Monthly cost",
+		"checks": "Checks",
+		"checksFailed": "{count, plural, one {# check failed} other {# checks failed}}",
+		"checksPassed": "{count, plural, one {# check passed} other {All # checks passed}}",
+		"digest": "Plan digest",
+		"runOn": "Run it on",
+		"anyRunner": "Any available runner",
+		"recommended": "Recommended",
+		"runnerOffline": "Offline, so it can't take the plan",
+		"runnerDraining": "Draining, so it takes no new jobs",
+		"approval": "Your click is the approval; it is recorded with your name on the receipt.",
+		"keep": "Not now",
+		"deploy": "Deploy",
+		"deploying": "Queuing…"
 	}
 }

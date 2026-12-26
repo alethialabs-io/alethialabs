@@ -310,7 +310,8 @@ describe("cancelJob — the shared cancel, mapped to the mutation contract", () 
 
 	it.each([
 		[{ kind: "not-found" }, { kind: "not-found", message: "Job not found." }],
-		[{ kind: "not-cancellable", status: "SUCCESS" }, { kind: "conflict", message: "This job is success — only a queued or running job can be cancelled." }],
+		[{ kind: "not-cancellable", status: "SUCCESS" }, { kind: "conflict", message: "It had already finished, so nothing was cancelled." }],
+		[{ kind: "not-cancellable", status: "PENDING_APPROVAL" }, { kind: "conflict", message: "This job is pending_approval — only a queued or running job can be cancelled." }],
 		[{ kind: "no-target" }, { kind: "not-found", message: "This job's runner or project no longer exists, so it can't be cancelled here." }],
 	] as const)("maps %o to a refusal the user can read", async (outcome, error) => {
 		vi.mocked(cancelJobAs).mockResolvedValue(outcome);

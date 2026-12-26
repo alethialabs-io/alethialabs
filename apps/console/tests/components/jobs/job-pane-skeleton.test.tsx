@@ -32,7 +32,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/use-job-log-stream", () => ({
 	useJobLogStream: () => ({ logs: [], state: null, reconnect: () => {}, complete: true }),
 }));
-vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
 import JobDetailLoading from "@/app/(private)/[org]/~/jobs/[id]/loading";
 import { JobPane } from "@/components/jobs/workspace/job-pane";

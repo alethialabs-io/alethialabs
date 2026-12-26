@@ -13,7 +13,6 @@
 
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const applyPlan = vi.fn();
@@ -37,24 +36,23 @@ vi.mock("next/navigation", () => ({
 vi.mock("sonner", () => ({
 	toast: { error: (...a: unknown[]) => toastError(...a), success: (...a: unknown[]) => toastSuccess(...a) },
 }));
+/** The log rows the pane streams; a test sets them to put a running job in a phase. */
+let streamLogs: { id: number; log_chunk: string; stream_type: string; created_at: string }[] = [];
 vi.mock("@/hooks/use-job-log-stream", () => ({
-	useJobLogStream: () => ({ logs: [], state: null, reconnect: () => {}, complete: true }),
+	useJobLogStream: () => ({ logs: streamLogs, state: null, reconnect: () => {}, complete: false }),
 }));
-// The runner picker is its own component's subject: here it is one button that confirms with
-// "any runner", which is what the real popover reports.
-vi.mock("@/components/runners/runner-select-popover", () => ({
-	RunnerSelectPopover: ({
-		onConfirm,
-		disabled,
-	}: {
-		trigger: ReactNode;
-		disabled?: boolean;
-		onConfirm: (runnerId: string | null) => void;
-	}) => (
-		<button type="button" disabled={disabled} onClick={() => onConfirm(null)}>
-			Apply
-		</button>
-	),
+// The org's runners, as the Deploy dialog's "Run it on" list reads them: one online, one offline.
+vi.mock("@/lib/query/use-runners-query", () => ({
+	useRunnersQuery: () => ({
+		data: {
+			runners: [
+				{ id: "runner-a", name: "eu-runner", status: "ONLINE", is_default: false },
+				{ id: "runner-b", name: "old-runner", status: "OFFLINE", is_default: false },
+			],
+		},
+		isError: false,
+		refetch: vi.fn(),
+	}),
 }));
 
 import { projectHref } from "@/lib/routing";
@@ -74,32 +72,127 @@ function renderPage(job: Record<string, unknown> = PLAN) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	streamLogs = [];
 });
 
+/** A running deploy whose log has reached `phase`, with `applied` of three resources applied. */
+function runningDeploy(phase: string, stage = "production", applied = 1) {
+	streamLogs = [{ id: 1, log_chunk: `::phase ${phase} 2026-12-26T13:00:00Z\n`, stream_type: "SYSTEM", created_at: "2026-12-26T13:00:00Z" }];
+	const states = ["applied", "applying", "pending"].map((state, i) => (i < applied ? "applied" : state));
+	return paneJob({
+		job_type: "DEPLOY",
+		status: "PROCESSING",
+		environment_stage: stage,
+		plan_job_id: "22222222-2222-4222-8222-222222222222",
+		execution_metadata: {
+			apply_result: { resources: ["a.one", "a.two", "a.three"].map((address, i) => ({ address, state: states[i] })) },
+		},
+	});
+}
+
+describe("Job pane — Cancel", () => {
+	it("a queued job: nothing has changed, and the safe button keeps it queued", async () => {
+		const user = userEvent.setup();
+		renderPage(paneJob({ job_type: "DEPLOY", status: "QUEUED" }));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("never runs");
+		expect(within(dialog).getByRole("button", { name: "Keep it queued" })).toBeInTheDocument();
+	});
+
+	it("before any apply: a plan only reads, and the safe button keeps it running", async () => {
+		const user = userEvent.setup();
+		renderPage(runningDeploy("plan"));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("a plan only reads");
+		expect(within(dialog).getByRole("button", { name: "Keep it running" })).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "Cancel job" })).toBeEnabled();
+	});
+
+	it("mid-apply in production: says what is applied and in progress, and asks for the acknowledgement first", async () => {
+		const user = userEvent.setup();
+		renderPage(runningDeploy("apply"));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("Cancel this deploy?");
+		expect(dialog).toHaveTextContent("1 of 3 resources");
+		expect(dialog).toHaveTextContent("a.two");
+		const confirm = within(dialog).getByRole("button", { name: "Cancel deploy" });
+		expect(confirm).toBeDisabled();
+		await user.click(within(dialog).getByRole("checkbox"));
+		expect(confirm).toBeEnabled();
+	});
+
+	it("mid-apply outside production: the facts, and no acknowledgement to tick", async () => {
+		const user = userEvent.setup();
+		renderPage(runningDeploy("apply", "staging"));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(within(dialog).queryByRole("checkbox")).toBeNull();
+		expect(within(dialog).getByRole("button", { name: "Cancel deploy" })).toBeEnabled();
+	});
+});
+
+/** Opens the Deploy dialog from the header and returns it. */
+async function openDeploy(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(screen.getByRole("button", { name: "Deploy…" }));
+	return screen.findByRole("dialog");
+}
+
 describe("Job pane — Deploy", () => {
-	it("shows the refusal's own sentence, stays on the page, and leaves Apply usable", async () => {
+	it("asks first: the click alone deploys nothing, and the dialog opens on its safe button", async () => {
+		const user = userEvent.setup();
+		renderPage();
+
+		const dialog = await openDeploy(user);
+		expect(applyPlan).not.toHaveBeenCalled();
+		expect(dialog).toHaveTextContent("Your click is the approval");
+		expect(within(dialog).getByRole("button", { name: "Not now" })).toHaveFocus();
+	});
+
+	it("lists where it can run: any runner by default, an offline one shown but not choosable", async () => {
+		const user = userEvent.setup();
+		renderPage();
+
+		const dialog = await openDeploy(user);
+		expect(within(dialog).getByRole("radio", { name: /Any available runner/ })).toBeChecked();
+		expect(within(dialog).getByRole("radio", { name: /old-runner/ })).toBeDisabled();
+		expect(dialog).toHaveTextContent("Offline, so it can't take the plan");
+		await user.click(within(dialog).getByRole("radio", { name: /eu-runner/ }));
+		applyPlan.mockResolvedValue({ ok: true, data: { jobId: "job-deploy-9" } });
+		await user.click(within(dialog).getByRole("button", { name: "Deploy" }));
+		expect(applyPlan).toHaveBeenCalledWith({ planJobId: JOB_ID, runnerId: "runner-a" });
+	});
+
+	it("shows the refusal's own sentence, stays on the page, and leaves Deploy usable", async () => {
 		applyPlan.mockResolvedValue({ ok: false, error: { kind: "conflict", message: NO_ACCOUNT } });
 		const user = userEvent.setup();
 		renderPage();
 
-		await user.click(screen.getByRole("button", { name: "Apply" }));
+		const dialog = await openDeploy(user);
+		await user.click(within(dialog).getByRole("button", { name: "Deploy" }));
 
 		await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith(NO_ACCOUNT));
 		// The plan job and the runner only: the server reads the project and the environment from it.
 		expect(applyPlan).toHaveBeenCalledWith({ planJobId: JOB_ID, runnerId: null });
 		expect(toastSuccess).not.toHaveBeenCalled();
-		await vi.waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled());
+		await vi.waitFor(() => expect(within(dialog).getByRole("button", { name: "Deploy" })).toBeEnabled());
 	});
 
-	it("goes to the new deploy job when the apply is accepted, and refreshes the jobs reads", async () => {
+	it("goes to the new deploy job when accepted, offers the way back, and refreshes the jobs reads", async () => {
 		applyPlan.mockResolvedValue({ ok: true, data: { jobId: "job-deploy-9" } });
 		const user = userEvent.setup();
 		const { invalidate, onQueued } = renderPage();
 
-		await user.click(screen.getByRole("button", { name: "Apply" }));
+		const dialog = await openDeploy(user);
+		await user.click(within(dialog).getByRole("button", { name: "Deploy" }));
 
 		await vi.waitFor(() => expect(onQueued).toHaveBeenCalledWith("job-deploy-9"));
-		expect(toastSuccess).toHaveBeenCalledWith("Deploy job created");
+		expect(toastSuccess).toHaveBeenCalledWith(
+			"Deploy job created",
+			expect.objectContaining({ action: expect.objectContaining({ label: `Back to ${JOB_ID.slice(0, 8)}` }) }),
+		);
 		expect(toastError).not.toHaveBeenCalled();
 		await vi.waitFor(() =>
 			expect(invalidate).toHaveBeenCalledWith({ queryKey: orpc.jobs.key() }),
@@ -112,8 +205,9 @@ describe("Job pane — Deploy", () => {
 		const user = userEvent.setup();
 		renderPage();
 
-		await user.click(screen.getByRole("button", { name: "Apply" }));
-		await vi.waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled());
+		const dialog = await openDeploy(user);
+		await user.click(within(dialog).getByRole("button", { name: "Deploy" }));
+		await vi.waitFor(() => expect(within(dialog).getByRole("button", { name: "Queuing…" })).toBeDisabled());
 		settle({ ok: true, data: { jobId: "job-deploy-9" } });
 		expect(applyPlan).toHaveBeenCalledTimes(1);
 	});
@@ -149,7 +243,17 @@ describe("Job pane — Re-plan", () => {
 
 		expect(rerunJob).toHaveBeenCalledWith({ jobId: JOB_ID });
 		await vi.waitFor(() => expect(onQueued).toHaveBeenCalledWith("job-rerun-2"));
-		expect(toastSuccess).toHaveBeenCalledWith("Job re-queued");
+		expect(toastSuccess).toHaveBeenCalledWith("Job re-queued", expect.objectContaining({ action: expect.anything() }));
+	});
+
+	it("says whether the design moved since this job, and where the new plan runs", async () => {
+		const user = userEvent.setup();
+		renderJobPane(FAILED_PLAN, { designSince: { writes: 2, last_at: new Date(Date.now() - 3_600_000).toISOString() } });
+
+		await user.click(screen.getByRole("button", { name: "Re-plan" }));
+		const facts = within(await screen.findByRole("alertdialog")).getByRole("region", { name: "What the new plan uses" });
+		expect(facts).toHaveTextContent("Saved 2 times since this job");
+		expect(facts).toHaveTextContent("Any available runner");
 	});
 
 	it("offers no Re-plan on a finished DESTROY", () => {
