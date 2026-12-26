@@ -8,6 +8,7 @@ import { DEFAULT_JOBS_FILTERS, normalizeJobsQuery } from "@/components/jobs/jobs
 import { filterStateFromUrl, type ParamReader } from "@/lib/query/filter-url-codec";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
+import { z } from "zod";
 
 /**
  * Both jobs routes' prefetch, shared so the two cannot drift apart: the FIRST page of `jobs.page`
@@ -28,4 +29,22 @@ export async function prefetchJobsList(queryClient: QueryClient, params: ParamRe
 			retry: retryUnlessRefused,
 		}),
 	);
+}
+
+/**
+ * Prefetches what the job pane reads on first paint: the job and the head of its log. A job the
+ * reader cannot see settles as a refusal or `null` in the cache, which the pane renders.
+ */
+export async function prefetchJobPane(queryClient: QueryClient, jobId: string) {
+	const rpc = serverOrpc();
+	await Promise.all([
+		queryClient.prefetchQuery(rpc.jobs.detail.queryOptions({ input: { id: jobId } })),
+		queryClient.prefetchQuery(rpc.jobs.logsHead.queryOptions({ input: { id: jobId } })),
+	]);
+}
+
+/** The selected job of a list link (`?job=<uuid>`), or null — a malformed id prefetches nothing. */
+export function selectedJobOf(params: ParamReader): string | null {
+	const job = params.get("job");
+	return job !== null && z.uuid().safeParse(job).success ? job : null;
 }

@@ -5,7 +5,7 @@
 // row is the one-row `ListToolbar`, and the skeleton is its `ListToolbarSkeleton`, built from the
 // same layout classes. jsdom has no layout, so what is pinned here is that the skeleton draws ONE
 // placeholder per control the list renders — the search, each facet (the Project facet exactly when
-// the list has one), the two range controls — no description line, and the same table columns, on
+// the list has one), the two range controls — no description line, and the list's row frame, on
 // both routes.
 
 import { render } from "@testing-library/react";
@@ -14,6 +14,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const page = vi.hoisted((): { current: Record<string, unknown> } => ({ current: {} }));
 vi.mock("@/lib/query/use-keyset-list", () => ({ useKeysetList: () => page.current }));
 vi.mock("@/lib/query/use-activity-query", () => ({ useMembersQuery: () => ({ data: [], isPending: false }) }));
+// The workspace mounts the job pane, whose actions are server actions; none is called here.
+vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme" }),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -75,9 +77,9 @@ function skeletonToolbarOf(root: HTMLElement): HTMLElement {
 }
 
 describe.each([
-	{ route: "the org list", projectId: undefined, showProject: true, columns: 6, facets: 5 },
-	{ route: "a project's list", projectId: "proj-1", showProject: false, columns: 5, facets: 4 },
-])("jobs list skeleton — $route", ({ projectId, showProject, columns, facets }) => {
+	{ route: "the org list", projectId: undefined, showProject: true, facets: 5 },
+	{ route: "a project's list", projectId: "proj-1", showProject: false, facets: 4 },
+])("jobs list skeleton — $route", ({ projectId, showProject, facets }) => {
 	it("draws one placeholder per toolbar control the list renders, and no description line", () => {
 		const skeleton = render(<JobsListSkeleton showProject={showProject} />);
 		const drawn = skeletonToolbarOf(skeleton.container);
@@ -101,17 +103,16 @@ describe.each([
 		const labels = [...toolbarOf(container).querySelectorAll('[data-slot="facet-filter"] button')].map((b) =>
 			(b.textContent ?? "").trim(),
 		);
-		expect(labels).toEqual(showProject ? ["Author", "Environment", "Project", "Status", "Type"] : ["Author", "Environment", "Status", "Type"]);
+		expect(labels).toEqual(
+			showProject ? ["Type", "Status", "Project", "Environment", "Started by"] : ["Type", "Status", "Environment", "Started by"],
+		);
 	});
 
-	it("draws the table frame with the list's column count", () => {
+	it("draws two-line row placeholders in the list's own bordered frame", () => {
 		const skeleton = render(<JobsListSkeleton showProject={showProject} />);
-		const drawn = skeleton.container.querySelectorAll('[data-slot="data-table-skeleton"] thead th').length;
-		skeleton.unmount();
-		expect(drawn).toBe(columns);
-
-		const list = render(<JobsClient projectId={projectId} />);
-		expect(list.container.querySelectorAll("thead th")).toHaveLength(drawn);
+		const frame = skeleton.container.querySelector('[data-slot="jobs-list-rows-skeleton"]');
+		expect(frame?.querySelectorAll('[data-part="row"]')).toHaveLength(11);
+		expect(skeleton.container.querySelector("thead")).toBeNull();
 	});
 
 	it("is inert and busy: nothing in it can be focused or used while the route loads", () => {

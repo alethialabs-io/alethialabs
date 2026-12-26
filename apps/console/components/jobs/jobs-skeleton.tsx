@@ -2,32 +2,93 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Both jobs routes' `loading.tsx` (server components) render it with one boolean prop, which is all
-// that crosses the boundary.
+// The jobs routes' `loading.tsx` (server components) render these with at most one boolean prop,
+// which is all that crosses the boundary.
 
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
-import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
+import { Skeleton } from "@repo/ui/skeleton";
+import { cn } from "@repo/ui/utils";
+import { PaneSkeleton } from "@/components/jobs/workspace/pane-skeleton";
+import { JOB_VIEWPORT_HEIGHT } from "@/components/jobs/workspace/layout";
+
+/** How many row placeholders the skeleton draws: a screenful. */
+const LIST_SKELETON_ROWS = 11;
+
+/** The list's rows: two-line placeholders (icon, type and target; status and time). */
+function RowsSkeleton() {
+	return (
+		<div data-slot="jobs-list-rows-skeleton">
+			{Array.from({ length: LIST_SKELETON_ROWS }, (_, i) => (
+				<div key={i} data-part="row" className="flex gap-3 border-b border-border/40 px-3.5 py-2.5">
+					<Skeleton className="mt-0.5 size-4 shrink-0" />
+					<div className="flex flex-1 flex-col gap-1.5">
+						<Skeleton className="h-3.5" style={{ width: `${55 + ((i * 13) % 30)}%` }} />
+						<Skeleton className="h-3" style={{ width: `${30 + ((i * 17) % 30)}%` }} />
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
 
 /**
- * The loading form of the jobs list (`JobsClient`), in the order and the boxes it renders:
+ * The loading form of the jobs workspace (`JobsClient`), in the order and the boxes it renders:
  *
- * - the one-row `ListToolbar` — the search, one placeholder per facet (Author, Environment, Project
- *   on the org route only, Status, Type) and the two range controls `JobsRangeControls` renders (the
- *   quick range, then the date range). No count (the list standard carries no list sizes) and no
- *   description line (polish-wave spec §3, #7738);
- * - the table — Type, Status, Project (org route only), Runner, Environment, Initiated. It grows
- *   with the page, as the list's does (the keyset footer's scroll sentinel watches the viewport, so
- *   the list has no fixed-height scroll frame); the rows landing extend it downward and move
- *   nothing above or beside it.
+ * - the frame: the workspace cancels the shell's padding and is one screen tall (`layout.ts`), so
+ *   the skeleton does too and the swap does not shift;
+ * - the one-row `ListToolbar` — the search, one placeholder per facet (Type, Status, Project on the
+ *   org route only, Environment, Started by) and the two range controls `JobsRangeControls` renders
+ *   (the quick range, then the date range). No count (the list standard carries no list sizes) and
+ *   no description line (polish-wave spec §3, #7738);
+ * - the list column (372px at 1440, 300px at 1024, the whole width on a phone) of two-line row
+ *   placeholders, and the pane beside it, empty — which job the link selects is not known here.
  *
- * `showProject` is false on a project's own jobs route, which drops the Project facet and column
- * exactly as `JobsClient` does when given a `projectId`.
+ * `showProject` is false on a project's own jobs route, which drops the Project facet exactly as
+ * `JobsClient` does when given a `projectId`.
  */
 export function JobsListSkeleton({ showProject = true }: { showProject?: boolean }) {
 	return (
-		<div className="space-y-6" aria-busy inert data-slot="jobs-list-skeleton">
-			<ListToolbarSkeleton facets={showProject ? 5 : 4} dateRange={2} />
-			<DataTableSkeleton columns={showProject ? 6 : 5} rows={11} />
+		<div
+			className={cn("-m-4 flex flex-col sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			aria-busy
+			inert
+			data-slot="jobs-list-skeleton"
+		>
+			<div className="shrink-0 border-b border-border/40 px-4 py-3 sm:px-6">
+				<ListToolbarSkeleton facets={showProject ? 5 : 4} dateRange={2} />
+			</div>
+			<div className="flex min-h-0 flex-1">
+				<div className="w-full shrink-0 overflow-hidden border-r border-border/40 md:w-[300px] xl:w-[372px]">
+					<RowsSkeleton />
+				</div>
+				<div className="min-w-0 flex-1 max-md:hidden" />
+			</div>
+		</div>
+	);
+}
+
+/**
+ * The loading form of a job as a page (`/~/jobs/<id>`): the list as its 56px rail of type icons,
+ * and the pane's skeleton beside it (`PaneSkeleton`, the pane's own loading form).
+ */
+export function JobsFocusSkeleton() {
+	return (
+		<div
+			className={cn("-m-4 flex sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			aria-busy
+			inert
+			data-slot="job-detail-skeleton"
+		>
+			<div className="w-14 shrink-0 overflow-hidden border-r border-border/40 max-md:hidden" data-slot="jobs-rail-skeleton">
+				{Array.from({ length: LIST_SKELETON_ROWS }, (_, i) => (
+					<div key={i} className="flex justify-center border-b border-border/40 py-2.5">
+						<Skeleton className="size-4" />
+					</div>
+				))}
+			</div>
+			<div className="min-w-0 flex-1">
+				<PaneSkeleton />
+			</div>
 		</div>
 	);
 }

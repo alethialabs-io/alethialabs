@@ -8,17 +8,29 @@
 // list standard's keyset contract (#7483): `useKeysetList` + `<DataTable keyset>` + its
 // `ListFooter`, so every job in the scope is reachable by scrolling, and no count is shown.
 //
+// THE PAGE IS THE SPLIT TRIAGE WORKSPACE of the Jobs final design (2026-12-26, §0–§1): the list on
+// the left — a listbox of two-line rows in groups: Needs attention (the first page's pinned read,
+// ranked by lib/jobs/attention.ts), Running now, then one group per day with passed scheduled
+// checks folded (`checks=1`) — and the selected job's pane on the right (`?job=`). "Open as a page"
+// (E) moves to `/~/jobs/<id>`, where this same component draws the list as a 56px rail beside the
+// pane (`focusJobId`). The filters ride along both ways, so the rail is the list that was on screen.
+//
+// A dialog is in the link too (`confirm=`): opening one pushes a history entry, so Back closes it.
+//
 // LIVE. A job that changes is a `jobs` hint on the org's change stream, which invalidates
 // `orpc.jobs.page.key()` — a prefix of this list's infinite key (lib/query/topics.ts). TanStack then
 // re-reads the loaded pages in order from page one, each with the cursor the page before it now
 // ends on, so a job inserted at the top shifts the boundaries instead of breaking them; the join
 // keeps each job id once (`useKeysetList`), so a job seen on two pages mid-refetch is drawn once.
 
-import { DataTable } from "@/components/data-table";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
-import { buildJobColumns, jobHref } from "@/components/jobs/columns";
-import type { JobAuthorInfo } from "@/components/jobs/job-author";
+import { JobList } from "@/components/jobs/workspace/job-list";
+import { JobPane } from "@/components/jobs/workspace/job-pane";
+import { patchWorkspaceParams, useWorkspaceParams, type WorkspaceConfirm } from "@/components/jobs/workspace/use-workspace-params";
+import { JOB_VIEWPORT_HEIGHT } from "@/components/jobs/workspace/layout";
+import { ListFooter } from "@/components/list/list-footer";
+import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
 import { DEFAULT_JOBS_FILTERS, jobsRangeWindow, normalizeJobsQuery } from "@/components/jobs/jobs-query";
 import { displayName } from "@/lib/user-display";
@@ -37,24 +49,26 @@ import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
-import { TooltipProvider } from "@repo/ui/tooltip";
-import { cn } from "@repo/ui/utils";
 import { ClipboardList } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { cn } from "@repo/ui/utils";
 
 /**
- * Jobs list UI. Filters live in the jobs filter store (URL-synced, the date range included); rows
- * and facet counts come from `jobs.page` (server-side filtering — the standard), one keyset page at
- * a time.
+ * The jobs workspace. Filters live in the jobs filter store (URL-synced, the date range included);
+ * rows and facet counts come from `jobs.page` (server-side filtering — the standard), one keyset
+ * page at a time.
  *
  * Pass `projectId` for a project's own list. The project is then the list's SCOPE, not a filter:
- * the read counts its facets inside that project, the Project facet and column are dropped, and a
- * project with no jobs gets its own first-run state.
+ * the read counts its facets inside that project, the Project facet is dropped, and a project with
+ * no jobs gets its own first-run state.
+ *
+ * Pass `focusJobId` on the job's own page (`/~/jobs/<id>`): the list is a rail and the job fills the
+ * rest.
  */
-export function JobsClient({ projectId }: { projectId?: string } = {}) {
+export function JobsClient({ projectId, focusJobId }: { projectId?: string; focusJobId?: string } = {}) {
 	const router = useRouter();
 	const t = useTranslations("jobs.list");
 	const tFacets = useTranslations("jobs");
@@ -92,38 +106,72 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 	// from the unfiltered facet universe.
 	const { data: members = [] } = useMembersQuery();
 	const memberById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members]);
-	const authorById = useMemo(
-		() =>
-			new Map<string, JobAuthorInfo>(
-				members.map((m) => [
-					m.userId,
-					{ name: m.name, username: m.username, email: m.email, image: m.image },
-				]),
-			),
-		[members],
-	);
 	/** An author id's display name, or the id until the members have loaded. */
 	const authorLabel = (userId: string): string => {
 		const m = memberById.get(userId);
 		return m ? displayName({ name: m.name, username: m.username, email: m.email }) : userId;
 	};
 
-	const columns = useMemo(
-		() => buildJobColumns({ showProject: !projectId, authorById, orgSlug }),
-		[projectId, authorById, orgSlug],
-	);
+	// The view's own URL state beside the filters: which job is selected, its tab and dialog, and
+	// whether the scheduled checks are unfolded (`?job=`, `?tab=`, `?confirm=`, `?checks=1`).
+	const params = useWorkspaceParams();
+	const search = useSearchParams();
+	const focus = focusJobId !== undefined;
+	const selectedId = focusJobId ?? params.job;
 
-	// A plain click anywhere on a row opens the job; the row's Type cell is the job's real link
-	// (`buildJobColumns`), which is what a cmd-, ctrl- or middle-click and "copy link" act on.
-	const handleRowClick = (job: { id: string }) => {
-		router.push(jobHref(orgSlug, job.id));
+	/** This view's query string with a patch applied, for the other route (list ↔ page). */
+	const queryWith = (patch: Parameters<typeof patchWorkspaceParams>[1]): string => {
+		const qs = patchWorkspaceParams(new URLSearchParams(search.toString()), patch).toString();
+		return qs ? `?${qs}` : "";
+	};
+	const listPath = `/${orgSlug}/~/jobs`;
+	/** The job as a page, carrying the filters so its rail is the list that was on screen. */
+	const pageHref = (jobId: string) => `${listPath}/${jobId}${queryWith({ job: null, confirm: null })}`;
+
+	// A click selects with a history entry (Back returns to the previous job); a J/K step replaces
+	// it, so walking the list does not fill the history. On the page route the selection IS the path.
+	const handleSelect = (jobId: string, how: "click" | "key") => {
+		if (focus) {
+			const href = `${listPath}/${jobId}${queryWith({ tab: null, confirm: null, find: null, resource: null, show: null })}`;
+			if (how === "click") router.push(href, { scroll: false });
+			else router.replace(href, { scroll: false });
+			return;
+		}
+		params.set({ job: jobId }, { push: how === "click" });
+	};
+
+	/** E: from the list to the job as a page, and back to the list with the job still selected. */
+	const toggleFocus = () => {
+		if (!selectedId) return;
+		if (focus) router.push(`${listPath}${queryWith({ job: selectedId, confirm: null })}`, { scroll: false });
+		else router.push(pageHref(selectedId), { scroll: false });
+	};
+
+	// A dialog opened from this view pushed its own entry, so closing it goes Back to the entry
+	// without it; one that arrived in the link has no entry of ours behind it and is replaced away.
+	const pushedConfirm = useRef(false);
+	const setConfirm = (confirm: WorkspaceConfirm | null) => {
+		if (confirm !== null) {
+			pushedConfirm.current = true;
+			params.set({ confirm }, { push: true });
+		} else if (pushedConfirm.current) {
+			pushedConfirm.current = false;
+			router.back();
+		} else params.set({ confirm: null });
+	};
+
+	/** A re-plan or a deploy queued a job: select it, as a page when we are one. */
+	const onQueued = (jobId: string) => {
+		pushedConfirm.current = false;
+		if (focus) router.push(pageHref(jobId), { scroll: false });
+		else params.set({ job: jobId, confirm: null }, { push: true });
 	};
 
 	// `universeEmpty` is the facet pass's answer about the SCOPE — the org, or this project —
 	// whatever the filters: true means the scope has no jobs at all (first run). Jobs that exist but
 	// are all excluded by the filters are a distinct "no match" state — never the same copy as first
 	// run. Both are read only once the first page has landed.
-	const firstRun = !list.isPending && list.universeEmpty === true;
+	const firstRun = !focus && !list.isPending && list.universeEmpty === true;
 	const noMatch = !list.isPending && list.universeEmpty === false && rows.length === 0;
 	// The list is BUSY while what it shows may not answer the URL and the bar: before the link has
 	// been read into the store, before the first answer, while the rows are the previous query's
@@ -138,11 +186,17 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 	// to show reaches these: a failed REFRESH behind rows already on screen is the table's own
 	// stale notice, and a failed LATER page is the footer's retry line (`DataTable` `keyset`).
 	const firstPageFailed = list.query.isError && list.query.data === undefined;
-	const refusal = firstPageFailed ? readRefusalOf(list.query.error) : null;
-	const failed = firstPageFailed && refusal === null;
+	// On the job's own page the list is only a rail: its failure must not hide the job, so the rail
+	// stays empty instead and the pane answers for itself.
+	const refusal = firstPageFailed && !focus ? readRefusalOf(list.query.error) : null;
+	const failed = firstPageFailed && !focus && refusal === null;
 
 	return (
-		<div className="space-y-6" aria-busy={busy}>
+		<div
+			className={cn("-m-4 flex flex-col sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			aria-busy={busy}
+			data-slot="jobs-workspace"
+		>
 			{refusal ? (
 				<RegionRefusal className="min-h-[60vh]" refusal={refusal} subject={t("refusalSubject")} />
 			) : failed ? (
@@ -194,7 +248,10 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 			) : (
 				<>
 					{/* One row: search, facets, range, Reset · N. No count (lib/query/README.md →
-					    "Counts") and no description line (polish-wave spec §3). */}
+					    "Counts") and no description line (polish-wave spec §3). Not on the page
+					    route: there the list is a rail, and the filters it carries are the link's. */}
+					{!focus && (
+					<div className="shrink-0 border-b border-border/40 px-4 py-3 sm:px-6">
 					<ListToolbar
 						search={{
 							value: filters.search,
@@ -208,23 +265,90 @@ export function JobsClient({ projectId }: { projectId?: string } = {}) {
 						dateRange={<JobsRangeControls filters={filters} set={set} range={range} />}
 						reset={{ count: countActiveFilters(filters, DEFAULT_JOBS_FILTERS), onReset: reset }}
 					/>
+					</div>
+					)}
 
-					{noMatch ? (
+					{noMatch && !focus ? (
 						<FilterEmpty className="min-h-[50vh]" level={2} noun={t("noun")} onClear={reset} />
 					) : (
-						<TooltipProvider delayDuration={300}>
-							{/* keepPreviousData: the previous filters' rows stay visible, dimmed, while
-							    a filter change fetches its first page (the standard's
-							    isPlaceholderData rule). No fixed-height scroll frame: the footer's
-							    scroll sentinel watches the viewport, so the table must grow with the
-							    page for "scrolled to the end" to mean the end of the rows. */}
-							<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
-								<DataTable columns={columns} keyset={list} onRowClick={handleRowClick} />
+						<div className="flex min-h-0 flex-1">
+							{/* The list: 372px at 1440, 300px at 1024, a 56px rail on the page route,
+							    and the whole width on a phone until a job is chosen. keepPreviousData:
+							    the previous filters' rows stay visible, dimmed, while a filter change
+							    fetches its first page (the standard's isPlaceholderData rule). */}
+							<div
+								className={cn(
+									"flex min-h-0 shrink-0 flex-col border-r border-border/40 transition-opacity",
+									focus ? "w-14" : "w-full md:w-[300px] xl:w-[372px]",
+									selectedId && !focus && "max-md:hidden",
+									focus && "max-md:hidden",
+									list.isPlaceholderData && "opacity-60",
+								)}
+							>
+								{list.query.isError && list.query.data !== undefined && !focus && (
+									<StaleRefreshNotice slot="jobs-list-stale" onRetry={() => void list.query.refetch()} className="border-b px-4 py-1.5" />
+								)}
+								<div className="min-h-0 flex-1 overflow-y-auto">
+									<JobList
+										list={list}
+										selectedId={selectedId}
+										onSelect={handleSelect}
+										authorLabel={authorLabel}
+										showProject={!projectId}
+										checksOpen={params.checks}
+										onToggleChecks={() => params.set({ checks: !params.checks })}
+										rail={focus}
+									/>
+									{!focus && (
+										<div className="border-t border-border/40 px-3 py-3 empty:hidden">
+											<ListFooter list={list} />
+										</div>
+									)}
+								</div>
 							</div>
-						</TooltipProvider>
+							{/* The pane. Keyed by the job, so moving to another job starts its log and
+							    its dialogs afresh. */}
+							<div className={cn("min-w-0 flex-1", !selectedId && "max-md:hidden")}>
+								{selectedId ? (
+									<JobPane
+										key={selectedId}
+										jobId={selectedId}
+										org={orgSlug}
+										focus={focus}
+										tab={params.tab}
+										onTab={(tab) => params.set({ tab })}
+										confirm={params.confirm}
+										onConfirm={setConfirm}
+										onToggleFocus={toggleFocus}
+										onClose={() => params.set({ job: null }, { push: true })}
+										onQueued={onQueued}
+										authorLabel={authorLabel}
+									/>
+								) : (
+									<PaneEmpty quiet={list.rows.every((r) => r.status !== "QUEUED" && r.status !== "CLAIMED" && r.status !== "PROCESSING") && !(list.pinned?.attention.length)} />
+								)}
+							</div>
+						</div>
 					)}
 				</>
 			)}
 		</div>
+	);
+}
+
+/**
+ * The pane before a job is chosen: what choosing one does — or, when nothing runs and nothing needs
+ * anyone, that the list is quiet. The keys are named so a keyboard reader knows the list answers J/K.
+ */
+function PaneEmpty({ quiet }: { quiet: boolean }) {
+	const t = useTranslations("jobs.pane");
+	return (
+		<EmptyState
+			className="h-full"
+			level={2}
+			icon={<ClipboardList />}
+			title={quiet ? t("quietTitle") : t("chooseTitle")}
+			description={quiet ? t("quietDescription") : t("chooseDescription")}
+		/>
 	);
 }

@@ -71,7 +71,8 @@
 		"PROCESSING": "Processing",
 		"SUCCESS": "Success",
 		"FAILED": "Failed",
-		"CANCELLED": "Cancelled"
+		"CANCELLED": "Cancelled",
+		"drift": "Drift found"
 	},
 	"metadata": {
 		"listTitle": "Jobs",
@@ -102,31 +103,47 @@
 		"createProject": "Create a project",
 		"searchPlaceholder": "Filter by project, environment, or error…",
 		"searchLabel": "Search jobs",
-		"noun": "jobs"
+		"noun": "jobs",
+		"listLabel": "Jobs",
+		"needsAttention": "Needs attention",
+		"oldestWaitFirst": "Oldest wait first",
+		"runningNow": "Running now",
+		"today": "Today",
+		"yesterday": "Yesterday",
+		"moreAttention": "{count, plural, one {# more needs attention} other {# more need attention}}",
+		"scheduledChecks": "{count, plural, one {# scheduled check passed} other {# scheduled checks, all passed}}",
+		"checksProbes": "Cluster probes",
+		"checksDrift": "Drift checks",
+		"checksMixed": "Probes and drift checks",
+		"prod": "prod",
+		"scheduled": "Scheduled check",
+		"approval": {
+			"approved": "approved",
+			"rejected": "rejected",
+			"expired": "request expired",
+			"superseded": "superseded",
+			"consumed": "deployed"
+		},
+		"attention": {
+			"waiting": "Waiting for approval",
+			"left": "{duration} left",
+			"expired": "expired",
+			"failed": "Failed {ago} · not re-run yet",
+			"queued": "Queued {duration} · no runner can take it",
+			"drift": "{count, plural, one {# resource drifted} other {# resources drifted}} from the last deploy",
+			"driftStatus": "Drift found"
+		}
 	},
 	"facets": {
-		"author": "Author",
+		"author": "Started by",
 		"environment": "Environment",
 		"project": "Project",
 		"status": "Status",
 		"type": "Type"
 	},
-	"columns": {
-		"type": "Type",
-		"status": "Status",
-		"project": "Project",
-		"runner": "Runner",
-		"environment": "Environment",
-		"initiated": "Initiated",
-		"openProject": "Open project"
-	},
 	"duration": {
 		"neverStarted": "Never started",
 		"neverStartedWaited": "Never started · waited {duration}"
-	},
-	"author": {
-		"unknown": "Unknown",
-		"initiatedBy": "Initiated by {name}"
 	},
 	"detail": {
 		"sections": {
@@ -297,6 +314,62 @@
 			"estimate_failed": "not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
 			"no_result": "not priced. The cost estimator returned no estimate for this plan. Check the cloud's prices before you deploy.",
 			"unknown": "not priced. This plan has no cost estimate."
+		}
+	},
+	"pane": {
+		"tabsLabel": "Job",
+		"tabs": {
+			"changes": "Changes",
+			"log": "Log",
+			"approval": "Approval",
+			"details": "Details"
+		},
+		"waiting": "waiting",
+		"reviewRequest": "Review request",
+		"deploy": "Deploy…",
+		"replan": "Re-plan",
+		"replanEllipsis": "Re-plan…",
+		"replanning": "Queuing…",
+		"replanTitle": "Re-plan this job?",
+		"rerun": "Re-run",
+		"openAsPage": "Open as a page",
+		"showList": "Show the list",
+		"moreActions": "More actions",
+		"copyLink": "Copy link",
+		"copyId": "Copy job ID",
+		"linkCopied": "Link copied",
+		"idCopied": "Job ID copied",
+		"copyFailed": "Couldn't copy — select and copy it by hand",
+		"viewInputs": "View inputs",
+		"openEvidence": "Open in Evidence",
+		"openProject": "Open project",
+		"allJobs": "All jobs",
+		"destroySuffix": "(destroy)",
+		"prodTitle": "Production environment",
+		"missingTitle": "This job isn't here",
+		"missingDescription": "It may have been removed, or you may not have access to it. The list is unchanged.",
+		"missingAction": "Close",
+		"chooseTitle": "Choose a job to read it here.",
+		"chooseDescription": "Its changes, log and approval open in this pane. The list stays where it is. J and K move through the list.",
+		"quietTitle": "Nothing is running, and nothing needs anyone.",
+		"quietDescription": "Choose any job to read it here. J and K move through the list.",
+		"details": {
+			"found": "What it found",
+			"run": "Run",
+			"inputs": "Inputs",
+			"viewInputs": "View all inputs",
+			"viewMetadata": "View the raw execution metadata"
+		},
+		"json": {
+			"inputsTitle": "Inputs",
+			"inputsDescription": "The configuration this job ran with, as it was when the job was queued. Secret values are redacted.",
+			"metadataTitle": "Execution metadata",
+			"metadataDescription": "Everything the runner recorded about this run, as stored. Sensitive plan values never leave the runner.",
+			"copy": "Copy",
+			"copied": "Copied",
+			"copyFailed": "Couldn't copy",
+			"download": "Download",
+			"close": "Close"
 		}
 	}
 }

@@ -32,7 +32,8 @@ const JOBS_DEFAULT_RANGE_LABEL = RANGE_PRESETS.find((p) => p.id === JOBS_DEFAULT
 /** The jobs catalogue's translator, which names a status and a type in the interface language. */
 export type JobsT = ReturnType<typeof useTranslations<"jobs">>;
 
-const JOB_STATUSES = ["QUEUED", "CLAIMED", "PROCESSING", "SUCCESS", "FAILED", "CANCELLED"] as const;
+// `drift` is the derived status (a drift check that found drift, `JOB_DRIFT_STATUS`), offered beside the column values.
+const JOB_STATUSES = ["QUEUED", "CLAIMED", "PROCESSING", "SUCCESS", "FAILED", "CANCELLED", "drift"] as const;
 
 /** A job status's label: `Success` for `SUCCESS`, or the raw value for one this list does not name. */
 export function jobStatusLabel(t: JobsT, value: string): string {
@@ -118,7 +119,8 @@ export function jobsToolbarFacets({
 		onChange: (next) => set("types", next),
 		formatValue: typeLabel,
 	};
-	return showProject ? [author, environment, project, status, type] : [author, environment, status, type];
+	// The design's order (Jobs final design §1): what ran, how it ended, where, then who started it.
+	return showProject ? [type, status, project, environment, author] : [type, status, environment, author];
 }
 
 /**
