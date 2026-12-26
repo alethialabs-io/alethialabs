@@ -729,6 +729,11 @@ entries:
     count: 11
     lifts: "#10094"
   - rule: F5
+    file: apps/console/i18n/messages/en/evidence.json
+    count: 1
+    lifts: "#10094"
+    lane: evidence
+  - rule: F5
     file: apps/console/i18n/messages/en/invites.json
     count: 9
     lifts: "#10094"
