@@ -13,9 +13,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { decideApplyApproval } from "@/app/server/actions/approvals";
 import { approvalReviewPath } from "@/lib/approvals/paths";
-import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { type InAppApprovalDetail, readInAppApproval, startInAppApproval } from "@/lib/agent/approval-actions";
 import type { InAppApprovalOutput } from "@/lib/agent/approval-output";
@@ -66,7 +66,10 @@ export function InAppApprovalCard({ request }: { request: RequestedApproval }) {
 	// The server answered `full_review_required` (a destroy, a plan over 25 resources, a production
 	// second-person review): this card links to the request's full review, where it is approved.
 	const [needsReview, setNeedsReview] = useState(false);
-	const orgSlug = useActiveOrgSlug();
+	// The org segment, when the card is inside the /[org] tree (it always is in the console; an isolated
+	// render has none, and then the card simply offers no link).
+	const params = useParams<{ org?: string }>();
+	const orgSlug = typeof params?.org === "string" && params.org.length > 0 ? params.org : null;
 	const [busy, setBusy] = useState(false);
 	const now = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
 	const form = useForm<z.infer<typeof confirmSchema>>({
