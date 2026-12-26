@@ -67,7 +67,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 
 interface AddRunnerDialogProps {
 	open: boolean;
@@ -405,8 +404,8 @@ function DeployForm({
 				assignedRunnerId,
 			},
 			{
+				// No toast: the page moves to the job (SPEC §2 row 10).
 				onSuccess: ({ jobId }) => {
-					toast.success(t("deployQueued"));
 					onClose();
 					router.push(globalHref(orgSlug, `jobs/${jobId}`));
 				},
