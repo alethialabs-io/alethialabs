@@ -3,7 +3,7 @@
 
 // #6115 PR B: the shell's mount. It starts one runtime per org segment with THAT org's QueryClient
 // (captured at start), restarts on an org switch, and its indicator stays quiet for a blip under
-// 3 s, then speaks through a polite live region. (Kept under tests/lib/realtime/ — the unit's scope.)
+// 10 s, then speaks through a polite live region. (Kept under tests/lib/realtime/ — the unit's scope.)
 // #6756: a stream that reports `signed-out` ends the session state, and the mount shows the one
 // session-ended dialog instead of a line of text.
 // #10094: the "paused" condition is raised into the shell's one banner slot (SystemBannerSlot), and
@@ -133,7 +133,7 @@ describe("RealtimeMount", () => {
 		connectionStore.reset(); // a runtime that has not been live yet
 		render(<RealtimeMount />);
 		const region = screen.getByRole("status");
-		act(() => vi.advanceTimersByTime(3000));
+		act(() => vi.advanceTimersByTime(10_000));
 		expect(region).toHaveTextContent("Connecting…");
 		expect(region).not.toHaveTextContent("paused");
 	});
@@ -144,13 +144,13 @@ describe("RealtimeMount", () => {
 		expect(h.refresh).toHaveBeenCalledTimes(1);
 	});
 
-	it("says nothing for a blip under 3 s, then announces the pause politely", () => {
+	it("says nothing for a blip under 10 s, then announces the pause politely", () => {
 		vi.useFakeTimers();
 		render(<RealtimeMount />);
 		const region = screen.getByRole("status");
 		expect(region).toHaveAttribute("data-slot", "system-banner");
 		act(() => connectionStore.set("reconnecting"));
-		act(() => vi.advanceTimersByTime(2999));
+		act(() => vi.advanceTimersByTime(9999));
 		expect(region).toHaveTextContent("");
 		act(() => vi.advanceTimersByTime(1));
 		expect(region).toHaveTextContent("Live updates paused. What you see may be out of date.");
@@ -179,7 +179,7 @@ describe("RealtimeMount", () => {
 		vi.useFakeTimers();
 		render(<RealtimeMount />);
 		act(() => connectionStore.set("reconnecting"));
-		act(() => vi.advanceTimersByTime(3000));
+		act(() => vi.advanceTimersByTime(10_000));
 		const region = screen.getByRole("status");
 		expect(region.className).not.toMatch(/\bfixed\b/);
 		act(() => setSystemBanner("offline", { message: "You're offline." }));
@@ -210,7 +210,7 @@ describe("RealtimeMount", () => {
 		vi.useFakeTimers();
 		render(<RealtimeMount />);
 		act(() => connectionStore.set("reconnecting"));
-		act(() => vi.advanceTimersByTime(3000));
+		act(() => vi.advanceTimersByTime(10_000));
 		expect(screen.getByRole("status")).toHaveTextContent("Live updates paused. What you see may be out of date.");
 		act(() => endSession());
 		// The modal dialog hides the page behind it from the accessibility tree, the banner slot included.
