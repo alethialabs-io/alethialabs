@@ -508,8 +508,7 @@
 			"expired": "It was to end {when}, before any deploy carried it.",
 			"by": "Renewed by {name}, {when}",
 			"byUnknown": "Renewed {when}",
-			"withdraw": "Withdraw renewal",
-			"withdrawnToast": "Renewal withdrawn"
+			"withdraw": "Withdraw renewal"
 		},
 		"renewWindow": {
 			"title": "Renew this exception",
@@ -534,7 +533,6 @@
 			"recordedAsYou": "Recorded as you",
 			"submit": "Renew",
 			"submitEnds": "Renew until {when}",
-			"renewedToast": "Exception renewed for the next deploy",
 			"stillFails": "The latest check of this environment still fails on these checks.",
 			"nowPasses": "The latest check of this environment passes these checks. The next deploy may not need an exception."
 		},

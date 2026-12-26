@@ -12,13 +12,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
+import { InlineStatus, useInlineStatus } from "@repo/ui/inline-status";
 import { RegionError } from "@repo/ui/region-error";
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setExceptionPolicyAction } from "@/app/server/actions/exception-policy";
@@ -96,10 +97,22 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 		resolver: zodResolver(limitSchema(t("hoursRange", { min: EXCEPTION_CAP_RANGE.min, max: EXCEPTION_CAP_RANGE.max }))),
 		defaultValues: valuesOf(policy.capHours),
 	});
+	// An explicit-save card says "Saved" beside its button until the next edit (feedback SPEC row 1),
+	// and a refusal in the same place (row 5); it raises no toast.
+	const status = useInlineStatus();
 	const save = useActionMutation(setExceptionPolicyAction, {
 		invalidates: [orpc.evidence.exceptionPolicy.key(), orpc.evidence.exceptionContext.key()],
-		successMessage: t("savedToast"),
+		onRefusal: (error) => status.failed(error.message),
+		onSuccess: () => {
+			// What was saved is the new baseline: Save goes quiet until something changes again.
+			form.reset(form.getValues());
+			status.saved();
+		},
 	});
+	useEffect(() => {
+		const sub = form.watch(() => status.reset());
+		return () => sub.unsubscribe();
+	}, [form, status.reset]);
 	const [choice] = useWatch({ control: form.control, name: ["choice"] });
 	const label = (h: number) => (h % 24 === 0 ? t("days", { count: h / 24 }) : t("hours", { count: h }));
 	const customError = form.formState.errors.customHours?.message;
@@ -109,6 +122,7 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 
 	const submit = form.handleSubmit((v) => {
 		const hours = v.choice === "custom" ? Number(v.customHours) : Number(v.choice);
+		status.reset();
 		save.mutate({ maxHours: hours === DEFAULT_EXCEPTION_CAP_HOURS ? null : hours });
 	});
 
@@ -159,9 +173,14 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 			</fieldset>
 			<SettingsCardFoot note={note}>
 				{policy.canManage ? (
-					<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
-						{t("save")}
-					</Button>
+					<>
+						{/* Pending follows the request itself, so an unexpected failure (said by the action's own
+						    message) never leaves "Saving…" behind. */}
+						<InlineStatus state={save.isPending ? "pending" : status.state} message={status.message} />
+						<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
+							{t("save")}
+						</Button>
+					</>
 				) : (
 					<DisabledReason reason={t("refused")}>
 						<Button type="submit" size="sm" disabled>

@@ -108,7 +108,6 @@ export function ExceptionRenew({
 	});
 	const renew = useActionMutation(renewExceptionAction, {
 		invalidates: [orpc.evidence.page.key(), orpc.evidence.exceptionContext.key()],
-		successMessage: t("renewedToast"),
 		onRefusal: (error) => setRefusal(error.message),
 		onSuccess: () => onRenewed(),
 	});

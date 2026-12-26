@@ -16,14 +16,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
-import { copyText } from "@repo/ui/copy-text";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { ShieldEllipsis, ShieldOff } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -36,6 +34,7 @@ import type { ExceptionContext } from "@/lib/rpc/procedures/evidence";
 import { inForceOf, isEnding } from "../evidence-derive";
 import type { ExceptionMode } from "../evidence-url";
 import { ExceptionNew } from "./exception-new";
+import { useCopyLink } from "../use-copy-link";
 import { ExceptionRenew } from "./exception-renew";
 import {
 	EvidenceDialog,
@@ -101,9 +100,11 @@ export function ExceptionDialog({
 	});
 	const withdraw = useActionMutation(withdrawRenewalAction, {
 		invalidates: [orpc.evidence.exceptionContext.key()],
-		successMessage: t("renewal.withdrawnToast"),
 		onRefusal: (error) => setRefusal(error.message),
 	});
+	// Each result is on screen (feedback SPEC row 1): an ended exception leaves the chain, a withdrawn
+	// renewal leaves this window, a copied link says so on its own button. None raises a toast.
+	const link = useCopyLink();
 
 	// The window's own read: a skeleton while it reads, a retry if it fails. The page behind is untouched.
 	if (!context.data) {
@@ -160,8 +161,6 @@ export function ExceptionDialog({
 	// Granting, renewing and ending are deploy decisions. Without deploy on the project the actions stay
 	// visible but disabled, the reason said once, and the link is the one thing to do with it.
 	const readOnlyReason = ctx.canDeploy ? null : t("readOnlyReason", { project: row.projectName });
-	const copyLink = () =>
-		void copyText(window.location.href).then((ok) => (ok ? toast.success(t("linkCopied")) : toast.error(t("linkCopyFailed"))));
 
 	if (mode === "renew" && renewable && expiry && ctx.canDeploy) {
 		return (
@@ -354,8 +353,14 @@ export function ExceptionDialog({
 					{t("close")}
 				</Button>
 				{readOnlyReason ? (
-					<Button variant="outline" onClick={copyLink}>
-						{t("copyLink")}
+					<Button variant="outline" onClick={() => link.copy(window.location.href)}>
+						<span role="status" aria-live="polite">
+							{link.state === "copied"
+								? t("linkCopied")
+								: link.state === "failed"
+									? t("linkCopyFailed")
+									: t("copyLink")}
+						</span>
 					</Button>
 				) : null}
 				<DisabledReason reason={readOnlyReason}>
