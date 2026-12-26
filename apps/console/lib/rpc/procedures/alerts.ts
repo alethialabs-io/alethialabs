@@ -28,7 +28,12 @@ import {
 import { queryRuleStats, type RuleStats } from "@/lib/alerts/rule-stats";
 import { getServiceDb } from "@/lib/db";
 import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
-import { type AlertsRouting, queryAlertsRouting } from "@/lib/queries/alerts-routing";
+import {
+	type AlertEnvironmentOption,
+	type AlertsRouting,
+	queryAlertEnvironments,
+	queryAlertsRouting,
+} from "@/lib/queries/alerts-routing";
 import {
 	type OpenAlertFacets,
 	type OpenAlertRow,
@@ -46,6 +51,8 @@ import { query } from "@/lib/rpc/base";
 /** Selectable values for the policy "conditions" (match) filters. */
 export interface ConditionOptions {
 	projects: { value: string; label: string }[];
+	/** The org's environments, for a rule scoped to chosen environments. */
+	environments: AlertEnvironmentOption[];
 	jobTypes: string[];
 	resourceTypes: string[];
 	actions: string[];
@@ -114,7 +121,9 @@ export async function readAlertsSettings(): Promise<AlertsSettings> {
 		entitlements.alerting ? null : readPlanLapse(actor),
 	]);
 	const canManage = allowed && lapse === null;
-	const projectList = entitlements.alerting ? await getProjects().catch(() => []) : [];
+	const [projectList, environments] = entitlements.alerting
+		? await Promise.all([getProjects().catch(() => []), queryAlertEnvironments(actor.orgId)])
+		: [[], []];
 	return {
 		alerting: entitlements.alerting,
 		advancedAlerting: entitlements.advancedAlerting,
@@ -125,6 +134,7 @@ export async function readAlertsSettings(): Promise<AlertsSettings> {
 		categories: catalogFor(actor.orgId),
 		conditionOptions: {
 			projects: projectList.map((p) => ({ value: p.id, label: p.project_name })),
+			environments,
 			jobTypes: entitlements.alerting ? [...provisionJobType.enumValues] : [],
 			resourceTypes: entitlements.alerting ? [...RESOURCES, "role", "grant"] : [],
 			actions: entitlements.alerting ? [...ACTIONS, "assign", "revoke"] : [],

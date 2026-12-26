@@ -64,7 +64,7 @@ const SETTINGS = {
 	canManage: false,
 	encryptionConfigured: true,
 	categories: [],
-	conditionOptions: { projects: [], jobTypes: [], resourceTypes: [], actions: [] },
+	conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },
 };
 
 /** An empty configuration list (policies, channels): the org holds none. */

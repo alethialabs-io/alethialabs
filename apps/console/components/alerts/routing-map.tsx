@@ -433,8 +433,7 @@ export function RoutingMap({
 									type="button"
 									data-node={node}
 									aria-label={label}
-									onClick={() => !r.builtin && actions.onOpenRule(r.id)}
-									aria-disabled={r.builtin || undefined}
+									onClick={() => actions.onOpenRule(r.builtin ? `builtin:${r.id}` : r.id)}
 									{...hover(node)}
 									className={cn(nodeClass(isLit(node), lit !== null), !r.enabled && "border-dashed")}
 								>

@@ -37,9 +37,9 @@ import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
 import { ChannelsPanel } from "@/components/alerts/channels-panel";
 import { OpenNow } from "@/components/alerts/open-now";
 import { PoliciesPanel } from "@/components/alerts/policies-panel";
-import type { PolicyFormValues } from "@/components/alerts/policy-form";
-import { PolicySheet } from "@/components/alerts/policy-sheet";
 import { RoutingMap } from "@/components/alerts/routing-map";
+import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
+import { RuleDialogs } from "@/components/alerts/rule-dialog";
 import { ChannelSheet } from "@/components/alerts/channel-sheet";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
@@ -76,7 +76,7 @@ export function AlertsPage() {
 	const setSelectedChannelId = useAlertsSection((s) => s.setSelectedChannelId);
 	const visible = useRef<Map<string, boolean>>(new Map());
 	// The routing map's entry points: a new rule (for a signal, or to a destination), a new destination.
-	const [ruleStart, setRuleStart] = useState<Pick<PolicyFormValues, "event_patterns" | "channels"> | null>(null);
+	const overlay = useAlertsOverlay();
 	const [addingDestination, setAddingDestination] = useState(false);
 
 	// The console filter standard, resolved once for the whole hub (see alerts-filters.ts).
@@ -178,30 +178,18 @@ export function AlertsPage() {
 				canManage={hub.canManage}
 				enterprise={hub.advancedAlerting}
 				actions={{
-					onOpenRule: (id) => openPolicy(id),
+					onOpenRule: (id) => overlay.go({ rule: id }),
 					onOpenDestination: (id) => openChannel(id),
 					onNewRule: ({ signalKey, channelId }) =>
-						setRuleStart({
-							event_patterns: signalKey ? [signalKey] : [],
-							channels: channelId ? [{ id: channelId }] : [],
-						}),
+						overlay.go({ new: "1", with: signalKey ?? null, to: channelId ?? null }),
 					onAddDestination: () => setAddingDestination(true),
 					onShowOpen: () =>
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
 				}}
 			/>
+			<RuleDialogs hub={hub} />
 			{hub.canManage && (
 				<>
-					<PolicySheet
-						open={ruleStart !== null}
-						onOpenChange={(o) => !o && setRuleStart(null)}
-						hub={hub}
-						initial={ruleStart ?? undefined}
-						onGoChannels={() => {
-							setRuleStart(null);
-							setAddingDestination(true);
-						}}
-					/>
 					<ChannelSheet
 						open={addingDestination}
 						onOpenChange={setAddingDestination}

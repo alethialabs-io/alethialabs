@@ -71,7 +71,7 @@ const hub: AlertsHub = {
 	channels: [],
 	policies: [alpha, beta],
 	categories: [],
-	conditionOptions: { projects: [], jobTypes: [], resourceTypes: [], actions: [] },
+	conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },
 	alerting: true,
 	advancedAlerting: false,
 	canManage: true,

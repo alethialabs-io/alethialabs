@@ -118,12 +118,11 @@ describe("RoutingMap", () => {
 		expect(screen.getByText("Deploy failed")).toBeInTheDocument();
 	});
 
-	it("the built-in rule is drawn locked and does not open", async () => {
+	it("the built-in rule opens its read-only view, under its own id", async () => {
 		const actions = renderMap();
 		const builtin = await screen.findByRole("button", { name: /^Problems with alerting:/ });
-		expect(builtin).toHaveAttribute("aria-disabled", "true");
 		await userEvent.click(builtin);
-		expect(actions.onOpenRule).not.toHaveBeenCalled();
+		expect(actions.onOpenRule).toHaveBeenCalledWith("builtin:builtin");
 	});
 
 	it("the coverage toggle writes ?coverage=1, and its signals each start a rule", async () => {

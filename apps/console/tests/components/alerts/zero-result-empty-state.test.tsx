@@ -101,7 +101,7 @@ const hub: AlertsHub = {
 	advancedAlerting: false,
 	canManage: true,
 	encryptionConfigured: true,
-	conditionOptions: { projects: [], jobTypes: [], resourceTypes: [], actions: [] },
+	conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },
 	policiesKnown: true,
 };
 

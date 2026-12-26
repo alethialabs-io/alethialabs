@@ -590,7 +590,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/alerts/lifecycle.ts › acknowledgeAlert` | `alerts.status` | update | `acknowledged` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/lifecycle.ts › snoozeAlert` | `alerts.status` | update | `snoozed` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/lifecycle.ts › reopenAlert` | `alerts.status` | update | `open` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
-| `apps/console/lib/alerts/lifecycle.ts › resolveAlertByPerson` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
+| `apps/console/lib/alerts/lifecycle.ts › resolveAlertByPerson` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and( eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"), ne(alerts.signal, DESTINATION_FAILING_KEY), ),` |
 | `apps/console/lib/alerts/lifecycle.ts › resolveAlertsForRule` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and(eq(alerts.org_id, orgId), inArray(alerts.id, ending), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/reminders.ts › sweepSnoozeWakeups` | `alerts.status` | update | `open` | `snoozed` | `and(inArray(alerts.id, due), eq(alerts.status, "snoozed"))` |
 

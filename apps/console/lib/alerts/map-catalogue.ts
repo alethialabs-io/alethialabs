@@ -26,6 +26,8 @@ export interface MapSignal {
 	kind: MapSignalKind;
 	/** The plan that can route it; an Enterprise signal reaches nobody on Pro and has no `+`. */
 	plan: "pro" | "enterprise";
+	/** Whether it is about an environment (a rule's scope applies) or the organization (always matches). */
+	scope: "env" | "org";
 }
 
 /** One group of the map's signal column. */
@@ -37,13 +39,24 @@ export interface MapGroup {
 	signals: readonly MapSignal[];
 }
 
+/** The signals about the organization rather than an environment: a rule's scope never narrows them. */
+const ORG_SCOPED: ReadonlySet<string> = new Set([
+	"cloudConnectionFailing",
+	"gitCredentialRejected",
+	"runnerOffline",
+	"usageThreshold",
+	"auditStreamFailing",
+	"destinationFailing",
+	"ruleNoisy",
+]);
+
 const s = (
 	id: string,
 	key: string,
 	severity: AlertSeverity,
 	kind: MapSignalKind = "alert",
 	plan: MapSignal["plan"] = "pro",
-): MapSignal => ({ id, key, severity, kind, plan });
+): MapSignal => ({ id, key, severity, kind, plan, scope: ORG_SCOPED.has(id) ? "org" : "env" });
 
 /** The map's groups, in the order the page lists them. */
 export const MAP_GROUPS: readonly MapGroup[] = [

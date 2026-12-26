@@ -20,7 +20,7 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 	queryAlertDeliveriesPage: vi.fn(),
 }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsFeed: vi.fn() }));
-vi.mock("@/lib/queries/alerts-routing", () => ({ queryAlertsRouting: vi.fn() }));
+vi.mock("@/lib/queries/alerts-routing", () => ({ queryAlertsRouting: vi.fn(), queryAlertEnvironments: vi.fn(async () => []) }));
 vi.mock("@/lib/queries/alerts-open", () => ({ queryOpenAlertsPage: vi.fn() }));
 vi.mock("@/lib/alerts/rule-stats", () => ({ queryRuleStats: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
@@ -79,7 +79,7 @@ describe("alerts.settings", () => {
 		vi.mocked(authorize).mockResolvedValue(actor(false) as never);
 		const settings = await readAlertsSettings();
 		expect(settings.alerting).toBe(false);
-		expect(settings.conditionOptions).toEqual({ projects: [], jobTypes: [], resourceTypes: [], actions: [] });
+		expect(settings.conditionOptions).toEqual({ projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] });
 		expect(getProjects).not.toHaveBeenCalled();
 	});
 
