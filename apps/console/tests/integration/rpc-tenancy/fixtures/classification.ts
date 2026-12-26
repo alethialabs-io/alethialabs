@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, dimensionOf, field, hasElement, nonEmpty, projectOf, valueOf } from "../kit";
+import { type TenancyFeature, dimensionOf, field, hasElement, hasRow, nonEmpty, projectOf, valueOf } from "../kit";
 
 /** The `classification.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -15,6 +15,12 @@ export const feature: TenancyFeature = {
 			kind: "org-scoped",
 			input: {},
 			markers: (out, s) => ({ x: hasElement(out, "id", s.dimensionX), y: hasElement(out, "id", s.dimensionY) }),
+		},
+		"classification.dimensionsPage": {
+			kind: "org-scoped",
+			input: {},
+			// Settings · Classification's rail, a keyset page: the seeded dimensions are among its `rows`.
+			markers: (out, s) => ({ x: hasRow(out, s.dimensionX), y: hasRow(out, s.dimensionY) }),
 		},
 		"classification.canEdit": {
 			kind: "not-org-scoped",
